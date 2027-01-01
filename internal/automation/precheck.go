@@ -19,6 +19,7 @@ var (
 )
 
 type PrecheckOwner struct {
+	ScheduledAt                             *time.Time
 	Current                                 func() bool
 	ID, Kind, WorkspaceID, ProfileID, Agent string
 	Precheck                                Precheck

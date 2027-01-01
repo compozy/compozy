@@ -21,6 +21,7 @@ func (d *Dispatcher) checkScheduled(ctx context.Context, r *DispatchRequest) (*R
 	}
 	owner := jobOwner(r.Job)
 	owner.Current = r.jobCurrent
+	owner.ScheduledAt = r.ReservedRun.ScheduledAt
 	result, err := d.checks.Poll(ctx, owner, r.ReservedRun.ID)
 	if errors.Is(err, model.ErrPositionChanged) || r.jobCurrent != nil && !r.jobCurrent() {
 		return d.finishRun(ctx, r.ReservedRun, RunCancelled, nil)

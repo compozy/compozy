@@ -714,13 +714,18 @@ func TestDispatchPrecheckHandover(t *testing.T) {
 		WithPrechecker(checks),
 		WithDispatcherMaxConcurrent(1),
 	)
+	scheduled := now
 	fire := func(current func() bool) (*Run, error) {
 		t.Helper()
-		now = now.Add(time.Minute)
+		scheduled = scheduled.Add(time.Minute)
+		now = scheduled
+		if reads == 0 {
+			now = now.Add(200 * time.Millisecond)
+		}
 		run, err := db.CreateRun(
 			ctx,
 			Run{JobID: job.ID, ProfileID: job.ProfileID, WorkspaceID: new(""), Attribution: "recorded",
-				Status: RunScheduled, Attempt: 1, ScheduledAt: new(now), StartedAt: new(now)},
+				Status: RunScheduled, Attempt: 1, ScheduledAt: new(scheduled), StartedAt: new(now)},
 		)
 		if err != nil {
 			t.Fatal(err)
@@ -743,6 +748,9 @@ func TestDispatchPrecheckHandover(t *testing.T) {
 	}
 	if run, err = fire(func() bool { return false }); err != nil || run.Status != RunCancelled {
 		t.Fatalf("changed definition: %+v %v", run, err)
+	}
+	if reads != 2 {
+		t.Fatalf("two one-minute fires after a late first check made %d reads", reads)
 	}
 	if run, err = fire(nil); err == nil || run.Status != RunFailed {
 		t.Fatalf("provider failure: %+v %v", run, err)

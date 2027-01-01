@@ -459,7 +459,22 @@ func TestTemplatePendingItems(t *testing.T) {
 			if err := poll(); err == nil {
 				t.Fatal("moving target completed the reading")
 			}
+			// Each poll builds a new dispatcher. A restart must not reset the retry window.
+			delivered := len(sink.delivered)
+			now = now.Add(10 * time.Second)
+			if err := poll(); err != nil || len(sink.delivered) != delivered || reads != 2 {
+				t.Fatalf("early retry: reads=%d events=%v err=%v", reads, sink.delivered, err)
+			}
+			now = now.Add(5*time.Minute - 10*time.Second)
+			if err := poll(); err == nil {
+				t.Fatal("the pending item did not retry at its deadline")
+			}
 			sink.fail = ""
+			now = now.Add(5*time.Minute - time.Millisecond)
+			if err := poll(); err != nil || len(sink.delivered) != delivered || reads != 2 {
+				t.Fatalf("second retry was early: reads=%d events=%v err=%v", reads, sink.delivered, err)
+			}
+			now = now.Add(time.Millisecond)
 			if err := poll(); err != nil || reads != 2 || len(sink.delivered) != 2 ||
 				!strings.Contains(sink.delivered[1], "second") {
 				t.Fatalf("resume: reads=%d events=%+v err=%v", reads, sink.delivered, err)
@@ -576,5 +591,48 @@ func TestFileTemplateDelivery(t *testing.T) {
 		if err != nil || (len(rows) == 1) != (i < 2) {
 			t.Fatalf("owner %d: %+v %v", i, rows, err)
 		}
+	}
+}
+
+type failingDiscardStore struct {
+	WebhookDeliveryStore
+	discardStore
+	owner string
+}
+
+func (s *failingDiscardStore) SaveDiscard(_ context.Context, event DiscardedEvent) error {
+	s.owner = event.TriggerID
+	return errors.New("discard unavailable")
+}
+
+// IT-011. An observer must still dispatch other matches when history is unavailable.
+func TestDiscardFailureDoesNotBlockMatchingTrigger(t *testing.T) {
+	t.Parallel()
+	ctx := testutil.Context(t)
+	db := openAutomationIntegrationDB(t, ctx)
+	history := &failingDiscardStore{WebhookDeliveryStore: db, discardStore: db}
+	creator := newRecordingSessionCreator()
+	engine := newTestTriggerEngine(t, newTestDispatcher(t, creator, db), WithTriggerEngineWebhookDeliveryStore(history))
+	var ids []string
+	for _, name := range []string{"a", "b"} {
+		def := testEventTrigger(AutomationScopeGlobal, name, "", "ext.test.completed")
+		def.Prompt = "Handle {{ .Data.title }}"
+		def.FilterRules = []FilterRule{{Field: "title", Op: "equals", Value: []string{name}}}
+		trigger, err := db.CreateTrigger(ctx, def)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := engine.Register(TriggerRegistration{Trigger: trigger}); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, trigger.ID)
+	}
+	result, err := engine.Fire(ctx, ActivationEnvelope{
+		Kind: "ext.test.completed", Scope: AutomationScopeGlobal, Source: ActivationSourceObserver,
+		Data: map[string]any{"title": "b"},
+	})
+	if err != nil || history.owner != ids[0] || len(result.Runs) != 1 || result.Runs[0].TriggerID != ids[1] ||
+		len(creator.createCalls()) != 1 {
+		t.Fatalf("discard=%q result=%+v error=%v", history.owner, result, err)
 	}
 }

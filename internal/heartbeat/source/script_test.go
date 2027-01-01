@@ -418,6 +418,20 @@ func TestPrecheckLimits(t *testing.T) {
 			t.Fatalf("changed script ran: %v", err)
 		}
 	})
+	t.Run("Should skip a dangling link and still read the other files", func(t *testing.T) {
+		t.Parallel()
+		req := precheckRequest(t, "file", `{"path":"*.txt"}`)
+		if err := os.Symlink("missing", filepath.Join(req.Workspace.RootDir, "broken.txt")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(req.Workspace.RootDir, "good.txt"), []byte("one"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		read, err := new(PrecheckReader).Read(t.Context(), req)
+		if err != nil || len(read.Items) != 1 || read.Items[0].Title != "good.txt" {
+			t.Fatalf("items=%+v error=%v", read.Items, err)
+		}
+	})
 	t.Run("Should refuse a link outside the workspace during a pattern read", func(t *testing.T) {
 		t.Parallel()
 		req := precheckRequest(t, "file", `{"path":"*.txt"}`)

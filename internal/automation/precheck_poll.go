@@ -112,19 +112,35 @@ func (s *SourceChecks) poll(ctx context.Context, o PrecheckOwner, runID string) 
 	if p.RefDigest != digest {
 		*p = model.Position{OwnerKind: o.Kind, OwnerID: o.ID, RefDigest: digest, Generation: before.Generation}
 	}
-	if runID != "" && p.PendingItems != "" {
+	if runID != "" && o.Kind == "job" && p.PendingItems != "" {
 		return s.pending(ctx, &update, runID)
 	}
 	now := s.Now().UTC()
-	if runID != "" && p.NextCheckAt != "" && p.NextCheckAt > store.FormatTimestamp(now) {
+	// Compare scheduled fires on the same clock, independent of admission delay.
+	fire := now
+	if o.Kind == "job" && o.ScheduledAt != nil {
+		fire = o.ScheduledAt.UTC()
+	}
+	if runID != "" && p.NextCheckAt != "" && p.NextCheckAt > store.FormatTimestamp(fire) {
+		if p.PendingItems != "" {
+			return PrecheckResult{PrecheckTestResult: PrecheckTestResult{Result: "pending"}}, nil
+		}
 		return PrecheckResult{PrecheckTestResult: PrecheckTestResult{Result: "no_change"}}, nil
 	}
 	interval, err := time.ParseDuration(cfg.MinInterval)
 	if err != nil {
 		return PrecheckResult{}, err
 	}
+	interval = max(interval, o.Interval)
+	p.NextCheckAt = store.FormatTimestamp(fire.Add(interval))
+	if runID != "" && o.Kind == "trigger" && p.PendingItems != "" {
+		// Reserve the retry window before dispatch. A restart must observe it too.
+		if err := s.Store.SaveAutomationPosition(ctx, &update); err != nil {
+			return PrecheckResult{}, err
+		}
+		return s.pending(ctx, &update, runID)
+	}
 	p.LastCheckedAt = store.FormatTimestamp(now)
-	p.NextCheckAt = store.FormatTimestamp(now.Add(max(interval, o.Interval)))
 	reading, err := s.Read(readCtx, o, jsontext.Value(p.State), runID == "")
 	if e, ok := errors.AsType[*source.Error](err); ok && e.DiagnosticCode() == "source_starting" {
 		return PrecheckResult{}, err
@@ -142,6 +158,9 @@ func (s *SourceChecks) poll(ctx context.Context, o PrecheckOwner, runID string) 
 	}
 	if o.Current != nil && !o.Current() {
 		return PrecheckResult{}, model.ErrPositionChanged
+	}
+	if o.Kind == "trigger" && result.Result == "changed" {
+		p.NextCheckAt = store.FormatTimestamp(s.Now().UTC().Add(interval))
 	}
 	return result, s.Store.SaveAutomationPosition(ctx, &update)
 }

@@ -165,6 +165,12 @@ func (s fileSnapshot) visit(ctx context.Context, root *os.Root, name, rest strin
 		return fileReadError()
 	}
 	relative, err := resolvedProjectPath(root, name)
+	if errors.Is(err, os.ErrNotExist) {
+		if link, statErr := root.Lstat(filepath.FromSlash(name)); statErr == nil && link.Mode()&os.ModeSymlink != 0 {
+			return nil
+		}
+		return fileReadError()
+	}
 	if err != nil {
 		return err
 	}
@@ -192,6 +198,9 @@ func (s fileSnapshot) visit(ctx context.Context, root *os.Root, name, rest strin
 
 func resolvedProjectPath(root *os.Root, name string) (string, error) {
 	resolved, err := filepath.EvalSymlinks(filepath.Join(root.Name(), filepath.FromSlash(name)))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", os.ErrNotExist
+	}
 	if err != nil {
 		return "", fileReadError()
 	}

@@ -44,7 +44,8 @@ func (e *TriggerEngine) matchActivation(
 			continue
 		}
 		if err := e.saveFiltered(ctx, &registration.Trigger, envelope, nil); err != nil {
-			return nil, err
+			e.logger.WarnContext(ctx, "automation.trigger.discard_failed",
+				"trigger_id", registration.Trigger.ID, "error", err)
 		}
 	}
 	return matches, nil
