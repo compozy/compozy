@@ -3287,7 +3287,7 @@ export class agents extends HeyApiClient {
   }
 
   /**
-   * Reschedule, snooze, complete or dismiss a follow-up
+   * Change the expected answer, reschedule, snooze, complete or dismiss a follow-up
    */
   public updateAgentInstanceFollowUp<ThrowOnError extends boolean = true>(
     options: Options<UpdateAgentInstanceFollowUpData, ThrowOnError>

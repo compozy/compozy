@@ -380,7 +380,7 @@ Record a commitment or an expected reply. Include the source if available.
 
 - Risk · `mutating`
 - Approval · required
-- Inputs · `agent`, `due_at`, `due_date_only`, `instance_id`, `kind`, `owner`, `person`, `profile`, `source_account`, `source_ref`, `source_tool`, `subject`, `timezone`, **`title`**, `workspace`
+- Inputs · `agent`, `due_at`, `due_date_only`, `expects`, `instance_id`, `kind`, `owner`, `person`, `profile`, `source_account`, `source_ref`, `source_tool`, `subject`, `timezone`, **`title`**, `workspace`
 - CLI · `compozy tool info compozy__follow_up_add`
 
 ## `compozy__follow_up_list`
@@ -398,11 +398,11 @@ List commitments and expected replies for an agent instance.
 
 **Update a follow-up**
 
-Change the due date, snooze or complete a follow-up with evidence. Only the operator can dismiss it.
+Change the expected answer or due date, snooze, or complete with evidence. Only the operator can dismiss a follow-up, close an approval, or change its type.
 
 - Risk · `mutating`
 - Approval · required
-- Inputs · `agent`, `clear_due`, `due_at`, `due_date_only`, `evidence`, **`follow_up_id`**, `instance_id`, `profile`, `snoozed_until`, `state`, `timezone`, `workspace`
+- Inputs · `agent`, `clear_due`, `due_at`, `due_date_only`, `evidence`, `expects`, **`follow_up_id`**, `instance_id`, `profile`, `snoozed_until`, `state`, `timezone`, `workspace`
 - CLI · `compozy tool info compozy__follow_up_update`
 
 ## `compozy__operation_list`

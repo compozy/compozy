@@ -158,6 +158,7 @@ const (
 	MetricHTTPServerDuration   = "http.server.request.duration"
 	MetricDBWriteDuration      = "compozy.db.write.duration"
 	MetricDBWriteAdmissionWait = "compozy.db.write.admission_wait"
+	MetricFollowUpAnswers      = "compozy.follow_up.answers"
 	MetricActionReview         = "compozy.action.review"
 	MetricActionReviewFailures = "compozy.action.review.failures"
 	MetricBackgroundUsage      = "compozy.background.tokens"
@@ -251,7 +252,7 @@ var (
 
 	outcomes = newValueSet(
 		OutcomeOK, OutcomeError, OutcomeCancelled, OutcomeApproved, OutcomeDenied, OutcomeUnbound,
-		OutcomeAfterRun, OutcomeSetupFailed,
+		OutcomeAfterRun, OutcomeSetupFailed, "accepted", "refused", "unclear",
 		OutcomeProjectionReused, OutcomeProjectionRebuilt, OutcomeProjectionDeclinedBudget,
 		OutcomeProjectionDeclinedBusy, OutcomeProjectionDeclinedMissing, OutcomeProjectionDeclinedNotLive,
 		OutcomeProjectionDeclinedUnstable, OutcomeProjectionDeclinedError,
@@ -390,6 +391,7 @@ var instruments = map[string]instrument{
 	MetricDesktopProcessCPU:    {kind: kindHistogram, unit: "%", keys: newKeySet(AttrDesktopProcessType)},
 	MetricDesktopProcessMemory: {kind: kindHistogram, unit: "By", keys: newKeySet(AttrDesktopProcessType)},
 
+	MetricFollowUpAnswers:      {kind: kindCounter, unit: "{answer}", keys: newKeySet(AttrOutcome)},
 	MetricActionReview:         {kind: kindHistogram, unit: "s", keys: newKeySet()},
 	MetricActionReviewFailures: {kind: kindCounter, unit: "{failure}", keys: newKeySet()},
 	MetricBackgroundUsage:      {kind: kindCounter, unit: "{token}", keys: newKeySet(AttrBackgroundRole)},

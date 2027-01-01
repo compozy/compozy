@@ -23,6 +23,7 @@ type UpdateExtensionsRequest struct {
 
 // UpdateFollowUpRequest is a daemon API value.
 type UpdateFollowUpRequest struct {
+	Expects      string     `json:"expects,omitempty"`
 	State        string     `json:"state,omitempty"`
 	DueAt        *time.Time `json:"due_at,omitempty"`
 	DueDateOnly  bool       `json:"due_date_only,omitempty"`

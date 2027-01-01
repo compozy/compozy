@@ -1151,6 +1151,9 @@
           "due_date_only": {
             "type": "boolean"
           },
+          "expects": {
+            "type": "string"
+          },
           "kind": {
             "type": "string"
           },
@@ -23306,6 +23309,20 @@
       },
       "Item": {
         "properties": {
+          "answer_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "answer_message_id": {
+            "type": "string"
+          },
+          "answer_text": {
+            "type": "string"
+          },
+          "answer_verdict": {
+            "type": "string"
+          },
           "closed_at": {
             "format": "date-time",
             "nullable": true,
@@ -23325,6 +23342,9 @@
           },
           "due_date_only": {
             "type": "boolean"
+          },
+          "expects": {
+            "type": "string"
           },
           "id": {
             "type": "string"
@@ -23395,6 +23415,7 @@
         "required": [
           "deadline_generation",
           "due_date_only",
+          "expects",
           "id",
           "instance_id",
           "kind",
@@ -64039,6 +64060,9 @@
           "evidence": {
             "type": "string"
           },
+          "expects": {
+            "type": "string"
+          },
           "snoozed_until": {
             "format": "date-time",
             "nullable": true,
@@ -74196,7 +74220,7 @@
             "description": "Request failed"
           }
         },
-        "summary": "Reschedule, snooze, complete or dismiss a follow-up",
+        "summary": "Change the expected answer, reschedule, snooze, complete or dismiss a follow-up",
         "tags": [
           "agents"
         ],
