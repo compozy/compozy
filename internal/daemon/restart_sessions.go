@@ -156,6 +156,9 @@ func resumeBootSessionsAndEnableWakes(
 	blocked *session.CheckpointResumeFilter,
 	childWakeRecovery chan<- func(context.Context),
 ) error {
+	if state.spawnReaper != nil {
+		defer state.spawnReaper.recoveringParents.Store(false)
+	}
 	watermarks := state.sessionWatermarks
 	state.sessionWatermarks = nil
 	if blocked == nil {

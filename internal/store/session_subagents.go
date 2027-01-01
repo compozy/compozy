@@ -456,6 +456,7 @@ type SubagentStore interface {
 	UpgradeWakePolicy(ctx context.Context, id string) (SessionSubagent, error)
 
 	ListStaleReserved(ctx context.Context, olderThan time.Time) ([]SessionSubagent, error)
+	ListWaitingSubagentParents(ctx context.Context, parentIDs []string) ([]string, error)
 	ListUnfinalizedDelegated(ctx context.Context) ([]SessionSubagent, error)
 	ListUnfinalizedNative(ctx context.Context) ([]SessionSubagent, error)
 	// EnrichNativeSubagentResult fills a terminal native row's missing result. It

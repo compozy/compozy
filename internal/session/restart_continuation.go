@@ -155,6 +155,17 @@ func (m *Manager) ResumeIdleSessionAfterRestart(ctx context.Context, id string) 
 }
 
 func (m *Manager) requireSettledRestartTurn(ctx context.Context, meta *store.SessionMeta) error {
+	// A rename can advance UpdatedAt past an operator stop. Check the last
+	// stop event for idle sessions that already existed at the cutoff.
+	if m.restartBoot.stopped(meta.CreatedAt) && sessionMetaStopReason(meta) == store.StopShutdown {
+		stops, err := m.Events(ctx, meta.ID, store.EventQuery{Type: EventTypeSessionStopped, Limit: 1})
+		if err != nil {
+			return fmt.Errorf("session: read latest stop event for %q: %w", meta.ID, err)
+		}
+		if len(stops) > 0 && m.restartBoot.stopped(stops[0].Timestamp) {
+			return ErrMonitorOwnerStopped
+		}
+	}
 	blocked, _, err := m.restartInterruptionHold(ctx, meta)
 	if err != nil {
 		return err

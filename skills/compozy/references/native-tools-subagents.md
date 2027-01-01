@@ -4,6 +4,9 @@ Read `references/native-tools.md` first. It has the safety rules and the list of
 
 ## Governed Child Sessions
 
+During restart recovery, the reaper waits for the daemon to decide whether to reopen a parent that stopped for shutdown.
+If recovery leaves the parent stopped, the usual `auto_stop_on_parent` rule applies. The child's TTL still applies during recovery.
+
 `compozy__session_spawn` creates one governed child of the caller. It requires `agent_name` and a
 positive `ttl_seconds`; permission arrays only narrow the parent. Omitted lists grant nothing unless
 `inherit_permissions: true` keeps the parent's grant for each omitted list; `toolsets` adds the
@@ -129,6 +132,11 @@ or unavailable.
    read-only.
 
 ## Subagent Results And Statuses
+
+After a restart, CompozyOS reopens an eligible idle parent with an unfinished delegation or a pending wake.
+A later result can also reopen the parent. Each wake reaches the parent once.
+Do not send a second prompt to collect the result.
+An explicit stop, an archive or a pause prevents automatic recovery.
 
 `mode: "wait"` blocks until the result or `timeout_ms` (default 600,000, clamped to 1,000–3,600,000).
 A timeout returns `wait_timed_out: true`, keeps the subagent, and enables a normal wake.

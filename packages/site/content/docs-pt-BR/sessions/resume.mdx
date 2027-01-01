@@ -28,6 +28,13 @@ O próximo prompt avisa o agente sobre a interrupção.
 
 A continuação automática pausa se houver solicitações de permissão ou esclarecimento pendentes ou mudanças de runtime, vínculo com o provider, permissões ou worktree. Também pausa para comandos de manutenção, sessões arquivadas ou quando se esgotam as tentativas. O CompozyOS nunca retoma um turno já concluído. O limite padrão é de três tentativas de recuperação em cinco minutos. Após uma pausa, inspecione a sessão antes de enviar outro prompt. Subagentes e Loops mantêm os respectivos responsáveis pela recuperação e aplicam as mesmas verificações de segurança na reinicialização.
 
+O CompozyOS reabre uma sessão pai ociosa elegível se um subagente delegado ainda trabalha ou tem uma notificação pendente.
+Um resultado que chega depois também pode reabrir a sessão pai. Ela recebe cada notificação uma vez.
+Se o operador parar, arquivar ou pausar a sessão pai, ela permanece parada.
+
+O daemon aguarda a recuperação da sessão pai antes de parar um worker por causa da parada do daemon.
+O TTL do worker continua válido durante a recuperação.
+
 Workers criados com `compozy__session_spawn` também retomam o trabalho interrompido e recuperam os monitores. O TTL, os limites de criação, o estado de arquivamento e `auto_stop_on_parent` continuam valendo. Um worker expirado ou cuja sessão pai obrigatória não possa ser retomada permanece parado. Com `notify_creator`, o daemon recupera o aviso de encerramento do evento persistente de parada da sessão filha e o entrega uma vez à sessão pai. O aviso descreve o encerramento. Consulte o estado atual da filha antes de intervir. Avisos já aceitos não reabrem uma sessão pai ociosa. Sessões filhas arquivadas ou expiradas não repetem avisos. Se não puder ler o comprovante da filha, o daemon registra o problema e continua a recuperação das demais sessões.
 
 Uma sessão que mudou para outro checkout não bloqueia a recuperação das sessões que ficaram. Se o CompozyOS não conseguir recuperar um checkpoint de arquivos de um checkout, só as sessões desse checkout ficam paradas. O log do daemon tem uma linha com o motivo e os IDs delas.

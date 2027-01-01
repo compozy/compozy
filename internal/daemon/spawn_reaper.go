@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	actorpkg "github.com/compozy/compozy/internal/actor"
@@ -62,6 +63,8 @@ type spawnReaper struct {
 	now        func() time.Time
 	interval   time.Duration
 	wg         sync.WaitGroup
+
+	recoveringParents atomic.Bool
 	// unreadableParents holds the parents that the current sweep could not read. Sweeps never overlap.
 	unreadableParents map[string]struct{}
 }
@@ -284,7 +287,7 @@ func (r *spawnReaper) reapSpawnedCandidate(
 		return spawnReapCandidate{child: info, reason: spawnReapReasonOrphaned}, true
 	}
 	if lineage.AutoStopOnParent && !spawnReaperLiveState(parent.State) {
-		if session.SubagentSurvivesParentStop(lineage, parent.StopReason) {
+		if r.preserveChild(lineage, parent.StopReason) {
 			return spawnReapCandidate{}, false
 		}
 		return spawnReapCandidate{
@@ -294,6 +297,11 @@ func (r *spawnReaper) reapSpawnedCandidate(
 		}, true
 	}
 	return spawnReapCandidate{}, false
+}
+
+func (r *spawnReaper) preserveChild(lineage *store.SessionLineage, reason store.StopReason) bool {
+	return (reason == store.StopShutdown && r.recoveringParents.Load()) ||
+		session.SubagentSurvivesParentStop(lineage, reason)
 }
 
 func (r *spawnReaper) reap(
