@@ -14,6 +14,7 @@ import (
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/cases"
+	"github.com/compozy/compozy/internal/firsttask"
 	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/nativeapps"
 	"github.com/compozy/compozy/internal/providerproxy"
@@ -225,6 +226,8 @@ func fixedSchemaComponentName(typeOf reflect.Type) string {
 		return "Case" + typeOf.Name()
 	}
 	switch typeOf {
+	case reflect.TypeFor[firsttask.Option]():
+		return "FirstTaskOption"
 	case reflect.TypeFor[agentinstance.ProposalDisposition]():
 		return "AgentInstanceProposalDisposition"
 	case reflect.TypeFor[session.MCP]():

@@ -6,9 +6,9 @@ import (
 	"time"
 )
 
-func automationTriggerBundle(item TriggerRecord) outputBundle {
+func automationTriggerBundle(item *TriggerRecord) outputBundle {
 	return outputBundle{
-		jsonValue: item,
+		jsonValue: *item,
 		human: func() (string, error) {
 			return renderHumanBlocks(
 				renderHumanSection("Automation Trigger", automationTriggerHumanValues(item)),
@@ -38,7 +38,7 @@ func automationTriggerBundle(item TriggerRecord) outputBundle {
 	}
 }
 
-func automationTriggerHumanValues(item TriggerRecord) []keyValue {
+func automationTriggerHumanValues(item *TriggerRecord) []keyValue {
 	values := []keyValue{
 		{Label: "ID", Value: stringOrDash(item.ID)},
 		{Label: sessionProfileValue, Value: stringOrDash(item.ProfileName)},
@@ -79,7 +79,7 @@ func automationTriggerToonFields() []string {
 	}
 }
 
-func automationTriggerToonValues(item TriggerRecord) []string {
+func automationTriggerToonValues(item *TriggerRecord) []string {
 	return []string{
 		item.ID, item.ProfileName, item.Name, string(item.Scope), item.WorkspaceID, item.AgentName, item.Event,
 		strconv.FormatBool(item.Enabled), string(item.Source), formatAutomationRetry(item.Retry),

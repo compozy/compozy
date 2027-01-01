@@ -17,3 +17,6 @@ VALUES (
 	'f4e0af598701912cd0516d11908757cf6c4f7a694c3113922f1f77d0fbd8c80e',
 	'global', '', '', ''
 );
+
+INSERT INTO app_metadata(key,value,updated_at)
+VALUES ('agent_output.start',strftime('%Y-%m-%dT%H:%M:%f000000Z','now'),strftime('%Y-%m-%dT%H:%M:%f000000Z','now'));

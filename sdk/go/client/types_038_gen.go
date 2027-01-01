@@ -2,10 +2,54 @@
 
 package client
 
-import (
-	"encoding/json"
-	"time"
-)
+import "time"
+
+// SetupState is a daemon API value.
+type SetupState string
+
+// SideRuntimeOverrideInput is a daemon API value.
+type SideRuntimeOverrideInput struct {
+	Provider        string                    `json:"provider,omitempty"`
+	Model           string                    `json:"model,omitempty"`
+	ReasoningEffort Effort                    `json:"reasoning_effort,omitempty"`
+	Speed           Speed                     `json:"speed,omitempty"`
+	ACPOptions      []AgentACPOptionSelection `json:"acp_options,omitempty"`
+}
+
+// SignalSourceState is a daemon API value.
+type SignalSourceState struct {
+	Kind  WorkSignalKind `json:"kind"`
+	State string         `json:"state"`
+	Ref   string         `json:"ref,omitempty"`
+	Error string         `json:"error,omitempty"`
+}
+
+// SkillActionResponse is a daemon API value.
+type SkillActionResponse struct {
+	OK bool `json:"ok"`
+}
+
+// SkillActivationPayload is a daemon API value.
+type SkillActivationPayload struct {
+	Active  bool                           `json:"active"`
+	Reasons []SkillActivationReasonPayload `json:"reasons,omitempty"`
+}
+
+// SkillActivationReasonCode is a daemon API value.
+type SkillActivationReasonCode string
+
+// SkillActivationReasonPayload is a daemon API value.
+type SkillActivationReasonPayload struct {
+	Gate    string                    `json:"gate"`
+	Code    SkillActivationReasonCode `json:"code"`
+	Missing []string                  `json:"missing,omitempty"`
+	Message string                    `json:"message"`
+}
+
+// SkillContentResponse is a daemon API value.
+type SkillContentResponse struct {
+	Content string `json:"content"`
+}
 
 // SkillDiagnosticPayload is a daemon API value.
 type SkillDiagnosticPayload struct {
@@ -398,48 +442,4 @@ type StopSessionRequest struct {
 	IncludeChildren bool                 `json:"include_children,omitempty"`
 	Processes       SessionProcessPolicy `json:"processes,omitempty"`
 	Wait            *bool                `json:"wait"`
-}
-
-// StopWhenSpec is a daemon API value.
-// StopWhenSpec preserves its custom JSON wire representation.
-type StopWhenSpec = json.RawMessage
-
-// StrategyKind is a daemon API value.
-type StrategyKind string
-
-// StrategySpec is a daemon API value.
-// StrategySpec preserves its custom JSON wire representation.
-type StrategySpec = json.RawMessage
-
-// StrategyThreshold is a daemon API value.
-// StrategyThreshold preserves its custom JSON wire representation.
-type StrategyThreshold = json.RawMessage
-
-// StreamStats is a daemon API value.
-type StreamStats struct {
-	Viewers       int     `json:"viewers"`
-	Density       float64 `json:"density"`
-	Width         int     `json:"width"`
-	Height        int     `json:"height"`
-	FPS           float64 `json:"fps"`
-	MaxFPS        int     `json:"max_fps"`
-	FramesSent    uint64  `json:"frames_sent"`
-	FramesDropped uint64  `json:"frames_dropped"`
-	Screenshots   uint64  `json:"screenshots"`
-	CaptureP95MS  int64   `json:"capture_p95_ms"`
-	SendP95MS     int64   `json:"send_p95_ms"`
-	InputP95MS    int64   `json:"input_p95_ms"`
-	Backlogged    bool    `json:"backlogged"`
-}
-
-// StuckLoopExecutionPayload is a daemon API value.
-type StuckLoopExecutionPayload struct {
-	ExecutionID string `json:"execution_id"`
-	LoopRunID   string `json:"loop_run_id"`
-	Kind        string `json:"kind"`
-	NodeID      string `json:"node_id,omitempty"`
-	Status      string `json:"status"`
-	OriginKind  string `json:"origin_kind,omitempty"`
-	SessionID   string `json:"session_id,omitempty"`
-	AgeMillis   int64  `json:"age_ms"`
 }

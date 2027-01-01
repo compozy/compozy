@@ -64,26 +64,27 @@ func (e *TriggerEngine) filteredEvent(
 	if index < 0 {
 		return DiscardedEvent{}, nil
 	}
-	id, _ := env.Data[triggerDeliveryIDKey].(string)
-	if id == "" {
+	id, ok := env.Data[triggerDeliveryIDKey].(string)
+	if !ok || id == "" {
 		generated, err := store.NewID("evt")
 		if err != nil {
 			return DiscardedEvent{}, err
 		}
 		id = generated
 	}
-	title, _ := env.Data["title"].(string)
-	if title == "" {
+	title, ok := env.Data["title"].(string)
+	if !ok || title == "" {
 		title = env.Kind
 	}
-	summary, _ := env.Data["summary"].(string)
 	event := DiscardedEvent{
 		TriggerID:  t.ID,
 		DeliveryID: id,
 		At:         e.now().UTC(),
 		RuleIndex:  index,
 		Title:      title,
-		Summary:    summary,
+	}
+	if summary, ok := env.Data["summary"].(string); ok {
+		event.Summary = summary
 	}
 	route := discardRoute{
 		ProfileID:   t.ProfileID,

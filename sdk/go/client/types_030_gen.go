@@ -7,6 +7,25 @@ import (
 	"time"
 )
 
+// SessionChildrenPayload is a daemon API value.
+type SessionChildrenPayload struct {
+	Total    int `json:"total"`
+	NeedsYou int `json:"needs_you"`
+	Working  int `json:"working"`
+	Waiting  int `json:"waiting"`
+	InReview int `json:"in_review"`
+	Done     int `json:"done"`
+}
+
+// SessionCommandInvokeRequest is a daemon API value.
+type SessionCommandInvokeRequest struct {
+	Args                    string `json:"args,omitempty"`
+	AllowUnadvertised       bool   `json:"allow_unadvertised,omitempty"`
+	ExpectedCatalogRevision string `json:"expected_catalog_revision,omitempty"`
+	MessageID               string `json:"message_id,omitempty"`
+	IdempotencyKey          string `json:"idempotency_key,omitempty"`
+}
+
 // SessionCommandInvokeResponse is a daemon API value.
 type SessionCommandInvokeResponse struct {
 	SessionID       string `json:"session_id"`
@@ -422,25 +441,4 @@ type SessionEventPayload struct {
 // SessionEventsResponse is a daemon API value.
 type SessionEventsResponse struct {
 	Events []SessionEventPayload `json:"events"`
-}
-
-// SessionFailureHealthPayload is a daemon API value.
-type SessionFailureHealthPayload struct {
-	SessionID       string      `json:"session_id"`
-	AgentName       string      `json:"agent_name,omitempty"`
-	Provider        string      `json:"provider,omitempty"`
-	WorkspaceID     string      `json:"workspace_id,omitempty"`
-	State           string      `json:"state,omitempty"`
-	FailureKind     FailureKind `json:"failure_kind"`
-	Summary         string      `json:"summary,omitempty"`
-	CrashBundlePath string      `json:"crash_bundle_path,omitempty"`
-	UpdatedAt       time.Time   `json:"updated_at"`
-}
-
-// SessionFailurePayload is a daemon API value.
-type SessionFailurePayload struct {
-	Kind            FailureKind       `json:"kind"`
-	ReasonCode      FailureReasonCode `json:"reason_code,omitempty"`
-	Summary         string            `json:"summary,omitempty"`
-	CrashBundlePath string            `json:"crash_bundle_path,omitempty"`
 }

@@ -13,6 +13,8 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
+const runRunning = "running"
+
 var (
 	ErrInvalid     = errors.New("invalid_first_task")
 	ErrPreview     = errors.New("first_task_preview_changed")
@@ -153,7 +155,7 @@ func (s *Service) Start(ctx context.Context, scope *Scope, req *StartRequest) (R
 	case <-ctx.Done():
 		return Run{}, ctx.Err()
 	case a := <-result:
-		if a.err != nil || a.run.State != "running" {
+		if a.err != nil || a.run.State != runRunning {
 			<-job.done
 		}
 		return a.run, a.err
@@ -183,7 +185,8 @@ func (s *Service) execute(
 		return
 	}
 	reads := &acp.FirstTaskScope{Paths: []string{}}
-	prompt, err := task.input(ctx, scope, req, reads)
+	var notice string
+	prompt, err := task.input(ctx, scope, req, reads, &notice)
 	if err != nil {
 		reply(admission{err: err})
 		return
@@ -194,7 +197,7 @@ func (s *Service) execute(
 		return
 	}
 	run := Run{Reads: reads.Paths, ID: id, Profile: scope.Profile, Workspace: scope.Workspace, TaskID: req.TaskID,
-		Provider: scope.Agent.Provider, Model: scope.Agent.Model, State: "running"}
+		Provider: scope.Agent.Provider, Model: scope.Agent.Model, State: runRunning}
 	admitted := false
 	text, err := s.runner.RunFirstTask(ctx, scope.Profile, scope.Workspace, &scope.Agent, reads, prompt, func() error {
 		if err := s.Store.Insert(ctx, &run, req.Key); err != nil {
@@ -215,6 +218,9 @@ func (s *Service) execute(
 		return
 	}
 	text = strings.TrimSpace(text)
+	if text != "" && notice != "" {
+		text = notice + "\n\n" + text
+	}
 	switch {
 	case errors.Is(context.Cause(ctx), ErrUnavailable):
 		run.State, run.FailureCode = "interrupted", "interrupted"
@@ -239,7 +245,7 @@ func (s *Service) Cancel(ctx context.Context, profile, workspace, id string) (Ru
 	job := s.active[profile]
 	s.mu.Unlock()
 	run, err := s.Store.Get(ctx, profile, workspace, id)
-	if err != nil || run.State != "running" {
+	if err != nil || run.State != runRunning {
 		return run, err
 	}
 	if job == nil {

@@ -59,7 +59,7 @@ func scanAutomationTrigger(scanner rowScanner) (automation.Trigger, error) {
 		return automation.Trigger{}, fmt.Errorf("store: scan automation trigger: %w", err)
 	}
 
-	trigger.TemplateConfig = []byte(params)
+	trigger.TemplateConfig = storedTemplateConfig(params)
 	if err := decodeAutomationJSON(rules, &trigger.FilterRules, "trigger.filter_rules"); err != nil {
 		return automation.Trigger{}, err
 	}

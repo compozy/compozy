@@ -20,7 +20,7 @@ func followTime(t *time.Time) sql.NullInt64 {
 	return sql.NullInt64{Valid: true, Int64: t.UnixMilli()}
 }
 
-func followItem(row sqlcgen.AgentFollowUp) followups.Item {
+func followItem(row *sqlcgen.AgentFollowUp) followups.Item {
 	date := func(v sql.NullInt64) *time.Time {
 		if !v.Valid {
 			return nil
@@ -78,8 +78,8 @@ func (r *InstanceRepo) ListFollowUps(ctx context.Context, f followups.Filter) ([
 		return nil, err
 	}
 	items := make([]followups.Item, 0, len(rows))
-	for _, row := range rows {
-		items = append(items, followItem(row))
+	for i := range rows {
+		items = append(items, followItem(&rows[i]))
 	}
 	return items, nil
 }
@@ -88,7 +88,7 @@ func (r *InstanceRepo) GetFollowUp(ctx context.Context, id string) (followups.It
 	if errors.Is(err, sql.ErrNoRows) {
 		return followups.Item{}, followups.ErrNotFound
 	}
-	return followItem(row), err
+	return followItem(&row), err
 }
 
 // CheckFollowUpSource accepts previous main sessions, but never a descendant or another instance.
@@ -188,7 +188,7 @@ func (r *InstanceRepo) InsertFollowUp(ctx context.Context, item followups.Item) 
 		}
 		return err
 	})
-	return followItem(saved), created && err == nil, err
+	return followItem(&saved), created && err == nil, err
 }
 
 func (r *InstanceRepo) ChangeFollowUp(
@@ -206,7 +206,7 @@ func (r *InstanceRepo) ChangeFollowUp(
 			if err != nil {
 				return followups.Item{}, err
 			}
-			before := followItem(row)
+			before := followItem(&row)
 			item, err := before.Change(in, now)
 			if err != nil {
 				return followups.Item{}, err
@@ -255,7 +255,7 @@ func changeFollowUp(
 		}
 	}
 	row, err := q.GetFollowUp(ctx, before.ID)
-	return followItem(row), err
+	return followItem(&row), err
 }
 
 // Match people with the same Unicode case folding as the answer rules. SQLite NOCASE only folds ASCII.
@@ -264,7 +264,8 @@ func protectApprovalPeers(ctx context.Context, q *sqlcgen.Queries, before follow
 	if err != nil {
 		return err
 	}
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		if !before.ApprovalPeer(followItem(row)) {
 			continue
 		}
