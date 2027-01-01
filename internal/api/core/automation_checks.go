@@ -3,7 +3,9 @@ package core
 import (
 	"context"
 	"net/http"
+	"strings"
 
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	automationpkg "github.com/compozy/compozy/internal/automation"
 	profilepkg "github.com/compozy/compozy/internal/profile"
@@ -19,7 +21,7 @@ type AutomationChecks interface {
 }
 
 func allowAutomationPrecheck(c *gin.Context, check *automationpkg.Precheck) bool {
-	if !contract.PrecheckNeedsOperator(check) || projectOperator(c) {
+	if !automationpkg.NeedsPrecheckApproval(check) || projectOperator(c) {
 		return true
 	}
 	c.JSON(http.StatusForbidden, contract.ErrorPayload{
@@ -39,7 +41,7 @@ func (h *BaseHandlers) TestAutomationPrecheck(c *gin.Context) {
 		return
 	}
 	id := c.Param("id")
-	if _, err := automationCheckOwner(c.Request.Context(), manager, scope, id, ""); err != nil {
+	if _, err := h.automationCheckOwner(c, manager, scope, id, ""); err != nil {
 		h.respondError(c, StatusForAutomationError(err), err)
 		return
 	}
@@ -87,7 +89,7 @@ func (h *BaseHandlers) listAutomationDiscardedEvents(c *gin.Context, jobID, trig
 		return
 	}
 	ctx := c.Request.Context()
-	if _, err := automationCheckOwner(ctx, manager, scope, jobID, triggerID); err != nil {
+	if _, err := h.automationCheckOwner(c, manager, scope, jobID, triggerID); err != nil {
 		h.respondError(c, StatusForAutomationError(err), err)
 		return
 	}
@@ -102,7 +104,7 @@ func (h *BaseHandlers) listAutomationDiscardedEvents(c *gin.Context, jobID, trig
 func (h *BaseHandlers) ReplayAutomationDiscardedEvent(c *gin.Context) {
 	if !projectOperator(c) {
 		c.JSON(http.StatusForbidden, contract.ErrorPayload{
-			Code: operatorScopeDeniedCode, Error: "Only the operator can run a discarded event.",
+			Code: personOnlyErrorCode, Error: "Only the operator can run a discarded event.",
 		})
 		return
 	}
@@ -121,7 +123,7 @@ func (h *BaseHandlers) ReplayAutomationDiscardedEvent(c *gin.Context) {
 		h.respondError(c, StatusForAutomationError(err), err)
 		return
 	}
-	profileID, err := automationCheckOwner(ctx, manager, scope, event.JobID, event.TriggerID)
+	profileID, err := h.automationCheckOwner(c, manager, scope, event.JobID, event.TriggerID)
 	if err != nil {
 		h.respondError(c, StatusForAutomationError(err), err)
 		return
@@ -140,8 +142,9 @@ func (h *BaseHandlers) ReplayAutomationDiscardedEvent(c *gin.Context) {
 	c.JSON(http.StatusOK, contract.RunResponse{Run: payload})
 }
 
-func automationCheckOwner(ctx context.Context, manager AutomationManager, scope profilepkg.ReadScope,
+func (h *BaseHandlers) automationCheckOwner(c *gin.Context, manager AutomationManager, scope profilepkg.ReadScope,
 	jobID, triggerID string) (string, error) {
+	ctx := c.Request.Context()
 	if (jobID == "") == (triggerID == "") {
 		return "", automationpkg.ErrDiscardedEventNotFound
 	}
@@ -150,7 +153,7 @@ func automationCheckOwner(ctx context.Context, manager AutomationManager, scope 
 		if err != nil {
 			return "", err
 		}
-		if !scope.Matches(job.ProfileID) {
+		if !scope.Matches(job.ProfileID) || !h.canReadAutomationSource(c, job.WorkspaceID, job.ProfileID) {
 			return "", automationpkg.ErrJobNotFound
 		}
 		return job.ProfileID, nil
@@ -159,8 +162,32 @@ func automationCheckOwner(ctx context.Context, manager AutomationManager, scope 
 	if err != nil {
 		return "", err
 	}
-	if !scope.Matches(trigger.ProfileID) {
+	if !scope.Matches(trigger.ProfileID) || !h.canReadAutomationSource(c, trigger.WorkspaceID, trigger.ProfileID) {
 		return "", automationpkg.ErrTriggerNotFound
 	}
 	return trigger.ProfileID, nil
+}
+
+// Check the saved owner's workspace even when the caller supplies only an ID.
+func (h *BaseHandlers) canReadAutomationSource(c *gin.Context, workspaceID, profileID string) bool {
+	credentials := agentCallerCredentialsFromRequest(c)
+	if shell := strings.TrimSpace(c.GetHeader(agentidentity.HeaderShellSession)); shell != "" &&
+		shell != strings.TrimSpace(credentials.SessionID) {
+		return false
+	}
+	if !hasAgentCallerIdentityCredentials(credentials) {
+		return true
+	}
+	ctx := c.Request.Context()
+	caller, err := h.resolveAgentCaller(ctx, credentials, "automation.read")
+	if err != nil {
+		return false
+	}
+	if caller.Session.WorkspaceID == workspaceID && caller.Session.ProfileID == profileID {
+		return true
+	}
+	req := workspaceAccessRequestForCaller(caller, workspaceID)
+	req.Target.ProfileID = profileID
+	req.ReadOnly = true
+	return agentidentity.ValidateWorkspaceAccess(ctx, h.WorkspaceAccess, req) == nil
 }

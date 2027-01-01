@@ -118,6 +118,7 @@ O CompozyOS armazena os eventos dos gatilhos como strings. O runtime atual emite
 | `session.created`            | Observador do ciclo de vida da sessão | Iniciar um agente auxiliar quando uma sessão do workspace começar.               |
 | `session.stopped`            | Observador do ciclo de vida da sessão | Resumir o trabalho, reunir falhas ou agendar uma revisão posterior.              |
 | `hook.<hook_name>.completed` | Runtime de hooks                      | Continuar o trabalho após o término de um hook específico.                       |
+| `source.changed`             | Leitor do template                    | Enviar uma mudança ao gatilho responsável pelo leitor.                           |
 | `webhook`                    | Entrada de webhooks HTTP assinados    | Reagir a eventos de CI, deploy, incidentes ou repositórios de sistemas externos. |
 | `ext.*`                      | API de gatilhos de extensões          | Permitir que uma extensão publique sua própria família de eventos de automação.  |
 

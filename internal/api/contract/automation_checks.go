@@ -2,8 +2,6 @@ package contract
 
 import (
 	"encoding/json/jsontext"
-	"encoding/json/v2"
-	"strings"
 	"time"
 
 	automationpkg "github.com/compozy/compozy/internal/automation"
@@ -74,26 +72,4 @@ func AutomationDiscardedPayloads(events []automationpkg.DiscardedEvent) Automati
 		}
 	}
 	return AutomationDiscardedEventsResponse{Events: out}
-}
-
-// Saving new arguments or a new URL also changes what the operator approved.
-func PrecheckNeedsOperator(check *automationpkg.Precheck) bool {
-	if check == nil {
-		return false
-	}
-	switch strings.ToLower(strings.TrimSpace(check.Kind)) {
-	case "script", "mcp":
-		return true
-	case "http":
-		var args map[string]jsontext.Value
-		if len(check.With) > 0 && json.Unmarshal(check.With, &args) != nil {
-			return true
-		}
-		for key := range args {
-			if strings.EqualFold(key, "vault_ref") {
-				return true
-			}
-		}
-	}
-	return false
 }

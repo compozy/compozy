@@ -40,11 +40,8 @@ func TestAutomationCheckPatches(t *testing.T) {
 		})
 		next, err := contract.ApplyAutomationTriggerPatch(trigger, triggerPatch)
 		if err != nil || next.Enabled || next.Event != "source.changed" || next.TemplateID != "file.changed" ||
-			string(
-				next.TemplateConfig,
-			) != string(
-				check.With,
-			) || len(next.FilterRules) != 1 || next.FilterRules[0].Op != "contains" {
+			string(next.TemplateConfig) != string(check.With) ||
+			len(next.FilterRules) != 1 || next.FilterRules[0].Op != "contains" {
 			t.Fatalf("trigger = %+v, err = %v", next, err)
 		}
 	})
@@ -113,7 +110,7 @@ func TestAutomationCheckAccess(t *testing.T) {
 				nil,
 				map[string]string{key: "agent"},
 			)
-			if res.Code != http.StatusForbidden || !strings.Contains(res.Body.String(), operatorScopeDeniedCode) {
+			if res.Code != http.StatusForbidden || !strings.Contains(res.Body.String(), personOnlyErrorCode) {
 				t.Fatalf("replay = %d %s", res.Code, res.Body)
 			}
 		}
@@ -128,18 +125,43 @@ func TestAutomationCheckAccess(t *testing.T) {
 			t.Parallel()
 			router := newAutomationCoreTestRouter(t, stubAutomationManager{
 				AutomationChecks: automationCheckFixture{
-					event: automationpkg.DiscardedEvent{ID: "d", JobID: "job", FailedRule: "path contains readme"},
+					event: automationpkg.DiscardedEvent{
+						ID: "d", JobID: "job", FailedRule: "path contains readme",
+						Payload: []byte("secret-body"), Routing: "secret-route", DeliveryID: "secret-delivery",
+					},
 				},
 				GetJobFn: func(_ context.Context, id string) (automationpkg.Job, error) {
 					return automationpkg.Job{ID: id, ProfileID: store.DefaultProfileID}, nil
 				},
 			})
 			res := performAutomationCoreRequest(t, router, tc.method, tc.path, nil, nil)
-			if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), tc.contains) {
+			if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), tc.contains) ||
+				strings.Contains(res.Body.String(), "secret-") || strings.Contains(res.Body.String(), "payload") {
 				t.Fatalf("response = %d %s", res.Code, res.Body)
 			}
 		})
 	}
+	t.Run("Should hide another project in the same profile before a source read", func(t *testing.T) {
+		t.Parallel()
+		router := newAutomationCoreTestRouter(t, stubAutomationManager{
+			GetJobFn: func(_ context.Context, id string) (automationpkg.Job, error) {
+				return automationpkg.Job{
+					ID:          id,
+					ProfileID:   store.DefaultProfileID,
+					WorkspaceID: "ws_bbbbbbbbbbbbbbbb",
+				}, nil
+			},
+		}, withAutomationAgentCaller)
+		headers := map[string]string{agentidentity.HeaderSessionID: "managed", agentidentity.HeaderAgent: "coder"}
+		for _, route := range []struct{ method, path string }{
+			{"GET", "/automation/jobs/job/discarded"}, {"POST", "/automation/jobs/job/precheck/test"},
+		} {
+			res := performAutomationCoreRequest(t, router, route.method, route.path, nil, headers)
+			if res.Code != http.StatusNotFound {
+				t.Fatalf("response = %d %s", res.Code, res.Body)
+			}
+		}
+	})
 	t.Run("Should hide a foreign owner before a read or replay", func(t *testing.T) {
 		t.Parallel()
 		router := newAutomationCoreTestRouter(t, stubAutomationManager{
@@ -167,18 +189,7 @@ func TestAutomationPrecheckApproval(t *testing.T) {
 	} {
 		t.Run("Should refuse agent approval for "+check, func(t *testing.T) {
 			t.Parallel()
-			router := newAutomationCoreTestRouter(t, stubAutomationManager{}, func(c *BaseHandlerConfig) {
-				c.Sessions = sessionManagerStub{status: func(_ context.Context, id string) (*session.Info, error) {
-					return &session.Info{
-						ID:                   id,
-						AgentName:            "coder",
-						ProfileID:            store.DefaultProfileID,
-						State:                session.StateActive,
-						WorkspaceID:          "ws_aaaaaaaaaaaaaaaa",
-						EffectivePermissions: "approve-all",
-					}, nil
-				}}
-			})
+			router := newAutomationCoreTestRouter(t, stubAutomationManager{}, withAutomationAgentCaller)
 			headers := map[string]string{
 				agentidentity.HeaderShellSession: "managed",
 				agentidentity.HeaderSessionID:    "managed",
@@ -199,4 +210,17 @@ func TestAutomationPrecheckApproval(t *testing.T) {
 			}
 		})
 	}
+}
+
+func withAutomationAgentCaller(c *BaseHandlerConfig) {
+	c.Sessions = sessionManagerStub{status: func(_ context.Context, id string) (*session.Info, error) {
+		return &session.Info{
+			ID:                   id,
+			AgentName:            "coder",
+			ProfileID:            store.DefaultProfileID,
+			State:                session.StateActive,
+			WorkspaceID:          "ws_aaaaaaaaaaaaaaaa",
+			EffectivePermissions: "auto",
+		}, nil
+	}}
 }

@@ -265,6 +265,8 @@ func addAlwaysOnHardeningSchemas(t *testing.T, baseline map[string]any) {
 		tools.ErrorCodeAgentInstanceStarting,
 		tools.ErrorCodeOperationUncertain,
 		tools.ErrorCodeOperationProofRequired,
+		tools.ErrorCodePrecheckPrivateAddress,
+		tools.ErrorCodePrecheckNotApproved,
 	} {
 		if addToolErrorCode(baseline, string(code)) == 0 {
 			t.Fatal("approved agent instance tool errors: no historical tool error enums found")

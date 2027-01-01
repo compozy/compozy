@@ -350,6 +350,8 @@ func StatusForAutomationError(err error) int {
 		return http.StatusRequestEntityTooLarge
 	}
 	switch {
+	case diagnosticCodeFromError(err) == "source_params_invalid":
+		return http.StatusBadRequest
 	case errors.Is(err, automationpkg.ErrJobExpired):
 		return http.StatusConflict
 	case errors.Is(err, automationpkg.ErrPrecheckNotApproved), errors.Is(err, automationpkg.ErrPrecheckPrivateAddress),

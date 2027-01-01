@@ -1944,8 +1944,11 @@ func TestNativeAutomationPrecheckApproval(t *testing.T) {
 				}, nil
 			},
 		}}, nativeApproveAllPolicyInputs())
-		for _, id := range []toolspkg.ToolID{toolspkg.ToolIDAutomationPrecheckTest, toolspkg.ToolIDAutomationDiscardedEvents} {
-			_, err := registry.Call(t.Context(), toolspkg.Scope{Operator: true}, toolspkg.CallRequest{
+		scope := toolspkg.Scope{ActorKind: string(workspaceaccess.ActorDaemon), WorkspaceID: "project"}
+		for _, id := range []toolspkg.ToolID{
+			toolspkg.ToolIDAutomationPrecheckTest, toolspkg.ToolIDAutomationDiscardedEvents,
+		} {
+			_, err := registry.Call(t.Context(), scope, toolspkg.CallRequest{
 				ToolID: id, Input: json.RawMessage(`{"workspace":"project","job_id":"job"}`),
 			})
 			if denied, ok := errors.AsType[*toolspkg.ToolError](err); !ok || denied.Code != toolspkg.ErrorCodeNotFound {

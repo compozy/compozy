@@ -157,6 +157,7 @@ CompozyOS stores trigger events as strings. The current runtime emits these buil
 | `session.created`            | Session lifecycle observer  | Start a helper agent when a workspace session begins.                      |
 | `session.stopped`            | Session lifecycle observer  | Summarize work, collect failures, or schedule follow-up review.            |
 | `hook.<hook_name>.completed` | Hook runtime                | Continue work after a named hook completes.                                |
+| `source.changed`             | Template reader             | Send a change to the trigger that owns the reader.                         |
 | `webhook`                    | Signed HTTP webhook ingress | React to CI, deploy, incident, or repository events from external systems. |
 | `ext.*`                      | Extension trigger API       | Let an extension publish its own automation event family.                  |
 

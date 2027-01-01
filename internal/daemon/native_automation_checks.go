@@ -11,10 +11,10 @@ import (
 )
 
 func nativeAutomationCheckAccess(id toolspkg.ToolID, scope toolspkg.Scope, check *automationpkg.Precheck) error {
-	if scope.HumanOperator() || !contract.PrecheckNeedsOperator(check) {
+	if scope.HumanOperator() || !automationpkg.NeedsPrecheckApproval(check) {
 		return nil
 	}
-	denied := toolspkg.NewToolError(toolspkg.ErrorCode("precheck_not_approved"), id,
+	denied := toolspkg.NewToolError(toolspkg.ErrorCodePrecheckNotApproved, id,
 		"Only the operator can save this precheck.", toolspkg.ErrToolDenied, toolspkg.ReasonAutomationScopeForbidden)
 	denied.HTTPStatus, denied.PublicMessage = 403, denied.Message
 	return denied
