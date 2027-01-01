@@ -57,12 +57,14 @@ type DaemonReloadTimeoutsConfig struct {
 }
 
 type DaemonRestartConfig struct {
-	AskAfter time.Duration `toml:"ask_after"`
+	// A partial daemon settings payload omits this section. An explicit zero is invalid.
+	configured bool
+	AskAfter   time.Duration `toml:"ask_after"`
 }
 
 func defaultDaemonConfig(homePaths HomePaths) DaemonConfig {
 	return DaemonConfig{
-		Restart:                             DaemonRestartConfig{AskAfter: time.Hour},
+		Restart:                             DaemonRestartConfig{AskAfter: time.Hour, configured: true},
 		KeepAwake:                           KeepAwakeOff,
 		ShutdownGrace:                       30 * time.Second,
 		Socket:                              homePaths.DaemonSocket,
@@ -86,7 +88,8 @@ func (c DaemonConfig) Validate() error {
 	if err := ValidateKeepAwake(c.KeepAwake); err != nil {
 		return err
 	}
-	if c.Restart.AskAfter < 5*time.Minute || c.Restart.AskAfter > 24*time.Hour {
+	if (c.Restart.configured || c.Restart.AskAfter != 0) &&
+		(c.Restart.AskAfter < 5*time.Minute || c.Restart.AskAfter > 24*time.Hour) {
 		return ValidationError{Path: "daemon.restart.ask_after", Message: "must be between 5m and 24h"}
 	}
 	if c.ShutdownGrace < 0 || c.ShutdownGrace > 5*time.Minute {
