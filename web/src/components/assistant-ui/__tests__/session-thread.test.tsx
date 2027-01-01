@@ -920,6 +920,50 @@ describe("SessionThread transcript states", () => {
     expect(screen.queryByText(/429/)).not.toBeInTheDocument();
   });
 
+  // Invariant: one interrupted turn has one restart row, also when the restart cut it before its
+  // first token, and that row says how the turn ended when the outcome arrives in a later message.
+  // Owner: thread rendering, canonical SessionThread transcript-state suite.
+  it("Should show the outcome of an interrupted turn on the row of its interruption", async () => {
+    const restartEvent = (id: string, type: string): SessionMessage =>
+      ({
+        id,
+        role: "assistant",
+        parts: [
+          {
+            type: "data-compozy-event",
+            data: { type, turn_id: "turn-1", raw: { interrupted_at: "2026-07-07T18:21:00Z" } },
+          },
+        ],
+      }) as SessionMessage;
+    const text = (id: string, role: "user" | "assistant", value: string): SessionMessage =>
+      ({ id, role, parts: [{ type: "text", text: value }] }) as SessionMessage;
+    const cut = [
+      text("user-1", "user", "Migrate the coupon tests"),
+      restartEvent("cut-1", "session.restart_interrupted"),
+    ];
+    const view = renderThreadState({
+      status: "success",
+      messages: toReadonlyThreadMessages(cut),
+    });
+    const row = await screen.findByTestId("session-restart");
+    expect(row).toHaveTextContent("Interrupted by a restart");
+    expect(row).not.toHaveTextContent("The agent continued.");
+
+    view.rerenderWith({
+      messages: toReadonlyThreadMessages([
+        ...cut,
+        text("user-2", "user", "Continue the work"),
+        restartEvent("resumed-1", "session.restart_resumed"),
+        text("reply-2", "assistant", "All six coupon tests are migrated."),
+      ]),
+    });
+    expect(await screen.findByText("All six coupon tests are migrated.")).toBeInTheDocument();
+    expect(screen.getByTestId("session-restart")).toHaveTextContent("The agent continued.");
+    expect(document.querySelector('[data-message-id="cut-1"]')).toContainElement(
+      screen.getByTestId("session-restart")
+    );
+  });
+
   // Invariant (S18): an observed compaction is a `system` message the thread renders
   // as one visible row per compaction id, and a later projection of the same id
   // updates that row in place — never a second row, never a dropped one.
