@@ -176,6 +176,30 @@ func TestDesktopInput(t *testing.T) {
 			}
 		})
 	})
+	t.Run("Should reserve installed apps and active input for the operator", func(t *testing.T) {
+		t.Parallel()
+		svc, a, _ := inputFixture(t, func(context.Context, Command) (Result, error) {
+			return Result{Status: &Status{
+				State:       "permission_missing",
+				Permission:  "screen_recording",
+				Permissions: &Permissions{Accessibility: true, ScreenRecording: false, InputMonitoring: new(true)},
+				Apps: []App{
+					{AppID: "com.apple.Terminal", DisplayName: "Terminal"},
+					{AppID: editor, DisplayName: "TextEdit"},
+				},
+			}}, nil
+		})
+		svc.active = &Activity{AgentName: "other", AppID: editor, DisplayName: "TextEdit"}
+		if status := svc.Status(t.Context(), a); len(status.Apps) != 0 || status.Active != nil {
+			t.Fatal("the agent saw the app list or another agent")
+		}
+		status := svc.Status(t.Context(), Scope{Operator: true})
+		if status.Permissions == nil || !status.Permissions.Accessibility || status.Permissions.ScreenRecording ||
+			status.Permission != "screen_recording" || len(status.Apps) != 2 || status.Apps[0].Refusal != "terminal" ||
+			status.Apps[1].Refusal != "" || status.Active == nil || status.Active.AgentName != "other" {
+			t.Fatalf("operator status = %+v", status)
+		}
+	})
 	t.Run("Should reject oversized snapshots and omit unrequested images", func(t *testing.T) {
 		t.Parallel()
 		svc := new(Service)

@@ -49,7 +49,7 @@ func nativeAppRequest(ctx context.Context, svc *nativeapps.Service, sessions cor
 	if svc == nil {
 		return fail(nativeapps.Disabled("desktop_app_required"))
 	}
-	if scope.AllProfiles || scope.Operator || scope.Automation || actor.SessionID == "" || sessions == nil ||
+	if scope.AllProfiles || scope.Operator || actor.SessionID == "" || sessions == nil ||
 		req.SessionID != actor.SessionID || req.ForwardComputer != "" {
 		return fail(nativeapps.Denied())
 	}

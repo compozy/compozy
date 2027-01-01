@@ -94,11 +94,12 @@ func (h *BaseHandlers) nativeAppOperation(op string) gin.HandlerFunc {
 		var result nativeapps.Result
 		switch op {
 		case "allow", "revoke":
-			app := nativeapps.App{AppID: c.Query("app_id")}
-			if op == "allow" && c.ShouldBindJSON(&app) != nil {
+			change := nativeapps.PermissionRequest{AppID: c.Query("app_id")}
+			if op == "allow" && c.ShouldBindJSON(&change) != nil {
 				nativeAppFailure(c, nativeapps.Denied())
 				return
 			}
+			app := nativeapps.App{AppID: change.AppID, Access: change.Access}
 			err = h.NativeApps.Change(ctx, a, app, op == "revoke")
 			if err == nil {
 				result.Grants, err = h.NativeApps.Grants(ctx, a)

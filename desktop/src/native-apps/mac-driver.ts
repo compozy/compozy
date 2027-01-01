@@ -9,6 +9,7 @@ import {
   capture,
   guard,
   installed,
+  missingPermission,
   permissions,
   processIdentity,
   stale,
@@ -19,6 +20,7 @@ import type { App, Command, Result } from "./protocol";
 
 interface Status {
   state: string;
+  permissions?: Awaited<ReturnType<typeof permissions>>;
   permission?: string;
   apps: App[];
 }
@@ -209,11 +211,12 @@ export class MacDriver {
     try {
       service = await this.connect();
       const { call } = service;
-      const permission = await permissions(call);
+      const grants = await permissions(call);
+      const permission = missingPermission(grants);
       const apps = await installed(call);
       return permission
-        ? { state: "permission_missing", permission, apps }
-        : { state: "ready", apps };
+        ? { state: "permission_missing", permission, permissions: grants, apps }
+        : { state: "ready", permissions: grants, apps };
     } catch {
       if (service && this.service === service) await this.close();
       return { state: "driver_stopped", apps: [] };
@@ -231,7 +234,7 @@ export class MacDriver {
         if (this.generation !== generation || this.service !== service) stale();
         check();
       };
-      if (await permissions(call)) throw new Error("permission_missing");
+      if (missingPermission(await permissions(call))) throw new Error("permission_missing");
       if (request.op === "windows") {
         const identity = await processIdentity(request.app_id);
         return { windows: await windowsFor(call, identity.pid) };

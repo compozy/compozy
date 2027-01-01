@@ -84,7 +84,7 @@ func newNativeAppsCommand(deps commandDeps) *cobra.Command {
 			}
 			switch spec.method {
 			case http.MethodPut:
-				body = nativeapps.App{AppID: in.AppID, Access: access}
+				body = nativeapps.PermissionRequest{AppID: in.AppID, Access: access}
 			case http.MethodPost:
 				body = in
 			default:

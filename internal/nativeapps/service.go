@@ -140,6 +140,7 @@ func (s *Service) Status(ctx context.Context, a Scope) Status {
 	default:
 		status.State = "driver_stopped"
 	}
+	status.Permissions = info.Permissions
 	status.Permission = info.Permission
 	if a.Operator {
 		status.Apps = info.Apps

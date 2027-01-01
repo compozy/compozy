@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/compozy/compozy/internal/nativeapps"
 	"github.com/compozy/compozy/internal/tools"
 )
 
@@ -253,6 +254,7 @@ func addAlwaysOnHardeningSchemas(t *testing.T, baseline map[string]any) {
 		tools.ErrorCodeAgentInstanceNotFound,
 		tools.ErrorCodeAgentInstanceStarting,
 		tools.ErrorCodeOperationUncertain,
+		nativeapps.Unavailable, nativeapps.NotAllowed, nativeapps.Active, nativeapps.Stale,
 		tools.ErrorCodeOperationProofRequired,
 	} {
 		if addToolErrorCode(baseline, string(code)) == 0 {

@@ -14,7 +14,7 @@ func nativeAppOperations() []OperationSpec {
 	}{
 		{"GET", "status", "nativeAppStatus", "Read desktop app availability", nil},
 		{"GET", "grants", "nativeAppGrants", "List desktop app permissions", nil},
-		{"PUT", "grants", "nativeAppAllow", "Permit a desktop app for one agent", nativeapps.App{}},
+		{"PUT", "grants", "nativeAppAllow", "Permit a desktop app for one agent", nativeapps.PermissionRequest{}},
 		{"DELETE", "grants", "nativeAppRevoke", "Remove one desktop app permission", nil},
 		{"GET", "windows", "nativeAppWindows", "List windows of a permitted app", nil},
 		{"POST", "open", "nativeAppOpen", "Open a permitted desktop app", nativeapps.Input{}},

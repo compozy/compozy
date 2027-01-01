@@ -76,8 +76,17 @@ class DesktopInput {
       this.current ??= driver.status().finally(() => {
         this.current = undefined;
       });
-      const status = await this.current;
-      if (driver === this.driver) this.cached = status;
+      const current = await this.current;
+      if (driver !== this.driver) return { status: { state: "driver_stopped", apps: [] } };
+      const status = { ...current };
+      if (current.permissions && (this.ready || this.failed)) {
+        status.permissions = {
+          ...current.permissions,
+          input_monitoring:
+            this.ready && !this.failed && current.permissions.input_monitoring !== false,
+        };
+      }
+      this.cached = status;
       if (status.state !== "ready") return { status };
       if (this.failed)
         return {

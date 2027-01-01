@@ -10,6 +10,12 @@ type Scope struct {
 	Operator, Remote                             bool
 }
 
+// PermissionRequest excludes display names and refusal reasons supplied by the desktop.
+type PermissionRequest struct {
+	AppID  string `json:"app_id"`
+	Access string `json:"access"`
+}
+
 type App struct {
 	AppID       string `json:"app_id"`
 	DisplayName string `json:"display_name"`
@@ -60,14 +66,21 @@ type Snapshot struct {
 	Image            string    `json:"image,omitempty"`
 	Truncated        bool      `json:"truncated,omitzero"`
 }
+type Permissions struct {
+	Accessibility   bool  `json:"accessibility"`
+	ScreenRecording bool  `json:"screen_recording"`
+	InputMonitoring *bool `json:"input_monitoring,omitzero"`
+}
+
 type Status struct {
-	State      string    `json:"state"`
-	Enabled    bool      `json:"enabled"`
-	Platform   string    `json:"platform"`
-	Permission string    `json:"permission,omitempty"`
-	Apps       []App     `json:"apps,omitempty"`
-	Active     *Activity `json:"active,omitempty"`
-	Refusals   uint64    `json:"refusals,omitzero"`
+	State       string       `json:"state"`
+	Enabled     bool         `json:"enabled"`
+	Platform    string       `json:"platform"`
+	Permissions *Permissions `json:"permissions,omitempty"`
+	Permission  string       `json:"permission,omitempty"`
+	Apps        []App        `json:"apps,omitempty"`
+	Active      *Activity    `json:"active,omitempty"`
+	Refusals    uint64       `json:"refusals,omitzero"`
 }
 type Activity struct {
 	AgentName   string `json:"agent_name"`

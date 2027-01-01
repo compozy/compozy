@@ -141,6 +141,7 @@ describe("MacDriver", () => {
     state.screen = false;
     expect(await driver.status()).toEqual({
       state: "permission_missing",
+      permissions: { accessibility: true, screen_recording: false },
       permission: "screen_recording",
       apps: [
         { app_id: "org.example.Other", display_name: "Other" },

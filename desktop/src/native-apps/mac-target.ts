@@ -9,11 +9,21 @@ export function stale(): never {
   throw new Error("stale_target");
 }
 
-export async function permissions(call: Call): Promise<string | undefined> {
+export async function permissions(call: Call) {
   const { data } = await call("check_permissions", { prompt: false });
-  if (data.accessibility !== true) return "accessibility";
-  if (data.screen_recording !== true) return "screen_recording";
-  if (data.input_monitoring === false) return "input_monitoring";
+  return {
+    accessibility: data.accessibility === true,
+    screen_recording: data.screen_recording === true,
+    ...(typeof data.input_monitoring === "boolean"
+      ? { input_monitoring: data.input_monitoring }
+      : {}),
+  };
+}
+
+export function missingPermission(state: Awaited<ReturnType<typeof permissions>>) {
+  if (!state.accessibility) return "accessibility";
+  if (!state.screen_recording) return "screen_recording";
+  if (state.input_monitoring === false) return "input_monitoring";
   return undefined;
 }
 
