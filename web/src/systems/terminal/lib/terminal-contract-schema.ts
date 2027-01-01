@@ -80,6 +80,7 @@ export type GeneratedTerminalErrorCode = Extract<
   | `recording_${string}`
   | `ticket_${string}`
   | "invalid_cwd"
+  | "run_again_unavailable"
   | "timeout_out_of_range"
   | "generation_fenced"
   | "approval_rejected"
@@ -101,6 +102,9 @@ export const terminalErrorCodeSchema = closedGeneratedEnum<GeneratedTerminalErro
   "terminal_limit_reached",
   "subscriber_limit_reached",
   "terminal_exited",
+  "terminal_run_changed",
+  "terminal_running",
+  "run_again_unavailable",
   "terminal_activity_changed",
   "terminal_expired",
   "terminal_interactive_unavailable",
