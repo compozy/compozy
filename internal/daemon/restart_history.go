@@ -87,12 +87,12 @@ func (d *Daemon) recordBoot(ctx context.Context, state *bootState, db *globaldb.
 	}
 
 	now := d.currentTime().UTC()
-	kind := "system"
+	kind := systemExit
 	switch {
 	case h.Exit == operatorExit:
-		kind = "operator_stop"
+		kind = store.RestartOperatorStop
 	case h.Exit == plannedExit || d.bootRestartOperationID() != "":
-		kind = "planned"
+		kind = plannedExit
 	case h.PID != 0 && h.Exit == "":
 		kind = "crash"
 		state.restartCrashAt, err = db.LastRestartHeartbeat(ctx)
@@ -136,8 +136,8 @@ func (state *bootState) openRestartLedger(
 	if state.restartPaused {
 		pause = "crash_loop"
 	}
-	if kind == "operator_stop" {
-		pause = "operator_stop"
+	if kind == store.RestartOperatorStop {
+		pause = store.RestartOperatorStop
 	}
 	return db.AttachRestartInterruptions(ctx, state.restartID, pause)
 }

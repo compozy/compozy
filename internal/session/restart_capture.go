@@ -139,7 +139,7 @@ func (m *Manager) captureRestartInterruption(ctx context.Context, meta *store.Se
 			return err
 		}
 		if HasBlockingInteraction(interactions) {
-			checkpoint.Reason = "pending_interaction"
+			checkpoint.Reason = restartPendingInteractionReason
 		}
 	}
 	return m.appendRestartEvent(ctx, meta, restartInterruptedEvent, checkpoint, "Interrupted by CompozyOS restart.")

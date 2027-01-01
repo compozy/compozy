@@ -71,6 +71,9 @@ func CanonicalBadge(input BadgeInputs) Badge {
 	if terminal && terminalFailureKind(input.Failure) {
 		return seenFailureBadge(input)
 	}
+	if terminal && input.WaitingForQuota {
+		return stoppedBadge(input)
+	}
 	if badge := interruptionBadge(input); badge != "" {
 		return badge
 	}
@@ -319,12 +322,12 @@ func waitingForQuota(info *Info) bool {
 func interruptionBadge(input BadgeInputs) Badge {
 	if input.Restart != nil && !input.WaitingForQuota {
 		switch input.Restart.phase {
-		case "asking":
+		case store.InterruptionAsking:
 			if !input.SuppressRestartAttention && !input.BlockersAcknowledged {
 				return BadgeWaitingForInput
 			}
 			return BadgeIdle
-		case "unchecked":
+		case store.InterruptionUnchecked:
 			return BadgeIdle
 		}
 		switch input.Restart.State {

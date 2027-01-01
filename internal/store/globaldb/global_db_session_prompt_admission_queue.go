@@ -113,7 +113,7 @@ func enqueueAdmittedSessionInputInTransaction(
 		return err
 	}
 	if claim := admissionReq.Interruption; claim != nil {
-		if err := claimInterruptionInput(ctx, exec, claim, inserted, admissionReq.Now); err != nil {
+		if err := claimInterruptionInput(ctx, exec, claim, &inserted, admissionReq.Now); err != nil {
 			return err
 		}
 	}

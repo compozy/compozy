@@ -15,7 +15,7 @@ func (m *Manager) recordCanceledRestart(
 	meta *store.SessionMeta,
 	checkpoint store.SessionRestartCheckpoint,
 ) error {
-	checkpoint.Reason = "turn_canceled"
+	checkpoint.Reason = restartTurnCanceledReason
 	return m.appendRestartEvent(ctx, meta, restartSkippedEvent, checkpoint, "Turn canceled.")
 }
 
@@ -37,8 +37,14 @@ func (m *Manager) pendingRestartCheckpoint(
 	// A committed claim belongs to queue recovery, even if the daemon died before dispatch.
 	if repo := m.interruptions(); repo != nil {
 		row, err := repo.SessionInterruption(ctx, meta.ID, interruptionID(meta.ID, checkpoint.TurnID))
-		if err != nil || row != nil && (row.State == "claimed" || row.State == "continued" || row.State == "closed") {
+		if err != nil {
 			return checkpoint, false, err
+		}
+		if row != nil {
+			switch row.State {
+			case store.InterruptionClaimed, store.InterruptionContinued, store.InterruptionClosed:
+				return checkpoint, false, nil
+			}
 		}
 	}
 	settled, err := m.restartOutcomeRecorded(ctx, meta.ID, checkpoint.TurnID)
@@ -88,7 +94,7 @@ func (m *Manager) qualifyPendingRestart(
 			return checkpoint, false, err
 		}
 		if event.PromptStopReason.Valid() && !restartShutdownTerminal(event) {
-			checkpoint.Reason = "turn_completed"
+			checkpoint.Reason = restartTurnCompletedReason
 		}
 	}
 	return checkpoint, m.bootProcessesCheckpoint(meta, checkpoint), nil

@@ -472,6 +472,7 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"POST /api/session-moves/:move_id/confirm",
 			"POST /api/session-moves/requests/:request_id/dismiss",
 			"GET /api/sessions/:session_id",
+			"POST /api/sessions/:session_id/continue-interrupted",
 			"GET /api/sessions/:session_id/owner",
 			"GET /api/sessions/:session_id/release-checkout/preview",
 			"POST /api/sessions/:session_id/release-checkout",
