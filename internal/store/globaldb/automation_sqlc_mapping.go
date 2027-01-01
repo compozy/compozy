@@ -196,7 +196,7 @@ func automationTriggerUpdateParams(trigger automation.Trigger) (sqlcgen.UpdateAu
 	}, nil
 }
 
-func automationTriggerFromGenerated(row sqlcgen.AutomationTrigger) (automation.Trigger, error) {
+func automationTriggerFromGenerated(row *sqlcgen.AutomationTrigger) (automation.Trigger, error) {
 	trigger := automation.Trigger{
 		TemplateID: row.TemplateID, TemplateConfig: []byte(row.TemplateConfigJson),
 		GrantCeiling:        row.GrantCeiling,
@@ -344,12 +344,12 @@ func automationSQLiteBool(value any) (bool, error) {
 	}
 }
 
-func automationTriggerFromHydrated(row sqlcgen.HydrateAutomationTriggerCatalogRow) (automation.Trigger, error) {
+func automationTriggerFromHydrated(row *sqlcgen.HydrateAutomationTriggerCatalogRow) (automation.Trigger, error) {
 	enabled, err := automationSQLiteBool(row.Enabled)
 	if err != nil {
 		return automation.Trigger{}, err
 	}
-	return automationTriggerFromGenerated(sqlcgen.AutomationTrigger{
+	return automationTriggerFromGenerated(&sqlcgen.AutomationTrigger{
 		TemplateID: row.TemplateID, TemplateConfigJson: row.TemplateConfigJson, FilterRulesJson: row.FilterRulesJson,
 		TargetInstanceScope: row.TargetInstanceScope,
 		GrantCeiling:        row.GrantCeiling, ProfileID: row.ProfileID,

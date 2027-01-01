@@ -29,12 +29,12 @@ func (s *Service) Routine(
 	digest := model.ConfigIDDigest(profile, workspace, key)
 	title := localized(locale, task.title, task.pt)
 	prompt := "Review the tracked project files. " + task.prompt
-	if task.goal != "project" {
+	if task.goal != goalProject {
 		prompt = "Ask me for the current text. " + task.prompt
 	}
 	if locale == "pt-BR" {
 		prompt = "Revise os arquivos rastreados do projeto. " + task.pt + "."
-		if task.goal != "project" {
+		if task.goal != goalProject {
 			prompt = "Peça o texto atual. " + task.pt + "."
 		}
 	}

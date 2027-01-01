@@ -23,7 +23,10 @@ func bootFirstTasks(ctx context.Context, state *bootState, cleanup *bootCleanup)
 	if !ok {
 		return nil
 	}
-	suggestions, _ := state.registry.(firsttask.Suggestions)
+	var suggestions firsttask.Suggestions
+	if candidate, ok := state.registry.(firsttask.Suggestions); ok {
+		suggestions = candidate
+	}
 	service := firsttask.New(repo, runner, suggestions)
 	state.runtimeWorkers.firstTasks = service
 	state.deps.FirstTasks = service

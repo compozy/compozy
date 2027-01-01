@@ -35,7 +35,10 @@ func (m *Manager) TriggerTemplates(ctx context.Context) ([]TriggerTemplate, erro
 			),
 		},
 	}
-	scope, _ := ctx.Value(templateScopeKey{}).(source.CatalogScope)
+	scope, ok := ctx.Value(templateScopeKey{}).(source.CatalogScope)
+	if !ok {
+		scope = source.CatalogScope{}
+	}
 	extra, err := m.extensionTemplates(ctx, scope)
 	if err != nil {
 		return nil, err
@@ -62,7 +65,7 @@ func (m *Manager) extensionTemplates(ctx context.Context, scope source.CatalogSc
 
 func (m *Manager) templateOwner(ctx context.Context, t *Trigger) (PrecheckOwner, error) {
 	o := PrecheckOwner{
-		Kind:        "trigger",
+		Kind:        triggerOwnerKind,
 		ID:          t.ID,
 		ProfileID:   t.ProfileID,
 		WorkspaceID: t.WorkspaceID,
@@ -165,7 +168,7 @@ func (m *Manager) pollTemplate(ctx context.Context, e *TriggerEngine, reg *Trigg
 		}
 		return err
 	}
-	if result.Result != "changed" {
+	if result.Result != precheckChanged {
 		return nil
 	}
 	for index, item := range result.Items {
@@ -274,8 +277,8 @@ func (m *Manager) deliverTemplateItem(
 }
 
 func templateDelivered(run *Run) bool {
-	eventID, _ := run.Metadata["instance_event_id"].(string)
-	if eventID != "" || run.SessionID != "" || run.LoopRunID != "" {
+	eventID, ok := run.Metadata["instance_event_id"].(string)
+	if (ok && eventID != "") || run.SessionID != "" || run.LoopRunID != "" {
 		return true
 	}
 	if strings.Contains(run.Error, "instance_moving") {
@@ -289,7 +292,7 @@ func (m *Manager) templateDisabledReason(ctx context.Context, t *Trigger) error 
 	if !ok || t.Enabled || t.TemplateID == "" {
 		return nil
 	}
-	pos, err := repo.AutomationPosition(ctx, "trigger", t.ID)
+	pos, err := repo.AutomationPosition(ctx, triggerOwnerKind, t.ID)
 	if err != nil {
 		return err
 	}
@@ -310,7 +313,7 @@ func (m *Manager) recordTemplateProgress(
 	if !ok {
 		return errors.New("automation: trigger position storage is unavailable")
 	}
-	p, err := repo.AutomationPosition(ctx, "trigger", id)
+	p, err := repo.AutomationPosition(ctx, triggerOwnerKind, id)
 	if err != nil {
 		return err
 	}

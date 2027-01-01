@@ -218,8 +218,8 @@ func hydrateAutomationTriggerCatalogPage(
 	if err != nil {
 		return nil, fmt.Errorf("store: hydrate automation trigger catalog page: %w", err)
 	}
-	for _, row := range rows {
-		trigger, scanErr := automationTriggerFromHydrated(row)
+	for i := range rows {
+		trigger, scanErr := automationTriggerFromHydrated(&rows[i])
 		if scanErr != nil {
 			return nil, scanErr
 		}

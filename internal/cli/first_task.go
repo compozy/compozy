@@ -16,7 +16,10 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const firstTaskPath = "/api/first-tasks"
+const (
+	firstTaskPath    = "/api/first-tasks"
+	firstTaskRunVerb = "run"
+)
 
 type firstTaskClient interface {
 	doJSONWithWait(context.Context, time.Duration, string, string, url.Values, any, any) error
@@ -35,7 +38,7 @@ func newFirstTaskCommand(deps commandDeps) *cobra.Command {
 		use, short string
 		args       cobra.PositionalArgs
 	}{
-		{"list", "Preview first tasks and their inputs", cobra.NoArgs},
+		{cliListVerb, "Preview first tasks and their inputs", cobra.NoArgs},
 		{"run <task-id>", "Run a task after confirmation", cobra.ExactArgs(1)},
 		{"show <run-id>", "Show the first task result", cobra.ExactArgs(1)},
 		{"cancel <run-id>", "Cancel a first task", cobra.ExactArgs(1)},
@@ -45,10 +48,10 @@ func newFirstTaskCommand(deps commandDeps) *cobra.Command {
 		cmd := &cobra.Command{Use: spec.use, Short: spec.short, Args: spec.args,
 			RunE: func(cmd *cobra.Command, args []string) error { return flags.execute(cmd, deps, args) }}
 		cmd.Flags().StringVar(&flags.workspace, "workspace", "", "Project name or ID for the first task")
-		if cmd.Name() == "list" || cmd.Name() == "run" {
+		if cmd.Name() == cliListVerb || cmd.Name() == firstTaskRunVerb {
 			cmd.Flags().StringVar(&flags.provider, "provider", "", "Provider for the first task")
 		}
-		if cmd.Name() == "run" {
+		if cmd.Name() == firstTaskRunVerb {
 			cmd.Flags().BoolVar(&flags.yes, "yes", false, "Confirm the preview and provider credit use")
 			cmd.Flags().StringVar(&flags.key, "idempotency-key", "", "Repeat a request with the same key")
 		}
@@ -81,12 +84,12 @@ func (f *firstTaskFlags) execute(cmd *cobra.Command, deps commandDeps, args []st
 	}
 	ctx := withClientAgentShell(cmd.Context(), deps)
 	switch cmd.Name() {
-	case "list", "run":
+	case cliListVerb, firstTaskRunVerb:
 		var catalog contract.FirstTaskCatalog
 		if err := transport.doJSONWithWait(ctx, 0, http.MethodGet, firstTaskPath, q, nil, &catalog); err != nil {
 			return err
 		}
-		if cmd.Name() == "list" {
+		if cmd.Name() == cliListVerb {
 			var lines []string
 			for _, task := range catalog.Tasks {
 				lines = append(lines, task.ID+"  "+task.Title+"  "+strings.Join(task.Reads, ", "))

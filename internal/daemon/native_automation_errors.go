@@ -38,13 +38,7 @@ func nativeAutomationToolError(id toolspkg.ToolID, err error) error {
 		return nativeHTTPStatusToolError(id, err, http.StatusConflict)
 	case err == nil:
 		return nil
-	case errors.Is(err, automationpkg.ErrDiscardedEventNotFound),
-		errors.Is(err, automationpkg.ErrJobNotFound),
-		errors.Is(err, automationpkg.ErrSuggestionNotFound),
-		errors.Is(err, automationpkg.ErrTriggerNotFound),
-		errors.Is(err, automationpkg.ErrRunNotFound),
-		errors.Is(err, automationpkg.ErrJobOverlayNotFound),
-		errors.Is(err, automationpkg.ErrTriggerOverlayNotFound):
+	case isAutomationNotFound(err):
 		return toolspkg.NewToolError(
 			toolspkg.ErrorCodeNotFound,
 			id,
@@ -78,13 +72,7 @@ func nativeAutomationToolError(id toolspkg.ToolID, err error) error {
 			fmt.Errorf("%w: %w", toolspkg.ErrToolUnavailable, err),
 			toolspkg.ReasonDependencyMissing,
 		)
-	case errors.Is(err, automationpkg.ErrRunActive),
-		errors.Is(err, automationpkg.ErrRunReservationConflict),
-		errors.Is(err, automationpkg.ErrFireLimitReached),
-		errors.Is(err, automationpkg.ErrSuggestionResolved), errors.Is(err, automationpkg.ErrSuggestionEqualSchedule),
-		errors.Is(err, automationpkg.ErrSuggestionPendingCap),
-		errors.Is(err, automationpkg.ErrConcurrencyLimitReached),
-		errors.Is(err, automationpkg.ErrScheduledFireAlreadyClaimed):
+	case isAutomationConflict(err):
 		return toolspkg.NewToolError(
 			toolspkg.ErrorCodeConflict,
 			id,
@@ -102,6 +90,27 @@ func nativeAutomationToolError(id toolspkg.ToolID, err error) error {
 	default:
 		return err
 	}
+}
+
+func isAutomationNotFound(err error) bool {
+	return errors.Is(err, automationpkg.ErrDiscardedEventNotFound) ||
+		errors.Is(err, automationpkg.ErrJobNotFound) ||
+		errors.Is(err, automationpkg.ErrSuggestionNotFound) ||
+		errors.Is(err, automationpkg.ErrTriggerNotFound) ||
+		errors.Is(err, automationpkg.ErrRunNotFound) ||
+		errors.Is(err, automationpkg.ErrJobOverlayNotFound) ||
+		errors.Is(err, automationpkg.ErrTriggerOverlayNotFound)
+}
+
+func isAutomationConflict(err error) bool {
+	return errors.Is(err, automationpkg.ErrRunActive) ||
+		errors.Is(err, automationpkg.ErrRunReservationConflict) ||
+		errors.Is(err, automationpkg.ErrFireLimitReached) ||
+		errors.Is(err, automationpkg.ErrSuggestionResolved) ||
+		errors.Is(err, automationpkg.ErrSuggestionEqualSchedule) ||
+		errors.Is(err, automationpkg.ErrSuggestionPendingCap) ||
+		errors.Is(err, automationpkg.ErrConcurrencyLimitReached) ||
+		errors.Is(err, automationpkg.ErrScheduledFireAlreadyClaimed)
 }
 
 func nativeAutomationValidationError(id toolspkg.ToolID, err error) error {

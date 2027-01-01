@@ -309,5 +309,5 @@ func (g *AutomationRepo) GetTrigger(ctx context.Context, id string) (automation.
 		}
 		return automation.Trigger{}, err
 	}
-	return automationTriggerFromGenerated(row)
+	return automationTriggerFromGenerated(&row)
 }

@@ -226,7 +226,7 @@ func goalSnapshotRows(snapshot *contract.GoalSnapshot) []keyValue {
 		},
 	}
 	if snapshot.GoalSessionID != "" {
-		rows = append(rows, keyValue{Label: "Session", Value: snapshot.GoalSessionID})
+		rows = append(rows, keyValue{Label: sessionSessionValue, Value: snapshot.GoalSessionID})
 	}
 	if snapshot.InstanceID != "" {
 		rows = append(rows, keyValue{Label: "Main chat of instance", Value: snapshot.InstanceID})
@@ -235,10 +235,10 @@ func goalSnapshotRows(snapshot *contract.GoalSnapshot) []keyValue {
 		rows = append(rows, keyValue{Label: "Link state", Value: humanLabel(snapshot.LinkState)})
 	}
 	if snapshot.Branch != "" {
-		rows = append(rows, keyValue{Label: "Branch", Value: snapshot.Branch})
+		rows = append(rows, keyValue{Label: worktreeBranchLabel, Value: snapshot.Branch})
 	}
 	if snapshot.WorktreeID != "" {
-		rows = append(rows, keyValue{Label: "Worktree", Value: snapshot.WorktreeID})
+		rows = append(rows, keyValue{Label: worktreeLabel, Value: snapshot.WorktreeID})
 	}
 	if snapshot.SharedFolder {
 		rows = append(rows, keyValue{Label: "Location", Value: humanLabel("Shared folder")})
@@ -250,7 +250,7 @@ func sessionGoalFields() []string {
 	return []string{
 		cliOutcomeKey, "reason_code", "replaced_run_id", agentKernelRunIDKey,
 		sessionStatusKey, "objective", "turns_used", "turn_limit", goalLiveKey,
-		"goal_session_id", "instance_id", "worktree_id", "branch", "link_state", "shared_folder",
+		"goal_session_id", "instance_id", "worktree_id", worktreeBranchKey, "link_state", "shared_folder",
 	}
 }
 

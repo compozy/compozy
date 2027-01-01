@@ -426,9 +426,10 @@ func checkStoredSpendReconciliation(t *testing.T, db *GlobalDB, owner, peer stri
 		if err != nil || len(rows) != len(want) {
 			t.Fatalf("reconcile scope %q = %+v, %v", scope, rows, err)
 		}
-		for i, row := range rows {
+		for i := range rows {
+			row := &rows[i]
 			if row.ID != want[i] || row.InstanceID != owner || row.UnresolvedOwner {
-				t.Fatalf("reconcile scope %q row %d = %+v", scope, i, row)
+				t.Fatalf("reconcile scope %q row %d = %+v", scope, i, *row)
 			}
 		}
 	}

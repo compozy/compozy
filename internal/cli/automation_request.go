@@ -213,7 +213,7 @@ func formatAutomationFireLimit(cfg automationpkg.FireLimitConfig) string {
 	return fmt.Sprintf("%d/%s", cfg.Max, strings.TrimSpace(cfg.Window))
 }
 
-func displayTriggerEndpoint(item TriggerRecord) string {
+func displayTriggerEndpoint(item *TriggerRecord) string {
 	if !strings.EqualFold(strings.TrimSpace(item.Event), "webhook") {
 		return ""
 	}

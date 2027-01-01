@@ -3,7 +3,6 @@ package daemon
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
@@ -152,6 +151,7 @@ func (r *automationHTTPReader) read(req *http.Request, ref string) (*http.Respon
 		r.unregister = diagnostics.RegisterRequiredSecret(secret)
 		req.Header.Set("Authorization", "Bearer "+secret)
 	}
+	// #nosec G704 -- outboundpolicy checks the URL, redirects and resolved addresses before dialing.
 	response, err := r.client.Do(req)
 	if errors.Is(err, outboundpolicy.ErrBlockedDestination) {
 		return nil, source.Failure("precheck_private_address", "the precheck requires a public address")
@@ -202,7 +202,7 @@ func automationMCPReader(registry loopEffectToolCaller, owner automation.Prechec
 			WorkspaceID:   scope.WorkspaceID,
 			ProfileID:     scope.ProfileID,
 			AgentName:     scope.AgentName,
-			Input:         json.RawMessage(arguments),
+			Input:         arguments,
 		})
 		if err != nil {
 			return nil, source.Failure("source_mcp_failed", "the MCP call failed")
@@ -211,7 +211,7 @@ func automationMCPReader(registry loopEffectToolCaller, owner automation.Prechec
 			return nil, source.Failure("source_output_too_large", "the MCP response is incomplete")
 		}
 		if len(result.Structured) > 0 {
-			return jsontext.Value(result.Structured).Clone(), nil
+			return result.Structured.Clone(), nil
 		}
 		return jsonv2.Marshal(result.Content)
 	}
@@ -228,7 +228,7 @@ func scanAutomationItems(items []source.Item) error {
 		item.Summary = diagnostics.Redact(scan.Text(item.Summary))
 		item.URL = diagnostics.Redact(scan.Text(item.URL))
 		if len(item.Attributes) > 0 {
-			raw := scan.JSON(json.RawMessage(item.Attributes))
+			raw := scan.JSON(item.Attributes)
 			redacted, err := diagnostics.RedactJSON(raw)
 			if err != nil {
 				return source.Failure("source_output_invalid", "invalid item attributes")

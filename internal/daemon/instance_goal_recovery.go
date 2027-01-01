@@ -25,7 +25,11 @@ func (s *daemonLoopAPIService) continueInstanceGoal(ctx context.Context, instanc
 		return s.replayInstanceGoal(ctx, instance.WorkspaceID, link, link.ObjectiveDigest)
 	}
 	defer s.goalStarts.Delete(link.ID)
-	current, err := s.instanceGoals().GoalForSession(ctx, link.SessionID)
+	repo, err := s.instanceGoals()
+	if err != nil {
+		return session.GoalDispatchDecision{}, err
+	}
+	current, err := repo.GoalForSession(ctx, link.SessionID)
 	if err != nil {
 		return session.GoalDispatchDecision{}, err
 	}
@@ -49,7 +53,7 @@ func (s *daemonLoopAPIService) continueInstanceGoal(ctx context.Context, instanc
 		return decision, ctx.Err()
 	}
 	// A lost reply after the run commit must never turn into a second start or a failure report.
-	current, readErr := s.instanceGoals().GoalForSession(ctx, link.SessionID)
+	current, readErr := repo.GoalForSession(ctx, link.SessionID)
 	if readErr != nil {
 		return decision, errors.Join(err, readErr)
 	}
@@ -108,7 +112,10 @@ func (s *daemonLoopAPIService) materializeInstanceGoal(ctx context.Context, inst
 	if denied != nil {
 		return *denied, nil
 	}
-	manager := s.sessionStatus.(*session.Manager)
+	manager, ok := s.sessionStatus.(*session.Manager)
+	if !ok {
+		return session.GoalDispatchDecision{}, errors.New("daemon: linked Goal sessions are unavailable")
+	}
 	creator, err := session.LocalCreator(ctx, manager, instance.MainSessionID)
 	if err != nil {
 		return session.GoalDispatchDecision{}, err
@@ -161,7 +168,11 @@ func (s *daemonLoopAPIService) ensureGoalWorktree(ctx context.Context, instance 
 		return nil
 	}
 	link.WorktreeID, link.Branch = item.ID, item.Branch
-	return s.instanceGoals().SetGoalWorktree(ctx, *link)
+	repo, err := s.instanceGoals()
+	if err != nil {
+		return err
+	}
+	return repo.SetGoalWorktree(ctx, *link)
 }
 
 func ensureGoalSession(ctx context.Context, manager *session.Manager, instance agentinstance.Instance,
@@ -206,7 +217,11 @@ func ensureGoalSession(ctx context.Context, manager *session.Manager, instance a
 }
 
 func (s *daemonLoopAPIService) settleInstanceGoal(ctx context.Context, link *globaldb.InstanceGoal) error {
-	status, err := s.instanceGoals().RecoverGoalRun(ctx, link)
+	repo, err := s.instanceGoals()
+	if err != nil {
+		return err
+	}
+	status, err := repo.RecoverGoalRun(ctx, link)
 	if err != nil {
 		return err
 	}
@@ -224,18 +239,19 @@ func (s *daemonLoopAPIService) settleInstanceGoal(ctx context.Context, link *glo
 	if err := s.finishInstanceGoal(ctx, *link, result); err != nil {
 		return err
 	}
-	link.State = "settled"
+	link.State = goalSettled
 	if failed {
-		link.State = "failed"
+		link.State = goalFailed
 	}
 	return nil
 }
 
 func (s *daemonLoopAPIService) recoverInstanceGoals(ctx context.Context) error {
-	if _, ok := s.creationStore.(instanceRepositoryProvider); !ok {
+	provider, ok := s.creationStore.(instanceRepositoryProvider)
+	if !ok {
 		return nil
 	}
-	pending, err := s.instanceGoals().PendingGoals(ctx)
+	pending, err := provider.Instances().PendingGoals(ctx)
 	if err != nil {
 		return err
 	}
@@ -252,7 +268,11 @@ func (s *daemonLoopAPIService) recoverInstanceGoals(ctx context.Context) error {
 }
 
 func (s *daemonLoopAPIService) reconcileInstanceGoal(ctx context.Context, link globaldb.InstanceGoal) error {
-	instance, err := s.instanceGoals().Get(ctx, link.InstanceID)
+	repo, err := s.instanceGoals()
+	if err != nil {
+		return err
+	}
+	instance, err := repo.Get(ctx, link.InstanceID)
 	if err != nil {
 		return err
 	}
