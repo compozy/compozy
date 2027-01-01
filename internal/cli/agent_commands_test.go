@@ -1408,6 +1408,12 @@ func TestAgentInstanceLanguage(t *testing.T) {
 	)
 }
 
+// sourceScriptProfileReads holds the profile reads that precede a command without a complete agent identity.
+var sourceScriptProfileReads = map[string]string{
+	"/api/profiles":           `[{"name":"default","state":"active"}]`,
+	"/api/profiles/selection": `[]`,
+}
+
 func TestAgentInstanceCommands(t *testing.T) {
 	t.Parallel()
 	const instancePath = "/api/agent-instances/ainst-test"
@@ -1469,11 +1475,6 @@ func TestAgentInstanceCommands(t *testing.T) {
 		})
 	}
 
-	// The profile reads that precede an instance read without a complete agent identity.
-	sourceScriptProfileReads := map[string]string{
-		"/api/profiles":           `[{"name":"default","state":"active"}]`,
-		"/api/profiles/selection": `[]`,
-	}
 	// A check-in source script has only the variables that scriptEnv sets. It must send the shell marker and no
 	// partial identity, so the daemon lets it read and refuses its changes.
 	for _, tc := range []struct {

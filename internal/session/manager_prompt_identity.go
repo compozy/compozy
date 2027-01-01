@@ -39,22 +39,35 @@ func (m *Manager) ActivePromptRun(ctx context.Context, sessionID string) (Prompt
 	return identity, nil
 }
 
+// SetPromptRunObserver reports when an identity becomes active or retires, including failed turns.
+// The observer runs after the manager releases its lock.
+func (m *Manager) SetPromptRunObserver(observer func(sessionID, runID string, active bool)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.promptRunObserver = observer
+}
+
 func (m *Manager) publishOrReplaceActivePromptRun(session *Session, state *promptTurnDispatchState) error {
 	identity, err := promptRunIdentity(session, state)
 	if err != nil {
 		return err
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	if m.activePromptRuns == nil {
 		m.activePromptRuns = make(map[string]PromptRunIdentity)
 	}
 	current, exists := m.activePromptRuns[identity.SessionID]
 	if exists && current.RunID != identity.RunID {
+		m.mu.Unlock()
 		return ErrPromptInProgress
 	}
 	m.activePromptRuns[identity.SessionID] = identity
 	m.signalPromptActivityLocked()
+	observe := m.promptRunObserver
+	m.mu.Unlock()
+	if observe != nil && !exists {
+		observe(identity.SessionID, identity.RunID, true)
+	}
 	return nil
 }
 
@@ -76,12 +89,11 @@ func (m *Manager) publishAsyncResumeRunIfCurrent(session *Session, state *prompt
 		return err
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	session.mu.RLock()
 	currentGeneration := session.RuntimeGeneration
 	if currentGeneration != state.generation {
 		session.mu.RUnlock()
+		m.mu.Unlock()
 		return ErrAsyncResumeGenerationChanged
 	}
 	// Test coordination point: still holding session.mu RLock, so a runtime
@@ -95,11 +107,17 @@ func (m *Manager) publishAsyncResumeRunIfCurrent(session *Session, state *prompt
 	current, exists := m.activePromptRuns[identity.SessionID]
 	if exists && current.RunID != identity.RunID {
 		session.mu.RUnlock()
+		m.mu.Unlock()
 		return ErrPromptInProgress
 	}
 	m.activePromptRuns[identity.SessionID] = identity
 	m.signalPromptActivityLocked()
+	observe := m.promptRunObserver
 	session.mu.RUnlock()
+	m.mu.Unlock()
+	if observe != nil && !exists {
+		observe(identity.SessionID, identity.RunID, true)
+	}
 	return nil
 }
 
@@ -113,13 +131,18 @@ func (m *Manager) clearActivePromptRunForState(session *Session, state *promptTu
 func (m *Manager) clearActivePromptRun(session *Session, identity PromptRunIdentity) {
 	// Retire the route in the same order as clarification commits and delivery.
 	session.interactionLifecycleMu.Lock()
-	defer session.interactionLifecycleMu.Unlock()
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	current, ok := m.activePromptRuns[identity.SessionID]
-	if ok && current.RunID == identity.RunID && current.Generation == identity.Generation {
+	retired := ok && current.RunID == identity.RunID && current.Generation == identity.Generation
+	if retired {
 		delete(m.activePromptRuns, identity.SessionID)
 		m.signalPromptActivityLocked()
+	}
+	observe := m.promptRunObserver
+	m.mu.Unlock()
+	session.interactionLifecycleMu.Unlock()
+	if retired && observe != nil {
+		observe(identity.SessionID, identity.RunID, false)
 	}
 }
 

@@ -671,6 +671,8 @@
     "daemon_errors_heartbeat_source_untrusted_script": "A check-in cannot run the scripts of an extension.",
     "daemon_errors_agent_memory_unavailable": "The memory of this agent is unavailable.",
     "daemon_errors_agent_memory_identity_unavailable": "Could not identify the agent that owns this memory.",
+    "daemon_errors_memory_changed_again": "The note changed again.",
+    "daemon_errors_memory_already_back": "The note already returned or you already undid this change.",
     "daemon_errors_agent_memory_conflict": "The memory changed. Refresh and try again.",
     "daemon_errors_agent_memory_budget_exceeded": "The memory of this agent is full. Remove an entry and try again.",
     "daemon_errors_agent_memory_entry_too_large": "This memory entry is too long.",

@@ -494,6 +494,7 @@ describe("Always-on controls", () => {
       hold_timeout: "72h0m0s",
       delivery_check: true,
       routine_suggestions: true,
+      memory_tidy: true,
     });
   });
 });

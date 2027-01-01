@@ -18522,6 +18522,7 @@ func TestAgentMemoryNativeTools(t *testing.T) {
 		}{
 			{toolspkg.ToolIDAgentMemoryAdd, `{"text":"remember previews"}`},
 			{toolspkg.ToolIDAgentMemoryReplace, `{"match":"previews","text":"deployments"}`},
+			{toolspkg.ToolIDAgentMemoryChanges, `{}`},
 			{toolspkg.ToolIDAgentMemorySearch, `{"query":"deployments"}`},
 			{toolspkg.ToolIDAgentMemorySearch, `{"document":"current"}`},
 			{toolspkg.ToolIDAgentMemoryRemove, `{"match":"deployments"}`},
@@ -22753,7 +22754,8 @@ func TestNativeAppPermissions(t *testing.T) {
 	}
 	svc := nativeapps.New(db, "darwin", cfg, nil)
 	router := gin.New()
-	core.RegisterNativeAppRoutes(router, &core.BaseHandlers{NativeApps: svc}, true)
+	handlers := &core.BaseHandlers{NativeApps: svc}
+	core.RegisterNativeAppRoutes(router, handlers, true)
 	for _, identity := range []string{agentidentity.HeaderSessionID, agentidentity.HeaderAgent,
 		agentidentity.HeaderShellSession, "app", "remote"} {
 		for _, method := range []string{http.MethodPut, http.MethodDelete, http.MethodPost} {
@@ -22877,6 +22879,52 @@ func TestNativeAppPermissions(t *testing.T) {
 	if err := svc.Change(ctx, operator, app, false); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("Should list only the permissions of the selected profile for the operator", func(t *testing.T) {
+		profiles, err := profilepkg.NewManager(
+			profilepkg.WithStore(db), profilepkg.WithHomePaths(apitest.NewTestHomePaths(t)),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		separate, err := profiles.Create(ctx, profilepkg.CreateInput{
+			Name: "marketing", Color: "#E8572A", Icon: "megaphone",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		user := operator
+		user.WorkspaceID = ""
+		if err := svc.Change(ctx, user, app, false); err != nil {
+			t.Fatal(err)
+		}
+		user.ProfileID = separate.ID
+		if err := svc.Change(ctx, user, app, false); err != nil {
+			t.Fatal(err)
+		}
+		reply := httptest.NewRecorder()
+		router.ServeHTTP(reply, httptest.NewRequestWithContext(ctx, http.MethodGet, "/native-apps/grants", nil))
+		var result nativeapps.Result
+		if err := json.Unmarshal(reply.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		rows := result.Grants
+		if reply.Code != http.StatusOK || len(rows) != 3 ||
+			rows[0].AgentName != operator.AgentName || rows[0].WorkspaceID != "" ||
+			rows[1].AgentName != operator.AgentName || rows[1].WorkspaceID != ws ||
+			rows[2].AgentName != other.AgentName || rows[2].WorkspaceID != ws {
+			t.Fatalf("profile permissions = %d, %+v", reply.Code, rows)
+		}
+		rows, err = svc.Grants(ctx, agent)
+		if err != nil || len(rows) != 1 || rows[0].AgentName != agent.AgentName || rows[0].WorkspaceID != ws {
+			t.Fatalf("session permissions = %+v, %v", rows, err)
+		}
+		if _, err := svc.Grants(
+			ctx,
+			nativeapps.Scope{ProfileID: agent.ProfileID, SessionID: agent.SessionID},
+		); err == nil {
+			t.Fatal("an unnamed agent could read the permissions of the profile")
+		}
+	})
 	if err := db.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -22886,6 +22934,21 @@ func TestNativeAppPermissions(t *testing.T) {
 	}
 	db = reopened
 	svc = nativeapps.New(db, "darwin", cfg, nil)
+	handlers.NativeApps = svc
+	readStatus := func() nativeapps.Status {
+		t.Helper()
+		reply := httptest.NewRecorder()
+		router.ServeHTTP(reply, httptest.NewRequestWithContext(ctx, http.MethodGet, "/native-apps/status", nil))
+		var result nativeapps.Result
+		if err := json.Unmarshal(
+			reply.Body.Bytes(),
+			&result,
+		); err != nil || reply.Code != http.StatusOK ||
+			result.Status == nil {
+			t.Fatalf("desktop status = %d, %v", reply.Code, err)
+		}
+		return *result.Status
+	}
 	actor, _, _, err := nativeAppRequest(ctx, svc, sessions, scope, toolspkg.CallRequest{
 		ToolID: toolspkg.ToolIDNativeAppList, SessionID: scope.SessionID, RunID: scope.RunID,
 		Generation: scope.Generation, Input: json.RawMessage(`{}`),
@@ -22899,6 +22962,10 @@ func TestNativeAppPermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc.Stop()
+	want := nativeapps.StoppedRun{SessionID: actor.SessionID, WorkspaceID: ws, AgentName: actor.AgentName}
+	if status := readStatus(); len(status.Stopped) != 1 || status.Stopped[0] != want || status.Active != nil {
+		t.Fatalf("operator stop = %+v", status)
+	}
 	if err := svc.Authorize(
 		ctx,
 		actor,
@@ -22921,6 +22988,12 @@ func TestNativeAppPermissions(t *testing.T) {
 	case <-driver.started:
 	case <-time.After(5 * time.Second):
 		t.Fatal("input did not start")
+	}
+	status := readStatus()
+	if status.Stopped == nil || len(status.Stopped) != 0 || status.Active == nil || status.Active.Waiting ||
+		status.Active.SessionID != agent.SessionID || status.Active.WorkspaceID != ws ||
+		status.Active.AgentName != agent.AgentName {
+		t.Fatalf("operator activity = %+v", status)
 	}
 	if err := svc.Change(ctx, operator, app, true); err != nil {
 		t.Fatal(err)

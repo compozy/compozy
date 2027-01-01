@@ -214,6 +214,7 @@ monthly_usd_limit = 0
 hold_timeout = "72h"
 delivery_check = true
 routine_suggestions = true
+memory_tidy = true
 rotation_threshold = 0.8
 # Refuse this consecutive call if the previous results match. Set 0 to disable the check.
 repeat_limit = 4

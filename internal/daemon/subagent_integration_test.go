@@ -5409,7 +5409,11 @@ func TestInstanceNativeCreateJourney(t *testing.T) {
 			})
 			if err != nil || chatResult.Goal == nil || chatResult.Goal.Outcome != session.GoalOutcomeStarted ||
 				chatResult.Goal.Snapshot == nil {
-				t.Fatalf("main chat Goal = %+v, %v", chatResult.Goal, err)
+				var reason session.GoalReasonCode
+				if chatResult.Goal != nil && chatResult.Goal.ReasonCode != nil {
+					reason = *chatResult.Goal.ReasonCode
+				}
+				t.Fatalf("main chat Goal = %+v, reason = %q, error = %v", chatResult.Goal, reason, err)
 			}
 			snapshot := chatResult.Goal.Snapshot
 			if snapshot.OriginSessionID == id || snapshot.GoalSessionID != snapshot.OriginSessionID ||
@@ -7450,9 +7454,16 @@ func TestLinkedGoalLifecycleIntegration(t *testing.T) {
 	})
 }
 
+const linkedGoalWorkerModel = "goal-test-worker"
+
 func linkedGoalDefaults(cfg *compozyconfig.Config) {
+	// The first chat command needs a worker model before the main session binds to ACP.
+	provider := cfg.Providers[acpmock.ProviderName]
+	provider.Models.Default = linkedGoalWorkerModel
+	cfg.Providers[acpmock.ProviderName] = provider
 	cfg.Loops.Defaults.Delivery.RuntimeDefaults.Judge.Model = "goal-test-judge"
 }
+
 func configureLinkedGoalFixture(t *testing.T, d *Daemon) {
 	t.Helper()
 	config, err := os.ReadFile(d.homePaths.ConfigFile)
@@ -7466,6 +7477,10 @@ func configureLinkedGoalFixture(t *testing.T, d *Daemon) {
 		t.Fatal(err)
 	}
 	configureInstancePermissionFixture(t, d, "approve-all", "", func(agent *acpmock.AgentFixture) {
+		agent.ConfigOptions = []acpmock.SessionConfigOptionFixture{{
+			ID: "model", Name: "Model", Category: "model", Current: linkedGoalWorkerModel,
+			Values: []acpmock.SessionConfigOptionValueFixture{{Value: linkedGoalWorkerModel}},
+		}}
 		for _, text := range []string{"Work elsewhere", "Another objective", "Audit"} {
 			agent.Turns = append([]acpmock.TurnFixture{{
 				Name: "linked-goal-" + text, Match: acpmock.TurnMatch{RawUserTextContains: text},

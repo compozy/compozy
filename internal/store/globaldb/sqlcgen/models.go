@@ -457,6 +457,36 @@ type AgentInstanceWakeState struct {
 	OccurrenceCancelled  int64         `json:"occurrence_cancelled"`
 }
 
+type AgentMemoryChange struct {
+	Seq         int64  `json:"seq"`
+	ProfileID   string `json:"profile_id"`
+	Origin      string `json:"origin"`
+	AgentName   string `json:"agent_name"`
+	ChangeID    string `json:"change_id"`
+	CreatedAt   int64  `json:"created_at"`
+	Author      string `json:"author"`
+	Kind        string `json:"kind"`
+	State       string `json:"state"`
+	UndoOf      string `json:"undo_of"`
+	Undone      int64  `json:"undone"`
+	LinesJson   string `json:"lines_json"`
+	ArchiveJson string `json:"archive_json"`
+	SourcesJson string `json:"sources_json"`
+}
+
+type AgentMemoryExtraSource struct {
+	ProfileID   string `json:"profile_id"`
+	Origin      string `json:"origin"`
+	AgentName   string `json:"agent_name"`
+	EntryDigest string `json:"entry_digest"`
+	Position    int64  `json:"position"`
+	ImportID    string `json:"import_id"`
+	SessionID   string `json:"session_id"`
+	TurnID      string `json:"turn_id"`
+	Quote       string `json:"quote"`
+	CreatedAt   int64  `json:"created_at"`
+}
+
 type AgentMemoryOrigin struct {
 	ProfileID      string         `json:"profile_id"`
 	Origin         string         `json:"origin"`
@@ -479,6 +509,14 @@ type AgentMemoryRemoved struct {
 	State        string `json:"state"`
 	TargetDigest string `json:"target_digest"`
 	RemovedAt    int64  `json:"removed_at"`
+}
+
+type AgentMemoryTidy struct {
+	ProfileID string `json:"profile_id"`
+	Origin    string `json:"origin"`
+	AgentName string `json:"agent_name"`
+	Digest    string `json:"digest"`
+	LastRun   int64  `json:"last_run"`
 }
 
 type AgentProposalKind struct {
@@ -1780,7 +1818,7 @@ type ExternalOperation struct {
 type FirstTaskRun struct {
 	ID             string         `json:"id"`
 	ProfileID      string         `json:"profile_id"`
-	WorkspaceID    string         `json:"workspace_id"`
+	WorkspaceID    sql.NullString `json:"workspace_id"`
 	TaskID         string         `json:"task_id"`
 	State          string         `json:"state"`
 	Provider       string         `json:"provider"`

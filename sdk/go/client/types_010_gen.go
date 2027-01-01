@@ -7,6 +7,57 @@ import (
 	"time"
 )
 
+// CreateAgentPayload is a daemon API value.
+type CreateAgentPayload struct {
+	MCPServers         []AgentMCPServerInput               `json:"mcp_servers,omitempty"`
+	RemoveMCPServers   []string                            `json:"remove_mcp_servers,omitempty"`
+	DisplayName        *string                             `json:"display_name,omitempty"`
+	Description        *string                             `json:"description,omitempty"`
+	Kind               string                              `json:"kind,omitempty"`
+	Appearance         map[string]any                      `json:"appearance,omitempty"`
+	Label              string                              `json:"label,omitempty"`
+	ResolvedAppearance map[string]any                      `json:"resolved_appearance,omitempty"`
+	SessionEnv         map[string]SessionEnvBindingPayload `json:"session_env,omitempty"`
+	AutoCompactWindow  *int                                `json:"auto_compact_window,omitempty"`
+	LeanEnvironment    *bool                               `json:"lean_environment,omitempty"`
+	Name               string                              `json:"name"`
+	Provider           string                              `json:"provider,omitempty"`
+	Command            string                              `json:"command,omitempty"`
+	Model              string                              `json:"model,omitempty"`
+	ReasoningEffort    Effort                              `json:"reasoning_effort,omitempty"`
+	Speed              Speed                               `json:"speed,omitempty"`
+	ACPOptions         []AgentACPOptionSelection           `json:"acp_options,omitempty"`
+	Tools              []string                            `json:"tools,omitempty"`
+	Toolsets           []string                            `json:"toolsets,omitempty"`
+	DenyTools          []string                            `json:"deny_tools,omitempty"`
+	SessionApproval    string                              `json:"session_approval,omitempty"`
+	PermissionRules    []AgentPermissionRulePayload        `json:"permission_rules,omitempty"`
+	WorkspaceAccess    string                              `json:"workspace_access,omitempty"`
+	Permissions        SettingsPermissionMode              `json:"permissions,omitempty"`
+	CategoryPath       []string                            `json:"category_path,omitempty"`
+	Skills             *CreateAgentSkillsConfig            `json:"skills,omitzero"`
+	FallbackChain      []AgentFallbackRoutePayload         `json:"fallback_chain,omitempty"`
+	Prompt             string                              `json:"prompt"`
+}
+
+// CreateAgentRequest is a daemon API value.
+type CreateAgentRequest struct {
+	Scope     AgentCreateScope   `json:"scope"`
+	Workspace string             `json:"workspace,omitempty"`
+	Agent     CreateAgentPayload `json:"agent"`
+}
+
+// CreateAgentSkillsConfig is a daemon API value.
+type CreateAgentSkillsConfig struct {
+	Disabled []string `json:"disabled,omitempty"`
+}
+
+// CreateAppTokenRequest is a daemon API value.
+type CreateAppTokenRequest struct {
+	Name    string   `json:"name"`
+	Origins []string `json:"origins,omitempty"`
+}
+
 // CreateCredentialRequest is a daemon API value.
 type CreateCredentialRequest struct {
 	Credentials     []CredentialBinding `json:"credentials"`
@@ -379,71 +430,3 @@ type DaemonReadinessPayload struct {
 
 // DaemonReadinessPhase is a daemon API value.
 type DaemonReadinessPhase string
-
-// DaemonStatusPayload is a daemon API value.
-type DaemonStatusPayload struct {
-	KeepAwakeActive *bool                   `json:"keep_awake_active,omitempty"`
-	Status          string                  `json:"status"`
-	PID             int                     `json:"pid"`
-	StartedAt       time.Time               `json:"started_at"`
-	Socket          string                  `json:"socket"`
-	HTTPHost        string                  `json:"http_host"`
-	HTTPPort        int                     `json:"http_port"`
-	UserHomeDir     string                  `json:"user_home_dir"`
-	OS              string                  `json:"os,omitempty"`
-	ActiveSessions  int                     `json:"active_sessions"`
-	TotalSessions   int                     `json:"total_sessions"`
-	Version         string                  `json:"version,omitempty"`
-	MinAppVersion   string                  `json:"min_app_version"`
-	SchemaStreams   []SchemaStreamStatus    `json:"schema_streams"`
-	Readiness       *DaemonReadinessPayload `json:"readiness,omitzero"`
-	RuntimeRestart  *RuntimeRestartPayload  `json:"runtime_restart,omitzero"`
-}
-
-// Day is a daemon API value.
-type Day struct {
-	Date     string `json:"date"`
-	Finished int64  `json:"finished"`
-	Failed   int64  `json:"failed"`
-	Canceled int64  `json:"canceled"`
-	Replaced int64  `json:"replaced"`
-}
-
-// DecideRequest is a daemon API value.
-type DecideRequest struct {
-	Protocol        string              `json:"protocol"`
-	ControllerID    string              `json:"controller_computer_id"`
-	Decision        string              `json:"decision"`
-	PreparedReceipt MovePreparedReceipt `json:"prepared_receipt,omitzero"`
-	ErrorCode       string              `json:"error_code,omitempty"`
-	ErrorMessage    string              `json:"error_message,omitempty"`
-}
-
-// DecisionDelivery is a daemon API value.
-type DecisionDelivery struct {
-	Protocol     string `json:"protocol"`
-	ControllerID string `json:"controller_computer_id"`
-	Token        string `json:"token"`
-}
-
-// DecisionResponse is a daemon API value.
-type DecisionResponse struct {
-	Decision string `json:"decision"`
-	KID      string `json:"kid"`
-	Token    string `json:"token"`
-}
-
-// DeleteAgentResponse is a daemon API value.
-type DeleteAgentResponse struct {
-	Name             string      `json:"name"`
-	Origin           AgentOrigin `json:"origin"`
-	UnshadowedOrigin AgentOrigin `json:"unshadowed_origin,omitempty"`
-}
-
-// DeleteLoopInputDefaultResponse is a daemon API value.
-type DeleteLoopInputDefaultResponse struct {
-	LoopName string                 `json:"loop_name"`
-	Key      string                 `json:"key"`
-	Scope    LoopInputDefaultsScope `json:"scope"`
-	Deleted  bool                   `json:"deleted"`
-}

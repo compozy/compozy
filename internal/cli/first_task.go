@@ -48,7 +48,7 @@ func newFirstTaskCommand(deps commandDeps) *cobra.Command {
 		flags := firstTaskFlags{}
 		cmd := &cobra.Command{Use: spec.use, Short: spec.short, Args: spec.args,
 			RunE: func(cmd *cobra.Command, args []string) error { return flags.execute(cmd, deps, args) }}
-		cmd.Flags().StringVar(&flags.workspace, "workspace", "", "Project name or ID for the first task")
+		cmd.Flags().StringVar(&flags.workspace, "workspace", "", "Project name, project ID or @user for pasted text")
 		if cmd.Name() == cliListVerb || cmd.Name() == firstTaskRunVerb {
 			cmd.Flags().StringVar(&flags.provider, "provider", "", "Provider for the first task")
 		}
@@ -66,7 +66,7 @@ func (f *firstTaskFlags) execute(cmd *cobra.Command, deps commandDeps, args []st
 		return cliErrorf("Only a person can use first tasks.")
 	}
 	if strings.TrimSpace(f.workspace) == "" {
-		return cliErrorf("Specify the project with --workspace.")
+		return cliErrorf("Use --workspace with a project or @user.")
 	}
 	client, err := clientFromDeps(deps)
 	if err != nil {

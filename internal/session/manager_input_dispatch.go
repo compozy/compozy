@@ -415,8 +415,7 @@ func (m *Manager) acceptQueuedInputEntry(
 
 func (m *Manager) emitQueuedInputAccepted(session *Session, entry queuedInput, turnID string) {
 	if entry.quotaWait != nil {
-		// The first output can arrive before the sent receipt, and its refresh still reads a pending wait.
-		m.refreshQuotaWaitSession(m.fallbackLifecycleContext(), session)
+		m.refreshQuotaReplay(session)
 	}
 	if entry.syntheticPrompt != nil &&
 		(strings.HasPrefix(entry.messageID, "approval:") || strings.HasPrefix(entry.messageID, store.OperationWakePrefix)) {

@@ -7,6 +7,41 @@ import (
 	"time"
 )
 
+// CasePage is a daemon API value.
+type CasePage struct {
+	Cases           []CaseSummary `json:"cases"`
+	Stage           string        `json:"stage"`
+	Total           int           `json:"total"`
+	NoWorkTotal     int           `json:"no_work_total"`
+	ChangedSince    int           `json:"changed_since"`
+	NextCursor      string        `json:"next_cursor"`
+	BackfillPending bool          `json:"backfill_pending,omitempty"`
+}
+
+// CasePeriod is a daemon API value.
+type CasePeriod struct {
+	Index             int    `json:"index"`
+	StartedAt         string `json:"started_at"`
+	EndedAt           string `json:"ended_at,omitempty"`
+	OutcomeKind       string `json:"outcome_kind,omitempty"`
+	ResolvedAt        string `json:"resolved_at,omitempty"`
+	ResolvedAttemptID string `json:"resolved_attempt_id,omitempty"`
+}
+
+// CaseRelation is a daemon API value.
+type CaseRelation struct {
+	Kind     string `json:"kind"`
+	To       string `json:"to"`
+	Evidence string `json:"evidence"`
+	Rule     string `json:"rule,omitempty"`
+}
+
+// CaseSeenAgain is a daemon API value.
+type CaseSeenAgain struct {
+	Count  int    `json:"count"`
+	LastAt string `json:"last_at"`
+}
+
 // CaseSender is a daemon API value.
 type CaseSender struct {
 	Session *CaseSessionRef `json:"session"`
@@ -402,42 +437,4 @@ type ClarifyAnswer struct {
 	ResolvedAnswer string              `json:"resolved_answer,omitempty"`
 	ResolvedBy     string              `json:"resolved_by,omitempty"`
 	ResolvedAt     *time.Time          `json:"resolved_at,omitempty"`
-}
-
-// ClarifyItem is a daemon API value.
-type ClarifyItem struct {
-	Question           string   `json:"question"`
-	Description        string   `json:"description,omitempty"`
-	Choices            []string `json:"choices,omitempty"`
-	ChoicesOnly        bool     `json:"choices_only,omitzero"`
-	Recommended        *int     `json:"recommended,omitzero"`
-	ChoiceDescriptions []string `json:"choice_descriptions,omitempty"`
-	Multiple           bool     `json:"multiple,omitempty"`
-	TruncatedChoices   int      `json:"truncated_choices,omitempty"`
-}
-
-// ClarifyItemAnswer is a daemon API value.
-type ClarifyItemAnswer struct {
-	Choice        *int   `json:"choice"`
-	ChoiceIndices []int  `json:"choice_indices"`
-	Text          string `json:"text"`
-}
-
-// ClarifyItemAnswerRequest is a daemon API value.
-type ClarifyItemAnswerRequest struct {
-	ChoiceIndex   *int   `json:"choice_index,omitzero"`
-	ChoiceIndices []int  `json:"choice_indices,omitempty"`
-	Text          string `json:"text,omitempty"`
-}
-
-// ClientID is a daemon API value.
-type ClientID string
-
-// ClientKind is a daemon API value.
-type ClientKind string
-
-// ClientPerformanceRequest is a daemon API value.
-type ClientPerformanceRequest struct {
-	Timings   []ClientTimingSample   `json:"timings,omitempty"`
-	Processes []DesktopProcessSample `json:"processes,omitempty"`
 }

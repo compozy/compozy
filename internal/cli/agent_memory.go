@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/spf13/cobra"
@@ -23,6 +24,8 @@ func newAgentMemoryCommand(deps commandDeps) *cobra.Command {
 		cliValidateVerb,
 		agentMemorySearchOperation,
 		agentMemoryHistoryOperation,
+		agentMemoryChangesOperation,
+		agentMemoryUndoOperation,
 		agentMemoryRollbackOperation,
 	} {
 		cmd.AddCommand(newAgentMemoryOperation(deps, operation))
@@ -30,12 +33,17 @@ func newAgentMemoryCommand(deps commandDeps) *cobra.Command {
 	return cmd
 }
 
-func newAgentMemoryOperation(deps commandDeps, operation string) *cobra.Command {
-	var options agentMemoryOptions
+func agentMemoryUsage(operation string) (string, string, int) {
 	count := 1
 	use := operation + " <agent>"
 	short := strings.ToUpper(operation[:1]) + operation[1:] + " agent memory"
 	switch operation {
+	case agentMemoryChangesOperation:
+		short = "List the last 200 memory changes"
+	case agentMemoryUndoOperation:
+		short = "Undo one memory change (operator only)"
+		count = 2
+		use += " <change-id>"
 	case agentMemoryArchiveOperation:
 		short = "Read archived agent memory"
 	case agentMemoryEditOperation:
@@ -62,6 +70,12 @@ func newAgentMemoryOperation(deps commandDeps, operation string) *cobra.Command 
 		count = 2
 		use += " <revision>"
 	}
+	return use, short, count
+}
+
+func newAgentMemoryOperation(deps commandDeps, operation string) *cobra.Command {
+	var options agentMemoryOptions
+	use, short, count := agentMemoryUsage(operation)
 	cmd := &cobra.Command{
 		Use:   use,
 		Short: short,
@@ -149,6 +163,8 @@ func agentMemoryBundle(operation string, raw json.RawMessage) outputBundle {
 				rows = append(rows, fmt.Sprintf("%s:%d %s", item.File, item.Line, item.Text))
 			}
 			return strings.Join(rows, "\n"), nil
+		case agentMemoryChangesOperation:
+			return agentMemoryChangesText(raw, format)
 		case agentMemoryHistoryOperation:
 			var result struct {
 				Revisions []contract.AgentMemoryRevision `json:"revisions"`
@@ -219,6 +235,8 @@ func (options agentMemoryOptions) requestBody(
 ) (any, error) {
 	var body any
 	switch operation {
+	case agentMemoryUndoOperation:
+		body = args[1]
 	case agentMemoryEditOperation, agentMemoryForgetOperation:
 		mutation := agentMemoryEntryMutation{digest: args[1]}
 		if operation == agentMemoryEditOperation {
@@ -275,7 +293,60 @@ const (
 	agentMemoryAddOperation      = "add"
 	agentMemoryReplaceOperation  = "replace"
 	agentMemorySearchOperation   = "search"
+	agentMemoryChangesOperation  = "changes"
+	agentMemoryUndoOperation     = "undo"
 	agentMemoryHistoryOperation  = "history"
 	agentMemoryRollbackOperation = "rollback"
 	agentMemoryEntriesPath       = "/entries"
+	agentMemoryChangesPath       = "/changes"
+	agentMemoryOperator          = "operator"
 )
+
+func agentMemoryChangesText(raw json.RawMessage, format OutputFormat) (string, error) {
+	var result contract.AgentMemoryChangesResponse
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return "", err
+	}
+	heading := "ID\tWHEN\tWHO\tCHANGE"
+	date := "2006-01-02 15:04"
+	if format == OutputHuman && usePortuguese() {
+		heading = "ID\tQUANDO\tQUEM\tALTERAÇÃO"
+		date = "02/01/2006 15:04"
+	}
+	rows := []string{heading}
+	for i := range result.Changes {
+		c := &result.Changes[i]
+		who, kind := c.Author, c.Kind
+		if format == OutputHuman && usePortuguese() {
+			switch who {
+			case agentMemoryOperator:
+				who = "operador"
+			case agentAgentKey:
+				who = "agente"
+			}
+			kind = map[string]string{
+				agentMemoryEditOperation:     "edição",
+				cliRemoveAction:              "remoção",
+				"merge":                      "junção",
+				agentMemoryAddOperation:      "adição",
+				agentMemoryArchiveOperation:  "arquivamento",
+				agentMemoryRollbackOperation: "restauração",
+				agentMemoryUndoOperation:     "reversão",
+			}[kind]
+		}
+		rows = append(rows, strings.Join([]string{c.ID, time.UnixMilli(c.CreatedAt).Format(date), who, kind}, "\t"))
+		for _, line := range c.Before {
+			rows = append(rows, "  - "+line)
+		}
+		for _, line := range c.After {
+			rows = append(rows, "  + "+line)
+		}
+		for _, line := range c.ArchiveBefore {
+			rows = append(rows, "  - archive.md "+line)
+		}
+		for _, line := range c.ArchiveAfter {
+			rows = append(rows, "  + archive.md "+line)
+		}
+	}
+	return strings.Join(rows, "\n"), nil
+}

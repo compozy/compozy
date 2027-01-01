@@ -88,6 +88,12 @@ func TestManagerProfileLifecycle(t *testing.T) {
 				 VALUES (?1, 'credential', 'request-' || ?1, 1, 100)`,
 				`INSERT INTO monthly_budget_state(profile_id, scope, month, paused_at)
 				 VALUES (?, 'global', '2026-12', 100)`,
+				`INSERT INTO agent_memory_extra_sources(profile_id, origin, agent_name, entry_digest, position,
+				 import_id, session_id, turn_id, quote, created_at)
+				 VALUES (?, 'user', 'helper', 'current', 0, 'batch-one', '', '', '', 100)`,
+				`INSERT INTO agent_memory_tidy VALUES (?, 'user', 'helper', 'current', 100)`,
+				`INSERT INTO agent_memory_changes(profile_id, origin, agent_name, change_id, created_at, author, kind, state,
+ lines_json,archive_json,sources_json) VALUES (?, 'user', 'helper', 'chg_1', 100, 'operator','add','applied','{}','{}','{}')`,
 				`INSERT INTO agent_memory_origins(profile_id, origin, agent_name, entry_digest, session_id, turn_id, quote, created_at)
 				 VALUES (?, 'user', 'helper', 'current', 'session', 'turn', 'Use Go', 100)`,
 				`INSERT INTO agent_memory_removed(profile_id, origin, agent_name, entry_digest, session_id, turn_id, state, removed_at)
@@ -112,6 +118,9 @@ func TestManagerProfileLifecycle(t *testing.T) {
 			`SELECT COUNT(*), MIN(profile_id) FROM request_reminders`,
 			`SELECT COUNT(*), MIN(profile_id) FROM monthly_budget_state`,
 			`SELECT COUNT(*), MIN(profile_id) FROM agent_memory_origins`,
+			`SELECT COUNT(*), MIN(profile_id) FROM agent_memory_extra_sources`,
+			`SELECT COUNT(*), MIN(profile_id) FROM agent_memory_changes`,
+			`SELECT COUNT(*), MIN(profile_id) FROM agent_memory_tidy`,
 			`SELECT COUNT(*), MIN(profile_id) FROM agent_memory_removed`,
 		} {
 			var count int
