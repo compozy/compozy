@@ -82,7 +82,7 @@ func (d *Daemon) recordBoot(ctx context.Context, state *bootState, db *globaldb.
 		}
 	}
 	previous := Info{PID: h.PID, StartedAt: h.StartedAt}
-	if err := h.readOperatorStop(d.homePaths.DaemonInfo, previous); err != nil {
+	if err := h.readOperatorStop(ctx, d.homePaths.DaemonInfo, previous); err != nil {
 		return err
 	}
 
@@ -98,9 +98,9 @@ func (d *Daemon) recordBoot(ctx context.Context, state *bootState, db *globaldb.
 		if err := os.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
 			slog.Warn("daemon: remove retired stop intent", "path", name, "error", err)
 		}
-	}
-	if err := RemoveInfo(d.homePaths.DaemonInfo + ".stopped"); err != nil {
-		slog.Warn("daemon: remove consumed stop receipt", "error", err)
+		if err := RemoveInfo(StopReceiptPath(d.homePaths.DaemonInfo, previous)); err != nil {
+			slog.WarnContext(ctx, "daemon: remove consumed stop receipt", "error", err)
+		}
 	}
 	return nil
 }
@@ -130,14 +130,17 @@ func (h restartHistory) saveBoot(ctx context.Context, db *globaldb.GlobalDB, now
 	})
 }
 
-func (h *restartHistory) readOperatorStop(infoPath string, previous Info) error {
+func (h *restartHistory) readOperatorStop(ctx context.Context, infoPath string, previous Info) error {
+	if previous.PID <= 0 {
+		return nil
+	}
 	// Windows and a service timeout can force exit before the daemon handles the signal.
 	// The CLI holds its lease until it publishes the receipt. Check in that order
 	// so an immediate service restart cannot miss both records.
-	if previous.PID > 0 && hasStopIntent(infoPath, previous) {
+	if hasStopIntent(ctx, infoPath, previous) {
 		h.Exit = operatorExit
 	}
-	path := infoPath + ".stopped"
+	path := StopReceiptPath(infoPath, previous)
 	stopped, err := ReadInfo(path)
 	if err == nil && stopped.PID == h.PID && stopped.StartedAt.Equal(h.StartedAt) {
 		h.Exit = operatorExit

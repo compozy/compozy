@@ -835,7 +835,7 @@ func TestRestartSessionDaemonProcess(t *testing.T) {
 			t.Fatal(err)
 		}
 	case "stop":
-		release, err := HoldStopIntent(d.homePaths.DaemonInfo, d.info)
+		release, err := HoldStopIntent(t.Context(), d.homePaths.DaemonInfo, d.info)
 		if err != nil {
 			t.Fatal(err)
 		}

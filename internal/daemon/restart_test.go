@@ -2545,35 +2545,35 @@ func TestDaemonStopIntent(t *testing.T) {
 		t.Parallel()
 		path := testHomePaths(t).DaemonInfo
 		target := Info{PID: 42, StartedAt: time.Now().UTC()}
-		release, err := HoldStopIntent(path, target)
+		release, err := HoldStopIntent(t.Context(), path, target)
 		if err != nil {
 			t.Fatal(err)
 		}
-		held := hasStopIntent(path, target)
-		reused := hasStopIntent(path, Info{PID: 42, StartedAt: target.StartedAt.Add(time.Second)})
+		held := hasStopIntent(t.Context(), path, target)
+		reused := hasStopIntent(t.Context(), path, Info{PID: 42, StartedAt: target.StartedAt.Add(time.Second)})
 		if err := release(); err != nil {
 			t.Fatal(err)
 		}
-		if !held || reused || hasStopIntent(path, target) {
+		if !held || reused || hasStopIntent(t.Context(), path, target) {
 			t.Fatalf("held=%t reused=%t", held, reused)
 		}
 		first, err := os.Stat(stopIntentPath(path, target))
 		if err != nil {
 			t.Fatal(err)
 		}
-		retry, err := HoldStopIntent(path, target)
+		retry, err := HoldStopIntent(t.Context(), path, target)
 		if err != nil {
 			t.Fatal(err)
 		}
 		second, err := os.Stat(stopIntentPath(path, target))
-		visible := hasStopIntent(path, target)
+		visible := hasStopIntent(t.Context(), path, target)
 		if releaseErr := retry(); releaseErr != nil {
 			t.Fatal(releaseErr)
 		}
 		if err != nil || !os.SameFile(first, second) || !visible {
 			t.Fatalf("retry lost the intent lock: visible=%t err=%v", visible, err)
 		}
-		if hasStopIntent(path, target) {
+		if hasStopIntent(t.Context(), path, target) {
 			t.Fatal("an abandoned lock file requested a final stop")
 		}
 	})
@@ -2582,6 +2582,47 @@ func TestDaemonStopIntent(t *testing.T) {
 // The boot history belongs to the home. Every simulated process opens the same SQLite database.
 func TestRestartBootHistory(t *testing.T) {
 	t.Parallel()
+	t.Run("Should consume only the last instance receipt when an older stop finishes late", func(t *testing.T) {
+		t.Parallel()
+		paths := testHomePaths(t)
+		cfg := testConfig(t, paths)
+		d := newTestDaemon(t, paths, &cfg)
+		ctx := t.Context()
+		db, err := globaldb.OpenGlobalDB(ctx, paths.DatabaseFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := db.Close(ctx); err != nil {
+				t.Error(err)
+			}
+		}()
+		now := time.Now().UTC()
+		last := Info{PID: 42, StartedAt: now.Add(-time.Minute)}
+		older := Info{PID: last.PID, StartedAt: now.Add(-2 * time.Minute)}
+		history := restartHistory{PID: last.PID, StartedAt: last.StartedAt}
+		if err := history.save(ctx, db, ""); err != nil {
+			t.Fatal(err)
+		}
+		for _, target := range []Info{last, older} {
+			if err := WriteInfo(StopReceiptPath(paths.DaemonInfo, target), target); err != nil {
+				t.Fatal(err)
+			}
+		}
+		state := &bootState{startedAt: now}
+		if err := d.recordBoot(ctx, state, db); err != nil {
+			t.Fatal(err)
+		}
+		if state.restartHistory.StoppedThrough.IsZero() || len(state.restartHistory.Unclean) != 0 {
+			t.Fatalf("late receipt replaced the operator stop: %+v", state.restartHistory)
+		}
+		if _, err := ReadInfo(StopReceiptPath(paths.DaemonInfo, last)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("consumed receipt: %v", err)
+		}
+		if got, err := ReadInfo(StopReceiptPath(paths.DaemonInfo, older)); err != nil || got != older {
+			t.Fatalf("unrelated receipt = %+v, %v", got, err)
+		}
+	})
 	t.Run("Should honor a forced stop before the CLI publishes its receipt", func(t *testing.T) {
 		t.Parallel()
 		paths := testHomePaths(t)
@@ -2601,7 +2642,11 @@ func TestRestartBootHistory(t *testing.T) {
 		if err := previous.save(ctx, db, ""); err != nil {
 			t.Fatal(err)
 		}
-		release, err := HoldStopIntent(paths.DaemonInfo, Info{PID: previous.PID, StartedAt: previous.StartedAt})
+		release, err := HoldStopIntent(
+			t.Context(),
+			paths.DaemonInfo,
+			Info{PID: previous.PID, StartedAt: previous.StartedAt},
+		)
 		if err != nil {
 			t.Fatal(err)
 		}

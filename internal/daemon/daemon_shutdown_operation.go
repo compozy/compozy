@@ -58,7 +58,7 @@ func (d *Daemon) beginShutdownOperation(
 
 	operation := &daemonShutdownOperation{done: make(chan struct{}), withdrawDiscovery: withdrawDiscovery}
 	if !d.operatorStop && d.info.PID > 0 {
-		d.operatorStop = hasStopIntent(d.homePaths.DaemonInfo, d.info)
+		d.operatorStop = hasStopIntent(ctx, d.homePaths.DaemonInfo, d.info)
 	}
 	targets := d.snapshotShutdownTargetsLocked()
 	timeout := d.gracefulShutdownTimeoutLocked()
