@@ -2961,15 +2961,13 @@ func reportInterruption(t *testing.T, db *globaldb.GlobalDB, restartID, profileI
 		t.Fatal(err)
 	}
 	u := store.InterruptionUpdate{
-		SessionInterruption: store.SessionInterruption{
-			ID:            "int-" + sid,
-			SessionID:     sid,
-			TurnID:        "turn-" + sid,
-			RestartID:     restartID,
-			State:         store.InterruptionNeedsYou,
-			Reason:        "disabled",
-			InterruptedAt: store.FormatTimestamp(time.Now()),
-		},
+		ID:            "int-" + sid,
+		SessionID:     sid,
+		TurnID:        "turn-" + sid,
+		RestartID:     restartID,
+		State:         store.InterruptionNeedsYou,
+		Reason:        "disabled",
+		InterruptedAt: store.FormatTimestamp(time.Now()),
 	}
 	if err := db.ProjectInterruption(t.Context(), u); err != nil {
 		t.Fatal(err)
@@ -3005,7 +3003,8 @@ func TestRestartReportNotices(t *testing.T) {
 			settleReport(t, db, "rst-first", now)
 			for _, profileID := range []string{store.DefaultProfileID, other} {
 				n := reportNotices(t, db, profileID, 1)[0]
-				if n.NotificationID != "onot-rst-first-"+profileID || n.Resource != "rst-first" ||
+				wantID := "onot-rst-first-" + profileID //nolint:misspell // Existing notice ID prefix.
+				if n.NotificationID != wantID || n.Resource != "rst-first" ||
 					!strings.Contains(n.Body, "Needs you: 1.") ||
 					strings.Contains(n.Body, "sess-") {
 					t.Fatalf("notice=%+v", n)
@@ -3024,6 +3023,55 @@ func TestRestartReportNotices(t *testing.T) {
 			}
 		},
 	)
+	t.Run("Should show the saved terminal run and both versions only after a change (UT-051)", func(t *testing.T) {
+		t.Parallel()
+		db := openReportStore(t, testHomePaths(t))
+		ctx := t.Context()
+		now := time.Now().UTC()
+		const id = "rst-version"
+		if err := db.OpenRestart(
+			ctx,
+			store.DaemonRestart{ID: id, Kind: "planned", Cause: "update", FromVersion: "1.0.0", ToVersion: "1.0.1"},
+		); err != nil {
+			t.Fatal(err)
+		}
+		record := terminal.Record{
+			ID:          "term-000000000001",
+			WorkspaceID: "ws",
+			ProfileID:   store.DefaultProfileID,
+			Run:         1,
+			Mode:        terminal.ModePipe,
+			OwnerKind:   "operator",
+			InstanceID:  "before",
+			StartedAt:   now.Add(-time.Hour),
+			SeqLimit:    terminal.SequenceBlock,
+			LaunchJSON:  `{"argv":["echo"]}`,
+			Command:     "echo",
+		}
+		if err := db.ReserveTerminalRun(ctx, record); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.EndTerminalRuns(ctx, record.InstanceID, terminal.DaemonRestarted, now); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.CaptureRestartResources(ctx, id, now.Add(-time.Hour), now, false); err != nil {
+			t.Fatal(err)
+		}
+		settleReport(t, db, id, now)
+		d := &Daemon{}
+		d.registry = db
+		scope := tools.Scope{Operator: true, ProfileID: store.DefaultProfileID}
+		report, err := d.RestartReport(ctx, scope, id, 20, "")
+		if err != nil || len(report.Items) != 1 || report.FromVersion != "1.0.0" || report.ToVersion != "1.0.1" ||
+			report.Counts.Ended != 1 {
+			t.Fatalf("report=%+v err=%v", report, err)
+		}
+		item := report.Items[0]
+		if item.Run != 1 || item.CanRunAgain == nil || !*item.CanRunAgain || item.Label != "echo" {
+			t.Fatalf("terminal=%+v", item)
+		}
+		reportNotices(t, db, store.DefaultProfileID, 0)
+	})
 	t.Run("Should retain a successful report without a notice (UT-051)", func(t *testing.T) {
 		t.Parallel()
 		db := openReportStore(t, testHomePaths(t))
@@ -3062,7 +3110,7 @@ func TestRestartReportNotices(t *testing.T) {
 		}
 		putReportItem(t, db, "rst-late", store.DefaultProfileID, "terminal", "term-late", "relaunched", "")
 		reportNotices(t, db, store.DefaultProfileID, 1)
-		data, err := db.ReadRestartReport(t.Context(), "rst-late")
+		data, err := db.ReadRestartReport(t.Context(), "rst-late", nil)
 		if err != nil || len(data.History) != 1 || data.History[0].SettledAt.IsZero() {
 			t.Fatalf("late report=%+v err=%v", data, err)
 		}

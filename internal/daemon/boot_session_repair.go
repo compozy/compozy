@@ -78,18 +78,8 @@ func (d *Daemon) bootSessionRepair(ctx context.Context, state *bootState) error 
 	if err := recoverBootPendingInteractions(ctx, state, state.withoutHeldSessions(infos)); err != nil {
 		return err
 	}
-	if db, ok := state.registry.(*globaldb.GlobalDB); ok && state.restartID != "" {
-		processes := make(map[string][]int)
-		if state.sessionProcesses != nil {
-			for id, alive := range state.sessionProcesses.SurvivingProcesses(state.restartBootAt) {
-				for _, p := range alive {
-					processes[id] = append(processes[id], p.PID)
-				}
-			}
-		}
-		if err := db.CaptureRestartSessionItems(ctx, state.restartID, state.restartBootAt, processes); err != nil {
-			return fmt.Errorf("daemon: capture restart items: %w", err)
-		}
+	if err := captureBootRestartProcesses(ctx, state); err != nil {
+		return err
 	}
 	if err := reconcileBootDerivedSessionEvents(ctx, state, state.withoutHeldSessions(infos)); err != nil {
 		return err
@@ -99,6 +89,25 @@ func (d *Daemon) bootSessionRepair(ctx context.Context, state *bootState) error 
 		return err
 	}
 	return recoverBootSessionHealth(ctx, state)
+}
+
+func captureBootRestartProcesses(ctx context.Context, state *bootState) error {
+	db, ok := state.registry.(*globaldb.GlobalDB)
+	if !ok || state.restartID == "" {
+		return nil
+	}
+	processes := make(map[string][]int)
+	if state.sessionProcesses != nil {
+		for id, alive := range state.sessionProcesses.SurvivingProcesses(state.restartBootAt) {
+			for _, p := range alive {
+				processes[id] = append(processes[id], p.PID)
+			}
+		}
+	}
+	if err := db.CaptureRestartSessionItems(ctx, state.restartID, state.restartBootAt, processes); err != nil {
+		return fmt.Errorf("daemon: capture restart items: %w", err)
+	}
+	return nil
 }
 
 func logBootSessionRepair(state *bootState, result *session.RepairResult) {

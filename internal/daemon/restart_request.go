@@ -139,7 +139,7 @@ func (d *Daemon) requestRestart(ctx context.Context, attempt *restartAttempt) (R
 		if correlationID != "" {
 			cause = "update"
 		}
-		if !d.claimRestartFrom(cause) {
+		if !d.claimRestart(cause) {
 			return ErrRestartInProgress
 		}
 		var signalErr error
@@ -225,9 +225,7 @@ func (d *Daemon) prepareAndSignalRestart(
 
 // claimRestart takes the single restart claim. It is held from before the pre-flight until the
 // request fails, or until the shutdown the request signaled resets the runtime state.
-func (d *Daemon) claimRestart() bool { return d.claimRestartFrom("") }
-
-func (d *Daemon) claimRestartFrom(cause string) bool {
+func (d *Daemon) claimRestart(cause string) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.restartRequested || d.shutdown != nil {

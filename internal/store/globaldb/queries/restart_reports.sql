@@ -11,31 +11,19 @@ GROUP BY i.restart_id, i.profile_id, i.workspace_id, i.session_id, i.kind, i.out
 
 -- name: RestartReportItems :many
 SELECT i.restart_id, i.kind, i.item_id, i.profile_id, i.workspace_id, i.session_id, i.outcome, i.reason,
-    COALESCE(s.name, '') AS session_name, COALESCE(w.name, '') AS workspace_name,
-    COALESCE(t.run, 0) AS terminal_run, COALESCE(t.seq_limit, 0) AS seq_limit,
-    COALESCE(t.not_runnable_reason, '') AS not_runnable_reason, COALESCE(t.state, '') AS terminal_state,
-    COALESCE(t.relaunch, '') AS relaunch,
     COALESCE(x.id, '') AS interruption_id, COALESCE(x.interrupted_at, '') AS interrupted_at,
-    COALESCE(x.state, '') AS interruption_state, COALESCE(x.question_id,'') AS question_id,
-    CAST(COALESCE(CASE i.kind WHEN 'terminal' THEN COALESCE(NULLIF(t.command, ''), t.title)
-        WHEN 'monitor' THEN m.description WHEN 'process' THEN '' ELSE s.name END, '') AS TEXT) AS label
+    COALESCE(x.state, '') AS interruption_state, COALESCE(x.question_id,'') AS question_id
 FROM daemon_restart_items i
-LEFT JOIN workspaces w ON w.id = i.workspace_id
 LEFT JOIN sessions s ON s.id = i.session_id AND s.profile_id = i.profile_id AND s.workspace_id = i.workspace_id
 LEFT JOIN session_interruptions x ON i.kind IN ('turn','question') AND x.session_id = s.id AND x.turn_id = i.item_id
     AND x.restart_id = i.restart_id AND x.workspace_id = i.workspace_id AND x.profile_id = i.profile_id
-LEFT JOIN terminal_records t ON i.kind = 'terminal' AND t.terminal_id = i.item_id
-    AND t.profile_id = i.profile_id AND t.workspace_id = i.workspace_id
-LEFT JOIN session_monitors m ON i.kind = 'monitor' AND m.id = i.item_id
-    AND m.session_id = s.id AND m.profile_id = i.profile_id AND m.workspace_id = i.workspace_id
 WHERE i.restart_id = sqlc.arg(restart_id);
 
 -- name: EarlierRestartInterruptions :many
 -- Open turns can outlive the 50 retained reports.
-SELECT x.*, COALESCE(s.name,'') AS label, COALESCE(w.name,'') AS workspace_name
+SELECT x.*
 FROM session_interruptions x JOIN sessions s ON s.id = x.session_id
     AND s.workspace_id = x.workspace_id AND s.profile_id = x.profile_id
-LEFT JOIN workspaces w ON w.id = x.workspace_id
 WHERE x.state IN ('needs_you','asking') AND x.restart_id <> '' AND x.restart_id <> sqlc.arg(restart_id)
 ORDER BY x.interrupted_at DESC, x.id;
 
@@ -92,3 +80,23 @@ INSERT INTO daemon_restart_notices(profile_id,restart_id,notice_id) VALUES (?,?,
 
 -- name: LatestRestartDecision :one
 SELECT id, ready_at, settled_at FROM daemon_restarts ORDER BY rowid DESC LIMIT 1;
+
+-- name: RestartPageDetails :many
+-- Read labels and launch state only for the selected page, including earlier open interruptions.
+SELECT COALESCE(s.name,'') AS session_name, COALESCE(w.name,'') AS workspace_name,
+    COALESCE(t.run,0) AS terminal_run, COALESCE(t.seq_limit,0) AS seq_limit,
+    COALESCE(t.not_runnable_reason,'') AS not_runnable_reason, COALESCE(t.state,'') AS terminal_state,
+    COALESCE(t.relaunch,'') AS relaunch,
+    CAST(COALESCE(CASE json_extract(k.value,'$.kind')
+        WHEN 'terminal' THEN COALESCE(NULLIF(t.command,''),t.title)
+        WHEN 'monitor' THEN m.description WHEN 'process' THEN '' ELSE s.name END,'') AS TEXT) AS label
+FROM json_each(sqlc.arg(keys)) k
+LEFT JOIN workspaces w ON w.id=json_extract(k.value,'$.workspace')
+LEFT JOIN sessions s ON s.id=json_extract(k.value,'$.session')
+    AND s.profile_id=json_extract(k.value,'$.profile') AND s.workspace_id=json_extract(k.value,'$.workspace')
+LEFT JOIN terminal_records t ON json_extract(k.value,'$.kind')='terminal' AND t.terminal_id=json_extract(k.value,'$.id')
+    AND t.profile_id=json_extract(k.value,'$.profile') AND t.workspace_id=json_extract(k.value,'$.workspace')
+    AND t.session_id=json_extract(k.value,'$.session')
+LEFT JOIN session_monitors m ON json_extract(k.value,'$.kind')='monitor' AND m.id=json_extract(k.value,'$.id')
+    AND m.session_id=s.id AND m.profile_id=s.profile_id AND m.workspace_id=s.workspace_id
+ORDER BY k.key;

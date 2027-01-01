@@ -12,6 +12,11 @@ import (
 	"github.com/spf13/cobra"
 )
 
+const (
+	restartNeedsYouKey = "needs_you"
+	restartCauseValue  = "Cause"
+)
+
 type restartReportClient interface {
 	doJSON(context.Context, string, string, url.Values, any, any) error
 }
@@ -79,11 +84,11 @@ func newDaemonRestartsCommand(deps commandDeps) *cobra.Command {
 					report,
 					report.Items,
 					"Restart report",
-					[]string{"Item", "Result", "Reason"},
-					"items",
-					[]string{"label", "outcome", "reason"},
+					[]string{"Item", "Result", cliReasonValue},
+					cliItemsKey,
+					[]string{sessionLabelKey, cliOutcomeKey, cliReasonKey},
 					func(item contract.RestartReportItem) []string {
-						return []string{item.Label, humanLabel(string(item.Outcome)), humanLabel(item.Reason)}
+						return []string{item.Label, restartOutcomeLabel(item.Outcome), restartReasonLabel(item.Reason)}
 					},
 					row,
 				),
@@ -95,6 +100,52 @@ func newDaemonRestartsCommand(deps commandDeps) *cobra.Command {
 	configureRootProfileFlag(cmd)
 	configureHistoricalProfileReadCommand(cmd, deps)
 	return cmd
+}
+
+func restartOutcomeLabel(outcome contract.RestartOutcome) string {
+	if outcome == restartNeedsYouKey {
+		return humanLabel("Needs you")
+	}
+	return humanLabel(string(outcome))
+}
+
+func restartReasonLabel(reason string) string {
+	switch reason {
+	case "":
+		return ""
+	case "directory_missing":
+		return humanLabel("The project directory is missing.")
+	case "worktree_missing":
+		return humanLabel("The worktree is missing.")
+	case "provider_unavailable":
+		return humanLabel("The provider is unavailable.")
+	case "operator_stop":
+		return humanLabel("The operator stopped the daemon.")
+	case "crash_loop":
+		return humanLabel("The daemon stopped repeatedly.")
+	case "interruption_too_old":
+		return humanLabel("The interruption is at least 24 hours old.")
+	case "attempt_limit":
+		return humanLabel("The session reached the attempt limit.")
+	case "disabled":
+		return humanLabel("Automatic continuation is off.")
+	case "permissions_changed":
+		return humanLabel("The permissions changed.")
+	case "archived":
+		return humanLabel("The session is archived.")
+	case "question_expired":
+		return humanLabel("The question expired.")
+	case "pending_interaction":
+		return humanLabel("A question needs an answer.")
+	case "canceled_by_restart":
+		return humanLabel("The restart canceled the request.")
+	case "survived":
+		return humanLabel("The process is still running.")
+	case "stale_interruption":
+		return humanLabel("This work already has a result. Read the session again.")
+	default:
+		return humanLabel("Unknown")
+	}
 }
 
 func restartHistoryOutput(history contract.RestartHistory) outputBundle {
@@ -117,9 +168,9 @@ func restartHistoryOutput(history contract.RestartHistory) outputBundle {
 		history,
 		history.Restarts,
 		"Restart history",
-		[]string{"ID", "When", "Kind", "Cause", "Continued", "Ended", "Needs you"},
+		[]string{"ID", "When", cliKindValue, restartCauseValue, "Continued", "Ended", "Needs you"},
 		"restarts",
-		[]string{"id", "ready_at", "kind", "cause", "continued", "ended", "needs_you"},
+		[]string{"id", "ready_at", cliKindKey, "cause", "continued", "ended", restartNeedsYouKey},
 		func(r contract.RestartSummary) []string {
 			values := row(r)
 			if r.ReadyAt != nil {
@@ -161,11 +212,11 @@ func continueRestartTurns(ctx context.Context, cmd *cobra.Command, base DaemonCl
 			result,
 			result.Results,
 			"Interrupted turns",
-			[]string{"Session", "Status", "Reason"},
+			[]string{sessionSessionValue, "Status", cliReasonValue},
 			"results",
-			[]string{"session_id", "status", "reason"},
+			[]string{sessionSessionIDKey, sessionStatusKey, cliReasonKey},
 			func(r contract.RestartContinueResult) []string {
-				return []string{r.SessionID, humanLabel(string(r.Status)), humanLabel(r.Reason)}
+				return []string{r.SessionID, humanLabel(string(r.Status)), restartReasonLabel(r.Reason)}
 			},
 			row,
 		),

@@ -3,6 +3,8 @@ package globaldb
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
 	"strconv"
 	"time"
 
@@ -23,11 +25,18 @@ type ReportEntry struct {
 type RestartRead struct {
 	History []store.DaemonRestart
 	Entries []ReportEntry
+	Page    []*ReportEntry
 }
 
+type RestartPageSelector func(*RestartRead) ([]*ReportEntry, error)
+
 // History and detail use the same snapshot as their interruption identities.
-func (g *SessionRepo) ReadRestartReport(ctx context.Context, id string) (result RestartRead, err error) {
-	if err = g.checkReady(ctx, "read restart report"); err != nil {
+func (g *SessionRepo) ReadRestartReport(
+	ctx context.Context,
+	id string,
+	selectPage RestartPageSelector,
+) (result RestartRead, err error) {
+	if err := g.checkReady(ctx, "read restart report"); err != nil {
 		return result, err
 	}
 	tx, err := g.readDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -83,7 +92,66 @@ func (g *SessionRepo) ReadRestartReport(ctx context.Context, id string) (result 
 			return result, err
 		}
 	}
+	if selectPage != nil {
+		result.Page, err = selectPage(&result)
+		if err != nil {
+			return result, err
+		}
+		if err := hydrateRestartPage(ctx, q, result.Page); err != nil {
+			return result, err
+		}
+	}
 	return result, tx.Commit()
+}
+
+func hydrateRestartPage(ctx context.Context, q *sqlcgen.Queries, page []*ReportEntry) error {
+	if len(page) == 0 {
+		return nil
+	}
+	if len(page) > 50 {
+		return errors.New("store: restart report page exceeds 50 entries")
+	}
+	type lookup struct {
+		ID        string `json:"id"`
+		Kind      string `json:"kind"`
+		Session   string `json:"session"`
+		Profile   string `json:"profile"`
+		Workspace string `json:"workspace"`
+	}
+	keys := make([]lookup, 0, len(page))
+	for _, row := range page {
+		keys = append(
+			keys,
+			lookup{
+				ID:        row.ItemID,
+				Kind:      row.Kind,
+				Session:   row.SessionID,
+				Profile:   row.ProfileID,
+				Workspace: row.WorkspaceID,
+			},
+		)
+	}
+	raw, err := json.Marshal(keys)
+	if err != nil {
+		return err
+	}
+	details, err := q.RestartPageDetails(ctx, string(raw))
+	if err != nil {
+		return err
+	}
+	if len(details) != len(page) {
+		return errors.New("store: incomplete restart report page")
+	}
+	for i := range details {
+		v := &details[i]
+		entry := page[i]
+		entry.Label, entry.SessionName, entry.WorkspaceName = v.Label, v.SessionName, v.WorkspaceName
+		entry.Run = int(v.TerminalRun)
+		if entry.Run > 0 && v.TerminalState == string(terminal.EndedState) && v.SeqLimit >= 0 {
+			entry.CanRunAgain = terminal.RunAgainReason(v.NotRunnableReason, uint64(v.SeqLimit), v.Relaunch) == ""
+		}
+	}
+	return nil
 }
 
 func readRestartEntries(ctx context.Context, q *sqlcgen.Queries, id string, newest bool) ([]ReportEntry, error) {
@@ -103,10 +171,6 @@ func readRestartEntries(ctx context.Context, q *sqlcgen.Queries, id string, newe
 			WorkspaceID:    v.WorkspaceID,
 			Outcome:        v.Outcome,
 			Reason:         v.Reason,
-			Label:          v.Label,
-			SessionName:    v.SessionName,
-			WorkspaceName:  v.WorkspaceName,
-			Run:            int(v.TerminalRun),
 			InterruptionID: v.InterruptionID,
 			InterruptedAt:  v.InterruptedAt,
 			State:          v.InterruptionState,
@@ -114,9 +178,6 @@ func readRestartEntries(ctx context.Context, q *sqlcgen.Queries, id string, newe
 		}
 		if entry.State == store.InterruptionClaimed {
 			entry.Outcome, entry.Reason = store.RestartItemPending, ""
-		}
-		if entry.Run > 0 && v.TerminalState == string(terminal.EndedState) && v.SeqLimit >= 0 {
-			entry.CanRunAgain = terminal.RunAgainReason(v.NotRunnableReason, uint64(v.SeqLimit), v.Relaunch) == ""
 		}
 		if entry.State == store.InterruptionAsking || v.QuestionID != "" {
 			entry.Kind = "question"
@@ -147,9 +208,6 @@ func readRestartEntries(ctx context.Context, q *sqlcgen.Queries, id string, newe
 				WorkspaceID:    v.WorkspaceID,
 				Outcome:        store.InterruptionNeedsYou,
 				Reason:         v.Reason,
-				Label:          v.Label,
-				SessionName:    v.Label,
-				WorkspaceName:  v.WorkspaceName,
 				InterruptionID: v.ID,
 				InterruptedAt:  v.InterruptedAt,
 				State:          v.State,

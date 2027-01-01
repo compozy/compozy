@@ -23,9 +23,15 @@ import (
 	"github.com/compozy/compozy/internal/tools"
 )
 
+const restartContinueStale contract.RestartContinueStatus = "stale"
+
 var _ core.RestartReports = (*Daemon)(nil)
 
-func (d *Daemon) readReport(ctx context.Context, id string) (globaldb.RestartRead, SessionManager, error) {
+func (d *Daemon) readReport(
+	ctx context.Context,
+	id string,
+	selectPage globaldb.RestartPageSelector,
+) (globaldb.RestartRead, SessionManager, error) {
 	d.mu.Lock()
 	db, ok := d.registry.(*globaldb.GlobalDB)
 	sessions := d.sessions
@@ -33,7 +39,7 @@ func (d *Daemon) readReport(ctx context.Context, id string) (globaldb.RestartRea
 	if !ok {
 		return globaldb.RestartRead{}, nil, errors.New("daemon: restart history unavailable")
 	}
-	data, err := db.ReadRestartReport(ctx, id)
+	data, err := db.ReadRestartReport(ctx, id, selectPage)
 	return data, sessions, err
 }
 
@@ -81,7 +87,7 @@ func (d *Daemon) RestartHistory(ctx context.Context, scope tools.Scope, limit in
 	if limit < 1 || limit > 50 {
 		return out, core.ErrRestartPage
 	}
-	data, _, err := d.readReport(ctx, "")
+	data, _, err := d.readReport(ctx, "", nil)
 	if err != nil {
 		return out, err
 	}
@@ -119,13 +125,59 @@ func (d *Daemon) RestartReport(
 	if id == "" || limit < 1 || limit > 50 {
 		return out, core.ErrRestartPage
 	}
-	data, sessions, err := d.readReport(ctx, id)
+	data, sessions, err := d.readReport(ctx, id, func(data *globaldb.RestartRead) ([]*globaldb.ReportEntry, error) {
+		return selectRestartPage(data, scope, id, limit, cursor, &out)
+	})
 	if err != nil {
 		return out, err
 	}
+	newest := data.History[0].ID == id
+	out.Items = make([]contract.RestartReportItem, 0, len(data.Page))
+	for _, v := range data.Page {
+		item := contract.RestartReportItem{
+			RestartID:      v.RestartID,
+			Kind:           contract.RestartItemKind(v.Kind),
+			ID:             v.ItemID,
+			SessionID:      v.SessionID,
+			WorkspaceID:    v.WorkspaceID,
+			ProfileID:      v.ProfileID,
+			Label:          redact.String(v.Label),
+			SessionName:    redact.String(v.SessionName),
+			WorkspaceName:  redact.String(v.WorkspaceName),
+			InterruptedAt:  v.InterruptedAt,
+			InterruptionID: v.InterruptionID,
+			Outcome:        contract.RestartOutcome(v.Outcome),
+			Reason:         v.Reason,
+		}
+		if v.Run > 0 {
+			item.Run, item.CanRunAgain = v.Run, new(v.CanRunAgain)
+		}
+		if newest && v.State == store.InterruptionNeedsYou && sessions != nil {
+			info, readErr := sessions.Status(ctx, v.SessionID)
+			if readErr == nil && info != nil && info.WorkspaceID == v.WorkspaceID && info.ProfileID == v.ProfileID &&
+				info.Restart != nil &&
+				info.Restart.InterruptionID == v.InterruptionID {
+				item.CanContinue = info.Restart.CanContinue
+				item.Reason = info.Restart.Reason
+			}
+		}
+		out.Items = append(out.Items, item)
+	}
+	d.labelRestartProcesses(&out)
+	return out, ctx.Err()
+}
+
+func selectRestartPage(
+	data *globaldb.RestartRead,
+	scope tools.Scope,
+	id string,
+	limit int,
+	cursor string,
+	out *contract.RestartReport,
+) ([]*globaldb.ReportEntry, error) {
 	index := restartIndex(data.History, id)
 	if index < 0 {
-		return out, core.ErrRestartNotFound
+		return nil, core.ErrRestartNotFound
 	}
 	out.RestartSummary = restartSummary(&data.History[index])
 	var counts store.RestartCounts
@@ -148,45 +200,13 @@ func (d *Daemon) RestartReport(
 	fence := reportPageFence(id, scope, visible)
 	start, err := reportOffset(cursor, fence, len(visible))
 	if err != nil {
-		return out, err
+		return nil, err
 	}
 	end := min(start+limit, len(visible))
 	if end < len(visible) {
 		out.NextCursor = base64.RawURLEncoding.EncodeToString([]byte(fence + "/" + strconv.Itoa(end)))
 	}
-	out.Items = make([]contract.RestartReportItem, 0, end-start)
-	for _, v := range visible[start:end] {
-		item := contract.RestartReportItem{
-			RestartID:      v.RestartID,
-			Kind:           contract.RestartItemKind(v.Kind),
-			ID:             v.ItemID,
-			SessionID:      v.SessionID,
-			WorkspaceID:    v.WorkspaceID,
-			ProfileID:      v.ProfileID,
-			Label:          redact.String(v.Label),
-			SessionName:    redact.String(v.SessionName),
-			WorkspaceName:  redact.String(v.WorkspaceName),
-			InterruptedAt:  v.InterruptedAt,
-			InterruptionID: v.InterruptionID,
-			Outcome:        contract.RestartOutcome(v.Outcome),
-			Reason:         v.Reason,
-		}
-		if v.Run > 0 {
-			item.Run, item.CanRunAgain = v.Run, new(v.CanRunAgain)
-		}
-		if index == 0 && v.State == store.InterruptionNeedsYou && sessions != nil {
-			info, readErr := sessions.Status(ctx, v.SessionID)
-			if readErr == nil && info != nil && info.WorkspaceID == v.WorkspaceID && info.ProfileID == v.ProfileID &&
-				info.Restart != nil &&
-				info.Restart.InterruptionID == v.InterruptionID {
-				item.CanContinue = info.Restart.CanContinue
-				item.Reason = info.Restart.Reason
-			}
-		}
-		out.Items = append(out.Items, item)
-	}
-	d.labelRestartProcesses(&out)
-	return out, ctx.Err()
+	return visible[start:end], nil
 }
 
 func compareReportEntries(a, b *globaldb.ReportEntry) int {
@@ -240,7 +260,7 @@ func (d *Daemon) ContinueRestart(
 	if !scope.Operator || scope.AgentShell || scope.RemoteCaller != nil || scope.AllProfiles || scope.ProfileID == "" {
 		return result, errors.New("daemon: select one operator profile")
 	}
-	data, sessions, err := d.readReport(ctx, id)
+	data, sessions, err := d.readReport(ctx, id, nil)
 	if err != nil {
 		return result, err
 	}
@@ -263,7 +283,7 @@ func (d *Daemon) ContinueRestart(
 		res := contract.RestartContinueResult{
 			SessionID:      v.SessionID,
 			InterruptionID: v.InterruptionID,
-			Status:         "stale",
+			Status:         restartContinueStale,
 			Reason:         session.StaleInterruptionCode,
 		}
 		if data.History[0].ID == id {

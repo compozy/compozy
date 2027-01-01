@@ -94,40 +94,20 @@ func (d *Daemon) recordBoot(ctx context.Context, state *bootState, db *globaldb.
 	}
 
 	now := d.currentTime().UTC()
-	kind := systemExit
-	switch {
-	case h.Exit == operatorExit:
-		kind = store.RestartOperatorStop
-	case h.Exit == plannedExit || d.bootRestartOperationID() != "":
-		kind = plannedExit
-	case h.PID != 0 && h.Exit == "":
-		kind = "crash"
+	planned := d.bootRestartOperationID() != ""
+	restart := h.previousRestart(now, planned)
+	if restart.Kind == "crash" {
 		state.restartCrashAt, err = db.LastRestartHeartbeat(ctx)
 		if err != nil {
 			return fmt.Errorf("daemon: read the previous heartbeat: %w", err)
 		}
-	}
-	restart := store.DaemonRestart{
-		Kind: kind, LastSeenAt: now, StoppedAt: h.StoppedAt,
-		FromVersion: h.Version, ToVersion: version.Current().Version,
-	}
-	switch kind {
-	case store.RestartOperatorStop:
-		restart.Cause = "cli"
-	case plannedExit:
-		restart.Cause = h.Cause
-	case systemExit:
-		if h.Exit == systemExit {
-			restart.Cause = "signal"
-		}
-	default:
 		restart.StoppedAt = state.restartCrashAt
 	}
 	state.restartBootAt = now
 	if err := db.RecoverRestartDecision(ctx, now); err != nil {
 		return err
 	}
-	state.restartPaused = h.begin(now, Info{PID: d.pid(), StartedAt: state.startedAt}, d.bootRestartOperationID() != "")
+	state.restartPaused = h.begin(now, Info{PID: d.pid(), StartedAt: state.startedAt}, planned)
 	if err := h.save(ctx, db, ""); err != nil {
 		return err
 	}
@@ -153,6 +133,24 @@ func (d *Daemon) recordBoot(ctx context.Context, state *bootState, db *globaldb.
 		slog.Warn("daemon: remove consumed stop receipt", "error", err)
 	}
 	return nil
+}
+
+func (h *restartHistory) previousRestart(now time.Time, planned bool) store.DaemonRestart {
+	restart := store.DaemonRestart{
+		Kind: systemExit, LastSeenAt: now, StoppedAt: h.StoppedAt,
+		FromVersion: h.Version, ToVersion: version.Current().Version,
+	}
+	switch {
+	case h.Exit == operatorExit:
+		restart.Kind, restart.Cause = store.RestartOperatorStop, "cli"
+	case h.Exit == plannedExit || planned:
+		restart.Kind, restart.Cause = plannedExit, h.Cause
+	case h.PID != 0 && h.Exit == "":
+		restart.Kind = "crash"
+	case h.Exit == systemExit:
+		restart.Cause = "signal"
+	}
+	return restart
 }
 
 func (state *bootState) openRestartLedger(

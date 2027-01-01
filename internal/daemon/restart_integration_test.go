@@ -3638,7 +3638,9 @@ func TestDaemonRestartReports(t *testing.T) {
 		}
 		var report compozycontract.RestartReport
 		request(http.MethodGet, "/"+id+"?limit=1", &report)
-		if len(report.Items) != 1 || report.Items[0].SessionID != "sess-refused" || report.NextCursor == "" ||
+		if len(report.Items) != 1 || report.Items[0].SessionID != "sess-refused" ||
+			report.Items[0].SessionName != "Payments" ||
+			report.NextCursor == "" ||
 			report.Hidden.Items != 1 ||
 			report.Counts != history.Restarts[0].Counts {
 			t.Fatalf("first=%+v", report)
@@ -3686,6 +3688,28 @@ func TestDaemonRestartReports(t *testing.T) {
 			len(recorder.calls) != 1 ||
 			recorder.calls[0].InterruptionID != "int-sess-refused" {
 			t.Fatalf("results=%+v claims=%+v", result, recorder.calls)
+		}
+		row, err := db.SessionInterruption(t.Context(), "sess-refused", "")
+		if err != nil || row == nil {
+			t.Fatalf("interruption=%+v err=%v", row, err)
+		}
+		row.State = store.InterruptionClaimed
+		if err := db.ProjectInterruption(t.Context(), store.InterruptionUpdate{SessionInterruption: *row}); err != nil {
+			t.Fatal(err)
+		}
+		var pending compozycontract.RestartReport
+		request(http.MethodGet, "/"+id, &pending)
+		var refreshed compozycontract.RestartHistory
+		request(http.MethodGet, "", &refreshed)
+		if len(refreshed.Restarts) != 1 || refreshed.Restarts[0].Counts != pending.Counts ||
+			pending.Counts.NeedsYou != 0 ||
+			pending.Counts.Pending != 1 {
+			t.Fatalf("claimed report=%+v history=%+v", pending, refreshed)
+		}
+		for _, item := range pending.Items {
+			if item.InterruptionID == row.ID && (item.Outcome != "pending" || item.CanContinue || item.Reason != "") {
+				t.Fatalf("claimed=%+v", item)
+			}
 		}
 	})
 }

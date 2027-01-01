@@ -351,7 +351,10 @@ type restartSourceKey struct{}
 
 // RestartRequestSource distinguishes the local CLI from the settings screen.
 func RestartRequestSource(ctx context.Context) string {
-	source, _ := ctx.Value(restartSourceKey{}).(string)
+	source, ok := ctx.Value(restartSourceKey{}).(string)
+	if !ok {
+		return ""
+	}
 	return source
 }
 
