@@ -119,32 +119,11 @@ func goalCommandRows(prompt SessionPromptResultRecord, result contract.GoalComma
 }
 
 func goalCommandFields() []string {
-	return []string{
-		cliOutcomeKey, "reason_code", "replaced_run_id", agentKernelRunIDKey, sessionStatusKey,
-		"objective", "turns_used", "turn_limit", goalLiveKey, cliOutputMessageIDKey, idempotencyKeyField,
-	}
+	return append(sessionGoalFields(), cliOutputMessageIDKey, idempotencyKeyField)
 }
 
 func goalCommandValues(prompt SessionPromptResultRecord, result contract.GoalCommandResult) []string {
-	values := make([]string, len(goalCommandFields()))
-	values[0] = string(result.Outcome)
-	if result.ReasonCode != nil {
-		values[1] = string(*result.ReasonCode)
-	}
-	if result.ReplacedRunID != nil {
-		values[2] = *result.ReplacedRunID
-	}
-	if result.Snapshot != nil {
-		values[3] = result.Snapshot.RunID
-		values[4] = string(result.Snapshot.Status)
-		values[5] = result.Snapshot.Objective
-		values[6] = strconv.Itoa(result.Snapshot.TurnsUsed)
-		values[7] = strconv.Itoa(result.Snapshot.TurnLimit)
-		values[8] = strconv.FormatBool(result.Snapshot.Live)
-	}
-	values[9] = prompt.MessageID
-	values[10] = prompt.IdempotencyKey
-	return values
+	return append(sessionGoalValues(result), prompt.MessageID, prompt.IdempotencyKey)
 }
 
 func (record *SessionPromptRecord) promptRows() []keyValue {

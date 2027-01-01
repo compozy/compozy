@@ -191,6 +191,7 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"agent instance snooze":             singleArgSpec(kindAgent),
 	"agent instance unsnooze":           singleArgSpec(kindAgent),
 	"agent instance pick":               singleArgSpec(kindAgent),
+	"agent instance goals":              singleArgSpec(kindAgent),
 
 	"agent instance always-ask":             singleArgSpec(kindAgent),
 	"agent instance always-ask add":         singleArgSpec(kindAgent),
@@ -205,7 +206,6 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"agent instance operations":             singleArgSpec(kindAgent),
 	"agent instance proposal-kinds":         singleArgSpec(kindAgent),
 	"agent instance proposal-kinds release": singleArgSpec(kindAgent),
-
 	"agent instance skill-auto-approve on":  singleArgSpec(kindAgent),
 	"agent instance skill-auto-approve off": singleArgSpec(kindAgent),
 

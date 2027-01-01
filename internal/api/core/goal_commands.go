@@ -61,6 +61,7 @@ func (h *BaseHandlers) MutateSessionGoal(c *gin.Context) {
 		caller,
 		session.GoalCommand{
 			Verb:          strings.TrimSpace(string(request.Operation)),
+			RequestKey:    strings.TrimSpace(request.RequestID),
 			Objective:     strings.TrimSpace(request.Objective),
 			ExpectedRunID: strings.TrimSpace(request.ExpectedRunID),
 			Runtime:       contract.PromptRuntimeSelectionFromPayload(request.Runtime),
