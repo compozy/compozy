@@ -246,11 +246,15 @@ func (m *Manager) commitPendingClarification(
 	if pendingInteractionByProviderRequest(info, store.PendingInteractionKindClarify, requestID) != nil {
 		return store.SessionAttentionCommit{}, nil
 	}
+	turnID := target.CurrentTurnID()
+	if turnID == "" {
+		turnID = "clarify:" + requestID
+	}
 	commit, err := m.commitCreatePendingInteraction(ctx, store.PendingInteractionCreate{
 		SessionID:         target.ID,
 		Kind:              store.PendingInteractionKindClarify,
 		ProviderRequestID: requestID,
-		TurnID:            "clarify:" + requestID,
+		TurnID:            turnID,
 		Title:             event.Request.Question,
 		Payload:           clarifyStoredPayload(event.Request),
 		CreatedAt:         event.At,

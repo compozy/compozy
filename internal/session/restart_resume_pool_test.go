@@ -20,10 +20,11 @@ func TestRestartResumePool(t *testing.T) {
 	t.Parallel()
 	// Recovery owns dispatch order even when input arrives before a provider exists.
 	for _, tc := range []struct {
-		name                                                         string
-		interrupted, disabled, stopped, paused, completedDuringDrain bool
+		name                                                                        string
+		interrupted, disabled, stopped, paused, completedDuringDrain, operatorQueue bool
 	}{
 		{name: "Should keep inactive work open to manual input after an explicit stop", interrupted: true, stopped: true},
+		{name: "Should accept a queued operator message after a daemon stop", interrupted: true, stopped: true, operatorQueue: true},
 		{name: "Should admit manual input during a recovery pause", interrupted: true, paused: true},
 		{name: "Should deliver queued input when the captured turn completes during drain", completedDuringDrain: true},
 		{name: "Should reopen a settled shutdown session for queued work without repeating its turn"},
@@ -128,7 +129,7 @@ func TestRestartResumePool(t *testing.T) {
 			}
 			if tc.disabled || tc.stopped || tc.paused {
 				opts := SendPromptOpts{Message: "manual work"}
-				if tc.stopped {
+				if tc.operatorQueue {
 					// A message from an agent or one that targets an old turn cannot reopen the session.
 					for _, blocked := range []SendPromptOpts{
 						{Message: "agent work", Caller: PromptCaller{Kind: "agent"}, Mode: BusyInputModeQueue},
