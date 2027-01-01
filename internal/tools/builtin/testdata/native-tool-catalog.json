@@ -67,6 +67,21 @@
     "full_output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0"
   },
   {
+    "tool_id": "compozy__agent_deliveries",
+    "native_name": "agent_deliveries",
+    "toolsets": [
+      "compozy__authored_context"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "3a04930f5e986b1de154e05c543e74ecac136053d4e091e27ba7c380d49cd476",
+    "output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+    "result_contract": "single",
+    "single_result_reason": "caller_bounded"
+  },
+  {
     "tool_id": "compozy__agent_draft_instructions",
     "native_name": "agent_draft_instructions",
     "toolsets": [
@@ -3215,6 +3230,96 @@
     "output_schema_digest": "cf26b4b0b825677c81fed733f969f22e006e316ce6c50094685166d3eeb1e55b",
     "result_contract": "single",
     "single_result_reason": "minimal"
+  },
+  {
+    "tool_id": "compozy__native_app_act",
+    "native_name": "native_app_act",
+    "toolsets": [
+      "compozy__native_apps"
+    ],
+    "risk": "open_world",
+    "read_only": false,
+    "destructive": false,
+    "open_world": true,
+    "input_schema_digest": "2d16312f197a334992dacb6ad61e331518d86d0d915aa4f516aae291e4967bcd",
+    "output_schema_digest": "a6c3dfd05376c034ddf09aeee518e1c065e06018c2f1306e8f68dee10d464e4e",
+    "result_contract": "single",
+    "single_result_reason": "content"
+  },
+  {
+    "tool_id": "compozy__native_app_list",
+    "native_name": "native_app_list",
+    "toolsets": [
+      "compozy__native_apps"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa",
+    "output_schema_digest": "888c5381294314c0b9c9a7c8af11e1556d0bf265a336bc06e5792832225fdd12",
+    "result_contract": "single",
+    "single_result_reason": "minimal"
+  },
+  {
+    "tool_id": "compozy__native_app_open",
+    "native_name": "native_app_open",
+    "toolsets": [
+      "compozy__native_apps"
+    ],
+    "risk": "open_world",
+    "read_only": false,
+    "destructive": false,
+    "open_world": true,
+    "input_schema_digest": "cff650fd5ee29683f44c231f8cd57137cebfe1db58026bad472813d6ec026ca3",
+    "output_schema_digest": "819254c2301b8f549203040aa25cf117985114512bf20d5b0eee6327d12177e6",
+    "result_contract": "single",
+    "single_result_reason": "content"
+  },
+  {
+    "tool_id": "compozy__native_app_snapshot",
+    "native_name": "native_app_snapshot",
+    "toolsets": [
+      "compozy__native_apps"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "5bfd8ca0450bdce773bec39150004cef2e72977d94674feb7b1a72cbecf63f96",
+    "output_schema_digest": "6632d408141235b6f34940c350d5502b551b40504050d61dbb38a3e268747daf",
+    "result_contract": "single",
+    "single_result_reason": "content"
+  },
+  {
+    "tool_id": "compozy__native_app_status",
+    "native_name": "native_app_status",
+    "toolsets": [
+      "compozy__native_apps"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa",
+    "output_schema_digest": "8125e8c64e80f199c3def5d208fffbdfc28f0907fd63d98f7f226b5abaad4781",
+    "result_contract": "single",
+    "single_result_reason": "minimal"
+  },
+  {
+    "tool_id": "compozy__native_app_windows",
+    "native_name": "native_app_windows",
+    "toolsets": [
+      "compozy__native_apps"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "cff650fd5ee29683f44c231f8cd57137cebfe1db58026bad472813d6ec026ca3",
+    "output_schema_digest": "20a321c5724d8e64dcde2acf58e12cff135e872cd079d48cf73b292d46ec6dca",
+    "result_contract": "single",
+    "single_result_reason": "content"
   },
   {
     "tool_id": "compozy__notify",

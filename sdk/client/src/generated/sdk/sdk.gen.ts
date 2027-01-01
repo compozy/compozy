@@ -1249,6 +1249,9 @@ import type {
   ListAgentCatalogData,
   ListAgentCatalogErrors,
   ListAgentCatalogResponses,
+  ListAgentDeliveriesData,
+  ListAgentDeliveriesErrors,
+  ListAgentDeliveriesResponses,
   ListAgentHeartbeatHistoryData,
   ListAgentHeartbeatHistoryErrors,
   ListAgentHeartbeatHistoryResponses,
@@ -1669,6 +1672,35 @@ import type {
   MutateSessionGoalData,
   MutateSessionGoalErrors,
   MutateSessionGoalResponses,
+  NativeAppActData,
+  NativeAppActErrors,
+  NativeAppActResponses,
+  NativeAppAllowData,
+  NativeAppAllowErrors,
+  NativeAppAllowResponses,
+  NativeAppGrantsData,
+  NativeAppGrantsErrors,
+  NativeAppGrantsResponses,
+  NativeAppOpenData,
+  NativeAppOpenErrors,
+  NativeAppOpenResponses,
+  NativeAppRelayTicketData,
+  NativeAppRelayTicketResponses,
+  NativeAppRevokeData,
+  NativeAppRevokeErrors,
+  NativeAppRevokeResponses,
+  NativeAppSnapshotData,
+  NativeAppSnapshotErrors,
+  NativeAppSnapshotResponses,
+  NativeAppStatusData,
+  NativeAppStatusErrors,
+  NativeAppStatusResponses,
+  NativeAppStopData,
+  NativeAppStopErrors,
+  NativeAppStopResponses,
+  NativeAppWindowsData,
+  NativeAppWindowsErrors,
+  NativeAppWindowsResponses,
   NotifyOperatorData,
   NotifyOperatorErrors,
   NotifyOperatorResponses,
@@ -4082,6 +4114,24 @@ export class agents extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/agents/{name}/activity",
+      ...options,
+    });
+  }
+
+  /**
+   * List agent deliveries across authorized projects
+   */
+  public listAgentDeliveries<ThrowOnError extends boolean = true>(
+    options: Options<ListAgentDeliveriesData, ThrowOnError>
+  ): RequestResult<ListAgentDeliveriesResponses, ListAgentDeliveriesErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      ListAgentDeliveriesResponses,
+      ListAgentDeliveriesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agents/{name}/deliveries",
       ...options,
     });
   }
@@ -18491,6 +18541,208 @@ export class providers extends HeyApiClient {
   }
 }
 
+export class desktopApps extends HeyApiClient {
+  /**
+   * Act on the latest window snapshot
+   */
+  public nativeAppAct<ThrowOnError extends boolean = true>(
+    options: Options<NativeAppActData, ThrowOnError>
+  ): RequestResult<NativeAppActResponses, NativeAppActErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      NativeAppActResponses,
+      NativeAppActErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/native-apps/act",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Connect the local desktop app
+   */
+  public nativeAppRelayTicket<ThrowOnError extends boolean = true>(
+    options: Options<NativeAppRelayTicketData, ThrowOnError>
+  ): RequestResult<NativeAppRelayTicketResponses, unknown, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      NativeAppRelayTicketResponses,
+      unknown,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/native-apps/desktop-relay/ticket",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Remove one desktop app permission
+   */
+  public nativeAppRevoke<ThrowOnError extends boolean = true>(
+    options: Options<NativeAppRevokeData, ThrowOnError>
+  ): RequestResult<NativeAppRevokeResponses, NativeAppRevokeErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).delete<
+      NativeAppRevokeResponses,
+      NativeAppRevokeErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/native-apps/grants",
+      ...options,
+    });
+  }
+
+  /**
+   * List desktop app permissions
+   */
+  public nativeAppGrants<ThrowOnError extends boolean = true>(
+    options?: Options<NativeAppGrantsData, ThrowOnError>
+  ): RequestResult<NativeAppGrantsResponses, NativeAppGrantsErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      NativeAppGrantsResponses,
+      NativeAppGrantsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/native-apps/grants",
+      ...options,
+    });
+  }
+
+  /**
+   * Permit a desktop app for one agent
+   */
+  public nativeAppAllow<ThrowOnError extends boolean = true>(
+    options: Options<NativeAppAllowData, ThrowOnError>
+  ): RequestResult<NativeAppAllowResponses, NativeAppAllowErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).put<
+      NativeAppAllowResponses,
+      NativeAppAllowErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/native-apps/grants",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Open a permitted desktop app
+   */
+  public nativeAppOpen<ThrowOnError extends boolean = true>(
+    options: Options<NativeAppOpenData, ThrowOnError>
+  ): RequestResult<NativeAppOpenResponses, NativeAppOpenErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      NativeAppOpenResponses,
+      NativeAppOpenErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/native-apps/open",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Read a permitted window
+   */
+  public nativeAppSnapshot<ThrowOnError extends boolean = true>(
+    options: Options<NativeAppSnapshotData, ThrowOnError>
+  ): RequestResult<NativeAppSnapshotResponses, NativeAppSnapshotErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      NativeAppSnapshotResponses,
+      NativeAppSnapshotErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/native-apps/snapshot",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Read desktop app availability
+   */
+  public nativeAppStatus<ThrowOnError extends boolean = true>(
+    options?: Options<NativeAppStatusData, ThrowOnError>
+  ): RequestResult<NativeAppStatusResponses, NativeAppStatusErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      NativeAppStatusResponses,
+      NativeAppStatusErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/native-apps/status",
+      ...options,
+    });
+  }
+
+  /**
+   * Stop desktop input and clear the queue
+   */
+  public nativeAppStop<ThrowOnError extends boolean = true>(
+    options?: Options<NativeAppStopData, ThrowOnError>
+  ): RequestResult<NativeAppStopResponses, NativeAppStopErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).post<
+      NativeAppStopResponses,
+      NativeAppStopErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/native-apps/stop",
+      ...options,
+    });
+  }
+
+  /**
+   * List windows of a permitted app
+   */
+  public nativeAppWindows<ThrowOnError extends boolean = true>(
+    options: Options<NativeAppWindowsData, ThrowOnError>
+  ): RequestResult<NativeAppWindowsResponses, NativeAppWindowsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      NativeAppWindowsResponses,
+      NativeAppWindowsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/native-apps/windows",
+      ...options,
+    });
+  }
+}
+
 export class notifications extends HeyApiClient {
   /**
    * List unread operator notifications across all workspaces and source profiles
@@ -20619,6 +20871,11 @@ export class Compozy extends HeyApiClient {
   private _providers?: providers;
   get providers(): providers {
     return (this._providers ??= new providers({ client: this.client }));
+  }
+
+  private _desktopApps?: desktopApps;
+  get desktopApps(): desktopApps {
+    return (this._desktopApps ??= new desktopApps({ client: this.client }));
   }
 
   private _notifications?: notifications;

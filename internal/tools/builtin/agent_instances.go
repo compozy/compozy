@@ -65,6 +65,7 @@ func agentInstanceDescriptors() []toolspkg.Descriptor {
 	}
 	result = append(
 		result,
+		agentDeliveriesDescriptor(),
 		nativeDescriptor(
 			toolspkg.ToolIDAgentActivity,
 			"agent_activity",
@@ -211,3 +212,25 @@ const requiredReadsSchema = `{"type":"array","maxItems":64,"items":{
  "id":{"type":"string","minLength":1},"tool":{"type":"string","minLength":1},
  "expected_args":{"type":"object","x-compozy-free-form":true,"additionalProperties":{"type":"string"}},
  "require_complete":{"type":"boolean"}}}}`
+
+func agentDeliveriesDescriptor() toolspkg.Descriptor {
+	return nativeDescriptor(
+		toolspkg.ToolIDAgentDeliveries,
+		"agent_deliveries",
+		"Agent Deliveries",
+		"List the files and pull requests of an agent in an authorized project.",
+		instanceInputStart+`"agent":{"type":"string"},"workspace":{"type":"string"},`+
+			`"kind":{"type":"string","enum":["file","report","pull_request"]},`+
+			`"proof":{"type":"string","enum":["proven","declared"]},`+
+			`"since":{"type":"string"},"until":{"type":"string"},`+
+			`"limit":{"type":"integer","minimum":1,"maximum":100},`+
+			`"cursor":{"type":"string"}},"additionalProperties":false}`,
+		toolspkg.RiskRead,
+		true,
+		false,
+		false,
+		[]toolspkg.ToolsetID{toolspkg.ToolsetIDAuthoredContext},
+		[]string{descriptorKeywordAgents, "deliveries"},
+		[]string{"agent deliveries"},
+	)
+}

@@ -43,6 +43,22 @@ func reopenStore(t *testing.T, db *swarmStore, dir string) *swarmStore {
 
 func TestStoreMigration(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep an open ordinary Swarm and its limits when agent leads become available", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		old, migrator := openStoreHistory(t, dir)
+		if _, err := migrator.UpTo(t.Context(), 26); err != nil {
+			t.Fatal(err)
+		}
+		applySQL(t, old, `INSERT INTO swarms (id,workspace_id,lead_session_id,objective,title,state,
+			request_id,limit_live_members,limit_spend_tokens,helpers_enabled,stall_minutes)
+			VALUES ('old','workspace','sess-lead','Objective','Swarm','open','start',8,1234,1,5)`)
+		upgraded := reopenStore(t, old, dir)
+		if number(t, upgraded, `SELECT COUNT(*) FROM swarms WHERE id='old' AND state='open'
+			AND instance_led=0 AND limit_live_members=8 AND limit_spend_tokens=1234 AND helpers_enabled=1`) != 1 {
+			t.Fatal("upgrade changed the open Swarm or its limits")
+		}
+	})
 	t.Run("Should preserve version 23 members and retain unresolved children [UT-001]", testMemberRestartUpgrade)
 	t.Run("Should serialize one workspace's open independently of other workspaces", testStoreOpenScopes)
 	t.Run("Should retain shared assets and only expire completed swarms after the grace period", testFinishedRetention)

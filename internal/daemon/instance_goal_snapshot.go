@@ -28,11 +28,11 @@ func (s *daemonLoopAPIService) goalInstance(
 	if err != nil || info == nil || info.InstanceID == "" {
 		return agentinstance.Instance{}, err
 	}
-	provider, ok := s.creationStore.(instanceRepositoryProvider)
-	if !ok {
-		return agentinstance.Instance{}, errors.New("daemon: Goal instance reader is unavailable")
+	repo, err := s.instanceGoals()
+	if err != nil {
+		return agentinstance.Instance{}, err
 	}
-	instance, err := provider.Instances().Get(ctx, info.InstanceID)
+	instance, err := repo.Get(ctx, info.InstanceID)
 	if err != nil {
 		return agentinstance.Instance{}, err
 	}
@@ -43,12 +43,20 @@ func (s *daemonLoopAPIService) goalInstance(
 	return instance, nil
 }
 
-func (s *daemonLoopAPIService) instanceGoals() *globaldb.InstanceRepo {
-	return s.creationStore.(instanceRepositoryProvider).Instances()
+func (s *daemonLoopAPIService) instanceGoals() (*globaldb.InstanceRepo, error) {
+	provider, ok := s.creationStore.(instanceRepositoryProvider)
+	if !ok {
+		return nil, errors.New("daemon: Goal instance reader is unavailable")
+	}
+	return provider.Instances(), nil
 }
 
 func (s *daemonLoopAPIService) latestInstanceGoal(ctx context.Context, id string) (globaldb.InstanceGoal, error) {
-	links, err := s.instanceGoals().Goals(ctx, id, 1, 0)
+	repo, err := s.instanceGoals()
+	if err != nil {
+		return globaldb.InstanceGoal{}, err
+	}
+	links, err := repo.Goals(ctx, id, 1, 0)
 	if err != nil || len(links) == 0 {
 		return globaldb.InstanceGoal{}, err
 	}
@@ -60,15 +68,15 @@ func (s *daemonLoopAPIService) ListInstanceGoals(
 	id string,
 	limit, offset int,
 ) ([]session.GoalSnapshot, error) {
-	provider, ok := s.creationStore.(instanceRepositoryProvider)
-	if !ok {
-		return nil, errors.New("daemon: Goal instance reader is unavailable")
-	}
-	instance, err := provider.Instances().Get(ctx, id)
+	repo, err := s.instanceGoals()
 	if err != nil {
 		return nil, err
 	}
-	links, err := provider.Instances().Goals(ctx, id, limit, offset)
+	instance, err := repo.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	links, err := repo.Goals(ctx, id, limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +102,7 @@ func annotateGoal(snapshot *session.GoalSnapshot, link globaldb.InstanceGoal) {
 	snapshot.LinkState = link.State
 	snapshot.Branch = link.Branch
 	snapshot.WorktreeID = link.WorktreeID
-	snapshot.SharedFolder = link.WorktreeID == "" && link.State != "reserved"
+	snapshot.SharedFolder = link.WorktreeID == "" && link.State != goalReserved
 }
 
 func (s *daemonLoopAPIService) linkedSnapshot(
@@ -119,14 +127,14 @@ func (s *daemonLoopAPIService) linkedSnapshot(
 			Objective:       data.Objective,
 			Status:          "waiting",
 			RunStatus:       string(looppkg.StatusQueued),
-			Live:            link.State == "reserved",
+			Live:            link.State == goalReserved,
 			Context:         session.GoalContextSnapshot{State: loopManagedContextStateUnknown},
 		}
-		if link.State == "settled" {
+		if link.State == goalSettled {
 			snapshot.Status = goalStatusFromRun(looppkg.StatusCanceled)
 			snapshot.RunStatus = string(looppkg.StatusCanceled)
 		}
-		if link.State == "failed" {
+		if link.State == goalFailed {
 			snapshot.Status = "blocked"
 			snapshot.RunStatus = string(looppkg.StatusFailed)
 		}
@@ -146,7 +154,11 @@ func (s *daemonLoopAPIService) linkedSnapshot(
 		if err != nil {
 			return nil, err
 		}
-		verdict, err := s.instanceGoals().GoalVerdict(ctx, workspace, run.ID)
+		repo, err := s.instanceGoals()
+		if err != nil {
+			return nil, err
+		}
+		verdict, err := repo.GoalVerdict(ctx, workspace, run.ID)
 		if err != nil {
 			return nil, err
 		}

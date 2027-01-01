@@ -186,6 +186,7 @@ var builtinToolsets = []toolspkg.Toolset{
 			toolspkg.ToolIDAgentInstanceProposalUnsnooze.String(),
 			toolspkg.ToolIDAgentInstanceReports.String(),
 			toolspkg.ToolIDAgentActivity.String(),
+			toolspkg.ToolIDAgentDeliveries.String(),
 			toolspkg.ToolIDAgentInstanceGet.String(),
 			toolspkg.ToolIDAgentInstanceAway.String(),
 			toolspkg.ToolIDAgentInstanceSeen.String(),
@@ -259,6 +260,7 @@ var builtinToolsets = []toolspkg.Toolset{
 	{ID: toolspkg.ToolsetIDResources, Tools: []string{"compozy__resources_*"}},
 	terminalToolset(),
 	{ID: toolspkg.ToolsetIDCredentials, Tools: []string{"compozy__credential_*"}},
+	{ID: toolspkg.ToolsetIDNativeApps, Tools: []string{"compozy__native_app_*"}},
 	browserToolset(),
 	{
 		ID: toolspkg.ToolsetIDWindowManager,

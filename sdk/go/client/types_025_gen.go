@@ -7,6 +7,129 @@ import (
 	"time"
 )
 
+// ProviderModelCurationRequest is a daemon API value.
+type ProviderModelCurationRequest struct {
+	ModelID                string  `json:"model_id"`
+	Hidden                 *bool   `json:"hidden,omitzero"`
+	Featured               *bool   `json:"featured,omitzero"`
+	Deprecated             *bool   `json:"deprecated,omitzero"`
+	DefaultReasoningEffort *Effort `json:"default_effort,omitzero"`
+	DefaultSpeed           *Speed  `json:"default_speed,omitzero"`
+}
+
+// ProviderModelCurationResponse is a daemon API value.
+type ProviderModelCurationResponse struct {
+	Model        ProviderModelPayload  `json:"model"`
+	Apply        SettingsApplyResponse `json:"apply"`
+	DefaultSpeed Speed                 `json:"default_speed,omitempty"`
+}
+
+// ProviderModelListResponse is a daemon API value.
+type ProviderModelListResponse struct {
+	Models []ProviderModelPayload `json:"models"`
+}
+
+// ProviderModelPayload is a daemon API value.
+type ProviderModelPayload struct {
+	ProviderID             string                              `json:"provider_id"`
+	ModelID                string                              `json:"model_id"`
+	DisplayName            string                              `json:"display_name,omitempty"`
+	Sources                []ModelCatalogSourceRefPayload      `json:"sources"`
+	Available              *bool                               `json:"available"`
+	AvailabilityState      string                              `json:"availability_state"`
+	Stale                  bool                                `json:"stale"`
+	RefreshedAt            string                              `json:"refreshed_at,omitempty"`
+	ContextWindow          *int64                              `json:"context_window,omitempty"`
+	MaxInputTokens         *int64                              `json:"max_input_tokens,omitempty"`
+	MaxOutputTokens        *int64                              `json:"max_output_tokens,omitempty"`
+	SupportsTools          *bool                               `json:"supports_tools,omitempty"`
+	SupportsReasoning      *bool                               `json:"supports_reasoning,omitempty"`
+	ReasoningEfforts       []Effort                            `json:"reasoning_efforts,omitempty"`
+	DefaultReasoningEffort *Effort                             `json:"default_reasoning_effort,omitempty"`
+	ConfigOptions          []SessionConfigOptionPayload        `json:"config_options,omitempty"`
+	Configurations         []ProviderModelConfigurationPayload `json:"configurations,omitempty"`
+	Cost                   *ModelCatalogCostPayload            `json:"cost,omitempty"`
+	Curated                bool                                `json:"curated"`
+	Deprecated             bool                                `json:"deprecated"`
+	Hidden                 bool                                `json:"hidden"`
+	Featured               bool                                `json:"featured"`
+	ReleaseDate            string                              `json:"release_date,omitempty"`
+	ReasoningKnown         bool                                `json:"reasoning_known,omitempty"`
+	ReasoningApply         string                              `json:"reasoning_apply,omitempty"`
+	ReasoningSource        ReasoningSource                     `json:"reasoning_source,omitempty"`
+	LastError              string                              `json:"last_error,omitempty"`
+}
+
+// ProviderModelRefreshRequest is a daemon API value.
+type ProviderModelRefreshRequest struct {
+	SourceID  string `json:"source_id,omitempty"`
+	Force     bool   `json:"force,omitzero"`
+	RequestID string `json:"request_id,omitempty"`
+}
+
+// ProviderModelRefreshResponse is a daemon API value.
+type ProviderModelRefreshResponse struct {
+	Sources []ModelCatalogSourceStatusPayload `json:"sources"`
+	Error   string                            `json:"error,omitempty"`
+}
+
+// ProviderModelStatusResponse is a daemon API value.
+type ProviderModelStatusResponse struct {
+	Sources []ModelCatalogSourceStatusPayload `json:"sources"`
+}
+
+// ProviderProxyConnectRequest is a daemon API value.
+type ProviderProxyConnectRequest struct {
+	BaseURL                string            `json:"base_url"`
+	ClientKey              string            `json:"client_key,omitempty"`
+	ManagementKey          string            `json:"management_key,omitempty"`
+	KeysFromVault          bool              `json:"keys_from_vault,omitempty"`
+	AcknowledgePrivateHTTP bool              `json:"acknowledge_private_http,omitempty"`
+	Providers              map[string]string `json:"providers,omitempty"`
+}
+
+// ProviderProxyPatch is a daemon API value.
+type ProviderProxyPatch struct {
+	Enabled         *bool             `json:"enabled,omitempty"`
+	Providers       map[string]string `json:"providers,omitempty"`
+	RecheckAccounts *bool             `json:"recheck_accounts,omitempty"`
+	ResumeSessions  *bool             `json:"resume_sessions,omitempty"`
+}
+
+// ProviderProxyPool is a daemon API value.
+type ProviderProxyPool struct {
+	Status    ProviderProxyPoolStatus `json:"state"`
+	Total     int                     `json:"accounts_total"`
+	Available int                     `json:"accounts_available"`
+	ReopensAt *time.Time              `json:"reopens_at"`
+}
+
+// ProviderProxyPoolStatus is a daemon API value.
+type ProviderProxyPoolStatus string
+
+// ProviderProxyProblem is a daemon API value.
+type ProviderProxyProblem struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Action  string `json:"action"`
+}
+
+// ProviderProxyProviderStatus is a daemon API value.
+type ProviderProxyProviderStatus struct {
+	ProviderID      string            `json:"provider_id"`
+	Route           string            `json:"route"`
+	ActiveRoute     string            `json:"active_route"`
+	Pool            ProviderProxyPool `json:"pool"`
+	CommandOverride bool              `json:"command_override"`
+}
+
+// ProviderProxyRecheckStatus is a daemon API value.
+type ProviderProxyRecheckStatus struct {
+	Enabled   bool   `json:"enabled"`
+	Available bool   `json:"available"`
+	Reason    string `json:"reason,omitempty"`
+}
+
 // ProviderProxyStatus is a daemon API value.
 type ProviderProxyStatus struct {
 	Enabled          bool                          `json:"enabled"`
@@ -319,127 +442,4 @@ type QueryHit struct {
 	Query     string    `json:"query"`
 	CommandID CommandID `json:"command_id"`
 	Weight    float64   `json:"weight"`
-}
-
-// QuietCheckAgent is a daemon API value.
-type QuietCheckAgent struct {
-	AgentInstanceID string       `json:"agent_instance_id"`
-	AgentName       string       `json:"agent_name"`
-	WorkspaceID     string       `json:"workspace_id"`
-	ProfileName     string       `json:"profile_name"`
-	State           string       `json:"state"`
-	ChecksEnabled   bool         `json:"checks_enabled"`
-	ActiveHours     []TimeWindow `json:"active_hours,omitempty"`
-}
-
-// QuietCheckGroup is a daemon API value.
-type QuietCheckGroup struct {
-	ID              string             `json:"id"`
-	AgentInstanceID string             `json:"agent_instance_id"`
-	AgentName       string             `json:"agent_name"`
-	Reason          string             `json:"reason"`
-	RawReason       string             `json:"raw_reason,omitempty"`
-	Evidence        string             `json:"evidence"`
-	Count           int64              `json:"count"`
-	FirstAt         string             `json:"first_at"`
-	LastAt          string             `json:"last_at"`
-	Sources         []QuietCheckSource `json:"sources"`
-}
-
-// QuietCheckInsResponse is a daemon API value.
-type QuietCheckInsResponse struct {
-	Groups           []QuietCheckGroup    `json:"groups"`
-	SourceFailures   []QuietSourceFailure `json:"source_failures"`
-	HistoryFrom      string               `json:"history_from"`
-	RecordedTotal    int64                `json:"recorded_total"`
-	CalledModelTotal int64                `json:"called_model_total"`
-	UnknownTotal     int64                `json:"unknown_total"`
-	Agents           []QuietCheckAgent    `json:"agents"`
-}
-
-// QuietCheckSource is a daemon API value.
-type QuietCheckSource struct {
-	SourceID      string `json:"source_id"`
-	Items         int64  `json:"items"`
-	Error         *Error `json:"error,omitempty"`
-	LastSuccessAt string `json:"last_success_at,omitempty"`
-}
-
-// QuietSourceFailure is a daemon API value.
-type QuietSourceFailure struct {
-	AgentInstanceID  string `json:"agent_instance_id"`
-	AgentName        string `json:"agent_name"`
-	SourceID         string `json:"source_id"`
-	Count            int64  `json:"count"`
-	CalledModelCount int64  `json:"called_model_count"`
-	FirstAt          string `json:"first_at"`
-	LastAt           string `json:"last_at"`
-	Error            *Error `json:"error,omitempty"`
-	LastSuccessAt    string `json:"last_success_at,omitempty"`
-}
-
-// QuietWarning is a daemon API value.
-type QuietWarning struct {
-	QuietSince time.Time  `json:"quiet_since"`
-	WarnedAt   time.Time  `json:"warned_at"`
-	StopAt     *time.Time `json:"stop_at"`
-}
-
-// QuotaWaitState is a daemon API value.
-type QuotaWaitState string
-
-// ReadEvidence is a daemon API value.
-type ReadEvidence struct {
-	ReadID      string `json:"read_id"`
-	ToolID      string `json:"tool_id"`
-	CallSeq     int64  `json:"call_seq"`
-	ResourceRef string `json:"resource_ref"`
-	BaselineRef string `json:"baseline_ref,omitempty"`
-	Summary     string `json:"summary"`
-	Complete    bool   `json:"complete"`
-}
-
-// ReasonCode is a daemon API value.
-type ReasonCode string
-
-// ReasoningSource is a daemon API value.
-type ReasoningSource string
-
-// RecapPayload is a daemon API value.
-type RecapPayload struct {
-	Session        SessionPayload            `json:"session"`
-	RecentMarkers  []TranscriptMarkerPayload `json:"recent_markers"`
-	RecentMessages []UIMessage               `json:"recent_messages"`
-	PendingInputs  int                       `json:"pending_inputs"`
-	PendingMarkers int                       `json:"pending_markers"`
-	Snapshot       RecapSnapshotPayload      `json:"snapshot"`
-}
-
-// RecapSnapshotPayload is a daemon API value.
-type RecapSnapshotPayload struct {
-	GeneratedAt      time.Time `json:"generated_at"`
-	EventCursor      int64     `json:"event_cursor"`
-	TranscriptCursor int64     `json:"transcript_cursor"`
-	QueueGeneration  int64     `json:"queue_generation"`
-	Consistency      string    `json:"consistency"`
-}
-
-// RecentVisit is a daemon API value.
-type RecentVisit struct {
-	URL       string    `json:"url"`
-	Title     string    `json:"title"`
-	VisitedAt time.Time `json:"visited_at"`
-}
-
-// RecentVisits is a daemon API value.
-type RecentVisits struct {
-	Visits []RecentVisit `json:"visits"`
-}
-
-// ReconfirmRequest is a daemon API value.
-type ReconfirmRequest struct {
-	Protocol         string   `json:"protocol"`
-	ControllerID     string   `json:"controller_computer_id"`
-	WritersRevision  int64    `json:"writers_revision"`
-	ConfirmedWriters []string `json:"confirmed_writers"`
 }

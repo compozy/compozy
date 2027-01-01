@@ -1338,7 +1338,7 @@ func TestAutomationHelperFormattingAndParsing(t *testing.T) {
 		t.Fatalf("formatAutomationSchedule(cron) = %q, want cron prefix", got)
 	}
 	if got := displayTriggerEndpoint(
-		sampleAutomationTriggerRecord(),
+		new(sampleAutomationTriggerRecord()),
 	); !strings.Contains(
 		got,
 		"/api/webhooks/workspaces/ws-alpha/",
@@ -1656,7 +1656,7 @@ func TestAutomationListLastRunOutput(t *testing.T) {
 						func() time.Time { return fixed },
 					),
 				}
-				for _, bundle := range []outputBundle{automationJobBundle(job), automationTriggerBundle(trigger)} {
+				for _, bundle := range []outputBundle{automationJobBundle(job), automationTriggerBundle(&trigger)} {
 					toon, err := bundle.toon()
 					if err != nil {
 						t.Fatal(err)

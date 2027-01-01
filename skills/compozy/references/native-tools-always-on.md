@@ -313,6 +313,20 @@ queued prompt to steer releases its reservation, as do stop and failure before d
 uncertain dispatch is terminal (`indeterminate`) and is never resent; a transcript note records
 that uncertainty. Retrying a message identity reuses its existing admission.
 
+## Agent deliveries
+
+Use `compozy__agent_deliveries` to list an agent's work in one authorized project.
+Set `agent` and `workspace`. The defaults are the caller and its current project.
+Filter by `kind` (`file`, `report`, `pull_request`) and `proof` (`proven`, `declared`).
+Set `since` to `7d`, `30d`, `all` or an RFC 3339 timestamp. The optional `until` timestamp is exclusive.
+Repeat the same filters with `cursor: next_cursor`. The default limit is 50 and the maximum is 100.
+
+Read `files_since` before you report missing history. The upgrade includes only numbered pull requests.
+A confirmed item proves a file change or an observed pull request. Check correctness separately.
+Use `sources` for the session and subagent. Omit the link when `session_deleted` is true.
+Check `file_state` before you refer to a file. For `unavailable`, use `labels.unavailable`.
+CompozyOS compares only the sizes of files larger than 64 MiB. Include `observed_at` when you report `pr_state`.
+
 ## Instance Metrics
 
 `compozy__observe_metrics` includes `agent_instances.pause_counts` (current paused instances keyed

@@ -171,6 +171,9 @@ const (
 )
 
 var configScalarMutationKinds = mergeConfigSetValueKinds(map[string]configSetValueKind{
+	"native_apps.enabled":                             configSetBool,
+	"native_apps.operator_quiet":                      configSetDuration,
+	"native_apps.action_timeout":                      configSetDuration,
 	"provider_usage.providers.agy.keychain_access":    configSetBool,
 	"provider_usage.providers.claude.keychain_access": configSetBool,
 	"agents.always_on.monthly_token_limit":            configSetInt64,

@@ -7,6 +7,16 @@ import (
 	"time"
 )
 
+/*
+ProviderModelConfigurationPayload is one public valid runtime-option combination.
+Provider transport identifiers remain daemon-private.
+*/
+type ProviderModelConfigurationPayload struct {
+	ReasoningEffort *Effort `json:"reasoning_effort,omitempty"`
+	Fast            *bool   `json:"fast,omitempty"`
+	Thinking        *bool   `json:"thinking,omitempty"`
+}
+
 // ProviderModelListResponse is the native provider model catalog list payload.
 type ProviderModelListResponse struct {
 	Models []ProviderModelPayload `json:"models"`
@@ -164,6 +174,3 @@ type ResourceScope struct {
 	Kind ResourceScopeKind `json:"kind"`
 	ID   string            `json:"id,omitempty"`
 }
-
-// ResourceScopeKind identifies the desired-state visibility scope.
-type ResourceScopeKind string

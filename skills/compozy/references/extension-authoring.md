@@ -258,12 +258,19 @@ available through direct read methods, but must be unarchived before a prompt or
 
 Declare `sessions/children/create` and call it with the active tool invocation ID. The host uses
 the invocation's session as the child parent. Supply your extension name as the annotation
-namespace and reuse the same annotation tuple and creation intent on retries. A parent with an
-enforced session policy, spawn budget, or instance ceiling cannot use this method. For a separate
-checkout, pass `worktree` with `base: "caller_head"` to pin the caller's commit. Keep the same ID on retries.
+namespace and reuse the same annotation tuple and creation intent on retries. An ordinary parent with an
+enforced session policy or spawn budget cannot use this method.
+
+For an always-on agent, read `instance_team` in the active main session's `sessions/status` result.
+Only that session can create children. Each child needs an exclusive worktree and inherits the agent and parent restrictions.
+Set `require_child_eligible` and list local tool names in `required_child_tools` when you call `sessions/annotate`.
+A lead annotation blocks main session rotation until you record its outcome or clear the annotation.
+Reuse the same creation receipt at capacity. For `instance_child_limit`, inspect `live` and `limit` before a new request.
+
+For a separate checkout, pass `worktree` with `base: "caller_head"` to pin the caller's commit. Keep the same ID on retries.
 To reuse a ready checkout, pass `worktree_id` alone with a new annotation name.
 The ownership rules of `worktrees/get` apply. The host preserves local changes and reports the current branch.
-A detached HEAD gives an empty branch. Omit both fields to share the parent's checkout.
+A detached HEAD gives an empty branch. Only ordinary sessions can omit both fields to share the parent's checkout.
 
 Use `sessions/annotate` with the invocation ID and `expect_key` to update the caller's annotation.
 Set `require_child_eligible: true` to apply the child-session eligibility checks before changing the annotation.

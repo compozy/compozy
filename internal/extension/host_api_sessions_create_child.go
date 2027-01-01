@@ -56,9 +56,6 @@ func (h *HostAPIHandler) handleSessionsChildCreate(ctx context.Context, raw json
 	if h.children.manager == nil || h.children.store == nil {
 		return nil, unavailableRPCError(errors.New("child session service is not configured"))
 	}
-	if err := h.checkChildParent(ctx, parent); err != nil {
-		return nil, err
-	}
 	annotation, err := ownedSessionAnnotation(ctx, &params.Annotation)
 	if err != nil {
 		return nil, err
@@ -127,6 +124,15 @@ func (h *HostAPIHandler) createOrReplayChild(
 		return *existing, nil
 	}
 
+	ceiling, err := h.authorizeChildParent(ctx, parent)
+	if err != nil {
+		return nil, err
+	}
+	if ceiling != nil {
+		if err := h.admitInstanceChild(ctx, parent, ceiling, intent.WorktreeID); err != nil {
+			return nil, err
+		}
+	}
 	manager, ok := h.sessions.(hostAPISessionAcceptanceManager)
 	if !ok {
 		return nil, unavailableRPCError(errors.New("session manager does not support durable acceptance"))
@@ -136,6 +142,10 @@ func (h *HostAPIHandler) createOrReplayChild(
 		Name:   params.Name, AgentName: params.Agent, ProfileID: hostAPIProfileID(ctx),
 		Workspace: parent.WorkspaceID, Worktree: parent.WorktreeID, Type: session.SessionTypeUser,
 		Lineage: &store.SessionLineage{ParentSessionID: parent.ID, Kind: store.LineageKindProvenance},
+	}
+	if ceiling != nil {
+		// The manager intersects the stored parent policy at acceptance. Provenance input cannot carry a policy.
+		opts.SpendInstanceID = ceiling.InstanceID
 	}
 	if runtime := apicontract.PromptRuntimeSelectionFromPayload(params.Runtime); runtime != nil {
 		opts.Provider, opts.Model, opts.ReasoningEffort = runtime.Provider, runtime.Model, runtime.ReasoningEffort

@@ -247,7 +247,9 @@ func (h *HostAPIHandler) handleSessionsStatus(ctx context.Context, raw json.RawM
 	if err != nil {
 		return nil, err
 	}
-	return hostAPISessionStatusFromInfo(info), nil
+	result := hostAPISessionStatusFromInfo(info)
+	result.InstanceTeam, err = h.instanceTeam(ctx, info)
+	return result, err
 }
 
 func (h *HostAPIHandler) handleSessionsEvents(ctx context.Context, raw json.RawMessage) (any, error) {

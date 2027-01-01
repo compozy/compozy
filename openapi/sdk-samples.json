@@ -2920,6 +2920,13 @@
             "resource": "agents",
             "app_access": "allowed"
         },
+        "listAgentDeliveries": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.listAgentDeliveries({ path: { \"name\": \"name\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListAgentDeliveries(ctx, client.ListAgentDeliveriesParams{Name: \"name\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "agents",
+            "app_access": "denied"
+        },
         "listAgentHeartbeatHistory": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.listAgentHeartbeatHistory({ path: { \"name\": \"name\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListAgentHeartbeatHistory(ctx, client.ListAgentHeartbeatHistoryParams{Name: \"name\"})\nif err != nil { return err }\nfmt.Println(result)",
@@ -3899,6 +3906,83 @@
             "kind": "json",
             "resource": "loops",
             "app_access": "allowed"
+        },
+        "nativeAppAct": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.DesktopApps.nativeAppAct({ headers: { \"X-Compozy-Session-ID\": \"X-Compozy-Session-ID\", \"X-Compozy-Agent\": \"X-Compozy-Agent\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.NativeAppAct(ctx, client.NativeAppActParams{XCompozySessionID: \"X-Compozy-Session-ID\", XCompozyAgent: \"X-Compozy-Agent\"}, client.Input{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "DesktopApps",
+            "app_access": "denied"
+        },
+        "nativeAppAllow": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.DesktopApps.nativeAppAllow({ body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.NativeAppAllow(ctx, client.NativeAppAllowParams{}, client.PermissionRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "DesktopApps",
+            "app_access": "denied"
+        },
+        "nativeAppDesktopRelay": {
+            "typescript": "",
+            "go": "",
+            "kind": "websocket",
+            "resource": "DesktopApps",
+            "app_access": "denied"
+        },
+        "nativeAppGrants": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.DesktopApps.nativeAppGrants();",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.NativeAppGrants(ctx, client.NativeAppGrantsParams{})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "DesktopApps",
+            "app_access": "denied"
+        },
+        "nativeAppOpen": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.DesktopApps.nativeAppOpen({ headers: { \"X-Compozy-Session-ID\": \"X-Compozy-Session-ID\", \"X-Compozy-Agent\": \"X-Compozy-Agent\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.NativeAppOpen(ctx, client.NativeAppOpenParams{XCompozySessionID: \"X-Compozy-Session-ID\", XCompozyAgent: \"X-Compozy-Agent\"}, client.Input{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "DesktopApps",
+            "app_access": "denied"
+        },
+        "nativeAppRelayTicket": {
+            "typescript": "",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.NativeAppRelayTicket(ctx, client.RelayClient{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "DesktopApps",
+            "app_access": "denied"
+        },
+        "nativeAppRevoke": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.DesktopApps.nativeAppRevoke({ query: { \"app_id\": \"app_id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.NativeAppRevoke(ctx, client.NativeAppRevokeParams{AppID: \"app_id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "DesktopApps",
+            "app_access": "denied"
+        },
+        "nativeAppSnapshot": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.DesktopApps.nativeAppSnapshot({ headers: { \"X-Compozy-Session-ID\": \"X-Compozy-Session-ID\", \"X-Compozy-Agent\": \"X-Compozy-Agent\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.NativeAppSnapshot(ctx, client.NativeAppSnapshotParams{XCompozySessionID: \"X-Compozy-Session-ID\", XCompozyAgent: \"X-Compozy-Agent\"}, client.Input{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "DesktopApps",
+            "app_access": "denied"
+        },
+        "nativeAppStatus": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.DesktopApps.nativeAppStatus();",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.NativeAppStatus(ctx, client.NativeAppStatusParams{})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "DesktopApps",
+            "app_access": "denied"
+        },
+        "nativeAppStop": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.DesktopApps.nativeAppStop();",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.NativeAppStop(ctx, client.NativeAppStopParams{})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "DesktopApps",
+            "app_access": "denied"
+        },
+        "nativeAppWindows": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.DesktopApps.nativeAppWindows({ query: { \"app_id\": \"app_id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.NativeAppWindows(ctx, client.NativeAppWindowsParams{AppID: \"app_id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "DesktopApps",
+            "app_access": "denied"
         },
         "notifyOperator": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agent.notifyOperator({ headers: { \"X-Compozy-Session-ID\": \"X-Compozy-Session-ID\", \"X-Compozy-Agent\": \"X-Compozy-Agent\" }, body: { /* request fields */ } });",

@@ -3704,7 +3704,10 @@ func (h *heartbeatSourceRuntime) finishAction(
 ) []agentinstance.Pick {
 	t.Helper()
 	repo := h.db.Instances()
-	id := run.Metadata["instance_event_id"].(string)
+	id, ok := run.Metadata["instance_event_id"].(string)
+	if !ok || id == "" {
+		t.Fatalf("missing event: %+v", run)
+	}
 	now := time.Now().UTC()
 	admitted, err := repo.Admit(t.Context(), heartbeat.AdmitRequest{
 		InstanceID: h.instance.ID, OccurrenceID: id, ManualCheck: true, Scheduled: true, EventIDs: []string{id},

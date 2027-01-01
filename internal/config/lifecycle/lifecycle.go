@@ -128,6 +128,8 @@ var Matrix = []Rule{
 	{Pattern: "agents.always_on.check_in_max_tool_calls", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "agents.always_on.check_in_max_write_calls", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "agents.always_on.check_in_audit_retention", Lifecycle: Live, DiffClass: DiffClassLive},
+	{Pattern: "agents.always_on.swarm.enabled", Lifecycle: Live, DiffClass: DiffClassLive},
+	{Pattern: "agents.always_on.swarm.max_live_members", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "agents.always_on.repeat_limit", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "agents.always_on.*", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
 	{Pattern: "agents.heartbeat.triage_provider", Lifecycle: Live, DiffClass: DiffClassLive},
@@ -184,6 +186,7 @@ var Matrix = []Rule{
 	{Pattern: "log.level", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "log.*", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
 	{Pattern: "redact.*", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
+	{Pattern: "native_apps.*", Lifecycle: Live, DiffClass: DiffClassLive},
 	// Launch settings apply to the next Chromium process without a daemon restart.
 	{Pattern: "browser.*", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "terminal.*", Lifecycle: Live, DiffClass: DiffClassLive},

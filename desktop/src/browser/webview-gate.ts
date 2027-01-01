@@ -2,6 +2,7 @@ import { dirname, join } from "node:path";
 import type { Duplex } from "node:stream";
 import type { BrowserWindow, WebContents, WebPreferences } from "electron";
 
+import { attachDesktopApps } from "../native-apps/relay";
 import { isProductMainFrame } from "../product/product-bridge-controller";
 import { desktopClientID, openBrowserTransport, type DesktopCapability } from "./uds-transport";
 import { isGuestMenuAction } from "./menu-event";
@@ -196,6 +197,7 @@ export function installWebviewGate(
             throw new Error("The product window is unavailable.");
           }
           const relay = bindBrowserRelay(product, stream, origins, capabilities);
+          attachDesktopApps(product.id, stream);
           clearTimeout(retry);
           retry = undefined;
           const stable = setTimeout(() => {

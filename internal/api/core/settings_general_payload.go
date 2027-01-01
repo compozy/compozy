@@ -87,8 +87,11 @@ func generalSettingsFromPayload(
 		return settingspkg.GeneralSettings{}, err
 	}
 	value := settingspkg.GeneralSettings{
-		Limits:         compozyconfig.LimitsConfig{MaxConcurrentAgents: payload.Limits.MaxConcurrentAgents},
-		Permissions:    compozyconfig.PermissionsConfig{Mode: compozyconfig.PermissionMode(payload.Permissions.Mode)},
+		NativeAppsEnabled: payload.NativeAppsEnabled,
+		Limits:            compozyconfig.LimitsConfig{MaxConcurrentAgents: payload.Limits.MaxConcurrentAgents},
+		Permissions: compozyconfig.PermissionsConfig{
+			Mode: compozyconfig.PermissionMode(payload.Permissions.Mode),
+		},
 		SessionTimeout: sessionTimeout,
 		HTTP: compozyconfig.HTTPConfig{
 			Enabled: payload.HTTP.Enabled, Host: strings.TrimSpace(payload.HTTP.Host), Port: payload.HTTP.Port,

@@ -9,6 +9,14 @@ import (
 	"strings"
 )
 
+// ListSettingsMCPServersParams carries the path, query, and header parameters.
+type ListSettingsMCPServersParams struct {
+	Scope       *string `url:"scope"`
+	WorkspaceID *string `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+	Status      *string `url:"status"`
+}
+
 // ListSettingsMCPServers List manual and extension-owned MCP servers
 func (c *Client) ListSettingsMCPServers(ctx context.Context, params ListSettingsMCPServersParams) (*SettingsMCPServersResponse, error) {
 	path := "/api/settings/mcp-servers"

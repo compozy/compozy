@@ -112,18 +112,21 @@ const maxBrief = 128 * 1024
 func checkCapacity(ctx context.Context, tx *sql.Tx, a actor) (int, error) {
 	var state string
 	var epoch, limit, live, adding, lifetime int
-	var helpers bool
-	err := tx.QueryRowContext(ctx, `SELECT s.state, s.epoch, s.limit_live_members, s.helpers_enabled,
+	var helpers, instance bool
+	err := tx.QueryRowContext(ctx, `SELECT s.state, s.epoch, s.limit_live_members, s.helpers_enabled,s.instance_led,
 		COUNT(*) FILTER (WHERE m.kind <> 'lead' AND m.state = 'live'),
 		COUNT(*) FILTER (WHERE m.kind <> 'lead' AND m.state = 'adding'),
 		COUNT(*) FILTER (WHERE m.kind <> 'lead')
 		FROM swarms s JOIN members m ON m.swarm_id = s.id WHERE s.id = ? GROUP BY s.id`, a.swarmID).
-		Scan(&state, &epoch, &limit, &helpers, &live, &adding, &lifetime)
+		Scan(&state, &epoch, &limit, &helpers, &instance, &live, &adding, &lifetime)
 	if err != nil {
 		return 0, err
 	}
 	if state != stateOpen {
 		return 0, invalidState(state)
+	}
+	if a.role == roleMember && instance {
+		return 0, instanceRefusal(codeChildDepth, nil)
 	}
 	if a.role == roleMember && !helpers {
 		return 0, failure("helpers_disabled", "Helpers are disabled for this swarm.", nil)

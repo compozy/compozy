@@ -63,6 +63,9 @@ func diffGeneralSettings(cfg *compozyconfig.Config, desired GeneralSettings) []s
 	if desired.Timezone != nil && cfg.Defaults.Timezone != *desired.Timezone {
 		changed = append(changed, sectionsDefaultsKey+"."+sectionsTimezoneKey)
 	}
+	if desired.NativeAppsEnabled != nil && *desired.NativeAppsEnabled != cfg.NativeApps.Enabled {
+		changed = append(changed, "native_apps.enabled")
+	}
 	changed = append(changed, diffBrowserSettings(cfg.Browser, desired.Browser)...)
 	changed = append(changed, diffVoiceSettings(cfg.Session.Voice, desired.Voice)...)
 	return changed
@@ -132,6 +135,14 @@ func applyGeneralSettings(
 		{path: []string{"redact", sectionsEnabledKey}, value: settings.Redact.Enabled},
 	}
 	updates = append(updates, terminalSettingUpdates(settings.Terminal)...)
+	if settings.NativeAppsEnabled != nil && slices.Contains(changed, "native_apps.enabled") {
+		if err := editor.SetValue(
+			[]string{"native_apps", sectionsEnabledKey},
+			*settings.NativeAppsEnabled,
+		); err != nil {
+			return err
+		}
+	}
 	if settings.Browser != nil {
 		updates = append(updates, browserSettingUpdates(*settings.Browser)...)
 	}

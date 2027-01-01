@@ -1,0 +1,51 @@
+---
+title: "compozy agent deliveries"
+description: "Listar arquivos e pull requests de um agente"
+---
+
+## compozy agent deliveries
+
+Listar arquivos e pull requests de um agente
+
+```
+compozy agent deliveries <agent> [flags]
+```
+
+### Opções
+
+```
+      --cursor string      Cursor da página anterior
+  -h, --help               ajuda para deliveries
+      --kind string        Filtrar por file, report ou pull_request
+      --limit int          Número de entregas por página (1 a 100) (padrão 50)
+      --proof string       Filtrar por proven ou declared
+      --since string       Início em RFC 3339, 7d, 30d ou all
+      --until string       Fim exclusivo em RFC 3339
+      --workspace string   Nome ou ID do projeto
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy agent deliveries <agent> -o json
+```

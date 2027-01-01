@@ -182,7 +182,13 @@ export function automationJobToFormDraft(
 
 /** Edit draft for a persisted trigger; a webhook trigger is a link start. */
 export function automationTriggerToFormDraft(trigger: AutomationTrigger): AutomationFormDraft {
-  const { event, filter, endpoint_slug, webhook_id, ...shared } = automationTriggerToDraft(trigger);
+  const {
+    event = "",
+    filter,
+    endpoint_slug,
+    webhook_id,
+    ...shared
+  } = automationTriggerToDraft(trigger);
   const isWebhook = event.trim() === WEBHOOK_EVENT;
   return {
     ...shared,

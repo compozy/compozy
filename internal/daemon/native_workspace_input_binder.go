@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/compozy/compozy/internal/nativeapps"
+
 	core "github.com/compozy/compozy/internal/api/core"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -30,6 +32,7 @@ var nativeWorkspaceCompositeKeywords = [...]string{
 }
 
 type nativeWorkspaceInputBinder struct {
+	nativeApps      *nativeapps.Service
 	computers       core.ComputersService
 	profiles        nativeProfileReader
 	workspaces      core.WorkspaceService

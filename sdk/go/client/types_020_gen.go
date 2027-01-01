@@ -2,10 +2,95 @@
 
 package client
 
-import (
-	"encoding/json"
-	"time"
-)
+import "time"
+
+// MediaCommit is a daemon API value.
+type MediaCommit struct {
+	Session       string          `json:"annotation_session_id,omitempty"`
+	Document      uint64          `json:"document_seq,omitempty"`
+	TargetSession string          `json:"session_id"`
+	Comment       string          `json:"comment"`
+	TargetIDs     []string        `json:"target_ids,omitempty"`
+	Elements      []MediaElement  `json:"elements,omitempty"`
+	Region        *AnnotationRect `json:"region,omitempty"`
+	Marks         AnnotationMarks `json:"marks"`
+	Confirm       bool            `json:"confirm_incognito,omitempty"`
+}
+
+// MediaDetail is a daemon API value.
+type MediaDetail struct {
+	Selector      string `json:"selector"`
+	TagName       string `json:"tag_name"`
+	Text          string `json:"text,omitempty"`
+	OuterHTML     string `json:"outer_html,omitempty"`
+	ComponentName string `json:"component_name,omitempty"`
+	Source        string `json:"source,omitempty"`
+}
+
+// MediaElement is a daemon API value.
+type MediaElement struct {
+	TargetID  string `json:"target_id"`
+	Selector  string `json:"selector"`
+	TagName   string `json:"tag_name"`
+	HTML      string `json:"html_preview"`
+	Styles    string `json:"styles"`
+	Role      string `json:"role"`
+	Name      string `json:"name"`
+	Component string `json:"component_name,omitempty"`
+	Source    string `json:"source,omitempty"`
+	Summary   string `json:"summary"`
+}
+
+// MediaPick is a daemon API value.
+type MediaPick struct {
+	Session  string          `json:"annotation_session_id,omitempty"`
+	Document uint64          `json:"document_seq,omitempty"`
+	X        *float64        `json:"x,omitempty"`
+	Y        *float64        `json:"y,omitempty"`
+	Region   *AnnotationRect `json:"region,omitempty"`
+}
+
+// MediaPreview is a daemon API value.
+type MediaPreview struct {
+	Session  string `json:"annotation_session_id,omitempty"`
+	Document uint64 `json:"document_seq,omitempty"`
+	TargetID string `json:"target_id"`
+	Property string `json:"property"`
+	Value    string `json:"value"`
+}
+
+// MediaRecord is a daemon API value.
+type MediaRecord struct {
+	ID               string             `json:"id"`
+	Kind             string             `json:"kind"`
+	TabID            string             `json:"tab_id"`
+	PageURL          string             `json:"page_url"`
+	PageTitle        string             `json:"page_title"`
+	Comment          string             `json:"comment"`
+	TargetSummary    string             `json:"target_summary"`
+	StyleChanges     []MediaStyleChange `json:"style_changes,omitempty"`
+	Elements         []MediaDetail      `json:"elements,omitempty"`
+	RegionCount      int                `json:"region_count,omitempty"`
+	StrokeCount      int                `json:"stroke_count,omitempty"`
+	AttachmentID     string             `json:"attachment_id,omitempty"`
+	ScreenshotFailed bool               `json:"screenshot_failed,omitempty"`
+}
+
+// MediaSelection is a daemon API value.
+type MediaSelection struct {
+	Element  *MediaElement  `json:"element,omitempty"`
+	Elements []MediaElement `json:"elements,omitempty"`
+	Quads    [][]float64    `json:"quads"`
+}
+
+// MediaStyleChange is a daemon API value.
+type MediaStyleChange struct {
+	TargetID string `json:"target_id"`
+	Selector string `json:"selector"`
+	Property string `json:"property"`
+	Before   string `json:"before"`
+	After    string `json:"after"`
+}
 
 // Mergeable is a daemon API value.
 type Mergeable string
@@ -357,93 +442,4 @@ type MoveTarget struct {
 	WorkspaceID   string `json:"workspace_id"`
 	WorkspacePath string `json:"workspace_path"`
 	ProfileID     string `json:"profile_id"`
-}
-
-// MoveTargetInspection is a daemon API value.
-type MoveTargetInspection struct {
-	ReleasePreview     *ReleasePreview `json:"release_preview,omitempty"`
-	Target             MoveTarget
-	TargetBranch       string
-	BranchState        string
-	ProfileName        string
-	Prerequisites      MovePrerequisites
-	SetupAllowanceMS   int64
-	Runtime            MoveRuntime
-	PolicyDigest       string
-	MissingProject     bool                    `json:"missing_project,omitzero"`
-	PermissionWarnings []MovePermissionWarning `json:"permission_warnings,omitempty"`
-}
-
-// MoveWorkspaceRequest is a daemon API value.
-type MoveWorkspaceRequest struct {
-	WorkspaceID string `json:"workspace_id"`
-	FolderID    string `json:"folder_id,omitempty"`
-}
-
-// MoveWriter is a daemon API value.
-type MoveWriter struct {
-	PID       int       `json:"pid,omitempty"`
-	StartedAt time.Time `json:"started_at,omitzero"`
-	ID        string    `json:"id"`
-	Kind      string    `json:"kind"`
-	Name      string    `json:"name"`
-	Command   string    `json:"command,omitempty"`
-}
-
-// NavigateRequest is a daemon API value.
-type NavigateRequest struct {
-	NavigationID uint64 `json:"navigation_id,omitempty"`
-	URL          string `json:"url"`
-	Direction    string `json:"direction"`
-	Readiness    string `json:"readiness"`
-	Reload       bool   `json:"reload"`
-	TimeoutMS    int    `json:"timeout_ms"`
-}
-
-// NavigateResult is a daemon API value.
-type NavigateResult struct {
-	TabID      string `json:"tab_id"`
-	URL        string `json:"url"`
-	Title      string `json:"title"`
-	LoadError  string `json:"load_error"`
-	HTTPStatus int    `json:"http_status"`
-}
-
-// NewSessionWorktreeRequest is a daemon API value.
-type NewSessionWorktreeRequest struct {
-	Name string `json:"name,omitempty"`
-}
-
-// NewWindowPolicy is a daemon API value.
-type NewWindowPolicy string
-
-// NoProgress is a daemon API value.
-type NoProgress struct {
-	Window int `json:"window"`
-}
-
-// Node is a daemon API value.
-type Node struct {
-	Type     NodeType        `json:"type"`
-	ID       string          `json:"id,omitempty"`
-	Props    json.RawMessage `json:"props"`
-	Children []Node          `json:"children,omitempty"`
-}
-
-// NodeAttemptView is a daemon API value.
-type NodeAttemptView struct {
-	Attempt      int        `json:"attempt"`
-	State        NodeState  `json:"state"`
-	FailureClass string     `json:"failure_class,omitempty"`
-	Disposition  string     `json:"disposition"`
-	StartedAt    time.Time  `json:"started_at"`
-	EndedAt      *time.Time `json:"ended_at,omitempty"`
-}
-
-// NodeCancellation is a daemon API value.
-type NodeCancellation struct {
-	Disposition string `json:"disposition"`
-	ActorKind   string `json:"actor_kind,omitempty"`
-	ActorRef    string `json:"actor_ref,omitempty"`
-	Cause       string `json:"cause,omitempty"`
 }

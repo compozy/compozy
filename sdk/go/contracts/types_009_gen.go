@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// DescribeResourcePath binds one static resource path to every profile or one named profile.
+type DescribeResourcePath struct {
+	Path    string `json:"path"`
+	Profile string `json:"profile,omitempty"`
+}
+
 // DescribeResources declares source-relative static resource paths copied into a generation.
 type DescribeResources struct {
 	PrecheckKinds    []string                        `json:"precheck_kinds,omitempty"`
@@ -227,16 +233,4 @@ type ExtensionCommandSpec struct {
 	Summary string            `json:"summary"`
 	Example string            `json:"example,omitempty"`
 	Flags   map[string]string `json:"flags,omitempty"`
-}
-
-type ExtensionComponentListItem struct {
-	Extension   string                   `json:"extension"`
-	ID          string                   `json:"id"`
-	OpenUIName  string                   `json:"openui_name"`
-	Live        bool                     `json:"live"`
-	Status      ExtensionComponentStatus `json:"status"`
-	Title       string                   `json:"title"`
-	Description string                   `json:"description"`
-	Tools       []string                 `json:"tools"`
-	Args        []string                 `json:"args"`
 }

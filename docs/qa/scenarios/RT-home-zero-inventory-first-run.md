@@ -45,7 +45,10 @@ by definition a first-run surface and New User is the persona that owns first-ru
 8. Select the home directory. Verify that only text tasks remain. Try 20,000 and 20,001 characters. Expect no file access.
 9. Try a provider without verified isolation. Expect `read_only_unsupported` and zero model calls. Select another configured provider.
 10. Cancel one run. Restart the daemon during another run. Verify `canceled` and `interrupted` respectively. Neither run can resume automatically.
-11. Try each first-task route with agent credentials. Expect refusal. Confirm that another profile cannot retrieve a result.
+11. Preview `project-open-notes` with no notes. Check that the task cannot start.
+12. Add a tracked note after byte 4,096 in a nested file. Confirm its line number in the result.
+13. Add 24 more files with notes. Check that the preview and result report 24 of 25 files.
+14. Try each first-task route with agent credentials. Expect refusal. Confirm that another profile cannot retrieve a result.
 
 **Cycle notes — taxonomy sweep (branch cycle 2026-08-20, normie-friendly UI foundation pass).**
 

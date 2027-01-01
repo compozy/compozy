@@ -52,7 +52,9 @@ func (req *CallRequest) BindOperation(
 	scope Scope,
 ) error {
 	op.Server = operationServer(d, req.ForwardComputer)
-	op.Account, op.Target, op.Content = operations.Facts(req.Input)
+	if !isDesktopAppTool(req.ToolID) {
+		op.Account, op.Target, op.Content = operations.Facts(req.Input)
+	}
 	metadata := d.ExecutionMetadata()
 	op.KeyPath = metadata.IdempotencyKey
 	op.RepeatUpdate = operations.RepeatableUpdate(
@@ -289,11 +291,22 @@ func (c *operationCall) finishEffect(
 	ctx context.Context, result ToolResult, callErr error, semantic bool,
 ) (ToolResult, error) {
 	receipt := c.effectReceipt(result, callErr)
+	desktop := isDesktopAppTool(ToolID(c.op.ToolID))
+	if desktop && c.answered {
+		// Preserve the effect without keeping a window title, image or accessibility tree.
+		receipt = ToolResult{Preview: receipt.Preview}
+	}
 	if c.answered {
 		semantic = c.semantic
 	}
 	data, encodeErr := json.Marshal(receipt)
 	state := c.effectState(semantic, callErr, data)
+	var interruption struct {
+		Committed bool `json:"effect_may_have_committed"`
+	}
+	if desktop && !c.answered && json.Unmarshal(receipt.Structured, &interruption) == nil && interruption.Committed {
+		state = operations.Uncertain
+	}
 	// A rejected retry must not replace the original proof with an echoed ID.
 	if state == operations.Uncertain && operations.PartialEffect(data) && !operations.PartialEffectFor(data, c.input) {
 		data = c.op.Receipt
@@ -306,7 +319,9 @@ func (c *operationCall) finishEffect(
 	}
 	if state == operations.Uncertain {
 		c.op.Receipt = data
-		callErr = c.uncertain(ctx, c.op)
+		if !interruption.Committed {
+			callErr = c.uncertain(ctx, c.op)
+		}
 	}
 	if c.op.ApprovalID != "" {
 		return c.approvedReceipt(data, state, callErr)

@@ -3107,7 +3107,10 @@ func assertLinkedDecision(t *testing.T, db *GlobalDB, mode string) {
 		"linked_missing": "action_missing",
 		"linked_quiet":   "not_proposed",
 	}
-	reason, _ := run.Metadata["action_reason"].(string)
+	reason, hasReason := run.Metadata["action_reason"].(string)
+	if hasReason != (state != "queued") {
+		t.Fatalf("unexpected reason: %+v", run.Metadata)
+	}
 	if run.Metadata["action_state"] != state || reason != reasons[mode] {
 		t.Fatalf("decision=%+v", run.Metadata)
 	}
