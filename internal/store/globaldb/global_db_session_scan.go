@@ -344,6 +344,7 @@ func (row *sessionInfoRow) destinations() []any {
 func (row *sessionInfoRow) identityAndRuntimeDestinations() []any {
 	return []any{
 		&row.session.InstanceID,
+		&row.session.SpendInstanceID,
 		&row.session.InitiatorKind,
 		&row.session.InitiatorID,
 		&row.session.StartedBy.Kind,

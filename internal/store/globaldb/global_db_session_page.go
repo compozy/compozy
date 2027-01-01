@@ -51,7 +51,7 @@ const sessionLaterPendingMessagesExpression = `(CASE WHEN parked_at IS NULL THEN
  AND later_input.origin_class = 'agent'
  AND later_input.session_generation = sessions.input_generation) END)`
 
-const sessionInfoSelectQuery = `SELECT COALESCE(instance_id, ''), initiator_kind, initiator_id,
+const sessionInfoSelectQuery = `SELECT COALESCE(instance_id, ''), spend_instance_id, initiator_kind, initiator_id,
  started_by_kind, started_by_computer_id, started_by_name, started_by_session_id,
  started_by_workspace_id, started_by_profile_id, started_by_title,
  effective_workspace_access,

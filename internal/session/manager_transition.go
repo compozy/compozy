@@ -91,7 +91,6 @@ func (m *Manager) projectSessionLifecycleState(ctx context.Context, session *Ses
 			}
 		} else {
 			row := sessionCatalogInfoFromRuntime(info)
-			row.SpendInstanceID = meta.SpendInstanceID
 			row.Annotation, row.AnnotationIntent, row.ChildToolGrant = annotation, intent, grant
 			if err := m.sessionCatalog.RegisterSession(ctx, &row); err != nil {
 				return fmt.Errorf("session: register catalog state for %q: %w", session.ID, err)
@@ -143,9 +142,7 @@ func (m *Manager) persistSessionIdentitySnapshot(
 	if m.sessionCatalog == nil {
 		return nil
 	}
-	row := sessionCatalogInfoFromRuntime(info)
-	row.SpendInstanceID = meta.SpendInstanceID
-	if err := m.sessionCatalog.RegisterSession(ctx, &row); err != nil {
+	if err := m.sessionCatalog.RegisterSession(ctx, new(sessionCatalogInfoFromRuntime(info))); err != nil {
 		return fmt.Errorf("session: update catalog identity for %q: %w", meta.ID, err)
 	}
 	return nil
@@ -185,9 +182,7 @@ func (m *Manager) persistSessionCatalogSnapshot(
 	if identity := creationIdentityFromMeta(meta); identity != nil && m.creationStore != nil {
 		return m.registerAnnotatedSessionCreation(ctx, info, meta, *identity, nil, "", nil)
 	}
-	row := sessionCatalogInfoFromRuntime(info)
-	row.SpendInstanceID = meta.SpendInstanceID
-	if err := m.sessionCatalog.RegisterSession(ctx, &row); err != nil {
+	if err := m.sessionCatalog.RegisterSession(ctx, new(sessionCatalogInfoFromRuntime(info))); err != nil {
 		return fmt.Errorf("session: register catalog state from metadata for %q: %w", meta.ID, err)
 	}
 	return nil
@@ -216,7 +211,6 @@ func (m *Manager) registerAnnotatedSessionCreation(
 		return err
 	}
 	row := sessionCatalogInfoFromRuntime(info)
-	row.SpendInstanceID = meta.SpendInstanceID
 	row.Annotation, row.AnnotationIntent, row.ChildToolGrant = annotation, intent, grant
 	if _, err := m.creationStore.RegisterSessionWithCreationIdentity(ctx, &row, identity); err != nil {
 		return fmt.Errorf("session: register creation identity for %q: %w", meta.ID, err)
@@ -250,6 +244,7 @@ func sessionCatalogInfoFromRuntime(info *Info) store.SessionInfo {
 	result := store.SessionInfo{
 		CatalogInstance: info.CatalogInstance,
 		InstanceID:      info.InstanceID,
+		SpendInstanceID: info.SpendInstanceID,
 		Annotation:      info.Annotation,
 		InitiatorKind:   info.InitiatorKind, InitiatorID: info.InitiatorID,
 		StartedBy:                info.StartedBy,
