@@ -37,6 +37,14 @@ import {
   settingsRestartStore,
 } from "../../stores/settings-restart-store";
 import { useSettingsRestart } from "../use-settings-restart";
+import { useTriggerSettingsRestart } from "../use-trigger-settings-restart";
+
+/** The dialog starts the restart, and a notice in another place follows it. */
+function renderWithTrigger(wrapper: ReturnType<typeof createWrapper>["wrapper"]) {
+  const trigger = renderHook(() => useTriggerSettingsRestart(), { wrapper });
+  const { result } = renderHook(() => useSettingsRestart(), { wrapper });
+  return { result, trigger: () => trigger.result.current.mutateAsync() };
+}
 
 function createWrapper() {
   const queryClient = new QueryClient({
@@ -158,7 +166,7 @@ describe("useSettingsRestart", () => {
     });
 
     const { wrapper } = createWrapper();
-    const { result } = renderHook(() => useSettingsRestart(), { wrapper });
+    const { result, trigger } = renderWithTrigger(wrapper);
 
     expect(result.current.operationId).toBeNull();
     expect(result.current.status).toBeNull();
@@ -167,7 +175,7 @@ describe("useSettingsRestart", () => {
     expect(result.current).not.toHaveProperty("isFailed");
 
     await act(async () => {
-      await result.current.triggerAsync();
+      await trigger();
     });
 
     await waitFor(() => {
@@ -202,10 +210,10 @@ describe("useSettingsRestart", () => {
     });
 
     const { wrapper } = createWrapper();
-    const { result } = renderHook(() => useSettingsRestart(), { wrapper });
+    const { result, trigger } = renderWithTrigger(wrapper);
 
     await act(async () => {
-      await result.current.triggerAsync();
+      await trigger();
     });
 
     await waitFor(() => {
@@ -236,10 +244,10 @@ describe("useSettingsRestart", () => {
     });
 
     const { wrapper } = createWrapper();
-    const { result } = renderHook(() => useSettingsRestart(), { wrapper });
+    const { result, trigger } = renderWithTrigger(wrapper);
 
     await act(async () => {
-      await result.current.triggerAsync();
+      await trigger();
     });
 
     await waitFor(() => {

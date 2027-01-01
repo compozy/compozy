@@ -43,6 +43,7 @@ import {
   windowManagerLayoutResourceFixture,
 } from "./window-manager-fixtures";
 import { windowManagerSettingsHandlers } from "./window-manager-settings-handlers";
+import { restartHandlers } from "./restart-handlers";
 import { rolesStatusFixture, settingsRolesSectionFixture } from "./roles-fixtures";
 import { settingsUpdateStatusFixture } from "./settings-update-fixture";
 
@@ -454,4 +455,5 @@ export const handlers: HttpHandler[] = [
   compozyApiMock.get("/api/settings/actions/restart/{operation_id}", () =>
     HttpResponse.json(settingsRestartStatusFixture)
   ),
+  ...restartHandlers(),
 ];

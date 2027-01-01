@@ -441,7 +441,25 @@ export {
   type HookDisplayRow,
   type HookRetirementInfo,
 } from "./lib/retired-hooks";
+export { RestartDialogHost } from "./components/restart-dialog-host";
+export {
+  RestartImpactDialog,
+  type RestartImpactDialogProps,
+} from "./components/restart-impact-dialog";
 export { RuntimeRestartNoticeHost } from "./components/runtime-restart-notice-host";
+export { ScheduledRestartNoticeHost } from "./components/scheduled-restart-notice-host";
+export { useAnswerScheduledRestart, useScheduledRestart } from "./hooks/use-scheduled-restart";
+export type { RestartDialogTarget } from "./hooks/use-restart-impact-dialog";
+export {
+  distinctRestartWaits,
+  restartWaitControlLabel,
+  restartWaitKey,
+  restartWaitLabel,
+  restartWaitReasonText,
+} from "./lib/restart-impact-view";
+export { RESTART_WAIT_CONTROL_ID, restartDialogStore } from "./stores/restart-dialog-store";
+export { useRestartDialogState } from "./stores/use-restart-dialog-store";
+export type { RestartImpact, RestartImpactItem, RestartWait, ScheduledRestart } from "./types";
 export {
   providerProxySettingsSearch,
   providerProxyTargetFromSearch,

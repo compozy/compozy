@@ -71,7 +71,8 @@ export function settingsRestartPresentation(
       triggerPending: false,
     };
   }
-  const sessionLabel = sessionLabelFor(state, locale);
+  // The restart dialog lists what a replaced executable interrupts.
+  const sessionLabel = runtime ? null : sessionLabelFor(state, locale);
   if (isFailedRestart(state.status) || (runtime && state.triggerError && !state.isTriggerPending)) {
     const retryLabel = state.isTriggerPending
       ? m.settings_forms_retrying({}, { locale })
@@ -105,7 +106,6 @@ export function settingsRestartPresentation(
     };
   }
   if (runtime) {
-    const count = state.activeSessionCount;
     const action = state.isTriggerPending
       ? m.settings_forms_starting({}, { locale })
       : m.settings_forms_restart_compozyos_9({}, { locale });
@@ -115,13 +115,7 @@ export function settingsRestartPresentation(
       title: m.settings_forms_restart_needed({}, { locale }),
       body: runtimeRestartDescription(runtime, locale),
       role: "status",
-      sessionLabel:
-        count > 0
-          ? (count === 1 ? m.settings_forms_interrupt_one : m.settings_forms_interrupt_many)(
-              { count: count.toLocaleString(locale) },
-              { locale }
-            )
-          : null,
+      sessionLabel: null,
       dismissLabel: null,
       triggerLabel: runtime.replacement_available ? action : null,
       triggerPending: state.isTriggerPending,
