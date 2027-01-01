@@ -172,6 +172,7 @@ type LoopTarget struct {
 // Job is the canonical scheduled automation definition used by runtime and storage layers.
 type Job struct {
 	Precheck            *Precheck          `json:"precheck,omitempty"`
+	ActionLinkedBy      string             `json:"action_linked_by,omitempty"`
 	AuthoredBy          string             `json:"authored_by,omitempty"`
 	AuthorLevel         string             `json:"author_level,omitempty"`
 	AuthorInstanceID    string             `json:"-"`
@@ -179,6 +180,7 @@ type Job struct {
 	Warning             string             `json:"warning,omitempty"`
 	TargetInstanceScope string             `json:"target_instance_scope,omitempty"`
 	ExpiresAt           *time.Time         `json:"expires_at,omitempty"`
+	ActionID            string             `json:"action_id,omitempty"`
 	DeliveryMode        string             `json:"delivery_mode,omitempty"`
 	RequiredReads       []RequiredReadSpec `json:"required_reads,omitempty"`
 	RespectQuietWindow  *bool              `json:"respect_quiet_window,omitempty"`
@@ -223,6 +225,7 @@ type Trigger struct {
 	FilterRules         []FilterRule      `json:"filter_rules,omitempty"`
 	TemplateID          string            `json:"template_id,omitempty"`
 	TemplateConfig      jsontext.Value    `json:"template_config,omitempty"`
+	ActionID            string            `json:"action_id,omitempty"`
 	DeliveryMode        string            `json:"delivery_mode,omitempty"`
 	TargetInstanceScope string            `json:"target_instance_scope,omitempty"`
 	GrantCeiling        string            `json:"grant_ceiling"`

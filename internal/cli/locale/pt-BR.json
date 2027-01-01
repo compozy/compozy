@@ -271,6 +271,7 @@
     "Template configuration as a JSON object": "Configuração do modelo como objeto JSON",
     "Filter rule in the form 'field operator value'. Repeat for each rule.": "Regra de filtro no formato 'campo operador valor'. Repita para cada regra.",
     "Remove all filter rules": "Remover todas as regras de filtro",
+    "Action ID for Check mode. Use an empty ID to remove the link.": "ID da ação no modo Check. Use um ID vazio para remover o vínculo.",
     "Path to a JSON precheck file": "Caminho do arquivo JSON de verificação prévia",
     "Remove the precheck": "Remover a verificação prévia",
     "Create an automation job": "Criar uma tarefa de automação",

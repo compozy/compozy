@@ -28,6 +28,7 @@ type AutomationJob struct {
 	Precheck            *AutomationJobPrecheck           `toml:"precheck,omitempty"`
 	TargetInstanceScope string                           `toml:"target_instance_scope,omitempty"`
 	ExpiresAt           string                           `toml:"expires_at,omitempty"`
+	ActionID            string                           `toml:"action_id,omitempty"`
 	DeliveryMode        string                           `toml:"delivery_mode,omitempty"`
 	RequiredReads       []automationpkg.RequiredReadSpec `toml:"required_reads,omitempty"`
 	RespectQuietWindow  *bool                            `toml:"respect_quiet_window,omitempty"`
@@ -52,6 +53,7 @@ type AutomationTrigger struct {
 	TemplateID          string                        `toml:"template_id,omitempty"`
 	TemplateConfig      map[string]any                `toml:"template_config,omitempty"`
 	FilterRules         []automationpkg.FilterRule    `toml:"filter_rules,omitempty"`
+	ActionID            string                        `toml:"action_id,omitempty"`
 	DeliveryMode        string                        `toml:"delivery_mode,omitempty"`
 	TargetInstanceScope string                        `toml:"target_instance_scope,omitempty"`
 	Scope               automationpkg.Scope           `toml:"scope"`
@@ -86,6 +88,7 @@ type parsedAutomationJob struct {
 	Precheck            *AutomationJobPrecheck           `toml:"precheck,omitempty"`
 	TargetInstanceScope string                           `toml:"target_instance_scope,omitempty"`
 	ExpiresAt           string                           `toml:"expires_at,omitempty"`
+	ActionID            string                           `toml:"action_id,omitempty"`
 	DeliveryMode        string                           `toml:"delivery_mode,omitempty"`
 	RequiredReads       []automationpkg.RequiredReadSpec `toml:"required_reads,omitempty"`
 	RespectQuietWindow  *bool                            `toml:"respect_quiet_window,omitempty"`
@@ -108,6 +111,7 @@ type parsedAutomationTrigger struct {
 	TemplateID          string                         `toml:"template_id,omitempty"`
 	TemplateConfig      map[string]any                 `toml:"template_config,omitempty"`
 	FilterRules         []automationpkg.FilterRule     `toml:"filter_rules,omitempty"`
+	ActionID            string                         `toml:"action_id,omitempty"`
 	DeliveryMode        string                         `toml:"delivery_mode,omitempty"`
 	TargetInstanceScope string                         `toml:"target_instance_scope,omitempty"`
 	Scope               automationpkg.Scope            `toml:"scope"`
@@ -223,6 +227,7 @@ func (j AutomationJob) validateTarget(path string) error {
 		TargetKind:          targetKind,
 		Schedule:            &j.Schedule,
 		TargetInstanceScope: j.TargetInstanceScope,
+		ActionID:            j.ActionID,
 		DeliveryMode:        j.DeliveryMode,
 		RequiredReads:       j.RequiredReads,
 		RespectQuietWindow:  j.RespectQuietWindow,
@@ -234,6 +239,9 @@ func (j AutomationJob) validateTarget(path string) error {
 			return fmt.Errorf("%s.expires_at: %w", path, err)
 		}
 		options.ExpiresAt = expiry
+	}
+	if err := options.ValidateActionLink(); err != nil {
+		return err
 	}
 	if err := options.ValidateResponsibility(path); err != nil {
 		return err
@@ -269,6 +277,9 @@ func (t AutomationTrigger) Validate(path string) error {
 }
 
 func (t AutomationTrigger) validateWithEnv(path string, _ envLookup) error {
+	if t.ActionID != "" {
+		return automationpkg.ErrActionNeedsCheckMode
+	}
 	if err := automationpkg.ValidateTriggerDeliveryMode(t.DeliveryMode); err != nil {
 		return err
 	}
@@ -382,6 +393,7 @@ func (j parsedAutomationJob) toAutomationJob(defaultFireLimit automationpkg.Fire
 		Precheck:            j.Precheck,
 		TargetInstanceScope: j.TargetInstanceScope,
 		ExpiresAt:           j.ExpiresAt,
+		ActionID:            j.ActionID,
 		DeliveryMode:        j.DeliveryMode,
 		RequiredReads:       j.RequiredReads,
 		RespectQuietWindow:  j.RespectQuietWindow,

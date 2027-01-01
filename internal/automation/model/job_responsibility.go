@@ -12,6 +12,8 @@ const DeliveryModeAct = "act"
 const deliveryModeCheck = "check"
 
 var (
+	ErrActionNeedsCheckMode    = errors.New("action_needs_check_mode")
+	ErrActionNotFound          = errors.New("action_not_found")
 	ErrActRequiresSchedule     = errors.New("act_mode_requires_schedule")
 	ErrInvalidScheduleTimezone = errors.New("invalid_schedule_timezone")
 	ErrInvalidScheduleTime     = errors.New("invalid_schedule_time")
@@ -55,6 +57,14 @@ func (j Job) RespectsQuietWindow() bool { return j.RespectQuietWindow == nil || 
 // IsJobExpired uses the same inclusive deadline for a definition and its delivered snapshot.
 func IsJobExpired(job Job, now time.Time) bool {
 	return job.ExpiresAt != nil && !now.Before(*job.ExpiresAt)
+}
+
+func (j Job) ValidateActionLink() error {
+	if j.ActionID != "" && (j.Schedule == nil || *j.Schedule == (ScheduleSpec{}) ||
+		j.TargetKind.Normalize() != TargetKindAgentInstance || j.EffectiveDeliveryMode() != deliveryModeCheck || j.LoopTarget != nil) {
+		return ErrActionNeedsCheckMode
+	}
+	return nil
 }
 
 func (j Job) ValidateResponsibility(path string) error {

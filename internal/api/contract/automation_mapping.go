@@ -31,6 +31,7 @@ func AutomationJobFromCreateRequest(req CreateJobRequest) automationpkg.Job {
 		Precheck:            req.Precheck,
 		TargetInstanceScope: strings.TrimSpace(req.TargetInstanceScope),
 		ExpiresAt:           req.ExpiresAt,
+		ActionID:            req.ActionID,
 		DeliveryMode:        req.DeliveryMode,
 		RequiredReads:       req.RequiredReads,
 		RespectQuietWindow:  req.RespectQuietWindow,
@@ -68,6 +69,10 @@ func ApplyAutomationJobPatch(current automationpkg.Job, req UpdateJobRequest) (a
 	}
 	if req.ClearExpiresAt || req.ExpiresAt != nil {
 		next.ExpiresAt = req.ExpiresAt
+	}
+	if req.ActionID != nil {
+		next.ActionID = *req.ActionID
+		next.ActionLinkedBy = ""
 	}
 	if req.DeliveryMode != nil {
 		next.DeliveryMode = *req.DeliveryMode
@@ -157,6 +162,7 @@ func AutomationTriggerFromCreateRequest(req CreateTriggerRequest) automationpkg.
 		FilterRules:         req.FilterRules,
 		TemplateID:          req.TemplateID,
 		TemplateConfig:      req.TemplateConfig,
+		ActionID:            req.ActionID,
 		DeliveryMode:        req.DeliveryMode,
 		TargetInstanceScope: strings.TrimSpace(req.TargetInstanceScope),
 		Scope:               req.Scope.Normalize(),
@@ -182,6 +188,9 @@ func ApplyAutomationTriggerPatch(
 	current automationpkg.Trigger,
 	req UpdateTriggerRequest,
 ) (automationpkg.Trigger, error) {
+	if req.ActionID != nil && *req.ActionID != "" {
+		return automationpkg.Trigger{}, automationpkg.ErrActionNeedsCheckMode
+	}
 	if req.DeliveryMode != nil {
 		if err := automationpkg.ValidateTriggerDeliveryMode(*req.DeliveryMode); err != nil {
 			return automationpkg.Trigger{}, err

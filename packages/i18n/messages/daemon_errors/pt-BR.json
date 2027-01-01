@@ -243,6 +243,8 @@
     "daemon_errors_invalid_schedule_timezone": "Este fuso horário é inválido.",
     "daemon_errors_invalid_schedule_time": "O horário de um agendamento único precisa estar no futuro.",
     "daemon_errors_invalid_expires_at": "Esta data de término é inválida.",
+    "daemon_errors_action_not_found": "O agente não tem uma ação com este ID.",
+    "daemon_errors_action_needs_check_mode": "Só um agendamento no modo Check de um agente sempre ativo pode vincular uma ação.",
     "daemon_errors_invalid_required_read_spec": "Um arquivo ou comando obrigatório desta automação é inválido.",
     "daemon_errors_ingress_subject_not_found": "Este webhook não foi encontrado.",
     "daemon_errors_ingress_forbidden": "Este webhook pertence a outro perfil ou projeto.",

@@ -4,6 +4,9 @@ import (
 	"context"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/config"
+
 	automationpkg "github.com/compozy/compozy/internal/automation"
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/store/globaldb"
@@ -68,15 +71,51 @@ func (s *automationInstanceEvents) checkUnavailableReason(
 	ctx context.Context,
 	target automationpkg.InstanceTarget,
 ) (string, error) {
-	workspace, err := s.definitions.resolveWorkspace(ctx, target.ProfileID, target.WorkspaceID)
+	policy, err := s.targetPolicy(ctx, target, false)
 	if err != nil {
 		return "", err
+	}
+	if !policy.Enabled {
+		return "policy_disabled", nil
+	}
+	return "", nil
+}
+
+func (s *automationInstanceEvents) ResolveAction(
+	ctx context.Context,
+	job automationpkg.Job,
+) (agentinstance.ActionSnapshot, error) {
+	policy, err := s.targetPolicy(ctx, automationpkg.InstanceTarget{
+		ProfileID: job.ProfileID, WorkspaceID: job.WorkspaceID, AgentName: job.AgentName,
+	}, true)
+	if err != nil {
+		return agentinstance.ActionSnapshot{}, err
+	}
+	for _, action := range policy.Frontmatter.Actions {
+		if action.ID == job.ActionID {
+			return agentinstance.ActionSnapshot(action), nil
+		}
+	}
+	return agentinstance.ActionSnapshot{}, automationpkg.ErrActionNotFound
+}
+
+func (s *automationInstanceEvents) targetPolicy(
+	ctx context.Context,
+	target automationpkg.InstanceTarget,
+	linked bool,
+) (heartbeat.ResolvedPolicy, error) {
+	workspace, err := s.definitions.resolveWorkspace(ctx, target.ProfileID, target.WorkspaceID)
+	if err != nil {
+		return heartbeat.ResolvedPolicy{}, err
 	}
 	agent, err := s.definitions.agents.ResolveAgent(target.AgentName, &workspace)
 	if err != nil {
-		return "", err
+		return heartbeat.ResolvedPolicy{}, err
 	}
-	policy, err := resolveTimerPolicy(ctx, s.policies, heartbeat.AuthoringTarget{
+	if linked && agent.Kind != config.AgentKindAlwaysOn {
+		return heartbeat.ResolvedPolicy{}, automationpkg.ErrActionNeedsCheckMode
+	}
+	return resolveTimerPolicy(ctx, s.policies, heartbeat.AuthoringTarget{
 		CheckInLimits: &heartbeat.CheckInLimits{
 			MaxToolCalls:  workspace.Config.Agents.AlwaysOn.CheckInMaxToolCalls,
 			MaxWriteCalls: workspace.Config.Agents.AlwaysOn.CheckInMaxWriteCalls,
@@ -85,11 +124,4 @@ func (s *automationInstanceEvents) checkUnavailableReason(
 		WorkspaceRoot: workspace.RootDir, AgentName: target.AgentName, AgentPath: agent.SourcePath,
 		Config: workspace.Config.Agents.Heartbeat,
 	})
-	if err != nil {
-		return "", err
-	}
-	if !policy.Enabled {
-		return "policy_disabled", nil
-	}
-	return "", nil
 }

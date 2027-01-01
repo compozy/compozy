@@ -5,7 +5,29 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"strings"
+
+	"github.com/compozy/compozy/internal/agentinstance"
 )
+
+type actionResolver interface {
+	ResolveAction(context.Context, Job) (agentinstance.ActionSnapshot, error)
+}
+
+func (m *Manager) validateAction(ctx context.Context, job Job) error {
+	if m.dispatcher == nil {
+		return ErrActionNotFound
+	}
+	_, err := m.dispatcher.resolveAction(ctx, job)
+	return err
+}
+
+func (d *Dispatcher) resolveAction(ctx context.Context, job Job) (agentinstance.ActionSnapshot, error) {
+	resolver, ok := d.instanceEvents.(actionResolver)
+	if !ok {
+		return agentinstance.ActionSnapshot{}, ErrActionNotFound
+	}
+	return resolver.ResolveAction(ctx, job)
+}
 
 func WithDispatcherInstanceEvents(sink InstanceEventSink) DispatcherOption {
 	return func(d *Dispatcher) { d.instanceEvents = sink }
