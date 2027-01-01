@@ -66,7 +66,8 @@ func (openBot) Read(ctx context.Context, c Candidate) (Bundle, error) {
 			p.err = ErrInvalid
 			return
 		}
-		for _, row := range p.rows("projection_agent_memories", "agent_id", "memory_id", "text", "created_at", "archived_at") {
+		notes := p.rows("projection_agent_memories", "agent_id", "memory_id", "text", "created_at", "archived_at")
+		for _, row := range notes {
 			if row["agent_id"] != c.key || row["archived_at"] != "" || row["text"] == "" {
 				continue
 			}
@@ -115,7 +116,9 @@ func (b *Bundle) botRoutines(p *projection) {
 	for _, row := range p.rows("projection_routine_triggers", "routine_id", "schedule_json") {
 		triggers[row["routine_id"]] = row["schedule_json"]
 	}
-	for _, row := range p.rows("projection_agent_routines", "agent_id", "routine_id", "name", "instruction", "timezone", "check_script", "ends_at") {
+	rows := p.rows("projection_agent_routines", "agent_id", "routine_id", "name", "instruction",
+		"timezone", "check_script", "ends_at")
+	for _, row := range rows {
 		if row["agent_id"] != b.Source.key || row["routine_id"] == "" {
 			continue
 		}

@@ -27,11 +27,7 @@ func (r *reader) database(path string, read func(*projection)) {
 	}
 	defer os.RemoveAll(dir)
 	name := filepath.Join(dir, "snapshot.db")
-	if !r.copyDatabaseFile(path, name) {
-		return
-	}
-	r.copyDatabaseFile(path+"-wal", name+"-wal")
-	if r.err != nil {
+	if !r.snapshot(path, name) {
 		return
 	}
 	uri := url.URL{
@@ -58,12 +54,32 @@ func (r *reader) database(path string, read func(*projection)) {
 
 // Stream the snapshot through the already verified descriptor. A checkpoint
 // or WAL rotation during a copy invalidates this pass instead of mixing pages.
-func (r *reader) copyDatabaseFile(path, destination string) bool {
-	f := r.open(path)
-	if f == nil {
+func (r *reader) snapshot(path, name string) bool {
+	db := r.open(path)
+	if db == nil {
 		return false
 	}
-	defer f.Close()
+	defer db.Close()
+	before, err := db.Stat()
+	if err != nil || !r.copyDatabaseFile(db, path, name) {
+		r.err = ErrInvalid
+		return false
+	}
+	if wal := r.open(path + "-wal"); wal != nil {
+		defer wal.Close()
+		if !r.copyDatabaseFile(wal, path+"-wal", name+"-wal") {
+			return false
+		}
+	}
+	// A checkpoint can also happen between the two copies.
+	current, err := db.Stat()
+	if err != nil || current.Size() != before.Size() || !current.ModTime().Equal(before.ModTime()) {
+		r.err = ErrInvalid
+	}
+	return r.err == nil
+}
+
+func (r *reader) copyDatabaseFile(f *os.File, path, destination string) bool {
 	before, err := f.Stat()
 	if err != nil || before.Size() > 512<<20 {
 		r.err = ErrInvalid

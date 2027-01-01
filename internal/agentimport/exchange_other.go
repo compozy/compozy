@@ -3,19 +3,32 @@
 package agentimport
 
 import (
-	"errors"
-	"os"
+	"path/filepath"
+
+	"github.com/compozy/compozy/internal/fileutil"
 )
 
-// Systems without a directory exchange operation keep the previous folder
-// until the complete replacement has its final name.
+// Request a single replacement. If the filesystem cannot replace a populated
+// directory, keep the current definition in place and refuse the publication.
 func exchange(stage, destination string) error {
-	backup := stage + ".previous"
-	if err := os.Rename(destination, backup); err != nil {
+	home, err := fileutil.OpenDirectoryForMutation(filepath.Dir(stage))
+	if err != nil {
 		return err
 	}
-	if err := os.Rename(stage, destination); err != nil {
-		return errors.Join(err, os.Rename(backup, destination))
+	defer home.Close()
+	agents, err := fileutil.OpenDirectoryForMutation(filepath.Dir(destination))
+	if err != nil {
+		return err
 	}
-	return os.Rename(backup, stage)
+	defer agents.Close()
+	source, err := home.OpenDirectoryForMove(filepath.Base(stage))
+	if err != nil {
+		return err
+	}
+	defer source.Close()
+	result, err := source.MoveTo(agents, filepath.Base(destination), true)
+	if result.Committed() {
+		return nil
+	}
+	return err
 }

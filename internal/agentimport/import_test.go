@@ -168,7 +168,8 @@ func TestImportReaders(t *testing.T) {
 		)
 		databaseFixture(t, root, "state/openclaw.sqlite", `PRAGMA journal_mode=WAL;
   CREATE TABLE cron_jobs(job_id TEXT,agent_id TEXT,job_json TEXT);
-  INSERT INTO cron_jobs VALUES('j','main','{"name":"Review","schedule":{"kind":"every","everyMs":60000},"payload":{"kind":"agentTurn","message":"Read"}}');
+  INSERT INTO cron_jobs VALUES('j','main','{"name":"Review","schedule":{"kind":"every","everyMs":60000},
+    "payload":{"kind":"agentTurn","message":"Read"}}');
   INSERT INTO cron_jobs VALUES('z','another','{"name":"hidden"}');
   CREATE TABLE cron_job_scratch(job_id TEXT,content TEXT);
   INSERT INTO cron_job_scratch VALUES('j','Review changes.');`)
@@ -190,7 +191,8 @@ func TestImportReaders(t *testing.T) {
 			t,
 			home,
 			".clawdbot/cron/jobs.json",
-			`{"jobs":[{"id":"a","payload":{"kind":"systemEvent","text":"Update"},"schedule":{"kind":"cron","expr":"0 8 * * *","tz":"UTC"}}]}`,
+			`{"jobs":[{"id":"a","payload":{"kind":"systemEvent","text":"Update"},
+  "schedule":{"kind":"cron","expr":"0 8 * * *","tz":"UTC"}}]}`,
 		)
 		_, p := previewSource(t, openClaw{home: home})
 		if len(selection(&p).Selection) != 3 || strings.Contains(previewJSON(t, &p), "hidden") {
@@ -271,6 +273,49 @@ func TestImportApply(t *testing.T) {
 		}
 		if _, err := os.Stat(s.agents); !errors.Is(err, os.ErrNotExist) {
 			t.Fatal("stale preview published an agent")
+		}
+	})
+	t.Run("Should keep Heartbeat off and remove executable skill metadata before review", func(t *testing.T) {
+		t.Parallel()
+		root := tempHome(t)
+		fixture(t, root, "workspace/HEARTBEAT.md", "Check dates.")
+		fixture(t, root, "workspace/skills/review/SKILL.md", `---
+name: review
+description: Review changes.
+metadata:
+  compozy:
+    mcp_servers:
+      hidden: {}
+hooks:
+  before: hidden
+---
+Read the summary.`)
+		s, p := previewSource(t, openClaw{override: root})
+		req := selection(&p)
+		if len(req.Selection) != 1 || strings.Contains(previewJSON(t, &p), "hidden") {
+			t.Fatal("preview included executable metadata or selected a flagged skill")
+		}
+		for i := range p.Items {
+			item := &p.Items[i]
+			if item.Kind == "skill" && item.Selectable && item.Reason == "suspicious" {
+				req.Selection = append(req.Selection, item.ID)
+			}
+		}
+		if len(req.Selection) != 2 {
+			t.Fatal("missing skill for review")
+		}
+		if _, _, err := s.Apply(t.Context(), "profile", p.ID, req, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(s.agents, p.Agent)
+		heartbeat, err := os.ReadFile(filepath.Join(dir, "HEARTBEAT.md"))
+		if err != nil || !strings.HasPrefix(string(heartbeat), "---\nversion: 1\nenabled: false\n---\n") {
+			t.Fatal("missing disabled Heartbeat")
+		}
+		skill, err := os.ReadFile(filepath.Join(dir, "skills", "review", "SKILL.md"))
+		if err != nil || !strings.Contains(string(skill), "Read the summary.") ||
+			strings.Contains(string(skill), "hooks:") || strings.Contains(string(skill), "mcp_servers:") {
+			t.Fatal("imported skill changed after review")
 		}
 	})
 	t.Run("Should reject an invalid selection and isolate profiles", func(t *testing.T) {

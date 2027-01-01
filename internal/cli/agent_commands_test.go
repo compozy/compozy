@@ -3151,3 +3151,57 @@ func TestAgentReadPreviewLanguage(t *testing.T) {
 		})
 	}
 }
+
+func TestAgentImportCommand(t *testing.T) {
+	t.Parallel()
+	for _, flag := range []string{"--dry-run", "--yes"} {
+		t.Run("Should submit only reviewed defaults with "+flag, func(t *testing.T) {
+			t.Parallel()
+			var applied atomic.Int32
+			client := &daemonClient{
+				target: LocalClientTarget("/tmp/compozy.sock"),
+				httpClient: &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+					res := httptest.NewRecorder()
+					res.Header().Set("Content-Type", "application/json")
+					if profiles, ok := sourceScriptProfileReads[req.URL.Path]; ok {
+						res.Body.WriteString(profiles)
+						return res.Result(), nil
+					}
+					switch req.Method + " " + req.URL.Path {
+					case "GET /api/agent-imports/sources":
+						res.Body.WriteString(`{"sources":[{"id":"a","name":"Review","product":"hermes"}]}`)
+					case "POST /api/agent-imports/plans":
+						var plan contract.PlanAgentImportRequest
+						if err := json.NewDecoder(req.Body).Decode(&plan); err != nil || plan.SourceID != "a" {
+							t.Errorf("plan request = %+v, err = %v", plan, err)
+						}
+						res.Body.WriteString(`{"id":"p","digest":"d","items":[
+							{"id":"safe","kind":"note","selected":true,"entered":true,"reason":"included"},
+							{"id":"other","kind":"skill","selected":false,"reason":"suspicious"}]}`)
+					case "POST /api/agent-imports/plans/p/apply":
+						applied.Add(1)
+						var apply contract.ApplyAgentImportRequest
+						if err := json.NewDecoder(req.Body).Decode(&apply); err != nil || apply.Digest != "d" ||
+							!slices.Equal(apply.Selection, []string{"safe"}) {
+							t.Errorf("apply request = %+v, err = %v", apply, err)
+						}
+						res.Body.WriteString(`{"agent":"review","source_may_still_run":true}`)
+					default:
+						t.Errorf("unexpected request %s %s", req.Method, req.URL.Path)
+						res.WriteHeader(http.StatusNotFound)
+					}
+					return res.Result(), nil
+				})},
+			}
+			deps := newWorkspaceTestDeps(t, client)
+			out, _, err := executeRootCommand(t, deps, "agent", "import", "--from", "hermes", flag, "-o", "json")
+			if err != nil || !json.Valid([]byte(out)) {
+				t.Fatalf("output = %q, err = %v", out, err)
+			}
+			if flag == "--dry-run" && (applied.Load() != 0 || !strings.Contains(out, "suspicious")) ||
+				flag == "--yes" && (applied.Load() != 1 || !strings.Contains(out, "source_may_still_run")) {
+				t.Fatalf("apply calls = %d, output = %s", applied.Load(), out)
+			}
+		})
+	}
+}
