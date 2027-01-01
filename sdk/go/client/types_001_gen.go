@@ -311,6 +311,13 @@ const (
 // ActionOutcome is a daemon API value.
 type ActionOutcome string
 
+// Activity is a daemon API value.
+type Activity struct {
+	AgentName   string `json:"agent_name"`
+	AppID       string `json:"app_id"`
+	DisplayName string `json:"display_name"`
+}
+
 // ActivityCost is a daemon API value.
 type ActivityCost struct {
 	WorkspaceID string  `json:"workspace_id"`
@@ -439,10 +446,4 @@ type AgentCapabilityPayload struct {
 	ID      string `json:"id"`
 	Summary string `json:"summary,omitempty"`
 	Source  string `json:"source,omitempty"`
-}
-
-// AgentCapabilitySectionPayload is a daemon API value.
-type AgentCapabilitySectionPayload struct {
-	Section      AgentContextSectionMetaPayload `json:"section"`
-	Capabilities []AgentCapabilityPayload       `json:"capabilities"`
 }

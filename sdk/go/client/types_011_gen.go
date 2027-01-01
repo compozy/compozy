@@ -204,6 +204,16 @@ type DrainStatusResponse struct {
 	SafeToStop                 bool       `json:"safe_to_stop"`
 }
 
+// DslInput is a daemon API value.
+type DslInput struct {
+	Type        InputType `json:"type"`
+	Required    bool      `json:"required,omitzero"`
+	Description string    `json:"description,omitempty"`
+	Ref         *InputRef `json:"ref,omitzero"`
+	Enum        []string  `json:"enum,omitempty"`
+	Default     any       `json:"default,omitempty"`
+}
+
 // DslNode is a daemon API value.
 type DslNode struct {
 	ID             NodeID              `json:"id"`
@@ -332,6 +342,14 @@ type EffectSpec struct {
 // Effort is a daemon API value.
 type Effort string
 
+// Element is a daemon API value.
+type Element struct {
+	ElementID string `json:"element_id"`
+	Role      string `json:"role"`
+	Label     string `json:"label,omitempty"`
+	Value     string `json:"value,omitempty"`
+}
+
 // EmitSpec is a daemon API value.
 type EmitSpec struct {
 	Kind    string         `json:"kind"`
@@ -371,8 +389,12 @@ type Entry struct {
 
 // Error is a daemon API value.
 type Error struct {
-	Code   SourceErrorCode `json:"code"`
-	Detail string          `json:"detail"`
+	Code                   string    `json:"code"`
+	Message                string    `json:"message"`
+	Reason                 string    `json:"reason,omitempty"`
+	Retryable              bool      `json:"retryable"`
+	EffectMayHaveCommitted bool      `json:"effect_may_have_committed"`
+	Details                *Progress `json:"details,omitempty"`
 }
 
 // ErrorCode is a daemon API value.
@@ -424,26 +446,4 @@ type Event struct {
 	ID    string `json:"id"`
 	Event string `json:"event"`
 	Data  Change `json:"data"`
-}
-
-// EventSubscription is a daemon API value.
-type EventSubscription struct {
-	Kind   string `json:"kind"`
-	Filter string `json:"filter,omitempty"`
-}
-
-// ExecutionAttemptSummaryPayload is a daemon API value.
-type ExecutionAttemptSummaryPayload struct {
-	ID            string          `json:"id"`
-	Kind          Kind            `json:"kind"`
-	Status        ExecutionStatus `json:"status"`
-	Attempt       int64           `json:"attempt"`
-	RecoveryCount int64           `json:"recovery_count"`
-	MaxAttempts   int64           `json:"max_attempts,omitempty"`
-	SessionID     string          `json:"session_id,omitempty"`
-	WorktreeID    string          `json:"worktree_id,omitempty"`
-	QueuedAt      time.Time       `json:"queued_at"`
-	StartedAt     *time.Time      `json:"started_at,omitempty"`
-	EndedAt       *time.Time      `json:"ended_at,omitempty"`
-	Error         string          `json:"error,omitempty"`
 }

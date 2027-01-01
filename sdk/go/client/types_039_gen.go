@@ -4,6 +4,104 @@ package client
 
 import "time"
 
+// SubagentCancelPayload is a daemon API value.
+type SubagentCancelPayload struct {
+	SubagentID string `json:"subagent_id"`
+	Status     string `json:"status"`
+}
+
+// SubagentCancelRequest is a daemon API value.
+type SubagentCancelRequest struct {
+	Reason string `json:"reason"`
+}
+
+// SubagentChildActivity is a daemon API value.
+type SubagentChildActivity string
+
+// SubagentListPayload is a daemon API value.
+type SubagentListPayload struct {
+	Subagents  []SubagentPayload `json:"subagents"`
+	NextCursor *string           `json:"next_cursor"`
+}
+
+// SubagentPayload is a daemon API value.
+type SubagentPayload struct {
+	Isolation                string                   `json:"isolation"`
+	Worktree                 *SubagentWorktreePayload `json:"worktree,omitempty"`
+	SubagentID               string                   `json:"subagent_id"`
+	WorkspaceID              string                   `json:"workspace_id"`
+	ParentSessionID          string                   `json:"parent_session_id"`
+	ParentTurnID             string                   `json:"parent_turn_id"`
+	ArchivedAt               *time.Time               `json:"archived_at"`
+	AttentionDismissible     bool                     `json:"attention_dismissible,omitzero"`
+	FailureSeen              bool                     `json:"failure_seen,omitzero"`
+	AttentionAcknowledgeable bool                     `json:"attention_acknowledgeable,omitzero"`
+	AttentionAcknowledged    bool                     `json:"attention_acknowledged,omitzero"`
+	ChildSessionID           *string                  `json:"child_session_id"`
+	Origin                   string                   `json:"origin"`
+	ProviderToolCallID       *string                  `json:"provider_tool_call_id"`
+	Title                    string                   `json:"title"`
+	Role                     string                   `json:"role"`
+	Status                   string                   `json:"status"`
+	WorkState                string                   `json:"work_state"`
+	ChildActivity            SubagentChildActivity    `json:"child_activity,omitempty"`
+	Runtime                  SubagentRuntimePayload   `json:"runtime"`
+	Usage                    *SubagentUsagePayload    `json:"usage,omitempty"`
+	Labels                   map[string]string        `json:"labels,omitempty"`
+	Depth                    int                      `json:"depth"`
+	Progress                 string                   `json:"progress"`
+	Result                   *string                  `json:"result"`
+	ResultPreview            string                   `json:"result_preview"`
+	ResultTruncated          bool                     `json:"result_truncated"`
+	Error                    *string                  `json:"error"`
+	WaitTimedOut             bool                     `json:"wait_timed_out"`
+	WaitingForQuota          bool                     `json:"waiting_for_quota,omitempty"`
+	Until                    *time.Time               `json:"until,omitempty"`
+	Hint                     string                   `json:"hint,omitempty"`
+	Delivery                 string                   `json:"delivery"`
+	StartedAt                *time.Time               `json:"started_at"`
+	SettledAt                *time.Time               `json:"settled_at"`
+	CreatedAt                time.Time                `json:"created_at"`
+	UpdatedAt                time.Time                `json:"updated_at"`
+}
+
+// SubagentPullRequestPayload is a daemon API value.
+type SubagentPullRequestPayload struct {
+	URL    string `json:"url"`
+	Number int    `json:"number"`
+	State  string `json:"state"`
+}
+
+// SubagentRemovedEvent is a daemon API value.
+type SubagentRemovedEvent struct {
+	SessionID  string `json:"session_id"`
+	SubagentID string `json:"subagent_id"`
+}
+
+// SubagentRenameRequest is a daemon API value.
+type SubagentRenameRequest struct {
+	Title string `json:"title"`
+}
+
+// SubagentRuntimePayload is a daemon API value.
+type SubagentRuntimePayload struct {
+	Agent           string `json:"agent"`
+	Provider        string `json:"provider"`
+	Model           string `json:"model"`
+	ReasoningEffort string `json:"reasoning_effort"`
+	Speed           string `json:"speed"`
+}
+
+// SubagentSummaryPayload is a daemon API value.
+type SubagentSummaryPayload struct {
+	Live       int    `json:"live"`
+	Total      int    `json:"total"`
+	Failed     int    `json:"failed"`
+	Attention  int    `json:"attention"`
+	Unseen     int    `json:"unseen,omitzero"`
+	MostUrgent string `json:"most_urgent"`
+}
+
 // SubagentUpdatedEvent is a daemon API value.
 type SubagentUpdatedEvent struct {
 	SessionID string          `json:"session_id"`
@@ -344,101 +442,3 @@ type TerminalCommandApproval string
 
 // TerminalCommandDetection is a daemon API value.
 type TerminalCommandDetection string
-
-// TerminalCommandRowPayload is a daemon API value.
-type TerminalCommandRowPayload struct {
-	ID          string                      `json:"command_id"`
-	TerminalID  *TerminalID                 `json:"terminal_id"`
-	ProfileID   string                      `json:"profile_id"`
-	ProfileName string                      `json:"profile_name"`
-	Actor       TerminalCommandActorPayload `json:"actor"`
-	Command     string                      `json:"command"`
-	ArgvDigest  *string                     `json:"argv_digest,omitzero"`
-	Cwd         string                      `json:"cwd"`
-	StartedAt   time.Time                   `json:"started_at"`
-	DurationMs  *int64                      `json:"duration_ms"`
-	ExitCode    *int                        `json:"exit_code"`
-	ExitSignal  *TerminalSignal             `json:"signal"`
-	ExitCause   TerminalExitCause           `json:"exit_cause"`
-	DetectedBy  TerminalCommandDetection    `json:"detected_by"`
-	Approval    TerminalCommandApproval     `json:"approval"`
-	OutputBytes int64                       `json:"output_bytes"`
-	Truncated   bool                        `json:"truncated"`
-	RecordingID *string                     `json:"recording,omitzero"`
-}
-
-// TerminalCreateRequest is a daemon API value.
-type TerminalCreateRequest struct {
-	Worktree string `json:"worktree,omitempty"`
-	Cwd      string `json:"cwd,omitempty"`
-	Shell    string `json:"shell,omitempty"`
-	Cols     uint16 `json:"cols,omitzero"`
-	Rows     uint16 `json:"rows,omitzero"`
-	Title    string `json:"title,omitempty"`
-	ClientID string `json:"client_id,omitempty"`
-}
-
-// TerminalDeliveredResponse is a daemon API value.
-type TerminalDeliveredResponse struct {
-	Delivered bool `json:"delivered"`
-}
-
-// TerminalExecRequest is a daemon API value.
-type TerminalExecRequest struct {
-	Credentials []CredentialBinding `json:"credentials,omitempty"`
-	Worktree    string              `json:"worktree,omitempty"`
-	Command     string              `json:"command"`
-	Args        []string            `json:"args,omitempty"`
-	Cwd         string              `json:"cwd,omitempty"`
-	Env         map[string]string   `json:"env,omitempty"`
-	YieldMs     int                 `json:"yield_ms,omitzero"`
-	Visible     bool                `json:"visible,omitzero"`
-	Output      TerminalOutputShape `json:"output,omitzero"`
-}
-
-// TerminalExecResponse is a daemon API value.
-type TerminalExecResponse struct {
-	BackgroundCleanupFailed    bool                  `json:"background_cleanup_failed,omitzero"`
-	BackgroundProcessesStopped bool                  `json:"background_processes_stopped,omitzero"`
-	ExitCode                   *int                  `json:"exit_code"`
-	Signal                     *TerminalSignal       `json:"signal"`
-	Output                     string                `json:"output"`
-	Truncated                  bool                  `json:"truncated"`
-	Untrusted                  bool                  `json:"untrusted"`
-	Spill                      *TerminalSpillPayload `json:"spill,omitzero"`
-	DurationMs                 int64                 `json:"duration_ms"`
-	CommandID                  string                `json:"command_id"`
-	StillRunning               bool                  `json:"still_running,omitzero"`
-	InputPending               bool                  `json:"input_pending,omitzero"`
-	TerminalID                 *TerminalID           `json:"terminal_id"`
-}
-
-// TerminalExitCause is a daemon API value.
-type TerminalExitCause string
-
-// TerminalExitPayload is a daemon API value.
-type TerminalExitPayload struct {
-	BackgroundCleanupFailed    bool              `json:"background_cleanup_failed,omitzero"`
-	BackgroundProcessesStopped bool              `json:"background_processes_stopped,omitzero"`
-	Cause                      TerminalExitCause `json:"cause"`
-	Code                       *int              `json:"code,omitzero"`
-	Signal                     *TerminalSignal   `json:"signal,omitzero"`
-	At                         time.Time         `json:"at"`
-}
-
-// TerminalExitResponse is a daemon API value.
-type TerminalExitResponse struct {
-	Exit *TerminalExitPayload `json:"exit"`
-}
-
-// TerminalForegroundPayload is a daemon API value.
-type TerminalForegroundPayload struct {
-	Command   string    `json:"command"`
-	StartedAt time.Time `json:"started_at"`
-}
-
-// TerminalID is a daemon API value.
-type TerminalID string
-
-// TerminalIdleRevision is a daemon API value.
-type TerminalIdleRevision string
