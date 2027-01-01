@@ -61,9 +61,10 @@ type SourceDelta struct {
 }
 
 type Fragment struct {
-	At        int
-	Text      string
-	Remaining int
+	At             int
+	Text           string
+	Remaining      int
+	RedactedDigest string `json:",omitempty"`
 }
 
 type Delta struct {
@@ -116,6 +117,47 @@ func delta(old, next string) Delta {
 		d.After[i].Remaining = totals[d.After[i].Text]
 	}
 	return d
+}
+
+// Compute positions and digests from the original bytes. Only the journal copy hides secrets.
+func journalDelta(old, next string) Delta {
+	d := delta(old, next)
+	redactFragments(d.Before, old)
+	redactFragments(d.After, next)
+	return d
+}
+
+func redactFragments(items []Fragment, content string) {
+	if len(items) == 0 {
+		return
+	}
+	// A secret can span several lines. After a block collapses, positions no longer match.
+	safe := lines(redact.String(content))
+	raw := lines(content)
+	var before, after map[string]int
+	if len(safe) != len(raw) {
+		before, after = counts(raw), counts(safe)
+	}
+	for i := range items {
+		item := &items[i]
+		text := redact.Marker
+		switch {
+		case len(safe) == len(raw):
+			text = redact.String(safe[item.At])
+		case before[item.Text] == after[item.Text]:
+			// The block did not hide any occurrence of this line.
+			text = redact.String(item.Text)
+		}
+		if text != item.Text {
+			item.RedactedDigest = digest(item.Text)
+			item.Text = text
+		}
+	}
+}
+
+func (d *Delta) redacted() bool {
+	hidden := func(item Fragment) bool { return item.RedactedDigest != "" }
+	return slices.ContainsFunc(d.Before, hidden) || slices.ContainsFunc(d.After, hidden)
 }
 
 func (d *Delta) reverse(current string) (string, error) {
@@ -188,8 +230,8 @@ func (s *Store) persist(key Key, dir string, old, next files, r *Record) error {
 		}
 		r.ID = "chg_" + id
 		r.CreatedAt = time.Now().UnixMilli()
-		r.Lines = delta(old.active, next.active)
-		r.Archive = delta(old.archive, next.archive)
+		r.Lines = journalDelta(old.active, next.active)
+		r.Archive = journalDelta(old.archive, next.archive)
 		if err := s.ledger.StageMemoryChange(key, r); err != nil {
 			return err
 		}
@@ -253,6 +295,47 @@ func (s *Store) Recover(ctx context.Context) error {
 	return errors.Join(failures...)
 }
 
+func resolveFragments(items []Fragment, originals map[string]string) bool {
+	for i, item := range items {
+		if item.RedactedDigest == "" {
+			continue
+		}
+		line, ok := originals[item.RedactedDigest]
+		if !ok {
+			return false
+		}
+		items[i].Text = line
+	}
+	return true
+}
+
+// The archive digest matches the staged write. Resolve hidden fragments only in memory,
+// from the archived additions or the original lines still in the active file.
+func (d *Delta) revertArchive(dir string, current files) error {
+	rollback := *d
+	if d.redacted() {
+		originals := make(map[string]string)
+		for _, content := range []string{current.active, current.archive} {
+			for _, line := range lines(content) {
+				originals[digest(line)] = line
+			}
+		}
+		rollback.Before, rollback.After = slices.Clone(d.Before), slices.Clone(d.After)
+		if !resolveFragments(rollback.Before, originals) || !resolveFragments(rollback.After, originals) {
+			// An external edit removed the last copy. Keep both files as found.
+			return nil
+		}
+	}
+	previous, err := rollback.reverse(current.archive)
+	if err != nil {
+		return err
+	}
+	if digest(previous) != d.From {
+		return ErrConflict
+	}
+	return writeChanged(dir, archiveFile, current.archive, previous)
+}
+
 func (s *Store) reconcile(key Key, dir string) error {
 	pending, err := s.ledger.MemoryChanges(key, true)
 	if err != nil || len(pending) == 0 {
@@ -277,14 +360,7 @@ func (s *Store) reconcile(key Key, dir string) error {
 	} else {
 		// Preserve external edits. Only reverse our own exact archive write.
 		if archive == r.Archive.To && archive != r.Archive.From && active != r.Lines.To {
-			previous, err := r.Archive.reverse(current.archive)
-			if err != nil {
-				return err
-			}
-			if digest(previous) != r.Archive.From {
-				return ErrConflict
-			}
-			if err := writeChanged(dir, archiveFile, current.archive, previous); err != nil {
+			if err := r.Archive.revertArchive(dir, current); err != nil {
 				return err
 			}
 		}
