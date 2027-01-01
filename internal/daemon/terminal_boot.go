@@ -35,9 +35,15 @@ func (d *Daemon) bootTerminal(ctx context.Context, state *bootState, cleanup *bo
 		return fmt.Errorf("daemon: create terminal journal: %w", err)
 	}
 	options := terminalManagerOptions(d, state, journal)
+	if records, ok := state.registry.(terminalpkg.RecordStore); ok {
+		options = append(options, terminalpkg.WithRecordStore(records))
+	}
 	manager, err := terminalpkg.NewManager(options...)
 	if err != nil {
 		return fmt.Errorf("daemon: create terminal manager: %w", err)
+	}
+	if err := manager.RecoverRecords(ctx); err != nil {
+		return fmt.Errorf("daemon: recover terminal records: %w", err)
 	}
 	if err := manager.Start(ctx); err != nil {
 		return fmt.Errorf("daemon: start terminal manager: %w", err)
@@ -195,7 +201,7 @@ func terminalSettingsProvider(state *bootState, home string) terminalpkg.Setting
 
 func terminalSettings(config compozyconfig.TerminalConfig) terminalpkg.Settings {
 	return terminalpkg.Settings{
-		DefaultShell: config.DefaultShell, ShellIntegration: config.ShellIntegration,
+		SaveOutput: config.SaveOutput, DefaultShell: config.DefaultShell, ShellIntegration: config.ShellIntegration,
 		ScrollbackBytes: config.ScrollbackBytes, DetachedTTL: config.DetachedTTL,
 		ExitRetention: config.ExitRetention, AgentIdleTTL: config.AgentIdleTTL, Recording: config.Recording,
 		RecordingRetentionDays: config.RecordingRetentionDays,

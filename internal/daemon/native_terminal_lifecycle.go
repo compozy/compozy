@@ -138,6 +138,8 @@ func (input terminalListInput) selectTerminals(
 	var selected []terminalpkg.Info
 	for _, item := range items {
 		switch {
+		case item.Ended != nil && !item.CanReadRecord(actor):
+			continue
 		case input.Scope == nativeToolsSessionKey && !item.Owner.BelongsTo(actor):
 			omitted.Scope++
 		case input.State != nativeFilterAllValue && item.State != input.State:

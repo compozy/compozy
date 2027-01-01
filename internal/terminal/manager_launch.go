@@ -9,6 +9,8 @@ import (
 )
 
 type terminalLaunch struct {
+	previous    *Record
+	worktree    string
 	spec        ProcSpec
 	info        Info
 	origin      Actor
@@ -27,6 +29,7 @@ func (m *Service) launchTerminal(
 	ctx context.Context,
 	launch *terminalLaunch,
 ) (*session, terminalKey, error) {
+	request := launchRequest{Argv: launch.spec.Argv, Env: launch.spec.Env, Shell: !launch.consumerOwned}
 	release, err := m.prepareEnvironment(ctx, launch.info.WS, launch.origin, launch.settings, &launch.spec)
 	if err != nil {
 		releaseWorktreeNow(launch.worktreeRelease)
@@ -36,6 +39,16 @@ func (m *Service) launchTerminal(
 	defer func() {
 		if !transferred {
 			release()
+		}
+	}()
+	record, err := m.reserveRecord(ctx, &launch.info, launch.previous, launch.worktree, request, launch.spec)
+	if err != nil {
+		releaseWorktreeNow(launch.worktreeRelease)
+		return nil, terminalKey{}, err
+	}
+	defer func() {
+		if !transferred {
+			m.failRecord(ctx, record)
 		}
 	}()
 	markTerminalRun(&launch.spec, launch.info.ID, launch.info.Run)
@@ -58,6 +71,7 @@ func (m *Service) launchTerminal(
 		launch.spec.Rows,
 		launch.titlePinned,
 	)
+	item.bindRecord(record)
 	item.activity.integrated = launch.spec.ShellIntegration
 	item.consumerOwned = launch.consumerOwned
 	processRecord, err := m.processRegistration(ctx, item, launch.spec)
@@ -74,6 +88,7 @@ func (m *Service) launchTerminal(
 		profileID:   launch.info.ProfileID,
 		id:          launch.info.ID,
 	}
+	item.activateRecord(ctx)
 	if err := m.insert(key, item); err != nil {
 		cleanupErr := cleanupRegisteredProcess(ctx, proc, processRecord, err)
 		m.releaseWorktreeAfterExit(proc, launch.worktreeRelease)
@@ -85,6 +100,9 @@ func (m *Service) launchTerminal(
 
 // startTerminalProcess keeps open and exec launches on the same actor-bound priority policy.
 func (m *Service) startTerminalProcess(ctx context.Context, actor Actor, spec ProcSpec) (Proc, error) {
+	if m.stopping.Load() {
+		return nil, ErrShuttingDown
+	}
 	spec.Logger = m.logger
 	if actor.IsAgent() {
 		spec.Niceness = m.agentNiceness

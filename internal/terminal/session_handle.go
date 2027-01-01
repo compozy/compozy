@@ -43,6 +43,9 @@ func (s *session) Screen(ctx context.Context, options ReadOptions) (*ReadResult,
 	if err := requestContextError(ctx, "read"); err != nil {
 		return nil, err
 	}
+	if options.Run != 0 && options.Run != s.info.Run {
+		return s.manager.savedScreen(ctx, s.Info(), options)
+	}
 	view := strings.TrimSpace(options.View)
 	if view == "" {
 		view = terminalViewScreen

@@ -4,13 +4,24 @@ import (
 	"context"
 	"fmt"
 	"sync"
+
+	terminalpkg "github.com/compozy/compozy/internal/terminal"
 )
 
 // shutdownRuntimeWorkers stops workers and sessions in parallel after a bounded prelude.
 // It joins the in-flight MCP renewal before storage closes. A worker waiting on a prompt can
 // exit when its session stops. The session manager refuses new starts once shutdown begins.
 func (d *Daemon) shutdownRuntimeWorkers(ctx context.Context, targets *shutdownTargets, errs *[]error) {
+	var capture sync.WaitGroup
+	if targets.terminals != nil {
+		reason := terminalpkg.SystemStopped
+		if d.restartInProgress() {
+			reason = terminalpkg.DaemonRestarted
+		}
+		capture.Go(func() { targets.terminals.CaptureRestart(ctx, reason) })
+	}
 	d.shutdownPrelude(ctx, targets, errs)
+	capture.Wait()
 	if targets.sessionMonitors != nil {
 		captureCtx, cancel := context.WithTimeout(ctx, shutdownPreludeWait(ctx))
 		appendWrappedError(errs, "daemon: capture monitor owners", targets.sessionMonitors.CaptureOwners(captureCtx))

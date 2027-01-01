@@ -108,7 +108,7 @@ func remoteTerminalActor(scope toolspkg.Scope, id toolspkg.ToolID) (terminalpkg.
 	}
 	return terminalpkg.Actor{
 		Kind: terminalpkg.ActorKindRemoteAgent, ID: caller.AgentName, ProfileID: scope.ProfileID,
-		SenderKey: scope.SenderKey(), Remote: &owner,
+		SenderKey: scope.SenderKey(), Remote: &owner, RemoteVerified: !caller.VerifiedAt.IsZero(),
 	}, nil
 }
 

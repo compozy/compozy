@@ -30,15 +30,15 @@ func (r Replay) Bytes() []byte {
 }
 
 type Ring struct {
-	mu          sync.RWMutex
-	segments    []retainedOutputSegment
-	bytes       int
-	capacity    int
-	oldest      uint64
-	next        uint64
-	preamble    []byte
-	modes       *modePreambleTracker
-	modeHistory []screenModes
+	mu           sync.RWMutex
+	segments     []retainedOutputSegment
+	bytes        int
+	capacity     int
+	base, oldest uint64
+	next         uint64
+	preamble     []byte
+	modes        *modePreambleTracker
+	modeHistory  []screenModes
 }
 
 type retainedOutputSegment struct {
@@ -206,7 +206,7 @@ func (r *Ring) SnapshotSegments() (segments []OutputSegment, seq uint64, truncat
 	for _, segment := range r.segments {
 		segments = append(segments, segment.output())
 	}
-	return segments, r.next, r.oldest > 0
+	return segments, r.next, r.oldest > r.base
 }
 
 func (r *Ring) Bounds() (oldest uint64, next uint64) {
