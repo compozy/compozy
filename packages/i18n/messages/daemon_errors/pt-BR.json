@@ -1,4 +1,7 @@
 {
+    "daemon_errors_nothing_interrupted": "Esta sessão não tem trabalho interrompido.",
+    "daemon_errors_stale_interruption": "Este trabalho já tem um resultado. Leia a sessão novamente.",
+    "daemon_errors_continue_refused": "Esta sessão não pode continuar. Confira o motivo da interrupção.",
     "daemon_errors_schedule_changed": "A reinicialização agendada mudou. Consulte o agendamento e tente novamente.",
     "daemon_errors_restart_already_scheduled": "Já há uma reinicialização agendada. Cancele o agendamento ou escolha Reiniciar agora.",
     "daemon_errors_no_scheduled_restart": "Não há reinicialização agendada.",

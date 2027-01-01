@@ -59,7 +59,7 @@ func TestRestartCatalogProjection(t *testing.T) {
 			}
 			if _, err := db.DB().
 				ExecContext(ctx, `INSERT INTO sessions(id,profile_id,agent_name,workspace_id,state,session_type,stop_reason,stop_actor,stop_detail,created_at,updated_at,last_settled_revision,failure_kind)
- VALUES (?,?,'coder',?,'stopped','user',?,?,'daemon stopped by user',?,?,?,?)`, id, store.DefaultProfileID, h.workspaceID, reason, actor, stamp, stamp, tc.want == BadgeDone, map[bool]any{true: string(store.FailurePrompt)}[tc.want == BadgeFailed]); err != nil {
+ VALUES (?,?,'restart-test',?,'stopped','user',?,?,'daemon stopped by user',?,?,?,?)`, id, store.DefaultProfileID, h.workspaceID, reason, actor, stamp, stamp, tc.want == BadgeDone, map[bool]any{true: string(store.FailurePrompt)}[tc.want == BadgeFailed]); err != nil {
 				t.Fatal(err)
 			}
 			if tc.phase != "" {
@@ -70,6 +70,7 @@ func TestRestartCatalogProjection(t *testing.T) {
 				}
 			}
 			q := query
+			q.AgentName = "restart-test"
 			q.Badges = []string{string(tc.want)}
 			page, err := db.PageSessions(ctx, q)
 			if err != nil {

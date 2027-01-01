@@ -404,6 +404,7 @@ func (m *Manager) startRestartClaim(
 			drainPromptSource(result.Events)
 		})
 	}
+	m.publishRestartChange(&current)
 	settleCtx, finish := detachedPromptStopContext(ctx, m)
 	defer finish()
 	if err := m.appendRestartEvent(

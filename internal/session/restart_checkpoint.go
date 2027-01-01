@@ -257,6 +257,15 @@ func (m *Manager) restartInterruptionHold(
 		return false, false, nil
 	}
 	turnID := meta.RestartBoundary.TurnID
+	if repo := m.interruptions(); repo != nil {
+		row, err := repo.SessionInterruption(ctx, meta.ID, interruptionID(meta.ID, turnID))
+		if err != nil {
+			return true, false, err
+		}
+		if row != nil && (row.State == "claimed" || row.State == "closed" && row.Reason == restartSupersededReason) {
+			return false, false, nil
+		}
+	}
 	interrupted, err := m.restartEventExists(ctx, meta.ID, turnID, restartInterruptedEvent)
 	if err != nil || !interrupted {
 		return false, false, err

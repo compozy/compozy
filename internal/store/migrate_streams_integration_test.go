@@ -1301,7 +1301,8 @@ func TestRestartInterruptionUpgrade(t *testing.T) {
 	}
 	var total, unchecked, held int
 	if err := db.QueryRowContext(ctx, `SELECT count(*),sum(state='unchecked' AND session_id='daemon'),sum(state='held' AND session_id='restart') FROM session_interruptions`).
-		Scan(&total, &unchecked, &held); err != nil || total != 2 ||
+		Scan(&total, &unchecked, &held); err != nil ||
+		total != 2 ||
 		unchecked != 1 ||
 		held != 1 {
 		t.Fatalf("upgrade total=%d unchecked=%d held=%d error=%v", total, unchecked, held, err)

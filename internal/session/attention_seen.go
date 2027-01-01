@@ -151,7 +151,8 @@ func AttentionAcknowledged(info *Info) bool {
 	if info == nil || AttentionBlockerForInfo(info) != AttentionBlockerNone {
 		return false
 	}
-	return info.Acknowledged() && pendingBlocker(info) ||
+	return info.Acknowledged() &&
+		(pendingBlocker(info) || info.Restart != nil && info.Restart.State == RestartStateInterrupted) ||
 		(info.State != StateStopped && supervisionNeedsAttention(info.Supervision) && info.Supervision.acknowledged)
 }
 
@@ -216,6 +217,9 @@ func (m *Manager) MarkAttentionSeenWithOptions(
 	fence.Owner = opts.Expected
 	fence.AcknowledgeBlockers = needsYou && opts.AcknowledgeBlockers && (pendingBlocker(before) ||
 		(before.State != StateStopped && unseenSupervision(before.Supervision)))
+	if before.Restart != nil && before.Restart.State == RestartStateInterrupted && blocker == AttentionBlockerNone {
+		fence.AcknowledgeBlockers = true
+	}
 	if opts.Result != nil {
 		opts.Result.Marked = true
 		opts.Result.Acknowledged = fence.AcknowledgeBlockers

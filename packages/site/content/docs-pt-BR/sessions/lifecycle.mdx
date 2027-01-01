@@ -202,6 +202,25 @@ Dois detalhes são importantes para a operação.
 - A supervisão da atividade do runtime mantém os prompts longos em execução normal. O CompozyOS atualiza `activity.last_activity_at` ao receber eventos ACP reais e heartbeats de espera que só contêm metadados. Ele emite eventos `runtime_progress` com menor frequência. Só evidências de trabalho efetivo impedem que a supervisão detecte silêncio.
 - O CompozyOS também mantém um registro separado de [integridade da sessão](/docs/sessions/health) com apenas metadados (`state`, `health`, `attachable`, `eligible_for_wake`). A supervisão de atividade fornece dados à integridade. Cada uma tem uma função própria. A supervisão controla temporizadores e eventos persistentes de progresso. As decisões de reativação de `HEARTBEAT.md` e as interfaces de `compozy session health|status|inspect` usam os dados de integridade.
 
+### Como continuar um turno após a reinicialização do daemon
+
+Execute `compozy session status <session-id> -o json`. O campo `restart` descreve o trabalho que o daemon interrompeu.
+Uma sessão ociosa mantém o histórico. Uma sessão com resultado ainda não lido aparece como **Concluída**.
+Uma sessão que você parou permanece parada.
+
+Um turno elegível continua automaticamente se a interrupção ocorreu menos de 24 horas antes da inicialização.
+Uma continuação pendente aparece como **Aguardando**. Se a continuação falhar, a sessão mostra **Interrompida** e o motivo.
+
+Após `compozy daemon stop`, confira o turno anterior antes de continuar.
+Verifique os efeitos de ferramentas que não retornaram um resultado.
+
+```sh
+compozy session continue-interrupted <session-id>
+```
+
+O comando identifica a interrupção atual. Repetir o pedido para a mesma interrupção inicia no máximo um turno.
+Uma nova mensagem substitui uma continuação que ainda não começou. Se o diretório do projeto estiver ausente, restaure-o e consulte a sessão novamente.
+
 ### Quando o provider se desconecta durante um prompt
 
 O CompozyOS salva cada evento aceito do agente antes de encaminhá-lo. Se o subprocesso ACP cair após enviar parte da resposta, os trechos salvos continuam disponíveis nas leituras de eventos e da transcrição. O daemon tenta se recuperar automaticamente três vezes, com intervalos de 1, 2 e 4 segundos. Durante esse processo, a leitura da sessão mostra os seguintes dados.

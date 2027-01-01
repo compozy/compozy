@@ -278,14 +278,16 @@ func BadgeForHealth(info *Info, health heartbeat.SessionHealth) Badge {
 	pendingClarify := info != nil && info.PendingClarifyCount > 0
 	unseen := info != nil && info.LastSettledRevision > info.LastSeenRevision
 	return CanonicalBadge(BadgeInputs{
-		BlockersAcknowledged:   info != nil && info.Acknowledged(),
-		State:                  state,
-		StopVerificationFailed: info != nil && info.StopVerificationFailed,
-		SupervisionAttention:   info != nil && unseenSupervision(info.Supervision),
-		HealthState:            health.State,
-		Health:                 health.Health,
-		Failure:                failure,
-		PendingCredential:      info != nil && info.PendingCredentialCount > 0,
+		Restart:                  restartForInfo(info),
+		SuppressRestartAttention: info != nil && (info.ArchivedAt != nil || info.Later != nil),
+		BlockersAcknowledged:     info != nil && info.Acknowledged(),
+		State:                    state,
+		StopVerificationFailed:   info != nil && info.StopVerificationFailed,
+		SupervisionAttention:     info != nil && unseenSupervision(info.Supervision),
+		HealthState:              health.State,
+		Health:                   health.Health,
+		Failure:                  failure,
+		PendingCredential:        info != nil && info.PendingCredentialCount > 0,
 		PendingAuth: pendingPermission || pendingPermissionCount || infoFailureNeedsAuth(failure) ||
 			infoProviderAuthRecovery(info),
 		PendingClarify:      pendingClarify,

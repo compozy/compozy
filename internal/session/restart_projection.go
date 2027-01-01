@@ -101,7 +101,20 @@ func (m *Manager) projectRestartEvent(
 			}
 		}
 	}
-	return repo.ProjectInterruption(ctx, u)
+	if err := repo.ProjectInterruption(ctx, u); err != nil {
+		return err
+	}
+	m.publishRestartChange(meta)
+	return nil
+}
+
+func (m *Manager) publishRestartChange(meta *store.SessionMeta) {
+	m.publishSessionCatalogEvent(
+		sessionCatalogEventFromInfo(
+			CatalogEventUpserted,
+			&Info{ID: meta.ID, WorkspaceID: meta.WorkspaceID, ProfileID: meta.ProfileID},
+		),
+	)
 }
 
 func (m *Manager) checkedInterruption(ctx context.Context, id string) (*store.SessionInterruption, error) {
