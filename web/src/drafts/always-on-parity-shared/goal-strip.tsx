@@ -12,7 +12,7 @@ import type { SessionGoalSnapshot } from "@/systems/session/components/goal/goal
 import { SessionGoalControls } from "@/systems/session/components/goal/session-goal-controls";
 
 import { COMPANION_COPY } from "./companion-copy";
-import { useDraftCopy } from "./locale";
+import { useDraftCopy } from "./hooks/use-draft-copy";
 
 export type GoalPhase = "starting" | "working" | "approval" | "paused" | "stopped";
 

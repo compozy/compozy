@@ -33,7 +33,7 @@ import { AutomationChoiceCards } from "@/systems/automation/components/automatio
 import { AutomationFormSection } from "@/systems/automation/components/automation-form/automation-form-section";
 import { EDITOR_EVENT_CARDS } from "@/systems/automation/lib/automation-form-events";
 
-import { useDraftCopy } from "../always-on-parity-shared/locale";
+import { useDraftCopy } from "../always-on-parity-shared/hooks/use-draft-copy";
 import { AUTOMATION_COPY } from "./copy";
 import type { TemplateId } from "./filter-rules";
 
