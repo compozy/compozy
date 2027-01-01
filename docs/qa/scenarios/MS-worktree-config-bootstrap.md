@@ -83,8 +83,10 @@ QA impact 2026-12-24: the copy of ignored files reads the complete Git list and 
 ## Shared files in new worktrees
 
 QA impact 2027-01-01 (`worktree-cow-checkouts`, QA-001): every new worktree can share files, and
-`worktrees.clone_checkouts` replaces `worktrees.clone_child_checkouts`. **This walk is pending.** No step below has a
-result. `RT-worktree-reconcile-branch-safety` has the interrupted creation, and `ET-swarm` has the member checkouts.
+`worktrees.clone_checkouts` replaces `worktrees.clone_child_checkouts`. The steps below **passed** on 2027-01-01, with the
+limits in the result. The times are not conclusive. The front matter stays `untested`, because the other sections of
+this file have no new result. `RT-worktree-reconcile-branch-safety` has the interrupted creation, and `ET-swarm` has the
+member checkouts.
 
 Use macOS with APFS, an isolated lab and a clone of a repository with at least 25,000 tracked files. Keep the
 repository and the worktrees root on one volume. Read the events in `$COMPOZY_HOME/logs/compozy.log` and match each
@@ -128,7 +130,8 @@ one by `worktree_id`. Do not use `du` to measure sharing, because it does not de
 4. Repeat the read, the write and the unset with `compozy__config_get`, `compozy__config_set` and
    `compozy__config_unset`. Expect the same values and scope as the CLI.
 5. Write only `clone_child_checkouts = false` into the file in an editor. Restart the daemon and create a worktree.
-   Expect `reason=disabled`, one `config.deprecated_key` warning in the daemon log and no change in the file.
+   Expect `reason=disabled`, one `config.deprecated_key` warning after the restart and no change in the file. A daemon
+   that runs during the edit can log its own warning before it stops.
 6. Set the value to `"yes"` in the file. Expect a rejection that names the key. Correct the file.
 7. Set `worktrees.clone_checkouts` to `true`. Create a worktree and expect `method=clone`.
 
@@ -136,8 +139,44 @@ one by `worktree_id`. Do not use `du` to measure sharing, because it does not de
 
 1. Unset the key in the user, workspace and named profile files with the commands of the Worktree configuration page.
    Remove it from the profile file inside the workspace in an editor. Verify that no file contains it.
-2. Start the previous release on a copy of the home. Resolve one workspace and one named profile. Expect no config error.
-3. Add `clone_checkouts` to the copy. Expect the previous release to reject the file and name the key.
+2. Start the previous release on a copy of the home. Expect a running daemon and no config error. Stop it. A release
+   build asks for a sign-in while its daemon runs, but its `config` commands read local files when no daemon answers.
+   Run `compozy config validate --workspace <path>` and `compozy --profile <name> config validate`. Expect `valid`.
+3. Add `clone_checkouts` to each file of the copy, one at a time. Expect the previous release to reject the file and name
+   the key.
+
+### Result 2027-01-01
+
+The walk ran at head `72103db49c` in an isolated lab, which was removed after the walk. Setup: macOS 27.3.1, Git 2.56.0
+and a mock ACP provider. The repository had 33,092 tracked files: 33,079 regular files and 13 symlinks. It and the
+worktrees root were on an APFS disk image that only the walk used. A disk image can be slower than the main volume.
+
+| Section | Result | Evidence |
+| --- | --- | --- |
+| Disk use and method | pass | The default was `true`. Each change had `lifecycle: live`, `applied: true` and no restart. Each of the 6 creations had one event with the expected method. Two worktrees of one commit had equal paths, bytes and modes, and an empty status. An edit stayed in one checkout. |
+| Every origin | pass | The CLI, the Web UI, a new session, a run and an isolated subagent each had one event with `method=clone`, `donor=nearest` and 33,079 shared files. All were `ready` and clean. |
+| Build output and the Git hook | pass | The donor had the new source with a time before the output, and `make -q` in a copy of it reported no work. In both new worktrees, `make` rebuilt the output from the new source. The hook ran once. |
+| Older key name | pass | All 7 steps gave the expected values. The native tools gave the same values and the workspace scope. |
+| Downgrade | pass, with a limit | Release 0.8.23 ran on a copy of the home. It reported `valid` for the workspace and the named profile. It rejected the key by name in the user, workspace and profile files. |
+
+Measured values, in run order. Free space is the change on the disk image.
+
+| Key | Free space used | `duration_ms` | Time until `ready` (s) | Load, start to end |
+| --- | --- | --- | --- | --- |
+| `false` | 526.1 MB | 10,689 | 11.20 | 38.4 to 37.7 |
+| `true` | 18.1 MB | 9,955 | 10.72 | 36.5 to 42.5 |
+| `false` | 525.8 MB | 10,786 | 11.27 | 45.7 to 40.6 |
+| `true` | 17.3 MB | 12,122 | 12.76 | 37.8 to 39.5 |
+| `false` | 526.1 MB | 15,080 | 16.87 | 39.3 to 38.5 |
+| `true` | 17.5 MB | 11,342 | 12.68 | 42.3 to 44.4 |
+
+- The disk result is clear. File data that one worktree did not share was 4 KB with the key at `true`, and 504 MB with the
+  key at `false`. The other 17 to 18 MB are the Git index (4 MB) and filesystem metadata.
+- The time result is **not conclusive**. Other work kept the load above 36, and the two sets overlap.
+- Downgrade limit: the walk used no account, so release 0.8.23 resolved the workspace and the profile through its
+  `config` commands with its daemon stopped. No session started on that release.
+- The first browser attempt typed into the dialog when it opened, and the name was lost. No worktree was created. The
+  second attempt waited 1.5 seconds and succeeded. The walk did not find the cause of the first attempt.
 
 ### Result 2026-12-21
 
