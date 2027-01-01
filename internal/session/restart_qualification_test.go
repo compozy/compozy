@@ -2,6 +2,7 @@ package session
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,7 +11,11 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/monitor"
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/terminal"
 	"github.com/compozy/compozy/internal/testutil"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
@@ -560,4 +565,172 @@ func TestRestartClaimQualification(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestRestartNoteDelivery(t *testing.T) {
+	t.Parallel()
+	t.Run("Should retry a canceled note until its turn completes (UT-020)", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, db, target := restartNoteSession(t)
+		for range 2 {
+			if err := h.manager.RecordCanceledPermission(ctx, target.ID, "permission-1"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		h.driver.mu.Lock()
+		h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			stream := make(chan acp.AgentEvent, 1)
+			stream <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: req.TurnID, SessionID: proc.handle.SessionID, Timestamp: h.manager.now(),
+				PromptStopReason: acp.PromptStopReasonCancelled, StopReason: string(acp.PromptStopReasonCancelled)}
+			close(stream)
+			return stream, nil
+		}
+		h.driver.mu.Unlock()
+		for i, want := range []string{"pending", "delivered", "delivered"} {
+			events, err := h.manager.Prompt(ctx, target.ID, "check my changes")
+			if err != nil {
+				t.Fatal(err)
+			}
+			collectEvents(t, events)
+			waitForCondition(t, "note turn settles", func() bool { return !target.IsPrompting() })
+			h.driver.mu.Lock()
+			h.driver.promptHook = nil
+			h.driver.mu.Unlock()
+			var got string
+			if err := db.DB().
+				QueryRowContext(ctx, "SELECT state FROM session_restart_notes WHERE session_id = ?", target.ID).
+				Scan(&got); err != nil ||
+				got != want {
+				t.Fatalf("turn %d note = %q, %v, want %q", i, got, err, want)
+			}
+			calls := managerPromptCalls(h)
+			if len(calls) != i+1 ||
+				strings.Count(calls[i].Message, "A permission request was canceled") != min(1, 2-i) {
+				t.Fatalf("turn %d has wrong note count", i)
+			}
+		}
+	})
+	t.Run("Should merge restarts in chronological order (UT-021)", func(t *testing.T) {
+		t.Parallel()
+		h, db, target := restartNoteSession(t)
+		at := h.manager.now()
+		for _, i := range []int{2, 1} {
+			item := fmt.Sprintf(`{"kind":"terminal","id":"term-%d","run":1}`, i)
+			if err := db.AddRestartNoteItems(
+				t.Context(),
+				fmt.Sprintf("rst-%d", i),
+				at.Add(time.Duration(i)*time.Hour),
+				map[string][]string{target.ID: {item}},
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		state := newPromptTurnDispatchState(target, "turn-a", TurnSourceUser, "hello")
+		request := acp.PromptRequest{Message: "hello"}
+		for range 2 {
+			if err := h.manager.injectRestartNotes(t.Context(), target.ID, state, &request); err != nil {
+				t.Fatal(err)
+			}
+		}
+		msg := request.Message
+		if strings.Count(msg, restartNoteHeader) != 1 || !strings.Contains(msg, "term-1") ||
+			strings.Index(msg, "term-1") >= strings.Index(msg, "term-2") ||
+			!strings.HasSuffix(msg, "hello") {
+			t.Fatalf("merged note = %q", msg)
+		}
+	})
+	for _, tc := range []struct {
+		name     string
+		admitted bool
+	}{
+		{"Should omit only the run with a committed monitor wake (UT-022)", true},
+		{"Should retain a terminal after wake refusal and redact its text (UT-022, UT-025)", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			h, db, target := restartNoteSession(t)
+			secret := "restart-note-secret-" + target.ID
+			t.Cleanup(redact.RegisterDynamicSecret(secret))
+			const monID = "mon-aaaaaaaaaaaa"
+			const termID = "term-aaaaaaaaaaaa"
+			now := h.manager.now()
+			if err := db.SaveMonitor(ctx, monitor.Record{
+				WorkspaceID: h.workspaceID,
+				ProfileID:   store.DefaultProfileID,
+				Version:     1,
+				Monitor: monitor.Monitor{
+					Kind:       monitor.KindTerminal,
+					ID:         monID,
+					TerminalID: termID,
+					Run:        1,
+					SessionID:  target.ID,
+					Status:     monitor.StatusActive,
+					CreatedAt:  now,
+					DeadlineAt: now.Add(time.Hour),
+				},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.DB().ExecContext(ctx, `INSERT INTO terminal_records
+                (terminal_id,run,workspace_id,profile_id,session_id,owner_kind,owner_ref,instance_id,mode,state,title,command,cwd)
+                VALUES(?,1,?,?,?,'session',?,'before','pipe','live',?,?,?)`,
+				termID, h.workspaceID, store.DefaultProfileID, target.ID, target.ID, secret, "go test --token "+secret, "/work/"+secret); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.EndTerminalRuns(ctx, "before", terminal.DaemonRestarted, now); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.manager.RecoverRestartNotes(ctx, nil); err != nil {
+				t.Fatal(err)
+			}
+			if tc.admitted {
+				if _, _, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
+					ID:        "monitor-wake",
+					SessionID: target.ID,
+					MessageID: "monitor:" + monID,
+					Priority:  1,
+					OwnerKind: store.SessionInputOwnerSynthetic,
+					Text:      "wake",
+					TurnID:    "monitor-turn",
+					Mode:      store.SessionInputQueueModeQueue,
+					Delivery:  store.SessionInputDeliveryAfterTurn,
+					QueueCap:  3,
+					Now:       now,
+					SyntheticPrompt: &store.SessionInputSyntheticPrompt{
+						RunID:    "monitor:" + monID,
+						Metadata: []byte(`{"kind":"monitor","reason":"monitor_daemon_restarted"}`),
+					},
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			state := newPromptTurnDispatchState(target, "turn-wake", TurnSourceSynthetic, "wake")
+			req := acp.PromptRequest{Message: "wake"}
+			if err := h.manager.injectRestartNotes(ctx, target.ID, state, &req); err != nil {
+				t.Fatal(err)
+			}
+			if tc.admitted && req.Message != "wake" {
+				t.Fatal("a committed monitor wake repeated the loss")
+			}
+			if !tc.admitted &&
+				(!strings.Contains(req.Message, termID+" ended: go test") || strings.Contains(req.Message, secret)) {
+				t.Fatal("missing terminal or unredacted restart note")
+			}
+		})
+	}
+}
+
+func restartNoteSession(t *testing.T) (*harness, *globaldb.GlobalDB, *Session) {
+	t.Helper()
+	db := openManagerInputQueueStore(t)
+	h := newHarness(t, WithSessionInputQueueStore(db), WithSessionPromptAdmissionStore(db))
+	registerManagerInputQueueWorkspace(t, db, h)
+	h.manager.SetRestartPolicy(h.manager.now(), time.Time{}, false)
+	h.manager.SetRestartLedger("rst-test", time.Time{})
+	target := createSession(t, h)
+	registerManagerInputQueueSession(t, db, h, target)
+	t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
+	return h, db, target
 }

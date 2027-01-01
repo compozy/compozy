@@ -348,6 +348,17 @@ these rules.
 7. Verify that an agent cannot override an operator stop. Verify that a stale ID leaves the current interruption unchanged.
 8. Check that a wait stays open during recovery. Confirm that a released target satisfies idle after its runnable queue drains.
 
+## Restart notes
+
+1. Start two agent terminals. Monitor one and leave the session idle.
+2. Start a detached listener in the other terminal. Record its PID, start time and port.
+3. Restart the lab daemon. Verify that only the monitor wakes the session.
+4. Check the provider prompt for the other terminal, the surviving PID and its port.
+5. Refuse the monitor wake in a separate run. Verify that the next prompt lists both terminals.
+6. Cancel that turn. Restart again and check for one note with the oldest changes first.
+7. Complete the turn. Verify that the next prompt has no restart note.
+8. Repeat with a test secret in the command, title and directory. Check that the note omits the secret.
+
 ## Restart impact and idle scheduling
 
 1. Start a turn, a build in an unmarked terminal and a timer. Run `compozy daemon restart --dry-run -o json`.
