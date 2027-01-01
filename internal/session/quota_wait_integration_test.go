@@ -2384,6 +2384,28 @@ func TestQuotaWaitOperatorInputCancelLifecycleAndProxyOffIntegration(t *testing.
 	)
 }
 
+type delayedQuotaReceiptStore struct {
+	*globaldb.GlobalDB
+	release <-chan struct{}
+}
+
+func (s *delayedQuotaReceiptStore) MarkSessionInputSentInTurn(
+	ctx context.Context, sessionID, entryID, turnID string, now time.Time,
+) error {
+	entry, err := s.GetSessionInputQueueEntry(ctx, sessionID, entryID)
+	if err != nil {
+		return err
+	}
+	if entry.QuotaWait != nil {
+		select {
+		case <-s.release:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return s.GlobalDB.MarkSessionInputSentInTurn(ctx, sessionID, entryID, turnID, now)
+}
+
 // Invariant: a subagent child waiting on provider quota stays open with waiting_for_quota and until,
 // does not wake the parent prematurely, resumes and delivers one result on reopen, and stops cleanly on parent stop.
 func TestQuotaWaitSubagentLifecycleIntegration(t *testing.T) {
@@ -2401,10 +2423,17 @@ func TestQuotaWaitSubagentLifecycleIntegration(t *testing.T) {
 				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
 			})
 			router := newBoundTestProxyRouter("claude", "r1")
-			h, db := newQuotaTestHarness(t, clock, pools, router)
+			release := make(chan struct{})
+			releaseReceipt := sync.OnceFunc(func() { close(release) })
+			h, db := newQuotaTestHarness(t, clock, pools, router, func(m *Manager) {
+				m.inputQueueStore = &delayedQuotaReceiptStore{
+					GlobalDB: m.inputQueueStore.(*globaldb.GlobalDB), release: release,
+				}
+			})
 			h.manager.quotaGate.firstOutputTimeout = 20 * time.Millisecond
 			h.manager.quotaGate.staggerSpacing = 10 * time.Millisecond
 			cleanupTestManager(t, h.manager)
+			t.Cleanup(releaseReceipt)
 
 			svc, err := NewSubagentService(db, h.manager)
 			if err != nil {
@@ -2412,7 +2441,7 @@ func TestQuotaWaitSubagentLifecycleIntegration(t *testing.T) {
 			}
 			h.manager.SetSubagentService(svc)
 
-			var childPrompts atomic.Int32
+			var childPrompts, parentWakes atomic.Int32
 			var replayTurn atomic.Value
 			parentRelease := make(chan struct{})
 			h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
@@ -2457,6 +2486,9 @@ func TestQuotaWaitSubagentLifecycleIntegration(t *testing.T) {
 					}
 					close(ch)
 					return ch, nil
+				}
+				if meta := req.Meta.Synthetic; meta != nil && meta.Kind == subagentWakeKind {
+					parentWakes.Add(1)
 				}
 				ch <- acp.AgentEvent{
 					Type: acp.EventTypeAgentMessage, SessionID: proc.handle.SessionID,
@@ -2550,6 +2582,18 @@ func TestQuotaWaitSubagentLifecycleIntegration(t *testing.T) {
 				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
 			})
 			h.manager.ProviderPoolChanged("claude")
+			if statusWaiting.ChildSessionID == nil {
+				t.Fatal("waiting subagent has no child")
+			}
+			waitForCondition(t, "child finishes replay before the sent receipt", func() bool {
+				child, ok := h.manager.Get(*statusWaiting.ChildSessionID)
+				return ok && replayTurn.Load() != nil && !child.IsPrompting()
+			})
+			pending, err := svc.Get(ctx, h.workspaceID, sub.ID)
+			if err != nil || !pending.WaitingForQuota || store.IsSubagentStatusTerminal(pending.Status) {
+				t.Fatalf("subagent before replay receipt = (%+v, %v), want open quota wait", pending, err)
+			}
+			releaseReceipt()
 
 			waitForCondition(t, "subagent completes after pool reopens", func() bool {
 				status, statusErr := svc.Get(ctx, h.workspaceID, sub.ID)
@@ -2570,6 +2614,13 @@ func TestQuotaWaitSubagentLifecycleIntegration(t *testing.T) {
 			if !result.Completed || result.Error != "" || result.TurnID != replayTurn.Load() ||
 				result.Text != "subagent completed after quota reopen" {
 				t.Fatalf("child result = %+v, want the answer of replay turn %v", result, replayTurn.Load())
+			}
+			waitForCondition(t, "parent receives the replay result", func() bool { return parentWakes.Load() > 0 })
+			if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+				t.Fatalf("WaitForPromptDrains() error = %v", err)
+			}
+			if got, wakes := childPrompts.Load(), parentWakes.Load(); got != 2 || wakes != 1 {
+				t.Fatalf("child prompts = %d, parent wakes = %d, want 2 and 1", got, wakes)
 			}
 		},
 	)

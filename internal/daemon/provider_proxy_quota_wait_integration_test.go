@@ -1841,6 +1841,18 @@ func TestProviderProxyQuotaWaitSubagentRealDaemon(t *testing.T) {
 			if _, err := d.providerUsage.proxy.Poll(ctx); err != nil {
 				t.Fatal(err)
 			}
+			t.Cleanup(func() {
+				if !t.Failed() {
+					return
+				}
+				last, getErr := d.SubagentService().Get(testutil.Context(t), workspace.ID, sub.ID)
+				var failure string
+				if last.Error != nil {
+					failure = *last.Error
+				}
+				t.Logf("subagent status=%q waiting=%t failure=%q read=%v provider requests=%d",
+					last.Status, last.WaitingForQuota, failure, getErr, upstream.Hits("/v1/messages"))
+			})
 			waitForConditionWithin(t, "subagent completes after reopen", 10*time.Second, func() bool {
 				st, stErr := d.SubagentService().Get(ctx, workspace.ID, sub.ID)
 				return stErr == nil && st.Status == store.SubagentStatusCompleted && !st.WaitingForQuota
