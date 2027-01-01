@@ -7817,7 +7817,9 @@ func TestTerminalRestartRecords(t *testing.T) {
 	})
 	t.Run("Should reserve a block before output crosses a run boundary [UT-015]", func(t *testing.T) {
 		t.Parallel()
-		manager, _, _ := newTestManager(t, DefaultSettings())
+		var logs bytes.Buffer
+		logger := slog.New(slog.NewTextHandler(&logs, nil))
+		manager, _, _ := newTestManager(t, DefaultSettings(), WithLogger(logger))
 		info := Info{ID: "term-aaaaaaaaaaaa", Mode: ModePipe, Run: 1}
 		item := newSession(
 			t.Context(),
@@ -7844,9 +7846,12 @@ func TestTerminalRestartRecords(t *testing.T) {
 			t.Fatal("output crossed an uncommitted limit")
 		}
 		db.allow = true
-		db.failures = 1
+		db.failures = 4
 		item.acceptOutput([]byte("abc"))
 		data, cursor := item.ring.Snapshot()
+		if !strings.Contains(logs.String(), "storage busy") {
+			t.Fatal("missing storage error during sequence reservation")
+		}
 		if string(data) != "abc" || cursor != SequenceBlock+1 {
 			t.Fatalf("sequence=%d content=%q", cursor, data)
 		}

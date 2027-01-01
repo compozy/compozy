@@ -14,6 +14,7 @@ import (
 type session struct {
 	record             *Record
 	restartEnded       atomic.Bool
+	drainExpired       atomic.Bool
 	secrets            atomic.Pointer[credentialFilter]
 	stdin              *credentialDelivery
 	manager            *Service
