@@ -18,10 +18,34 @@ const (
 
 // ExpiredLeaseRecovery requests deterministic recovery of stale Loop execution leases.
 type ExpiredLeaseRecovery struct {
-	Now    time.Time
-	Reason string
-	Limit  int
-	Actor  actor.Context
+	deferredLeases map[string]string
+	Now            time.Time
+	Reason         string
+	Limit          int
+	Actor          actor.Context
+}
+
+// DeferLeaseRecovery keeps an interrupted attempt pending for this daemon only.
+// Boot registers these leases before activation. Maintenance reads the immutable set.
+func (s *Service) DeferLeaseRecovery(exec *Execution) {
+	if s.deferredLeases == nil {
+		s.deferredLeases = make(map[string]string)
+	}
+	s.deferredLeases[exec.ID] = exec.ClaimTokenHash
+}
+
+// LeaseRecoveryDeferred excludes only the original lease, never a subsequent claim.
+func (s *Service) LeaseRecoveryDeferred(exec *Execution) bool {
+	return leaseDeferred(s.deferredLeases, exec)
+}
+
+func (r ExpiredLeaseRecovery) Deferred(exec *Execution) bool {
+	return leaseDeferred(r.deferredLeases, exec)
+}
+
+func leaseDeferred(leases map[string]string, exec *Execution) bool {
+	hash, found := leases[exec.ID]
+	return found && hash == exec.ClaimTokenHash
 }
 
 func (r ExpiredLeaseRecovery) Normalize(defaultNow time.Time) (ExpiredLeaseRecovery, error) {
@@ -144,6 +168,7 @@ func (s *Service) RecoverExpired(
 		return nil, err
 	}
 	normalized.Actor = principal
+	normalized.deferredLeases = s.deferredLeases
 	results, err := s.store.RecoverExpiredExecutions(ctx, normalized)
 	if err != nil {
 		return nil, err

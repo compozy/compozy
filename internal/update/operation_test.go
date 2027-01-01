@@ -59,7 +59,7 @@ func TestOperationAcquisitionAndFencing(t *testing.T) {
 			}
 		}
 		signals := 0
-		signal := func() error { signals++; return nil }
+		signal := func(string) error { signals++; return nil }
 		if err := store.WithDaemonRestart(ctx, running, signal); !errors.Is(err, ErrOperationBlocked) || signals != 0 {
 			t.Fatalf("manual restart with a live holder = %v, signals=%d, want blocked", err, signals)
 		}

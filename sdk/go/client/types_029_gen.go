@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+// SessionArchiveStoppedSkip is a daemon API value.
+type SessionArchiveStoppedSkip struct {
+	RootID      string `json:"root_id"`
+	WorkspaceID string `json:"workspace_id"`
+	Title       string `json:"title"`
+	Reason      string `json:"reason"`
+}
+
 // SessionArchiveStoppedThread is a daemon API value.
 type SessionArchiveStoppedThread struct {
 	RootID      string   `json:"root_id"`
@@ -433,12 +441,4 @@ type SessionConsumerDegradedPayload struct {
 type SessionContextClearedByPayload struct {
 	CompactionID string `json:"compaction_id"`
 	Sequence     int64  `json:"sequence"`
-}
-
-// SessionContextInjectedPayload is a daemon API value.
-type SessionContextInjectedPayload struct {
-	Estimate string                     `json:"estimate"`
-	Tokens   int64                      `json:"tokens"`
-	Stale    bool                       `json:"stale"`
-	Rows     []SessionContextRowPayload `json:"rows"`
 }

@@ -291,6 +291,42 @@ func TestLoadMonitorMemory(t *testing.T) {
 
 func TestDrainLease(t *testing.T) {
 	t.Parallel()
+	t.Run("Should wait for all admissions or stop when a competing drain wins", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			gate := &Gate{}
+			startWait := func() <-chan error {
+				lease, err := gate.Acquire("schedule")
+				if err != nil {
+					t.Fatal(err)
+				}
+				result := make(chan error, 1)
+				go func() { result <- lease.Wait(t.Context()) }()
+				synctest.Wait()
+				return result
+			}
+			first, second := Track(gate), Track(gate)
+			wait := startWait()
+			first()
+			synctest.Wait()
+			select {
+			case err := <-wait:
+				t.Fatalf("wait ended with an admission in progress: %v", err)
+			default:
+			}
+			second()
+			if err := <-wait; err != nil {
+				t.Fatal(err)
+			}
+			gate.Undrain()
+			defer Track(gate)()
+			wait = startWait()
+			gate.Drain()
+			if err := <-wait; !errors.Is(err, ErrLeaseLost) {
+				t.Fatalf("wait after competing drain = %v", err)
+			}
+		})
+	})
 	t.Run("Should fence a stale release and reject an undrain after commit", func(t *testing.T) {
 		t.Parallel()
 		gate := &Gate{}

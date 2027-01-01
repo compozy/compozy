@@ -310,9 +310,25 @@ func (c *Client) GetOpenAPIDocument(ctx context.Context, params GetOpenAPIDocume
 	return &out, nil
 }
 
+// GetOpenScheduledRestartParams carries the path, query, and header parameters.
+type GetOpenScheduledRestartParams struct {
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
 // GetOpenScheduledRestart Get the open restart schedule
-func (c *Client) GetOpenScheduledRestart(ctx context.Context) (*ScheduledRestartResponse, error) {
+func (c *Client) GetOpenScheduledRestart(ctx context.Context, params GetOpenScheduledRestartParams) (*ScheduledRestartResponse, error) {
 	path := "/api/daemon/scheduled-restarts"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
 	var out ScheduledRestartResponse
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
@@ -406,41 +422,4 @@ type GetPermissionRollupParams struct {
 	Unattended  *bool   `url:"unattended"`
 	Profile     *string `url:"profile"`
 	AllProfiles *bool   `url:"all_profiles"`
-}
-
-// GetPermissionRollup Read daily permission totals by agent and decision
-func (c *Client) GetPermissionRollup(ctx context.Context, params GetPermissionRollupParams) (*PermissionRollupResponse, error) {
-	path := "/api/permissions/rollup"
-	query := url.Values{}
-	if params.Days != nil {
-		query.Set("days", *params.Days)
-	}
-	if params.Tz != nil {
-		query.Set("tz", *params.Tz)
-	}
-	if params.Agent != nil {
-		query.Set("agent", *params.Agent)
-	}
-	if params.Unattended != nil {
-		query.Set("unattended", strconv.FormatBool(*params.Unattended))
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out PermissionRollupResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetProfileParams carries the path, query, and header parameters.
-type GetProfileParams struct {
-	Name string `url:"name"`
 }

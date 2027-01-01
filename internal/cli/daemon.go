@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"os"
 	"runtime"
 	"strings"
@@ -289,7 +290,11 @@ func newDaemonRestartCommand(deps commandDeps) *cobra.Command {
 }
 
 // stopLocalDaemon also reports a user service that starts the daemon again at the next login.
-func stopLocalDaemon(ctx context.Context, deps commandDeps, serviceOnly bool) (DaemonStatus, bool, error) {
+func stopLocalDaemon(
+	ctx context.Context,
+	deps commandDeps,
+	serviceOnly bool,
+) (_ DaemonStatus, _ bool, returnErr error) {
 	runtime, err := loadRepairRuntimeContext(deps)
 	if err != nil {
 		return DaemonStatus{}, false, err
@@ -309,7 +314,7 @@ func stopLocalDaemon(ctx context.Context, deps commandDeps, serviceOnly bool) (D
 	if err != nil {
 		return DaemonStatus{}, false, wrapCLIError("cli: record daemon stop", err)
 	}
-	defer release()
+	defer func() { returnErr = errors.Join(returnErr, release()) }()
 	err = signalDaemonStop(ctx, deps, manager, info.PID)
 	if err != nil {
 		return DaemonStatus{}, false, err

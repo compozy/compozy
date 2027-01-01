@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/compozy/compozy/internal/admission"
+	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/observe/attention"
@@ -2553,12 +2554,27 @@ func TestDaemonStopIntent(t *testing.T) {
 		}
 		held := hasStopIntent(path, target)
 		reused := hasStopIntent(path, Info{PID: 42, StartedAt: target.StartedAt.Add(time.Second)})
-		release()
+		if err := release(); err != nil {
+			t.Fatal(err)
+		}
 		if !held || reused || hasStopIntent(path, target) {
 			t.Fatalf("held=%t reused=%t", held, reused)
 		}
-		if err := os.WriteFile(stopIntentPath(path, target), nil, 0o600); err != nil {
+		first, err := os.Stat(stopIntentPath(path, target))
+		if err != nil {
 			t.Fatal(err)
+		}
+		retry, err := HoldStopIntent(path, target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		second, err := os.Stat(stopIntentPath(path, target))
+		visible := hasStopIntent(path, target)
+		if releaseErr := retry(); releaseErr != nil {
+			t.Fatal(releaseErr)
+		}
+		if err != nil || !os.SameFile(first, second) || !visible {
+			t.Fatalf("retry lost the intent lock: visible=%t err=%v", visible, err)
 		}
 		if hasStopIntent(path, target) {
 			t.Fatal("an abandoned lock file requested a final stop")
@@ -2569,6 +2585,38 @@ func TestDaemonStopIntent(t *testing.T) {
 // The boot history belongs to the home. Every simulated process opens the same SQLite database.
 func TestRestartBootHistory(t *testing.T) {
 	t.Parallel()
+	t.Run("Should honor a forced stop before the CLI publishes its receipt", func(t *testing.T) {
+		t.Parallel()
+		paths := testHomePaths(t)
+		cfg := testConfig(t, paths)
+		d := newTestDaemon(t, paths, &cfg)
+		ctx := t.Context()
+		db, err := globaldb.OpenGlobalDB(ctx, paths.DatabaseFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := db.Close(ctx); err != nil {
+				t.Error(err)
+			}
+		}()
+		previous := restartHistory{PID: 42, StartedAt: time.Now().UTC().Add(-time.Minute)}
+		if err := previous.save(ctx, db, ""); err != nil {
+			t.Fatal(err)
+		}
+		release, err := HoldStopIntent(paths.DaemonInfo, Info{PID: previous.PID, StartedAt: previous.StartedAt})
+		if err != nil {
+			t.Fatal(err)
+		}
+		state := &bootState{startedAt: time.Now().UTC()}
+		err = d.recordBoot(ctx, state, db)
+		if releaseErr := release(); releaseErr != nil {
+			t.Fatal(releaseErr)
+		}
+		if err != nil || state.restartHistory.StoppedThrough.IsZero() || len(state.restartHistory.Unclean) != 0 {
+			t.Fatalf("boot before receipt: history=%+v err=%v", state.restartHistory, err)
+		}
+	})
 	t.Run("Should pause only on the third unclean boot and retain one notice", func(t *testing.T) {
 		t.Parallel()
 		paths := testHomePaths(t)
@@ -2582,7 +2630,7 @@ func TestRestartBootHistory(t *testing.T) {
 			pause bool
 			delay time.Duration
 		}{
-			{exit: "planned"}, {exit: "operator"}, {}, {}, {}, {pause: true, exit: "system"}, {}, {delay: 6 * time.Minute},
+			{exit: "planned"}, {exit: "operator"}, {}, {}, {}, {pause: true}, {pause: true, exit: "system"}, {}, {delay: 6 * time.Minute},
 		} {
 			now = now.Add(time.Second + step.delay)
 			db, err := globaldb.OpenGlobalDB(ctx, paths.DatabaseFile)
@@ -2649,10 +2697,14 @@ func TestRestartImpact(t *testing.T) {
 		t.Parallel()
 		otherProfile, otherWorkspace, operator := turn, turn, build
 		otherProfile.profile = "other"
-		otherWorkspace.workspace = "other"
+		otherWorkspace.WorkspaceID = "other"
+		otherWorkspace.SessionName = "Hidden session"
+		otherWorkspace.WorkspaceName = "Hidden project"
+		otherProfile.Label = "Hidden label"
 		operator.SessionID = ""
 		result := projectImpact([]impactRecord{otherProfile, otherWorkspace, operator, build}, scope)
-		if result.Hidden.Items != 3 || len(result.Items) != 1 || result.Items[0].ID != "t" ||
+		if result.Hidden.Items != 3 || strings.Contains(fmt.Sprint(result), "Hidden") || len(result.Items) != 1 ||
+			result.Items[0].ID != "t" ||
 			len(result.WaitsFor) != 0 ||
 			result.Counts.Continues != 0 ||
 			result.Counts.Ends != 1 {
@@ -2666,6 +2718,147 @@ func TestRestartImpact(t *testing.T) {
 		result := projectImpact([]impactRecord{server, watch}, scope)
 		if len(result.WaitsFor) != 0 || len(result.Items) != 2 {
 			t.Fatalf("impact = %+v", result)
+		}
+	})
+}
+
+func newScheduleFixture(t *testing.T) (*restartSchedule, *fakeSessionManager) {
+	t.Helper()
+	paths := testHomePaths(t)
+	cfg := testConfig(t, paths)
+	d := newTestDaemon(t, paths, &cfg)
+	db, err := globaldb.OpenGlobalDB(t.Context(), paths.DatabaseFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	manager, err := newSettingsUpdateManager(d, discardLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &restartSchedule{d: d, db: db, manager: manager}
+	sessions := &fakeSessionManager{}
+	d.runtimeWorkers.schedule = s
+	d.sessions = sessions
+	d.config = cfg
+	d.startedAt = time.Now().UTC().Add(-time.Minute)
+	d.executable = func() (string, error) { return "/usr/bin/compozy", nil }
+	d.startDetached = func(context.Context, detachedStartRequest) (restartProcess, error) {
+		return restartProcessStub{pid: 9001}, nil
+	}
+	d.signalProcess = func(int, syscall.Signal) error { t.Fatal("unexpected stop signal"); return nil }
+	return s, sessions
+}
+
+func TestScheduledRestart(t *testing.T) {
+	t.Parallel()
+	t.Run("Should bound the sum of terminal typing intervals across idle gaps (UT-043)", func(t *testing.T) {
+		t.Parallel()
+		var budget typingBudget
+		now := time.Now()
+		row := &store.ScheduledRestart{ID: "srs-typing", RequestedAt: now}
+		for i := range 5 {
+			key := now.Add(time.Duration(i) * time.Hour)
+			if !budget.wait(row, key, key) || !budget.wait(row, key.Add(typingGrace-time.Second), key) ||
+				budget.wait(row, key.Add(typingGrace), key) {
+				t.Fatalf("incorrect grace interval %d", i)
+			}
+		}
+		key := now.Add(6 * time.Hour)
+		if budget.wait(row, key, key) {
+			t.Fatal("typing exceeded ten minutes")
+		}
+		row.ID = "srs-next"
+		if !budget.wait(row, key, key) {
+			t.Fatal("a new schedule inherited a typing hold")
+		}
+	})
+	t.Run("Should ask each hour without forcing a restart (UT-044)", func(t *testing.T) {
+		t.Parallel()
+		s, sessions := newScheduleFixture(t)
+		sessions.infos = []*session.Info{{ID: "s", Prompting: true}}
+		now := time.Now().UTC()
+		s.d.now = func() time.Time { return now }
+		ctx := t.Context()
+		result, err := s.d.ScheduleRestart(
+			ctx,
+			contract.ScheduleRestartRequest{Action: "restart"},
+			tools.Scope{AllProfiles: true, Operator: true},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range 3 {
+			now = now.Add(time.Hour)
+			if err := s.tick(ctx, s.d.startedAt); err != nil {
+				t.Fatal(err)
+			}
+			row, err := s.db.ReadScheduledRestart(ctx, result.ID)
+			if err != nil || row.State != "asking" || row.Revision != int64(i+2) ||
+				!row.AskAt.Equal(now) ||
+				s.d.IsDraining() {
+				t.Fatalf("hour %d: schedule = %+v, err = %v", i+1, row, err)
+			}
+		}
+	})
+	t.Run("Should fence stale revisions and answers for closed schedules (UT-047)", func(t *testing.T) {
+		t.Parallel()
+		s, _ := newScheduleFixture(t)
+		ctx := t.Context()
+		scope := tools.Scope{Operator: true, AllProfiles: true}
+		req := contract.ScheduleRestartRequest{Action: "restart"}
+		first, err := s.d.ScheduleRestart(ctx, req, scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.d.ScheduleRestart(ctx, req, scope); !errors.Is(err, core.ErrRestartAlreadyScheduled) {
+			t.Fatalf("duplicate error = %v", err)
+		}
+		answer := contract.ScheduledRestartAnswer{Revision: first.Revision, Answer: "keep_waiting"}
+		kept, err := s.d.AnswerScheduledRestart(ctx, first.ID, answer, scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		answer.Answer = "cancel"
+		if _, err := s.d.AnswerScheduledRestart(
+			ctx,
+			first.ID,
+			answer,
+			scope,
+		); !errors.Is(
+			err,
+			core.ErrScheduleChanged,
+		) {
+			t.Fatalf("stale answer = %v", err)
+		}
+		answer.Revision = kept.Revision
+		closed, err := s.d.AnswerScheduledRestart(ctx, first.ID, answer, scope)
+		if err != nil || closed.State != "canceled" {
+			t.Fatalf("cancel = %+v, %v", closed, err)
+		}
+		second, err := s.d.ScheduleRestart(ctx, req, scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		answer.Revision, answer.Answer = closed.Revision, "restart_now"
+		if _, err := s.d.AnswerScheduledRestart(
+			ctx,
+			first.ID,
+			answer,
+			scope,
+		); !errors.Is(
+			err,
+			core.ErrScheduleChanged,
+		) {
+			t.Fatalf("closed answer = %v", err)
+		}
+		open, err := s.db.ReadScheduledRestart(ctx, "")
+		if err != nil || open.ID != second.ID || open.Immediate || open.Revision != 1 {
+			t.Fatalf("open schedule = %+v, %v", open, err)
 		}
 	})
 }

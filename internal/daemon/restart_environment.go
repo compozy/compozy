@@ -96,7 +96,7 @@ func (d *Daemon) reconcileSupersededRestarts() error {
 			failures = append(failures, err)
 			continue
 		}
-		if operation.Status != RestartStatusStarting {
+		if operation.Status != RestartStatusStarting && (operation.CorrelationID == "" || operation.terminal()) {
 			continue
 		}
 		if _, err := store.Transition(operationID, restartTransition{

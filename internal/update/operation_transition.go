@@ -281,6 +281,8 @@ func applyTransition(operation *Operation, transition Transition, now time.Time)
 
 func applyTransitionKind(operation *Operation, transition Transition, now time.Time) error {
 	switch transition.Kind {
+	case transitionRetrySwap:
+		return retrySwap(operation)
 	case TransitionPhase:
 		return applyPhaseTransition(operation, transition)
 	case TransitionProgress:

@@ -3,7 +3,10 @@
 package session
 
 import (
+	"context"
 	"fmt"
+	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,7 +18,12 @@ func TestRestartCatalogProjection(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	db := openManagerInputQueueStore(t)
-	h := newHarness(t, WithSessionCatalog(db), WithSessionInputQueueStore(db))
+	var historyReads atomic.Int64
+	h := newHarness(t, WithSessionCatalog(db), WithSessionInputQueueStore(db),
+		WithQueryStore(func(_ context.Context, owner store.SessionDBOwner, _ string) (EventReadCloser, error) {
+			historyReads.Add(1)
+			return nil, fmt.Errorf("unexpected session history read for %s", owner.SessionID)
+		}))
 	registerManagerInputQueueWorkspace(t, db, h)
 	stamp := store.FormatTimestamp(time.Now())
 	query := store.SessionCatalogPageQuery{
@@ -25,11 +33,33 @@ func TestRestartCatalogProjection(t *testing.T) {
 		Limit:       50,
 	}
 	t.Run("Should read 1000 idle sessions without starting a provider or opening history (IT-002)", func(t *testing.T) {
+		now := time.Now().UTC()
+		for i := 1; i <= 1000; i++ {
+			id := fmt.Sprintf("idle-%04d", i)
+			dir := filepath.Join(h.homePaths.SessionsDir, id)
+			meta := store.SessionMeta{
+				ID: id, ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID,
+				AgentName: "coder", Provider: "claude", SessionType: string(SessionTypeUser),
+				State: string(StateStopped), RuntimeStatus: store.SessionRuntimeReady,
+				StopReason: new(store.StopUserCanceled), StopActor: stopActorDaemon, StopDetail: daemonStoppedDetail,
+				CreatedAt: now, UpdatedAt: now,
+			}
+			if err := store.WriteSessionMeta(store.SessionMetaFile(dir), &meta); err != nil {
+				t.Fatal(err)
+			}
+		}
 		if _, err := db.DB().
 			ExecContext(ctx, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<1000)
  INSERT INTO sessions(id,profile_id,agent_name,workspace_id,state,session_type,stop_reason,stop_actor,stop_detail,created_at,updated_at)
  SELECT printf('idle-%04d',i),?,'coder',?,'stopped','user','user_canceled','daemon','daemon stopped by user',?,? FROM n`, store.DefaultProfileID, h.workspaceID, stamp, stamp); err != nil {
 			t.Fatal(err)
+		}
+		if err := h.manager.ResumeInterruptedSessions(ctx, CheckpointResumeFilter{}); err != nil {
+			t.Fatal(err)
+		}
+		summary, err := h.manager.StatusSummary(ctx)
+		if err != nil || summary.ByBadge[string(BadgeIdle)] != 1000 {
+			t.Fatalf("status after boot = %+v, %v", summary, err)
 		}
 		q := query
 		q.Badges = []string{string(BadgeIdle)}
@@ -43,15 +73,25 @@ func TestRestartCatalogProjection(t *testing.T) {
 				t.Fatalf("idle session = %+v", info)
 			}
 		}
-		if len(managerPromptCalls(h)) != 0 || len(h.manager.activeSessions()) != 0 {
-			t.Fatal("catalog read started a provider")
+		h.driver.mu.Lock()
+		starts := len(h.driver.startCalls)
+		h.driver.mu.Unlock()
+		if starts != 0 || historyReads.Load() != 0 || len(h.manager.activeSessions()) != 0 {
+			t.Fatalf("provider starts = %d, history reads = %d", starts, historyReads.Load())
 		}
 	})
 	t.Run("Should match Go and SQL on each restart page (IT-001)", func(t *testing.T) {
 		for i, tc := range []struct {
 			phase string
 			want  Badge
-		}{{"held", BadgeWaiting}, {"claimed", BadgeWaiting}, {"needs_you", BadgeNeedsAttention}, {"asking", BadgeWaitingForInput}, {"unchecked", BadgeIdle}, {"", BadgeStopped}, {"", BadgeDone}, {"", BadgeFailed}} {
+			quota int
+		}{
+			{phase: "held", want: BadgeWaiting}, {phase: "claimed", want: BadgeWaiting},
+			{phase: "needs_you", want: BadgeNeedsAttention}, {phase: "asking", want: BadgeWaitingForInput},
+			{phase: "unchecked", want: BadgeIdle}, {want: BadgeStopped}, {want: BadgeDone}, {want: BadgeFailed},
+			{phase: "needs_you", want: BadgeWaiting, quota: 1},
+			{phase: "needs_you", want: BadgeNeedsAttention, quota: quotaGateMaxRefusals},
+		} {
 			id := fmt.Sprintf("restart-%d", i)
 			reason, actor := "shutdown", "daemon"
 			if tc.want == BadgeStopped {
@@ -67,6 +107,19 @@ func TestRestartCatalogProjection(t *testing.T) {
 					ExecContext(ctx, `INSERT INTO session_interruptions(id,session_id,turn_id,workspace_id,profile_id,interrupted_at,state,updated_at)
  VALUES (?,?,?, ?,?,?,?,?)`, "int-"+id, id, "turn-"+id, h.workspaceID, store.DefaultProfileID, stamp, tc.phase, stamp); err != nil {
 					t.Fatal(err)
+				}
+			}
+			if tc.quota != 0 {
+				now := time.Now().UTC()
+				_, created, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+					ID: "inq-" + id, SessionID: id, Text: "Resume work", Now: now,
+					QuotaWait: &store.SessionInputQuotaWait{
+						Mode: store.SessionInputQuotaWaitModeReplay, Provider: "claude", SourceTurnID: "turn-" + id,
+						WaitStartedAt: now, RefusedAt: now, Attempt: tc.quota,
+					},
+				})
+				if err != nil || !created {
+					t.Fatalf("quota wait = %t, %v", created, err)
 				}
 			}
 			q := query

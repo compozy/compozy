@@ -292,9 +292,13 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 		skipReason string
 		wantResume bool
 		age        time.Duration
+		maxAge     time.Duration
 		pause      bool
 	}{
 		{
+			name: "Should apply the manager interruption limit", age: time.Hour, maxAge: time.Hour,
+			delivery: store.SessionInputDeliveryAfterTurn, skipReason: "interruption_expired",
+		}, {
 			name: "Should skip work interrupted exactly one day before boot", age: 24 * time.Hour,
 			delivery: store.SessionInputDeliveryAfterTurn, skipReason: "interruption_expired",
 		}, {
@@ -327,6 +331,7 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 			admissions := openManagerInputQueueStore(t)
 			h := newHarness(
 				t,
+				WithRestartMaxAge(tc.maxAge),
 				WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: time.Millisecond}),
 				WithDaemonShutdownTurnGrace(daemonShutdownTurnTerminalGrace),
 				WithSessionPromptAdmissionStore(admissions),
@@ -503,7 +508,7 @@ func TestRestartClaimQualification(t *testing.T) {
 		t.Parallel()
 		boot := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
 		for _, age := range []time.Duration{24*time.Hour - time.Minute, 24 * time.Hour, 24*time.Hour + time.Minute} {
-			if restartTooOld(boot, boot.Add(-age)) != (age >= 24*time.Hour) {
+			if restartTooOld(boot, boot.Add(-age), 24*time.Hour) != (age >= 24*time.Hour) {
 				t.Fatalf("unexpected age decision for %s", age)
 			}
 		}

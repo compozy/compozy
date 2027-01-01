@@ -4,6 +4,12 @@ package client
 
 import "time"
 
+// RuntimeMCP is a daemon API value.
+type RuntimeMCP struct {
+	RuntimeMCP string          `json:"runtime_mcp"`
+	Servers    []RuntimeMCPRow `json:"servers"`
+}
+
 // RuntimeMCPImportRequest is a daemon API value.
 type RuntimeMCPImportRequest struct {
 	Scope       SettingsScopeKind `json:"scope,omitempty"`
@@ -105,6 +111,8 @@ type ScheduleSpec struct {
 
 // ScheduledRestart is a daemon API value.
 type ScheduledRestart struct {
+	Immediate   bool                   `json:"immediate"`
+	Hidden      RestartHidden          `json:"hidden"`
 	ID          string                 `json:"id"`
 	Revision    int64                  `json:"revision"`
 	Action      ScheduledRestartAction `json:"action"`
@@ -439,12 +447,4 @@ type SessionArchiveStoppedResponse struct {
 	Failures             []SessionArchiveStoppedFailure `json:"failures"`
 	FailuresTruncated    bool                           `json:"failures_truncated"`
 	FailureCount         int                            `json:"failure_count"`
-}
-
-// SessionArchiveStoppedSkip is a daemon API value.
-type SessionArchiveStoppedSkip struct {
-	RootID      string `json:"root_id"`
-	WorkspaceID string `json:"workspace_id"`
-	Title       string `json:"title"`
-	Reason      string `json:"reason"`
 }
