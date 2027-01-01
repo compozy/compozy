@@ -1301,6 +1301,65 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 			t.Fatalf("repeated expiry: %d, %v", count, err)
 		}
 	})
+	t.Run("Should expire a question orphaned after an empty boot scan (UT-030)", func(t *testing.T) {
+		h := newHarness(t)
+		cleanupTestManager(t, h.manager)
+		db := openManagerInputQueueStore(t)
+		registerManagerInputQueueWorkspace(t, db, h)
+		target := createSession(t, h)
+		id := target.ID
+		if err := h.manager.Stop(t.Context(), id); err != nil {
+			t.Fatal(err)
+		}
+		registerManagerInputQueueSession(t, db, h, target)
+		scan := &observedQuestionScan{GlobalDB: db, empty: make(chan struct{}, 1)}
+		manager := newManagerWithHarness(t, h, WithSessionCatalog(scan), WithSessionInputQueueStore(db))
+		cleanupTestManager(t, manager)
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			manager.watchRestartQuestions(ctx)
+		}()
+		t.Cleanup(func() {
+			cancel()
+			<-done
+		})
+		select {
+		case <-scan.empty:
+		case <-time.After(5 * time.Second):
+			t.Fatal("no initial question scan")
+		}
+
+		const questionID = "late-stop-question"
+		expiry := manager.now().Add(-time.Second)
+		if _, err := db.CreatePendingInteraction(ctx, store.PendingInteractionCreate{
+			InteractionID: questionID, SessionID: id, Kind: store.PendingInteractionKindClarify,
+			ProviderRequestID: questionID, TurnID: "late-turn", CreatedAt: expiry.Add(-time.Hour), ExpiresAt: &expiry,
+			Title: "Which release?", Payload: store.PendingInteractionPayload{Mode: toolspkg.ClarifyModeBlocking},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.ProjectInterruption(ctx, store.InterruptionUpdate{SessionInterruption: store.SessionInterruption{
+			ID: interruptionID(id, "late-turn"), SessionID: id, TurnID: "late-turn", QuestionID: questionID,
+			State: store.InterruptionAsking, InterruptedAt: store.FormatTimestamp(expiry.Add(-time.Minute)),
+			Reason: restartPendingInteractionReason,
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := manager.cancelRecoveredSessionInteractions(ctx, id, CauseProcessExited); err != nil {
+			t.Fatal(err)
+		}
+		testutil.Eventually(t, "the late question expires without an answer", 5*time.Second, func() bool {
+			row, err := db.SessionInterruption(ctx, id, "")
+			return err == nil && row != nil && row.State == store.InterruptionNeedsYou &&
+				row.Reason == store.RestartQuestionExpired && row.QuestionID == questionID
+		})
+		question, err := manager.interactionForResolution(ctx, id, store.PendingInteractionKindClarify, questionID)
+		if err != nil || question.Status != store.PendingInteractionStatusTimedOut {
+			t.Fatalf("late question = %+v, %v", question, err)
+		}
+	})
 	t.Run("Should expire a late orphaned questionnaire without storing or queuing its answer", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -3844,6 +3903,22 @@ func (d *runtimeConfigRecordingDriver) configSnapshots() []acp.RuntimeConfig {
 		result[index].ACPOptions = acp.CloneSessionConfigOptionSelections(result[index].ACPOptions)
 	}
 	return result
+}
+
+type observedQuestionScan struct {
+	*globaldb.GlobalDB
+	empty chan struct{}
+}
+
+func (s *observedQuestionScan) NextRestartQuestion(ctx context.Context) (string, string, time.Time, error) {
+	id, question, deadline, err := s.GlobalDB.NextRestartQuestion(ctx)
+	if err == nil && question == "" {
+		select {
+		case s.empty <- struct{}{}:
+		default:
+		}
+	}
+	return id, question, deadline, err
 }
 
 func newOrphanResolutionHarness(

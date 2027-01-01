@@ -39,7 +39,7 @@ type restartQuestionReader interface {
 	NextRestartQuestion(context.Context) (string, string, time.Time, error)
 }
 
-// Boot creates all orphan deadlines before readiness. One timer is enough for all sessions.
+// SQLite orders the deadlines across sessions. One timer tracks the earliest question.
 func (m *Manager) nextQuestionExpiry(ctx context.Context) time.Duration {
 	repo, ok := m.attentionStore.(restartQuestionReader)
 	if !ok {
@@ -91,22 +91,24 @@ func (m *Manager) publishReplacedQuestion(ctx context.Context, sessionID, questi
 }
 
 func (m *Manager) watchRestartQuestions(ctx context.Context) {
-	delay := m.nextQuestionExpiry(ctx)
-	if delay <= 0 {
-		return
-	}
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	for {
+	var timer *time.Timer
+	for ctx.Err() == nil {
+		var expiry <-chan time.Time
+		if delay := m.nextQuestionExpiry(ctx); delay > 0 {
+			if timer == nil {
+				timer = time.NewTimer(delay)
+			} else {
+				timer.Reset(delay)
+			}
+			expiry = timer.C
+		}
 		select {
 		case <-ctx.Done():
-			return
-		case <-timer.C:
-			delay = m.nextQuestionExpiry(ctx)
-			if delay <= 0 {
-				return
-			}
-			timer.Reset(delay)
+		case <-m.restartQuestionChanged:
+		case <-expiry:
+		}
+		if timer != nil {
+			timer.Stop()
 		}
 	}
 }

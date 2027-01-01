@@ -77,6 +77,14 @@ func (m *Manager) commitTransitionPendingInteraction(
 	if err != nil {
 		return store.SessionAttentionCommit{}, fmt.Errorf("session: transition pending interaction: %w", err)
 	}
+	if row := commit.Interaction; row != nil && row.Kind == store.PendingInteractionKindClarify &&
+		row.Status == store.PendingInteractionStatusOrphaned && row.ExpiresAt != nil && !m.daemonShuttingDown() {
+		// A recovered stop can add an earlier deadline after the first scan.
+		select {
+		case m.restartQuestionChanged <- struct{}{}:
+		default:
+		}
+	}
 	return commit, nil
 }
 

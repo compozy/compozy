@@ -56,3 +56,39 @@ func expireQuestionInterruption(
 	}
 	return updateInterruptionItem(ctx, q, row, store.InterruptionNeedsYou, store.RestartQuestionExpired, now)
 }
+
+func claimRestartQuestion(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	row sqlcgen.SessionInterruption,
+	change store.PendingInteractionTransition,
+	now time.Time,
+) error {
+	if row.State != store.InterruptionAsking || row.QuestionID == "" ||
+		row.QuestionID != change.InteractionID {
+		return store.ErrStaleInterruption
+	}
+	question, err := getPendingInteraction(ctx, exec, row.QuestionID)
+	if err != nil {
+		return err
+	}
+	if question.SessionID != row.SessionID || question.Kind != store.PendingInteractionKindClarify ||
+		question.Status != store.PendingInteractionStatusOrphaned ||
+		(question.ExpiresAt != nil && !now.Before(*question.ExpiresAt)) {
+		return store.ErrStaleInterruption
+	}
+	change = change.Normalize()
+	change.At = now
+	if err := change.Validate(); err != nil {
+		return err
+	}
+	change.ContinuationInput = nil
+	result, err := transitionPendingInteraction(ctx, exec, change)
+	if err != nil {
+		return err
+	}
+	if result.Outcome == store.PendingInteractionOutcomeAlreadyResolved {
+		return store.ErrStaleInterruption
+	}
+	return nil
+}
