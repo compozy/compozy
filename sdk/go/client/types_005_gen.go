@@ -7,6 +7,92 @@ import (
 	"time"
 )
 
+// ApprovalExecutionStatus is a daemon API value.
+type ApprovalExecutionStatus string
+
+// ApprovalGrantDecision is a daemon API value.
+type ApprovalGrantDecision string
+
+// ApprovalGrantManagementScope is a daemon API value.
+type ApprovalGrantManagementScope string
+
+// ApprovalOrigin is a daemon API value.
+type ApprovalOrigin string
+
+// ApprovalOutcome is a daemon API value.
+type ApprovalOutcome string
+
+// ApprovalProof is a daemon API value.
+type ApprovalProof struct {
+	JWS      string             `json:"jws,omitzero"`
+	WebAuthn *WebAuthnAssertion `json:"webauthn,omitzero"`
+}
+
+// ApprovalResult is a daemon API value.
+type ApprovalResult struct {
+	ID     string `json:"id"`
+	Result string `json:"result"`
+}
+
+// ApproveCredentialRequest is a daemon API value.
+type ApproveCredentialRequest struct {
+	Proof ApprovalProof `json:"proof"`
+}
+
+// ApproveLoopRunRequest is a daemon API value.
+type ApproveLoopRunRequest struct {
+	GateID   string           `json:"gate_id"`
+	Decision LoopGateDecision `json:"decision"`
+}
+
+// ApproveSessionRequest is a daemon API value.
+type ApproveSessionRequest struct {
+	RequestID string `json:"request_id"`
+	TurnID    string `json:"turn_id"`
+	Decision  string `json:"decision"`
+}
+
+// ArchiveProfilePlan is a daemon API value.
+type ArchiveProfilePlan struct {
+	Revision           string   `json:"revision"`
+	RunningSessions    []string `json:"running_sessions"`
+	ApprovalBlockers   []string `json:"approval_blockers"`
+	LeasedRuns         int      `json:"leased_runs"`
+	QueuedRunsToFreeze int      `json:"queued_runs_to_freeze"`
+	AutomationsToPause []string `json:"automations_to_pause"`
+}
+
+// ArchiveProfileResponse is a daemon API value.
+type ArchiveProfileResponse struct {
+	State             string   `json:"state"`
+	PausedAutomations []string `json:"paused_automations"`
+	FrozenQueuedRuns  int      `json:"frozen_queued_runs"`
+}
+
+// Argument is a daemon API value.
+type Argument struct {
+	Name        string       `json:"name"`
+	Type        ArgumentType `json:"type"`
+	Placeholder string       `json:"placeholder,omitempty"`
+	Required    bool         `json:"required"`
+	Options     []string     `json:"options,omitempty"`
+}
+
+// ArgumentType is a daemon API value.
+type ArgumentType string
+
+// ArtifactAvailability is a daemon API value.
+type ArtifactAvailability string
+
+// ArtifactRef is a daemon API value.
+type ArtifactRef struct {
+	URI      string `json:"uri"`
+	Name     string `json:"name,omitempty"`
+	MIMEType string `json:"mime_type,omitempty"`
+	Bytes    int64  `json:"bytes,omitempty"`
+	SHA256   string `json:"sha256,omitempty"`
+}
+
 // AttachSessionRequest is a daemon API value.
 type AttachSessionRequest struct {
 	AttachedTo string `json:"attached_to,omitempty"`
@@ -353,95 +439,4 @@ type BrowserCatalogPayload struct {
 	Reason                CloseReason    `json:"reason,omitempty"`
 	TurnAgeMS             *int64         `json:"turn_age_ms,omitempty"`
 	ExpiresInMS           int64          `json:"expires_in_ms,omitempty"`
-}
-
-// BrowserClearedProfile is a daemon API value.
-type BrowserClearedProfile struct {
-	ID           string   `json:"id"`
-	Deleted      bool     `json:"deleted"`
-	Cleared      bool     `json:"cleared"`
-	AffectedTabs *int     `json:"affected_tabs,omitempty"`
-	ClosedTabs   *int     `json:"closed_tabs,omitempty"`
-	Blockers     []string `json:"blockers,omitempty"`
-	Partial      *bool    `json:"partial,omitempty"`
-}
-
-// BrowserImportRequest is a daemon API value.
-type BrowserImportRequest struct {
-	Source          string `json:"source"`
-	SourceProfile   string `json:"source_profile"`
-	HostFilter      string `json:"host_filter,omitempty"`
-	Confirm         bool   `json:"confirm,omitempty"`
-	ImportConsentID string `json:"import_consent_id,omitempty"`
-}
-
-// BrowserImportResult is a daemon API value.
-type BrowserImportResult struct {
-	ImportConsentID string     `json:"import_consent_id,omitempty"`
-	ExpiresAt       *time.Time `json:"expires_at,omitempty"`
-	ImportedCount   *int       `json:"imported_count,omitempty"`
-	SkippedCount    *int       `json:"skipped_count,omitempty"`
-	SkippedHosts    []string   `json:"skipped_hosts,omitempty"`
-}
-
-// BrowserImportSource is a daemon API value.
-type BrowserImportSource struct {
-	ID       string                       `json:"id"`
-	Name     string                       `json:"name"`
-	Status   string                       `json:"status"`
-	Profiles []BrowserImportSourceProfile `json:"profiles"`
-}
-
-// BrowserImportSourceProfile is a daemon API value.
-type BrowserImportSourceProfile struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	CookieCount int    `json:"cookie_count"`
-}
-
-// BrowserImportSources is a daemon API value.
-type BrowserImportSources struct {
-	Sources []BrowserImportSource `json:"sources"`
-}
-
-// BrowserInstallingResponse is a daemon API value.
-type BrowserInstallingResponse struct {
-	Code   ErrorCode    `json:"code"`
-	Status StatusResult `json:"status"`
-}
-
-// BrowserOK is a daemon API value.
-type BrowserOK struct {
-	OK bool `json:"ok"`
-}
-
-// BrowserPeersResponse is a daemon API value.
-type BrowserPeersResponse struct {
-	Peers []HostedPeer `json:"peers"`
-}
-
-// BrowserProfileSummary is a daemon API value.
-type BrowserProfileSummary struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Kind        string `json:"kind"`
-	CookieCount int    `json:"cookie_count"`
-}
-
-// BrowserProfilesResult is a daemon API value.
-type BrowserProfilesResult struct {
-	Profiles []BrowserProfileSummary `json:"profiles"`
-}
-
-// BrowserServersResult is a daemon API value.
-type BrowserServersResult struct {
-	NextCursor string          `json:"next_cursor,omitempty"`
-	Total      int             `json:"total,omitempty"`
-	Servers    []DevServerInfo `json:"servers"`
-}
-
-// BrowserSessionRequest is a daemon API value.
-type BrowserSessionRequest struct {
-	Code         string `json:"code"`
-	CodeVerifier string `json:"code_verifier"`
 }

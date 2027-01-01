@@ -2,7 +2,98 @@
 
 package client
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
+
+// CasePage is a daemon API value.
+type CasePage struct {
+	Cases           []CaseSummary `json:"cases"`
+	Stage           string        `json:"stage"`
+	Total           int           `json:"total"`
+	NoWorkTotal     int           `json:"no_work_total"`
+	ChangedSince    int           `json:"changed_since"`
+	NextCursor      string        `json:"next_cursor"`
+	BackfillPending bool          `json:"backfill_pending,omitempty"`
+}
+
+// CasePeriod is a daemon API value.
+type CasePeriod struct {
+	Index             int    `json:"index"`
+	StartedAt         string `json:"started_at"`
+	EndedAt           string `json:"ended_at,omitempty"`
+	OutcomeKind       string `json:"outcome_kind,omitempty"`
+	ResolvedAt        string `json:"resolved_at,omitempty"`
+	ResolvedAttemptID string `json:"resolved_attempt_id,omitempty"`
+}
+
+// CaseRelation is a daemon API value.
+type CaseRelation struct {
+	Kind     string `json:"kind"`
+	To       string `json:"to"`
+	Evidence string `json:"evidence"`
+	Rule     string `json:"rule,omitempty"`
+}
+
+// CaseSeenAgain is a daemon API value.
+type CaseSeenAgain struct {
+	Count  int    `json:"count"`
+	LastAt string `json:"last_at"`
+}
+
+// CaseSender is a daemon API value.
+type CaseSender struct {
+	Session *CaseSessionRef `json:"session"`
+	Title   string          `json:"title"`
+}
+
+// CaseSessionRef is a daemon API value.
+type CaseSessionRef struct {
+	Accessible  bool   `json:"accessible"`
+	SessionID   string `json:"session_id,omitempty"`
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	Title       string `json:"title,omitempty"`
+	AgentName   string `json:"agent_name,omitempty"`
+}
+
+// CaseSignal is a daemon API value.
+type CaseSignal struct {
+	Untrusted     bool            `json:"untrusted"`
+	Truncated     bool            `json:"truncated,omitempty"`
+	Key           string          `json:"key"`
+	Title         string          `json:"title"`
+	Summary       string          `json:"summary,omitempty"`
+	URL           string          `json:"url,omitempty"`
+	Attributes    json.RawMessage `json:"attributes,omitempty"`
+	FirstSeenAt   string          `json:"first_seen_at"`
+	LastSeenAt    string          `json:"last_seen_at"`
+	State         string          `json:"state,omitempty"`
+	StateEvidence string          `json:"state_evidence,omitempty"`
+	Outcome       *CaseOutcome    `json:"outcome,omitempty"`
+}
+
+// CaseState is a daemon API value.
+type CaseState struct {
+	ID              string `json:"id"`
+	State           string `json:"state"`
+	WorkingSessions int    `json:"working_sessions,omitempty"`
+}
+
+// CaseStated is a daemon API value.
+type CaseStated struct {
+	Kind string `json:"kind"`
+	By   string `json:"by"`
+	At   string `json:"at"`
+	Note string `json:"note,omitempty"`
+}
+
+// CaseStatedResult is a daemon API value.
+type CaseStatedResult struct {
+	Created bool         `json:"created"`
+	Outcome *CaseOutcome `json:"outcome"`
+	Case    CaseState    `json:"case"`
+}
 
 // CaseStep is a daemon API value.
 type CaseStep struct {
@@ -346,96 +437,4 @@ type ClarifyAnswer struct {
 	ResolvedAnswer string              `json:"resolved_answer,omitempty"`
 	ResolvedBy     string              `json:"resolved_by,omitempty"`
 	ResolvedAt     *time.Time          `json:"resolved_at,omitempty"`
-}
-
-// ClarifyItem is a daemon API value.
-type ClarifyItem struct {
-	Question           string   `json:"question"`
-	Description        string   `json:"description,omitempty"`
-	Choices            []string `json:"choices,omitempty"`
-	ChoicesOnly        bool     `json:"choices_only,omitzero"`
-	Recommended        *int     `json:"recommended,omitzero"`
-	ChoiceDescriptions []string `json:"choice_descriptions,omitempty"`
-	Multiple           bool     `json:"multiple,omitempty"`
-	TruncatedChoices   int      `json:"truncated_choices,omitempty"`
-}
-
-// ClarifyItemAnswer is a daemon API value.
-type ClarifyItemAnswer struct {
-	Choice        *int   `json:"choice"`
-	ChoiceIndices []int  `json:"choice_indices"`
-	Text          string `json:"text"`
-}
-
-// ClarifyItemAnswerRequest is a daemon API value.
-type ClarifyItemAnswerRequest struct {
-	ChoiceIndex   *int   `json:"choice_index,omitzero"`
-	ChoiceIndices []int  `json:"choice_indices,omitempty"`
-	Text          string `json:"text,omitempty"`
-}
-
-// ClientID is a daemon API value.
-type ClientID string
-
-// ClientKind is a daemon API value.
-type ClientKind string
-
-// ClientPerformanceRequest is a daemon API value.
-type ClientPerformanceRequest struct {
-	Timings   []ClientTimingSample   `json:"timings,omitempty"`
-	Processes []DesktopProcessSample `json:"processes,omitempty"`
-}
-
-// ClientTimingSample is a daemon API value.
-type ClientTimingSample struct {
-	Kind       string `json:"kind"`
-	Route      string `json:"route"`
-	Source     string `json:"source"`
-	DurationMS int    `json:"duration_ms"`
-	ScriptMS   *int   `json:"script_ms"`
-	LayoutMS   *int   `json:"layout_ms"`
-}
-
-// CloseFailure is a daemon API value.
-type CloseFailure struct {
-	TabID   string    `json:"tab_id"`
-	Code    ErrorCode `json:"code"`
-	Reason  string    `json:"reason,omitempty"`
-	Message string    `json:"message"`
-}
-
-// CloseReason is a daemon API value.
-type CloseReason string
-
-// CloseResult is a daemon API value.
-type CloseResult struct {
-	Tab    *TabSnapshot `json:"tab,omitempty"`
-	TabID  string       `json:"tab_id"`
-	Closed bool         `json:"closed"`
-}
-
-// CloseSessionComponentLiveResponse is a daemon API value.
-type CloseSessionComponentLiveResponse struct {
-	Closed bool `json:"closed"`
-}
-
-// ClosedWatch is a daemon API value.
-type ClosedWatch struct {
-	WatchID string `json:"watch_id"`
-	Reason  string `json:"reason"`
-}
-
-// CmdPaletteCatalogChangedEvent is a daemon API value.
-type CmdPaletteCatalogChangedEvent struct {
-	ProfileLens     ProfileLens `json:"profile_lens"`
-	Workspace       WorkspaceID `json:"workspace"`
-	CatalogRevision string      `json:"catalog_revision"`
-}
-
-// CmdPaletteClient is a daemon API value.
-type CmdPaletteClient struct {
-	ClientID   ClientID    `json:"client_id"`
-	Kind       string      `json:"kind"`
-	Workspace  WorkspaceID `json:"workspace"`
-	AttachedAt time.Time   `json:"attached_at"`
 }

@@ -4,6 +4,77 @@ package client
 
 import "time"
 
+// AgentReachResponse is a daemon API value.
+type AgentReachResponse struct {
+	Protocol string `json:"protocol"`
+	Nonce    string `json:"nonce"`
+}
+
+// AgentRef is a daemon API value.
+type AgentRef struct {
+	SessionID string `json:"session_id"`
+	Label     string `json:"label"`
+}
+
+// AgentResponse is a daemon API value.
+type AgentResponse struct {
+	WarningCodes []string     `json:"warning_codes,omitempty"`
+	Warnings     []string     `json:"warnings,omitempty"`
+	Agent        AgentPayload `json:"agent"`
+}
+
+// AgentRuntimeValueSource is a daemon API value.
+type AgentRuntimeValueSource string
+
+// AgentSessionMetricsPayload is a daemon API value.
+type AgentSessionMetricsPayload struct {
+	Total          int        `json:"total"`
+	Active         int        `json:"active"`
+	Failed         int        `json:"failed"`
+	RuntimeSeconds int64      `json:"runtime_seconds"`
+	LastActivityAt *time.Time `json:"last_activity_at,omitempty"`
+}
+
+// AgentSessionPayload is a daemon API value.
+type AgentSessionPayload struct {
+	StartedBy *SessionStartedBy      `json:"started_by,omitempty"`
+	ID        string                 `json:"id"`
+	Name      string                 `json:"name,omitempty"`
+	Type      Type                   `json:"type,omitempty"`
+	State     SessionState           `json:"state"`
+	Lineage   *SessionLineagePayload `json:"lineage,omitzero"`
+	CreatedAt time.Time              `json:"created_at"`
+	UpdatedAt time.Time              `json:"updated_at"`
+}
+
+// AgentSkillAutomaticContents is a daemon API value.
+type AgentSkillAutomaticContents struct {
+	Hooks      int `json:"hooks"`
+	MCPServers int `json:"mcp_servers"`
+	Scripts    int `json:"scripts"`
+}
+
+// AgentSkillBaseFile is a daemon API value.
+type AgentSkillBaseFile struct {
+	Path     string `json:"path"`
+	Content  string `json:"content,omitempty"`
+	Redacted bool   `json:"redacted,omitzero"`
+	Binary   bool   `json:"binary,omitempty"`
+	Size     int64  `json:"size,omitempty"`
+}
+
+// AgentSkillDraftFile is a daemon API value.
+type AgentSkillDraftFile struct {
+	Path    string `json:"path"`
+	Content string `json:"content"`
+}
+
+// AgentSkillFileChange is a daemon API value.
+type AgentSkillFileChange struct {
+	Path   string `json:"path"`
+	Change string `json:"change"`
+}
+
 // AgentSkillInstallConflictPayload is a daemon API value.
 type AgentSkillInstallConflictPayload struct {
 	OpID         string     `json:"op_id"`
@@ -352,6 +423,12 @@ type AppTokensResponse struct {
 	AppTokens []AppTokenPayload `json:"app_tokens"`
 }
 
+// ApplyAgentImportRequest is a daemon API value.
+type ApplyAgentImportRequest struct {
+	Digest    string   `json:"digest"`
+	Selection []string `json:"selection"`
+}
+
 // Approval is a daemon API value.
 type Approval struct {
 	ID        string     `json:"id"`
@@ -368,90 +445,4 @@ type Approval struct {
 type ApprovalDelivery struct {
 	ApprovalID string `json:"approval_id"`
 	State      string `json:"state"`
-}
-
-// ApprovalExecutionStatus is a daemon API value.
-type ApprovalExecutionStatus string
-
-// ApprovalGrantDecision is a daemon API value.
-type ApprovalGrantDecision string
-
-// ApprovalGrantManagementScope is a daemon API value.
-type ApprovalGrantManagementScope string
-
-// ApprovalOrigin is a daemon API value.
-type ApprovalOrigin string
-
-// ApprovalOutcome is a daemon API value.
-type ApprovalOutcome string
-
-// ApprovalProof is a daemon API value.
-type ApprovalProof struct {
-	JWS      string             `json:"jws,omitzero"`
-	WebAuthn *WebAuthnAssertion `json:"webauthn,omitzero"`
-}
-
-// ApprovalResult is a daemon API value.
-type ApprovalResult struct {
-	ID     string `json:"id"`
-	Result string `json:"result"`
-}
-
-// ApproveCredentialRequest is a daemon API value.
-type ApproveCredentialRequest struct {
-	Proof ApprovalProof `json:"proof"`
-}
-
-// ApproveLoopRunRequest is a daemon API value.
-type ApproveLoopRunRequest struct {
-	GateID   string           `json:"gate_id"`
-	Decision LoopGateDecision `json:"decision"`
-}
-
-// ApproveSessionRequest is a daemon API value.
-type ApproveSessionRequest struct {
-	RequestID string `json:"request_id"`
-	TurnID    string `json:"turn_id"`
-	Decision  string `json:"decision"`
-}
-
-// ArchiveProfilePlan is a daemon API value.
-type ArchiveProfilePlan struct {
-	Revision           string   `json:"revision"`
-	RunningSessions    []string `json:"running_sessions"`
-	ApprovalBlockers   []string `json:"approval_blockers"`
-	LeasedRuns         int      `json:"leased_runs"`
-	QueuedRunsToFreeze int      `json:"queued_runs_to_freeze"`
-	AutomationsToPause []string `json:"automations_to_pause"`
-}
-
-// ArchiveProfileResponse is a daemon API value.
-type ArchiveProfileResponse struct {
-	State             string   `json:"state"`
-	PausedAutomations []string `json:"paused_automations"`
-	FrozenQueuedRuns  int      `json:"frozen_queued_runs"`
-}
-
-// Argument is a daemon API value.
-type Argument struct {
-	Name        string       `json:"name"`
-	Type        ArgumentType `json:"type"`
-	Placeholder string       `json:"placeholder,omitempty"`
-	Required    bool         `json:"required"`
-	Options     []string     `json:"options,omitempty"`
-}
-
-// ArgumentType is a daemon API value.
-type ArgumentType string
-
-// ArtifactAvailability is a daemon API value.
-type ArtifactAvailability string
-
-// ArtifactRef is a daemon API value.
-type ArtifactRef struct {
-	URI      string `json:"uri"`
-	Name     string `json:"name,omitempty"`
-	MIMEType string `json:"mime_type,omitempty"`
-	Bytes    int64  `json:"bytes,omitempty"`
-	SHA256   string `json:"sha256,omitempty"`
 }

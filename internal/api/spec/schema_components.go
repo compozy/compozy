@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"github.com/compozy/compozy/internal/actor"
+	"github.com/compozy/compozy/internal/agentimport"
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/cases"
@@ -226,6 +227,8 @@ func fixedSchemaComponentName(typeOf reflect.Type) string {
 		return "Case" + typeOf.Name()
 	}
 	switch typeOf {
+	case reflect.TypeFor[agentimport.PreviewItem]():
+		return "AgentImportItem"
 	case reflect.TypeFor[firsttask.Option]():
 		return "FirstTaskOption"
 	case reflect.TypeFor[agentinstance.ProposalDisposition]():
@@ -242,6 +245,10 @@ func fixedSchemaComponentName(typeOf reflect.Type) string {
 	case reflect.TypeFor[contract.BrowserImportSourceProfile]():
 		return "SourceProfile"
 	}
+	return registeredSchemaComponentName(typeOf)
+}
+
+func registeredSchemaComponentName(typeOf reflect.Type) string {
 	for _, component := range extensionAuthoringComponentSchemas {
 		if reflect.TypeOf(component.value) == typeOf {
 			return component.name

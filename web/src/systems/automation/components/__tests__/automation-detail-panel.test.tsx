@@ -41,8 +41,21 @@ import {
   AutomationDetailPanel,
   type AutomationDetailPanelProps,
 } from "../automation-detail/automation-detail-panel";
+import type { AutomationDiscarded } from "../../hooks/use-automation-checks";
 import type { AutomationEntity } from "../../lib/automation-entity";
+import { automationDiscardedRows } from "../../lib/automation-discarded";
+import { checkTestFailure, checkTestOutcome } from "../../lib/automation-check-results";
 import { toAutomationView } from "../../lib/automation-view";
+import { AutomationApiError } from "../../adapters/automation-api-error";
+import {
+  checkTestFixture,
+  discardedEventFixtures,
+  lateOrdersJob,
+  newIssueOffTrigger,
+  quietRun,
+  removedPricesTrigger,
+  replayedRun,
+} from "../../mocks/check-fixtures";
 import {
   dependencyReviewJob,
   deployWebhookTrigger,
@@ -906,6 +919,133 @@ describe("AutomationDetailPanel", () => {
       expect(screen.getByTestId("automation-rule-does")).toHaveTextContent(
         "Runs during quiet hours"
       );
+    });
+  });
+
+  describe("check first (US-012)", () => {
+    it("Should name the check between Starts and Does and say what a test found", () => {
+      const run = vi.fn();
+      const { rerenderPanel } = renderPanel(lateOrdersJob, {
+        check: { outcome: null, pending: false, run },
+      });
+
+      const check = screen.getByTestId("automation-rule-check");
+      expect(check).toHaveTextContent("Web address");
+      expect(check).toHaveTextContent("https://status.example.com/orders");
+      expect(check).toHaveTextContent("A test starts nothing and saves nothing.");
+      fireEvent.click(screen.getByTestId("automation-check-test"));
+      expect(run).toHaveBeenCalledOnce();
+
+      rerenderPanel(lateOrdersJob, {
+        check: { outcome: checkTestOutcome(checkTestFixture), pending: false, run },
+      });
+      expect(screen.getByTestId("automation-check-test-result")).toHaveTextContent(
+        "2 changes. A run would start."
+      );
+
+      const refused = new AutomationApiError("refused", 422, "precheck_private_address");
+      rerenderPanel(lateOrdersJob, {
+        check: { outcome: checkTestFailure(refused), pending: false, run },
+      });
+      expect(screen.getByTestId("automation-check-test-result")).toHaveTextContent(
+        "The address is in a private network"
+      );
+      expect(screen.getByTestId("automation-rule-check")).toHaveTextContent(
+        "CompozyOS reads only public addresses."
+      );
+    });
+
+    it("Should have no check row for a schedule without a check", () => {
+      renderPanel(morningDigestJob, { check: { outcome: null, pending: false, run: vi.fn() } });
+      expect(screen.queryByTestId("automation-rule-check")).not.toBeInTheDocument();
+    });
+
+    it("Should give many quiet checks one line with nothing to open", () => {
+      renderPanel(lateOrdersJob, { runs: [quietRun] });
+
+      const line = screen.getByTestId("automation-run-quiet-run_quiet");
+      expect(line).toHaveTextContent("Checked 47 times since");
+      expect(line).toHaveTextContent("No change");
+      expect(within(line).queryByRole("link")).not.toBeInTheDocument();
+      expect(within(line).queryByRole("button")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("source of a trigger (US-013)", () => {
+    function discardedOf(overrides: Partial<AutomationDiscarded> = {}): AutomationDiscarded {
+      return {
+        rows: automationDiscardedRows(discardedEventFixtures, removedPricesTrigger, [replayedRun]),
+        isLoading: false,
+        error: null,
+        startingId: null,
+        failure: null,
+        onRetry: vi.fn(),
+        onRun: vi.fn(),
+        ...overrides,
+      };
+    }
+
+    it("Should name the source and its rules in words", () => {
+      renderPanel(removedPricesTrigger);
+
+      const starts = screen.getByTestId("automation-rule-starts");
+      expect(starts).toHaveTextContent("When a file changes");
+      expect(starts).toHaveTextContent("prices/*.csv");
+      expect(screen.getByTestId("automation-rule-only-if")).toHaveTextContent("Removed");
+      expect(screen.getByTestId("automation-detail-panel")).not.toHaveTextContent(
+        "Extension event"
+      );
+      expect(screen.queryByTestId("automation-discarded")).not.toBeInTheDocument();
+    });
+
+    it("Should start a discarded event one time and then open its run", () => {
+      const onRun = vi.fn();
+      const { rerenderPanel } = renderPanel(removedPricesTrigger, {
+        discarded: discardedOf({ onRun }),
+      });
+
+      const waiting = screen.getByTestId("automation-discarded-dsc_2");
+      expect(waiting).toHaveTextContent("prices/january.csv");
+      expect(waiting).toHaveTextContent("Did not match:");
+      expect(waiting).toHaveTextContent("Removed");
+      fireEvent.click(
+        within(waiting).getByRole("button", { name: "Run anyway: prices/january.csv" })
+      );
+      expect(onRun).toHaveBeenCalledExactlyOnceWith("dsc_2");
+
+      // The event that already ran has its run and no second start.
+      expect(screen.getByTestId("automation-discarded-open-dsc_1")).toHaveAttribute(
+        "href",
+        "/session/sess_replayed"
+      );
+      expect(screen.queryByTestId("automation-discarded-run-dsc_1")).not.toBeInTheDocument();
+
+      rerenderPanel(removedPricesTrigger, { discarded: discardedOf({ startingId: "dsc_2" }) });
+      expect(screen.getByTestId("automation-discarded-run-dsc_2")).toBeDisabled();
+
+      rerenderPanel(removedPricesTrigger, {
+        discarded: discardedOf({ failure: { id: "dsc_2", message: "fire limit reached" } }),
+      });
+      expect(
+        within(screen.getByTestId("automation-discarded-dsc_2")).getByRole("alert")
+      ).toHaveTextContent("fire limit reached");
+    });
+
+    it("Should say why a trigger turned itself off and where to repair it", () => {
+      const { rerenderPanel } = renderPanel(newIssueOffTrigger);
+
+      const notice = screen.getByTestId("automation-off-notice");
+      expect(notice).toHaveTextContent("The GitHub extension is not available");
+      expect(within(notice).getByRole("link")).toHaveAttribute("href", "/marketplace");
+
+      rerenderPanel(makeDetailTrigger({ ...newIssueOffTrigger, disabled_reason: "new_reason" }));
+      expect(screen.getByTestId("automation-off-notice")).toHaveTextContent(
+        "CompozyOS turned it off because it could not start."
+      );
+      expect(screen.getByTestId("automation-off-notice")).not.toHaveTextContent("new_reason");
+
+      rerenderPanel(makeDetailTrigger({ ...newIssueOffTrigger, disabled_reason: undefined }));
+      expect(screen.queryByTestId("automation-off-notice")).not.toBeInTheDocument();
     });
   });
 });

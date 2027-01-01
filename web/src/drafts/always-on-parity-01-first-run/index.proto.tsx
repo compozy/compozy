@@ -6,11 +6,13 @@ import { CatalogEmptyState } from "@/components/catalog-empty-state";
 import { Button } from "@compozy/ui";
 
 import { DraftShell } from "../always-on-agents-shared/draft-shell";
-import { DraftLanguage, useDraftCopy } from "../always-on-parity-shared/locale";
+import { useDraftCopy } from "../always-on-parity-shared/hooks/use-draft-copy";
+import { DraftLanguage } from "../always-on-parity-shared/locale";
 import { PROJECT } from "../always-on-parity-shared/world";
 import { FIRST_RUN_COPY, type FirstTask, type GoalId } from "./copy";
 import { FirstRunGoals, FirstRunLoading } from "./goals";
-import { FirstRunTask, type TaskPhase, type TaskProvider } from "./task";
+import { FirstRunTask } from "./task";
+import type { TaskPhase, TaskProvider } from "./task-model";
 
 export const meta = definePrototype({
   title: "First run",

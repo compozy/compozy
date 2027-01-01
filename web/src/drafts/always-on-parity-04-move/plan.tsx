@@ -29,7 +29,7 @@ import { Button, Skeleton } from "@compozy/ui";
 
 import { SessionMoveSection } from "@/systems/session/components/session-move-dialog-parts";
 
-import { useDraftCopy } from "../always-on-parity-shared/locale";
+import { useDraftCopy } from "../always-on-parity-shared/hooks/use-draft-copy";
 import { MOVE_COPY, type PlanItem } from "./copy";
 
 const ICONS: Record<string, LucideIcon> = {
@@ -56,7 +56,7 @@ const ICONS: Record<string, LucideIcon> = {
   uncommitted: FileDiff,
 };
 
-function Item({ item }: { item: PlanItem }) {
+function PlanEntry({ item }: { item: PlanItem }) {
   const Icon = ICONS[item.id] ?? Check;
   return (
     <li className="flex min-w-0 gap-2.5 text-small-body">
@@ -87,14 +87,14 @@ export function MovePlan({ blocked = false }: { blocked?: boolean }) {
       <SessionMoveSection className="gap-3 border-t border-line-soft pt-4" label={t.moves}>
         <ul className={GRID}>
           {t.movesItems.map(item => (
-            <Item item={item} key={item.id} />
+            <PlanEntry item={item} key={item.id} />
           ))}
         </ul>
       </SessionMoveSection>
       <SessionMoveSection className="gap-3 border-t border-line-soft pt-4" label={t.connect}>
         <ul className={GRID}>
           {t.connectItems.map(item => (
-            <Item item={item} key={item.id} />
+            <PlanEntry item={item} key={item.id} />
           ))}
         </ul>
       </SessionMoveSection>

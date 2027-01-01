@@ -37,6 +37,22 @@ export type UpdateAutomationJobRequest = OperationRequestBody<"updateAutomationJ
 export type CreateAutomationTriggerRequest = OperationRequestBody<"createAutomationTrigger">;
 export type UpdateAutomationTriggerRequest = OperationRequestBody<"updateAutomationTrigger">;
 
+/** The check that a job does before each scheduled run. */
+export type AutomationPrecheck = NonNullable<CreateAutomationJobRequest["precheck"]>;
+export type AutomationPrecheckTest = OperationResponse<"testAutomationPrecheck", 200>;
+/** One typed rule of a trigger or of a check. All rules must match. */
+export type AutomationFilterRule = NonNullable<
+  CreateAutomationTriggerRequest["filter_rules"]
+>[number];
+export type AutomationTriggerTemplate = OperationResponse<
+  "listAutomationTriggerTemplates",
+  200
+>["templates"][number];
+export type AutomationDiscardedEvent = OperationResponse<
+  "listAutomationTriggerDiscardedEvents",
+  200
+>["events"][number];
+
 export type AutomationScope = AutomationJob["scope"];
 export type AutomationSource = AutomationJob["source"];
 export type AutomationRunStatus = AutomationRun["status"];

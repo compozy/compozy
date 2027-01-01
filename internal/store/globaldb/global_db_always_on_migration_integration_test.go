@@ -470,7 +470,8 @@ func TestDeliveryGapMigration(t *testing.T) {
 		})
 		insertPrefixRow(t, prefix, "turn_checks", map[string]any{"origin_session_id": "main", "request_id": "request",
 			"checked_turn_id": "turn", "state": "due", "updated_at": 123})
-		if err := prefix.Close(); err != nil {
+		ctx := globalMigrationTestContext(t)
+		if err := errors.Join(bindGlobalMigrationFixtureTelemetry(ctx, prefix, path), prefix.Close()); err != nil {
 			t.Fatal(err)
 		}
 		db, err := openGlobalMigrationUpgrade(t, path)

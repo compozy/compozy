@@ -2353,9 +2353,16 @@ func TestAlwaysOnMemoryTransportParity(t *testing.T) {
 		if err := json.Unmarshal(raw, &doc); err != nil || len(doc.Entries) != 1 || doc.Entries[0].EntryDigest == "" {
 			t.Fatalf("read: %s %v", raw, err)
 		}
+		var history compozycontract.AgentMemoryChangesResponse
+		raw = p.both("GET", path+"/changes", "", nil, 200, `"kind":"add"`)
+		if err := json.Unmarshal(raw, &history); err != nil || len(history.Changes) == 0 {
+			t.Fatalf("changes: %s, %v", raw, err)
+		}
+		undo := path + "/changes/" + history.Changes[0].ID + "/undo"
 		old := entries + "/" + doc.Entries[0].EntryDigest
 		for _, header := range []string{agentidentity.HeaderSessionID, agentidentity.HeaderShellSession} {
 			agent := map[string]string{header: "caller"}
+			p.both("POST", undo, "", agent, 403, "person_only")
 			p.both("PATCH", old, edit, agent, 403, "person_only")
 			p.both("DELETE", old, "", agent, 403, "person_only")
 		}
@@ -2366,6 +2373,7 @@ func TestAlwaysOnMemoryTransportParity(t *testing.T) {
 			!strings.Contains(updated.Entries[0].Text, "Review the release") {
 			t.Fatalf("edit: %s %v", raw, err)
 		}
+		p.both("POST", undo, "", nil, 409, "memory_changed_again")
 		p.both("PATCH", old, edit, nil, 409, "agent_memory_conflict")
 		p.both("DELETE", old, "", nil, 409, "agent_memory_conflict")
 		p.both("GET", path, "", nil, 200, updated.Entries[0].EntryDigest, "Review the release")

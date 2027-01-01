@@ -264,6 +264,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/agent-imports/plans": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Preview an agent import */
+    post: operations["planAgentImport"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/agent-imports/plans/{id}/apply": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Import selected items with routines paused */
+    post: operations["applyAgentImport"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/agent-imports/sources": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List local agents available for import */
+    get: operations["listAgentImportSources"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/agent-instances": {
     parameters: {
       query?: never;
@@ -1344,6 +1395,40 @@ export interface paths {
     get: operations["getAgentMemoryArchive"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/agents/{name}/memory/changes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the last 200 memory changes (experimental) */
+    get: operations["listAgentMemoryChanges"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/agents/{name}/memory/changes/{id}/undo": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Undo one memory change (operator only) (experimental) */
+    post: operations["undoAgentMemoryChange"];
     delete?: never;
     options?: never;
     head?: never;
@@ -12601,6 +12686,67 @@ export interface components {
       provider: string;
       session_id: string;
     };
+    AgentImportConflict: {
+      code: string;
+      error: string;
+      plan?: components["schemas"]["AgentImportPlan"] | null;
+    };
+    AgentImportItem: {
+      entered: boolean;
+      id: string;
+      /** @enum {string} */
+      kind: "instructions" | "note" | "routine" | "skill" | "heartbeat" | "excluded";
+      /** @enum {string} */
+      reason:
+        | "included"
+        | "secret"
+        | "suspicious"
+        | "critical"
+        | "memory_limit"
+        | "unsupported_schedule"
+        | "script"
+        | "chained"
+        | "bundled"
+        | "permissions"
+        | "channels"
+        | "credentials"
+        | "history"
+        | "settings"
+        | "unsupported"
+        | "too_large"
+        | "existing"
+        | "schedule_changed";
+      rule?: string;
+      schedule?: components["schemas"]["ScheduleSpec"] | null;
+      secret_lines: number;
+      selectable: boolean;
+      selected: boolean;
+      text?: string;
+      title: string;
+    };
+    AgentImportPlan: {
+      agent: string;
+      digest: string;
+      /** Format: date-time */
+      expires_at: string;
+      id: string;
+      items: components["schemas"]["AgentImportItem"][];
+      secret_lines: number;
+      source: components["schemas"]["Candidate"];
+    };
+    AgentImportResult: {
+      agent: string;
+      catalog_pending?: boolean;
+      failed_routines: string[];
+      paused_routines: number;
+      provenance_pending?: boolean;
+      source_may_still_run: boolean;
+    };
+    AgentImportSources: {
+      computer: string;
+      sources: components["schemas"]["Candidate"][];
+      unreadable: ("hermes" | "openclaw" | "openbot")[];
+    };
     AgentInstanceAdoptRequest: {
       agent: string;
       session_id: string;
@@ -13157,6 +13303,23 @@ export interface components {
       max_bytes: number;
       max_lines: number;
     };
+    AgentMemoryChange: {
+      after: string[];
+      archive_after: string[];
+      archive_before: string[];
+      author: string;
+      before: string[];
+      can_undo: boolean;
+      /** Format: int64 */
+      created_at: number;
+      id: string;
+      kind: string;
+      undo_reason?: string;
+      undone: boolean;
+    };
+    AgentMemoryChangesResponse: {
+      changes: components["schemas"]["AgentMemoryChange"][];
+    };
     AgentMemoryDocument: {
       budget: components["schemas"]["AgentMemoryBudget"];
       content: string;
@@ -13171,6 +13334,7 @@ export interface components {
       entry_digest: string;
       learned: boolean;
       session_id?: string;
+      sources?: components["schemas"]["AgentMemorySource"][];
       text: string;
       turn_id?: string;
     };
@@ -13210,6 +13374,11 @@ export interface components {
       session_id?: string;
       source: string;
       text: string;
+    };
+    AgentMemorySource: {
+      import_id?: string;
+      session_id?: string;
+      turn_id?: string;
     };
     AgentMemoryValidateRequest: {
       content: string;
@@ -13635,6 +13804,10 @@ export interface components {
     };
     AppTokensResponse: {
       app_tokens: components["schemas"]["AppTokenPayload"][];
+    };
+    ApplyAgentImportRequest: {
+      digest: string;
+      selection: string[];
     };
     Approval: {
       /** Format: date-time */
@@ -14147,6 +14320,12 @@ export interface components {
     };
     CancelWorktreeExitActionRequest: {
       op_id: string;
+    };
+    Candidate: {
+      id: string;
+      name: string;
+      /** @enum {string} */
+      product: "hermes" | "openclaw" | "openbot";
     };
     Case: {
       batch?: components["schemas"]["CaseBatch"] | null;
@@ -22058,6 +22237,10 @@ export interface components {
     PickFilesEffect: {
       directories?: boolean;
     };
+    PlanAgentImportRequest: {
+      name?: string;
+      source_id: string;
+    };
     Precheck: {
       filter?: components["schemas"]["FilterRule"][];
       kind: string;
@@ -26147,6 +26330,7 @@ export interface components {
       inspection_builtins: string[];
       max_active_instances: number;
       max_proposals: number;
+      memory_tidy: boolean;
       /** Format: int64 */
       monthly_token_limit: number;
       /** Format: double */
@@ -26176,6 +26360,7 @@ export interface components {
       inspection?: components["schemas"]["SettingsInspectionPattern"][] | null;
       max_active_instances?: number | null;
       max_proposals?: number | null;
+      memory_tidy?: boolean | null;
       /** Format: int64 */
       monthly_token_limit?: number | null;
       /** Format: double */
@@ -33581,6 +33766,223 @@ export interface operations {
       };
     };
   };
+  planAgentImport: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PlanAgentImportRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentImportPlan"];
+        };
+      };
+      /** @description Invalid import selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Only a person can import agents */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Unknown source or expired plan */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Agent name in use or source changed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentImportConflict"];
+        };
+      };
+      /** @description Agent import unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  applyAgentImport: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Agent import plan ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ApplyAgentImportRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentImportResult"];
+        };
+      };
+      /** @description Invalid import selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Only a person can import agents */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Unknown source or expired plan */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Agent name in use or source changed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentImportConflict"];
+        };
+      };
+      /** @description Agent import unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listAgentImportSources: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentImportSources"];
+        };
+      };
+      /** @description Invalid import selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Only a person can import agents */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Unknown source or expired plan */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Agent name in use or source changed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentImportConflict"];
+        };
+      };
+      /** @description Agent import unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   listAgentInstances: {
     parameters: {
       query?: {
@@ -40754,6 +41156,208 @@ export interface operations {
       path: {
         /** @description Agent name */
         name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentMemoryDocument"];
+        };
+      };
+      /** @description Invalid request or profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Caller identity is missing or stale */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Caller cannot access this agent memory */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Agent, workspace or revision not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description agent_memory_conflict: reload the current digest */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description agent_not_always_on, agent_memory_entry_too_large, agent_memory_budget_exceeded or invalid input */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Memory persistence failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Memory service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listAgentMemoryChanges: {
+    parameters: {
+      query?: {
+        /** @description Workspace selecting the agent definition */
+        workspace?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Agent name */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentMemoryChangesResponse"];
+        };
+      };
+      /** @description Invalid request or profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Caller identity is missing or stale */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Caller cannot access this agent memory */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Agent, workspace or revision not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description agent_memory_conflict: reload the current digest */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description agent_not_always_on, agent_memory_entry_too_large, agent_memory_budget_exceeded or invalid input */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Memory persistence failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Memory service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  undoAgentMemoryChange: {
+    parameters: {
+      query?: {
+        /** @description Workspace selecting the agent definition */
+        workspace?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Agent name */
+        name: string;
+        /** @description Memory change ID */
+        id: string;
       };
       cookie?: never;
     };

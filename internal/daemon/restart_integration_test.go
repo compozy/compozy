@@ -1192,7 +1192,252 @@ func TestBootMarksRestartOperationReadyAfterFreshDaemonInfo(t *testing.T) {
 	})
 }
 
+type interruptedMemoryJournal struct {
+	agentmemory.Ledger
+	beforeWrite bool
+}
+
+func (l interruptedMemoryJournal) StageMemoryChange(key agentmemory.Key, r *agentmemory.Record) error {
+	if err := l.Ledger.StageMemoryChange(key, r); err != nil {
+		return err
+	}
+	if l.beforeWrite {
+		return agentmemory.ErrConflict
+	}
+	return nil
+}
+
+func (l interruptedMemoryJournal) ApplyMemoryChange(agentmemory.Key, *agentmemory.Record) error {
+	return agentmemory.ErrConflict
+}
+
 func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
+	// IT-029: the import receipt commits the agent. Only its new notes belong to the undo.
+	for _, beforeWrite := range []bool{true, false} {
+		t.Run(
+			fmt.Sprintf("Should finish an import once after a stop with beforeWrite=%t", beforeWrite),
+			func(t *testing.T) {
+				t.Parallel()
+				home := t.TempDir()
+				repo := openDaemonTestGlobalDB(t).Instances()
+				key := agentmemory.Key{ProfileID: store.DefaultProfileID, Origin: "user", Agent: "imported"}
+				now := time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC)
+				mem := agentmemory.NewStore(home)
+				mem.BindLedger(repo)
+				before, err := mem.AddRule(key, "Preserve this rule")
+				if err != nil {
+					t.Fatal(err)
+				}
+				agentDir := filepath.Join(home, "agents", key.Agent)
+				if err := os.MkdirAll(agentDir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				marker := filepath.Join(agentDir, "import.json")
+				receipt, err := json.Marshal(
+					map[string]any{"profile": key.ProfileID, "generation": "batch-one", "date": now},
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				mem.BindLedger(interruptedMemoryJournal{Ledger: repo, beforeWrite: beforeWrite})
+				after := before.Content + "- 2026-12-29 · general · First\n- 2026-12-30 · general · Second\n"
+				if err := mem.PublishImport(key, before.Content, after, "batch-one", func() error {
+					return os.WriteFile(marker, receipt, 0o600)
+				}); err != nil {
+					t.Fatal(err)
+				}
+				restarted := agentmemory.NewStore(home)
+				restarted.BindLedger(repo)
+				versions, err := restarted.History(key)
+				if err != nil || len(versions) != 3 {
+					t.Fatalf("revisions: %v, %v", versions, err)
+				}
+				doc, err := restarted.Read(key)
+				if err != nil || doc.Content != after || versions[2].Digest != doc.Digest || len(doc.Entries) != 2 {
+					t.Fatalf("import: %+v, %v", doc, err)
+				}
+				for _, entry := range doc.Entries {
+					if entry.Learned || len(entry.Sources) != 1 || entry.Sources[0].ImportID != "batch-one" {
+						t.Fatalf("source: %+v", entry)
+					}
+				}
+				changes, err := restarted.Changes(key)
+				if err != nil || len(changes) != 2 || len(changes[0].After) != 2 || !changes[0].CanUndo {
+					t.Fatalf("changes: %v, %v", changes, err)
+				}
+				if _, err := restarted.Add(key, now, "Global", "Later", ""); err != nil {
+					t.Fatal(err)
+				}
+				got, err := restarted.Undo(key, changes[0].ID)
+				if err != nil || got.Content != before.Content+"- 2026-12-30 · Global · Later\n" {
+					t.Fatalf("undo: %+v, %v", got, err)
+				}
+				if extra, err := repo.ExtraMemorySources(key); err != nil || len(extra) != 0 {
+					t.Fatalf("extra sources: %v, %v", extra, err)
+				}
+				if raw, err := os.ReadFile(marker); err != nil || !bytes.Equal(receipt, raw) {
+					t.Fatal("undo changed the import receipt")
+				}
+			},
+		)
+	}
+	t.Run("Should start with a damaged memory and recover other agents", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		home := t.TempDir()
+		repo := openDaemonTestGlobalDB(t).Instances()
+		memory := agentmemory.NewStore(home)
+		memory.BindLedger(interruptedMemoryJournal{Ledger: repo})
+		bad := agentmemory.Key{ProfileID: store.DefaultProfileID, Origin: "user", Agent: "broken"}
+		good := bad
+		good.Agent = "working"
+		for _, key := range []agentmemory.Key{bad, good} {
+			if _, err := memory.Add(
+				key,
+				time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC),
+				"Global",
+				"private note",
+				"",
+			); !errors.Is(
+				err,
+				agentmemory.ErrConflict,
+			) {
+				t.Fatalf("stop: %v", err)
+			}
+		}
+		path := filepath.Join(home, "agent-memory", bad.ProfileID, bad.Origin, bad.Agent, "MEMORY.md")
+		if err := os.Rename(path, path+".bak"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		var warnings bytes.Buffer
+		state := &bootState{
+			agentMemory: agentmemory.NewStore(home),
+			logger:      slog.New(slog.NewTextHandler(&warnings, nil)),
+		}
+		bootMemoryJournal(ctx, state, repo)
+		if !strings.Contains(warnings.String(), bad.Agent) || strings.Contains(warnings.String(), "private note") {
+			t.Fatalf("recovery warning: %s", warnings.String())
+		}
+		if _, err := state.agentMemory.Read(bad); err == nil {
+			t.Fatal("damaged file became readable")
+		}
+		if pending, err := repo.PendingMemoryKeys(ctx); err != nil || len(pending) != 1 || pending[0] != bad {
+			t.Fatalf("pending keys: %v, %v", pending, err)
+		}
+		if history, err := state.agentMemory.Changes(good); err != nil || len(history) != 1 {
+			t.Fatalf("other agent: %v, %v", history, err)
+		}
+	})
+	// IT-029: reconcile a staged record against the files before an agent can read memory.
+	for _, stop := range []string{"staged", "archive", "published", "editor"} {
+		t.Run("Should reconcile a memory change after a stop at "+stop, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			home := t.TempDir()
+			repo := openDaemonTestGlobalDB(t).Instances()
+			key := agentmemory.Key{ProfileID: store.DefaultProfileID, Origin: "workspace-one", Agent: "coder"}
+			now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+			memory := agentmemory.NewStore(home)
+			memory.BindLedger(repo)
+			for i := range 10 {
+				text := fmt.Sprintf("Fact %d", min(i, 8))
+				proposal := agentmemory.Learning{Action: "add", TurnID: strconv.Itoa(i), Text: text, Quote: text}
+				if err := memory.Learn(key, now.AddDate(0, 0, i), "main", text, proposal, true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before, err := memory.Read(key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			memory.BindLedger(interruptedMemoryJournal{Ledger: repo, beforeWrite: stop == "staged"})
+			if err := memory.Tidy(ctx, key, now, nil); !errors.Is(err, agentmemory.ErrConflict) {
+				t.Fatalf("stop = %v", err)
+			}
+			want := before.Content
+			if stop == "editor" {
+				want += "Personal edit\n"
+			}
+			if stop == "archive" || stop == "editor" {
+				path := filepath.Join(home, "agent-memory", key.ProfileID, key.Origin, key.Agent, "MEMORY.md")
+				if err := os.WriteFile(path, []byte(want), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			restarted := agentmemory.NewStore(home)
+			restarted.BindLedger(repo)
+			if err := restarted.Recover(ctx); err != nil {
+				t.Fatal(err)
+			}
+			pending, err := repo.PendingMemoryKeys(ctx)
+			if err != nil || len(pending) != 0 {
+				t.Fatalf("pending = %v, %v", pending, err)
+			}
+			doc, err := restarted.Read(key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			archived, err := restarted.Archive(key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			changes, err := restarted.Changes(key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stop == "published" {
+				if len(doc.Entries) != 9 || len(doc.Entries[8].Sources) != 2 || len(archived.Entries) != 1 ||
+					len(changes) != 11 ||
+					!changes[0].CanUndo {
+					t.Fatalf("incomplete change: %+v", changes)
+				}
+				restored, err := restarted.Undo(key, changes[0].ID)
+				if err != nil || restored.Content != before.Content || len(restored.Entries[8].Sources) != 1 {
+					t.Fatalf("undo: %+v, %v", restored, err)
+				}
+				if _, err := restarted.Undo(key, changes[0].ID); !errors.Is(err, agentmemory.ErrAlreadyBack) {
+					t.Fatalf("second undo = %v", err)
+				}
+			} else if doc.Content != want || archived.Content != "" || len(changes) != 10 {
+				t.Fatalf("partial change: %+v, %+v", doc, archived)
+			}
+			other := key
+			other.Origin = "workspace-two"
+			if got, err := restarted.Changes(other); err != nil || len(got) != 0 {
+				t.Fatalf("other scope: %v, %v", got, err)
+			}
+		})
+	}
+	t.Run("Should discard a stale memory plan after a concurrent edit", func(t *testing.T) {
+		t.Parallel()
+		key := agentmemory.Key{ProfileID: store.DefaultProfileID, Origin: "user", Agent: "coder"}
+		s := agentmemory.NewStore(t.TempDir())
+		s.BindLedger(openDaemonTestGlobalDB(t).Instances())
+		now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+		for i := range 10 {
+			if _, err := s.Add(key, now, "Global", fmt.Sprintf("Note %d", min(i, 8)), ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := s.Tidy(
+			t.Context(),
+			key,
+			now,
+			func(context.Context, agentmemory.Key, []agentmemory.Candidate) ([]agentmemory.Pair, error) {
+				_, err := s.Add(key, now, "Global", "Concurrent edit", "")
+				return nil, err
+			},
+		); err != nil {
+			t.Fatal(err)
+		}
+		doc, err := s.Read(key)
+		if err != nil || len(doc.Entries) != 11 || !strings.Contains(doc.Content, "Concurrent edit") {
+			t.Fatalf("lost update: %+v, %v", doc, err)
+		}
+	})
 	t.Run("Should keep extraction pending until a compatible provider is selected", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

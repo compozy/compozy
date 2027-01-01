@@ -6,7 +6,7 @@ import { Button, Eyebrow, HelpTip, Pill } from "@compozy/ui";
 import { COMPANION_COPY } from "./companion-copy";
 import type { DayCardData } from "./day";
 import { DayGroups } from "./day-list";
-import { useDraftCopy } from "./locale";
+import { useDraftCopy } from "./hooks/use-draft-copy";
 
 const NOTICE_LIMIT = 6;
 

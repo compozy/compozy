@@ -514,6 +514,69 @@ export type AgentIdentityPayload = {
   session_id: string;
 };
 
+export type AgentImportConflict = {
+  code: string;
+  error: string;
+  plan?: AgentImportPlan | null;
+};
+
+export type AgentImportItem = {
+  entered: boolean;
+  id: string;
+  kind: "instructions" | "note" | "routine" | "skill" | "heartbeat" | "excluded";
+  reason:
+    | "included"
+    | "secret"
+    | "suspicious"
+    | "critical"
+    | "memory_limit"
+    | "unsupported_schedule"
+    | "script"
+    | "chained"
+    | "bundled"
+    | "permissions"
+    | "channels"
+    | "credentials"
+    | "history"
+    | "settings"
+    | "unsupported"
+    | "too_large"
+    | "existing"
+    | "schedule_changed";
+  rule?: string;
+  schedule?: ScheduleSpec | null;
+  secret_lines: number;
+  selectable: boolean;
+  selected: boolean;
+  text?: string;
+  title: string;
+};
+
+export type AgentImportPlan = {
+  agent: string;
+  digest: string;
+  expires_at: string;
+  id: string;
+  items: Array<AgentImportItem>;
+  secret_lines: number;
+  source: Candidate;
+};
+
+export type AgentImportResult = {
+  agent: string;
+  catalog_pending?: boolean;
+  failed_routines: Array<string>;
+  paused_routines: number;
+  provenance_pending?: boolean;
+  source_may_still_run: boolean;
+};
+
+export type AgentImportSources = {
+  computer: string;
+  sources: Array<Candidate>;
+  unreadable: Array<"hermes" | "openclaw" | "openbot">;
+};
+
 export type AgentInstanceAdoptRequest = {
   agent: string;
   session_id: string;
@@ -1040,6 +1103,24 @@ export type AgentMemoryBudget = {
   max_lines: number;
 };
 
+export type AgentMemoryChange = {
+  after: Array<string>;
+  archive_after: Array<string>;
+  archive_before: Array<string>;
+  author: string;
+  before: Array<string>;
+  can_undo: boolean;
+  created_at: number;
+  id: string;
+  kind: string;
+  undo_reason?: string;
+  undone: boolean;
+};
+
+export type AgentMemoryChangesResponse = {
+  changes: Array<AgentMemoryChange>;
+};
+
 export type AgentMemoryDocument = {
   budget: AgentMemoryBudget;
   content: string;
@@ -1056,6 +1137,7 @@ export type AgentMemoryEntry = {
   entry_digest: string;
   learned: boolean;
   session_id?: string;
+  sources?: Array<AgentMemorySource>;
   text: string;
   turn_id?: string;
 };
@@ -1103,6 +1185,12 @@ export type AgentMemorySearchResult = {
   session_id?: string;
   source: string;
   text: string;
+};
+
+export type AgentMemorySource = {
+  import_id?: string;
+  session_id?: string;
+  turn_id?: string;
 };
 
 export type AgentMemoryValidateRequest = {
@@ -1542,6 +1630,11 @@ export type AppTokenRevokeResponse = {
 
 export type AppTokensResponse = {
   app_tokens: Array<AppTokenPayload>;
+};
+
+export type ApplyAgentImportRequest = {
+  digest: string;
+  selection: Array<string>;
 };
 
 export type Approval = {
@@ -2052,6 +2145,12 @@ export type CancelComputerMoveResponse = {
 
 export type CancelWorktreeExitActionRequest = {
   op_id: string;
+};
+
+export type Candidate = {
+  id: string;
+  name: string;
+  product: "hermes" | "openclaw" | "openbot";
 };
 
 export type Case = {
@@ -9948,6 +10047,11 @@ export type PickFilesEffect = {
   directories?: boolean;
 };
 
+export type PlanAgentImportRequest = {
+  name?: string;
+  source_id: string;
+};
+
 export type Precheck = {
   filter?: Array<FilterRule>;
   kind: string;
@@ -13979,6 +14083,7 @@ export type SettingsAlwaysOnConfigPayload = {
   inspection_builtins: Array<string>;
   max_active_instances: number;
   max_proposals: number;
+  memory_tidy: boolean;
   monthly_token_limit: number;
   monthly_usd_limit: number;
   push_enabled: boolean;
@@ -14005,6 +14110,7 @@ export type SettingsAlwaysOnPatch = {
   inspection?: Array<SettingsInspectionPattern> | null;
   max_active_instances?: number | null;
   max_proposals?: number | null;
+  memory_tidy?: boolean | null;
   monthly_token_limit?: number | null;
   monthly_usd_limit?: number | null;
   quiet_hours?: string | null;
@@ -20302,6 +20408,157 @@ export type RevokeAccountTokenResponses = {
 export type RevokeAccountTokenResponse =
   RevokeAccountTokenResponses[keyof RevokeAccountTokenResponses];
 
+export type PlanAgentImportData = {
+  /**
+   * JSON request body
+   */
+  body: PlanAgentImportRequest;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-imports/plans";
+};
+
+export type PlanAgentImportErrors = {
+  /**
+   * Invalid import selection
+   */
+  400: ErrorPayload;
+  /**
+   * Only a person can import agents
+   */
+  403: ErrorPayload;
+  /**
+   * Unknown source or expired plan
+   */
+  404: ErrorPayload;
+  /**
+   * Agent name in use or source changed
+   */
+  409: AgentImportConflict;
+  /**
+   * Agent import unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type PlanAgentImportError = PlanAgentImportErrors[keyof PlanAgentImportErrors];
+
+export type PlanAgentImportResponses = {
+  /**
+   * OK
+   */
+  200: AgentImportPlan;
+};
+
+export type PlanAgentImportResponse = PlanAgentImportResponses[keyof PlanAgentImportResponses];
+
+export type ApplyAgentImportData = {
+  /**
+   * JSON request body
+   */
+  body: ApplyAgentImportRequest;
+  path: {
+    /**
+     * Agent import plan ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-imports/plans/{id}/apply";
+};
+
+export type ApplyAgentImportErrors = {
+  /**
+   * Invalid import selection
+   */
+  400: ErrorPayload;
+  /**
+   * Only a person can import agents
+   */
+  403: ErrorPayload;
+  /**
+   * Unknown source or expired plan
+   */
+  404: ErrorPayload;
+  /**
+   * Agent name in use or source changed
+   */
+  409: AgentImportConflict;
+  /**
+   * Agent import unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ApplyAgentImportError = ApplyAgentImportErrors[keyof ApplyAgentImportErrors];
+
+export type ApplyAgentImportResponses = {
+  /**
+   * OK
+   */
+  200: AgentImportResult;
+};
+
+export type ApplyAgentImportResponse = ApplyAgentImportResponses[keyof ApplyAgentImportResponses];
+
+export type ListAgentImportSourcesData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-imports/sources";
+};
+
+export type ListAgentImportSourcesErrors = {
+  /**
+   * Invalid import selection
+   */
+  400: ErrorPayload;
+  /**
+   * Only a person can import agents
+   */
+  403: ErrorPayload;
+  /**
+   * Unknown source or expired plan
+   */
+  404: ErrorPayload;
+  /**
+   * Agent name in use or source changed
+   */
+  409: AgentImportConflict;
+  /**
+   * Agent import unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListAgentImportSourcesError =
+  ListAgentImportSourcesErrors[keyof ListAgentImportSourcesErrors];
+
+export type ListAgentImportSourcesResponses = {
+  /**
+   * OK
+   */
+  200: AgentImportSources;
+};
+
+export type ListAgentImportSourcesResponse =
+  ListAgentImportSourcesResponses[keyof ListAgentImportSourcesResponses];
+
 export type ListAgentInstancesData = {
   body?: never;
   path?: never;
@@ -25489,6 +25746,148 @@ export type GetAgentMemoryArchiveResponses = {
 
 export type GetAgentMemoryArchiveResponse =
   GetAgentMemoryArchiveResponses[keyof GetAgentMemoryArchiveResponses];
+
+export type ListAgentMemoryChangesData = {
+  body?: never;
+  path: {
+    /**
+     * Agent name
+     */
+    name: string;
+  };
+  query?: {
+    /**
+     * Workspace selecting the agent definition
+     */
+    workspace?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agents/{name}/memory/changes";
+};
+
+export type ListAgentMemoryChangesErrors = {
+  /**
+   * Invalid request or profile selection
+   */
+  400: ErrorPayload;
+  /**
+   * Caller identity is missing or stale
+   */
+  401: ErrorPayload;
+  /**
+   * Caller cannot access this agent memory
+   */
+  403: ErrorPayload;
+  /**
+   * Agent, workspace or revision not found
+   */
+  404: ErrorPayload;
+  /**
+   * agent_memory_conflict: reload the current digest
+   */
+  409: ErrorPayload;
+  /**
+   * agent_not_always_on, agent_memory_entry_too_large, agent_memory_budget_exceeded or invalid input
+   */
+  422: ErrorPayload;
+  /**
+   * Memory persistence failed
+   */
+  500: ErrorPayload;
+  /**
+   * Memory service unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListAgentMemoryChangesError =
+  ListAgentMemoryChangesErrors[keyof ListAgentMemoryChangesErrors];
+
+export type ListAgentMemoryChangesResponses = {
+  /**
+   * OK
+   */
+  200: AgentMemoryChangesResponse;
+};
+
+export type ListAgentMemoryChangesResponse =
+  ListAgentMemoryChangesResponses[keyof ListAgentMemoryChangesResponses];
+
+export type UndoAgentMemoryChangeData = {
+  body?: never;
+  path: {
+    /**
+     * Agent name
+     */
+    name: string;
+    /**
+     * Memory change ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Workspace selecting the agent definition
+     */
+    workspace?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agents/{name}/memory/changes/{id}/undo";
+};
+
+export type UndoAgentMemoryChangeErrors = {
+  /**
+   * Invalid request or profile selection
+   */
+  400: ErrorPayload;
+  /**
+   * Caller identity is missing or stale
+   */
+  401: ErrorPayload;
+  /**
+   * Caller cannot access this agent memory
+   */
+  403: ErrorPayload;
+  /**
+   * Agent, workspace or revision not found
+   */
+  404: ErrorPayload;
+  /**
+   * agent_memory_conflict: reload the current digest
+   */
+  409: ErrorPayload;
+  /**
+   * agent_not_always_on, agent_memory_entry_too_large, agent_memory_budget_exceeded or invalid input
+   */
+  422: ErrorPayload;
+  /**
+   * Memory persistence failed
+   */
+  500: ErrorPayload;
+  /**
+   * Memory service unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type UndoAgentMemoryChangeError =
+  UndoAgentMemoryChangeErrors[keyof UndoAgentMemoryChangeErrors];
+
+export type UndoAgentMemoryChangeResponses = {
+  /**
+   * OK
+   */
+  200: AgentMemoryDocument;
+};
+
+export type UndoAgentMemoryChangeResponse =
+  UndoAgentMemoryChangeResponses[keyof UndoAgentMemoryChangeResponses];
 
 export type RemoveAgentMemoryData = {
   /**

@@ -11539,6 +11539,31 @@ func TestFirstTaskHandlers(t *testing.T) {
 	})
 }
 
+// IT-030. Reject callers before inspecting local assistant folders.
+func TestAgentImportHandlers(t *testing.T) {
+	t.Parallel()
+	t.Run("Should refuse a session on every import route", func(t *testing.T) {
+		t.Parallel()
+		fixture := newHandlerFixture(
+			t,
+			&testutil.StubSessionManager{},
+			testutil.StubObserver{},
+			testutil.StubWorkspaceService{},
+		)
+		core.RegisterAgentImportRoutes(fixture.Engine.Group("/api"), fixture.Handlers)
+		for _, route := range []string{"GET /sources", "POST /plans", "POST /plans/preview/apply"} {
+			method, path, _ := strings.Cut(route, " ")
+			r := httptest.NewRequestWithContext(t.Context(), method, "/api/agent-imports"+path, nil)
+			r.Header.Set(agentidentity.HeaderShellSession, "S16")
+			rec := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(rec, r)
+			if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "person_only") {
+				t.Fatalf("%s status=%d body=%s", route, rec.Code, rec.Body)
+			}
+		}
+	})
+}
+
 // IT-028. Project and profile restrictions apply before the page and its counts.
 func TestAgentDeliveryHandlers(t *testing.T) {
 	t.Parallel()

@@ -6,7 +6,6 @@ import type { LucideIcon } from "@compozy/ui/icons";
 import {
   AlertCircle,
   Archive,
-  ArrowRight,
   Bot,
   ChevronRight,
   Clock,
@@ -17,7 +16,6 @@ import {
   RotateCcw,
   SkipForward,
 } from "@compozy/ui/icons";
-import { Link } from "@tanstack/react-router";
 
 import { Button, Empty, SkeletonRegion, StateGlyph, Time, cn } from "@compozy/ui";
 
@@ -34,6 +32,8 @@ import {
   RUN_ROW_GRID,
   RUN_ROW_RESULT,
 } from "./automation-run-list-classes";
+import { AutomationQuietRun } from "./automation-quiet-run";
+import { AutomationRunLinkButton } from "./automation-run-link";
 import { AutomationRunRowsSkeleton } from "./automation-run-list-skeleton";
 import { AutomationDetailSection } from "./automation-detail-section";
 
@@ -46,19 +46,6 @@ const RUN_ICONS = {
   skip: SkipForward,
   clock: Clock,
 } as const satisfies Record<AutomationRunIcon, LucideIcon>;
-
-function runLinkProps(link: NonNullable<AutomationRunView["link"]>) {
-  switch (link.kind) {
-    case "loop-run":
-      return {
-        to: "/loop-runs/$runId",
-        params: { runId: link.id },
-        search: link.workspaceId ? { workspace: link.workspaceId } : {},
-      } as const;
-    case "session":
-      return { to: "/session/$id", params: { id: link.id } } as const;
-  }
-}
 
 interface RunDrawerActionsProps extends Omit<ComponentProps<"div">, "children"> {
   view: AutomationRunView;
@@ -77,16 +64,7 @@ function RunDrawerActions({ view, onSetUpRetries, className, ...props }: RunDraw
   return (
     <div className={cn("mt-2.5 flex flex-wrap items-center gap-2", className)} {...props}>
       {view.link ? (
-        <Button
-          data-testid={`automation-run-open-${view.id}`}
-          nativeButton={false}
-          render={<Link {...runLinkProps(view.link)} />}
-          size="xs"
-          variant="neutral"
-        >
-          <ArrowRight />
-          {view.link.label}
-        </Button>
+        <AutomationRunLinkButton data-testid={`automation-run-open-${view.id}`} link={view.link} />
       ) : null}
       {retries ? (
         <Button
@@ -279,15 +257,19 @@ function RunListRows({
   const [openRunId, setOpenRunId] = useState<string | null>(null);
   return (
     <ul className={RUN_LIST_GRID} data-testid="automation-run-list-rows">
-      {views.map(view => (
-        <RunRow
-          key={view.id}
-          onOpenToggle={() => setOpenRunId(previous => (previous === view.id ? null : view.id))}
-          onSetUpRetries={onSetUpRetries}
-          open={openRunId === view.id}
-          view={view}
-        />
-      ))}
+      {views.map(view =>
+        view.quiet ? (
+          <AutomationQuietRun key={view.id} quiet={view.quiet} view={view} />
+        ) : (
+          <RunRow
+            key={view.id}
+            onOpenToggle={() => setOpenRunId(previous => (previous === view.id ? null : view.id))}
+            onSetUpRetries={onSetUpRetries}
+            open={openRunId === view.id}
+            view={view}
+          />
+        )
+      )}
     </ul>
   );
 }

@@ -16,7 +16,7 @@ import {
 } from "@compozy/ui";
 
 import { COMPANION_COPY } from "./companion-copy";
-import { useDraftCopy } from "./locale";
+import { useDraftCopy } from "./hooks/use-draft-copy";
 import type { Expects } from "./waits";
 import { NOW } from "./world";
 

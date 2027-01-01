@@ -8,6 +8,20 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
+// A fast replay can finish while its receipt still shows a pending wait. The last of the receipt
+// and the permit release must let an idle child settle with the answer of the replay.
+func (m *Manager) refreshQuotaReplay(child *Session) {
+	ctx := m.fallbackLifecycleContext()
+	m.refreshQuotaWaitSession(ctx, child)
+	info, active := child.LiveInfo()
+	if !active || !isSubagentLineage(info.Lineage) || info.Prompting || info.QuotaWait.IsActiveWait() {
+		return
+	}
+	if service := m.subagentService(); service != nil {
+		m.logSubagentError("quota_replay", child.ID, nil, service.OnChildSettled(ctx, child.ID))
+	}
+}
+
 // settleCanceledQuotaWait gives the parent of a child its result after a person ended the quota wait of the
 // child. No other transition settles an idle or stopped child. A queued message keeps the delegate open,
 // because the turn of that message settles it.

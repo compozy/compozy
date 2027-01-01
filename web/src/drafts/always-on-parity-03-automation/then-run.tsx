@@ -15,20 +15,11 @@ import {
   type RadioCardGroupOption,
 } from "@compozy/ui";
 
-import { useDraftCopy } from "../always-on-parity-shared/locale";
+import { useDraftCopy } from "../always-on-parity-shared/hooks/use-draft-copy";
 import { AUTOMATION_COPY } from "./copy";
+import { BLOCKED, type ThenRunState } from "./then-run-state";
 
-export type ThenRunState = "chosen" | "needs-permission" | "missing" | "empty";
-
-export const THEN_RUN_ACTION: Record<ThenRunState, string> = {
-  chosen: "draft-replies",
-  "needs-permission": "credit-shipping",
-  missing: "gone",
-  empty: "none",
-};
-
-/** The only action of the example that the person has not allowed yet. */
-export const BLOCKED = "credit-shipping";
+const CARD = { className: "px-3.5 py-3", titleClassName: "whitespace-normal" };
 
 export function ThenRun({
   state,
@@ -40,12 +31,10 @@ export function ThenRun({
   onAction: (action: string) => void;
 }) {
   const t = useDraftCopy(AUTOMATION_COPY);
-
-  const card = { className: "px-3.5 py-3", titleClassName: "whitespace-normal" };
   const options: RadioCardGroupOption<string>[] = [
-    { ...card, value: "none", title: t.nothing, description: t.nothingLine },
+    { ...CARD, value: "none", title: t.nothing, description: t.nothingLine },
     ...t.actions.map(item => ({
-      ...card,
+      ...CARD,
       value: item.id,
       title: item.title,
       description: item.line,
@@ -62,7 +51,7 @@ export function ThenRun({
     ...(state === "missing"
       ? [
           {
-            ...card,
+            ...CARD,
             value: "gone",
             title: t.actionGone,
             description: t.actionGoneLine,

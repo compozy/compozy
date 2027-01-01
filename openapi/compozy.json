@@ -1861,6 +1861,221 @@
         ],
         "type": "object"
       },
+      "AgentImportConflict": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "plan": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AgentImportPlan"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "error"
+        ],
+        "type": "object"
+      },
+      "AgentImportItem": {
+        "properties": {
+          "entered": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "instructions",
+              "note",
+              "routine",
+              "skill",
+              "heartbeat",
+              "excluded"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "included",
+              "secret",
+              "suspicious",
+              "critical",
+              "memory_limit",
+              "unsupported_schedule",
+              "script",
+              "chained",
+              "bundled",
+              "permissions",
+              "channels",
+              "credentials",
+              "history",
+              "settings",
+              "unsupported",
+              "too_large",
+              "existing",
+              "schedule_changed"
+            ],
+            "type": "string"
+          },
+          "rule": {
+            "type": "string"
+          },
+          "schedule": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScheduleSpec"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "secret_lines": {
+            "type": "integer"
+          },
+          "selectable": {
+            "type": "boolean"
+          },
+          "selected": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "entered",
+          "id",
+          "kind",
+          "reason",
+          "secret_lines",
+          "selectable",
+          "selected",
+          "title"
+        ],
+        "type": "object"
+      },
+      "AgentImportPlan": {
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AgentImportItem"
+            },
+            "type": "array"
+          },
+          "secret_lines": {
+            "type": "integer"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Candidate"
+          }
+        },
+        "required": [
+          "agent",
+          "digest",
+          "expires_at",
+          "id",
+          "items",
+          "secret_lines",
+          "source"
+        ],
+        "type": "object"
+      },
+      "AgentImportResult": {
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "catalog_pending": {
+            "type": "boolean"
+          },
+          "failed_routines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "paused_routines": {
+            "type": "integer"
+          },
+          "provenance_pending": {
+            "type": "boolean"
+          },
+          "source_may_still_run": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "agent",
+          "failed_routines",
+          "paused_routines",
+          "source_may_still_run"
+        ],
+        "type": "object"
+      },
+      "AgentImportSources": {
+        "properties": {
+          "computer": {
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/Candidate"
+            },
+            "type": "array"
+          },
+          "unreadable": {
+            "items": {
+              "enum": [
+                "hermes",
+                "openclaw",
+                "openbot"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "computer",
+          "sources",
+          "unreadable"
+        ],
+        "type": "object"
+      },
       "AgentInstanceAdoptRequest": {
         "properties": {
           "agent": {
@@ -3961,6 +4176,83 @@
         ],
         "type": "object"
       },
+      "AgentMemoryChange": {
+        "properties": {
+          "after": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "archive_after": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "archive_before": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "author": {
+            "type": "string"
+          },
+          "before": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "can_undo": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "undo_reason": {
+            "type": "string"
+          },
+          "undone": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "after",
+          "archive_after",
+          "archive_before",
+          "author",
+          "before",
+          "can_undo",
+          "created_at",
+          "id",
+          "kind",
+          "undone"
+        ],
+        "type": "object"
+      },
+      "AgentMemoryChangesResponse": {
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/AgentMemoryChange"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "changes"
+        ],
+        "type": "object"
+      },
       "AgentMemoryDocument": {
         "properties": {
           "budget": {
@@ -4011,6 +4303,12 @@
           },
           "session_id": {
             "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/AgentMemorySource"
+            },
+            "type": "array"
           },
           "text": {
             "type": "string"
@@ -4161,6 +4459,20 @@
           "source",
           "text"
         ],
+        "type": "object"
+      },
+      "AgentMemorySource": {
+        "properties": {
+          "import_id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "turn_id": {
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "AgentMemoryValidateRequest": {
@@ -5798,6 +6110,24 @@
         },
         "required": [
           "app_tokens"
+        ],
+        "type": "object"
+      },
+      "ApplyAgentImportRequest": {
+        "properties": {
+          "digest": {
+            "type": "string"
+          },
+          "selection": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "digest",
+          "selection"
         ],
         "type": "object"
       },
@@ -7641,6 +7971,30 @@
         },
         "required": [
           "op_id"
+        ],
+        "type": "object"
+      },
+      "Candidate": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "product": {
+            "enum": [
+              "hermes",
+              "openclaw",
+              "openbot"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "product"
         ],
         "type": "object"
       },
@@ -36361,6 +36715,20 @@
         },
         "type": "object"
       },
+      "PlanAgentImportRequest": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id"
+        ],
+        "type": "object"
+      },
       "Precheck": {
         "properties": {
           "filter": {
@@ -51745,6 +52113,9 @@
           "max_proposals": {
             "type": "integer"
           },
+          "memory_tidy": {
+            "type": "boolean"
+          },
           "monthly_token_limit": {
             "format": "int64",
             "type": "integer"
@@ -51802,6 +52173,7 @@
           "inspection_builtins",
           "max_active_instances",
           "max_proposals",
+          "memory_tidy",
           "monthly_token_limit",
           "monthly_usd_limit",
           "push_enabled",
@@ -51865,6 +52237,10 @@
           "max_proposals": {
             "nullable": true,
             "type": "integer"
+          },
+          "memory_tidy": {
+            "nullable": true,
+            "type": "boolean"
           },
           "monthly_token_limit": {
             "format": "int64",
@@ -72401,6 +72777,295 @@
         ]
       }
     },
+    "/api/agent-imports/plans": {
+      "post": {
+        "operationId": "planAgentImport",
+        "parameters": [
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanAgentImportRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentImportPlan"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid import selection"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Only a person can import agents"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Unknown source or expired plan"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentImportConflict"
+                }
+              }
+            },
+            "description": "Agent name in use or source changed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Agent import unavailable"
+          }
+        },
+        "summary": "Preview an agent import",
+        "tags": [
+          "agents"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/agent-imports/plans/{id}/apply": {
+      "post": {
+        "operationId": "applyAgentImport",
+        "parameters": [
+          {
+            "description": "Agent import plan ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyAgentImportRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentImportResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid import selection"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Only a person can import agents"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Unknown source or expired plan"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentImportConflict"
+                }
+              }
+            },
+            "description": "Agent name in use or source changed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Agent import unavailable"
+          }
+        },
+        "summary": "Import selected items with routines paused",
+        "tags": [
+          "agents"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/agent-imports/sources": {
+      "get": {
+        "operationId": "listAgentImportSources",
+        "parameters": [
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentImportSources"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid import selection"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Only a person can import agents"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Unknown source or expired plan"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentImportConflict"
+                }
+              }
+            },
+            "description": "Agent name in use or source changed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Agent import unavailable"
+          }
+        },
+        "summary": "List local agents available for import",
+        "tags": [
+          "agents"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
     "/api/agent-instances": {
       "get": {
         "operationId": "listAgentInstances",
@@ -82485,6 +83150,283 @@
           }
         },
         "summary": "Read archived agent memory (experimental)",
+        "tags": [
+          "agents"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ],
+        "x-stability": "experimental"
+      }
+    },
+    "/api/agents/{name}/memory/changes": {
+      "get": {
+        "operationId": "listAgentMemoryChanges",
+        "parameters": [
+          {
+            "description": "Agent name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Workspace selecting the agent definition",
+            "in": "query",
+            "name": "workspace",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentMemoryChangesResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid request or profile selection"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Caller identity is missing or stale"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Caller cannot access this agent memory"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Agent, workspace or revision not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "agent_memory_conflict: reload the current digest"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "agent_not_always_on, agent_memory_entry_too_large, agent_memory_budget_exceeded or invalid input"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Memory persistence failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Memory service unavailable"
+          }
+        },
+        "summary": "List the last 200 memory changes (experimental)",
+        "tags": [
+          "agents"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ],
+        "x-stability": "experimental"
+      }
+    },
+    "/api/agents/{name}/memory/changes/{id}/undo": {
+      "post": {
+        "operationId": "undoAgentMemoryChange",
+        "parameters": [
+          {
+            "description": "Agent name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Memory change ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Workspace selecting the agent definition",
+            "in": "query",
+            "name": "workspace",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentMemoryDocument"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid request or profile selection"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Caller identity is missing or stale"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Caller cannot access this agent memory"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Agent, workspace or revision not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "agent_memory_conflict: reload the current digest"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "agent_not_always_on, agent_memory_entry_too_large, agent_memory_budget_exceeded or invalid input"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Memory persistence failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Memory service unavailable"
+          }
+        },
+        "summary": "Undo one memory change (operator only) (experimental)",
         "tags": [
           "agents"
         ],

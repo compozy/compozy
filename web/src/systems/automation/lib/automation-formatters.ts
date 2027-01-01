@@ -217,12 +217,30 @@ const automationSkipReasonLabelsForLocale = (locale = getLocale()) =>
     self_overlap: m.automation_skipped({}, { locale }),
     misfire_grace_exceeded: m.automation_missed({}, { locale }),
     "no inputs": m.automation_no_inputs({}, { locale }),
+    no_change: m.automation_check_result_no_change({}, { locale }),
+    baseline: m.automation_check_result_baseline({}, { locale }),
+    filtered: m.automation_check_result_filtered({}, { locale }),
+    check_failed: m.automation_check_result_failed({}, { locale }),
+    pending: m.automation_skipped({}, { locale }),
+    check_other: m.automation_skipped({}, { locale }),
   }) as const;
 
 export type AutomationSkipReason = keyof ReturnType<typeof automationSkipReasonLabelsForLocale>;
 
-/** The history and the last-run summary expose the same durable reason. */
-export function parseAutomationSkipReason(reason: unknown): AutomationSkipReason | undefined {
+/**
+ * The history and the last-run summary expose the same durable reason. A check result that this
+ * version does not know still says that the check started nothing.
+ */
+export function parseAutomationSkipReason(
+  reason: unknown,
+  precheckResult?: string
+): AutomationSkipReason | undefined {
+  const known = knownSkipReason(reason) ?? knownSkipReason(precheckResult);
+  if (known) return known;
+  return precheckResult && precheckResult !== "changed" ? "check_other" : undefined;
+}
+
+function knownSkipReason(reason: unknown): AutomationSkipReason | undefined {
   switch (reason) {
     case "self_overlap":
     case "misfire_grace_exceeded":
@@ -230,6 +248,11 @@ export function parseAutomationSkipReason(reason: unknown): AutomationSkipReason
     case "concurrency_limit":
     case "fire_limit":
     case "sign_in_required":
+    case "no_change":
+    case "baseline":
+    case "filtered":
+    case "check_failed":
+    case "pending":
       return reason;
     default:
       return undefined;
@@ -238,7 +261,7 @@ export function parseAutomationSkipReason(reason: unknown): AutomationSkipReason
 
 export function automationRunSkipReason(run: AutomationRun): AutomationSkipReason | null {
   return run.status === "canceled"
-    ? (parseAutomationSkipReason(run.metadata?.reason) ?? null)
+    ? (parseAutomationSkipReason(run.metadata?.reason, run.precheck_result) ?? null)
     : null;
 }
 
@@ -290,6 +313,17 @@ export interface AutomationLastRunMeta {
   at?: string;
 }
 
+/** What a check found when it started nothing. */
+export const checkSkipTextForLocale = (locale = getLocale()) =>
+  ({
+    no_change: m.automation_check_skip_no_change({}, { locale }),
+    baseline: m.automation_check_skip_baseline({}, { locale }),
+    filtered: m.automation_check_skip_filtered({}, { locale }),
+    check_failed: m.automation_check_skip_failed({}, { locale }),
+    pending: m.automation_check_skip_pending({}, { locale }),
+    check_other: m.automation_check_skip_other({}, { locale }),
+  }) as const;
+
 const lastRunSkipTextForLocale = (locale = getLocale()) =>
   ({
     concurrency_limit: m.automation_event_queue_full_detail({}, { locale }),
@@ -298,6 +332,7 @@ const lastRunSkipTextForLocale = (locale = getLocale()) =>
     self_overlap: m.automation_last_run_skipped_the_one_before_was_still({}, { locale }),
     misfire_grace_exceeded: m.automation_last_run_missed_compozyos_was_off_at_the({}, { locale }),
     "no inputs": m.automation_last_run_skipped_the_input_command_found_no({}, { locale }),
+    ...checkSkipTextForLocale(locale),
   }) as const satisfies Record<AutomationSkipReason, string>;
 
 const lastRunTextForLocale = (locale = getLocale()) =>

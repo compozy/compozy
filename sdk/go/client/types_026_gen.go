@@ -7,6 +7,113 @@ import (
 	"time"
 )
 
+// PushStatus is a daemon API value.
+type PushStatus struct {
+	Enabled      bool       `json:"enabled"`
+	Preview      string     `json:"preview"`
+	Recipients   int        `json:"recipients"`
+	Unattested   int        `json:"unattested"`
+	Backlog      int        `json:"backlog"`
+	LastEventAt  *time.Time `json:"last_event_at"`
+	LastError    *PushError `json:"last_error"`
+	LastStage    string     `json:"last_stage,omitempty"`
+	LastPlatform string     `json:"last_platform,omitempty"`
+}
+
+// PushTestOutcome is a daemon API value.
+type PushTestOutcome struct {
+	DeviceID      DeviceID `json:"device_id"`
+	Name          string   `json:"name,omitempty"`
+	Stage         string   `json:"stage"`
+	Reason        string   `json:"reason,omitempty"`
+	ProviderCode  string   `json:"provider_code,omitempty"`
+	Platform      string   `json:"platform,omitempty"`
+	Preview       string   `json:"preview,omitempty"`
+	PreviewReason string   `json:"preview_reason,omitempty"`
+}
+
+// PutCredentialSourceRequest is a daemon API value.
+type PutCredentialSourceRequest struct {
+	Token          string `json:"token"`
+	ResetApprovers bool   `json:"reset_approvers,omitzero"`
+}
+
+// PutCredentialSourceResponse is a daemon API value.
+type PutCredentialSourceResponse struct {
+	Source   CredentialSource `json:"source"`
+	Warnings []string         `json:"warnings"`
+}
+
+// PutLoopAnnotationsRequest is a daemon API value.
+type PutLoopAnnotationsRequest struct {
+	Annotations []LoopAnnotationPayload `json:"annotations"`
+}
+
+// PutLoopConfigRequest is a daemon API value.
+type PutLoopConfigRequest struct {
+	Config LoopConfig `json:"config"`
+}
+
+// PutLoopInputDefaultRequest is a daemon API value.
+type PutLoopInputDefaultRequest struct {
+	Scope LoopInputDefaultsScope `json:"scope"`
+	Value any                    `json:"value"`
+}
+
+// PutLoopInputDefaultsRequest is a daemon API value.
+type PutLoopInputDefaultsRequest struct {
+	Scope  LoopInputDefaultsScope `json:"scope"`
+	Values map[string]any         `json:"values"`
+}
+
+// PutResourceRequest is a daemon API value.
+type PutResourceRequest struct {
+	Scope           ResourceScope   `json:"scope"`
+	ExpectedVersion int64           `json:"expected_version,omitzero"`
+	Spec            json.RawMessage `json:"spec"`
+}
+
+// PutSettingsHookRequest is a daemon API value.
+type PutSettingsHookRequest struct {
+	Declaration SettingsHookDeclarationPayload `json:"declaration"`
+}
+
+// PutSettingsMCPServerRequest is a daemon API value.
+type PutSettingsMCPServerRequest struct {
+	Server          SettingsMCPServerPayload              `json:"server"`
+	SecretValues    *SettingsMCPSecretValuesPayload       `json:"secret_values,omitzero"`
+	PreserveSecrets *SettingsMCPSecretPreservationPayload `json:"preserve_secrets,omitzero"`
+	PreserveHeaders bool                                  `json:"preserve_headers,omitzero"`
+	PreserveEnv     []string                              `json:"preserve_env,omitempty"`
+}
+
+// PutSettingsProviderRequest is a daemon API value.
+type PutSettingsProviderRequest struct {
+	Settings      SettingsProviderWritePayload         `json:"settings"`
+	ModelCuration *ProviderModelCurationRequest        `json:"model_curation,omitzero"`
+	Secrets       []SettingsProviderSecretWritePayload `json:"secrets,omitempty"`
+}
+
+// PutVaultSecretRequest is a daemon API value.
+type PutVaultSecretRequest struct {
+	Ref         string `json:"ref"`
+	Kind        string `json:"kind,omitempty"`
+	SecretValue string `json:"secret_value"`
+}
+
+// QuadraticSegment is a daemon API value.
+type QuadraticSegment struct {
+	Control AnnotationPoint
+	End     AnnotationPoint
+}
+
+// QueryHit is a daemon API value.
+type QueryHit struct {
+	Query     string    `json:"query"`
+	CommandID CommandID `json:"command_id"`
+	Weight    float64   `json:"weight"`
+}
+
 // QuietCheckAgent is a daemon API value.
 type QuietCheckAgent struct {
 	AgentInstanceID string       `json:"agent_instance_id"`
@@ -335,109 +442,4 @@ type RemotePushTestRequest struct {
 type RemotePushTestResponse struct {
 	EventID string            `json:"event_id"`
 	Results []PushTestOutcome `json:"results"`
-}
-
-// RemoteReply is a daemon API value.
-type RemoteReply struct {
-	Hop       int         `json:"hop"`
-	From      ReplySource `json:"from"`
-	WatchID   string      `json:"watch_id"`
-	Revision  int64       `json:"revision"`
-	Final     bool        `json:"final"`
-	Outcome   string      `json:"outcome"`
-	Text      string      `json:"text"`
-	Truncated bool        `json:"truncated"`
-	Interim   bool        `json:"interim"`
-}
-
-// RemoteReplyAckInput is a daemon API value.
-type RemoteReplyAckInput struct {
-	Nonce    string `json:"nonce"`
-	WatchID  string `json:"watch_id"`
-	Revision int64  `json:"revision"`
-}
-
-// RemoteReplyAckRequest is a daemon API value.
-type RemoteReplyAckRequest struct {
-	Request       RemoteReplyAckInput `json:"request"`
-	ComputerProof string              `json:"computer_proof,omitempty"`
-}
-
-// RemoteReplyFindInput is a daemon API value.
-type RemoteReplyFindInput struct {
-	Nonce     string `json:"nonce"`
-	RequestID string `json:"request_id"`
-}
-
-// RemoteReplyFindRequest is a daemon API value.
-type RemoteReplyFindRequest struct {
-	Request       RemoteReplyFindInput `json:"request"`
-	ComputerProof string               `json:"computer_proof,omitempty"`
-}
-
-// RemoteReplyFindResponse is a daemon API value.
-type RemoteReplyFindResponse struct {
-	Found     bool   `json:"found"`
-	WatchID   string `json:"watch_id,omitempty"`
-	SessionID string `json:"session_id,omitempty"`
-}
-
-// RemoteReplyPollInput is a daemon API value.
-type RemoteReplyPollInput struct {
-	Nonce   string        `json:"nonce"`
-	Cursors []ReplyCursor `json:"cursors"`
-}
-
-// RemoteReplyPollRequest is a daemon API value.
-type RemoteReplyPollRequest struct {
-	Request       RemoteReplyPollInput `json:"request"`
-	ComputerProof string               `json:"computer_proof,omitempty"`
-}
-
-// RemoteReplyPollResponse is a daemon API value.
-type RemoteReplyPollResponse struct {
-	Replies []RemoteReply `json:"replies"`
-	Closed  []ClosedWatch `json:"closed"`
-}
-
-// RemoteStatusResponse is a daemon API value.
-type RemoteStatusResponse struct {
-	ComputerID            ComputerID         `json:"computer_id"`
-	Name                  string             `json:"name"`
-	Enabled               bool               `json:"enabled"`
-	Diagnosis             *RemoteDiagnosis   `json:"diagnosis,omitempty"`
-	Listener              string             `json:"listener"`
-	Direct                DirectStatus       `json:"direct"`
-	CloudRoute            HostedStatus       `json:"cloud_route"`
-	Entitlement           *EntitlementStatus `json:"entitlement"`
-	ControlLink           string             `json:"control_link"`
-	RequireDeviceApproval bool               `json:"require_device_approval"`
-	Push                  *PushStatus        `json:"push,omitempty"`
-}
-
-// RemoveComputerResponse is a daemon API value.
-type RemoveComputerResponse struct {
-	Removed   bool   `json:"removed"`
-	Uninstall string `json:"uninstall"`
-}
-
-// RemoveDiscoveredWorktreeRequest is a daemon API value.
-type RemoveDiscoveredWorktreeRequest struct {
-	Path        string `json:"path"`
-	Force       bool   `json:"force,omitempty"`
-	ExpectStale bool   `json:"expect_stale,omitempty"`
-}
-
-// RemoveWorktreesRequest is a daemon API value.
-type RemoveWorktreesRequest struct {
-	Targets      []WorktreeRemovalTarget `json:"targets"`
-	Force        bool                    `json:"force,omitempty"`
-	DeleteBranch bool                    `json:"delete_branch,omitempty"`
-	DryRun       bool                    `json:"dry_run,omitempty"`
-}
-
-// RemoveWorktreesResponse is a daemon API value.
-type RemoveWorktreesResponse struct {
-	DryRun  bool                    `json:"dry_run"`
-	Results []WorktreeRemovalResult `json:"results"`
 }

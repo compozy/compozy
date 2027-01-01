@@ -28,6 +28,7 @@ func alwaysOnValues(c compozyconfig.AlwaysOnConfig) map[string]any {
 	return map[string]any{
 		"delivery_check":           c.DeliveryCheck,
 		"routine_suggestions":      c.RoutineSuggestions,
+		"memory_tidy":              c.MemoryTidy,
 		"auto_accept_per_day":      c.AutoAcceptPerDay,
 		"check_in_tools":           c.CheckInTools,
 		"check_in_max_tool_calls":  c.CheckInMaxToolCalls,
