@@ -231,6 +231,17 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 				if err != nil || skipped.Reason != "superseded" {
 					t.Fatalf("reason = %q, %v", skipped.Reason, err)
 				}
+				unrelated := restartCheckpointFromMeta(&meta, "turn-other")
+				unrelated.Reason = restartDisabledReason
+				if err := h.manager.appendRestartEvent(
+					ctx,
+					&meta,
+					restartSkippedEvent,
+					unrelated,
+					"Disabled.",
+				); err != nil {
+					t.Fatal(err)
+				}
 			}
 		}
 		saved := readMeta(t, target.MetaPath())

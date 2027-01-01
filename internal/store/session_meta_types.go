@@ -88,8 +88,7 @@ type SessionMeta struct {
 	StopDetail             string          `json:"stop_detail,omitempty"`
 	Failure                *SessionFailure `json:"failure,omitempty"`
 	ACPSessionID           *string         `json:"acp_session_id,omitzero"`
-	// AcceptedRoute is the binding ACP accepted; it is written with ACPSessionID and
-	// cleared with it, and drives resume affinity.
+	// AcceptedRoute keeps the ACP binding for resume. It changes with ACPSessionID.
 	AcceptedRoute *SessionAcceptedRoute `json:"accepted_route,omitzero"`
 	Liveness      *SessionLivenessMeta  `json:"liveness,omitzero"`
 	// RestartBoundary records the last dispatch. Older sessions use the prompt history.
@@ -135,6 +134,7 @@ func (r SessionEarlyStopRetry) Clone() SessionEarlyStopRetry {
 
 // SessionRestartCheckpoint binds recovery to the policy and route accepted at dispatch.
 type SessionRestartCheckpoint struct {
+	InterruptedAt      time.Time             `json:"interrupted_at,omitzero"`
 	TurnID             string                `json:"turn_id"`
 	RuntimeRevision    int64                 `json:"runtime_revision,omitempty"`
 	Delivery           string                `json:"delivery,omitempty"`

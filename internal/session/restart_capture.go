@@ -67,7 +67,7 @@ func (m *Manager) captureStoppedSession(ctx context.Context, id string) error {
 		return err
 	}
 	// Settle an older interruption before a new capture becomes the latest one.
-	_, pending, err := m.pendingRestartCheckpoint(ctx, &meta)
+	checkpoint, pending, err := m.pendingRestartCheckpoint(ctx, &meta)
 	if err != nil {
 		return err
 	}
@@ -75,9 +75,15 @@ func (m *Manager) captureStoppedSession(ctx context.Context, id string) error {
 		if err := m.captureRestartInterruption(ctx, &meta, ""); err != nil {
 			return err
 		}
-		_, pending, err = m.pendingRestartCheckpoint(ctx, &meta)
+		checkpoint, pending, err = m.pendingRestartCheckpoint(ctx, &meta)
 	}
-	if pending && restartResumeOwns(normalizeSessionType(Type(meta.SessionType)), meta.Lineage) {
+	if err != nil || !pending || !restartResumeOwns(normalizeSessionType(Type(meta.SessionType)), meta.Lineage) {
+		return err
+	}
+	// Leave manual admission available when recovery already requires operator input.
+	// A stopped parent can still reopen before its child enters the pool.
+	reason, err := m.restartSkipReason(ctx, &meta, checkpoint)
+	if err == nil && (reason == "" || reason == restartParentStoppedReason) {
 		m.reserveRestartInput(id)
 	}
 	return err

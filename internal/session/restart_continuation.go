@@ -31,6 +31,9 @@ func (m *Manager) ResumeInterruptedSessionsForBoot(
 	ctx context.Context, blocked CheckpointResumeFilter,
 ) (func(context.Context), error) {
 	defer m.releaseBootReservations()
+	if m.restartBoot.paused {
+		return func(context.Context) {}, ctx.Err()
+	}
 	started := time.Now()
 	infos, err := m.ListAll(ctx)
 	if err != nil {
@@ -301,18 +304,20 @@ func (m *Manager) resumeInterruptedSession(ctx context.Context, id, expectedTurn
 		return false, err
 	}
 	defer releaseMove()
+	ctx, cancel := context.WithTimeout(ctx, m.restartInputHoldLimit())
+	defer cancel()
+	// Without a reservation, qualify before blocking manual input. The claim
+	// still protects the final read against competing recovery attempts.
+	if _, reserved := m.restartInputsHeld.Load(id); !reserved && expectedTurn == "" {
+		if eligible, err := m.QualifyRestartContinuation(ctx, id); err != nil || !eligible {
+			return false, err
+		}
+	}
 	if !m.claimRestartInput(id) {
 		return false, fmt.Errorf("%w: restart recovery already running", ErrPromptInProgress)
 	}
-	ctx, cancel := context.WithTimeout(ctx, m.restartInputHoldLimit())
-	defer cancel()
 	var resumed bool
-	defer func() {
-		m.restartInputsHeld.Delete(id)
-		if resumed && !m.daemonShuttingDown() {
-			m.dispatchResumedInputs(ctx, id)
-		}
-	}()
+	defer func() { m.finishRestartInput(ctx, id, resumed) }()
 	meta, err := m.readMetaWithContext(ctx, id)
 	if err != nil {
 		return false, err

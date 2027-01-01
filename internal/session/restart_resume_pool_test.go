@@ -19,12 +19,21 @@ import (
 func TestRestartResumePool(t *testing.T) {
 	t.Parallel()
 	// Recovery owns dispatch order even when input arrives before a provider exists.
-	for _, interruptedTurn := range []bool{true, false} {
-		name := "Should reopen a settled shutdown session for queued work without repeating its turn"
-		if interruptedTurn {
-			name = "Should queue operator input through a second shutdown and continue the interrupted turn first"
-		}
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range []struct {
+		name                                   string
+		interrupted, disabled, stopped, paused bool
+	}{
+		{name: "Should keep inactive work open to manual input after an explicit stop", interrupted: true, stopped: true},
+		{name: "Should admit manual input during a recovery pause", interrupted: true, paused: true},
+		{name: "Should reopen a settled shutdown session for queued work without repeating its turn"},
+		{name: "Should continue the interrupted turn before queued input after two shutdowns", interrupted: true},
+		{
+			name:        "Should admit manual input before the pool when automatic continuation is disabled",
+			interrupted: true, disabled: true,
+		},
+	} {
+		interruptedTurn := tc.interrupted
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
 			db := openManagerInputQueueStore(t)
@@ -64,12 +73,60 @@ func TestRestartResumePool(t *testing.T) {
 			h.driver.promptHook = nil
 			h.driver.mu.Unlock()
 			simulateDaemonRestart(h.manager)
+			if tc.stopped || tc.paused {
+				var cutoff time.Time
+				if tc.stopped {
+					if err := h.manager.PrepareDaemonShutdown(ctx, false); err != nil {
+						t.Fatal(err)
+					}
+					cutoff = h.manager.now()
+					simulateDaemonRestart(h.manager)
+				}
+				h.manager.SetRestartPolicy(h.manager.now(), cutoff, tc.paused)
+			}
+			if tc.disabled {
+				h.resolver.mu.Lock()
+				for key, workspace := range h.resolver.byRef {
+					workspace.Config.Session.Restart.AutoContinue = false
+					h.resolver.byRef[key] = workspace
+				}
+				h.resolver.mu.Unlock()
+			}
 			infos, err := h.manager.ListAll(ctx)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if err := h.manager.CaptureRestartInterruptions(ctx, infos); err != nil {
 				t.Fatal(err)
+			}
+			if tc.stopped || tc.paused {
+				if _, held := h.manager.restartInputsHeld.Load(target.ID); held {
+					t.Fatal("boot reserved input for a deferred interruption")
+				}
+				if err := h.manager.ResumeInterruptedSessions(ctx, CheckpointResumeFilter{}); err != nil {
+					t.Fatal(err)
+				}
+				if settled, err := h.manager.RestartInterruptionSettled(ctx, target.ID); err != nil || settled {
+					t.Fatalf("deferred interruption settled = %t, %v", settled, err)
+				}
+				if _, live := h.manager.Get(target.ID); live {
+					t.Fatal("automatic recovery reopened a deferred session")
+				}
+			}
+			if tc.disabled || tc.stopped || tc.paused {
+				result, err := h.manager.SendPrompt(ctx, target.ID, SendPromptOpts{Message: "manual work"})
+				if err != nil || result.Events == nil {
+					t.Fatalf("manual input = %+v, %v", result, err)
+				}
+				collectEvents(t, result.Events)
+				if err := h.manager.ResumeInterruptedSessions(ctx, CheckpointResumeFilter{}); err != nil {
+					t.Fatal(err)
+				}
+				calls := managerPromptCalls(h)
+				if len(calls) != 2 || !strings.Contains(calls[1].Message, "manual work") {
+					t.Fatalf("unexpected provider calls: %+v", calls)
+				}
+				return
 			}
 			if interruptedTurn {
 				_, err = h.manager.SendPrompt(

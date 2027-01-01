@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
@@ -26,7 +27,8 @@ type restartInputHold struct {
 // bootProcessesCheckpoint is the common policy for boot reservation and recovery.
 // An operator stop keeps the checkpoint available for manual recovery.
 func (m *Manager) bootProcessesCheckpoint(meta *store.SessionMeta, checkpoint store.SessionRestartCheckpoint) bool {
-	return sessionMetaStopReason(meta) == store.StopShutdown && checkpoint.Reason != "daemon_stopped_by_user"
+	return !m.restartBoot.paused && !m.restartBoot.stopped(checkpoint.InterruptedAt) &&
+		sessionMetaStopReason(meta) == store.StopShutdown && checkpoint.Reason != "daemon_stopped_by_user"
 }
 
 func (m *Manager) reserveRestartInput(id string) {
@@ -63,6 +65,19 @@ func (m *Manager) claimRestartInput(id string) bool {
 	return true
 }
 
+func (m *Manager) finishRestartInput(ctx context.Context, id string, resumed bool) {
+
+	m.restartInputsHeld.Delete(id)
+	if m.daemonShuttingDown() {
+		return
+	}
+	if resumed {
+		m.dispatchResumedInputs(ctx, id)
+	} else if _, live := m.Get(id); live {
+		m.startNextQueuedInputPrompt(id)
+	}
+}
+
 // Only an accepted normal prompt acknowledges a notice. A later failed turn
 // or command cannot change the durable acknowledgement.
 func (m *Manager) prepareRestartNotice(
@@ -70,27 +85,53 @@ func (m *Manager) prepareRestartNotice(
 	session *Session,
 	input *preparedPromptInput,
 ) (string, error) {
-	rows, err := m.Events(
-		ctx,
-		session.ID,
-		store.EventQuery{Type: restartSkippedEvent, Limit: 1, Archive: store.EventArchiveUnarchived},
-	)
-	if err != nil || len(rows) == 0 {
-		return "", err
-	}
-	session.mu.RLock()
-	consumed := session.restartBoundary != nil && session.restartBoundary.NoticeDeliveredFor == rows[0].TurnID
-	session.mu.RUnlock()
-	if consumed {
+	// Check once per live session. A concurrent supersession invalidates the
+	// result even if it arrives during the query.
+	if session.restartNoticeRead.Swap(true) {
 		return "", nil
 	}
-	checkpoint, err := decodeRestartCheckpoint(rows[0])
-	if err != nil || checkpoint.Reason != restartSupersededReason {
+	source, err := m.pendingRestartNotice(ctx, session)
+	if err != nil || source != "" {
+		session.restartNoticeRead.Store(false)
+	}
+	if err != nil || source == "" {
 		return "", err
 	}
 	input.message = "The daemon restart interrupted an earlier turn. A newer turn started before recovery. " +
 		"Check the previous work before you repeat any action.\n\n" + input.message
-	return checkpoint.TurnID, nil
+	return source, nil
+}
+
+func (m *Manager) pendingRestartNotice(ctx context.Context, session *Session) (string, error) {
+	session.mu.RLock()
+	var consumed string
+	if session.restartBoundary != nil {
+		consumed = session.restartBoundary.NoticeDeliveredFor
+	}
+	session.mu.RUnlock()
+	query := store.EventQuery{Type: restartSkippedEvent, Limit: 16, Archive: store.EventArchiveUnarchived}
+	for {
+		rows, err := m.Events(ctx, session.ID, query)
+		if err != nil {
+			return "", err
+		}
+		for _, row := range slices.Backward(rows) {
+			if row.TurnID == consumed {
+				return "", nil
+			}
+			checkpoint, err := decodeRestartCheckpoint(row)
+			if err != nil {
+				return "", err
+			}
+			if checkpoint.Reason == restartSupersededReason {
+				return checkpoint.TurnID, nil
+			}
+		}
+		if len(rows) < query.Limit {
+			return "", nil
+		}
+		query.BeforeSequence = rows[0].Sequence
+	}
 }
 
 func (m *Manager) consumeRestartNotice(session *Session, turnID, source string) {
