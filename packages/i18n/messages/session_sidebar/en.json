@@ -169,8 +169,6 @@
     "session_sidebar_expand_priority_section": "Expand priority section",
     "session_sidebar_collapse_priority_section": "Collapse priority section",
     "session_sidebar_choose_pin_to_top_on_a_session_to": "Choose Pin to top on a session to keep it here.",
-    "session_sidebar_matching_pinned_sessions": "matching pinned sessions",
-    "session_sidebar_pinned_sessions": "pinned sessions",
     "session_sidebar_drag_a_project_here": "Drag a project here.",
     "session_sidebar_drop_here_to_take_it_out_of_the": "Drop here to take it out of the folder.",
     "session_sidebar_next_message": "Next message:",
@@ -259,6 +257,5 @@
     "session_sidebar_always_on_crew_find": "Find an agent",
     "session_sidebar_always_on_crew_find_placeholder": "Find an agent…",
     "session_sidebar_always_on_crew_no_match": "No agent goes by that name.",
-    "session_sidebar_matching_always_on_agents": "matching always-on agents",
     "session_sidebar_always_on_shelf_older_computer": "runs an older CompozyOS. Its always-on agents show here after it updates."
 }

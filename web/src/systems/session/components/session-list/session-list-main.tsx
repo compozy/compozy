@@ -1,8 +1,8 @@
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
 /**
- * The session list's main area and footer: the Filter's empty state, the Pinned shelf, the
- * multi-computer body or the one-computer body, then the totals and the selection's folders.
+ * The session list's main area and footer: the Filter's empty state, the multi-computer body or
+ * the one-computer body, then the totals and the selection's folders.
  */
 import { Ban } from "@compozy/ui/icons";
 import { use, type ReactNode } from "react";
@@ -17,11 +17,7 @@ import type { useSessionListComputers } from "../../hooks/use-session-list-compu
 import type { SessionFolderDialogState } from "../../hooks/use-session-list-folder-layout";
 import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import { DEFAULT_SESSION_LIST_FILTERS } from "../../lib/session-list-filter";
-import {
-  sessionListNoMatchMessage,
-  sessionListShelfListsAlone,
-  type SessionListShelf,
-} from "../../lib/session-list-shelf";
+import { sessionListNoMatchMessage, type SessionListShelf } from "../../lib/session-list-shelf";
 import type { SessionListComputerLayout } from "../../lib/session-list-preferences";
 import type { WorkspaceFolderPayload } from "../../types";
 import { ArchivedCleanup } from "./archived-cleanup";
@@ -67,15 +63,18 @@ export interface SessionListMainProps {
 
 /**
  * The Filter leaves no title in the list. With a text, a message can still have it, so the end of
- * the list stays, and the empty state waits for the messages.
+ * the list stays, and the empty state waits for the messages. On the Always-on shelf an older
+ * computer's note stays above it: that computer was never read (US-002 EC-2).
  */
 function SessionListFilteredOut({
+  notes,
   search,
   shelf,
   searchTail,
   onClear,
   testIdPrefix,
 }: {
+  notes: ReactNode;
   search: string;
   shelf: SessionListShelf;
   searchTail: ReactNode;
@@ -84,14 +83,21 @@ function SessionListFilteredOut({
 }) {
   const locale = useLocale();
   const messages = use(SessionListMessageStatusContext);
+  const shelfNotes = shelf === "always_on" ? notes : null;
   if (search.trim() === "") {
-    return <SessionListFilterEmpty onClear={onClear} testIdPrefix={testIdPrefix} />;
+    return (
+      <>
+        {shelfNotes}
+        <SessionListFilterEmpty onClear={onClear} testIdPrefix={testIdPrefix} />
+      </>
+    );
   }
   return (
     <div
       className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto scroll-pt-10 px-2"
       data-session-list-scroll
     >
+      {shelfNotes}
       {messages === "off" || messages === "none" ? (
         <SessionListFilterEmpty
           onClear={onClear}
@@ -102,6 +108,14 @@ function SessionListFilteredOut({
       {searchTail}
     </div>
   );
+}
+
+/** The one computer in view is one the Always-on shelf never reads (US-002 EC-2). */
+function scopedSourceOmitted(
+  multi: MultiComputerListState,
+  scoped: ComputerSessionsSource | null
+): boolean {
+  return scoped !== null && multi.alwaysOnOmitted.some(item => item.id === scoped.key);
 }
 
 export function SessionListMain({
@@ -117,6 +131,7 @@ export function SessionListMain({
   if (filterMatchesNothing) {
     return (
       <SessionListFilteredOut
+        notes={pinnedSection}
         onClear={() => {
           view.setListFilters(DEFAULT_SESSION_LIST_FILTERS);
           view.clearLabelFilters?.();
@@ -128,9 +143,10 @@ export function SessionListMain({
       />
     );
   }
-  if (sessionListShelfListsAlone(view.shelf)) {
-    // The Pinned shelf lists the pins alone, on every computer in scope (#2136); the Always-on
-    // shelf lists the agents the same way (#2471).
+  if (!computers.isRemoteOrMulti || !multi) return <SessionListSingleBody {...body} />;
+  const { scopedRemoteSource } = computers;
+  if (scopedSourceOmitted(multi, scopedRemoteSource)) {
+    // The one computer in view cannot serve the Always-on shelf: its note stands alone.
     return (
       <div
         className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto scroll-pt-10 px-2"
@@ -140,8 +156,6 @@ export function SessionListMain({
       </div>
     );
   }
-  if (!computers.isRemoteOrMulti || !multi) return <SessionListSingleBody {...body} />;
-  const { scopedRemoteSource } = computers;
   return (
     <SessionListMultiComputerBody
       bulk={body.bulk}

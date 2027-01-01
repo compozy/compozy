@@ -1,11 +1,11 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
+import type { DataScope } from "@/systems/workspace";
 import {
   workspaceBadgeIdentity,
-  type DataScope,
   type WorkspaceBadgeIdentity,
-} from "@/systems/workspace";
+} from "@/systems/workspace/lib/workspace-badge-identity";
 
 import { computerWorkspaceBadgeIdentity } from "./session-list-computer-filter";
 import { sessionListPinnedExclusion } from "./session-list-pinned";
@@ -17,6 +17,7 @@ import {
 import {
   sessionListSearchPopulation,
   sessionListShelfFilters,
+  sessionListShelfPredicate,
   sessionListWorktree,
   type SessionListShelf,
 } from "./session-list-shelf";
@@ -96,7 +97,7 @@ export function sessionListGroupFiltersFor(
   shelf: SessionListShelf,
   filters: SessionListFilterState
 ): SessionListFilters {
-  return {
+  return sessionListShelfPredicate(shelf, {
     include_health: true,
     ...sessionListAncestorParams(shelf, sessionListFiltering(filters)),
     limit: SESSION_LIST_PAGE_SIZE,
@@ -108,7 +109,7 @@ export function sessionListGroupFiltersFor(
     ...sessionListSearchPopulation(shelf, search),
     ...sessionListPinnedExclusion(shelf),
     ...sessionListFacetParams(filters),
-  };
+  });
 }
 
 /**

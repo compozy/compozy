@@ -24,10 +24,12 @@ import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sou
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
 import { buildRemoteSource } from "../../lib/computer-sessions-source-helpers";
 import { buildSharedLabelFacets, sourceCatalogKey } from "../../lib/session-labels-model";
+import { sessionDetailOptions } from "../../lib/query-options";
+import { sessionFoldersOptions } from "../../lib/session-catalog-options";
 import { sessionListGroupRowsLogic } from "../../lib/session-list-group-rows";
 import type { SessionLabelSourceCatalog } from "../../lib/session-labels-types";
 import { DEFAULT_SESSION_LABEL_VIEW_STATE } from "../../lib/session-labels-view-state";
-import { primarySessionFixture } from "../../mocks/fixtures";
+import { primarySessionFixture, sessionFixtures } from "../../mocks/fixtures";
 import { sessionListViewFixture } from "../../mocks/session-list-view-fixtures";
 import { sessionLifecycleActionsFixture } from "../../mocks/session-row-fixtures";
 import type { SessionCatalogPageResponse, SessionsQuery } from "../../types";
@@ -65,6 +67,7 @@ vi.mock("@/systems/profiles", async importOriginal => {
 });
 
 const EMPTY_SET = new Set<string>();
+const SPAWNED_LINEAGE = sessionFixtures.find(session => session.lineage)!.lineage!;
 
 function makeComputerSource(
   overrides: Partial<ComputerSessionsSource> & { key: string; name: string }
@@ -200,13 +203,18 @@ function renderFlatBody(options: {
   includeFilter?: boolean;
   excludeFilter?: boolean;
   emptyMessage?: string | null;
+  client?: QueryClient;
+  shelf?: "active" | "pinned";
 }) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client =
+    options.client ?? new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = sessionListViewFixture({
     sort: "created",
     groupBy: "none",
     allProjects: true,
-    groupFilters: { pinned: "exclude" },
+    shelf: options.shelf ?? "active",
+    ...(options.shelf === "pinned" ? { filtering: true } : {}),
+    groupFilters: { pinned: options.shelf === "pinned" ? "only" : "exclude" },
     labelView: {
       ...DEFAULT_SESSION_LABEL_VIEW_STATE,
       include: options.includeFilter ? [URGENT_FILTER_REF] : [],
@@ -386,6 +394,68 @@ describe("SessionListTogetherFlatBody (UT-009)", () => {
     expect(screen.getByTestId("session-sidebar-together-flat-uncounted")).toHaveTextContent(
       /Partial results · Not included: This computer/i
     );
+  });
+
+  // CodeRabbit full review: on the Pinned shelf a pinned subagent's parent joins the list as
+  // context, and its location line reads its session folder like every other row.
+  it("Should give a context parent on the Together Pinned shelf its session folder segment", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const parent = {
+      ...primarySessionFixture,
+      id: "plain-parent",
+      name: "Parent",
+      workspace_id: "ws-alpha",
+      folder_id: "sf-releases",
+      pinned_at: null,
+    };
+    const pinnedChild = {
+      ...primarySessionFixture,
+      id: "pinned-child",
+      name: "Child",
+      workspace_id: "ws-alpha",
+      pinned_at: "2026-11-18T09:00:00Z",
+      parent_session_id: "plain-parent",
+      tree_parent_session_id: "plain-parent",
+      lineage: {
+        ...SPAWNED_LINEAGE,
+        spawn_role: "subagent",
+        parent_session_id: "plain-parent",
+        root_session_id: "plain-parent",
+      },
+    } as SessionCatalogPageResponse["sessions"][number];
+    client.setQueryData(sessionDetailOptions("ws-alpha", "plain-parent").queryKey, parent);
+    client.setQueryData(
+      sessionFoldersOptions({ workspaceId: "ws-alpha", profile: parent.profile_name }).queryKey,
+      [
+        {
+          id: "sf-releases",
+          name: "Releases",
+          workspace_id: "ws-alpha",
+          profile_id: parent.profile_id ?? "",
+          position: 0,
+          session_count: 1,
+          created_at: "2026-10-22T00:00:00Z",
+          updated_at: "2026-10-22T00:00:00Z",
+        },
+      ]
+    );
+    vi.mocked(fetchSessionCatalogPage).mockResolvedValue(
+      makePage([{ ...pinnedChild, label_root_id: "plain-parent" }], {
+        label_catalog_revision: "c3",
+        page: { has_more: false, limit: 50, total: 1, unit: undefined },
+      })
+    );
+
+    renderFlatBody({
+      client,
+      shelf: "pinned",
+      sources: [makeComputerSource({ key: LOCAL_COMPUTER_ID, name: "This computer" })],
+      includeFilter: true,
+      labelSources: makeLabelSources([LOCAL_CATALOG]),
+    });
+
+    const line = await screen.findByTestId("session-row-location-plain-parent");
+    await waitFor(() => expect(line).toHaveTextContent("Releases"));
   });
 
   it("Should preserve ordinary non-label flat browsing and true empty states when all sources succeed", async () => {

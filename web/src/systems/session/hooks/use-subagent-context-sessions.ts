@@ -3,7 +3,7 @@ import { useQueries, useQueryClient } from "@tanstack/react-query";
 
 import { SessionNotFoundError } from "../adapters/session-api-errors";
 import { SESSION_NAME_STALE_TIME_MS, sessionDetailOptions } from "../lib/query-options";
-import { buildSessionListThreads } from "../lib/session-list-threads";
+import { buildSessionListShelfThreads } from "../lib/session-list-threads";
 import type { SessionListShelf } from "../lib/session-list-shelf";
 import { sessionRowKeyFor } from "../lib/session-row-ref";
 import {
@@ -102,10 +102,14 @@ export function useSessionListContextThreads(
 
   const listed = useSubagentContextSessions(
     sessions,
-    options.revealed ?? null,
+    // The Always-on shelf lists only its agents: a revealed subagent would stand as a row of its own.
+    options.shelf === "always_on" ? null : (options.revealed ?? null),
     options.search.trim() !== "",
     options.shelf === "archive",
     options.filtering === true
   );
-  return { listed, threads: buildSessionListThreads(listed, "", undefined, locale) };
+  return {
+    listed,
+    threads: buildSessionListShelfThreads(options.shelf, listed, "", undefined, locale),
+  };
 }

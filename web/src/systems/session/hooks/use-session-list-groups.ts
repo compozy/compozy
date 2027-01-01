@@ -14,6 +14,7 @@ import type { SessionListFilters } from "../types";
 import {
   sessionListSearchPopulation,
   sessionListShelfFilters,
+  sessionListShelfPredicate,
   sessionListWorktree,
   type SessionListShelf,
 } from "../lib/session-list-shelf";
@@ -284,7 +285,7 @@ export function sessionListFacetFilters({
       ? { all_workspaces: true, workspace_ids: [...matchedWorkspaceIds] }
       : sessionCatalogBreadthParams(breadthQuery(scope ?? { kind: "all" }));
   const worktree = sessionListWorktree(worktreeId, search);
-  return {
+  return sessionListShelfPredicate(shelf, {
     ...breadth,
     ...(population ?? { subagents: sessionListSubagentsParam(search, shelf) }),
     ...(worktree ? { worktree } : {}),
@@ -294,7 +295,7 @@ export function sessionListFacetFilters({
     // A local Project names local workspaces: a remote read keeps its own breadth.
     ...(filterParams ? computerReadFilters(filterParams, !isRemoteComputerId(computerId)) : {}),
     ...lens,
-  };
+  });
 }
 
 function profileOwners(rows: ReturnType<typeof useProfiles>["data"]): ProfileOwner[] {

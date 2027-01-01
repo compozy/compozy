@@ -17,6 +17,7 @@ import {
   foldsByDefault,
   sessionBranchFolded,
 } from "./session-annotated-fold";
+import type { SessionListShelf } from "./session-list-shelf";
 import type { SessionThreadFoldSet } from "./session-sidebar-scope";
 
 export interface SessionThreadModel {
@@ -76,6 +77,33 @@ export function buildSessionListThreads(
   const threads = groupSessionThreads(sessions, normalizedFilter, labels, locale);
   threadCache.set(sessions, { filter: normalizedFilter, agentLabelOf: labels, threads });
   return threads;
+}
+
+/**
+ * A shelf's threads. BR-10: on the Always-on shelf every agent is its own row, so a main whose
+ * parent is another agent's main is not folded under it; every other shelf keeps the hierarchy.
+ * The rows keep the order they were served in. Under a label filter the daemon pages by thread
+ * (`label_root_id`, which a spawned main shares with its parent), so a nested main keeps its
+ * root thread's place there rather than its own sort position; reordering only the loaded rows
+ * could not hold across pages.
+ */
+export function buildSessionListShelfThreads(
+  shelf: SessionListShelf,
+  sessions: readonly SessionPayload[],
+  normalizedFilter: string,
+  agentLabelOf?: SessionAgentLabelOf,
+  locale: Locale = getLocale()
+): SessionThreadModel[] {
+  if (shelf !== "always_on") {
+    return buildSessionListThreads(sessions, normalizedFilter, agentLabelOf, locale);
+  }
+  // A label read brings unfiltered ancestors as context; on this shelf each listed agent stands
+  // alone, so a context ancestor (an ordinary parent session) is never a row of its own.
+  return sessions.flatMap(session =>
+    session.listContext
+      ? []
+      : buildSessionListThreads([session], normalizedFilter, agentLabelOf, locale)
+  );
 }
 
 // The last thread built per root row. A refresh that leaves a root and its children alone keeps

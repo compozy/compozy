@@ -1,84 +1,53 @@
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
-import { Bot, TriangleAlert } from "@compozy/ui/icons";
+import { Bot } from "@compozy/ui/icons";
 import { useState } from "react";
 
 import { Button, Empty } from "@compozy/ui";
 
 import { emptyForScope } from "@/systems/profiles";
 
-import type { MultiComputerPinnedRead } from "../../hooks/use-multi-computer-pinned";
+import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import { sessionListShelfNoun } from "../../lib/session-list-shelf";
 import { AlwaysOnAddPicker } from "../always-on/always-on-add-picker";
-import { SessionListComputerNote } from "./session-list-computer-note";
-import { GroupLoadFailure } from "./session-list-group-note";
-import { SessionListPinnedRows, type SessionListPinnedProps } from "./session-list-pinned";
 
 /**
- * The Always-on shelf's body (US-007): the always-on main sessions in scope on every computer in
- * view, flat, each with its location line, in the list's order. A computer whose daemon predates
- * the shelf says so instead of listing its whole catalog; none shows the empty state with Add
- * always-on agent where this list can add one.
+ * The Always-on shelf with no agent in scope (US-002 EC-1): the empty state, with Add always-on
+ * agent where this list can add one. Several computers or a remote one add from their own lists,
+ * as the toolbar's `+` does.
  */
-export function SessionListAlwaysOnShelf(
-  props: SessionListPinnedProps & { pinned: MultiComputerPinnedRead; testId: string }
-) {
+export function SessionListAlwaysOnEmpty({
+  view,
+  canAdd,
+  testIdPrefix,
+}: {
+  view: SessionListViewModel;
+  canAdd: boolean;
+  testIdPrefix: string;
+}) {
   const locale = useLocale();
-  const { pinned, testId, filtering, view, pinnedOverride, testIdPrefix } = props;
-  const omitted = (pinned.omitted ?? []).map(computer => (
-    <SessionListComputerNote
-      icon={TriangleAlert}
-      key={computer.id}
-      testId={`${testIdPrefix}-always-on-older-${computer.id}`}
-    >
-      {computer.name} {m.session_sidebar_always_on_shelf_older_computer({}, { locale })}
-    </SessionListComputerNote>
-  ));
-  if (pinned.failed && pinned.sessions.length === 0) {
-    return (
-      <>
-        <GroupLoadFailure retryTestId={`${testId}-retry`} onRetry={pinned.retry} />
-        {omitted}
-      </>
-    );
-  }
-  if (pinned.sessions.length === 0 && !pinned.more) {
-    const noun = filtering
-      ? m.session_sidebar_matching_always_on_agents({}, { locale })
-      : sessionListShelfNoun("always_on", locale);
-    // Several computers or a remote one add from their own lists, as the toolbar's `+` does.
-    const canAdd = !filtering && !pinnedOverride && !view.readOnly;
-    return (
-      <>
-        <Empty
-          action={
-            canAdd ? (
-              <AddAlwaysOnAgent
-                target={
-                  view.focusedWorkspaceId
-                    ? { place: view.focusedWorkspaceId, name: view.focusedScopeName }
-                    : null
-                }
-                testId={`${testId}-add`}
-              />
-            ) : undefined
-          }
-          className="px-3 py-8"
-          data-testid={`${testId}-empty`}
-          fill={false}
-          icon={Bot}
-          size="compact"
-          title={`${emptyForScope(noun, view.scopeLabel, locale)}.`}
-        />
-        {omitted}
-      </>
-    );
-  }
+  const testId = `${testIdPrefix}-always-on-agents`;
   return (
-    <div data-testid={testId}>
-      <SessionListPinnedRows {...props} flat pinnedSection={false} />
-      {omitted}
-    </div>
+    <Empty
+      action={
+        canAdd && !view.readOnly ? (
+          <AddAlwaysOnAgent
+            target={
+              view.focusedWorkspaceId
+                ? { place: view.focusedWorkspaceId, name: view.focusedScopeName }
+                : null
+            }
+            testId={`${testId}-add`}
+          />
+        ) : undefined
+      }
+      className="px-3 py-8"
+      data-testid={`${testId}-empty`}
+      fill={false}
+      icon={Bot}
+      size="compact"
+      title={`${emptyForScope(sessionListShelfNoun("always_on", locale), view.scopeLabel, locale)}.`}
+    />
   );
 }
 

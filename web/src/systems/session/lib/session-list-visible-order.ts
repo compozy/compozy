@@ -20,7 +20,6 @@ import {
   sessionListShowNeedsYouTab,
   type SessionListTopTab,
 } from "./session-list-needs-you";
-import { sessionListShelfListsAlone } from "./session-list-shelf";
 import { sessionRowKeyFor } from "./session-row-ref";
 import { SESSION_LIST_PINNED_FOLD_KEY } from "./session-list-pinned";
 import { sessionCatalogScopedFilters } from "./session-catalog-scope";
@@ -71,15 +70,17 @@ export function sessionListVisibleOrder(
   locale: Locale = getLocale()
 ): SessionPayload[] {
   const grouped = view.groupBy !== "none";
-  const alone = sessionListShelfListsAlone(view.shelf);
+  // BR-9: only the active shelf has the Needs you / Pinned tabs ahead of its rows.
   const tab = resolveEffectiveTopTab(
     view.topTab ?? "needs_you",
     sessionListShowNeedsYouTab(view.shelf, view.sort) && readHasVisibleRows(view.needsYou),
     readHasVisibleRows(view.pinned)
   );
-  const folded = !alone && view.collapsedGroupKeys.has(SESSION_LIST_PINNED_FOLD_KEY);
+  const folded = view.collapsedGroupKeys.has(SESSION_LIST_PINNED_FOLD_KEY);
   const rows =
-    folded || !tab ? [] : ((tab === "needs_you" ? view.needsYou : view.pinned)?.sessions ?? []);
+    view.shelf !== "active" || folded || !tab
+      ? []
+      : ((tab === "needs_you" ? view.needsYou : view.pinned)?.sessions ?? []);
   const priority = visibleSessionOrder(
     rows,
     {
@@ -90,7 +91,6 @@ export function sessionListVisibleOrder(
     },
     locale
   );
-  if (alone) return priority;
   const keys = new Set(rows.map(row => sessionRowKeyFor(row)));
   return [
     ...priority,
@@ -114,6 +114,7 @@ function listedSessionOrder(
       folders: view.layout?.folders,
       folderOf: view.folderOf,
       shelved: view.shelf !== "active",
+      shelf: view.shelf,
       filtering: (view.search ?? "").trim() !== "",
       collapsedGroupKeys: view.collapsedGroupKeys,
       groups: grouped ? view.groups.map(group => readGroupPages(view, group, input)) : undefined,

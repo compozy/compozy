@@ -92,17 +92,26 @@ session outside any session folder, and, in a project's own list, the project it
 then shows only the session folder, or no line). When the rail is narrow, the project folder elides
 first, then the session folder; the project name truncates last. The row tooltip starts with the
 full path, and the row's accessible name ends with "in {path}". A remote pin keeps its computer
-label on the agent/model line. Rows outside Pinned are unchanged. The folder names come from the
-session-folder and project-folder reads the list already uses; no new API.
+label on the agent/model line. Outside the Pinned section, only the Pinned and Always-on shelves
+carry the line, and only while ungrouped (below). The folder names come from the session-folder and
+project-folder reads the list already uses; no new API.
 
 The toolbar has a **Pinned** toggle beside Archived and Later, with the pin count when known. It is
-mutually exclusive with them; turning it on shows only the pins with their subtrees, in pin order,
-with their location lines and the usual reorder verbs, and turning it off returns to the active
-list. With nothing pinned it reads "No pinned sessions in {profile} yet." with "Choose Pin to top on
+mutually exclusive with them; turning it on lists only the pins with their subtrees, and turning it
+off returns to the active list. The shelf renders through the same grouped body as Archived
+(always-on-pinned-grouping): it follows the list's Group by (Project under All projects, Profile
+under All profiles, a label Group by, Computers Separate/Together) with the same headers, collapse
+and Show more, and a project or folder without pins has no header. Rows follow the window's Sort,
+as on Archived; the shelf has no pin reorder (Move up/down and drag stay on the active list's Pinned
+tab), and the Needs you / Pinned tabs show only on the Active shelf. The header count equals the
+listed rows. Each row carries its location line only while the shelf is ungrouped (Group by None
+and no label Group by; Computer sections alone do not count as grouping); a group header already
+says where a row lives. A segment the container shows is dropped: the session folder when the row
+sits inside its folder section, the project in a single-project list; with nothing left there is no
+line. With nothing pinned it reads "No pinned sessions in {profile} yet." with "Choose Pin to top on
 a session to keep it here.". The shelf is per window and never persisted, like Archived and Later:
-a reload starts on the active list. The shelf lists pins in the same order as the Pinned section: pin
-order on one computer, the window's sort when several computers are in view (each computer keeps
-its own pin order; an order across computers is a separate product decision).
+a reload starts on the active list. The top Pinned tab of the active list is unchanged: pin order,
+reorder verbs and location lines.
 
 An archived or parked pin is not listed in the Pinned section, the Pinned shelf or the toggle count
 (the Pinned read asks for the active population), and comes back at its pin position on Unarchive or
@@ -112,17 +121,26 @@ Walk (#2136): in All projects, put a project in a project folder, a session in a
 that project, and pin it; confirm the three segments, then narrow the rail and confirm the project
 stays readable while the folders elide; hover for the full path. Pin a session outside any folder
 in a project outside any project folder and confirm only the project shows. Focus one project and
-confirm the line shows only the session folder. Turn on Pinned, reorder two pins with Move up,
-turn it off, then archive a pin and confirm it leaves Pinned and the count, and Unarchive it.
+confirm the line shows only the session folder. Turn on Pinned under All projects with Group by
+Project: pins list under one header per project that has pins, in the window's Sort, with no location
+line and no Move up/down; switch Group by to None: one flat list where each row carries its location
+line; focus one project with folder sections: a pin inside its folder shows no line. Turn it off and
+confirm the Pinned tab still reorders with Move up. Archive a pin and confirm it leaves Pinned and
+the count, and Unarchive it.
 
 Owning coverage: `session-row-location.test.ts` (segment selection), the SessionList "Pinned location
-and shelf" suite (line, tooltip, omission, computer label, shelf switching, empty shelf),
+and shelf" suite (line, tooltip, omission, computer label; IT-004 empty shelf, IT-008/IT-012 window
+Sort with no top tabs and no reorder, UT-003 header count, IT-013 range selection), the "Grouped
+Pinned and Always-on shelves" suite (IT-001..IT-003) and the "Location line on the Pinned and
+Always-on shelves" suite (IT-009, IT-010), `session-list-shelf.test.ts` (UT-001 read, UT-004 window
+Sort), `use-session-list-groups.test.tsx` (IT-013 message search),
 `storybook-web.spec.ts` (truncation order measured in Chromium), `use-pinned-session-locations.test.tsx`
 (offline or read-only computers keep their cached location with no request),
 `use-session-list-pinned-read.test.tsx` (archive and Later leave and return), and the
 SessionSidebar/Pinned stories.
 
-2026-12-02 isolated-lab walk (#2136, PR #2137 at `dacb516f4`): targeted lab (web, CLI, API) with its
+2026-12-02 isolated-lab walk (#2136, PR #2137 at `dacb516f4`; it predates the grouped shelf, so its
+"Pinned shelf" and "Reorder on the shelf" rows describe the earlier flat shelf): targeted lab (web, CLI, API) with its
 own home, port and socket and no inherited `COMPOZY_*` variable; daemon and the auth-free `acpmock`
 driver built from the branch; Web from the branch's Vite dev server proxied to the lab daemon;
 Chromium through Playwright. Seeded only through the lab CLI: `northstar-payments-platform` inside
@@ -161,8 +179,13 @@ list's scope on every computer in view (`99+` past 99, no count at zero or befor
 reads answer) and, while off, shows the needs-you dot over the working dot for those agents; the
 control's name carries the count and the signal ("Always-on agents, 3, 1 needs you"). Turning it on
 announces "Always-on agents" in the toolbar's polite live region and lists only the agents' main
-sessions (`kind=always_on`, `exclude_instance_main=false`), flat with no groups, Needs-you tab or
-Pinned count, each with its location line like a pin, in the list's order (no reorder verbs).
+sessions (`kind=always_on`, `exclude_instance_main=false`) through the same grouped body as
+Archived (always-on-pinned-grouping): it follows the list's Group by with the same headers, collapse
+and Show more, ignores the always-on placement, and shows no Needs you / Pinned tab. Rows follow the
+window's Sort with no reorder verbs; the header count equals the listed rows. Each row carries its
+location line only while the shelf is ungrouped (Group by None and no label Group by), minus the
+segments its container shows, as on the Pinned shelf. A Type filter never widens the shelf beyond
+the agents.
 A main nested under another main (`session reparent`) is still its own row and counts once; no
 row folds another.
 The search filters it like other shelves. The shelf is independent of the always-on placement
@@ -174,16 +197,23 @@ its agents are left out of the count. Archived agents stay in Archived.
 
 Walk (#2471 S4): with two always-on agents in one project (one needing attention) and an archived
 one, confirm the toggle reads 2 with the needs-you dot; turn it on and confirm only the two mains,
-their location lines in All projects, no group rows and the live announcement; type a search that
-matches one agent; turn on Pinned and confirm the Always-on toggle turns off; empty the scope and
+their location lines in All projects under Group by None and the live announcement; type a search that
+matches one agent; with agents in two projects under All projects, Group by Project lists each under
+its project header with no location line, and Group by None lists them flat, each with its location
+line; turn on Pinned and confirm the Always-on toggle turns off; empty the scope and
 confirm the empty state and Add always-on agent. With a connected remote computer holding one
 agent, confirm the count includes it and its row names the computer; with an older remote, confirm
 the note and that no `kind=always_on` read reaches it.
 
-Owning coverage: `session-list.test.tsx` ("Always-on shelf (#2471)", UT-060..UT-067),
-`session-list-shelf.test.ts` (UT-062/UT-066 read parameters), `session-list-filter.test.ts`
-(ancestor parameters), `always-on-scope.test.ts` (UT-067 aggregation, UT-039 version gate), and
-`agents.spec.ts` (always-on placement E2E-001: Drawer, reload, shelf). Not walked in a live lab on
+Owning coverage: `session-list.test.tsx` ("Always-on shelf (#2471)": IT-006 empty shelf with Add,
+IT-007 older computer, IT-011 nested main as its own row, IT-012 rows with no top tabs; "Grouped
+Pinned and Always-on shelves": IT-002), `session-list-shelf.test.ts` (UT-002 read parameters, UT-005
+Type facet), `use-session-list-groups.test.tsx` (IT-005 grouped by project, placement ignored),
+`use-session-list-pinned-read.test.tsx` (IT-014 Type facet on a second computer's read),
+`session-list-filter.test.ts` (ancestor parameters), `always-on-scope.test.ts` (UT-067 toolbar
+count across computers, UT-039 version gate), and
+`agents.spec.ts` (always-on placement E2E-001: Drawer, reload, shelf; always-on-pinned-grouping
+E2E-001: grouped by project, then flat with location lines). Not walked in a live lab on
 this slice; flagged for the spec's integration QA.
 
 ## Select priority rows

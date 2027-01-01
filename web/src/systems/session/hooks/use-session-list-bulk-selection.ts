@@ -354,6 +354,7 @@ export function useSessionListBulkSelection({
     sessions,
     selectedIds: selectedIdSet,
     visibleOrder,
+    shelf,
     busy: lifecyclePending,
     onMoved: selection.clear,
   });

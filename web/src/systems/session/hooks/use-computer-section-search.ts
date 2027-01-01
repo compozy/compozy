@@ -18,7 +18,7 @@ import {
   buildComputerPopulationFilters,
   isRemoteSessionScopeDenied,
 } from "../lib/session-list-computer-filter";
-import { sessionListShelfListsAlone, type SessionListShelf } from "../lib/session-list-shelf";
+import type { SessionListShelf } from "../lib/session-list-shelf";
 import { isDeniedLabelReadError } from "../lib/session-list-together-availability";
 import {
   buildLabelSectionSearchPlan,
@@ -180,7 +180,6 @@ function deriveSectionSearchQueryGates(params: {
   const onlineSearchEnabled =
     !prep.hasLabelFilter &&
     prep.filtering &&
-    !sessionListShelfListsAlone(input.shelf) &&
     input.scope !== null &&
     source.read === "ok" &&
     prep.matchState === "matched" &&
@@ -191,7 +190,6 @@ function deriveSectionSearchQueryGates(params: {
     prep.hasLabelFilter &&
     prep.labelPlan !== null &&
     prep.filtering &&
-    !sessionListShelfListsAlone(input.shelf) &&
     input.scope !== null &&
     source.read === "ok" &&
     prep.matchState === "matched" &&

@@ -834,6 +834,20 @@ describe("useMultiComputerLabelFacets (UT-008)", () => {
       undefined,
       "cmp_studio"
     ).queryKey;
+    // A label-grouped Pinned List head pages rows on the wire (`pinned=only` refuses threads), and
+    // stays a List row query.
+    const workPinnedGroupedKey = sessionCatalogPageQueryOptions(
+      {
+        workspace_id: "ws-1",
+        profile: "work",
+        pinned: "only",
+        label_group_by: "wg-prio",
+        label_view: "threads",
+        limit: 1,
+      },
+      undefined,
+      "cmp_studio"
+    ).queryKey;
 
     // Seed genuine production Kanban queries (both `"board"` and `"page"` with `board_column` / `label_view: "rows"`)
     // plus unrelated non-List-row queries for the SAME computer and profile: ALL MUST SURVIVE List-specific 403!
@@ -879,6 +893,7 @@ describe("useMultiComputerLabelFacets (UT-008)", () => {
       qc.setQueryData<unknown>(workCursorKey, { sessions: [{ id: "w-2" }] });
       qc.setQueryData<unknown>(workPlainListKey, [{ id: "w-list" }]);
       qc.setQueryData<unknown>(allProfilesPageKey, { sessions: [{ id: "mixed" }] });
+      qc.setQueryData<unknown>(workPinnedGroupedKey, { sessions: [{ id: "w-pinned" }] });
       qc.setQueryData<unknown>(defaultPageKey, { sessions: [{ id: "d-1" }] });
       qc.setQueryData<unknown>(launchPreviewKey, { sessions: [{ id: "launch-1" }] });
       qc.setQueryData<unknown>(detailKey, { id: "sess-work-1" });
@@ -903,6 +918,7 @@ describe("useMultiComputerLabelFacets (UT-008)", () => {
     expect(qc.getQueryData(workCursorKey)).toBeUndefined();
     expect(qc.getQueryData(workPlainListKey)).toBeUndefined();
     expect(qc.getQueryData(allProfilesPageKey)).toBeUndefined();
+    expect(qc.getQueryData(workPinnedGroupedKey)).toBeUndefined();
     expect(qc.getQueryData(defaultPageKey)).toBeUndefined();
     expect(qc.getQueryData(kanbanStatusPageKey)).toBeUndefined();
     expect(qc.getQueryData(kanbanStatusLaneHeadKey)).toBeUndefined();
@@ -970,6 +986,7 @@ describe("useMultiComputerLabelFacets (UT-008)", () => {
     expect(qc.getQueryData(workCursorKey)).toBeUndefined();
     expect(qc.getQueryData(workPlainListKey)).toBeUndefined();
     expect(qc.getQueryData(allProfilesPageKey)).toBeUndefined();
+    expect(qc.getQueryData(workPinnedGroupedKey)).toBeUndefined();
     // Healthy sibling, genuine Kanban queries under "page" & "board", and unrelated caches survive untouched.
     expect(qc.getQueryData(defaultPageKey)).toEqual({ sessions: [{ id: "d-1" }] });
     expect(qc.getQueryData(kanbanStatusPageKey)).toEqual({ sessions: [{ id: "kb-status-1" }] });

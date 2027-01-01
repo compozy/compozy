@@ -36,11 +36,10 @@ import {
   sessionListPinnedFilters,
   sessionListShelfReadsPins,
 } from "../session-list-pinned";
-import {
-  sessionListShelfFilters,
-  sessionListShelfListsAlone,
-  sessionListShelfReadsRows,
-} from "../session-list-shelf";
+import { sessionListGroupFilters } from "../session-list-groups";
+import { DEFAULT_SESSION_LIST_FILTERS } from "../session-list-filter";
+import { sessionListShelfFilters, sessionListShelfPredicate } from "../session-list-shelf";
+import { sessionListGroupFiltersFor } from "../session-list-view-helpers";
 import type { SessionThreadModel } from "../session-list-threads";
 import { buildTogetherProjectGroups } from "../session-list-together";
 import { projectGroupsForView } from "../workspace-folders";
@@ -94,7 +93,6 @@ describe("sessionListShelfFilters (UT-010)", () => {
   it("Should include always-on main sessions by default on active, pinned, archive, and later shelves", () => {
     expect(sessionListShelfFilters("active")).toEqual({ exclude_automation: true });
     expect(sessionListShelfFilters("active", true)).toEqual({});
-    expect(sessionListShelfFilters("pinned")).toEqual({ exclude_automation: true });
     expect(sessionListShelfFilters("archive")).toEqual({ archive: "only" });
     expect(sessionListShelfFilters("later")).toEqual({ later: "only" });
     for (const shelf of ["active", "pinned", "archive", "later"] as const) {
@@ -102,7 +100,18 @@ describe("sessionListShelfFilters (UT-010)", () => {
     }
   });
 
-  it("UT-062/UT-066: Should read the Always-on shelf as the agents' main sessions alone", () => {
+  it("UT-001: Should read the Pinned shelf as the active population's pins", () => {
+    expect(sessionListShelfFilters("pinned")).toEqual({ pinned: "only", exclude_automation: true });
+    expect(sessionListShelfFilters("pinned", true)).toEqual({ pinned: "only" });
+    // An archived or parked pin stays out: the shelf names neither population.
+    expect(sessionListShelfFilters("pinned")).not.toHaveProperty("archive");
+    expect(sessionListShelfFilters("pinned")).not.toHaveProperty("later");
+    // The pin read stays for the toolbar's Pinned count; the Always-on shelf no longer rides it.
+    expect(sessionListShelfReadsPins("pinned")).toBe(true);
+    expect(sessionListShelfReadsPins("always_on")).toBe(false);
+  });
+
+  it("UT-002: Should read the Always-on shelf as the agents' main sessions", () => {
     expect(sessionListShelfFilters("always_on")).toEqual({
       kind: ["always_on"],
       exclude_instance_main: false,
@@ -112,39 +121,32 @@ describe("sessionListShelfFilters (UT-010)", () => {
       kind: ["always_on"],
       exclude_instance_main: false,
     });
-    // The shelf's read rides the Pinned read; the groups and rows are not read.
-    expect(sessionListShelfReadsRows(true, "always_on")).toBe(false);
-    expect(sessionListShelfReadsPins("always_on")).toBe(true);
-    expect(sessionListShelfListsAlone("always_on")).toBe(true);
-    expect(sessionListShelfListsAlone("archive")).toBe(false);
-    // The Type facet cannot widen it, and it is never narrowed to pins or a placement.
-    expect(
-      sessionListPinnedFilters(
-        {
-          q: "triage",
-          kind: ["root"],
-          kind_match: "is_not",
-          pinned: "exclude",
-          instance_threads: "exclude",
-          include_ancestors: true,
-          exclude_automation: true,
-        },
-        "always_on"
-      )
-    ).toEqual({
-      q: "triage",
-      kind: ["always_on"],
-      exclude_instance_main: false,
-      exclude_automation: true,
-      limit: SESSION_LIST_PINNED_LIMIT,
-    });
   });
 
-  it("UT-062: Should list the Always-on shelf in the window's sort, and pins in Pinned order", () => {
-    expect(sessionListPinnedFilters({}, "always_on", "attention").sort).toBe("attention");
-    // The shelf spans projects, so a per-folder Manual order reads as last activity.
-    expect(sessionListPinnedFilters({}, "always_on", "manual").sort).toBe("last_activity");
-    expect(sessionListPinnedFilters({}, "active", "attention").sort).toBe("pinned");
+  it("Should keep the top Pinned tab's read in Pinned order", () => {
+    expect(
+      sessionListPinnedFilters({
+        q: "triage",
+        include_ancestors: true,
+        instance_threads: "exclude",
+      })
+    ).toEqual({ q: "triage", pinned: "only", sort: "pinned", limit: SESSION_LIST_PINNED_LIMIT });
+  });
+
+  // Operator decision Q3a: the daemon refuses `pinned=only` with the thread view, so a grouped
+  // Pinned label read pages rows and a filter-only one sends no view; other reads are unchanged.
+  it("Should read Pinned label pages by rows, or with no view, never by threads", () => {
+    const label = { include_labels: true, label_view: "threads" as const };
+    expect(
+      normalizeSessionListFilters({ ...label, pinned: "only", label_group_by: "lg-1" })
+    ).toMatchObject({ label_view: "rows", label_group_by: "lg-1" });
+    expect(normalizeSessionListFilters({ ...label, pinned: "only" })).not.toHaveProperty(
+      "label_view"
+    );
+    expect(normalizeSessionListFilters({ ...label, pinned: "exclude" })).toMatchObject({
+      label_view: "threads",
+    });
+    expect(normalizeSessionListFilters(label)).toMatchObject({ label_view: "threads" });
   });
 
   it("Should keep explicit exclude_instance_main: true for opt-in API callers", () => {
@@ -154,6 +156,71 @@ describe("sessionListShelfFilters (UT-010)", () => {
     expect(
       normalizeSessionListFilters(sessionListShelfFilters("active")).exclude_instance_main
     ).toBeUndefined();
+  });
+});
+
+describe("Grouped Pinned and Always-on shelves", () => {
+  const pair = { pair: { computerId: LOCAL_COMPUTER_ID, workspaceId: "ws-a", profile: "default" } };
+  const spans = { pair: null };
+
+  it.each([
+    { shelf: "pinned", sort: "manual", group: pair, loaded: true, want: "manual" },
+    { shelf: "pinned", sort: "manual", group: pair, loaded: false, want: "last_activity" },
+    { shelf: "pinned", sort: "manual", group: spans, loaded: true, want: "last_activity" },
+    { shelf: "pinned", sort: "last_activity", group: pair, loaded: false, want: "last_activity" },
+    { shelf: "always_on", sort: "manual", group: pair, loaded: true, want: "manual" },
+    { shelf: "always_on", sort: "manual", group: pair, loaded: false, want: "last_activity" },
+    { shelf: "always_on", sort: "manual", group: spans, loaded: true, want: "last_activity" },
+    { shelf: "always_on", sort: "attention", group: pair, loaded: false, want: "attention" },
+  ] as const)(
+    "UT-004: Should order the $shelf shelf by the window's $sort sort as Archived does (folders loaded: $loaded)",
+    ({ shelf, sort, group, loaded, want }) => {
+      const view = {
+        groupFilters: sessionListGroupFiltersFor(
+          "",
+          undefined,
+          shelf,
+          DEFAULT_SESSION_LIST_FILTERS
+        ),
+        sort,
+        shelf,
+      };
+      const filters = sessionListGroupFilters(view, group, loaded);
+      expect(filters.sort).toBe(want);
+      expect(filters.sort).not.toBe("pinned");
+    }
+  );
+
+  it.each([
+    { label: "is root", type: { values: ["root"], match: "is" } },
+    { label: "is not always-on", type: { values: ["always_on"], match: "is_not" } },
+  ] as const)(
+    "UT-005: Should keep only the agents on the Always-on shelf whatever the Type facet ($label)",
+    ({ type }) => {
+      const filters = sessionListGroupFiltersFor("", undefined, "always_on", {
+        ...DEFAULT_SESSION_LIST_FILTERS,
+        type: { values: [...type.values], match: type.match },
+        agent: { values: ["claude"], match: "is" },
+      });
+      expect(filters.kind).toEqual(["always_on"]);
+      expect(filters.exclude_instance_main).toBe(false);
+      expect(filters).not.toHaveProperty("kind_match");
+      // Every other facet still narrows the shelf.
+      expect(filters.agents).toEqual(["claude"]);
+    }
+  );
+
+  it("UT-005: Should leave the Type facet alone on every other shelf", () => {
+    expect(sessionListShelfPredicate("pinned", { kind: ["root"], kind_match: "is_not" })).toEqual({
+      kind: ["root"],
+      kind_match: "is_not",
+    });
+    expect(
+      sessionListGroupFiltersFor("", undefined, "pinned", {
+        ...DEFAULT_SESSION_LIST_FILTERS,
+        type: { values: ["root"], match: "is_not" },
+      })
+    ).toMatchObject({ pinned: "only", kind: ["root"], kind_match: "is_not" });
   });
 });
 
