@@ -312,6 +312,8 @@ func recoveredSessionFromMeta(meta *store.SessionMeta) recoveredSession {
 		Lineage:                  store.CloneSessionLineage(meta.Lineage),
 		State:                    meta.State,
 		ACPSessionID:             meta.ACPSessionID,
+		StopActor:                meta.StopActor,
+		StopSeq:                  meta.StopSeq,
 		StopReason:               stopReason,
 		StopEscalated:            meta.StopEscalated,
 		StopVerificationFailed:   meta.StopVerificationFailed,

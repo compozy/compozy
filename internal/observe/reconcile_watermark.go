@@ -15,7 +15,7 @@ import (
 )
 
 // Increase reconcileCheckVersion when session metadata interpretation or catalog repair changes.
-const reconcileCheckVersion = 1
+const reconcileCheckVersion = 2
 
 const reconcileWatermarkFile = "session-reconcile-watermarks.json"
 
