@@ -31,7 +31,8 @@ export function TerminalSavedOutput({
   return (
     <>
       {clipped ? (
-        <p className="pb-2 text-meta text-muted-foreground">
+        // The screen opens at its end, so the notice stays over the lines that scroll under it.
+        <p className="sticky -top-3 z-10 -mt-3 bg-terminal-bg pt-3 pb-2 text-meta text-muted-foreground">
           {m.terminal_output_clipped({}, { locale })}
         </p>
       ) : null}
