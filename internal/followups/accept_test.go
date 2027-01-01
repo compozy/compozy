@@ -339,6 +339,21 @@ func TestExpectedAnswer(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should ignore future, forwarded and incomplete approvals [UT-001]", func(t *testing.T) {
+		t.Parallel()
+		for _, alter := range []func(*Proof){
+			func(p *Proof) { p.Timestamp = at.Add(time.Second) },
+			func(p *Proof) { p.Subject = "Fwd: Budget" },
+			func(p *Proof) { p.Subject = "Enc: Orçamento" },
+			func(p *Proof) { p.Truncated = []byte("true") },
+		} {
+			p := proof(t, "x", "Approved")
+			alter(&p)
+			if got, nudge := (Check{Item: item, Messages: []Proof{p}}).Settle(at, nil); got.State != stateOpen || !nudge {
+				t.Fatal(got)
+			}
+		}
+	})
 	t.Run("Should redact and bound the saved answer [UT-001]", func(t *testing.T) {
 		t.Parallel()
 		secret := "private-example-key"

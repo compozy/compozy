@@ -36,6 +36,7 @@ type attachment struct {
 }
 
 type Proof struct {
+	Truncated   jsontext.Value `json:"truncated,omitempty"`
 	Text        jsontext.Value `json:"text,omitempty"`
 	Body        jsontext.Value `json:"body,omitempty"`
 	Attachments jsontext.Value `json:"attachments,omitempty"`
@@ -155,7 +156,7 @@ func (c Check) Settle(now time.Time, open []Item) (Item, bool) {
 		return i, false
 	}
 	i.State, i.SnoozedUntil = stateOpen, nil
-	if i.Bound() && c.Error == "" && i.applyAnswers(c.Messages, open) {
+	if i.Bound() && c.Error == "" && i.applyAnswers(c.Messages, open, now) {
 		i.State, i.ClosedAt, i.ClosedReason = stateDone, &now, "message:"+i.AnswerMessageID
 		return i, false
 	}

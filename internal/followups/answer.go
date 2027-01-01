@@ -61,7 +61,7 @@ func (i Item) evaluate(p *Proof, open []Item) answer {
 	switch i.Expects {
 	case Approval:
 		a.unreadable = !ok
-		if ok {
+		if ok && (len(p.Truncated) == 0 || p.Truncated.Kind() == 'f') && !forwarded.MatchString(p.Subject) {
 			a.verdict = i.approvalVerdict(text, p.Timestamp, open)
 		}
 	case ExpectedItem:
@@ -75,11 +75,14 @@ func (i Item) evaluate(p *Proof, open []Item) answer {
 }
 
 // Keep the last message for display, but an acknowledgement cannot cancel a decision.
-func (i *Item) applyAnswers(messages []Proof, open []Item) bool {
+func (i *Item) applyAnswers(messages []Proof, open []Item, now time.Time) bool {
 	seen := make(map[string]bool)
 	var matches []*Proof
 	for index := range messages {
 		p := &messages[index]
+		if i.Expects == Approval && p.Timestamp.After(now) {
+			continue
+		}
 		if !seen[p.ID] && i.matches(*p, open) {
 			seen[p.ID] = true
 			matches = append(matches, p)
@@ -112,6 +115,7 @@ func (i *Item) applyAnswers(messages []Proof, open []Item) bool {
 }
 
 var (
+	forwarded   = regexp.MustCompile(`(?i)^\s*(?:fw|fwd|enc):`)
 	replyHeader = regexp.MustCompile(`(?i)^(?:on .+ wrote:|em .+ escreveu:|(?:from|de):\s+.+|` +
 		`[- ]+(?:original message|mensagem original)[- ]+)$`)
 	greeting = regexp.MustCompile(`^(?:hi|hello|hey|good morning|good afternoon|good evening|` +
@@ -150,7 +154,7 @@ func (i Item) approvalVerdict(text string, at time.Time, open []Item) string {
 		return unclear
 	}
 	s := originalText(text)
-	if s == "" || strings.ContainsAny(s, "?？") {
+	if s == "" || strings.ContainsAny(s, "?？؟“”«»\"") {
 		return unclear
 	}
 	if refusal.MatchString(s) {
