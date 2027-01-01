@@ -489,7 +489,11 @@ func TestDeliveryChecks(t *testing.T) {
 		}
 	})
 	for _, tc := range []struct{ name, reply, state string }{
-		{"Should clear the finding after a successful correction", `{"state":"done","missing":"stale","next_action":"stale"}`, deliveryDone},
+		{
+			"Should clear the finding after a successful correction",
+			`{"state":"done","missing":"stale","next_action":"stale"}`,
+			deliveryDone,
+		},
 		{"Should clear the finding after an invalid second verdict", `{"state":"unknown"}`, deliveryUnchecked},
 		{"Should keep the earlier gap for an empty second reason", `{"state":"needs_you","missing":" "}`, "needs_you"},
 	} {

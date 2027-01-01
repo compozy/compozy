@@ -1996,10 +1996,11 @@ func (s interruptedDeliveryStore) TransitionDelivery(
 func (s interruptedDeliveryStore) PeekNextSessionInput(
 	ctx context.Context, id string, deferred ...string,
 ) (store.SessionInputQueueEntry, bool, error) {
-	if s.stopAt == "queued" {
+	entry, found, err := s.GlobalDB.PeekNextSessionInput(ctx, id, deferred...)
+	if s.stopAt == "queued" && found && entry.OwnerKind == store.SessionInputOwnerSynthetic {
 		return store.SessionInputQueueEntry{}, false, nil
 	}
-	return s.GlobalDB.PeekNextSessionInput(ctx, id, deferred...)
+	return entry, found, err
 }
 
 type restartDeliveryJudge struct{ resumed bool }
@@ -2078,6 +2079,22 @@ func TestDeliveryCheckRestart(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			stopOnCleanup := func(manager *session.Manager) {
+				t.Helper()
+				t.Cleanup(func() {
+					if _, active := manager.Get(main.ID); active {
+						if err := manager.StopWithCause(
+							testutil.Context(t),
+							main.ID,
+							session.CauseShutdown,
+							"",
+						); err != nil {
+							t.Error(err)
+						}
+					}
+				})
+			}
+			stopOnCleanup(m)
 			instance, err := db.Instances().Adopt(ctx, agentinstance.Instance{
 				ProfileID: main.ProfileID, AgentName: main.AgentName, WorkspaceID: resolved.ID,
 				PermissionCeiling: string(mustWorkLogCeiling(t, main.Info().Workspace)), CreatedByKind: "human",
@@ -2128,6 +2145,9 @@ func TestDeliveryCheckRestart(t *testing.T) {
 				before.NextAction != "Run TestBilling." || before.EvidenceJSON == "" {
 				t.Fatalf("before restart: %+v, %v", before, err)
 			}
+			if err := m.StopWithCause(ctx, main.ID, session.CauseShutdown, ""); err != nil {
+				t.Fatal(err)
+			}
 			if err := m.Shutdown(ctx); err != nil {
 				t.Fatal(err)
 			}
@@ -2143,6 +2163,7 @@ func TestDeliveryCheckRestart(t *testing.T) {
 			db = restarted.registry.(*globaldb.GlobalDB)
 			recovered := newInstanceQueueManager(t, home, newDeps, resolved, restarted)
 			bind(restarted, recovered, true)
+			stopOnCleanup(recovered)
 			if _, err := recovered.Resume(ctx, main.ID); err != nil {
 				t.Fatal(err)
 			}

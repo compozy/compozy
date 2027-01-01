@@ -243,8 +243,10 @@ func TestAgentInstanceReports(t *testing.T) {
 		if blocked.DeliveryState != "blocked" {
 			blocked = &delivery.Reports[1]
 		}
-		if blocked.DeliveryState != "blocked" || blocked.Gap != "Missing test" || blocked.NextAction != "Run TestBilling" ||
-			len(blocked.Evidence) != 1 || blocked.Evidence[0].Tool != "edit" ||
+		if blocked.DeliveryState != "blocked" || blocked.Gap != "Missing test" ||
+			blocked.NextAction != "Run TestBilling" ||
+			len(blocked.Evidence) != 1 ||
+			blocked.Evidence[0].Tool != "edit" ||
 			blocked.Evidence[0].Status != "ok" {
 			t.Fatalf("blocked delivery = %+v", blocked)
 		}
