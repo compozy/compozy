@@ -172,14 +172,7 @@ func (m *Manager) finalizeStoppedRecovery(
 			return errors.Join(cleanupErr, err)
 		}
 		if pending {
-			checkpoint.Reason = "turn_canceled"
-			if err := m.appendRestartEvent(
-				cleanupCtx,
-				meta,
-				restartSkippedEvent,
-				checkpoint,
-				"Turn canceled.",
-			); err != nil {
+			if err := m.recordCanceledRestart(cleanupCtx, meta, checkpoint); err != nil {
 				return errors.Join(cleanupErr, err)
 			}
 		}

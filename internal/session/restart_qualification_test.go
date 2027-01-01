@@ -155,9 +155,9 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 		name, reason    string
 		cancel, pending bool
 	}{
-		{"Should recover a canceled shutdown turn", "cancelled", false, true},
+		{"Should recover a canceled shutdown turn", string(acp.PromptStopReasonCancelled), false, true},
 		{"Should recover a shutdown terminal", "shutdown", false, true},
-		{"Should preserve the operator cancellation marker", "cancelled", true, false},
+		{"Should preserve the operator cancellation marker", string(acp.PromptStopReasonCancelled), true, false},
 		{"Should preserve a completed turn", "end_turn", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

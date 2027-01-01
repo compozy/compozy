@@ -176,12 +176,10 @@ func (m *Manager) admitTargetPrompt(
 	if err := m.preparePromptAdmissionDelivery(ctx, target, &preparation.request, &admissionReq, found); err != nil {
 		return SendPromptResult{}, err
 	}
-	if held && preparation.request.expectedTurnID != "" {
-		if _, err := requireExpectedActiveTurn(target.session, preparation.request.expectedTurnID); err != nil {
-			return SendPromptResult{}, err
+	if parked || (queueOnly && target.session == nil) {
+		if held && req.expectedTurnID != "" {
+			return SendPromptResult{}, ErrPromptNotInProgress
 		}
-	}
-	if parked || held || (queuedInstance && target.session == nil) {
 		return m.enqueueAdmittedOfflinePrompt(
 			ctx,
 			preparation.request.target,
@@ -190,7 +188,7 @@ func (m *Manager) admitTargetPrompt(
 			preparation.request.supersede,
 		)
 	}
-	return m.dispatchAdmittedPrompt(ctx, target, preparation, admissionReq, queuedInstance)
+	return m.dispatchAdmittedPrompt(ctx, target, preparation, admissionReq, queueOnly)
 }
 
 func (m *Manager) lockMessageBudget(workspaceID, target, sender string) func() {
@@ -212,7 +210,7 @@ func (m *Manager) dispatchAdmittedPrompt(
 	target *promptAdmissionTarget,
 	preparation sendPromptPreparation,
 	admissionReq store.SessionPromptAdmissionRequest,
-	queuedInstance bool,
+	queueOnly bool,
 ) (SendPromptResult, error) {
 	var err error
 	session := target.session
@@ -234,7 +232,7 @@ func (m *Manager) dispatchAdmittedPrompt(
 		}
 	}
 
-	if queuedInstance {
+	if queueOnly {
 		return m.enqueueAdmittedBusyPrompt(ctx, session, preparation.request.supersede, admissionReq)
 	}
 	if result, handled, err := m.handleOperatorAdmittedQuotaWait(

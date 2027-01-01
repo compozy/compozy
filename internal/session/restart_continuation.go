@@ -354,7 +354,7 @@ func (m *Manager) resumeRestartCheckpoint(
 			return false, err
 		}
 		if errors.Is(err, ErrPromptInProgress) {
-			return false, m.skipRestartContinuation(ctx, &current, checkpoint, "superseded")
+			return false, m.skipRestartContinuation(ctx, &current, checkpoint, restartSupersededReason)
 		}
 		stopErr := m.StopWithCause(ctx, id, CauseShutdown, "Restart continuation needs review.")
 		return false, errors.Join(err, stopErr,

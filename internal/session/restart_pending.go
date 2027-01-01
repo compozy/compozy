@@ -8,6 +8,17 @@ import (
 	"github.com/compozy/compozy/internal/transcript"
 )
 
+const restartSupersededReason = "superseded"
+
+func (m *Manager) recordCanceledRestart(
+	ctx context.Context,
+	meta *store.SessionMeta,
+	checkpoint store.SessionRestartCheckpoint,
+) error {
+	checkpoint.Reason = "turn_canceled"
+	return m.appendRestartEvent(ctx, meta, restartSkippedEvent, checkpoint, "Turn canceled.")
+}
+
 func (m *Manager) pendingRestartCheckpoint(
 	ctx context.Context, meta *store.SessionMeta,
 ) (store.SessionRestartCheckpoint, bool, error) {
@@ -27,26 +38,31 @@ func (m *Manager) pendingRestartCheckpoint(
 	if err != nil || settled {
 		return checkpoint, false, err
 	}
-	if canceled, err := m.restartTurnCanceled(ctx, meta.ID, checkpoint.TurnID); err != nil || canceled {
-		if err != nil {
-			return checkpoint, false, err
-		}
-		checkpoint.Reason = "turn_canceled"
-		return checkpoint, false, m.appendRestartEvent(ctx, meta, restartSkippedEvent, checkpoint, "Turn canceled.")
+	canceled, err := m.restartTurnCanceled(ctx, meta.ID, checkpoint.TurnID)
+	if err != nil {
+		return checkpoint, false, err
+	}
+	if canceled {
+		return checkpoint, false, m.recordCanceledRestart(ctx, meta, checkpoint)
 	}
 	quotaOwned, err := m.hasQuotaWaitForSourceTurn(ctx, meta.ID, checkpoint.TurnID)
-	if err != nil {
-		return store.SessionRestartCheckpoint{}, false, err
+	if err != nil || quotaOwned {
+		return checkpoint, false, err
 	}
-	if quotaOwned {
-		return store.SessionRestartCheckpoint{}, false, nil
-	}
+	return m.qualifyPendingRestart(ctx, meta, checkpoint)
+}
+
+func (m *Manager) qualifyPendingRestart(
+	ctx context.Context,
+	meta *store.SessionMeta,
+	checkpoint store.SessionRestartCheckpoint,
+) (store.SessionRestartCheckpoint, bool, error) {
 	boundary, found, err := m.latestRestartBoundary(ctx, meta)
 	if err != nil {
 		return checkpoint, false, err
 	}
 	if found && boundary.TurnID != checkpoint.TurnID {
-		checkpoint.Reason = "superseded"
+		checkpoint.Reason = restartSupersededReason
 		return checkpoint, false, m.appendRestartEvent(ctx, meta, restartSkippedEvent, checkpoint,
 			"A newer turn started before restart recovery.")
 	}

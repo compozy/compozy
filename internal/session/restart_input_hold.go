@@ -66,7 +66,7 @@ func (m *Manager) restartNotice(ctx context.Context, id string) (string, error) 
 		return "", err
 	}
 	checkpoint, err := decodeRestartCheckpoint(rows[0])
-	if err != nil || checkpoint.Reason != "superseded" {
+	if err != nil || checkpoint.Reason != restartSupersededReason {
 		return "", err
 	}
 	later, err := m.Events(ctx, id, store.EventQuery{
