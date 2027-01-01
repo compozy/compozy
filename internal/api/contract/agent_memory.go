@@ -107,5 +107,5 @@ type AgentMemoryChange struct {
 	ArchiveAfter  []string `json:"archive_after"`
 	CanUndo       bool     `json:"can_undo"`
 	Undone        bool     `json:"undone"`
-	UndoReason    string   `json:"undo_reason,omitempty" enum:"memory_changed_again,memory_already_back,agent_memory_budget_exceeded"`
+	UndoReason    string   `json:"undo_reason,omitempty" enum:"memory_changed_again,memory_already_back,agent_memory_budget_exceeded,agent_memory_rule_protected"`
 }

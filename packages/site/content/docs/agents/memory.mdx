@@ -43,6 +43,7 @@ Only you can undo a change. Other notes stay intact.
 If you undo a merge, the notes return from the archive with their original sources.
 The daemon refuses the request if the note changed again, already returned or would exceed the memory limit.
 An agent can read the history with `compozy__agent_memory_changes`.
+Agents see the change record without the lines you forgot. Only you see those lines until you undo the removal.
 
 ## Control automatic memory
 

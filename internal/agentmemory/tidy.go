@@ -22,14 +22,16 @@ func (s *Store) Tidy(ctx context.Context, key Key, now time.Time, propose Propos
 	if err != nil || previous == doc.Digest {
 		return err
 	}
+	var comparisonErr error
 	plan := equalNotes(candidates(doc.Content))
 	if propose != nil && len(plan.drops) < maxJoins {
 		if inputs := plan.inputs(); len(inputs) > 1 {
 			pairs, err := propose(ctx, key, inputs)
 			if err != nil {
-				return err
+				comparisonErr = err
+			} else {
+				plan.accept(pairs)
 			}
-			plan.accept(pairs)
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -49,6 +51,9 @@ func (s *Store) Tidy(ctx context.Context, key Key, now time.Time, propose Propos
 		if err != nil {
 			return err
 		}
+	}
+	if comparisonErr != nil {
+		return comparisonErr
 	}
 	// Leave excess equal notes eligible for the next daily pass.
 	if len(plan.drops) == maxJoins {

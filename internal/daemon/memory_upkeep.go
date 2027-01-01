@@ -78,6 +78,17 @@ func instanceMemoryKey(
 	return agentMemoryKey(state.agentCatalog, instance.ProfileID, agent, &workspace)
 }
 
+func bootMemoryJournal(ctx context.Context, state *bootState, repo *globaldb.InstanceRepo) {
+	state.agentMemory.BindLedger(repo)
+	if err := state.agentMemory.Recover(ctx); err != nil {
+		logger := state.logger
+		if logger == nil {
+			logger = slog.Default()
+		}
+		logger.WarnContext(ctx, "The daemon could not recover all memory changes.", "error", err)
+	}
+}
+
 func startMemoryUpkeep(
 	ctx context.Context, state *bootState, cleanup *bootCleanup,
 	env *instanceCheckEnvironment, records *followups.Service,

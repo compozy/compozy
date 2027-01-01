@@ -23,10 +23,13 @@ type Change struct {
 	UndoReason    string   `json:"undo_reason,omitempty"`
 }
 
-func publicLines(items []Fragment) []string {
-	result := make([]string, len(items))
-	for i, item := range items {
-		result[i] = redact.String(item.Text)
+func publicLines(items []Fragment, hidden map[string]bool) []string {
+	result := make([]string, 0, len(items))
+	for _, item := range items {
+		if len(hidden) > 0 && hidden[digest(item.Text)] {
+			continue
+		}
+		result = append(result, redact.String(item.Text))
 	}
 	return result
 }
@@ -68,18 +71,36 @@ func (s *Store) historyState(key Key) (string, files, map[string][]Source, []Rec
 }
 
 func (s *Store) Changes(key Key) ([]Change, error) {
+	return s.changes(key, false)
+}
+
+func (w AgentWriter) Changes(key Key) ([]Change, error) {
+	return w.store.changes(key, true)
+}
+
+func (s *Store) changes(key Key, asAgent bool) ([]Change, error) {
 	defer s.lock(key)()
 	_, current, sources, records, err := s.historyState(key)
 	if err != nil {
 		return nil, err
+	}
+	hidden := map[string]bool{}
+	if asAgent && s.ledger != nil {
+		removed, err := s.ledger.RemovedMemoryDigests(key)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range removed {
+			hidden[id] = true
+		}
 	}
 	out := make([]Change, 0, len(records))
 	for i := range records {
 		r := &records[i]
 		_, refusal := r.reverse(current, sources)
 		item := Change{ID: r.ID, CreatedAt: r.CreatedAt, Author: r.Author, Kind: r.Kind,
-			Before: publicLines(r.Lines.Before), After: publicLines(r.Lines.After),
-			ArchiveBefore: publicLines(r.Archive.Before), ArchiveAfter: publicLines(r.Archive.After),
+			Before: publicLines(r.Lines.Before, hidden), After: publicLines(r.Lines.After, hidden),
+			ArchiveBefore: publicLines(r.Archive.Before, hidden), ArchiveAfter: publicLines(r.Archive.After, hidden),
 			Undone: r.Undone, CanUndo: refusal == nil}
 		if refusal != nil {
 			item.UndoReason = refusal.Error()
@@ -92,6 +113,11 @@ func (s *Store) Changes(key Key) ([]Change, error) {
 func (r *Record) reverse(current files, sources map[string][]Source) (files, error) {
 	if r.Undone || r.Kind == kindUndo {
 		return files{}, ErrAlreadyBack
+	}
+	for _, items := range [][]Fragment{r.Lines.Before, r.Lines.After, r.Archive.Before, r.Archive.After} {
+		if slices.ContainsFunc(items, func(item Fragment) bool { return IsRule(item.Text) }) {
+			return files{}, ErrRuleProtected
+		}
 	}
 	active, err := r.Lines.reverse(current.active)
 	if err != nil {

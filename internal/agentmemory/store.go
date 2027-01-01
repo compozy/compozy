@@ -139,7 +139,6 @@ func (s *Store) Load(key Key) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return redact.String(kept), nil
 	}
 	return redact.String(kept), nil
 }

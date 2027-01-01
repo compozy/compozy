@@ -124,7 +124,11 @@ func (h *BaseHandlers) performAgentMemoryOperation(
 	case memoryOpForget:
 		result, err = h.AgentMemory.ForgetEntry(key, c.Param("entry_digest"))
 	case memoryOpChanges:
-		changes, err := h.AgentMemory.Changes(key)
+		list := h.AgentMemory.Changes
+		if !projectOperator(c) {
+			list = h.AgentMemory.AsAgent().Changes
+		}
+		changes, err := list(key)
 		return agentMemoryChangesPayload(changes), err
 	case memoryOpUndo:
 		return h.AgentMemory.Undo(key, c.Param("id"))

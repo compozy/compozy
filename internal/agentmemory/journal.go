@@ -3,6 +3,7 @@ package agentmemory
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -240,7 +241,10 @@ func (s *Store) Recover(ctx context.Context) error {
 		_, err := s.prepare(key)
 		unlock()
 		if err != nil {
-			failures = append(failures, err)
+			failures = append(
+				failures,
+				fmt.Errorf("agent %q in profile %q, origin %q: %w", key.Agent, key.ProfileID, key.Origin, err),
+			)
 		}
 	}
 	return errors.Join(failures...)

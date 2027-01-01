@@ -982,7 +982,7 @@ func TestMemoryChangeUndo(t *testing.T) {
 		for i := range 2 {
 			text := "Ana prefers short messages"
 			if similar && i == 1 {
-				text += " on Monday"
+				text += " for work"
 			}
 			p := Learning{Action: "add", Text: text, Quote: text, TurnID: fmt.Sprint(i)}
 			if err := s.Learn(key, now.AddDate(0, 0, i), "main", text, p, true); err != nil {
@@ -1003,8 +1003,10 @@ func TestMemoryChangeUndo(t *testing.T) {
 			t.Fatal(err)
 		}
 		doc, err := s.Read(key)
-		if err != nil || len(doc.Entries) != 9 || !strings.HasPrefix(doc.Content, rule) || len(doc.Entries[8].Sources) != 2 ||
-			doc.Entries[8].Text != before.Entries[9].Text || doc.Entries[8].TurnID != "1" ||
+		if err != nil || len(doc.Entries) != 9 || !strings.HasPrefix(doc.Content, rule) ||
+			len(doc.Entries[8].Sources) != 2 ||
+			doc.Entries[8].Text != before.Entries[9].Text ||
+			doc.Entries[8].TurnID != "1" ||
 			len(ledger.removed) != 0 {
 			t.Fatalf("merge = %+v, %v", doc, err)
 		}
@@ -1109,12 +1111,39 @@ func TestMemoryChangeUndo(t *testing.T) {
 			t.Fatalf("budget = %v", err)
 		}
 	})
+	t.Run("Should join equal notes when the provider fails and retry the comparison", func(t *testing.T) {
+		t.Parallel()
+		s, l, _, id := setup(t, false)
+		if _, err := s.Undo(key, id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Add(key, now, "Global", "Another fact", ""); err != nil {
+			t.Fatal(err)
+		}
+		fail := errors.New("model unavailable")
+		calls := 0
+		propose := func(context.Context, Key, []Candidate) ([]Pair, error) { calls++; return nil, fail }
+		l.tidy = ""
+		for i := range 2 {
+			if err := s.Tidy(t.Context(), key, now.AddDate(0, 0, i), propose); !errors.Is(err, fail) {
+				t.Fatalf("comparison = %v", err)
+			}
+		}
+		if doc, err := s.Read(key); err != nil || len(doc.Entries) != 10 || calls != 2 || l.tidy != "" {
+			t.Fatalf("notes = %+v, err = %v, calls = %d", doc, err, calls)
+		}
+	})
 	t.Run("Should reject proposals that lose facts", func(t *testing.T) {
 		t.Parallel()
 		for _, pair := range [][2]string{
 			{"Pay 20", "Pay 2"}, {"Meet 2026-02-02", "Meet 2026-02-01"}, {"Call Maria", "Call Mariana"},
 			{"Email a@site.dev", "Email a@site.net"}, {"Keep “ID”", "Keep “Id”"},
 			{"Never send", "send"}, {"Não envie", "envie"}, {"don't send", "send"}, {"sem açúcar", "açúcar"},
+			{"if it rains, use A", "use A"}, {"use A only on Monday", "use A"}, {"use A unless unavailable", "use A"},
+			{"use A except Sundays", "use A"}, {"use A when active", "use A"}, {"use A until Monday", "use A"},
+			{"se chover, use A", "use A"}, {"use A só de manhã", "use A"}, {"use A somente hoje", "use A"},
+			{"use A apenas no sábado", "use A"}, {"use A exceto no sábado", "use A"}, {"use A quando chover", "use A"},
+			{"use A até sábado", "use A"}, {"use A a menos que chova", "use A"},
 		} {
 			if preservesFacts(pair[0], pair[1]) {
 				t.Errorf("accepted %q", pair)

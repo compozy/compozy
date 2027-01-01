@@ -69,7 +69,7 @@ func (s *Store) Learn(key Key, now time.Time, sessionID, operator string, propos
 	}
 	all := lines(old)
 	if slices.Contains(all, entry) {
-		return nil
+		return s.attachSource(key, dir, old, entry, source)
 	}
 	switch proposal.Action {
 	case "add":
@@ -98,6 +98,25 @@ func (s *Store) Learn(key Key, now time.Time, sessionID, operator string, propos
 		r.Sources.move(sources, proposal.Replace, id)
 	}
 	return s.saveUpdate(key, dir, old, join(all), kept, archived, &r)
+}
+
+// Two operator turns can teach the same wording on the same date.
+func (s *Store) attachSource(key Key, dir, content, entry string, source Source) error {
+	all, err := s.sources(key)
+	if err != nil {
+		return err
+	}
+	id := digest(entry)
+	prior := all[id]
+	if len(prior) == 0 || slices.ContainsFunc(prior, func(v Source) bool {
+		return v.SessionID == source.SessionID && v.TurnID == source.TurnID
+	}) {
+		return nil
+	}
+	r := Record{Author: daemon, Kind: kindMerge, Sources: newSources()}
+	r.Sources.Survivors = []string{id}
+	r.Sources.set(all, id, append(slices.Clone(prior), source))
+	return s.saveUpdate(key, dir, content, content, content, "", &r)
 }
 
 // Recover a stop on either side of the atomic Markdown write. Never assign an

@@ -1212,6 +1212,56 @@ func (l interruptedMemoryJournal) ApplyMemoryChange(agentmemory.Key, *agentmemor
 }
 
 func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
+	t.Run("Should start with a damaged memory and recover other agents", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		home := t.TempDir()
+		repo := openDaemonTestGlobalDB(t).Instances()
+		memory := agentmemory.NewStore(home)
+		memory.BindLedger(interruptedMemoryJournal{Ledger: repo})
+		bad := agentmemory.Key{ProfileID: store.DefaultProfileID, Origin: "user", Agent: "broken"}
+		good := bad
+		good.Agent = "working"
+		for _, key := range []agentmemory.Key{bad, good} {
+			if _, err := memory.Add(
+				key,
+				time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC),
+				"Global",
+				"private note",
+				"",
+			); !errors.Is(
+				err,
+				agentmemory.ErrConflict,
+			) {
+				t.Fatalf("stop: %v", err)
+			}
+		}
+		path := filepath.Join(home, "agent-memory", bad.ProfileID, bad.Origin, bad.Agent, "MEMORY.md")
+		if err := os.Rename(path, path+".bak"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		var warnings bytes.Buffer
+		state := &bootState{
+			agentMemory: agentmemory.NewStore(home),
+			logger:      slog.New(slog.NewTextHandler(&warnings, nil)),
+		}
+		bootMemoryJournal(ctx, state, repo)
+		if !strings.Contains(warnings.String(), bad.Agent) || strings.Contains(warnings.String(), "private note") {
+			t.Fatalf("recovery warning: %s", warnings.String())
+		}
+		if _, err := state.agentMemory.Read(bad); err == nil {
+			t.Fatal("damaged file became readable")
+		}
+		if pending, err := repo.PendingMemoryKeys(ctx); err != nil || len(pending) != 1 || pending[0] != bad {
+			t.Fatalf("pending keys: %v, %v", pending, err)
+		}
+		if history, err := state.agentMemory.Changes(good); err != nil || len(history) != 1 {
+			t.Fatalf("other agent: %v, %v", history, err)
+		}
+	})
 	// IT-029: reconcile a staged record against the files before an agent can read memory.
 	for _, stop := range []string{"staged", "archive", "published", "editor"} {
 		t.Run("Should reconcile a memory change after a stop at "+stop, func(t *testing.T) {

@@ -168,22 +168,26 @@ func (s *Store) Retire(key Key, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	if s.ledger != nil {
-		if err := s.ledger.RetireMemory(key); err != nil {
-			return err
-		}
-	}
 	target := dir + ".retired-" + now.UTC().Format("20060102T150405.000000000Z")
 	if _, err := os.Lstat(target); err == nil {
 		return os.ErrExist
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err := os.Rename(dir, target); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
+	moveErr := os.Rename(dir, target)
+	if moveErr != nil && !errors.Is(moveErr, os.ErrNotExist) {
+		return moveErr
+	}
+	if s.ledger != nil {
+		if err := s.ledger.RetireMemory(key); err != nil {
+			if moveErr == nil {
+				return errors.Join(err, os.Rename(target, dir))
+			}
+			return err
 		}
-		return err
+	}
+	if moveErr != nil {
+		return nil
 	}
 	s.refreshIndex(key, dir)
 	return fileutil.SyncDir(filepath.Dir(dir))

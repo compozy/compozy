@@ -7,6 +7,8 @@ import (
 	"time"
 	"unicode"
 
+	"golang.org/x/text/unicode/norm"
+
 	"github.com/compozy/compozy/internal/redact"
 )
 
@@ -52,7 +54,14 @@ func candidates(content string) []note {
 	return notes
 }
 
-func normalized(text string) string { return strings.Join(strings.Fields(text), " ") }
+func normalized(text string) string {
+	value := norm.NFC.String(strings.Join(strings.Fields(text), " "))
+	// Case can distinguish paths, addresses and quoted values.
+	if strings.ContainsAny(value, "/@\\:`\"'“”") {
+		return value
+	}
+	return strings.ToLower(strings.TrimRight(value, ".!?"))
+}
 
 type mergePlan struct {
 	live  map[int]note
@@ -92,7 +101,7 @@ func (p mergePlan) inputs() []Candidate {
 }
 
 func (p mergePlan) accept(pairs []Pair) {
-	// Do not chain proposals: a survivor can receive several notes, but cannot itself disappear.
+	// Do not chain proposals: each proposed ID can participate only once.
 	survivors := map[int]bool{}
 	for _, id := range p.drops {
 		survivors[id] = true
@@ -103,7 +112,7 @@ func (p mergePlan) accept(pairs []Pair) {
 		}
 		keep, k := p.live[pair.Keep]
 		drop, d := p.live[pair.Drop]
-		if !k || !d || pair.Keep == pair.Drop || survivors[pair.Drop] ||
+		if !k || !d || pair.Keep == pair.Drop || survivors[pair.Drop] || survivors[pair.Keep] ||
 			keep.scope != drop.scope || keep.until != drop.until || !preservesFacts(keep.Text, drop.Text) {
 			continue
 		}
@@ -115,16 +124,52 @@ func (p mergePlan) accept(pairs []Pair) {
 
 // Preserve case, punctuation inside identifiers, and the order of words in a name or address.
 var factTokens = regexp.MustCompile(
-	"\x60[^\x60]*\x60|" + `"[^"]*"|“[^”]*”|'[^']*'|‘[^’]*’|[+-]?[\pL\pM\pN]+(?:[./:@_'’+%#-]+[\pL\pM\pN]+)*[%]?|[^\s.,!?;:]`,
+	"\x60[^\x60]*\x60|" + `"[^"]*"|“[^”]*”|'[^']*'|‘[^’]*’|[+-]?[\pL\pM\pN]+(?:[.,/:@_'’+%#-]+[\pL\pM\pN]+)*[%]?|[^\s.,!?;:]`,
 )
 
-func negations(text string) []string {
+func qualifiers(text string) []string {
 	var out []string
 	for _, word := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) && r != '\'' && r != '’' }) {
 		word = strings.ReplaceAll(word, "’", "'")
 		switch word {
-		case "no", "not", "never", "none", "nor", "neither", "without", "nothing", "nobody", "nowhere", "cannot",
-			"não", "nao", "nunca", "jamais", "nem", "sem", "nenhum", "nenhuma", "nenhuns", "nenhumas", "ninguém", "ninguem", "nada":
+		case "if",
+			"only",
+			"unless",
+			"except",
+			"when",
+			"until",
+			"se",
+			"só",
+			"somente",
+			"apenas",
+			"exceto",
+			"quando",
+			"até",
+			"menos",
+			"no",
+			"not",
+			"never",
+			"none",
+			"nor",
+			"neither",
+			"without",
+			"nothing",
+			"nobody",
+			"nowhere",
+			"cannot",
+			"não",
+			"nao",
+			"nunca",
+			"jamais",
+			"nem",
+			"sem",
+			"nenhum",
+			"nenhuma",
+			"nenhuns",
+			"nenhumas",
+			"ninguém",
+			"ninguem",
+			"nada":
 			out = append(out, word)
 		default:
 			if strings.HasSuffix(word, "n't") {
@@ -136,7 +181,7 @@ func negations(text string) []string {
 }
 
 func preservesFacts(keep, drop string) bool {
-	if !slices.Equal(negations(keep), negations(drop)) || redact.String(keep) != keep || redact.String(drop) != drop {
+	if !slices.Equal(qualifiers(keep), qualifiers(drop)) || redact.String(keep) != keep || redact.String(drop) != drop {
 		return false
 	}
 	// Accept a more specific wording only if it contains the entire fact at token boundaries.

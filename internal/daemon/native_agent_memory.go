@@ -132,7 +132,7 @@ func (n *daemonNativeTools) agentMemoryCall(
 		result = map[string]any{agentMemoryDigestKey: doc.Digest, "removed": removed}
 	case toolspkg.ToolIDAgentMemoryChanges:
 		var changes []agentmemory.Change
-		changes, err = n.deps.AgentMemory.Changes(key)
+		changes, err = n.deps.AgentMemory.AsAgent().Changes(key)
 		result = map[string]any{"changes": changes}
 	case toolspkg.ToolIDAgentMemorySearch:
 		if input.Document != "" {
