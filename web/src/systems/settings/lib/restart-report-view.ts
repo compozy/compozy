@@ -55,6 +55,11 @@ function isStarting(progress: RestartItemProgress | null): boolean {
   return progress?.status === "starting" || progress?.status === "accepted";
 }
 
+/** The request names the run, so a report without it cannot start the command. */
+function canRunAgain({ can_run_again, run }: RestartReportItem): boolean {
+  return can_run_again === true && run !== undefined;
+}
+
 function openAction(item: RestartReportItem): RestartItemAction | null {
   return item.session_id ? "open" : null;
 }
@@ -68,7 +73,7 @@ function attentionRow(
   if (current?.status === "starting") {
     return { item, state: "starting", progress: current, action: null };
   }
-  const action = item.can_continue ? "continue" : item.can_run_again ? "run_again" : null;
+  const action = item.can_continue ? "continue" : canRunAgain(item) ? "run_again" : null;
   return { item, state: "attention", progress: current, action: action ?? openAction(item) };
 }
 
@@ -80,7 +85,7 @@ function settledRow(
     const state = progress?.status === "accepted" ? "running" : "starting";
     return { item, state, progress, action: null };
   }
-  return { item, state: "settled", progress, action: item.can_run_again ? "run_again" : null };
+  return { item, state: "settled", progress, action: canRunAgain(item) ? "run_again" : null };
 }
 
 /** A turn that the person continued here keeps its place, so the result shows where the click was. */
