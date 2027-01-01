@@ -74,7 +74,7 @@ func bindAutomationTriggerCreateFlags(
 	cmd.Flags().StringVar(&input.EndpointSlug, "endpoint-slug", "", "Public endpoint slug for webhook events")
 	cmd.Flags().StringVar(&input.WebhookSecretValue, "webhook-secret-value", "", "Write-only webhook secret value")
 	mustMarkFlagRequired(cmd, automationNameKey)
-	mustMarkFlagRequired(cmd, automationEventKey)
+	input.automationTemplateFlags.bind(cmd, false)
 	configureProfileMutationCommand(cmd, deps)
 }
 
@@ -101,6 +101,7 @@ func newAutomationTriggersGetCommand(deps commandDeps) *cobra.Command {
 }
 
 func newAutomationTriggersUpdateCommand(deps commandDeps) *cobra.Command {
+	var template automationTemplateFlags
 	var (
 		name               string
 		prompt             string
@@ -127,15 +128,16 @@ func newAutomationTriggersUpdateCommand(deps commandDeps) *cobra.Command {
 			request, err := buildAutomationTriggerUpdateRequest(
 				cmd,
 				automationTriggerCommandInput{
-					Prompt:             prompt,
-					Name:               name,
-					EventRaw:           eventRaw,
-					RetryRaw:           retryRaw,
-					FilterFlags:        filterFlags,
-					Enabled:            enabled,
-					WebhookID:          webhookID,
-					EndpointSlug:       endpointSlug,
-					WebhookSecretValue: webhookSecretValue,
+					automationTemplateFlags: template,
+					Prompt:                  prompt,
+					Name:                    name,
+					EventRaw:                eventRaw,
+					RetryRaw:                retryRaw,
+					FilterFlags:             filterFlags,
+					Enabled:                 enabled,
+					WebhookID:               webhookID,
+					EndpointSlug:            endpointSlug,
+					WebhookSecretValue:      webhookSecretValue,
 				},
 			)
 			if err != nil {
@@ -152,6 +154,7 @@ func newAutomationTriggersUpdateCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().StringVar(&name, automationNameKey, "", "Update the trigger name")
 	cmd.Flags().StringVar(&prompt, automationPromptKey, "", "Update the prompt template body")
 	cmd.Flags().StringVar(&eventRaw, automationEventKey, "", automationTriggerEventHelp)
+	template.bind(cmd, true)
 	cmd.Flags().
 		StringArrayVar(&filterFlags, "filter", nil, "Replace filters with key=value entries")
 	cmd.Flags().

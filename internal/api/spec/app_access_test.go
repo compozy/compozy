@@ -114,6 +114,10 @@ func TestAppAccessPolicy(t *testing.T) {
 			"promoteSessionSide",
 			"deleteSessionSide",
 			"getAgent",
+			"testAutomationPrecheck",
+			"listAutomationTriggerTemplates",
+			"listAutomationJobDiscardedEvents",
+			"listAutomationTriggerDiscardedEvents",
 			"getAutomationJob",
 			"getAutomationRun",
 			"getAutomationTrigger",
@@ -255,6 +259,7 @@ func TestAppAccessPolicy(t *testing.T) {
 			"waitForSession",
 		},
 		AppAccessDenied: {
+			"replayAutomationDiscardedEvent",
 			"recordClientPerformance",
 			"getCredentialSource",
 			"putCredentialSource",

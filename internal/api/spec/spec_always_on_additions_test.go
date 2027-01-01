@@ -65,6 +65,17 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/SettingsMCPServerPayload", []string{"cwd", "home_policy", "tool_timeout"}},
 	{"#/components/schemas/WorktreePayload", []string{"empty_submodules"}},
 	{"#/components/schemas/AutomationSuggestionPayload", []string{"evidence"}},
+	{"#/components/schemas/JobPayload", []string{"precheck"}},
+	{"#/components/schemas/CreateJobRequest", []string{"precheck"}},
+	{"#/components/schemas/UpdateJobRequest", []string{"precheck", "clear_precheck"}},
+	{"#/components/schemas/TriggerPayload", []string{"filter_rules", "template_id", "template_config"}},
+	{"#/components/schemas/CreateTriggerRequest", []string{"filter_rules", "template_id", "template_config"}},
+	{"#/components/schemas/UpdateTriggerRequest", []string{"filter_rules", "template_id", "template_config"}},
+	{"#/components/schemas/RunPayload", []string{"quiet_count", "quiet_since", "precheck_result", "change_count"}},
+	{
+		"#/components/schemas/AutomationLastRunPayload",
+		[]string{"quiet_count", "quiet_since", "precheck_result", "change_count"},
+	},
 	// Scheduled jobs, read audits, and heartbeat preferences.
 	{"#/components/schemas/AgentInstancePayload", []string{"triage_remediation"}},
 	{"#/components/schemas/AgentInstanceCheckInPayload", []string{
@@ -254,6 +265,8 @@ func addAlwaysOnHardeningSchemas(t *testing.T, baseline map[string]any) {
 		tools.ErrorCodeAgentInstanceStarting,
 		tools.ErrorCodeOperationUncertain,
 		tools.ErrorCodeOperationProofRequired,
+		tools.ErrorCodePrecheckPrivateAddress,
+		tools.ErrorCodePrecheckNotApproved,
 	} {
 		if addToolErrorCode(baseline, string(code)) == 0 {
 			t.Fatal("approved agent instance tool errors: no historical tool error enums found")
@@ -649,7 +662,9 @@ func relaxAutomationCreatePrompt(t *testing.T, baseline map[string]any, path str
 	if !ok || !slices.Contains(required, any("prompt")) {
 		t.Fatal("approved automation prompt relaxation: historical create request does not require prompt")
 	}
-	node["required"] = slices.DeleteFunc(slices.Clone(required), func(value any) bool { return value == "prompt" })
+	node["required"] = slices.DeleteFunc(slices.Clone(required), func(value any) bool {
+		return value == "prompt" || (path == "/api/automation/triggers" && value == "event")
+	})
 }
 
 // The compatibility walker copies approved fields, including required membership.

@@ -12120,6 +12120,7 @@ func (s *recordingHookTelemetrySink) count() int {
 }
 
 type fakeAutomationManager struct {
+	core.AutomationChecks
 	jobs              []automationpkg.Job
 	triggers          []automationpkg.Trigger
 	runs              []automationpkg.Run

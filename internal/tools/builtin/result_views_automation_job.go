@@ -38,6 +38,7 @@ const automationJobCompactRecordSchema = `{
   "authored_by":{"type":"string"},
   "author_level":{"type":"string"},
   "respect_quiet_window":{"type":"boolean"},
+  "precheck":` + automationPrecheckSchema + `,
   "required_reads":` + requiredReadsSchema + `,
   "last_read_status":{
    "type":"object",
@@ -109,6 +110,10 @@ const automationCompactLastRunSchema = `{
   "started_at":{"type":"string"},
   "ended_at":{"type":"string"},
   "skip_reason":{"type":"string"},
+  "quiet_count":{"type":"integer"},
+  "quiet_since":{"type":"string"},
+  "precheck_result":{"type":"string"},
+  "change_count":{"type":"integer"},
   "failure_streak":{"type":"integer"},
   "paused_job":{"type":"boolean"}
  },

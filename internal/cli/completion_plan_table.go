@@ -237,11 +237,13 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"profile delete":    singleArgSpec(kindProfile),
 
 	// Automation job commands
-	"automation jobs get":     singleArgSpec(kindAutomation),
-	"automation jobs update":  singleArgSpec(kindAutomation),
-	"automation jobs delete":  singleArgSpec(kindAutomation),
-	"automation jobs trigger": singleArgSpec(kindAutomation),
-	"automation jobs history": singleArgSpec(kindAutomation),
+	"automation jobs precheck test":  singleArgSpec(kindAutomation),
+	"automation jobs discarded list": singleArgSpec(kindAutomation),
+	"automation jobs get":            singleArgSpec(kindAutomation),
+	"automation jobs update":         singleArgSpec(kindAutomation),
+	"automation jobs delete":         singleArgSpec(kindAutomation),
+	"automation jobs trigger":        singleArgSpec(kindAutomation),
+	"automation jobs history":        singleArgSpec(kindAutomation),
 
 	// Worktree commands
 	"worktree cancel":      singleArgSpec(kindWorktree),
@@ -403,6 +405,8 @@ var completionCommandOptOut = map[string]struct{}{
 	"automation runs cancel":               {}, // automation run ID (not listable)
 	"automation suggestions accept":        {}, // suggestion ID
 	"automation suggestions dismiss":       {}, // suggestion ID
+	"automation discarded run":             {},
+	"automation triggers discarded list":   {},
 	"automation triggers get":              {}, // trigger ID
 	"automation triggers update":           {}, // trigger ID
 	"automation triggers delete":           {}, // trigger ID
