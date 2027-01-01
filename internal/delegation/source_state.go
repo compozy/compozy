@@ -90,7 +90,7 @@ func (s *Source) save(
 		return err
 	}
 	e.row = *next
-	if apply != nil && next.Attached == 1 && s.Roster != nil {
+	if apply != nil && e.transfer.Decision.Chosen.ComputerID != computers.LocalID && s.Roster != nil {
 		s.Roster.RemoteChanged(ctx, next.SubagentID)
 	}
 	return nil

@@ -119,3 +119,24 @@ func (s *subagentService) acceptRemote(
 	}
 	return s.wait(ctx, row, req.Timeout)
 }
+
+// The journal owns cancellation until the target acknowledges it.
+func (s *subagentService) requestRemoteStop(ctx context.Context, row *store.SessionSubagent, reason string) error {
+	if row.RemoteJSON == "" || store.IsSubagentStatusTerminal(row.Status) {
+		return nil
+	}
+	if s.remote == nil {
+		return ErrSubagentTargetUnavailable
+	}
+	return s.remote.Cancel(ctx, row.ID, reason)
+}
+
+func (s *subagentService) stopRemoteRows(ctx context.Context, rows []store.SessionSubagent) error {
+	var result error
+	for i := range rows {
+		if rows[i].RemoteJSON != "" {
+			result = errors.Join(result, s.requestRemoteStop(ctx, &rows[i], "parent_stopped"))
+		}
+	}
+	return result
+}

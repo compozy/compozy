@@ -100,11 +100,22 @@ func (t *Target) stop(ctx context.Context, e *entry) (Answer, error) {
 		e.state.Status = store.SubagentStatusCanceled
 		return Answer{State: &e.state}, t.save(ctx, e, closed, false)
 	}
+	if e.row.Phase == starting && !e.progress.Child && e.progress.Checked {
+		if reader, ok := t.Children.(interface {
+			Exists(context.Context, *Child) (bool, error)
+		}); ok {
+			exists, err := reader.Exists(ctx, e.child())
+			if err != nil {
+				return Answer{}, err
+			}
+			e.progress.Child = exists
+		}
+	}
 	if e.row.Phase == starting && !e.progress.Child && !e.progress.Prompt {
 		if _, active := t.materializing.Load(e.row.SourceComputerID + "/" + e.row.DelegationID); active {
 			return Answer{State: &e.state}, nil
 		}
-		if e.progress.Checkout {
+		if e.progress.Checkout || t.Trees != nil {
 			if err := t.rollback(ctx, e); err != nil {
 				return Answer{}, err
 			}
@@ -132,7 +143,7 @@ func (t *Target) stop(ctx context.Context, e *entry) (Answer, error) {
 	return Answer{State: &e.state}, t.freeze(ctx, e, Result{Status: store.SubagentStatusCanceled})
 }
 func (t *Target) removeParts(ctx context.Context, e *entry) error {
-	if e.progress.MessageID != "" && e.row.PreparedJson != "" {
+	if e.progress.MessageID != "" && len(e.prepared.KnownCommits) > 0 {
 		ws, err := t.Trees.DelegationWorkspace(ctx, e.row.WorkspaceID, e.progress.ProfileID)
 		if err != nil {
 			return err

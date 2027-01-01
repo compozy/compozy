@@ -14,7 +14,7 @@ import (
 func (s *subagentService) Cancel(
 	ctx context.Context,
 	actor SubagentActor,
-	id, _ string,
+	id, reason string,
 ) (SubagentCancelOutcome, error) {
 	workspace := ""
 	if actor.Kind == string(PromptCancelAgent) {
@@ -68,6 +68,10 @@ func (s *subagentService) Cancel(
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 	defer cancel()
+	if err = s.requestRemoteStop(ctx, &row, reason); err != nil {
+		unlock()
+		return SubagentCancelOutcome{}, err
+	}
 	err = s.dispose(ctx, store.SubagentDisposeFilter{ParentSessionID: row.ParentSessionID, IDs: []string{id}})
 	if err == nil {
 		err = s.finalizeCanceled(ctx, &row)
@@ -77,7 +81,9 @@ func (s *subagentService) Cancel(
 	if err != nil {
 		return SubagentCancelOutcome{}, err
 	}
-	s.propagateUnlinkedSettlement(ctx, &row)
+	if row.RemoteJSON == "" {
+		s.propagateUnlinkedSettlement(ctx, &row)
+	}
 	return s.retireCanceledChild(ctx, &row, "cancel_requested")
 }
 
@@ -179,6 +185,9 @@ func (s *subagentService) cancelParentDelegates(
 	}
 	rows, err := s.parentRows(ctx, parent)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.stopRemoteRows(ctx, rows); err != nil {
 		return nil, err
 	}
 	// Catch reservations and wake claims that were in flight at stop commit.
@@ -339,6 +348,11 @@ func (s *subagentService) OnParentTurnInterrupted(ctx context.Context, parent, t
 	for i := range rows {
 		row := &rows[i]
 		if row.ParentTurnID == turn && !protected[row.ID] {
+			if row.Status == store.SubagentStatusQueued && row.RemoteJSON != "" {
+				if err := s.requestRemoteStop(ctx, row, "turn_interrupted"); err != nil {
+					return err
+				}
+			}
 			if row.Status == store.SubagentStatusQueued && s.hasQueuedStart(row.ID) {
 				if err := s.finalizeCanceled(ctx, row); err != nil {
 					return err
@@ -403,6 +417,9 @@ func (s *subagentService) interruptSteerBatches(
 }
 
 func (s *subagentService) finalizeCanceled(ctx context.Context, row *store.SessionSubagent) error {
+	if row.RemoteJSON != "" {
+		return nil
+	}
 	settled, changed, err := s.finalizeSubagentWithRetry(ctx, store.SubagentFinalize{
 		ID: row.ID, Status: store.SubagentStatusCanceled,
 		WorkState: store.SubagentWorkStateResultAvailable, SettledAt: s.now().UTC(),
@@ -426,6 +443,9 @@ func (s *subagentService) finalizeCanceled(ctx context.Context, row *store.Sessi
 func (s *subagentService) cancelDescendants(ctx context.Context, parent string) error {
 	unlock := s.lock(parent)
 	rows, err := s.parentRows(ctx, parent)
+	if err == nil {
+		err = s.stopRemoteRows(ctx, rows)
+	}
 	if err == nil {
 		err = s.dispose(ctx, store.SubagentDisposeFilter{ParentSessionID: parent})
 	}

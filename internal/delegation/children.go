@@ -2,6 +2,7 @@ package delegation
 
 import (
 	"context"
+	"errors"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/session"
@@ -61,4 +62,20 @@ func (m ManagerChildren) Stop(ctx context.Context, id string) error {
 
 func (m ManagerChildren) Resume(ctx context.Context, id string) error {
 	return m.Manager.ResumeRemoteChild(ctx, id)
+}
+
+// A process can stop between session creation and the journal acknowledgment.
+func (m ManagerChildren) Exists(ctx context.Context, c *Child) (bool, error) {
+	info, err := m.Manager.StoredStatusWithoutInstance(ctx, c.SessionID)
+	if errors.Is(err, session.ErrSessionNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if info == nil || !info.Lineage.RemoteSubagentRoot(c.SessionID) || info.StartedBy.ComputerID != c.Source ||
+		info.StartedBy.SessionID != c.Admission.Grant.SessionID || info.WorktreeID != c.WorktreeID || info.WorkspaceID != c.WorkspaceID {
+		return false, errDenied
+	}
+	return true, nil
 }

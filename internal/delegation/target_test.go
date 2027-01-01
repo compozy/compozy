@@ -12,6 +12,7 @@ import (
 
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/remotehost"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/worktree"
@@ -417,5 +418,30 @@ func TestPeerRefusals(t *testing.T) {
 	missing := &Refusal{Code: "agent_unavailable", Name: "reviewer"}
 	if answer := refusal(missing); answer.Refusal != missing.Code || answer.Name != missing.Name {
 		t.Fatalf("wrong refusal: %+v", answer)
+	}
+}
+
+type missingChild struct{ childRecorder }
+
+func (*missingChild) Resume(context.Context, string) error { return session.ErrSessionNotFound }
+
+func TestRemovedRemoteChild(t *testing.T) {
+	t.Parallel()
+	target, owner, call := testTarget(t)
+	e := preparedEntry(t, target, owner, call)
+	target.Children = &missingChild{}
+	e.progress.Child = true
+	e.progress.Prompt = true
+	ctx := t.Context()
+	if err := target.save(ctx, e, running, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := target.advance(ctx, "source", call.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := target.load(ctx, "source", call.ID)
+	if err != nil || got.row.Phase != settled || got.state.Status != store.SubagentStatusFailed ||
+		got.state.Error == "" {
+		t.Fatalf("missing child: %+v %v", got, err)
 	}
 }

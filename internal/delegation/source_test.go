@@ -240,3 +240,74 @@ func TestLocalConstraint(t *testing.T) {
 		}
 	}
 }
+
+func TestDurableRemoteStop(t *testing.T) {
+	t.Parallel()
+	t.Run("Should retain a stop offline and preserve an earlier result (UT-020)", func(t *testing.T) {
+		t.Parallel()
+		s, db := seedSource(t, running)
+		ctx := t.Context()
+		tries := 0
+		s.Client = sendFunc(func(_ context.Context, _, op string, c *Call, _ string) (Answer, error) {
+			tries++
+			if op != cancelOp || c.ID != "first" {
+				t.Fatalf("unexpected operation %s on %s", op, c.ID)
+			}
+			if tries == 1 {
+				return Answer{}, computers.ErrOffline
+			}
+			return Answer{
+				State: &State{ID: c.ID, Revision: 4, Phase: settled, Status: store.SubagentStatusCompleted},
+			}, nil
+		})
+		if err := s.Cancel(ctx, "sub", "stop"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Dispatch(ctx, "sub"); err != nil {
+			t.Fatal(err)
+		}
+		r, err := db.GetSubagentByID(ctx, "sub")
+		var f RemoteFacts
+		if err != nil || r.Status != store.SubagentStatusRunning || decode(r.RemoteJSON, &f) != nil ||
+			f.Stop != "requested" ||
+			f.Connection != offline {
+			t.Fatalf("stop: %+v %v", f, err)
+		}
+		restarted := &Source{DB: db, Client: s.Client, Now: time.Now}
+		if err := restarted.Dispatch(ctx, "sub"); err != nil {
+			t.Fatal(err)
+		}
+		j, err := db.AttachedDelegation(ctx, "sub")
+		var result State
+		if err != nil || j.Phase != returning || decode(j.ReturnJson, &result) != nil ||
+			result.Status != store.SubagentStatusCompleted ||
+			tries != 2 {
+			t.Fatalf("result: %+v %v", result, err)
+		}
+	})
+	t.Run("Should send only a cancel after deletion (UT-020, UT-054)", func(t *testing.T) {
+		t.Parallel()
+		s, db := seedSource(t, starting)
+		ctx := t.Context()
+		if err := db.DeleteSubagent(ctx, "project", "sub"); err != nil {
+			t.Fatal(err)
+		}
+		calls := 0
+		s.Client = sendFunc(func(_ context.Context, _, op string, c *Call, _ string) (Answer, error) {
+			calls++
+			if op != cancelOp || c.ID != "first" {
+				t.Fatalf("unexpected %s on %s", op, c.ID)
+			}
+			return Answer{State: &State{ID: c.ID, Phase: closed, Status: store.SubagentStatusCanceled}}, nil
+		})
+		for range 2 {
+			if err := s.dispatch(ctx, "first"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		j, err := db.SourceDelegation(ctx, "first")
+		if err != nil || j.Attached != 0 || j.Phase != closed || calls != 1 {
+			t.Fatalf("deleted: %+v %v", j, err)
+		}
+	})
+}
