@@ -74,7 +74,10 @@ func TestDaemonNativeLoopTools(t *testing.T) {
 			toolspkg.CallRequest{
 				ToolID: toolspkg.ToolIDGoalControl,
 				Input: json.RawMessage(
-					`{"session_id":"sess-child","request_id":"req-42","operation":"replace","objective":"Ship the child","expected_run_id":"run-current","runtime":{"provider":"cursor","model":"grok-4.5","reasoning_effort":"high","speed":"fast"}}`,
+					`{"session_id":"sess-child","request_id":"req-42","operation":"replace",` +
+						`"objective":"Ship the child","expected_run_id":"run-current",` +
+						`"runtime":{"provider":"cursor","model":"grok-4.5","reasoning_effort":"high",` +
+						`"speed":"fast"}}`,
 				),
 			},
 		)

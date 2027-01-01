@@ -6,14 +6,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/diagnostics"
 	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/loop/goal"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
 type InstanceGoal struct {
+	StartAttempts                             int64
+	Cleared                                   bool
 	ID, InstanceID, SessionID, RunID          string
 	RequestKey, ObjectiveDigest, StartJSON    string
 	WorktreeID, Branch, State, ResultReportID string
@@ -21,6 +26,7 @@ type InstanceGoal struct {
 
 func instanceGoal(g sqlcgen.AgentInstanceGoal) InstanceGoal {
 	return InstanceGoal{
+		StartAttempts: g.StartAttempts, Cleared: g.Cleared != 0,
 		ID: g.ID, InstanceID: g.InstanceID, SessionID: g.SessionID, RunID: g.RunID,
 		RequestKey: g.RequestKey, ObjectiveDigest: g.ObjectiveDigest, StartJSON: g.StartJson,
 		WorktreeID: g.WorktreeID, Branch: g.Branch, State: g.State, ResultReportID: g.ResultReportID,
@@ -171,17 +177,74 @@ func (r *InstanceRepo) RecoverGoalRun(ctx context.Context, g *InstanceGoal) (loo
 	return looppkg.Status(run.Status), nil
 }
 
+func (r *InstanceRepo) RecordGoalStartRetry(ctx context.Context, id string) error {
+	return r.executeWriteQuery(
+		ctx,
+		"globaldb.RecordGoalStartRetry",
+		func(ctx context.Context, q *sqlcgen.Queries) error {
+			return q.RecordGoalStartRetry(ctx, id)
+		},
+	)
+}
+
+func (r *InstanceRepo) ClearGoalReservation(ctx context.Context, id string) error {
+	return r.executeWriteQuery(
+		ctx,
+		"globaldb.ClearGoalReservation",
+		func(ctx context.Context, q *sqlcgen.Queries) error {
+			return q.ClearGoalReservation(ctx, id)
+		},
+	)
+}
+
+// The normal projection omits the verdict after Clear. The instance report still needs it.
+func (r *InstanceRepo) GoalVerdict(
+	ctx context.Context,
+	ws looppkg.WorkspaceID,
+	runID looppkg.RunID,
+) (*goal.Turn, error) {
+	row, err := r.readQueries.ReadLatestGoalSessionVerdict(ctx, string(runID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	turn, err := goalTurnFromGenerated(row, ws, runID)
+	return &turn, err
+}
+
+type GoalResult struct {
+	Status, Objective, Outcome, BlockingIssues string
+	Failed, Clear                              bool
+}
+
+func (result GoalResult) payload(g InstanceGoal) ([]byte, error) {
+	fields := map[string]string{
+		"goal_session_id": g.SessionID, "session_id": g.SessionID, "run_id": g.RunID,
+		"branch": g.Branch, "worktree_id": g.WorktreeID, "reason": "goal_result",
+		"status":          diagnostics.RedactAndBound(result.Status, 512),
+		"objective":       diagnostics.RedactAndBound(result.Objective, 1024),
+		"outcome":         diagnostics.RedactAndBound(result.Outcome, 128),
+		"blocking_issues": diagnostics.RedactAndBound(result.BlockingIssues, 1024),
+	}
+	parts := []string{fields["status"]}
+	for _, key := range []string{"objective", "outcome", "blocking_issues", "branch"} {
+		if fields[key] != "" {
+			parts = append(parts, fields[key])
+		}
+	}
+	fields["detail"] = strings.Join(parts, "\n")
+	return json.Marshal(fields)
+}
+
 // The compare-and-set and the report share a transaction. A replaced run cannot publish a late result.
-func (r *InstanceRepo) FinishGoal(ctx context.Context, g InstanceGoal, status string, failed bool) error {
+func (r *InstanceRepo) FinishGoal(ctx context.Context, g InstanceGoal, result GoalResult) error {
 	reportID, err := store.NewID("arpt")
 	if err != nil {
 		return err
 	}
-	payload, err := json.Marshal(map[string]string{
-		"goal_session_id": g.SessionID, "session_id": g.SessionID, "run_id": g.RunID, "status": status,
-		"branch": g.Branch, "worktree_id": g.WorktreeID,
-		"reason": "goal_result", "detail": status,
-	})
+	payload, err := result.payload(g)
 	if err != nil {
 		return err
 	}
@@ -190,7 +253,7 @@ func (r *InstanceRepo) FinishGoal(ctx context.Context, g InstanceGoal, status st
 		source = "goal-start:" + g.ID
 	}
 	state, kind := "settled", "activity"
-	if failed {
+	if result.Failed {
 		state, kind = "failed", "failure"
 	}
 	input := agentinstance.ReportInput{SourceKey: source, Kind: kind, Payload: payload}
@@ -201,7 +264,12 @@ func (r *InstanceRepo) FinishGoal(ctx context.Context, g InstanceGoal, status st
 		q := sqlcgen.New(exec)
 		now := store.FormatTimestamp(r.now())
 		n, err := q.FinishInstanceGoal(ctx, sqlcgen.FinishInstanceGoalParams{
-			ID: g.ID, RunID: g.RunID, State: state, ResultReportID: reportID, SettledAt: now,
+			ID:             g.ID,
+			RunID:          g.RunID,
+			State:          state,
+			ResultReportID: reportID,
+			SettledAt:      now,
+			Cleared:        int64(boolToInt(result.Clear)),
 		})
 		if err != nil || n == 0 {
 			return err

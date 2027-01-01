@@ -104,6 +104,9 @@ func (s *daemonLoopAPIService) linkedSnapshot(
 	history bool,
 ) (*session.GoalSnapshot, error) {
 	if link.RunID == "" {
+		if link.Cleared && !history {
+			return nil, nil
+		}
 		var data instanceGoalStart
 		if link.StartJSON != "" {
 			if err := json.Unmarshal([]byte(link.StartJSON), &data); err != nil {
@@ -118,6 +121,10 @@ func (s *daemonLoopAPIService) linkedSnapshot(
 			RunStatus:       string(looppkg.StatusQueued),
 			Live:            link.State == "reserved",
 			Context:         session.GoalContextSnapshot{State: loopManagedContextStateUnknown},
+		}
+		if link.State == "settled" {
+			snapshot.Status = goalStatusFromRun(looppkg.StatusCanceled)
+			snapshot.RunStatus = string(looppkg.StatusCanceled)
 		}
 		if link.State == "failed" {
 			snapshot.Status = "blocked"
@@ -139,7 +146,11 @@ func (s *daemonLoopAPIService) linkedSnapshot(
 		if err != nil {
 			return nil, err
 		}
-		projection = goalpkg.SessionProjection{Found: true, RunID: run.ID, RunStatus: run.Status,
+		verdict, err := s.instanceGoals().GoalVerdict(ctx, workspace, run.ID)
+		if err != nil {
+			return nil, err
+		}
+		projection = goalpkg.SessionProjection{Found: true, RunID: run.ID, RunStatus: run.Status, LastVerdict: verdict,
 			OriginSessionID: link.SessionID, DefinitionDigest: run.DefinitionDigest}
 	}
 	snapshot, err := s.hydrateGoal(ctx, workspace, projection, link.SessionID)

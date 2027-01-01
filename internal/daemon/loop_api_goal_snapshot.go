@@ -80,7 +80,7 @@ func (s *daemonLoopAPIService) sessionGoalVisible(
 		}
 		if link.ID != "" {
 			if link.RunID == "" {
-				return true, nil
+				return !link.Cleared, nil
 			}
 			sessionID = link.SessionID
 		}

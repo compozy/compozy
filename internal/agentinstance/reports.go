@@ -141,7 +141,8 @@ func (r ReportInput) validSourceKey() bool {
 	skillReview := prefix == "skill_review" && r.Kind == ReportKindProposal
 	lostMonitor := prefix == "monitor" && (r.Kind == "interrupted" || r.Kind == "failure")
 	if !ok || strings.TrimSpace(suffix) == "" ||
-		(!linkedGoal && !rotation && !skillReview && !lostMonitor && prefix != "occ" && prefix != "interaction" && prefix != "turn") {
+		(!linkedGoal && !rotation && !skillReview && !lostMonitor &&
+			prefix != "occ" && prefix != "interaction" && prefix != "turn") {
 		return false
 	}
 	return true

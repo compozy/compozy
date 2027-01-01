@@ -105,7 +105,7 @@ func (s *daemonLoopAPIService) controlInstanceGoal(ctx context.Context, instance
 		return s.statusSessionGoal(ctx, ws, id)
 	}
 	if link.RunID == "" {
-		return goalCommandErrorDecision(session.GoalReasonNotActive, nil), nil
+		return s.cancelGoalReservation(ctx, instance, link, cmd, actor)
 	}
 	projection, err := s.goalPersistence.GetSessionGoalProjection(ctx, looppkg.WorkspaceID(ws), link.SessionID)
 	if err != nil {
@@ -273,6 +273,9 @@ func (s *daemonLoopAPIService) replayInstanceGoal(ctx context.Context, ws string
 	snapshot, err := s.linkedSnapshot(ctx, ws, link, true)
 	if err != nil {
 		return session.GoalDispatchDecision{}, err
+	}
+	if link.RunID == "" && link.State == "settled" {
+		return goalCommandSuccessDecision(session.GoalOutcomeStopped, snapshot, nil), nil
 	}
 	if link.State == "failed" && link.RunID == "" {
 		return goalCommandErrorDecision(session.GoalReasonCode(looppkg.ReasonCodeGoalOriginInvalid), nil), nil

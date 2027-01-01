@@ -51,5 +51,11 @@ SELECT id, status FROM loop_runs WHERE goal_link_id=? AND goal_request_key=?;
 
 -- name: FinishInstanceGoal :execrows
 UPDATE agent_instance_goals SET state=sqlc.arg(state), result_report_id=sqlc.arg(result_report_id),
- settled_at=sqlc.arg(settled_at), start_json=''
+ settled_at=sqlc.arg(settled_at), start_json='', cleared=sqlc.arg(cleared)
 WHERE id=sqlc.arg(id) AND run_id=sqlc.arg(run_id) AND state IN ('reserved','active');
+
+-- name: RecordGoalStartRetry :exec
+UPDATE agent_instance_goals SET start_attempts=start_attempts+1 WHERE id=? AND state='reserved';
+
+-- name: ClearGoalReservation :exec
+UPDATE agent_instance_goals SET cleared=1 WHERE id=? AND run_id='' AND state IN ('settled','failed');

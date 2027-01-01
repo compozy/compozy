@@ -5418,7 +5418,8 @@ func TestInstanceNativeCreateJourney(t *testing.T) {
 			}
 			goalInfo, err := manager.Status(t.Context(), snapshot.GoalSessionID)
 			if err != nil || goalInfo.InstanceID != "" || goalInfo.SpendInstanceID != info.InstanceID ||
-				goalInfo.Lineage == nil || goalInfo.Lineage.ParentSessionID != id || goalInfo.Lineage.Kind != store.LineageKindProvenance {
+				goalInfo.Lineage == nil || goalInfo.Lineage.ParentSessionID != id ||
+				goalInfo.Lineage.Kind != store.LineageKindProvenance {
 				t.Fatalf("linked session = %+v, %v", goalInfo, err)
 			}
 			if err := session.ValidatePermissionSubset(
@@ -6250,7 +6251,7 @@ func assertInstanceMainGoalTransports(
 		got.Snapshot.RunID != replacement.Snapshot.RunID {
 		t.Fatalf("stale replacement = %+v", got)
 	}
-	if err := db.Instances().FinishGoal(ctx, link, "done", false); err != nil {
+	if err := db.Instances().FinishGoal(ctx, link, globaldb.GoalResult{Status: "done"}); err != nil {
 		t.Fatal(err)
 	}
 	input["session_id"] = info.ID
@@ -7022,8 +7023,10 @@ func TestLinkedGoalRestartIntegration(t *testing.T) {
 					t.Fatalf("recovered link = %+v, %v", got, err)
 				}
 				var total, mainOrigins int
-				err = fresh.DB().QueryRowContext(ctx, `SELECT count(*),count(*) FILTER(WHERE origin_session_id=?)
- FROM loop_runs WHERE goal_link_id=? AND goal_request_key=?`, fixture.instance.MainSessionID, link.ID, key).Scan(&total, &mainOrigins)
+				const origins = `SELECT count(*),count(*) FILTER(WHERE origin_session_id=?)
+ FROM loop_runs WHERE goal_link_id=? AND goal_request_key=?`
+				err = fresh.DB().QueryRowContext(ctx, origins, fixture.instance.MainSessionID, link.ID, key).
+					Scan(&total, &mainOrigins)
 				if err != nil || total != 1 || mainOrigins != 0 {
 					t.Fatalf("runs = %d, main origins = %d, %v", total, mainOrigins, err)
 				}
@@ -7056,9 +7059,8 @@ func TestLinkedGoalRestartIntegration(t *testing.T) {
 			return err == nil && got.State == "failed" && got.ResultReportID != "" && got.StartJSON == ""
 		})
 		var count int
-		err = db.DB().
-			QueryRowContext(t.Context(), "SELECT count(*) FROM agent_instance_reports WHERE source_key=?", "goal-start:"+link.ID).
-			Scan(&count)
+		const reportCount = "SELECT count(*) FROM agent_instance_reports WHERE source_key=?"
+		err = db.DB().QueryRowContext(t.Context(), reportCount, "goal-start:"+link.ID).Scan(&count)
 		if err != nil || count != 1 {
 			t.Fatalf("failure reports = %d, %v", count, err)
 		}
@@ -7244,6 +7246,76 @@ func (f *linkedGoalDaemon) start(t *testing.T, ingress, key string) error {
 
 // IT-013: the instance owns control after rotation. The old main no longer owns delivery.
 func TestLinkedGoalLifecycleIntegration(t *testing.T) {
+	// IT-013: fail after session creation, before the run. The reservation must remain controllable.
+	for _, verb := range []string{"stop", "clear"} {
+		t.Run("Should "+verb+" the reservation before activation", func(t *testing.T) {
+			t.Parallel()
+			f := newLinkedGoalDaemon(t, false)
+			ctx := t.Context()
+			link := f.interruptGoalStart(t)
+			got := f.command(t, session.GoalCommand{Verb: verb})
+			if verb == "clear" {
+				if got.Outcome != session.GoalOutcomeCleared || got.Snapshot != nil {
+					t.Fatalf("clear reservation = %+v", got)
+				}
+				if status := f.command(t, session.GoalCommand{Verb: "status"}); status.Snapshot != nil {
+					t.Fatalf("cleared reservation visible = %+v", status)
+				}
+			} else {
+				assertStoppedReservation(t, got)
+				assertStoppedReservation(t, f.command(t, session.GoalCommand{Verb: "stop"}))
+			}
+			if _, err := f.db.DB().ExecContext(ctx, "DROP TRIGGER delay_goal_start"); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.api.recoverInstanceGoals(ctx); err != nil {
+				t.Fatal(err)
+			}
+			assertStoppedReservation(t, f.command(t, session.GoalCommand{
+				Verb: "set", RequestKey: link.RequestKey, Objective: "Audit",
+			}))
+			child, err := f.manager.StoredStatus(ctx, link.SessionID)
+			if err != nil || child.State != session.StateStopped {
+				t.Fatalf("linked session = %+v, %v", child, err)
+			}
+			var runs, reports int
+			err = f.db.DB().QueryRowContext(ctx, `SELECT
+ (SELECT count(*) FROM loop_runs WHERE goal_link_id=?),
+ (SELECT count(*) FROM agent_instance_reports WHERE source_key=? AND json_extract(payload,'$.status')='canceled'
+ AND json_extract(payload,'$.objective')='Audit')`, link.ID, "goal-start:"+link.ID).Scan(&runs, &reports)
+			if err != nil || runs != 0 || reports != 1 {
+				t.Fatalf("runs = %d, cancellation reports = %d, %v", runs, reports, err)
+			}
+			if err := f.start(t, "api", "after-stop"); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	t.Run("Should release a reservation after the third infrastructure failure", func(t *testing.T) {
+		t.Parallel()
+		f := newLinkedGoalDaemon(t, false)
+		ctx := t.Context()
+		link := f.interruptGoalStart(t)
+		for range maxGoalStartAttempts - 1 {
+			if err := f.api.recoverInstanceGoals(ctx); err == nil {
+				t.Fatal("the simulated database failure was lost")
+			}
+		}
+		final, err := f.db.Instances().GoalForSession(ctx, link.SessionID)
+		if err != nil || final.RunID != "" || final.State != "failed" || final.ResultReportID == "" {
+			t.Fatalf("failed reservation = %+v, %v", final, err)
+		}
+		if err := f.api.recoverInstanceGoals(ctx); err != nil {
+			t.Fatal(err)
+		}
+		var payload string
+		err = f.db.DB().QueryRowContext(ctx, "SELECT payload FROM agent_instance_reports WHERE id=?",
+			final.ResultReportID).Scan(&payload)
+		if err != nil || !strings.Contains(payload, "temporary fault") || !strings.Contains(payload, "Audit") {
+			t.Fatalf("last failure report = %q, %v", payload, err)
+		}
+	})
+
 	for _, reason := range []string{"manual", "daily_budget"} {
 		t.Run("Should refuse a linked Goal during "+reason+" pause", func(t *testing.T) {
 			t.Parallel()
@@ -7343,7 +7415,8 @@ func TestLinkedGoalLifecycleIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		if !slices.ContainsFunc(reports, func(r agentinstance.Report) bool {
-			return r.SourceKey == "goal:"+original.RunID && bytes.Contains(r.Payload, []byte(original.Branch))
+			return r.SourceKey == "goal:"+original.RunID && bytes.Contains(r.Payload, []byte(original.Branch)) &&
+				bytes.Contains(r.Payload, []byte(`"objective":"Audit"`))
 		}) {
 			t.Fatalf("missing branch in reports = %+v", reports)
 		}
@@ -7396,4 +7469,30 @@ func configureLinkedGoalFixture(t *testing.T, d *Daemon) {
 			}}, agent.Turns...)
 		}
 	})
+}
+
+func (f *linkedGoalDaemon) interruptGoalStart(t *testing.T) globaldb.InstanceGoal {
+	t.Helper()
+	ctx := t.Context()
+	_, err := f.db.DB().ExecContext(ctx, `CREATE TRIGGER delay_goal_start BEFORE INSERT ON loop_runs
+ BEGIN SELECT RAISE(ABORT,'temporary fault'); END;`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.start(t, "api", "delayed"); err == nil {
+		t.Fatal("the run started despite the database fault")
+	}
+	link, err := f.db.Instances().GoalForRequest(ctx, f.instance.ID, "delayed")
+	if err != nil || link.State != goalReserved || link.StartAttempts != 1 || link.RunID != "" {
+		t.Fatalf("pending reservation = %+v, %v", link, err)
+	}
+	return link
+}
+
+func assertStoppedReservation(t *testing.T, got *session.GoalCommandResult) {
+	t.Helper()
+	if got.Outcome != session.GoalOutcomeStopped || got.Snapshot == nil || got.Snapshot.RunID != "" ||
+		got.Snapshot.Live || got.Snapshot.RunStatus != string(looppkg.StatusCanceled) || got.Snapshot.LinkState != "settled" {
+		t.Fatalf("canceled reservation = %+v", got)
+	}
 }

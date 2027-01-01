@@ -19,7 +19,9 @@ import (
 
 func (s *daemonLoopAPIService) continueInstanceGoal(ctx context.Context, instance agentinstance.Instance,
 	link globaldb.InstanceGoal) (session.GoalDispatchDecision, error) {
-	if _, busy := s.goalStarts.LoadOrStore(link.ID, struct{}{}); busy {
+	startCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	if _, busy := s.goalStarts.LoadOrStore(link.ID, cancel); busy {
 		return s.replayInstanceGoal(ctx, instance.WorkspaceID, link, link.ObjectiveDigest)
 	}
 	defer s.goalStarts.Delete(link.ID)
@@ -37,7 +39,7 @@ func (s *daemonLoopAPIService) continueInstanceGoal(ctx context.Context, instanc
 	if link.RunID != "" {
 		return s.replayInstanceGoal(ctx, instance.WorkspaceID, link, link.ObjectiveDigest)
 	}
-	decision, err := s.materializeInstanceGoal(ctx, instance, &link)
+	decision, err := s.materializeInstanceGoal(startCtx, instance, &link)
 	if err == nil && decision.Result != nil && decision.Result.Outcome == session.GoalOutcomeStarted {
 		link.State = goalActive
 		annotateGoal(decision.Result.Snapshot, link)
@@ -54,17 +56,24 @@ func (s *daemonLoopAPIService) continueInstanceGoal(ctx context.Context, instanc
 	if current.RunID != "" {
 		return s.replayInstanceGoal(ctx, instance.WorkspaceID, current, link.ObjectiveDigest)
 	}
-	reason := "goal_start_failed"
-	if decision.Result != nil && decision.Result.ReasonCode != nil {
-		reason = string(*decision.Result.ReasonCode)
+	if current.State != goalReserved {
+		if stopErr := s.stopGoalSession(ctx, current); stopErr != nil {
+			return decision, stopErr
+		}
+		return s.replayInstanceGoal(ctx, instance.WorkspaceID, current, link.ObjectiveDigest)
 	}
-	return decision, errors.Join(err, s.failGoalStart(ctx, link, reason))
+	return s.recordGoalStartError(ctx, current, decision, err)
 }
 
 func (s *daemonLoopAPIService) failGoalStart(ctx context.Context, link globaldb.InstanceGoal, reason string) error {
-	if err := s.instanceGoals().FinishGoal(ctx, link, reason, true); err != nil {
+	result := globaldb.GoalResult{Status: reason, Failed: true}
+	if err := s.finishInstanceGoal(ctx, link, result); err != nil {
 		return err
 	}
+	return s.stopGoalSession(ctx, link)
+}
+
+func (s *daemonLoopAPIService) stopGoalSession(ctx context.Context, link globaldb.InstanceGoal) error {
 	manager, ok := s.sessionStatus.(*session.Manager)
 	if !ok {
 		return nil
@@ -191,7 +200,7 @@ func ensureGoalSession(ctx context.Context, manager *session.Manager, instance a
 		return err
 	}
 	if info.State != session.StateActive {
-		return errors.New("daemon: the linked Goal session is inactive")
+		return session.ErrSessionNotActive
 	}
 	return nil
 }
@@ -211,7 +220,8 @@ func (s *daemonLoopAPIService) settleInstanceGoal(ctx context.Context, link *glo
 	if status == "" {
 		status = looppkg.StatusFailed
 	}
-	if err := s.instanceGoals().FinishGoal(ctx, *link, string(status), failed); err != nil {
+	result := globaldb.GoalResult{Status: string(status), Failed: failed}
+	if err := s.finishInstanceGoal(ctx, *link, result); err != nil {
 		return err
 	}
 	link.State = "settled"

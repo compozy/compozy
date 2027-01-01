@@ -1132,7 +1132,10 @@ func TestGoalReadHandlersExposeSnapshotAndTurnContracts(t *testing.T) {
 			http.MethodPost,
 			"/workspaces/workspace-alias/sessions/sess-1/goal",
 			[]byte(
-				`{"operation":"replace","request_id":"req-42","objective":"Ship the replacement","expected_run_id":"run-1","runtime":{"provider":"cursor","model":"grok-4.5","reasoning_effort":"high","speed":"fast","acp_options":[{"id":"context","value_id":"1m"},{"id":"thinking","bool_value":true}]}}`,
+				`{"operation":"replace","request_id":"req-42","objective":"Ship the replacement",`+
+					`"expected_run_id":"run-1","runtime":{"provider":"cursor","model":"grok-4.5",`+
+					`"reasoning_effort":"high","speed":"fast","acp_options":[{"id":"context",`+
+					`"value_id":"1m"},{"id":"thinking","bool_value":true}]}}`,
 			),
 		)
 		assertLoopStatus(t, response.Code, http.StatusAccepted, response.Body.String())

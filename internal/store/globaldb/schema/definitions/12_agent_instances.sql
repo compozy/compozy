@@ -379,6 +379,8 @@ CREATE TABLE agent_instance_goals (
     run_id TEXT NOT NULL DEFAULT '',
     objective_digest TEXT NOT NULL,
     start_json TEXT NOT NULL DEFAULT '' CHECK (start_json = '' OR json_valid(start_json)),
+    start_attempts INTEGER NOT NULL DEFAULT 0 CHECK (start_attempts >= 0),
+    cleared INTEGER NOT NULL DEFAULT 0 CHECK (cleared IN (0,1)),
     worktree_id TEXT NOT NULL DEFAULT '',
     branch TEXT NOT NULL DEFAULT '',
     state TEXT NOT NULL CHECK (state IN ('reserved', 'active', 'settled', 'failed')),
