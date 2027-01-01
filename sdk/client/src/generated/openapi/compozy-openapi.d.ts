@@ -14979,6 +14979,7 @@ export interface components {
         | "/settings/browser"
         | "/settings/computers"
         | "/settings/defaults"
+        | "/settings/desktop-apps"
         | "/settings/extensions"
         | "/settings/gateway"
         | "/settings/general"

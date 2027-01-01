@@ -2837,6 +2837,7 @@ export type ClientTimingSample = {
     | "/settings/browser"
     | "/settings/computers"
     | "/settings/defaults"
+    | "/settings/desktop-apps"
     | "/settings/extensions"
     | "/settings/gateway"
     | "/settings/general"
