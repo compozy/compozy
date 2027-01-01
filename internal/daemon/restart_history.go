@@ -110,7 +110,7 @@ func (d *Daemon) recordBoot(ctx context.Context, state *bootState, db *globaldb.
 		Action:         "restart_paused",
 		Resource:       "daemon",
 		Title:          "Automatic continuation paused",
-		Body: "The daemon exited unexpectedly three times in five minutes. " +
+		Body: "CompozyOS exited unexpectedly three times in five minutes. " +
 			"You can resume interrupted sessions manually.",
 	})
 }

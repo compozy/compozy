@@ -842,6 +842,7 @@ describe("useOsAttention", () => {
     });
     expect(result.current.sections.needsYou[9]).toMatchObject({
       title: "Automatic continuation paused",
+      reason: expect.stringContaining("CompozyOS exited unexpectedly"),
     });
     expect(result.current.sections.finished[0]).toMatchObject({ reason: "Done" });
     locale = "pt-BR";
