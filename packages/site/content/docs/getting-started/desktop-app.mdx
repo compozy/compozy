@@ -170,6 +170,23 @@ An older CompozyOS version cannot wait. For it, the dialog shows only the immedi
 To do the same from a terminal, read
 [Schedule a restart or an update](/docs/operations/daemon#schedule-a-restart-or-an-update).
 
+### See what a restart did
+
+Open **Settings → General** and find **Last restart**, below **Updates**. It shows the cause and the
+time of the restart, and what happened to each item.
+
+- Work that needs you comes first, also from an earlier restart. Each line gives the reason.
+- **Continue** starts an interrupted turn again. **Continue all** starts all the turns in the list
+  that can continue. If one does not start, it stays in the list with its reason.
+- **Run again** starts a command again. **Open session** opens the session when the list cannot solve
+  the problem.
+- The line below the list counts the rest. Select it to see which work continued, came back, waits as
+  before or ended.
+- **Earlier restarts** keeps the restarts before the last one.
+
+If a restart leaves work that needs you, CompozyOS sends one notice with the counts. Select the notice
+in the bell, or its alert, to open this list. If all the work continued, there is no notice.
+
 On Windows, the app verifies the installer signature before installation. The app relaunches
 automatically after installation.
 Windows standalone CLI archives retain their existing manual replacement path.

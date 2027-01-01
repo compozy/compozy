@@ -1,17 +1,6 @@
 import * as m from "@compozy/i18n/messages/restart";
 import { useLocale } from "@compozy/i18n/react";
-import {
-  Bot,
-  Eye,
-  Info,
-  MessageCircleQuestion,
-  MessageSquare,
-  Repeat,
-  ShieldQuestion,
-  SquareTerminal,
-  Zap,
-  type LucideIcon,
-} from "@compozy/ui/icons";
+import { Info } from "@compozy/ui/icons";
 import { useState } from "react";
 
 import { Button, cn, HelpTip, Pill, Skeleton, SkeletonRegion, StateGlyph } from "@compozy/ui";
@@ -28,19 +17,9 @@ import {
   type RestartGroupText,
 } from "../lib/restart-impact-view";
 import type { RestartImpact, RestartImpactItem } from "../types";
+import { RestartItemIcon } from "./restart-item-icon";
 
 const VISIBLE_ROWS = 4;
-
-const ITEM_ICONS: Record<string, LucideIcon> = {
-  terminal: SquareTerminal,
-  question: MessageCircleQuestion,
-  permission: ShieldQuestion,
-  monitor: Eye,
-  input: MessageSquare,
-  subagent: Bot,
-  loop: Repeat,
-  automation: Zap,
-};
 
 export interface RestartImpactGroupsProps {
   impact: RestartImpact;
@@ -164,14 +143,13 @@ function ImpactRow({ item, isNew }: { item: RestartImpactItem; isNew: boolean })
   const locale = useLocale();
   const label = restartItemLabel(item, locale);
   const place = restartItemPlace(item);
-  const Icon = ITEM_ICONS[item.kind] ?? Info;
   return (
     <li className="flex min-h-11 min-w-0 items-center gap-3 py-1.5">
       <span className="grid size-4 shrink-0 place-items-center">
         {item.kind === "turn" ? (
           <StateGlyph size="md" state="running" still />
         ) : (
-          <Icon aria-hidden="true" className="size-3.5 text-subtle" />
+          <RestartItemIcon kind={item.kind} />
         )}
       </span>
       <span className="flex min-w-0 flex-1 flex-col">

@@ -1,4 +1,5 @@
 {
+    "shell_commands_restart_report": "Last restart",
     "shell_commands_restart_paused": "Automatic continuation paused",
     "shell_commands_restart_paused_reason": "CompozyOS exited unexpectedly three times in five minutes. You can resume interrupted sessions manually.",
     "shell_commands_extension_auto_disabled": "{name} stopped after repeated failures",
