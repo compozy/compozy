@@ -10,6 +10,33 @@ const (
 	RestartStateInterrupted RestartState = "interrupted"
 )
 
+const (
+	restartOperator   = "operator"
+	restartAgent      = "agent"
+	restartBothActors = "both"
+)
+
+const (
+	StaleInterruptionCode  = "stale_interruption"
+	NothingInterruptedCode = "nothing_interrupted"
+	ContinueRefusedCode    = "continue_refused"
+)
+
+const (
+	restartPendingInteractionReason   = "pending_interaction"
+	restartPermissionsChangedReason   = "permissions_changed"
+	restartCrashLoopReason            = "crash_loop"
+	restartDirectoryMissingReason     = "directory_missing"
+	restartWorktreeMissingReason      = "worktree_missing"
+	restartProviderUnavailableReason  = "provider_unavailable"
+	restartTurnCompletedReason        = "turn_completed"
+	restartTurnCanceledReason         = "turn_canceled"
+	restartCanceledReason             = "canceled"
+	restartRouteChangedReason         = "route_changed"
+	restartWorkspaceUnavailableReason = "workspace_unavailable"
+	restartWorktreeChangedReason      = "worktree_changed"
+)
+
 type RestartStatus struct {
 	phase          string
 	State          RestartState `json:"state"`
@@ -41,9 +68,9 @@ type InterruptionError struct {
 
 func (e *InterruptionError) Error() string {
 	switch e.Code {
-	case "nothing_interrupted":
+	case NothingInterruptedCode:
 		return "This session has no interrupted work."
-	case "stale_interruption":
+	case StaleInterruptionCode:
 		return "This work already has a result. Read the session again."
 	default:
 		return "This session cannot continue: " + restartReasonText(e.Reason) + "."
@@ -73,7 +100,7 @@ func restartProjection(info *Info, row *store.SessionInterruption) *RestartStatu
 		}
 		return &RestartStatus{State: RestartStateIdle}
 	}
-	if row.State == "unchecked" {
+	if row.State == store.InterruptionUnchecked {
 		return &RestartStatus{State: RestartStateIdle, phase: row.State}
 	}
 	status := &RestartStatus{
@@ -84,31 +111,32 @@ func restartProjection(info *Info, row *store.SessionInterruption) *RestartStatu
 		TurnID:         row.TurnID,
 		Reason:         row.Reason,
 	}
-	if row.State == "needs_you" {
+	if row.State == store.InterruptionNeedsYou {
 		status.State = RestartStateInterrupted
-		status.CanContinue = restartOverride("operator", row.Reason)
+		status.CanContinue = restartOverride(restartOperator, row.Reason)
 	}
 	return status
 }
 
 func (info *Info) RestartPending() bool {
-	return info.Restart != nil && (info.Restart.State == RestartStateContinuing || info.Restart.phase == "unchecked")
+	return info.Restart != nil &&
+		(info.Restart.State == RestartStateContinuing || info.Restart.phase == store.InterruptionUnchecked)
 }
 
 var restartReasons = map[string]struct{ text, override string }{
-	"interruption_too_old": {"the interruption is at least 24 hours old", "both"},
-	"operator_stop":        {"the operator stopped the daemon", "operator"},
-	"crash_loop":           {"the daemon stopped repeatedly", "operator"},
-	"attempt_limit":        {"the session reached the attempt limit", "both"},
-	"disabled":             {"automatic continuation is off", "operator"},
-	"question_expired":     {"the question expired", "operator"},
-	"archived":             {"the session is archived", ""},
-	"permissions_changed":  {"the permissions changed", ""},
-	"directory_missing":    {"the project directory is missing", ""},
-	"worktree_missing":     {"the worktree is missing", ""},
-	"provider_unavailable": {"the provider is unavailable", ""},
-	"pending_interaction":  {"a question needs an answer", ""},
-	"":                     {"the turn is ineligible", ""},
+	"interruption_too_old":           {"the interruption is at least 24 hours old", restartBothActors},
+	store.RestartOperatorStop:        {"the operator stopped the daemon", restartOperator},
+	restartCrashLoopReason:           {"the daemon stopped repeatedly", restartOperator},
+	"attempt_limit":                  {"the session reached the attempt limit", restartBothActors},
+	"disabled":                       {"automatic continuation is off", restartOperator},
+	"question_expired":               {"the question expired", restartOperator},
+	restartArchivedReason:            {"the session is archived", ""},
+	restartPermissionsChangedReason:  {"the permissions changed", ""},
+	restartDirectoryMissingReason:    {"the project directory is missing", ""},
+	restartWorktreeMissingReason:     {"the worktree is missing", ""},
+	restartProviderUnavailableReason: {"the provider is unavailable", ""},
+	restartPendingInteractionReason:  {"a question needs an answer", ""},
+	"":                               {"the turn is ineligible", ""},
 }
 
 func restartReasonText(reason string) string {
@@ -120,18 +148,18 @@ func restartReasonText(reason string) string {
 
 func publicRestartReason(reason string) string {
 	switch reason {
-	case "daemon_stopped_by_user":
-		return "operator_stop"
+	case restartUserStopReason:
+		return store.RestartOperatorStop
 	case "interruption_expired":
 		return "interruption_too_old"
 	case "restart_limit":
 		return "attempt_limit"
-	case "runtime_unavailable", "route_changed":
-		return "provider_unavailable"
-	case "workspace_unavailable":
-		return "directory_missing"
-	case "worktree_changed":
-		return "worktree_missing"
+	case "runtime_unavailable", restartRouteChangedReason:
+		return restartProviderUnavailableReason
+	case restartWorkspaceUnavailableReason:
+		return restartDirectoryMissingReason
+	case restartWorktreeChangedReason:
+		return restartWorktreeMissingReason
 	default:
 		return reason
 	}
@@ -139,7 +167,7 @@ func publicRestartReason(reason string) string {
 
 func restartOverride(actor, reason string) bool {
 	scope := restartReasons[publicRestartReason(reason)].override
-	return actor == "operator" && scope != "" || actor == "agent" && scope == "both"
+	return actor == restartOperator && scope != "" || actor == restartAgent && scope == restartBothActors
 }
 
 // WithoutPath keeps compact and extension views that omit workspace_path free of local paths.
@@ -147,7 +175,7 @@ func (s *RestartStatus) WithoutPath() *RestartStatus {
 	if s == nil || s.MissingPath == "" {
 		return s
 	}
-	copy := *s
-	copy.MissingPath = ""
-	return &copy
+	view := *s
+	view.MissingPath = ""
+	return &view
 }

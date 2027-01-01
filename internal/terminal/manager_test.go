@@ -3314,7 +3314,7 @@ func TestManagerProfileAndShutdownLifecycle(t *testing.T) {
 		t.Parallel()
 		manager, _, _ := newTestManager(t, DefaultSettings())
 		item := newSession(
-			t.Context(), manager, newFakeProc(1003), Info{Mode: ModePTY},
+			t.Context(), manager, newFakeProc(1003), Info{Mode: ModePTY}, nil,
 			testAgentActor(), DefaultSettings(), "", "", 80, 24, true,
 		)
 		cause := errors.New("publication failed")
@@ -7817,12 +7817,16 @@ func TestTerminalRestartRecords(t *testing.T) {
 	})
 	t.Run("Should reserve a block before output crosses a run boundary [UT-015]", func(t *testing.T) {
 		t.Parallel()
-		manager, _, _ := newTestManager(t, DefaultSettings())
+		var logs bytes.Buffer
+		logger := slog.New(slog.NewTextHandler(&logs, nil))
+		manager, _, _ := newTestManager(t, DefaultSettings(), WithLogger(logger))
+		info := Info{ID: "term-aaaaaaaaaaaa", Mode: ModePipe, Run: 1}
 		item := newSession(
 			t.Context(),
 			manager,
 			nil,
-			Info{ID: "term-aaaaaaaaaaaa", Mode: ModePipe},
+			info,
+			&Record{RunRef: info.ref(), State: Live, SeqLimit: SequenceBlock},
 			Actor{},
 			DefaultSettings(),
 			"",
@@ -7835,7 +7839,6 @@ func TestTerminalRestartRecords(t *testing.T) {
 		db := &sequenceStore{}
 		manager.records = db
 		t.Cleanup(func() { manager.records = nil })
-		item.bindRecord(&Record{RunRef: item.Info().ref(), State: Live, SeqLimit: SequenceBlock})
 		item.ring.next = SequenceBlock - 2
 		item.ring.oldest = item.ring.next
 		item.acceptOutput([]byte("abc"))
@@ -7843,17 +7846,35 @@ func TestTerminalRestartRecords(t *testing.T) {
 			t.Fatal("output crossed an uncommitted limit")
 		}
 		db.allow = true
-		db.failures = 1
+		db.failures = 4
 		item.acceptOutput([]byte("abc"))
 		data, cursor := item.ring.Snapshot()
+		if !strings.Contains(logs.String(), "storage busy") {
+			t.Fatal("missing storage error during sequence reservation")
+		}
 		if string(data) != "abc" || cursor != SequenceBlock+1 {
 			t.Fatalf("sequence=%d content=%q", cursor, data)
 		}
-		next := &session{ring: NewRing(256)}
-		next.bindRecord(&Record{SeqBase: db.limit, SeqLimit: db.limit + SequenceBlock})
-		next.ring.Append(bytes.Repeat([]byte("x"), 50))
+		info.Mode, info.Run = ModePTY, 2
+		record := &Record{RunRef: info.ref(), SeqBase: db.limit, SeqLimit: db.limit + SequenceBlock}
+		next := newSession(t.Context(), manager, nil, info, record, Actor{}, DefaultSettings(), "", "", 80, 24, false)
+		t.Cleanup(next.cancel)
+		t.Cleanup(func() {
+			if err := next.vt.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		first, err := next.vt.Screen(t.Context())
+		if err != nil || first.Seq != record.SeqBase || first.Busy || first.Ended {
+			t.Fatalf("first screen = %+v, error = %v, want base %d", first, err, record.SeqBase)
+		}
+		output := bytes.Repeat([]byte("x"), 50)
+		next.ring.Append(output)
 		replay := next.ring.ReplayFrom(cursor)
-		if !replay.Truncated || len(replay.Bytes()) != 50 {
+		if !replay.Truncated || string(replay.Preamble) != resetSequence {
+			t.Fatalf("previous cursor did not reset the terminal: %#v", replay)
+		}
+		if replay.Seq != db.limit+uint64(len(output)) || !bytes.Equal(replay.Bytes()[len(replay.Preamble):], output) {
 			t.Fatalf("previous cursor skipped output: %#v", replay)
 		}
 	})

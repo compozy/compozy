@@ -106,8 +106,7 @@ func (m *Service) CaptureRestart(parent context.Context, reason EndReason) {
 						ctx,
 						item.Info().ref(),
 						tail,
-					); err != nil &&
-						ctx.Err() == nil {
+					); err != nil {
 						m.logger.Warn("terminal: cannot save output", "terminal_id", item.info.ID, "error", err)
 					}
 				}

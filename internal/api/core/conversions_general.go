@@ -36,6 +36,9 @@ func settingsGeneralConfigPayload(value settingspkg.GeneralSettings) contract.Se
 			MaxSubscribers:         value.Terminal.MaxSubscribers,
 		},
 	}
+	if !value.PreserveTerminalSaveOutput {
+		payload.Terminal.SaveOutput = new(value.Terminal.SaveOutput)
+	}
 	if value.IdleReleaseAfter != nil {
 		payload.IdleReleaseAfter = value.IdleReleaseAfter.String()
 	}

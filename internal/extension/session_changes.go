@@ -17,6 +17,7 @@ import (
 const (
 	sessionActivityStopped = "stopped"
 	sessionActivityIdle    = "idle"
+	sessionActivityWorking = "working"
 	sessionActivityFailed  = "failed"
 )
 
@@ -129,7 +130,6 @@ func (m *Manager) deliverSessionChange(ctx context.Context, reader SessionChange
 		if err != nil {
 			m.logger.DebugContext(ctx, "extension: read latest session turn", "session_id", info.ID, "error", err)
 		}
-
 	}
 	if err := sender.Notify(ctx, string(method), frame); err != nil {
 		m.logger.DebugContext(ctx, "extension: send session notice", "session_id", info.ID, "error", err)
@@ -165,7 +165,7 @@ func sessionChangeSnapshot(info *session.Info, revision int64, deleted bool) con
 	case info.State == session.StateStopped || info.State == session.StateStopping:
 		frame.Activity = sessionActivityStopped
 	case info.Prompting:
-		frame.Activity = "working"
+		frame.Activity = sessionActivityWorking
 	}
 	return frame
 }
@@ -175,7 +175,7 @@ func restartActivity(status *session.RestartStatus) (string, string) {
 	case session.RestartStateInterrupted:
 		return sessionActivityFailed, status.Reason
 	case session.RestartStateContinuing:
-		return "working", ""
+		return sessionActivityWorking, ""
 	default:
 		return sessionActivityIdle, ""
 	}

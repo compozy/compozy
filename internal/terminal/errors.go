@@ -98,7 +98,6 @@ const (
 )
 
 var errorCodeValues = [...]ErrorCode{
-	ErrorCodeRunChanged, ErrorCodeRunning, ErrorCodeRunAgainUnavailable,
 	ErrorCodeNotFound, ErrorCodeProfileSelectionConflict, ErrorCodeProfileSessionConflict,
 	ErrorCodeRequiresWorkspace, ErrorCodeProfileArchived, ErrorCodeProfileUnavailable,
 	ErrorCodeLimitReached, ErrorCodeSubscriberLimitReached, ErrorCodeExited, ErrorCodeActivityChanged, ErrorCodeExpired,
@@ -110,6 +109,7 @@ var errorCodeValues = [...]ErrorCode{
 	ErrorCodeRecordingAlreadyStarted, ErrorCodeRecordingNotActive, ErrorCodeRecordingUnavailable, ErrorCodeSlowConsumer,
 	ErrorCodeJournalUnavailable,
 	ErrorCodeWorktreeNotFound, ErrorCodeWorktreeNotReady, ErrorCodeWorktreeMissing,
+	ErrorCodeRunChanged, ErrorCodeRunning, ErrorCodeRunAgainUnavailable,
 }
 
 func inputRequiresHiddenError(cause error) *Error {

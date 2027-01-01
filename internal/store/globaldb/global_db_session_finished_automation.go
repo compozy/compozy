@@ -27,5 +27,5 @@ var sessionCatalogFinishedAutomationExpression = fmt.Sprintf(`(sessions.initiato
  AND operator_prompt.human_ingress = 1))))`,
 	sessionAutomationFamilyRootExpression,
 	sessionCatalogHierarchyChildExpression,
-	sessionCatalogBadgeExpression,
+	sessionCatalogBadgeSQL("family."),
 )
