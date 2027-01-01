@@ -4,6 +4,13 @@ package client
 
 import "encoding/json"
 
+// PanelBadge is a daemon API value.
+type PanelBadge struct {
+	Count    int    `json:"count"`
+	Tone     string `json:"tone"`
+	OpenOnce bool   `json:"open_once,omitzero"`
+}
+
 // PanelBlock is a daemon API value.
 type PanelBlock struct {
 	Type            string                     `json:"type,omitempty"`

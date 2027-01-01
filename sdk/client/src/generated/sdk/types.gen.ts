@@ -290,6 +290,20 @@ export type ActorIdentity = {
   ref: string;
 };
 
+export type AddComputerProjectRequest = {
+  workspace_id: string;
+};
+
+export type AddComputerProjectResponse = {
+  computer_id: string;
+  created: boolean | null;
+  missing: Array<ComputerProjectMissing> | null;
+  name: string;
+  path: string;
+  preference: number;
+  workspace_id: string;
+};
+
 export type AddComputerRequest = {
   computer_id?: string;
   host?: string;
@@ -331,6 +345,7 @@ export type AddProjectRequest = {
   origin_url: string;
   profile_id?: string;
   protocol: string;
+  report_created?: boolean;
   repository_key: string;
 };
 
@@ -3050,6 +3065,7 @@ export type ComputerMoveProgress = {
 };
 
 export type ComputerMoveProject = {
+  created?: boolean | null;
   path: string;
   workspace_id: string;
 };
@@ -3187,6 +3203,11 @@ export type ComputerPlacementResponse = {
   name: string;
   reason: string;
   workspace_id: string;
+};
+
+export type ComputerProjectMissing = {
+  name: string;
+  state: string;
 };
 
 export type ComputerRoute = {
@@ -30924,6 +30945,84 @@ export type PatchComputerResponses = {
 };
 
 export type PatchComputerResponse = PatchComputerResponses[keyof PatchComputerResponses];
+
+export type AddComputerProjectData = {
+  /**
+   * JSON request body
+   */
+  body: AddComputerProjectRequest;
+  path: {
+    /**
+     * Computer ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/computers/{id}/projects";
+};
+
+export type AddComputerProjectErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Unauthorized
+   */
+  401: ErrorPayload;
+  /**
+   * Payment Required
+   */
+  402: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorPayload;
+};
+
+export type AddComputerProjectError = AddComputerProjectErrors[keyof AddComputerProjectErrors];
+
+export type AddComputerProjectResponses = {
+  /**
+   * Project on the linked computer
+   */
+  200: AddComputerProjectResponse;
+  /**
+   * Project cloned and registered
+   */
+  201: AddComputerProjectResponse;
+};
+
+export type AddComputerProjectResponse2 =
+  AddComputerProjectResponses[keyof AddComputerProjectResponses];
 
 export type RemoveComputerRouteData = {
   body?: never;

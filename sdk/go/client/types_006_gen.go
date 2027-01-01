@@ -2,10 +2,39 @@
 
 package client
 
-import (
-	"encoding/json"
-	"time"
-)
+import "encoding/json"
+
+// BulkCloseResult is a daemon API value.
+type BulkCloseResult struct {
+	Closed []string       `json:"closed"`
+	Failed []CloseFailure `json:"failed"`
+}
+
+// BusyInputState is a daemon API value.
+type BusyInputState struct {
+	DefaultMode     string            `json:"default_mode"`
+	SteerCapability SteerCapability   `json:"steer_capability"`
+	SteerDelivery   SteerDeliveryMode `json:"steer_delivery,omitempty"`
+}
+
+// CallerCeiling is a daemon API value.
+type CallerCeiling struct {
+	Level           string    `json:"level"`
+	WorkspaceAccess string    `json:"workspace_access,omitempty"`
+	Tools           *[]string `json:"tools,omitzero"`
+	Approvals       string    `json:"approvals"`
+	InstanceDepth   int       `json:"instance_depth"`
+}
+
+// CancelComputerMoveResponse is a daemon API value.
+type CancelComputerMoveResponse struct {
+	Phase string `json:"phase"`
+}
+
+// CancelWorktreeExitActionRequest is a daemon API value.
+type CancelWorktreeExitActionRequest struct {
+	OperationID string `json:"op_id"`
+}
 
 // Case is a daemon API value.
 type Case struct {
@@ -416,34 +445,4 @@ type CaseWaitingFor struct {
 	Kind  string `json:"kind"`
 	Title string `json:"title,omitempty"`
 	Since string `json:"since"`
-}
-
-// CaseWithdrawnResult is a daemon API value.
-type CaseWithdrawnResult struct {
-	Withdrawn bool         `json:"withdrawn"`
-	Outcome   *CaseOutcome `json:"outcome,omitempty"`
-	Case      CaseState    `json:"case"`
-}
-
-// CatalogCursor is a daemon API value.
-type CatalogCursor struct {
-	Epoch string `json:"epoch"`
-	Seq   uint64 `json:"seq"`
-}
-
-// CatalogMeta is a daemon API value.
-type CatalogMeta struct {
-	UseWhen  string   `json:"use_when,omitempty"`
-	Keywords []string `json:"keywords,omitempty"`
-	Category string   `json:"category,omitempty"`
-}
-
-// CertificateDetails is a daemon API value.
-type CertificateDetails struct {
-	Subject     string    `json:"subject"`
-	Issuer      string    `json:"issuer"`
-	ExpiresAt   time.Time `json:"expires_at"`
-	Fingerprint string    `json:"fingerprint"`
-	Trustable   bool      `json:"trustable"`
-	ChallengeID string    `json:"challenge_id,omitempty"`
 }

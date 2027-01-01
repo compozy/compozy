@@ -7,6 +7,25 @@ import (
 	"time"
 )
 
+// List is a daemon API value.
+type List struct {
+	Executions []Record `json:"executions"`
+	Page       Page     `json:"page"`
+}
+
+// LocalComputer is a daemon API value.
+type LocalComputer struct {
+	DeviceKind          string     `json:"device_kind,omitempty"`
+	Model               string     `json:"model,omitempty"`
+	ID                  ComputerID `json:"id,omitempty"`
+	Name                string     `json:"name,omitempty"`
+	Platform            string     `json:"platform,omitempty"`
+	Version             string     `json:"version,omitempty"`
+	RunAgents           bool       `json:"run_agents"`
+	LoadBalancing       bool       `json:"load_balancing"`
+	LoadBalancingWeight int        `json:"load_balancing_weight"`
+}
+
 // LogEntry is a daemon API value.
 type LogEntry struct {
 	Source     string    `json:"source,omitempty"`
@@ -418,28 +437,4 @@ type LoopConfig struct {
 type LoopConfigResponse struct {
 	Config          *LoopConfig         `json:"config"`
 	EffectiveConfig LoopEffectiveConfig `json:"effective_config"`
-}
-
-// LoopContract is a daemon API value.
-type LoopContract struct {
-	Goal             string               `json:"goal"`
-	DefinitionOfDone string               `json:"definition_of_done"`
-	Constraints      []string             `json:"constraints,omitempty"`
-	Boundaries       []string             `json:"boundaries,omitempty"`
-	StopWhen         StopWhenSpec         `json:"stop_when,omitzero"`
-	Verification     []LoopGateCriterion  `json:"verification,omitempty"`
-	OnResult         map[string]any       `json:"on_result,omitempty"`
-	TerminalStates   []string             `json:"terminal_states,omitempty"`
-	IterationCap     int                  `json:"iteration_cap"`
-	NoProgress       LoopNoProgress       `json:"no_progress"`
-	Budget           LoopBudget           `json:"budget"`
-	RuntimeDefaults  *LoopRuntimeDefaults `json:"runtime_defaults,omitzero"`
-	RuntimeRules     []LoopRuntimeRule    `json:"runtime_rules,omitempty"`
-	OnDone           []LoopEffectSpec     `json:"on_done,omitempty"`
-	OnNoOp           []LoopEffectSpec     `json:"on_noop,omitempty"`
-	OnBlocked        []LoopEffectSpec     `json:"on_blocked,omitempty"`
-	OnFailed         []LoopEffectSpec     `json:"on_failed,omitempty"`
-	OnExhausted      []LoopEffectSpec     `json:"on_exhausted,omitempty"`
-	OnStalled        []LoopEffectSpec     `json:"on_stalled,omitempty"`
-	OnCanceled       []LoopEffectSpec     `json:"on_canceled,omitempty"`
 }

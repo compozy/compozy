@@ -31,11 +31,17 @@ export class WorkspaceApiError extends Error {
 export async function fetchWorkspaces(
   signal?: AbortSignal,
   archived = false,
-  computerId?: ComputerId
+  computerId?: ComputerId,
+  includeRepository = false
 ): Promise<WorkspacePayload[]> {
   const { data, error, response } = await apiClientFor(computerId).GET("/api/workspaces", {
     signal,
-    ...(archived ? { params: { query: { archived: true } } } : {}),
+    params: {
+      query: {
+        ...(archived ? { archived: true } : {}),
+        ...(includeRepository ? { include_repository: true } : {}),
+      },
+    },
   });
   if (apiRequestFailed(response, error)) {
     throw new WorkspaceApiError(

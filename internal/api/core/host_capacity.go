@@ -139,21 +139,22 @@ func (h *BaseHandlers) hostRuntime(
 	ws *workspace.ResolvedWorkspace,
 	out *contract.HostCapacityResponse,
 ) {
+	name := req.AgentName
 	var def *config.AgentDef
 	var runtime config.ResolvedAgent
 	if ws != nil {
-		name := cmp.Or(req.AgentName, ws.Config.Defaults.Agent)
+		name = cmp.Or(req.AgentName, ws.Config.Defaults.Agent)
 		candidate, err := h.projectedAgentForSkillScope(ctx, ws, name)
 		if err == nil && candidate != nil {
 			def = candidate
 			runtime, err = ws.Config.ResolveAgent(*def)
 			if err != nil {
-				addHostMissing(out, hostAgentMissing, req.AgentName)
+				addHostMissing(out, hostAgentMissing, name)
 			}
 		}
 	}
 	if def == nil && (req.AgentName != "" || ws != nil) {
-		addHostMissing(out, hostAgentMissing, req.AgentName)
+		addHostMissing(out, hostAgentMissing, name)
 	}
 	provider := cmp.Or(req.Provider, runtime.Provider)
 	model := req.Model
@@ -162,14 +163,14 @@ func (h *BaseHandlers) hostRuntime(
 	}
 	if provider != "" {
 		if ws == nil || !h.hostProviderReady(ctx, selection, &ws.Config, provider) {
-			addHostMissing(out, hostProviderMissing, req.Provider)
+			addHostMissing(out, hostProviderMissing, provider)
 		} else if req.Provider != "" {
 			out.AccountLabel = h.hostAccountLabel(ctx, selection.Scope.ProfileID, provider)
 		}
 	}
 	if model != "" &&
 		(ws == nil || !h.hostModelReady(ctx, selection.Scope.ProfileID, out.WorkspaceID, provider, model)) {
-		addHostMissing(out, hostModelMissing, req.Model)
+		addHostMissing(out, hostModelMissing, model)
 	}
 	h.hostToolCatalog(ctx, req, selection.ProfileName, ws, def, out)
 }

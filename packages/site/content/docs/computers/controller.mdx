@@ -100,6 +100,19 @@ Set **Automatic limit** to a number from 1 to 100. An empty field or 0 uses the 
 
 In **New session**, select **Auto** in **Run on**. The panel shows why Auto selects a computer, then the state of each computer. After the session starts, **Session details → Runs here because** keeps the reason and the starting commit of a new worktree.
 
+### Add a project to another computer
+
+Auto cannot use a computer that does not have the project. To add it from this computer, use one of these places:
+
+- In **New session**, select **Auto**. A row with "Project not found" has **Add project**.
+- In **Settings → Computers**, open the details of the computer. In **Status**, the **Projects** group lists the projects of this computer that the other one does not have.
+
+The other computer clones the project from its origin with its own Git access. CompozyOS copies no files, secrets or provider sign-ins, and the preference of that computer does not change. Large projects can take some minutes.
+
+After the clone, **Projects** shows the folder and what is still missing, for example "claude is not signed in on devbox." If the clone fails, the row shows the Git message. Correct the problem, then select **Try again**.
+
+Use a connected computer with `sessions:operate`, `settings:write` and `files:write`. Select a project with an origin. A project without one shows "No origin".
+
 ## Move a session to another computer
 
 Use **Continue on another computer** to move a session that already runs, with its conversation and
@@ -175,6 +188,25 @@ A restart of either daemon ends this guarantee. Without a key, inspect existing 
 A reservation that does not belong to the device returns `403 invalid_reservation`.
 
 When Auto has no eligible computer, placement returns `409 no_eligible_computer` with reason codes in `details`, keyed by computer ID when the controller can evaluate the project.
+
+### Add a project with the CLI or API
+
+On any plan, the local operator can run `compozy computer add-project devbox --workspace my-project -o json`.
+Link both computers to the same account. Allow local agents on the destination.
+Grant this device `sessions:operate`, `settings:write` and `files:write` there.
+
+For HTTP or UDS, send `POST /api/computers/{id}/projects` with the local workspace ID, for example `{"workspace_id":"ws_example"}`.
+The destination uses its Git credentials and its `session.move.clone_root` folder.
+The controller sends the origin without credentials. It does not send local changes.
+
+A new clone returns `201` and `created: true`. An existing project returns `200` and `created: false`.
+Both responses include the destination workspace ID, path and preference.
+Each item in `missing` gives the state and name of an unavailable default agent, provider or model.
+A preference of zero keeps the computer on **Manual only**.
+
+If the response is lost, repeat the request. Concurrent requests share the clone.
+An older destination without `project-add/1` returns `200` with `created` and `missing` set to `null`.
+Update that computer before a retry. After an interruption, an older version can clone the project twice.
 
 ### Native tools
 

@@ -12,7 +12,7 @@ import (
 
 // Recover settles source and target journals after worktree reconciliation.
 func (s *MoveService) Recover(ctx context.Context) error {
-	return s.reconcile(ctx, true, true)
+	return errors.Join(s.reconcile(ctx, true, true), s.recoverProjectClones(ctx))
 }
 
 // Run owns deadline and deferred-key verification until its daemon context ends.

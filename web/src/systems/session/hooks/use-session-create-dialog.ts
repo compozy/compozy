@@ -102,6 +102,7 @@ export interface SessionCreateDialogApi extends SessionCreateDialogState {
   onComputerChange: (next: RunOnTarget) => void;
   onReconnectComputer: (computerId: string) => void;
   onUpgradeComputer: (computerId: string) => void;
+  onAddProject: (computerId: string) => void;
   onAddComputer: () => void;
   onOpenChange: (open: boolean) => void;
   onModeChange: (mode: EntityMode) => void;
@@ -297,6 +298,7 @@ export function useSessionCreateDialogViewModel(
     autoResolution: placement.autoResolution,
     autoLoading: placement.autoLoading,
     autoCandidates: placement.autoCandidates,
+    onAddProject: placement.onAddProject,
     autoNoEligible: placement.autoNoEligible,
     autoError: placement.autoError,
     computerLocked: flow.fixedComputer || draft.sent || pendingOp.isSubmitting,

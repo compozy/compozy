@@ -57,7 +57,8 @@ export class ComputersApiError extends Error {
   }
 }
 
-function throwComputersError(fallback: string, response: Response, error: unknown): never {
+/** Throws the failure of a computer route. The adapters of this system share it. */
+export function throwComputersError(fallback: string, response: Response, error: unknown): never {
   throw new ComputersApiError(
     defaultApiErrorMessage(fallback, response, error),
     response.status,

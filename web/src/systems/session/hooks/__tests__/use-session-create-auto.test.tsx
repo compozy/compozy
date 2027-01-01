@@ -4,7 +4,8 @@
 //            computer="auto" with the fields of the preview and navigates to the server-placed
 //            computer_id; when local execution is off and no computer is eligible, the draft
 //            enters no_eligible_computer and Send is disabled; This computer is omitted when
-//            local_run_agents is false.
+//            local_run_agents is false. A candidate without the project offers Add project when
+//            this device can change that computer and the project has an origin.
 // Boundary IN: SessionCreateDialogHost, useSessionCreateDialogViewModel, useComputerPlacement.
 // Boundary OUT: Backend placement scoring and daemon session creation (Go UT-100..UT-104, IT-090..IT-091).
 
@@ -17,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@compozy/ui";
 import type { AgentPayload } from "@/systems/agent";
 import { agentFixtures } from "@/systems/agent/mocks";
+import * as computerProjectsApi from "@/systems/computers/adapters/computer-projects-api";
 import * as computersApi from "@/systems/computers/adapters/computers-api";
 import type { ComputerPayload } from "@/systems/computers";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
@@ -335,5 +337,104 @@ describe("SessionCreateDialog Auto placement & local execution off (US-014, US-0
     expect(screen.getByTestId("auto-candidate-local")).toHaveTextContent("Running agents is off");
     expect(screen.getByTestId("auto-candidate-cmp_studio")).toHaveTextContent("Manual only");
     expect(screen.getByTestId("session-create-submit")).toBeDisabled();
+  });
+
+  // US-024: a computer without the project gets it from here, and the preview reads again.
+  it.each([
+    ["offers Add project", ["sessions:operate", "settings:write", "files:write"], "acme/api", true],
+    ["hides Add project without permission", ["sessions:operate"], "acme/api", false],
+    [
+      "hides Add project without an origin",
+      ["sessions:operate", "settings:write", "files:write"],
+      undefined,
+      false,
+    ],
+  ])("%s on a candidate without the project", async (_case, scopes, repositoryKey, offered) => {
+    const user = userEvent.setup();
+    vi.mocked(workspaceApi.fetchWorkspaces).mockResolvedValue([
+      { ...WORKSPACE_API, repository_key: repositoryKey },
+    ]);
+    vi.spyOn(computersApi, "fetchComputers").mockResolvedValue({
+      local: { run_agents: false, load_balancing: true, load_balancing_weight: 50 },
+      computers: [{ ...STUDIO_COMPUTER, scopes }],
+    });
+    vi.spyOn(computersApi, "fetchHostResources").mockRejectedValue(new Error("No answer"));
+    const previewSpy = vi
+      .spyOn(computersApi, "previewComputerPlacement")
+      .mockRejectedValue(
+        new computersApi.ComputersApiError(
+          "No computer can run this project.",
+          409,
+          "no_eligible_computer",
+          { local: "local_execution_disabled", cmp_studio: "project_not_found" }
+        )
+      );
+    const addSpy = vi
+      .spyOn(computerProjectsApi, "addComputerProject")
+      .mockRejectedValueOnce(new Error("studio could not clone api: Permission denied."))
+      .mockResolvedValue({
+        computer_id: "cmp_studio",
+        name: "studio",
+        workspace_id: "ws_studio_api",
+        path: "/Users/dev/Code/api",
+        created: true,
+        preference: 100,
+        missing: [],
+      });
+
+    const store = createSessionCreateStore();
+    store.trigger.dialogOpened({ agentName: "general", workspaceId: WORKSPACE_API.id });
+    render(
+      <SessionCreateDialogHost
+        activeWorkspace={WORKSPACE_API}
+        agents={[GENERAL_AGENT]}
+        dataScope={{ kind: "project", workspaceId: WORKSPACE_API.id }}
+        projectWorkspaceId={WORKSPACE_API.id}
+        store={store}
+      />,
+      {
+        wrapper: createWrapper(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
+      }
+    );
+    await user.click(await screen.findByTestId("session-create-run-on"));
+    await user.click(screen.getByTestId("session-create-run-on-item-auto"));
+
+    const row = await screen.findByTestId("auto-candidate-cmp_studio");
+    expect(row).toHaveTextContent("Project not found");
+    if (!offered) {
+      await waitFor(() => expect(previewSpy).toHaveBeenCalled());
+      expect(within(row).queryByRole("button")).not.toBeInTheDocument();
+      return;
+    }
+
+    await user.click(await within(row).findByRole("button", { name: /^Add project/ }));
+    expect(await within(row).findByRole("alert")).toHaveTextContent(
+      "studio could not clone api: Permission denied."
+    );
+
+    previewSpy.mockResolvedValue({
+      computer_id: "cmp_studio",
+      name: "studio",
+      workspace_id: "ws_studio_api",
+      reason: "local_execution_disabled",
+      message: "Running agents on this computer is off.",
+      candidates: [
+        {
+          computer_id: "cmp_studio",
+          name: "studio",
+          preference: 100,
+          agents: { occupied: 0, limit: 6 },
+          state: "selected",
+        },
+      ],
+    });
+    await user.click(within(row).getByRole("button", { name: /^Try again/ }));
+    await waitFor(() =>
+      expect(screen.getByTestId("auto-candidate-cmp_studio")).toHaveTextContent(
+        "studioChosen0 of 6 agents"
+      )
+    );
+    expect(addSpy).toHaveBeenLastCalledWith("cmp_studio", WORKSPACE_API.id);
+    expect(screen.getByTestId("session-create-submit")).toBeEnabled();
   });
 });

@@ -8,6 +8,7 @@ import (
 
 func addComputerDistributionSchemas(t *testing.T, baseline, current map[string]any) {
 	t.Helper()
+	assertProjectPeerFields(t, current)
 	text := map[string]any{"type": "string"}
 	integer := map[string]any{"type": "integer"}
 	stringList := map[string]any{"type": "array", "items": text}
@@ -126,4 +127,26 @@ func addComputerDistributionSchemas(t *testing.T, baseline, current map[string]a
 		"on_battery": map[string]any{"type": "boolean", "nullable": true},
 		"sampled_at": map[string]any{"type": "string", "format": "date-time"},
 	})
+}
+
+// The peer operation arrived after the frozen schemas. Its two additions must stay optional.
+func assertProjectPeerFields(t *testing.T, current map[string]any) {
+	t.Helper()
+	for _, field := range []struct {
+		name, key string
+		schema    map[string]any
+	}{
+		{"AddProjectRequest", "report_created", map[string]any{"type": "boolean"}},
+		{"ComputerMoveProject", "created", map[string]any{"type": "boolean", "nullable": true}},
+	} {
+		component := nodeAt(t, current, "components", "schemas", field.name)
+		if got := nodeAt(t, component, "properties", field.key); !reflect.DeepEqual(got, field.schema) {
+			t.Fatalf("%s.%s = %v", field.name, field.key, got)
+		}
+		for _, name := range component["required"].([]any) {
+			if name == field.key {
+				t.Fatalf("%s.%s must stay optional", field.name, field.key)
+			}
+		}
+	}
 }

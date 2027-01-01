@@ -6437,3 +6437,86 @@ func TestSupportDownloadLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestComputerAddProject(t *testing.T) {
+	t.Parallel()
+	const fields = `{"computer_id":"cmp_two","name":"ctrl-2","workspace_id":"ws_remote","path":"/code/compozy",`
+	const success = fields + `"preference":0,"created":true,` +
+		`"missing":[{"state":"provider_unavailable","name":"claude"}]}`
+	const older = fields + `"preference":50,"created":null,"missing":null}`
+	const scopeMessage = "This device cannot add projects on ctrl-2: settings:write is missing."
+	const gitMessage = "ctrl-2 could not clone compozy: access denied."
+	args := []string{"computer", "add-project", "ctrl-2", "--workspace", "compozy"}
+	for _, tc := range []struct {
+		name       string
+		status     int
+		body, want string
+	}{
+		{"Should describe missing sign-in and Manual only [UT-039]", 201, success,
+			"Added compozy to ctrl-2 at /code/compozy.\n" +
+				"Still missing: claude is not signed in on ctrl-2.\n" +
+				"ctrl-2 is set to Manual only. Auto does not use it."},
+		{"Should describe an existing project [UT-039]", 200,
+			strings.Replace(success, `"created":true`, `"created":false`, 1),
+			"ctrl-2 already has compozy at /code/compozy."},
+		{"Should preserve unknown fields on an older target [UT-039]", 200, older,
+			"compozy is on ctrl-2 at /code/compozy. Update CompozyOS on ctrl-2 to see what is missing."},
+		{"Should report a missing permission [UT-039]", 403,
+			`{"code":"remote_scope_denied","error":"` + scopeMessage + `"}`, scopeMessage},
+		{"Should report a clone error [UT-039]", 502,
+			`{"code":"move_clone_failed","error":"` + gitMessage + `"}`, gitMessage},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			client := computerProjectFixtureClient(t, tc.status, tc.body)
+			var out, stderr bytes.Buffer
+			code := executeContextWithDeps(t.Context(), newTestDeps(t, client), args, &out, &stderr)
+			if tc.status >= 400 {
+				if code != 1 || !strings.Contains(stderr.String(), tc.want) {
+					t.Fatalf("exit %d, stderr %s", code, &stderr)
+				}
+				return
+			}
+			if code != 0 || !strings.Contains(out.String(), tc.want) {
+				t.Fatalf("exit %d, stdout %s, stderr %s", code, &out, &stderr)
+			}
+			raw, _, err := executeRootCommand(t, newTestDeps(t, client), append(args, "-o", "json")...)
+			var got, want any
+			if err != nil || json.Unmarshal([]byte(raw), &got) != nil ||
+				json.Unmarshal([]byte(tc.body), &want) != nil ||
+				!reflect.DeepEqual(got, want) {
+				t.Fatalf("JSON = %s, %v", raw, err)
+			}
+		})
+	}
+}
+
+func computerProjectFixtureClient(t *testing.T, status int, body string) *daemonClient {
+	t.Helper()
+	return &daemonClient{
+		target: LocalClientTarget("/tmp/compozy.sock"),
+		httpClient: &http.Client{
+			Timeout: 30 * time.Second,
+			Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+				switch r.URL.Path {
+				case "/api/workspaces/compozy":
+					return newHTTPResponse(200, `{"workspace":{"id":"ws_local","name":"compozy"}}`), nil
+				case contract.ComputersPath:
+					return newHTTPResponse(200, `{"computers":[{"id":"cmp_two","name":"ctrl-2"}]}`), nil
+				case "/api/computers/cmp_two/projects":
+					var req contract.AddComputerProjectRequest
+					deadline, ok := r.Context().Deadline()
+					if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&req) != nil ||
+						req.WorkspaceID != "ws_local" ||
+						!ok ||
+						time.Until(deadline) < 40*time.Second {
+						t.Errorf("unexpected project request %v, deadline %v", req, deadline)
+					}
+					return newHTTPResponse(status, body), nil
+				default:
+					return nil, fmt.Errorf("unexpected request %s", r.URL.Path)
+				}
+			}),
+		},
+	}
+}

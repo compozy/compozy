@@ -1,4 +1,10 @@
 {
+    "native_placement_project_retry": "The project exists. Try again to see what is missing.",
+    "native_placement_project_operator": "Only the local operator can add a project to another computer.",
+    "native_placement_project_no_origin": "{project} has no origin. Add a Git remote named origin first.",
+    "native_placement_computer_not_ready": "{computer} does not run agents. Turn it on there first.",
+    "native_placement_remote_scope_denied": "This device cannot add projects on {computer}: {scope} is missing.",
+    "native_placement_move_clone_failed": "{computer} could not clone {project}: {message}",
     "native_placement_disabled": "Load balancing is off. Turn it on in Settings → Computers or set computers.load_balancing.",
     "native_placement_local_available": "This computer has room ({occupied} of {limit} agents).",
     "native_placement_preferred_computer": "{computer} is set to Prefer.",
