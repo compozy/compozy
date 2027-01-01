@@ -95,6 +95,8 @@ func (m *Manager) qualifyPendingRestart(
 		}
 		if event.PromptStopReason.Valid() && !restartShutdownTerminal(event) {
 			checkpoint.Reason = restartTurnCompletedReason
+			return checkpoint, false, m.appendRestartEvent(ctx, meta, restartSkippedEvent, checkpoint,
+				"The turn finished before restart recovery.")
 		}
 	}
 	return checkpoint, m.bootProcessesCheckpoint(meta, checkpoint), nil
