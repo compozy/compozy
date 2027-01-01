@@ -12,9 +12,9 @@ import (
 )
 
 var (
-	ErrScheduleChanged         = errors.New("This scheduled restart changed. Read it, then try again.")
-	ErrRestartAlreadyScheduled = errors.New("A restart already waits. Cancel it or choose Restart now.")
-	ErrNoScheduledRestart      = errors.New("No restart is scheduled.")
+	ErrScheduleChanged         = errors.New("scheduled restart changed")
+	ErrRestartAlreadyScheduled = errors.New("restart already scheduled")
+	ErrNoScheduledRestart      = errors.New("no scheduled restart")
 )
 
 type RestartScheduler interface {
@@ -102,7 +102,7 @@ func (h *BaseHandlers) handleSchedule(c *gin.Context) {
 			&answer,
 		); err != nil || answer.Revision < 1 ||
 			(answer.Answer != "restart_now" && answer.Answer != "keep_waiting" && answer.Answer != "cancel") {
-			h.respondError(c, http.StatusBadRequest, errors.New("Invalid scheduled restart answer."))
+			h.respondError(c, http.StatusBadRequest, errors.New("invalid scheduled restart answer"))
 			return
 		}
 		record, err = service.AnswerScheduledRestart(ctx, id, answer, scope)
@@ -118,7 +118,7 @@ func (h *BaseHandlers) handleSchedule(c *gin.Context) {
 				return
 			}
 		} else if req.Action != "restart" || len(req.Targets) != 0 {
-			h.respondError(c, http.StatusBadRequest, errors.New("Invalid scheduled restart action."))
+			h.respondError(c, http.StatusBadRequest, errors.New("invalid scheduled restart action"))
 			return
 		}
 		status = http.StatusAccepted
@@ -134,16 +134,25 @@ func (h *BaseHandlers) handleSchedule(c *gin.Context) {
 func (h *BaseHandlers) respondScheduleError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, admission.ErrCommitted), errors.Is(err, ErrScheduleChanged):
-		c.JSON(http.StatusConflict, contract.ErrorPayload{Code: "schedule_changed", Error: ErrScheduleChanged.Error()})
+		c.JSON(
+			http.StatusConflict,
+			contract.ErrorPayload{
+				Code:  "schedule_changed",
+				Error: "This scheduled restart changed. Read it, then try again.",
+			},
+		)
 	case errors.Is(err, ErrRestartAlreadyScheduled):
 		c.JSON(
 			http.StatusConflict,
-			contract.ErrorPayload{Code: "restart_already_scheduled", Error: ErrRestartAlreadyScheduled.Error()},
+			contract.ErrorPayload{
+				Code:  "restart_already_scheduled",
+				Error: "A restart already waits. Cancel it or choose Restart now.",
+			},
 		)
 	case errors.Is(err, ErrNoScheduledRestart):
 		c.JSON(
 			http.StatusNotFound,
-			contract.ErrorPayload{Code: "no_scheduled_restart", Error: ErrNoScheduledRestart.Error()},
+			contract.ErrorPayload{Code: "no_scheduled_restart", Error: "No restart is scheduled."},
 		)
 	default:
 		h.respondError(c, http.StatusInternalServerError, err)

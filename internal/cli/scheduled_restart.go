@@ -124,7 +124,7 @@ func (o restartOptions) run(cmd *cobra.Command, deps commandDeps, args []string)
 				[]string{"effect", "session_id", "label"},
 				func(item contract.RestartImpactItem) []string {
 					values := row(item)
-					values[0] = humanLabel(item.Effect)
+					values[0] = humanLabel(string(item.Effect))
 					return values
 				},
 				row,
