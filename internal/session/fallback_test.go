@@ -434,3 +434,148 @@ func transcriptMarkersOfKind(t *testing.T, manager *Manager, sessionID string, k
 func rateLimitRefusal() error { return errors.New("HTTP 429 rate limit exceeded") }
 
 func missingCLIRefusal() error { return &exec.Error{Name: "claude", Err: exec.ErrNotFound} }
+
+// UT-014. Only the first refusal in an episode must meet the wait threshold.
+func TestLimitFallbackSelection(t *testing.T) {
+	t.Parallel()
+	t.Run("Should apply the threshold once and prefer a free account", func(t *testing.T) {
+		t.Parallel()
+		now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+		list := limitRoutes{
+			policy: compozyconfig.SessionProviderFallbackConfig{OnLimit: true, MinWait: 15 * time.Minute},
+			routes: []FallbackRoute{{Provider: "codex"}},
+		}
+		reset := now.Add(15 * time.Minute)
+		pool := ProviderPoolState{Status: ProviderPoolWaiting, ResumeSessions: true, ReopensAt: &reset}
+		if !list.acceptsLimit(pool, now, false) || !list.acceptsLimit(pool, now.Add(-time.Second), false) ||
+			list.acceptsLimit(pool, now.Add(time.Second), false) {
+			t.Fatal("the threshold must include the exact reset time")
+		}
+		list.policy.MinWait = time.Hour
+		if list.acceptsLimit(pool, now, false) || !list.acceptsLimit(pool, now, true) {
+			t.Fatal("the custom threshold applies only to the first refusal")
+		}
+		pool.ReopensAt = nil
+		if list.acceptsLimit(pool, now, true) {
+			t.Fatal("an unknown reset requires a pool with no account")
+		}
+		pool.Status = ProviderPoolNoAccount
+		if !list.acceptsLimit(pool, now, false) {
+			t.Fatal("the proxy has no account")
+		}
+		pool.AccountsAvailable = 1
+		if list.acceptsLimit(pool, now, false) {
+			t.Fatal("a free account takes priority")
+		}
+		pool.AccountsAvailable = 0
+		list.policy.OnLimit = false
+		if list.acceptsLimit(pool, now, true) {
+			t.Fatal("the policy is off")
+		}
+		list.policy.OnLimit = true
+		list.routes = nil
+		if list.acceptsLimit(pool, now, false) {
+			t.Fatal("the agent has no fallback list")
+		}
+	})
+	t.Run("Should skip disabled, limited and tried routes and reselect from a changed list", func(t *testing.T) {
+		t.Parallel()
+		now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+		later := now.Add(time.Hour)
+		early := now.Add(5 * time.Minute)
+		pools := newMutableTestProviderPools()
+		pools.Set(
+			"codex",
+			"limited",
+			ProviderPoolState{Status: ProviderPoolWaiting, ResumeSessions: true, ReopensAt: &early},
+		)
+		h := newHarness(t, WithProviderPools(pools))
+		cleanupTestManager(t, h.manager)
+		list := limitRoutes{
+			policy:  compozyconfig.SessionProviderFallbackConfig{OnLimit: true},
+			digest:  "first",
+			enabled: func(id string) bool { return id != "disabled" },
+			admit:   func(RuntimeSelection) bool { return true },
+			routes: []FallbackRoute{{Provider: "disabled"}, {Provider: "codex", Model: "limited"},
+				{Provider: "codex", Model: "tried"}, {Provider: "codex", Model: "free"}},
+		}
+		e := &store.SessionLimitFallback{
+			Original: &store.SessionRuntimeSelection{Provider: "claude"},
+			Tried: []store.SessionLimitedRoute{
+				{Provider: "claude", Reset: later},
+				{Provider: "codex", Model: "tried", Reset: later},
+			},
+		}
+		h.manager.selectLimitRoute(&list, e, "", now)
+		if e.Selected == nil || e.Selected.Model != "free" || e.Index != 4 {
+			t.Fatalf("first choice = %+v", e)
+		}
+		list.digest, list.routes = "second", list.routes[:3]
+		h.manager.selectLimitRoute(&list, e, "", now)
+		if e.Selected != nil || !e.NextSelectionAt.Equal(early) || e.Digest != "second" {
+			t.Fatalf("pending = %+v", e)
+		}
+		list.routes = append(list.routes, FallbackRoute{Provider: "codex", Model: "new"})
+		h.manager.selectLimitRoute(&list, e, "", now)
+		if e.Selected == nil || e.Selected.Model != "new" || !e.NextSelectionAt.IsZero() {
+			t.Fatalf("new choice = %+v", e)
+		}
+		h.manager.selectLimitRoute(&list, e, "", later)
+		if e.Selected == nil || e.Selected.Provider != "claude" || e.Index != 0 {
+			t.Fatalf("reset choice = %+v", e)
+		}
+	})
+	t.Run("Should preserve a personal model and leave managed turns to their owners", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		cleanupTestManager(t, h.manager)
+		installFallbackAgent(t, h, codexRoute(h))
+		ctx := testutil.Context(t)
+		s, err := h.manager.Create(ctx, &CreateOpts{AgentName: "reviewer", Workspace: h.workspaceID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now().UTC()
+		reset := now.Add(time.Hour)
+		key := makeQuotaGateKey("", "claude", s.Info().Model)
+		pool := ProviderPoolState{Status: ProviderPoolWaiting, ResumeSessions: true, ReopensAt: &reset}
+		if e := h.manager.planLimitFallback(ctx, s, key, pool, now, nil); e == nil || e.Selected == nil {
+			t.Fatalf("eligible route = %+v", e)
+		}
+		req := promptRequest{}
+		req.setPromptRuntime(&RuntimeSelection{Provider: key.provider, Model: key.model}, false)
+		input := snapshotQuotaTurnInput(req, "one message")
+		if e := h.manager.planLimitFallback(ctx, s, key, pool, now, input); e != nil {
+			t.Fatalf("prompt selection = %+v", e)
+		}
+		wait := &store.SessionInputQuotaWait{Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "source"}
+		insert, err := h.manager.buildQuotaWaitInsert(s.ID, 1, input, "", TurnSourceUser, wait)
+		if err != nil {
+			t.Fatal(err)
+		}
+		retry := promptRequest{}
+		retry.setQuotaWait(insert.QuotaWait.Normalize())
+		retry.resolveModelIntent(nil, key.provider, key.model)
+		if !retry.modelOverride {
+			t.Fatal("a replay lost the model selection")
+		}
+		s.mu.Lock()
+		s.SelectedRuntime = &RuntimeSelection{Provider: "claude", Model: "chosen"}
+		s.RuntimeSelectionRevision = 1
+		s.mu.Unlock()
+		if e := h.manager.planLimitFallback(ctx, s, key, pool, now, nil); e != nil {
+			t.Fatalf("personal route = %+v", e)
+		}
+		for _, turn := range []*promptTurnDispatchState{
+			{session: s, loopRunID: "loop"},
+			{session: s, managed: &managedInputExecution{}},
+			{session: &Session{Lineage: &store.SessionLineage{SpawnRole: SpawnRoleAutoTitle}}},
+			{session: s, quotaInput: &quotaTurnInputSnapshot{syntheticKind: subagentWakeKind}},
+			{session: s, quotaInput: &quotaTurnInputSnapshot{syntheticKind: acp.PromptSyntheticKindAutomationAct}},
+		} {
+			if !quotaWaitExcludedOwner(turn) {
+				t.Fatalf("turn belongs to another service: %+v", turn)
+			}
+		}
+	})
+}

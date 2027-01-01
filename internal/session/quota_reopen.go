@@ -136,6 +136,9 @@ func (m *Manager) verifyQuotaWaitReopenAdmitted(ctx context.Context, target stri
 		return errQuotaWaitReopenAborted
 	}
 	wait := waits[0].QuotaWait
+	if limitSelectionPending(wait) {
+		return errQuotaWaitReopenDeferred
+	}
 	key := makeQuotaGateKey(wait.RouteID, wait.Provider, wait.Model)
 	var notBefore time.Time
 	if wait.NotBefore != nil {
@@ -313,6 +316,7 @@ func (m *Manager) consumeNonWaitQuotaPermit(
 }
 
 func (m *Manager) consumePermitLocked(sessionID, entryID string) {
+	m.quotaGate.cancelSelectionLocked(sessionID)
 	g := &m.quotaGate
 	if permit := g.permits[sessionID]; permit != nil {
 		permit.dispatched = true

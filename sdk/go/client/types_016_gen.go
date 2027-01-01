@@ -261,6 +261,20 @@ type KindDescriptor struct {
 	ParamsSchema json.RawMessage `json:"params_schema,omitempty"`
 }
 
+// LimitFallbackPayload is a daemon API value.
+type LimitFallbackPayload struct {
+	From   LimitFallbackRoute `json:"from"`
+	To     LimitFallbackRoute `json:"to"`
+	Reason string             `json:"reason"`
+	Until  *time.Time         `json:"until,omitempty"`
+}
+
+// LimitFallbackRoute is a daemon API value.
+type LimitFallbackRoute struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+}
+
 // LineageKind is a daemon API value.
 type LineageKind string
 

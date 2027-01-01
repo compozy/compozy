@@ -755,12 +755,15 @@ func TestSchedulerReconcilesMissedRunsWithReplayPolicy(t *testing.T) {
 	store := newMemorySchedulerStore()
 	job := testJob(AutomationScopeGlobal, "missed-replay", "")
 	job.Schedule = &ScheduleSpec{Mode: ScheduleModeEvery, Interval: "1m"}
+	previous := missedAt.Add(-time.Minute)
 	if _, err := store.SaveSchedulerState(t.Context(), SchedulerState{
-		JobID:         job.ID,
-		NextRunAt:     &missedAt,
-		ScheduleHash:  scheduleHash(job.Schedule),
-		CatchUpPolicy: SchedulerCatchUpPolicyReplay,
-		UpdatedAt:     missedAt,
+		JobID:           job.ID,
+		LastScheduledAt: &previous,
+		LastFireID:      scheduledFireID(job.ID, previous),
+		NextRunAt:       &missedAt,
+		ScheduleHash:    scheduleHash(job.Schedule),
+		CatchUpPolicy:   SchedulerCatchUpPolicyReplay,
+		UpdatedAt:       missedAt,
 	}); err != nil {
 		t.Fatalf("SaveSchedulerState() error = %v", err)
 	}
@@ -778,6 +781,10 @@ func TestSchedulerReconcilesMissedRunsWithReplayPolicy(t *testing.T) {
 	}
 	if state.NextRun == nil || !state.NextRun.Equal(missedAt) {
 		t.Fatalf("Register().NextRun = %v, want first missed %s", state.NextRun, missedAt.Format(time.RFC3339))
+	}
+	if state.LastScheduledAt == nil || !state.LastScheduledAt.Equal(previous) ||
+		state.LastFireID != scheduledFireID(job.ID, previous) {
+		t.Fatalf("replay registration lost the previous claim: %+v", state)
 	}
 	if err := scheduler.Start(testutil.Context(t)); err != nil {
 		t.Fatalf("Start() error = %v", err)

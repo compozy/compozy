@@ -109,6 +109,7 @@ func addSessionRecordStatus(response *contract.SessionStatusResponse, info *sess
 	response.StopDetail = diagnostics.RedactAndBound(record.StopDetail, maxDiagnosticPayloadBytes)
 	response.Failure = record.Failure
 	response.Runtime = &record.Runtime
+	response.LimitFallback = record.LimitFallback
 	response.Supervision = record.Supervision
 	response.ComputerMove = record.ComputerMove
 	response.Derivation = record.Derivation

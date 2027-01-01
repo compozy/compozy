@@ -22,8 +22,7 @@ type SessionAdvertisedCommandState struct {
 	AdvertisedCommands []SessionAdvertisedCommand `json:"advertised_commands,omitempty"`
 }
 
-// SessionRuntimeBindingState keeps optional runtime failure and selection state compact inside SessionMeta.
-// Embedding preserves the flat session metadata JSON contract.
+// SessionRuntimeBindingState preserves the flat metadata JSON for runtime failures and selections.
 type SessionRuntimeBindingState struct {
 	RuntimeFailure      *string                       `json:"runtime_failure,omitzero"`
 	RuntimeSelection    *SessionRuntimeSelectionState `json:"runtime_selection,omitzero"`
@@ -96,6 +95,7 @@ type SessionMeta struct {
 	// Older metadata omits it and is recovered from the existing prompt history.
 	RestartBoundary *SessionRestartCheckpoint `json:"restart_boundary,omitzero"`
 	EarlyStopRetry  SessionEarlyStopRetry     `json:"early_stop_retry,omitzero"`
+	LimitFallback   *SessionLimitFallback     `json:"limit_fallback,omitempty"`
 	QuotaWaitTTL    *SessionQuotaWaitTTL      `json:"quota_wait_ttl,omitzero"`
 	// Derivation and ImportedContext describe sessions created by continue, fork, or move.
 	SidePromotion   *SessionSidePromotion   `json:"side_promotion,omitzero"`

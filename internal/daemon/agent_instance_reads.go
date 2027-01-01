@@ -84,6 +84,7 @@ func (r instanceDefinitions) instanceTeam(
 }
 
 func projectInstanceMain(payload *contract.AgentInstancePayload, info *session.Info) {
+	payload.LimitFallback = contract.LimitFallbackFromInfo(info)
 	payload.Provider = info.Provider
 	payload.Activity = "idle"
 	if info.Liveness != nil && info.Liveness.Activity != nil {

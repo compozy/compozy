@@ -75,6 +75,9 @@ func (m *Manager) registerSilentQuotaWait(plan *silentQuotaTurnPlan, entryID str
 	if m.quotaWaitTrack.isWaitTaken(plan.target.ID, plan.turnID) {
 		return
 	}
+	if plan.wait.LimitFallback != nil {
+		return
+	}
 	m.registerQuotaGateWait(
 		plan.target.ID, plan.key, plan.schedule.waitStartedAt, plan.schedule.notBefore, false, false, entryID,
 	)
@@ -160,9 +163,19 @@ func (m *Manager) continueWorkedTurnLocked(
 	m.quotaWaitTrack.markWaitReplaced(target.ID, turnID)
 	pool, _ := m.lookupProviderPool(wait.Provider, wait.Model)
 	return &quotaRefusalPlan{
-		routed: true, key: makeQuotaGateKey(wait.RouteID, wait.Provider, wait.Model), pool: pool, now: now,
-		attempt: schedule.attempt, waitStartedAt: schedule.waitStartedAt, notBefore: schedule.notBefore,
-		mode: wait.Mode, entryID: entry.ID, rowWritten: true, rowCreated: true, settled: true,
+		wait:          entry.QuotaWait,
+		routed:        true,
+		key:           makeQuotaGateKey(wait.RouteID, wait.Provider, wait.Model),
+		pool:          pool,
+		now:           now,
+		attempt:       schedule.attempt,
+		waitStartedAt: schedule.waitStartedAt,
+		notBefore:     schedule.notBefore,
+		mode:          wait.Mode,
+		entryID:       entry.ID,
+		rowWritten:    true,
+		rowCreated:    true,
+		settled:       true,
 	}, false
 }
 

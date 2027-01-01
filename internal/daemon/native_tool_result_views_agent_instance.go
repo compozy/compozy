@@ -9,6 +9,7 @@ import (
 )
 
 type compactAgentInstanceRecord struct {
+	LimitFallback        *contract.LimitFallbackPayload           `json:"limit_fallback,omitempty"`
 	Team                 *contract.AgentInstanceTeam              `json:"team,omitempty"`
 	TriageRemediation    *contract.TriageRemediation              `json:"triage_remediation,omitempty"`
 	ID                   string                                   `json:"id"`
@@ -45,6 +46,7 @@ type compactAgentInstanceRecord struct {
 
 func compactAgentInstance(p contract.AgentInstancePayload) compactAgentInstanceRecord {
 	result := compactAgentInstanceRecord{
+		LimitFallback:        p.LimitFallback,
 		Team:                 p.Team,
 		TriageRemediation:    p.TriageRemediation,
 		ID:                   p.ID,

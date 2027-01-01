@@ -246,6 +246,8 @@ Para provedores ACP padrão, o sistema primeiro cria ou carrega a sessão. O Com
 
 ### Sequência de rotas alternativas
 
+Após a inicialização, a mesma lista permite uma [troca temporária de modelo](/docs/agents/providers#wait-for-a-provider-limit-to-reset) quando o provider atinge um limite.
+
 `fallback_chain` lista as rotas a tentar, em ordem, quando um provedor recusa uma sessão **antes de** o ACP aceitá-la. `command` da rota identifica a conta da mesma forma que `command` no agente. O leitor interpreta aspas no estilo do shell sem executar um shell. Os elementos `NAME=value` no início definem variáveis de ambiente privadas enviadas literalmente. Como o sistema não expande `~` nem `$HOME`, use caminhos absolutos. Se `command` ficar vazio, a rota herdará o comando do agente para o próprio provedor ou o comando do provedor da rota para outro provedor.
 
 ```yaml

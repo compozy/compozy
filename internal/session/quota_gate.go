@@ -158,6 +158,7 @@ type quotaGate struct {
 	pools              map[quotaGateKey]*quotaGatePool
 	permits            map[string]*quotaGatePermit
 	sessions           map[string]quotaGateKey
+	selections         map[string]*limitWaitWatch
 	reopenFailures     map[string]int
 	operatorActions    map[string]int
 	firstOutputTimeout time.Duration
@@ -339,6 +340,7 @@ func (m *Manager) unregisterQuotaGateSession(sessionID string) {
 }
 
 func (m *Manager) unregisterQuotaGateSessionLocked(sessionID string) {
+	m.quotaGate.cancelSelectionLocked(sessionID)
 	g := &m.quotaGate
 	if key, ok := g.sessions[sessionID]; ok {
 		delete(g.sessions, sessionID)

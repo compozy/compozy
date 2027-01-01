@@ -749,3 +749,31 @@ func (q *Queries) RemoveRestoredQuotaFollowers(ctx context.Context, arg RemoveRe
 	_, err := q.db.ExecContext(ctx, removeRestoredQuotaFollowers, arg.SessionID, arg.SourceTurnID)
 	return err
 }
+
+const updateQuotaWaitRoute = `-- name: UpdateQuotaWaitRoute :execrows
+UPDATE session_input_queue
+SET quota_wait_json = ?1
+WHERE session_input_queue.id = ?2 AND session_input_queue.session_id = ?3
+  AND status = 'queued' AND quota_wait_json = ?4
+  AND session_generation = (SELECT input_generation FROM sessions WHERE sessions.id = ?3)
+`
+
+type UpdateQuotaWaitRouteParams struct {
+	NextWait     sql.NullString `json:"next_wait"`
+	ID           string         `json:"id"`
+	SessionID    string         `json:"session_id"`
+	PreviousWait sql.NullString `json:"previous_wait"`
+}
+
+func (q *Queries) UpdateQuotaWaitRoute(ctx context.Context, arg UpdateQuotaWaitRouteParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateQuotaWaitRoute,
+		arg.NextWait,
+		arg.ID,
+		arg.SessionID,
+		arg.PreviousWait,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}

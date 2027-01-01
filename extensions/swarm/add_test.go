@@ -443,6 +443,23 @@ func TestInstanceChildRefusals(t *testing.T) {
 // IT-015. The extension owns the local Swarm database and the restart path.
 func TestInstanceSwarmSpend(t *testing.T) {
 	t.Parallel()
+	t.Run("Should use the original model only while a regular lead has a temporary route (IT-016)", func(t *testing.T) {
+		t.Parallel()
+		lead := contracts.SessionStatus{
+			Runtime: contracts.SessionRuntimePayload{
+				Requested: &contracts.PromptRuntimeSelectionPayload{Provider: "claude", Model: "original"},
+				Effective: &contracts.RuntimeSelectionPayload{Provider: "codex", Model: "reserve"},
+			},
+			LimitFallback: &contracts.LimitFallbackPayload{Reason: "provider_limit"},
+		}
+		if selection := memberSelection(&lead); selection == nil || selection.Model != "original" {
+			t.Fatalf("temporary route inherited: %+v", selection)
+		}
+		lead.LimitFallback = nil
+		if selection := memberSelection(&lead); selection == nil || selection.Model != "reserve" {
+			t.Fatalf("effective selection lost: %+v", selection)
+		}
+	})
 	t.Run("Should retain agent limits and token totals after a restart", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

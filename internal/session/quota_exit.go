@@ -184,6 +184,9 @@ func (m *Manager) reconcileStoppedQuotaWaitExit(
 		m.refreshQuotaWaitSessionByID(ctx, sessionID)
 		return nil
 	}
+	if m.registerLimitWait(ctx, sessionID, wait, waits[0].ID, true) {
+		return nil
+	}
 	m.registerQuotaGateWait(sessionID, key, wait.WaitStartedAt, notBefore, false, true, entryIDs...)
 	m.refreshQuotaWaitSessionByID(ctx, sessionID)
 	if key.provider != "" {

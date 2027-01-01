@@ -4,6 +4,23 @@ package contracts
 
 import "time"
 
+// SessionRuntimeSelectionPayload is the extension-owned wire shape for a durable runtime choice.
+type SessionRuntimeSelectionPayload struct {
+	Provider        string                    `json:"provider"`
+	Model           string                    `json:"model,omitempty"`
+	ReasoningEffort Effort                    `json:"reasoning_effort,omitempty"`
+	Speed           Speed                     `json:"speed,omitempty"`
+	ACPOptions      []AgentACPOptionSelection `json:"acp_options,omitempty"`
+}
+
+// SessionRuntimeSetParams durably selects the default runtime for future prompts.
+type SessionRuntimeSetParams struct {
+	WorkspaceID      string                         `json:"workspace_id"`
+	SessionID        string                         `json:"session_id"`
+	Runtime          SessionRuntimeSelectionPayload `json:"runtime"`
+	ExpectedRevision *int64                         `json:"expected_revision"`
+}
+
 // SessionRuntimeStatus is the persisted lifecycle of a logical session's ACP binding.
 type SessionRuntimeStatus string
 
@@ -26,19 +43,20 @@ type SessionSoulRefreshRequest struct {
 
 // SessionStatus is the detailed host-visible session status shape.
 type SessionStatus struct {
-	InstanceTeam *AgentInstanceTeam    `json:"instance_team,omitempty"`
-	SessionID    string                `json:"session_id"`
-	Name         string                `json:"name,omitempty"`
-	Agent        string                `json:"agent"`
-	Runtime      SessionRuntimePayload `json:"runtime"`
-	WorkspaceID  string                `json:"workspace_id,omitempty"`
-	Workspace    string                `json:"workspace,omitempty"`
-	State        State                 `json:"state"`
-	ArchivedAt   *time.Time            `json:"archived_at"`
-	StopReason   StopReason            `json:"stop_reason,omitempty"`
-	StopDetail   string                `json:"stop_detail,omitempty"`
-	CreatedAt    time.Time             `json:"created_at"`
-	UpdatedAt    time.Time             `json:"updated_at"`
+	LimitFallback *LimitFallbackPayload `json:"limit_fallback,omitempty"`
+	InstanceTeam  *AgentInstanceTeam    `json:"instance_team,omitempty"`
+	SessionID     string                `json:"session_id"`
+	Name          string                `json:"name,omitempty"`
+	Agent         string                `json:"agent"`
+	Runtime       SessionRuntimePayload `json:"runtime"`
+	WorkspaceID   string                `json:"workspace_id,omitempty"`
+	Workspace     string                `json:"workspace,omitempty"`
+	State         State                 `json:"state"`
+	ArchivedAt    *time.Time            `json:"archived_at"`
+	StopReason    StopReason            `json:"stop_reason,omitempty"`
+	StopDetail    string                `json:"stop_detail,omitempty"`
+	CreatedAt     time.Time             `json:"created_at"`
+	UpdatedAt     time.Time             `json:"updated_at"`
 }
 
 // SessionStatusGetParams identifies an existing session.
@@ -49,6 +67,7 @@ type SessionStatusGetParams struct {
 
 // SessionStatusResponse returns compact session status plus wake eligibility.
 type SessionStatusResponse struct {
+	LimitFallback       *LimitFallbackPayload            `json:"limit_fallback,omitempty"`
 	Diagnostics         []DiagnosticItem                 `json:"diagnostics,omitempty"`
 	ReplyWatches        []ReplyWatchPayload              `json:"reply_watches,omitempty"`
 	Queue               *SessionQueueSummaryPayload      `json:"queue,omitempty"`
@@ -211,17 +230,4 @@ type SessionsPromptParams struct {
 	Wait                     PromptWait                     `json:"wait,omitempty"`
 	RefuseIfStoppedBy        []string                       `json:"refuse_if_stopped_by,omitempty"`
 	WhenBusy                 PromptWhenBusy                 `json:"when_busy,omitempty"`
-}
-
-type SessionsUsageSummaryParams struct {
-	WorkspaceID string                  `json:"workspace_id"`
-	Annotation  SessionAnnotationFilter `json:"annotation"`
-	Windows     []SessionUsageWindow    `json:"windows,omitempty"`
-	Turns       []SessionUsageTurns     `json:"turns,omitempty"`
-}
-
-type SessionsUsageSummaryResult struct {
-	Sessions []SessionUsageRow  `json:"sessions"`
-	Complete bool               `json:"complete"`
-	Turns    []SessionTurnUsage `json:"turns,omitempty"`
 }

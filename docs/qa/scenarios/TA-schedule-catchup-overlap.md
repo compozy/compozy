@@ -30,6 +30,9 @@ Forensic evidence contract (SD-006) — each item cites timestamp, exact command
 - The grace-aware skip reason under `skip_missed` and the `self_overlap` skip reason in job
   history, with the next cycle normal.
 - The claim-CAS at-most-once check (no double-fire) across restart.
+- Set a one-minute interval, a ten-minute grace period, and `run_once_on_catchup`.
+  Stop the daemon for five minutes. Restart it and confirm one run for the latest missed time.
+  Restart again before the next minute. Confirm that the same fire ID appears only once.
 
 src: .compozy/tasks/hermes-comparison/_user_stories.md#us-005-schedules-recover-once-never-overlap-never-target-the-daemon
 

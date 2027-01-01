@@ -21,6 +21,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
 func TestDispatcherIntegrationDifferentActivationKindsShareConcurrencyGate(t *testing.T) {
@@ -910,8 +911,12 @@ func TestPrecheckTargetReceipts(t *testing.T) {
 				job.TargetKind, job.TargetInstanceScope = TargetKindAgentInstance, "global"
 				job.DeliveryMode, job.AuthoredBy, job.AuthorWordsJSON = DeliveryModeAct, "operator", "[]"
 			} else {
+				ws := workspacepkg.Workspace{ID: "ws_alpha", Name: "alpha", RootDir: t.TempDir()}
+				if err := db.InsertWorkspace(ctx, ws); err != nil {
+					t.Fatal(err)
+				}
 				job.AgentName, job.Prompt, job.TargetKind = "", "", TargetKindLoop
-				job.LoopTarget = &LoopTarget{WorkspaceID: "ws_alpha", LoopName: "triage"}
+				job.LoopTarget = &LoopTarget{WorkspaceID: ws.ID, LoopName: "triage"}
 			}
 			job, err := db.CreateJob(ctx, job)
 			if err != nil {

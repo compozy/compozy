@@ -122,8 +122,8 @@ session-scoped `session.fallback.used` event (`agent`, `phase`, `attempt`, `prov
 or `GET /api/logs?type=session.fallback.used&session_id=<id>`. Each refused route leaves one
 `provider_failure` transcript marker attributed to that route's fingerprint; its `next_action` is
 `use_fallback` when the refusal was `rate_limited` or `not_authenticated` and another route remains.
-`use_fallback` needs no action: the runtime is already trying the next route. After ACP accepts a
-route the chain never advances. The accepted route is stored with the session; a resume loads the
+`use_fallback` needs no action: the runtime is already trying the next route. ACP acceptance ends startup selection. A later provider limit can trigger a temporary route change.
+See `references/runtime-operations-supervision.md`. The accepted route is stored with the session; a resume loads the
 native ACP session only on a configured route with the same provider, auth mode, home policy, and
 command fingerprint, and otherwise restarts on the primary route with context replay
 (`fallback_reason: accepted_route_missing`).
