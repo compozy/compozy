@@ -7890,17 +7890,17 @@ func TestTerminalRestartRecords(t *testing.T) {
 	})
 }
 
-func (s *sequenceStore) ReserveTerminalRun(_ context.Context, r Record) error {
-	s.reserved = r
-	return nil
-}
-
 type sequenceStore struct {
 	failures int
 	reserved Record
 	RecordStore
 	allow bool
 	limit uint64
+}
+
+func (s *sequenceStore) ReserveTerminalRun(_ context.Context, r Record) error {
+	s.reserved = r
+	return nil
 }
 
 func (s *sequenceStore) AdvanceTerminalRun(_ context.Context, _ RunRef, from, to RunState, c RunChange) (bool, error) {
