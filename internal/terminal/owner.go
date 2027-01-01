@@ -98,7 +98,7 @@ func (m *Service) TerminalDestination(id ID) (Destination, bool) {
 	}
 	rows, err := m.records.ListEndedTerminalRecords(
 		context.Background(),
-		RecordScope{ID: id, AllWorkspaces: true, AllProfiles: true},
+		RecordScope{ID: id, IncludeActive: true, AllWorkspaces: true, AllProfiles: true},
 	)
 	if err != nil || len(rows) != 1 {
 		return Destination{}, false

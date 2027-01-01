@@ -53,7 +53,7 @@ func (s *session) finalize(exit Exit) {
 		s.mu.Lock()
 		s.exit = cloneExit(&exit)
 		s.info.Exit = cloneExit(&exit)
-		s.info.State = "exited"
+		s.info.State = terminalStateExited
 		s.info.Foreground = nil
 		s.bumpRevisionLocked()
 		subscribers := make([]*subscription, 0, len(s.subscribers))

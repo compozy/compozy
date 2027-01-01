@@ -2195,17 +2195,15 @@ func TestTerminalCrashBoundaries(t *testing.T) {
 			t.Fatal(err)
 		}
 		record := terminalpkg.Record{
-			RunRef: terminalpkg.RunRef{
-				ID:          "term-00000000abcd",
-				Run:         1,
-				WorkspaceID: bridgeTestWorkspace,
-				ProfileID:   store.DefaultProfileID,
-			},
-			InstanceID: "crashing",
-			Mode:       terminalpkg.ModePipe,
-			OwnerKind:  "operator",
-			StartedAt:  time.Now(),
-			SeqLimit:   terminalpkg.SequenceBlock,
+			ID:          "term-00000000abcd",
+			Run:         1,
+			WorkspaceID: bridgeTestWorkspace,
+			ProfileID:   store.DefaultProfileID,
+			InstanceID:  "crashing",
+			Mode:        terminalpkg.ModePipe,
+			OwnerKind:   "operator",
+			StartedAt:   time.Now(),
+			SeqLimit:    terminalpkg.SequenceBlock,
 		}
 		if err := db.ReserveTerminalRun(t.Context(), record); err != nil {
 			t.Fatal(err)
@@ -2328,12 +2326,10 @@ func TestTerminalRunAgain(t *testing.T) {
 			}
 			for i := range 3 {
 				r := terminalpkg.Record{
-					RunRef: terminalpkg.RunRef{
-						ID:          terminalpkg.ID(fmt.Sprintf("term-%012d", i)),
-						WorkspaceID: bridgeTestWorkspace,
-						ProfileID:   scope.ProfileID,
-						Run:         1,
-					},
+					ID:            terminalpkg.ID(fmt.Sprintf("term-%012d", i)),
+					WorkspaceID:   bridgeTestWorkspace,
+					ProfileID:     scope.ProfileID,
+					Run:           1,
 					Mode:          terminalpkg.ModePipe,
 					InstanceID:    "before",
 					WorktreeID:    "tree",
@@ -2402,8 +2398,19 @@ func TestTerminalRunAgain(t *testing.T) {
 				)
 				return err
 			}
-			if err := call(1); err != nil {
-				t.Fatal(err)
+			// UT-013. Both requests name run 1. Only one may start a successor.
+			results := make(chan error, 2)
+			for range 2 {
+				go func() { results <- call(1) }()
+			}
+			left, right := <-results, <-results
+			if left == nil {
+				left, right = right, left
+			}
+			failure, ok := errors.AsType[*toolspkg.ToolError](left)
+			if right != nil || !ok || failure.Code != toolspkg.ErrorCode(terminalpkg.ErrorCodeRunChanged) ||
+				len(m.LiveTerminals()) != 2 {
+				t.Fatalf("concurrent run again: %v, %v", left, right)
 			}
 			for i := range 2 {
 				id := terminalpkg.ID(fmt.Sprintf("term-%012d", i))

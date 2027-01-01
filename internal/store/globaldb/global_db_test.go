@@ -4907,18 +4907,16 @@ func TestTerminalRecordTransitions(t *testing.T) {
 	scope := terminal.RecordScope{WorkspaceID: "ws", ProfileID: store.DefaultProfileID}
 	record := func(n int) terminal.Record {
 		return terminal.Record{
-			RunRef: terminal.RunRef{
-				ID:          terminal.ID(fmt.Sprintf("term-%012d", n)),
-				WorkspaceID: scope.WorkspaceID,
-				ProfileID:   scope.ProfileID,
-				Run:         1,
-			},
-			Mode:       terminal.ModePipe,
-			OwnerKind:  "operator",
-			InstanceID: "before",
-			StartedAt:  now.Add(-time.Hour),
-			SeqLimit:   terminal.SequenceBlock,
-			LaunchJSON: `{"argv":["echo"]}`,
+			ID:          terminal.ID(fmt.Sprintf("term-%012d", n)),
+			WorkspaceID: scope.WorkspaceID,
+			ProfileID:   scope.ProfileID,
+			Run:         1,
+			Mode:        terminal.ModePipe,
+			OwnerKind:   "operator",
+			InstanceID:  "before",
+			StartedAt:   now.Add(-time.Hour),
+			SeqLimit:    terminal.SequenceBlock,
+			LaunchJSON:  `{"argv":["echo"]}`,
 		}
 	}
 	t.Run("Should reserve one successor and fence stale writes and failures [UT-013]", func(t *testing.T) {

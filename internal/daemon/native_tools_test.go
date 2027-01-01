@@ -586,7 +586,25 @@ func TestNativeTerminalBodiesShouldEnforceScopeAndUntrustedResults(
 		return req
 	}
 	t.Run("Should fence writes, waits and signals from the previous run [UT-011]", func(t *testing.T) {
+		watcher := &monitorTerminalWatcher{terminals: func() terminalpkg.Manager { return manager }}
+		spec := monitorpkg.Spec{
+			Kind:        monitorpkg.KindTerminal,
+			WorkspaceID: scope.WorkspaceID,
+			ProfileID:   scope.ProfileID,
+			TerminalID:  string(handle.info.ID),
+		}
+		if _, err := watcher.WatchTerminal(t.Context(), &spec); err != nil {
+			t.Fatalf("first run monitor: %v", err)
+		}
 		handle.info.Run = 2
+		if _, err := watcher.WatchTerminal(t.Context(), &spec); err == nil {
+			t.Fatal("monitor followed the stale run")
+		} else {
+			failure, ok := errors.AsType[*toolspkg.ToolError](monitorToolError(toolspkg.ToolIDMonitorCreate, err))
+			if !ok || failure.Code != toolspkg.ErrorCode(terminalpkg.ErrorCodeRunChanged) {
+				t.Fatalf("monitor: %v", err)
+			}
+		}
 		defer func() { handle.info.Run = 0 }()
 		for _, tc := range []struct {
 			id    toolspkg.ToolID

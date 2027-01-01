@@ -62,7 +62,8 @@ func attachTerminalWindowBridge(
 	terminals.Observe(func(ctx context.Context, event terminalpkg.Event) {
 		if event.Cause == "restart" || event.Kind == terminalpkg.EventKindOpened {
 			retirer.mu.Lock()
-			if backlog := retirer.backlogs[terminalWindowOwner{profileID: event.ProfileID, workspaceID: event.WorkspaceID}]; backlog != nil {
+			owner := terminalWindowOwner{profileID: event.ProfileID, workspaceID: event.WorkspaceID}
+			if backlog := retirer.backlogs[owner]; backlog != nil {
 				delete(backlog.ids, string(event.TerminalID))
 			}
 			retirer.mu.Unlock()

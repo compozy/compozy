@@ -10,6 +10,20 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
+func checkTerminalAccess(info terminalpkg.Info, actor terminalpkg.Actor, run int, read bool) error {
+	if (info.Ended != nil || read && run > 0 && run != info.Run) && !info.CanReadRecord(actor) {
+		return &terminalpkg.Error{
+			Code:    terminalpkg.ErrorCodeNotFound,
+			Message: terminalpkg.ErrNotFound.Error(),
+			Err:     terminalpkg.ErrNotFound,
+		}
+	}
+	if read {
+		return nil
+	}
+	return info.CheckRun(run)
+}
+
 func (n *daemonNativeTools) terminalWrite(
 	ctx context.Context,
 	scope toolspkg.Scope,
@@ -38,7 +52,7 @@ func (n *daemonNativeTools) terminalWrite(
 	if err != nil {
 		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
 	}
-	if err := handle.Info().CheckRun(input.Run); err != nil {
+	if err := checkTerminalAccess(handle.Info(), actor, input.Run, false); err != nil {
 		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
 	}
 	if input.Credential != nil {
@@ -83,9 +97,8 @@ func (n *daemonNativeTools) terminalRead(
 	if err != nil {
 		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
 	}
-	if info := handle.Info(); (info.Ended != nil || input.Run > 0 && input.Run != info.Run) &&
-		!info.CanReadRecord(actor) {
-		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, terminalpkg.ErrNotFound)
+	if err := checkTerminalAccess(handle.Info(), actor, input.Run, true); err != nil {
+		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
 	}
 	result, err := handle.Screen(ctx, terminalpkg.ReadOptions{
 		Run: input.Run, View: input.View, MaxBytes: input.MaxBytes, SinceSeq: sinceSeq,
@@ -153,7 +166,7 @@ func (n *daemonNativeTools) terminalWait(
 	if err != nil {
 		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
 	}
-	if err := handle.Info().CheckRun(input.Run); err != nil {
+	if err := checkTerminalAccess(handle.Info(), actor, input.Run, false); err != nil {
 		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
 	}
 	result, err := handle.Wait(ctx, terminalpkg.WaitCondition{
@@ -185,7 +198,7 @@ func (n *daemonNativeTools) terminalSignal(
 	}
 	handle, err := manager.Handle(ctx, workspaceID, actor.ProfileID, terminalpkg.ID(input.TerminalID))
 	if err == nil {
-		err = handle.Info().CheckRun(input.Run)
+		err = checkTerminalAccess(handle.Info(), actor, input.Run, false)
 	}
 	if err == nil {
 		err = handle.Signal(ctx, actor, terminalpkg.Signal(input.Signal))

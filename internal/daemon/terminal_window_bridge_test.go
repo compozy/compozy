@@ -254,7 +254,7 @@ func TestAttachTerminalWindowBridge(t *testing.T) {
 
 func TestTerminalWindowBridgeBacklog(t *testing.T) {
 	t.Parallel()
-	t.Run("Should clean the other desktops and write one line while a project layout fails", func(t *testing.T) {
+	t.Run("Should keep restart windows during a cleanup retry and log the failure once [UT-016]", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
@@ -334,9 +334,39 @@ func TestTerminalWindowBridgeBacklog(t *testing.T) {
 				t.Fatalf("one repeated failure wrote %d lines: %s", lines, logs.String())
 			}
 
+			// Cancel only the first retirement before the next attempt.
+			notifier.Notify(
+				ctx,
+				terminalpkg.Event{
+					Kind:        terminalpkg.EventKindClosed,
+					WorkspaceID: bridgeTestWorkspace,
+					ProfileID:   "profile-a",
+					TerminalID:  terminalpkg.ID(ids[0]),
+					Cause:       "restart",
+				},
+			)
 			repository.failing.Store(false)
 			time.Sleep(2 * terminalWindowRetryMaxDelay)
 			synctest.Wait()
+			snapshot, err := manager.Snapshot(ctx, bridgeTestWorkspace)
+			if err != nil || terminalWindows(bridgeTestWorkspace) != 1 {
+				t.Fatalf("expected only the restart window after retry: %v", err)
+			}
+			for _, w := range snapshot.Windows {
+				if w.App == "terminal" && w.Route.Pathname != "/terminal/"+ids[0] {
+					t.Fatalf("wrong window after retry: %s", w.Route.Pathname)
+				}
+			}
+			notifier.Notify(
+				ctx,
+				terminalpkg.Event{
+					Kind:        terminalpkg.EventKindDeleted,
+					WorkspaceID: bridgeTestWorkspace,
+					ProfileID:   "profile-a",
+					TerminalID:  terminalpkg.ID(ids[0]),
+					Cause:       "closed",
+				},
+			)
 			if remaining := terminalWindows(bridgeTestWorkspace); remaining != 0 {
 				t.Fatalf("%d terminal windows stay in the recovered layout", remaining)
 			}

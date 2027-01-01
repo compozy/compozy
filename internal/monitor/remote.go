@@ -70,7 +70,7 @@ func WithRemoteReader(reader RemoteReader) Option {
 }
 
 func (spec Spec) condition() TerminalCondition {
-	target := TerminalCondition{Run: spec.Run, ID: spec.TerminalID, Pattern: spec.Pattern}
+	target := TerminalCondition{Run: int(spec.Run), ID: spec.TerminalID, Pattern: spec.Pattern}
 	if len(spec.TargetScopes) == 1 {
 		target.WorkspaceID = spec.TargetScopes[0].WorkspaceID
 		target.ProfileID = spec.TargetScopes[0].ProfileID

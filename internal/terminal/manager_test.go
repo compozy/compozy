@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -7780,6 +7781,10 @@ func TestTerminalRestartRecords(t *testing.T) {
 	t.Run("Should omit launch data when an argument or environment contains a secret [UT-012]", func(t *testing.T) {
 		t.Parallel()
 		const secret = "terminal-private-fixture"
+		var logs bytes.Buffer
+		db := &sequenceStore{}
+		manager := &Service{logger: slog.New(slog.NewTextHandler(&logs, nil))}
+		manager.records = db
 		defer redact.RegisterRequiredSecret(secret)()
 		for _, tc := range []struct {
 			req      launchRequest
@@ -7789,9 +7794,10 @@ func TestTerminalRestartRecords(t *testing.T) {
 			{launchRequest{Argv: []string{"echo"}, Env: map[string]string{"KEY": secret}}, nil},
 			{launchRequest{Argv: []string{"echo"}}, map[string]string{"SECRET": secret}},
 		} {
-			r := Record{Title: redact.String(secret)}
-			r.setLaunch(tc.req, tc.declared)
-			if r.LaunchJSON != "" || r.NotRunnableReason != "secret" || strings.Contains(fmt.Sprint(r), secret) {
+			info := Info{ID: "term-aaaaaaaaaaaa", Title: secret, Shell: tc.req.Argv[0]}
+			r, err := manager.reserveRecord(t.Context(), &info, nil, "", tc.req, ProcSpec{Env: tc.declared})
+			if err != nil || r == nil || r.LaunchJSON != "" || r.NotRunnableReason != "secret" ||
+				strings.Contains(fmt.Sprint(db.reserved, info, logs.String()), secret) {
 				t.Fatal("unsafe launch record")
 			}
 		}
@@ -7812,10 +7818,23 @@ func TestTerminalRestartRecords(t *testing.T) {
 	t.Run("Should reserve a block before output crosses a run boundary [UT-015]", func(t *testing.T) {
 		t.Parallel()
 		manager, _, _ := newTestManager(t, DefaultSettings())
-		item := openTestTerminal(t, manager, "workspace-a", "profile-a").(*session)
+		item := newSession(
+			t.Context(),
+			manager,
+			nil,
+			Info{ID: "term-aaaaaaaaaaaa", Mode: ModePipe},
+			Actor{},
+			DefaultSettings(),
+			"",
+			"",
+			80,
+			24,
+			false,
+		)
+		t.Cleanup(item.cancel)
 		db := &sequenceStore{}
 		manager.records = db
-		t.Cleanup(func() { manager.records = nil; item.record = nil })
+		t.Cleanup(func() { manager.records = nil })
 		item.bindRecord(&Record{RunRef: item.Info().ref(), State: Live, SeqLimit: SequenceBlock})
 		item.ring.next = SequenceBlock - 2
 		item.ring.oldest = item.ring.next
@@ -7840,7 +7859,14 @@ func TestTerminalRestartRecords(t *testing.T) {
 	t.Run("Should restrict an ended run to the operator and recorded caller [UT-017]", func(t *testing.T) {
 		t.Parallel()
 		local := testAgentActor()
-		remote := Actor{Kind: ActorKindRemoteAgent, SenderKey: "paired", ProfileID: local.ProfileID}
+		remote := Actor{
+			Kind:           ActorKindRemoteAgent,
+			SenderKey:      "paired",
+			ProfileID:      local.ProfileID,
+			RemoteVerified: true,
+		}
+		revoked := remote
+		revoked.RemoteVerified = false
 		for _, tc := range []struct {
 			kind, ref string
 			actor     Actor
@@ -7848,10 +7874,10 @@ func TestTerminalRestartRecords(t *testing.T) {
 		}{
 			{"session", local.SessionID, local, true}, {"session", "different", local, false},
 			{"operator", local.SessionID, local, false}, {"remote", "paired", remote, true},
-			{"remote", "revoked", remote, false}, {"remote", "", remote, false}, {"remote", "paired", local, false},
+			{"remote", "paired", revoked, false}, {"remote", "revoked", remote, false}, {"remote", "", remote, false}, {"remote", "paired", local, false},
 		} {
 			r := Record{
-				RunRef:    RunRef{ProfileID: local.ProfileID},
+				ProfileID: local.ProfileID,
 				OwnerKind: tc.kind,
 				OwnerRef:  tc.ref,
 				SessionID: tc.ref,
@@ -7863,7 +7889,13 @@ func TestTerminalRestartRecords(t *testing.T) {
 	})
 }
 
+func (s *sequenceStore) ReserveTerminalRun(_ context.Context, r Record) error {
+	s.reserved = r
+	return nil
+}
+
 type sequenceStore struct {
+	reserved Record
 	RecordStore
 	allow bool
 	limit uint64

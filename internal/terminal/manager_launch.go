@@ -88,18 +88,21 @@ func (m *Service) launchTerminal(
 		profileID:   launch.info.ProfileID,
 		id:          launch.info.ID,
 	}
+	item.activateRecord(ctx)
 	if err := m.insert(key, item); err != nil {
 		cleanupErr := cleanupRegisteredProcess(ctx, proc, processRecord, err)
 		m.releaseWorktreeAfterExit(proc, launch.worktreeRelease)
 		return nil, terminalKey{}, cleanupErr
 	}
-	item.activateRecord(ctx)
 	transferred = true
 	return item, key, nil
 }
 
 // startTerminalProcess keeps open and exec launches on the same actor-bound priority policy.
 func (m *Service) startTerminalProcess(ctx context.Context, actor Actor, spec ProcSpec) (Proc, error) {
+	if m.stopping.Load() {
+		return nil, ErrShuttingDown
+	}
 	spec.Logger = m.logger
 	if actor.IsAgent() {
 		spec.Niceness = m.agentNiceness

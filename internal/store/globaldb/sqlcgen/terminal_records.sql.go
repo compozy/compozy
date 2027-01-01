@@ -181,28 +181,31 @@ func (q *Queries) GrowTerminalSequence(ctx context.Context, arg GrowTerminalSequ
 }
 
 const listEndedTerminalRecords = `-- name: ListEndedTerminalRecords :many
-SELECT terminal_id, run, workspace_id, profile_id, session_id, home_session_id, worktree_id,
+SELECT terminal_id, run, state, workspace_id, profile_id, session_id, home_session_id, worktree_id,
     mode, title, shell, cols, rows, cwd, command, not_runnable_reason, owner_kind, owner_ref,
     instance_id, end_reason, pid, process_started_at, started_at, ended_at, kernel_token,
     seq_base, seq_limit, last_seq, output_state, output_run, output_clipped, restartable
 FROM terminal_records
-WHERE state = 'ended' AND (?1 OR workspace_id = ?2)
-    AND (?3 OR profile_id = ?4)
-    AND (?5 = '' OR terminal_id = ?5)
+WHERE (state = 'ended' OR (?1 AND terminal_id = ?2))
+    AND (?3 OR workspace_id = ?4)
+    AND (?5 OR profile_id = ?6)
+    AND (?2 = '' OR terminal_id = ?2)
 ORDER BY ended_at DESC, terminal_id
 `
 
 type ListEndedTerminalRecordsParams struct {
+	IncludeActive any    `json:"include_active"`
+	TerminalID    string `json:"terminal_id"`
 	AllWorkspaces any    `json:"all_workspaces"`
 	WorkspaceID   string `json:"workspace_id"`
 	AllProfiles   any    `json:"all_profiles"`
 	ProfileID     string `json:"profile_id"`
-	TerminalID    any    `json:"terminal_id"`
 }
 
 type ListEndedTerminalRecordsRow struct {
 	TerminalID        string `json:"terminal_id"`
 	Run               int64  `json:"run"`
+	State             string `json:"state"`
 	WorkspaceID       string `json:"workspace_id"`
 	ProfileID         string `json:"profile_id"`
 	SessionID         string `json:"session_id"`
@@ -236,11 +239,12 @@ type ListEndedTerminalRecordsRow struct {
 
 func (q *Queries) ListEndedTerminalRecords(ctx context.Context, arg ListEndedTerminalRecordsParams) ([]ListEndedTerminalRecordsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listEndedTerminalRecords,
+		arg.IncludeActive,
+		arg.TerminalID,
 		arg.AllWorkspaces,
 		arg.WorkspaceID,
 		arg.AllProfiles,
 		arg.ProfileID,
-		arg.TerminalID,
 	)
 	if err != nil {
 		return nil, err
@@ -252,6 +256,7 @@ func (q *Queries) ListEndedTerminalRecords(ctx context.Context, arg ListEndedTer
 		if err := rows.Scan(
 			&i.TerminalID,
 			&i.Run,
+			&i.State,
 			&i.WorkspaceID,
 			&i.ProfileID,
 			&i.SessionID,

@@ -28,6 +28,7 @@ const (
 	terminalAccessRead   = "read"
 	terminalAccessWrite  = "write"
 	terminalStateRunning = "running"
+	terminalStateExited  = "exited"
 	terminalViewScreen   = "screen"
 	terminalViewTail     = "tail"
 	terminalWaitExit     = "exit"
@@ -62,17 +63,18 @@ type RemoteOwner struct {
 }
 
 type Actor struct {
-	TerminalRun int          `json:"-"`
-	Source      *ActorSource `json:"-"`
-	SenderKey   string       `json:"-"`
-	TurnID      string       `json:"-"`
-	Remote      *RemoteOwner `json:"-"`
-	Kind        ActorKind    `json:"kind"`
-	ID          string       `json:"id"`
-	ProfileID   string       `json:"profile_id"`
-	SessionID   string       `json:"session_id,omitempty"`
-	RunID       string       `json:"run_id,omitempty"`
-	Generation  int64        `json:"generation,omitzero"`
+	RemoteVerified bool         `json:"-"`
+	TerminalRun    int          `json:"-"`
+	Source         *ActorSource `json:"-"`
+	SenderKey      string       `json:"-"`
+	TurnID         string       `json:"-"`
+	Remote         *RemoteOwner `json:"-"`
+	Kind           ActorKind    `json:"kind"`
+	ID             string       `json:"id"`
+	ProfileID      string       `json:"profile_id"`
+	SessionID      string       `json:"session_id,omitempty"`
+	RunID          string       `json:"run_id,omitempty"`
+	Generation     int64        `json:"generation,omitzero"`
 }
 
 type Capabilities struct {
@@ -118,6 +120,8 @@ type OutputShape struct {
 }
 
 type ExecResult struct {
+	// A fast command can exit before the caller looks up the published run.
+	relaunched                 *Info
 	BackgroundCleanupFailed    bool      `json:"background_cleanup_failed,omitzero"`
 	BackgroundProcessesStopped bool      `json:"background_processes_stopped,omitzero"`
 	ExitCode                   *int      `json:"exit_code"`

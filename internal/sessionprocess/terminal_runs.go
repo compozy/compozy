@@ -20,8 +20,7 @@ func (scan *attributionScan) recordTerminalDescendants(groups map[int]Terminal, 
 	seen := make(map[int]bool)
 	for _, term := range groups {
 		root := scan.byPID[term.PID]
-		if term.Run <= 0 || root == nil || term.KernelToken == "" || term.KernelToken != root.KernelToken ||
-			!term.StartedAt.Equal(root.StartedAt) {
+		if !matchesTerminalLeader(term, root) {
 			continue
 		}
 		queue := []*procutil.ScannedProcess{root}
@@ -51,4 +50,9 @@ func (scan *attributionScan) recordTerminalDescendants(groups map[int]Terminal, 
 			}
 		}
 	}
+}
+
+func matchesTerminalLeader(term Terminal, root *procutil.ScannedProcess) bool {
+	return term.Run > 0 && root != nil && term.KernelToken != "" && term.KernelToken == root.KernelToken &&
+		term.StartedAt.Equal(root.StartedAt)
 }

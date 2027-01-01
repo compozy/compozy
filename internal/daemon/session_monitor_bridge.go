@@ -276,7 +276,7 @@ func (w *monitorTerminalWatcher) WatchTerminal(
 	if info.Ended != nil {
 		return nil, terminalpkg.ErrNotFound
 	}
-	if err := info.CheckRun(spec.Run); err != nil {
+	if err := info.CheckRun(int(spec.Run)); err != nil {
 		return nil, err
 	}
 	command := info.Shell

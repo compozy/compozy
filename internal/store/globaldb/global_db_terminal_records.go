@@ -12,6 +12,8 @@ import (
 	"github.com/compozy/compozy/internal/terminal"
 )
 
+const terminalOutputDisabled = "none"
+
 var _ terminal.RecordStore = (*SessionRepo)(nil)
 
 func terminalWriteResult(n int64, err error) error {
@@ -28,10 +30,11 @@ func terminalWriteResult(n int64, err error) error {
 }
 
 func (g *SessionRepo) ReserveTerminalRun(ctx context.Context, r terminal.Record) error {
-	if r.SeqLimit > terminal.SequenceLimit || r.SeqLimit != r.SeqBase+terminal.SequenceBlock ||
-		r.SeqBase >= terminal.SequenceLimit {
+	base, limit := r.SeqBase, r.SeqLimit
+	if base >= terminal.SequenceLimit || limit > terminal.SequenceLimit || limit != base+terminal.SequenceBlock {
 		return errors.New("store: invalid terminal sequence block")
 	}
+	seqBase, seqLimit := int64(base), int64(limit)
 	return g.executeWriteQuery(ctx, "globaldb.ReserveTerminalRun", func(ctx context.Context, q *sqlcgen.Queries) error {
 		return terminalWriteResult(q.ReserveTerminalRun(ctx, sqlcgen.ReserveTerminalRunParams{
 			TerminalID:        string(r.ID),
@@ -54,9 +57,9 @@ func (g *SessionRepo) ReserveTerminalRun(ctx context.Context, r terminal.Record)
 			OwnerRef:          r.OwnerRef,
 			InstanceID:        r.InstanceID,
 			StartedAt:         restartTimestamp(r.StartedAt),
-			SeqBase:           int64(r.SeqBase),
-			SeqLimit:          int64(r.SeqLimit),
-			LastSeq:           int64(r.SeqBase),
+			SeqBase:           seqBase,
+			SeqLimit:          seqLimit,
+			LastSeq:           seqBase,
 		}))
 	})
 }
@@ -85,7 +88,8 @@ func (g *SessionRepo) AdvanceTerminalRun(
 						ProcessStartedAt: restartTimestamp(change.ProcessStartedAt),
 					},
 				)
-			case from == terminal.Live && to == terminal.Live && change.SeqLimit <= terminal.SequenceLimit && change.SeqLimit > terminal.SequenceBlock:
+			case from == terminal.Live && to == terminal.Live &&
+				change.SeqLimit <= terminal.SequenceLimit && change.SeqLimit > terminal.SequenceBlock:
 				return q.GrowTerminalSequence(
 					ctx,
 					sqlcgen.GrowTerminalSequenceParams{
@@ -95,7 +99,8 @@ func (g *SessionRepo) AdvanceTerminalRun(
 						NewLimit:   int64(change.SeqLimit),
 					},
 				)
-			case (from == terminal.Launching || from == terminal.Live) && to == terminal.EndedState && change.Reason == terminal.DidNotStart:
+			case (from == terminal.Launching || from == terminal.Live) && to == terminal.EndedState &&
+				change.Reason == terminal.DidNotStart:
 				return q.FailTerminalStart(
 					ctx,
 					sqlcgen.FailTerminalStartParams{TerminalID: id, Run: run, EndedAt: restartTimestamp(change.At)},
@@ -196,18 +201,20 @@ func (g *SessionRepo) PruneTerminalRecords(ctx context.Context, cutoff time.Time
 func (g *SessionRepo) SaveTerminalOutputTail(ctx context.Context, ref terminal.RunRef, t terminal.OutputTail) error {
 	state := "saved"
 	if t.Off {
-		state = "none"
+		state = terminalOutputDisabled
 		t.Bytes = nil
 	}
-	if t.Seq > terminal.SequenceLimit {
+	seq := t.Seq
+	if seq > terminal.SequenceLimit {
 		return errors.New("store: invalid terminal cursor")
 	}
+	lastSeq := int64(seq)
 	return g.executeWriteQuery(
 		ctx,
 		"globaldb.SaveTerminalOutputTail",
 		func(ctx context.Context, q *sqlcgen.Queries) error {
 			return terminalWriteResult(q.SaveTerminalOutputTail(ctx, sqlcgen.SaveTerminalOutputTailParams{
-				OutputTail: t.Bytes, OutputClipped: boolInt64(t.Clipped), OutputState: state, LastSeq: int64(t.Seq),
+				OutputTail: t.Bytes, OutputClipped: boolInt64(t.Clipped), OutputState: state, LastSeq: lastSeq,
 				Directory: t.Cwd, TerminalID: string(ref.ID), Run: int64(ref.Run),
 			}))
 		},
@@ -250,7 +257,7 @@ func (g *SessionRepo) ReadTerminalOutput(ctx context.Context, ref terminal.RunRe
 		Bytes:   r.OutputTail,
 		Clipped: r.OutputClipped != 0,
 		Seq:     uint64(max(0, r.LastSeq)),
-		Off:     r.OutputState == "none",
+		Off:     r.OutputState == terminalOutputDisabled,
 	}, nil
 }
 
@@ -260,7 +267,7 @@ func (g *SessionRepo) ListEndedTerminalRecords(
 ) ([]terminal.Record, error) {
 	rows, err := g.readQueries.ListEndedTerminalRecords(ctx, sqlcgen.ListEndedTerminalRecordsParams{
 		TerminalID: string(scope.ID), WorkspaceID: scope.WorkspaceID, ProfileID: scope.ProfileID,
-		AllWorkspaces: scope.AllWorkspaces, AllProfiles: scope.AllProfiles,
+		AllWorkspaces: scope.AllWorkspaces, AllProfiles: scope.AllProfiles, IncludeActive: scope.IncludeActive,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("store: list ended terminals: %w", err)
@@ -271,9 +278,12 @@ func (g *SessionRepo) ListEndedTerminalRecords(
 		if err != nil {
 			return nil, err
 		}
-		ended, err := store.ParseTimestamp(r.EndedAt)
-		if err != nil {
-			return nil, err
+		var ended time.Time
+		if r.EndedAt != "" {
+			ended, err = store.ParseTimestamp(r.EndedAt)
+			if err != nil {
+				return nil, err
+			}
 		}
 		var process time.Time
 		if r.ProcessStartedAt != "" {
@@ -287,12 +297,10 @@ func (g *SessionRepo) ListEndedTerminalRecords(
 			return nil, errors.New("store: invalid terminal record")
 		}
 		records = append(records, terminal.Record{
-			RunRef: terminal.RunRef{
-				ID:          terminal.ID(r.TerminalID),
-				WorkspaceID: r.WorkspaceID,
-				ProfileID:   r.ProfileID,
-				Run:         int(r.Run),
-			},
+			ID:                terminal.ID(r.TerminalID),
+			WorkspaceID:       r.WorkspaceID,
+			ProfileID:         r.ProfileID,
+			Run:               int(r.Run),
 			SessionID:         r.SessionID,
 			HomeSessionID:     r.HomeSessionID,
 			WorktreeID:        r.WorktreeID,
@@ -307,7 +315,7 @@ func (g *SessionRepo) ListEndedTerminalRecords(
 			OwnerKind:         r.OwnerKind,
 			OwnerRef:          r.OwnerRef,
 			InstanceID:        r.InstanceID,
-			State:             terminal.EndedState,
+			State:             terminal.RunState(r.State),
 			EndReason:         terminal.EndReason(r.EndReason),
 			PID:               int(r.Pid),
 			StartedAt:         started,

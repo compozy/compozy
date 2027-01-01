@@ -41,12 +41,13 @@ UPDATE terminal_records SET output_tail = ?, output_clipped = ?, output_state = 
 WHERE terminal_id = ? AND run = ? AND state = 'ended' AND output_run = run;
 
 -- name: ListEndedTerminalRecords :many
-SELECT terminal_id, run, workspace_id, profile_id, session_id, home_session_id, worktree_id,
+SELECT terminal_id, run, state, workspace_id, profile_id, session_id, home_session_id, worktree_id,
     mode, title, shell, cols, rows, cwd, command, not_runnable_reason, owner_kind, owner_ref,
     instance_id, end_reason, pid, process_started_at, started_at, ended_at, kernel_token,
     seq_base, seq_limit, last_seq, output_state, output_run, output_clipped, restartable
 FROM terminal_records
-WHERE state = 'ended' AND (sqlc.arg(all_workspaces) OR workspace_id = sqlc.arg(workspace_id))
+WHERE (state = 'ended' OR (sqlc.arg(include_active) AND terminal_id = sqlc.arg(terminal_id)))
+    AND (sqlc.arg(all_workspaces) OR workspace_id = sqlc.arg(workspace_id))
     AND (sqlc.arg(all_profiles) OR profile_id = sqlc.arg(profile_id))
     AND (sqlc.arg(terminal_id) = '' OR terminal_id = sqlc.arg(terminal_id))
 ORDER BY ended_at DESC, terminal_id;

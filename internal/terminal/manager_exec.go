@@ -125,7 +125,8 @@ func (m *Service) Exec(ctx context.Context, request ExecRequest) (*ExecResult, e
 	releaseMove()
 	if request.previous != nil {
 		run.finishCaptureRead()
-		return &ExecResult{TerminalID: new(run.item.Info().ID), StillRunning: true, Untrusted: true}, nil
+		info := run.item.Info()
+		return &ExecResult{relaunched: &info, TerminalID: &info.ID, StillRunning: true, Untrusted: true}, nil
 	}
 	return m.awaitExecResult(ctx, run, request, yield)
 }
@@ -278,10 +279,7 @@ func (m *Service) startExec(
 ) (*execRun, error) {
 	var startedProc Proc
 	defer func() { m.releaseWorktreeAfterExit(startedProc, releaseWorktree) }()
-	id, err := newTerminalID(m.entropy)
-	if request.previous != nil {
-		id = request.previous.ID
-	}
+	id, err := m.execTerminalID(request.previous)
 	if err != nil {
 		return nil, err
 	}
@@ -313,12 +311,7 @@ func (m *Service) startExec(
 		ApplyInspectionEnvironment(&spec)
 	}
 	info := m.execInfo(id, mode, request, argv)
-	if m.records != nil {
-		info.Owner = m.agentOwner(ctx, request.WS, request.Actor)
-	}
-	if request.previous != nil {
-		info.Owner = request.previous.owner()
-	}
+	info.Owner = m.execOwner(ctx, &request)
 	recipe := launchRequest{Argv: argv, Env: request.Env, Credentials: request.Credentials, Visible: request.Visible}
 	record, err := m.reserveRecord(ctx, &info, request.previous, request.Worktree, recipe, spec)
 	if err != nil {

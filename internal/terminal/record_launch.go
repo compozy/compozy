@@ -73,9 +73,23 @@ func (r *Record) setLaunch(req launchRequest, declared map[string]string) {
 		return
 	}
 	r.LaunchJSON = string(encoded)
-	if req.Shell {
-		r.Command = ""
+}
+
+func (m *Service) execTerminalID(previous *Record) (ID, error) {
+	if previous != nil {
+		return previous.ID, nil
 	}
+	return newTerminalID(m.entropy)
+}
+
+func (m *Service) execOwner(ctx context.Context, request *ExecRequest) *Owner {
+	if request.previous != nil {
+		return request.previous.owner()
+	}
+	if m.records == nil {
+		return nil
+	}
+	return m.agentOwner(ctx, request.WS, request.Actor)
 }
 
 func (m *Service) reserveRecord(
@@ -118,6 +132,9 @@ func (m *Service) reserveRecord(
 		}
 	}
 	r.setLaunch(req, spec.Env)
+	if req.Shell {
+		r.Command = ""
+	}
 	if previous != nil {
 		if r.NotRunnableReason != "" {
 			return nil, unavailableRun(r.NotRunnableReason)
@@ -132,7 +149,8 @@ func (m *Service) reserveRecord(
 	r.RunRef = info.ref()
 	r.SeqLimit = r.SeqBase + SequenceBlock
 	if err := m.records.ReserveTerminalRun(ctx, *r); err != nil {
-		if previous != nil || ctx.Err() != nil {
+		typed, ok := errors.AsType[*Error](err)
+		if previous != nil || ctx.Err() != nil || ok && typed.Code == ErrorCodeRunChanged {
 			return nil, err
 		}
 		m.logger.Warn("terminal: cannot reserve the run", "terminal_id", info.ID)
@@ -169,6 +187,7 @@ func (s *session) activateRecord(ctx context.Context) {
 		return
 	}
 	r.State = Live
+	r.LaunchJSON = ""
 }
 
 func (m *Service) failRecord(ctx context.Context, r *Record) {
@@ -212,7 +231,7 @@ func (s *session) endCause() string {
 	if s.closeReason != "" {
 		return "closed"
 	}
-	return "exited"
+	return terminalStateExited
 }
 
 // streamMu serializes the reservation with all consumers of the next output frame.

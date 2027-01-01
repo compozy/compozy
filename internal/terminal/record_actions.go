@@ -25,6 +25,7 @@ func unavailableRun(reason string) error {
 }
 
 func (m *Service) recordAction(ctx context.Context, ref RunRef, actor Actor) (Record, error) {
+	ref.WorkspaceID = terminalWorkspaceID(ref.WorkspaceID)
 	if ref.ProfileID != actor.ProfileID || ref.ID == "" {
 		return Record{}, recordMissing()
 	}
@@ -43,7 +44,7 @@ func (m *Service) recordAction(ctx context.Context, ref RunRef, actor Actor) (Re
 		}
 		return Record{}, &Error{Code: ErrorCodeRunning, Message: "This terminal is still running."}
 	}
-	r, err := m.endedRecord(ctx, ref)
+	r, err := m.lookupRecord(ctx, ref, true)
 	if err != nil {
 		return Record{}, err
 	}
@@ -52,6 +53,9 @@ func (m *Service) recordAction(ctx context.Context, ref RunRef, actor Actor) (Re
 	}
 	if err := r.info().CheckRun(ref.Run); err != nil {
 		return Record{}, err
+	}
+	if r.State != EndedState {
+		return Record{}, &Error{Code: ErrorCodeRunning, Message: "This terminal is still running."}
 	}
 	return r, nil
 }
@@ -79,7 +83,10 @@ func (m *Service) Relaunch(ctx context.Context, ref RunRef, actor Actor) (Info, 
 	encoded, err := m.records.GetTerminalLaunch(ctx, r.RunRef)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
-			return Info{}, (&Info{Run: r.Run + 1}).CheckRun(ref.Run)
+			if _, currentErr := m.recordAction(ctx, ref, actor); currentErr != nil {
+				return Info{}, currentErr
+			}
+			return Info{}, recordMissing()
 		}
 		return Info{}, err
 	}
@@ -105,7 +112,7 @@ func (m *Service) Relaunch(ctx context.Context, ref RunRef, actor Actor) (Info, 
 		}
 		return handle.Info(), nil
 	}
-	_, err = m.Exec(ctx, ExecRequest{
+	result, err := m.Exec(ctx, ExecRequest{
 		previous:    &r,
 		Actor:       actor,
 		WS:          ws,
@@ -120,11 +127,7 @@ func (m *Service) Relaunch(ctx context.Context, ref RunRef, actor Actor) (Info, 
 	if err != nil {
 		return Info{}, err
 	}
-	item, err := m.lookup(terminalKey{workspaceID: r.WorkspaceID, profileID: r.ProfileID, id: r.ID})
-	if err != nil {
-		return Info{}, err
-	}
-	return item.Info(), nil
+	return *result.relaunched, nil
 }
 
 type observationReader interface {
@@ -170,7 +173,8 @@ func runAbsent(r Record, observed []sessionprocess.Observation, processes []proc
 			return false
 		}
 		if p.PID == r.PID &&
-			(p.KernelToken == "" || r.KernelToken == "" || p.KernelToken == r.KernelToken && p.StartedAt.Equal(r.ProcessStartedAt)) {
+			(p.KernelToken == "" || r.KernelToken == "" ||
+				p.KernelToken == r.KernelToken && p.StartedAt.Equal(r.ProcessStartedAt)) {
 			return false
 		}
 		for _, o := range observed {

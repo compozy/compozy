@@ -24,6 +24,9 @@ func (r Record) owner() *Owner {
 
 func (r Record) info() Info {
 	output := r.OutputState
+	if r.OutputRun != r.Run {
+		output = "not_saved"
+	}
 	if output == "none" {
 		output = "off"
 	}
@@ -42,7 +45,7 @@ func (r Record) info() Info {
 		Cwd:         r.Cwd,
 		Mode:        r.Mode,
 		CreatedAt:   r.StartedAt,
-		State:       "exited",
+		State:       terminalStateExited,
 		Restartable: r.Restartable,
 		Ended: &Ended{
 			Reason:            string(r.EndReason),
@@ -62,6 +65,9 @@ func (i Info) CanReadRecord(actor Actor) bool {
 	}
 	if actor.Kind == ActorKindHuman {
 		return true
+	}
+	if actor.Kind == ActorKindRemoteAgent && !actor.RemoteVerified {
+		return false
 	}
 	return actor.IsAgent() && i.Owner != nil && i.Owner.OpenedBy == actor.Kind && i.Owner.BelongsTo(actor)
 }
@@ -86,13 +92,18 @@ func (m *Service) appendEnded(ctx context.Context, items []Info, scope RecordSco
 	return items, nil
 }
 
-func (m *Service) endedRecord(ctx context.Context, ref RunRef) (Record, error) {
+func (m *Service) lookupRecord(ctx context.Context, ref RunRef, includeActive bool) (Record, error) {
 	if m.records == nil || ref.ID == "" || ref.ProfileID == "" {
 		return Record{}, recordMissing()
 	}
 	rows, err := m.records.ListEndedTerminalRecords(
 		ctx,
-		RecordScope{ID: ref.ID, WorkspaceID: terminalWorkspaceID(ref.WorkspaceID), ProfileID: ref.ProfileID},
+		RecordScope{
+			ID:            ref.ID,
+			IncludeActive: includeActive,
+			WorkspaceID:   terminalWorkspaceID(ref.WorkspaceID),
+			ProfileID:     ref.ProfileID,
+		},
 	)
 	if err != nil {
 		return Record{}, err
@@ -114,7 +125,7 @@ type endedHandle struct {
 }
 
 func (m *Service) endedHandle(ctx context.Context, ref RunRef) (Handle, error) {
-	r, err := m.endedRecord(ctx, ref)
+	r, err := m.lookupRecord(ctx, ref, false)
 	if err != nil {
 		return nil, err
 	}
@@ -124,6 +135,9 @@ func (m *Service) endedHandle(ctx context.Context, ref RunRef) (Handle, error) {
 func (h *endedHandle) Info() Info          { return h.record.info() }
 func (h *endedHandle) MarkerNonce() string { return "" }
 func (h *endedHandle) Screen(ctx context.Context, o ReadOptions) (*ReadResult, error) {
+	if h.record.OutputRun != h.record.Run && (o.Run == 0 || o.Run == h.record.Run) {
+		return &ReadResult{Run: h.record.Run, Ended: true, Untrusted: true}, nil
+	}
 	return h.manager.savedScreen(ctx, h.Info(), o)
 }
 

@@ -57,25 +57,10 @@ func (m *Service) open(
 		return nil, err
 	}
 	request.Title = SanitizeTitle(request.Title)
-	var err error
-	request.Capabilities, err = m.Capabilities(ctx, workspaceID)
+	settings, err := m.openSettings(ctx, &request)
 	if err != nil {
 		return nil, err
 	}
-	if !request.Capabilities.Interactive {
-		return nil, &Error{
-			Code: ErrorCodeInteractiveUnavailable, Message: "interactive terminals are unavailable in this workspace",
-			Platform: runtime.GOOS, Err: ErrInteractive,
-		}
-	}
-	settings, err := m.settings(ctx, workspaceID, request.Actor.ProfileID)
-	if err != nil {
-		return nil, fmt.Errorf("terminal: resolve settings: %w", err)
-	}
-	if err := validateSettings(settings); err != nil {
-		return nil, err
-	}
-	request.WS = workspaceID
 	owner, err := m.openOwner(ctx, request)
 	if err != nil {
 		return nil, err
@@ -134,6 +119,28 @@ func (m *Service) open(
 		return nil, cleanupErr
 	}
 	return item, nil
+}
+
+func (m *Service) openSettings(ctx context.Context, request *OpenRequest) (Settings, error) {
+	var err error
+	request.Capabilities, err = m.Capabilities(ctx, request.WS)
+	if err != nil {
+		return Settings{}, err
+	}
+	if !request.Capabilities.Interactive {
+		return Settings{}, &Error{
+			Code: ErrorCodeInteractiveUnavailable, Message: "interactive terminals are unavailable in this workspace",
+			Platform: runtime.GOOS, Err: ErrInteractive,
+		}
+	}
+	settings, err := m.settings(ctx, request.WS, request.Actor.ProfileID)
+	if err != nil {
+		return Settings{}, fmt.Errorf("terminal: resolve settings: %w", err)
+	}
+	if err := validateSettings(settings); err != nil {
+		return Settings{}, err
+	}
+	return settings, nil
 }
 
 func (m *Service) newShellIdentity() (ID, string, error) {

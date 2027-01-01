@@ -84,6 +84,8 @@ type OutputTail struct {
 }
 
 type RecordScope struct {
+	// IncludeActive lets a control request see the next run before it enters the live registry.
+	IncludeActive              bool
 	ID                         ID
 	WorkspaceID, ProfileID     string
 	AllWorkspaces, AllProfiles bool
