@@ -9,6 +9,29 @@ import (
 	"strings"
 )
 
+// AdoptAgentInstance Adopt a root session as an instance
+func (c *Client) AdoptAgentInstance(ctx context.Context, params AdoptAgentInstanceParams, body AgentInstanceAdoptRequest) (*AgentInstanceResponse, error) {
+	path := "/api/agent-instances/adopt"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentInstanceResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// AdoptWorktreeParams carries the path, query, and header parameters.
+type AdoptWorktreeParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+}
+
 // AdoptWorktree Adopt an existing linked worktree
 func (c *Client) AdoptWorktree(ctx context.Context, params AdoptWorktreeParams, body AdoptWorktreeRequest) (*WorktreeResponse, error) {
 	path := "/api/workspaces/{workspace_id}/worktrees/adopt"
@@ -420,22 +443,4 @@ func (c *Client) ArchiveSubagent(ctx context.Context, params ArchiveSubagentPara
 // ArchiveWorkspaceParams carries the path, query, and header parameters.
 type ArchiveWorkspaceParams struct {
 	ID string `url:"id"`
-}
-
-// ArchiveWorkspace archive a workspace without removing its data
-func (c *Client) ArchiveWorkspace(ctx context.Context, params ArchiveWorkspaceParams) (*WorkspaceResponse, error) {
-	path := "/api/workspaces/{id}/archive"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	var out WorkspaceResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// AttachSessionParams carries the path, query, and header parameters.
-type AttachSessionParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
 }

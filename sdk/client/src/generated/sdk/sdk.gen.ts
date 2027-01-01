@@ -40,6 +40,9 @@ import type {
   AddAgentMemoryData,
   AddAgentMemoryErrors,
   AddAgentMemoryResponses,
+  AddComputerProjectData,
+  AddComputerProjectErrors,
+  AddComputerProjectResponses,
   AddCredentialApproverData,
   AddCredentialApproverErrors,
   AddCredentialApproverResponses,
@@ -9384,6 +9387,28 @@ export class computers extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/computers/{id}",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Add a local project to a linked computer
+   */
+  public addComputerProject<ThrowOnError extends boolean = true>(
+    options: Options<AddComputerProjectData, ThrowOnError>
+  ): RequestResult<AddComputerProjectResponses, AddComputerProjectErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      AddComputerProjectResponses,
+      AddComputerProjectErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/computers/{id}/projects",
       ...options,
       headers: {
         "Content-Type": "application/json",

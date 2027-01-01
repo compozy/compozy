@@ -243,6 +243,22 @@ func (c *Client) AddAgentMemory(ctx context.Context, params AddAgentMemoryParams
 	return &out, nil
 }
 
+// AddComputerProjectParams carries the path, query, and header parameters.
+type AddComputerProjectParams struct {
+	ID string `url:"id"`
+}
+
+// AddComputerProject Add a local project to a linked computer
+func (c *Client) AddComputerProject(ctx context.Context, params AddComputerProjectParams, body AddComputerProjectRequest) (*AddComputerProjectResponse, error) {
+	path := "/api/computers/{id}/projects"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	var out AddComputerProjectResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // AddCredentialApprover Register an approval device
 func (c *Client) AddCredentialApprover(ctx context.Context, body AddCredentialApproverRequest) (*CredentialApproverResponse, error) {
 	path := "/api/credentials/approvers"
@@ -422,27 +438,4 @@ func (c *Client) AdmitSessionComponentLiveEvent(ctx context.Context, params Admi
 // AdoptAgentInstanceParams carries the path, query, and header parameters.
 type AdoptAgentInstanceParams struct {
 	Profile *string `url:"profile"`
-}
-
-// AdoptAgentInstance Adopt a root session as an instance
-func (c *Client) AdoptAgentInstance(ctx context.Context, params AdoptAgentInstanceParams, body AgentInstanceAdoptRequest) (*AgentInstanceResponse, error) {
-	path := "/api/agent-instances/adopt"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentInstanceResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// AdoptWorktreeParams carries the path, query, and header parameters.
-type AdoptWorktreeParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	Profile     *string `url:"profile"`
 }

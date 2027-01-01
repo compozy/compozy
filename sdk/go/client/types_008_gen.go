@@ -7,6 +7,34 @@ import (
 	"time"
 )
 
+// CmdPaletteUsageRequest is a daemon API value.
+type CmdPaletteUsageRequest struct {
+	Workspace string    `json:"workspace"`
+	CommandID CommandID `json:"command_id"`
+	Query     string    `json:"query"`
+}
+
+// CmdPaletteViewEnvelope is a daemon API value.
+type CmdPaletteViewEnvelope struct {
+	ProfileLens ProfileLens `json:"profile_lens"`
+	ViewID      string      `json:"view_id"`
+	Title       string      `json:"title"`
+	Kind        ViewKind    `json:"kind"`
+	Revision    string      `json:"revision"`
+	StreamEpoch string      `json:"stream_epoch"`
+	Payload     ViewPayload `json:"payload"`
+}
+
+// CmdPaletteViewPatch is a daemon API value.
+type CmdPaletteViewPatch struct {
+	Sequence    int64        `json:"sequence"`
+	StreamEpoch string       `json:"stream_epoch"`
+	Patch       *ViewPatch   `json:"patch,omitzero"`
+	Payload     *ViewPayload `json:"payload,omitzero"`
+	Revision    string       `json:"revision"`
+	Reset       bool         `json:"reset,omitzero"`
+}
+
 // CmdPaletteViewSessionAccepted is a daemon API value.
 type CmdPaletteViewSessionAccepted struct {
 	Accepted bool `json:"accepted"`
@@ -418,27 +446,4 @@ type ComputerPlacementCandidate struct {
 	Preference int              `json:"preference"`
 	Agents     *PlacementAgents `json:"agents"`
 	State      string           `json:"state"`
-}
-
-// ComputerPlacementRequest is a daemon API value.
-type ComputerPlacementRequest struct {
-	AgentName         string                     `json:"agent_name,omitempty"`
-	PlacementRuntime  *PlacementRuntime          `json:"placement_runtime,omitzero"`
-	Worktree          string                     `json:"worktree,omitempty"`
-	NewWorktree       *NewSessionWorktreeRequest `json:"new_worktree,omitzero"`
-	FolderID          string                     `json:"folder_id,omitempty"`
-	ParentSessionID   string                     `json:"parent_session_id,omitempty"`
-	Workspace         string                     `json:"workspace"`
-	ProjectComputerID ComputerID                 `json:"project_computer_id,omitempty"`
-}
-
-// ComputerPlacementResponse is a daemon API value.
-type ComputerPlacementResponse struct {
-	Cause       string                       `json:"cause,omitempty"`
-	Reason      string                       `json:"reason"`
-	Message     string                       `json:"message"`
-	Candidates  []ComputerPlacementCandidate `json:"candidates"`
-	ComputerID  ComputerID                   `json:"computer_id"`
-	Name        string                       `json:"name"`
-	WorkspaceID string                       `json:"workspace_id"`
 }
