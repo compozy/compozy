@@ -230,7 +230,8 @@ func TestDaemonComputerLiveResourcePlacement(t *testing.T) {
 			contract.ComputerPlacementRequest{Workspace: localWorkspace, AgentName: computerFixtureAgent},
 		)
 		preview.expect(t, http.StatusOK, "local_full")
-		makeFixtureSession(t, host, "")
+		// An idle direct session occupies no slot. A second automatic start holds the last slot of B.
+		assertAutoComputerSession(t, controller, host, localWorkspace, remoteWorkspace, id, "local_full")
 		queued := controller.uds(
 			t,
 			http.MethodPost,
@@ -241,8 +242,10 @@ func TestDaemonComputerLiveResourcePlacement(t *testing.T) {
 		if got := authJSON[contract.SessionResponse](t, queued); got.ComputerID != computers.LocalID {
 			t.Fatalf("queue = %+v", got)
 		}
-		controller.uds(t, http.MethodPatch, contract.HostLimitsPath, contract.PatchHostLimitsRequest{AutomaticLimit: new(5)}).
-			expect(t, 200, "configured")
+		for _, computer := range []daemonAccountFixture{controller, host} {
+			computer.uds(t, http.MethodPatch, contract.HostLimitsPath, contract.PatchHostLimitsRequest{AutomaticLimit: new(5)}).
+				expect(t, 200, "configured")
+		}
 
 		// AST-002: Auto considers live connectivity independently of a service warning.
 		remoteLoad.set(remoteHealthy)
