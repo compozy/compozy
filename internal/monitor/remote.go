@@ -9,7 +9,7 @@ import (
 	"github.com/compozy/compozy/internal/redact"
 )
 
-var ErrTerminalRunChanged = errors.New("This terminal started again. Read it, then try again.")
+var ErrTerminalRunChanged = errors.New("terminal run changed")
 
 const remoteInterval = 5 * time.Second
 
@@ -142,6 +142,8 @@ func (r remoteSnapshot) evaluate(spec Spec) (Outcome, bool) {
 	if spec.Kind == KindTerminal {
 		state := r.terminals[spec.condition()]
 		switch state.Reason {
+		case "terminal_run_changed":
+			return Outcome{Reason: ReasonDaemonRestarted}, true
 		case ReasonExit, ReasonTerminalFailed, ReasonStalled:
 		case ReasonMatch:
 			if spec.Until != UntilMatch {

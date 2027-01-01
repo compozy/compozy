@@ -79,7 +79,13 @@ func (m *Service) CaptureRestart(parent context.Context, reason EndReason) {
 			}
 		}
 		m.mu.RUnlock()
-		slices.SortFunc(items, func(a, b *session) int { return b.info.CreatedAt.Compare(a.info.CreatedAt) })
+		lastOutput := make(map[*session]time.Time, len(items))
+		for _, item := range items {
+			item.mu.RLock()
+			lastOutput[item] = item.outputAt
+			item.mu.RUnlock()
+		}
+		slices.SortFunc(items, func(a, b *session) int { return lastOutput[b].Compare(lastOutput[a]) })
 		jobs := make(chan *session, len(items))
 		for _, item := range items {
 			jobs <- item

@@ -58,7 +58,8 @@ func (r *Record) setLaunch(req launchRequest, declared map[string]string) {
 	argv := redact.Args(req.Argv)
 	r.Command = redact.String(strings.Join(argv, " "))
 	r.LaunchJSON = ""
-	if !slices.Equal(argv, req.Argv) || r.Command != strings.Join(req.Argv, " ") || secretEnvironment(req.Env) || secretEnvironment(declared) ||
+	if !slices.Equal(argv, req.Argv) || r.Command != strings.Join(req.Argv, " ") || secretEnvironment(req.Env) ||
+		secretEnvironment(declared) ||
 		redact.String(r.Cwd) != r.Cwd ||
 		redact.String(r.WorktreeID) != r.WorktreeID {
 		r.Cwd = redact.String(r.Cwd)
