@@ -187,6 +187,34 @@ func TestWorktreesConfig(t *testing.T) {
 		})
 	}
 
+	t.Run("Should preserve dotted worktree keys when the editor replaces the released key", func(t *testing.T) {
+		t.Parallel()
+		content := "worktrees.setup_command = \"build\"\nworktrees.clone_child_checkouts = true # keep\n"
+		editor, err := newOverlayEditor("config.toml", []byte(content))
+		if err != nil {
+			t.Fatal(err)
+		}
+		current := []string{"worktrees", "clone_checkouts"}
+		old := []string{"worktrees", "clone_child_checkouts"}
+		if !editor.HasPath(current) || !editor.HasPath(old) {
+			t.Fatal("the editor did not find the released key")
+		}
+		if err := editor.SetValue(current, false); err != nil {
+			t.Fatal(err)
+		}
+		got, err := editor.Bytes()
+		if err != nil ||
+			string(got) != "worktrees.setup_command = \"build\"\nworktrees.clone_checkouts = false # keep\n" {
+			t.Fatalf("dotted edit = %q, error = %v", got, err)
+		}
+		if !editor.HasPath(old) {
+			t.Fatal("the released path did not find the current key")
+		}
+		if err := editor.Delete(old); err != nil || editor.HasPath(current) || editor.HasPath(old) {
+			t.Fatalf("delete through the released name: %v", err)
+		}
+	})
+
 	t.Run("Should name the exact invalid worktree key", func(t *testing.T) {
 		t.Parallel()
 		tests := []struct {

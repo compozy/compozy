@@ -8,9 +8,8 @@ import (
 )
 
 const (
-	worktreeCloneKey          = "clone_checkouts"
 	releasedWorktreeCloneKey  = "clone_child_checkouts"
-	releasedWorktreeClonePath = "worktrees." + releasedWorktreeCloneKey
+	releasedWorktreeClonePath = worktreesConfigKey + "." + releasedWorktreeCloneKey
 )
 
 var warnReleasedWorktreeCloneKey = sync.OnceFunc(func() {

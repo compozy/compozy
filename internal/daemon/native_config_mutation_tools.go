@@ -14,6 +14,12 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
+func requestedConfigPath(raw string) string {
+	path := strings.TrimSpace(raw)
+	compozyconfig.WarnDeprecatedToolConfigPath(path)
+	return path
+}
+
 func (n *daemonNativeTools) configSet(
 	ctx context.Context,
 	scope toolspkg.Scope,
@@ -49,8 +55,7 @@ func (n *daemonNativeTools) configSet(
 		return toolspkg.ToolResult{}, nativeConfigScopeError(req.ToolID, err)
 	}
 	path := strings.Join(policy.Segments, ".")
-	requestedPath := strings.TrimSpace(input.Path)
-	compozyconfig.WarnDeprecatedToolConfigPath(requestedPath)
+	requestedPath := requestedConfigPath(input.Path)
 	if policy.Kind == compozyconfig.ConfigValueLoopInput {
 		return n.setNativeLoopInputDefault(ctx, scope, req.ToolID, target, workspaceRoot, policy.Segments, value)
 	}
@@ -173,8 +178,7 @@ func (n *daemonNativeTools) configUnset(
 		}
 	}
 	path := strings.Join(policy.Segments, ".")
-	requestedPath := strings.TrimSpace(input.Path)
-	compozyconfig.WarnDeprecatedToolConfigPath(requestedPath)
+	requestedPath := requestedConfigPath(input.Path)
 	applyService, err := n.nativeConfigApplyService(req.ToolID, target, path)
 	if err != nil {
 		return toolspkg.ToolResult{}, err

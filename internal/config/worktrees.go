@@ -20,7 +20,9 @@ const (
 	worktreeTeardownCommandPath  = "worktrees.teardown_command"
 	worktreeSetupTimeoutPath     = "worktrees.setup_timeout"
 	worktreeTeardownTimeoutPath  = "worktrees.teardown_timeout"
-	worktreeCloneCheckoutsPath   = "worktrees." + worktreeCloneKey
+	worktreesConfigKey           = "worktrees"
+	worktreeCloneKey             = "clone_checkouts"
+	worktreeCloneCheckoutsPath   = worktreesConfigKey + "." + worktreeCloneKey
 	worktreeCheckoutTimeoutPath  = "worktrees.checkout_timeout"
 	worktreeDiscoveryTTLPath     = "worktrees.discovery_cache_ttl"
 )

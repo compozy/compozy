@@ -1722,6 +1722,55 @@ func (monitorTestPage) SubscribeEvents(context.Context) (<-chan browser.CDPEvent
 }
 func (monitorTestPage) Close(context.Context) error { return nil }
 
+func TestWorktreeCloneConfigWarning(t *testing.T) {
+	t.Parallel()
+	t.Run("Should warn once per process across loads and tool calls", func(t *testing.T) {
+		t.Parallel()
+		// A separate process isolates the default logger and the first use of the key.
+		const helper = "COMPOZY_TEST_WORKTREE_CLONE_WARNING"
+		if os.Getenv(helper) != "1" {
+			binary, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.CommandContext(t.Context(), binary, "-test.run=^TestWorktreeCloneConfigWarning$")
+			cmd.Env = append(os.Environ(), helper+"=1")
+			if output, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("warning process: %v, %s", err, output)
+			}
+			return
+		}
+
+		home := testHomePaths(t)
+		var logs bytes.Buffer
+		previous := slog.Default()
+		slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+		defer slog.SetDefault(previous)
+		if err := os.WriteFile(
+			home.ConfigFile,
+			[]byte("[worktrees]\nclone_child_checkouts = false\n"),
+			0o600,
+		); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			cfg, err := compozyconfig.LoadGlobalConfig(home)
+			if err != nil || cfg.Worktrees.CloneCheckouts {
+				t.Fatalf("load = %t, error = %v", cfg.Worktrees.CloneCheckouts, err)
+			}
+		}
+		if !strings.Contains(logs.String(), `"level":"WARN","msg":"config.deprecated_key"`) ||
+			!strings.Contains(logs.String(), `"key":"worktrees.clone_child_checkouts"`) ||
+			!strings.Contains(logs.String(), `"replacement":"worktrees.clone_checkouts"`) {
+			t.Fatalf("missing warning: %s", logs.String())
+		}
+		compozyconfig.WarnDeprecatedToolConfigPath("worktrees.clone_child_checkouts")
+		if strings.Count(logs.String(), "config.deprecated_key") != 1 {
+			t.Fatalf("expected one warning: %s", logs.String())
+		}
+	})
+}
+
 // TestDaemonNativeTools exercises native tool dispatch, authorization, and resource ownership through the daemon registry.
 func TestDaemonNativeTools(t *testing.T) {
 	t.Parallel()
@@ -7638,8 +7687,8 @@ func TestDaemonNativeTools(t *testing.T) {
 		}
 	})
 
-	t.Run("Should keep unrelated role edits pending after native config writes", func(t *testing.T) {
-		t.Parallel()
+	newLiveConfig := func(t *testing.T) (compozyconfig.HomePaths, *toolspkg.RuntimeRegistry, settingspkg.Service, func() compozyconfig.Config) {
+		t.Helper()
 		ctx := t.Context()
 		home := testHomePaths(t)
 		db := openDaemonTestGlobalDB(t)
@@ -7665,6 +7714,90 @@ func TestDaemonNativeTools(t *testing.T) {
 			}
 			return cfg
 		}
+		return home, registry, svc, active
+	}
+	for _, path := range []string{"worktrees.clone_checkouts", "worktrees.clone_child_checkouts"} {
+		t.Run("Should apply only the live change to "+path, func(t *testing.T) {
+			t.Parallel()
+			home, registry, _, active := newLiveConfig(t)
+			if !active().Worktrees.CloneCheckouts {
+				t.Fatal("expected shared checkouts by default")
+			}
+			call := func(id toolspkg.ToolID, key string) toolspkg.ToolResult {
+				t.Helper()
+				input := map[string]any{"path": key}
+				if id != toolspkg.ToolIDConfigGet {
+					input["scope"] = "user"
+				}
+				if id == toolspkg.ToolIDConfigSet {
+					input["value"] = false
+				}
+				data, err := json.Marshal(input)
+				if err != nil {
+					t.Fatal(err)
+				}
+				result, err := registry.Call(
+					t.Context(),
+					toolspkg.Scope{Operator: true},
+					toolspkg.CallRequest{ToolID: id, Input: data},
+				)
+				if err != nil {
+					t.Fatalf("%s %s: %v", id, key, err)
+				}
+				requireNativeStructuredContains(t, result, []byte(`"path":"`+key+`"`))
+				return result
+			}
+			set := call(toolspkg.ToolIDConfigSet, path)
+			requireNativeStructuredContains(t, set, []byte(`"applied":true`))
+			requireNativeStructuredContains(t, set, []byte(`"lifecycle":"live"`))
+			if active().Worktrees.CloneCheckouts {
+				t.Fatal("set did not disable shared checkouts")
+			}
+			for _, read := range []string{"worktrees.clone_checkouts", "worktrees.clone_child_checkouts"} {
+				result := call(toolspkg.ToolIDConfigGet, read)
+				requireNativeStructuredContains(t, result, []byte(`"value":false`))
+			}
+
+			// The saved key can predate the command alias.
+			if err := os.WriteFile(
+				home.ConfigFile,
+				[]byte("[worktrees]\nclone_child_checkouts = false\n"),
+				0o600,
+			); err != nil {
+				t.Fatal(err)
+			}
+			unset := call(toolspkg.ToolIDConfigUnset, path)
+			requireNativeStructuredContains(t, unset, []byte(`"applied":true`))
+			requireNativeStructuredContains(t, unset, []byte(`"deleted":true`))
+			if !active().Worktrees.CloneCheckouts {
+				t.Fatal("unset did not restore shared checkouts")
+			}
+			again := call(toolspkg.ToolIDConfigUnset, path)
+			requireNativeStructuredContains(t, again, []byte(`"deleted":false`))
+
+			if err := os.WriteFile(
+				home.ConfigFile,
+				[]byte("[roles.action_review]\nenabled = false\n"),
+				0o600,
+			); err != nil {
+				t.Fatal(err)
+			}
+			pending := call(toolspkg.ToolIDConfigSet, path)
+			requireNativeStructuredContains(t, pending, []byte(`"applied":false`))
+			if cfg := active(); !cfg.Worktrees.CloneCheckouts || !cfg.Roles.ActionReview.Enabled {
+				t.Fatal("config set applied a pending change")
+			}
+			saved, err := compozyconfig.LoadGlobalConfig(home)
+			if err != nil || saved.Worktrees.CloneCheckouts || saved.Roles.ActionReview.Enabled {
+				t.Fatalf("pending edits did not persist: %v", err)
+			}
+		})
+	}
+
+	t.Run("Should keep unrelated role edits pending after native config writes", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		home, registry, svc, active := newLiveConfig(t)
 		initial := active()
 		if !initial.Roles.ActionReview.Enabled {
 			t.Fatal("expected action review to start enabled")

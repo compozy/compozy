@@ -17,8 +17,8 @@ func worktreeToolSurfaceMutableConfigKinds() map[string]ValueKind {
 
 // CanonicalToolConfigPath translates the command alias. Remove in v0.10.0.
 func CanonicalToolConfigPath(path []string) []string {
-	if len(path) == 2 && path[0] == "worktrees" && path[1] == releasedWorktreeCloneKey {
-		return []string{"worktrees", worktreeCloneKey}
+	if len(path) == 2 && path[0] == worktreesConfigKey && path[1] == releasedWorktreeCloneKey {
+		return []string{worktreesConfigKey, worktreeCloneKey}
 	}
 	return path
 }
@@ -31,7 +31,7 @@ func WarnDeprecatedToolConfigPath(path string) {
 }
 
 func addWorktreeCloneCompatibilityView(cfg *Config, values map[string]any) {
-	if worktrees, ok := values["worktrees"].(map[string]any); ok {
+	if worktrees, ok := values[worktreesConfigKey].(map[string]any); ok {
 		worktrees[releasedWorktreeCloneKey] = cfg.Worktrees.CloneCheckouts
 	}
 }
