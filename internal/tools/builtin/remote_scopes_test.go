@@ -167,6 +167,7 @@ func TestForwardableCallerInventory(t *testing.T) {
 			toolspkg.ToolIDSessionCompact,
 			toolspkg.ToolIDSessionComputerMoveStatus,
 			toolspkg.ToolIDSessionContinue,
+			toolspkg.ToolIDSessionContinueInterrupted,
 			toolspkg.ToolIDSessionCreate,
 			toolspkg.ToolIDSessionDescribe,
 			toolspkg.ToolIDSessionEvents,
@@ -337,7 +338,8 @@ func TestSessionComputerScopes(t *testing.T) {
 		t.Parallel()
 		for id, d := range descriptors {
 			switch id {
-			case toolspkg.ToolIDSessionContinue, toolspkg.ToolIDSessionFork, toolspkg.ToolIDSessionWait,
+			case toolspkg.ToolIDSessionContinue, toolspkg.ToolIDSessionContinueInterrupted,
+				toolspkg.ToolIDSessionFork, toolspkg.ToolIDSessionWait,
 				toolspkg.ToolIDSessionClarifyAnswer, "compozy__session_messages":
 			default:
 				if !strings.HasPrefix(id.String(), "compozy__agent_instance_") {

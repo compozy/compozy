@@ -82,7 +82,7 @@ func (g *SessionRepo) RestartCounts(ctx context.Context, id string) (store.Resta
 	}
 	for _, row := range rows {
 		switch row.Outcome {
-		case "continued":
+		case store.InterruptionContinued:
 			counts.Continued = row.Total
 		case "relaunched":
 			counts.Relaunched = row.Total
@@ -90,9 +90,9 @@ func (g *SessionRepo) RestartCounts(ctx context.Context, id string) (store.Resta
 			counts.Reopened = row.Total
 		case "ended":
 			counts.Ended = row.Total
-		case "needs_you":
+		case store.InterruptionNeedsYou:
 			counts.NeedsYou = row.Total
-		case "pending":
+		case store.RestartItemPending:
 			counts.Pending = row.Total
 		}
 	}

@@ -5232,3 +5232,112 @@ func TestGlobalDBProjectDeclarationMigration(t *testing.T) {
 		}
 	})
 }
+
+// IT-005. The repository must reject a stale upgrade result and keep open work after pruning.
+func TestRestartInterruptionUpgradeRecovery(t *testing.T) {
+	t.Parallel()
+	ctx := globalMigrationTestContext(t)
+	path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+	prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00294_schema.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	func() {
+		defer func() {
+			if err := prior.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
+		if err := bindGlobalMigrationFixtureTelemetry(ctx, prior, path); err != nil {
+			t.Fatal(err)
+		}
+		const stamp = "2026-12-01T00:00:00Z"
+		if _, err := prior.ExecContext(ctx, `INSERT INTO sessions
+ (id,profile_id,agent_name,scope,workspace_id,state,session_type,
+  stop_reason,stop_actor,stop_detail,created_at,updated_at)
+ VALUES ('daemon',?,'coder','global','','stopped','user','user_canceled','daemon','daemon stopped by user',?,?),
+        ('restart',?,'coder','global','','stopped','user','shutdown','daemon','daemon shutdown',?,?)`,
+			store.DefaultProfileID, stamp, stamp, store.DefaultProfileID, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}()
+	db, err := openGlobalMigrationUpgrade(t, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := db.Close(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
+	if _, err := db.DB().ExecContext(ctx,
+		"UPDATE session_interruptions SET state='held',turn_id='turn-1' WHERE session_id='restart'"); err != nil {
+		t.Fatal(err)
+	}
+	checkRestartUpgradeFence(t, ctx, db)
+	checkRestartHistoryRetention(t, ctx, db)
+}
+
+func checkRestartUpgradeFence(t *testing.T, ctx context.Context, db *GlobalDB) {
+	t.Helper()
+	rows, err := db.UncheckedInterruptions(ctx)
+	if err != nil || len(rows) != 1 || rows[0].SessionID != "daemon" {
+		t.Fatalf("remaining batch = %+v, %v", rows, err)
+	}
+	if _, err := db.DB().ExecContext(ctx, "UPDATE sessions SET stop_seq=stop_seq+1 WHERE id='daemon'"); err != nil {
+		t.Fatal(err)
+	}
+	update := store.InterruptionUpdate{
+		UncheckedID: rows[0].ID, SessionState: "stopped", StopReason: store.StopUserCanceled,
+		StopActor: "daemon", StopDetail: "daemon stopped by user",
+	}
+	update.SessionID = "daemon"
+	if err := db.ProjectInterruption(ctx, update); err != nil {
+		t.Fatal(err)
+	}
+	current, err := db.SessionInterruption(ctx, "daemon", "")
+	if err != nil || current == nil || *current != rows[0] {
+		t.Fatalf("stale check changed the session: %+v, %v", current, err)
+	}
+	if err := db.DB().
+		QueryRowContext(ctx, "SELECT stop_seq FROM sessions WHERE id='daemon'").
+		Scan(&update.StopSeq); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ProjectInterruption(ctx, update); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := db.UncheckedInterruptions(ctx); err != nil || len(rows) != 0 {
+		t.Fatalf("remaining upgrade rows = %+v, %v", rows, err)
+	}
+}
+
+func checkRestartHistoryRetention(t *testing.T, ctx context.Context, db *GlobalDB) {
+	t.Helper()
+	for i := range 51 {
+		restart := store.DaemonRestart{ID: fmt.Sprintf("rst-%d", i), Kind: "system"}
+		if err := db.OpenRestart(ctx, restart); err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			if err := db.AttachRestartInterruptions(ctx, restart.ID, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	row, err := db.SessionInterruption(ctx, "restart", "")
+	if err != nil || row == nil || row.RestartID != "rst-0" || row.State != "held" {
+		t.Fatalf("pruning lost open work: %+v, %v", row, err)
+	}
+	row.State, row.Reason = "needs_you", "interruption_too_old"
+	if err := db.ProjectInterruption(ctx, store.InterruptionUpdate{SessionInterruption: *row}); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := db.DB().
+		QueryRowContext(ctx, "SELECT count(*) FROM daemon_restarts").
+		Scan(&count); err != nil ||
+		count != 50 {
+		t.Fatalf("retained restarts = %d, %v", count, err)
+	}
+}

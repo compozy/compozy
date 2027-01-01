@@ -208,6 +208,7 @@ func TestSessionRowPublication(t *testing.T) {
 		ws := registerWorkspaceForGlobalTests(t, db, "reconcile", t.TempDir())
 		f := newSavedCatalog(t, db, ws)
 		at := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+		// A missing stop reason must not force the saved catalog to read the full SQL page.
 		info := sessionInfoForWorkspaceStateIndexTest("saved", ws, "stopped", at)
 		if err := db.RegisterSession(t.Context(), &info); err != nil {
 			t.Fatal(err)

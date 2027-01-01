@@ -15,24 +15,33 @@ const sessionCatalogDisplayTitleExpression = `(CASE WHEN trim(COALESCE(name, '')
  AND trim(name) <> id AND trim(name) <> trim(agent_name)
  THEN trim(name) ELSE 'New session' END)`
 
+const sessionCatalogPrefix = "sessions."
+
 const sessionCatalogNameExpression = "compozy_unicode_lower(" + sessionCatalogDisplayTitleExpression + ")"
 
 // Match the first pending row used by QuotaWaitForSession. Ignore inputs from a prior queue generation.
-var stoppedQuotaWaitSQL = `(CASE WHEN sessions.state = 'stopped' THEN COALESCE((
+func stoppedQuotaWaitSQL(owner string) string {
+	return `(CASE WHEN ` + owner + `state = 'stopped' THEN COALESCE((
  SELECT json_extract(q.quota_wait_json, '$.attempt') < ` + strconv.Itoa(store.SessionQuotaRefusalLimit) + `
- FROM session_input_queue q WHERE q.session_id = sessions.id AND q.session_generation = sessions.input_generation
+ FROM session_input_queue q WHERE q.session_id = ` + owner + `id
+ AND q.session_generation = ` + owner + `input_generation
  AND q.quota_wait_json IS NOT NULL AND q.status IN ('queued','dispatching')
  ORDER BY q.enqueued_at, q.id LIMIT 1), 0) ELSE 0 END)`
+}
 
 // This expression follows session.CanonicalBadge precedence for durable snapshots.
 // Health/supervision are runtime overlays and are applied by the manager before paging.
 func sessionCatalogBadgeSQL(prefix string) string {
+	owner := prefix
+	if owner == "" {
+		owner = sessionCatalogPrefix
+	}
 	visible := prefix + "blocker_ack_revision < " + prefix + "blocker_revision AND "
 	daemonStop := prefix + "state = 'stopped' AND (" + prefix + "stop_reason = 'shutdown' OR (" + prefix +
 		"stop_reason = 'user_canceled' AND trim(" + prefix + "stop_actor) = 'daemon' AND trim(" +
 		prefix + "stop_detail) = 'daemon stopped by user'))"
 	interruption := "(SELECT si.state FROM session_interruptions si " +
-		"WHERE si.session_id = sessions.id AND si.state NOT IN ('continued','closed'))"
+		"WHERE si.session_id = " + owner + "id AND si.state NOT IN ('continued','closed'))"
 	attention := prefix + "archived_at IS NULL AND " + prefix + "parked_at IS NULL AND (" +
 		prefix + "blocker_revision = 0 OR " + prefix + "blocker_ack_revision < " + prefix + "blocker_revision)"
 	return `(CASE
@@ -41,7 +50,8 @@ func sessionCatalogBadgeSQL(prefix string) string {
  NOT IN ('', '` + string(store.FailureCanceled) + `') THEN (CASE WHEN ` + prefix + `failure_seen_at IS NULL THEN 'failed'
  WHEN ` + visible + prefix + `pending_credential_count > 0 THEN 'waiting-for-auth'
  WHEN ` + prefix + `later_returned_at IS NOT NULL THEN 'needs-attention' ELSE 'stopped' END)
- WHEN ` + stoppedQuotaWaitSQL + ` AND ` + prefix + `later_returned_at IS NULL THEN 'waiting'
+ WHEN ` + stoppedQuotaWaitSQL(owner) + ` THEN
+ (CASE WHEN ` + prefix + `later_returned_at IS NOT NULL THEN 'needs-attention' ELSE 'waiting' END)
  WHEN (` + daemonStop + ` OR ` + prefix + `state <> 'stopped') AND ` + interruption + ` IS NOT NULL THEN
  (CASE ` + interruption + ` WHEN 'asking' THEN CASE WHEN ` + attention + ` THEN 'waiting-for-input' ELSE 'idle' END
  WHEN 'needs_you' THEN CASE WHEN ` + attention + ` THEN 'needs-attention' ELSE 'idle' END
@@ -66,7 +76,7 @@ func sessionCatalogBadgeSQL(prefix string) string {
 
 var (
 	sessionCatalogBadgeExpression          = sessionCatalogBadgeSQL("")
-	sessionCatalogQualifiedBadgeExpression = sessionCatalogBadgeSQL("sessions.")
+	sessionCatalogQualifiedBadgeExpression = sessionCatalogBadgeSQL(sessionCatalogPrefix)
 )
 
 func sessionCatalogAttentionCursorClause(
