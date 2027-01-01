@@ -49,8 +49,8 @@ export function AutomaticLimitField({
     <div className="flex flex-col items-end gap-1" data-testid={testId}>
       <div className="flex items-center gap-2">
         <label className="text-eyebrow text-muted-foreground" htmlFor={controlId}>
-          {m.computers_automatic_limit({}, { locale })}
-          <span className="sr-only"> · {computerName}</span>
+          {m.computers_automatic_limit({}, { locale })}{" "}
+          <span className="sr-only">· {computerName}</span>
         </label>
         {editable ? (
           <AutomaticLimitInput {...control} draft={draft} />

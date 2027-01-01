@@ -24,8 +24,8 @@ export function AddProjectAction({ state, subject, onAdd }: AddProjectActionProp
         role="status"
       >
         <StateGlyph size="sm" state="running" />
-        {m.computers_adding_project({}, { locale })}
-        <span className="sr-only"> · {subject}</span>
+        {m.computers_adding_project({}, { locale })}{" "}
+        <span className="sr-only">· {subject}</span>
       </span>
     );
   }
@@ -33,8 +33,8 @@ export function AddProjectAction({ state, subject, onAdd }: AddProjectActionProp
     <Button className="shrink-0" onClick={onAdd} size="xs" type="button" variant="outline">
       {state.status === "failed"
         ? m.computers_try_again({}, { locale })
-        : m.computers_add_project({}, { locale })}
-      <span className="sr-only"> · {subject}</span>
+        : m.computers_add_project({}, { locale })}{" "}
+      <span className="sr-only">· {subject}</span>
     </Button>
   );
 }
