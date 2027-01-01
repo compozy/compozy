@@ -7,6 +7,7 @@ import {
 
 import type {
   HookCatalogFilter,
+  RestartScope,
   SettingsApplyRecordsFilter,
   SettingsAttentionFilter,
   SettingsCmdPaletteFilter,
@@ -39,6 +40,7 @@ export function settingsKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
   const mcpLists = () => [...mcpRoot(), "list"] as const;
   const sections = () => [...all, "section"] as const;
   const section = (name: SettingsSectionKey) => [...sections(), name] as const;
+  const restartScheduleRoot = () => [...all, "restart-schedule"] as const;
 
   return {
     all,
@@ -51,6 +53,11 @@ export function settingsKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
     mcpLists,
     sections,
     section,
+    restartImpact: (scope: RestartScope) =>
+      [...all, "restart-impact", scope.profile ?? "", scope.all_profiles ?? false] as const,
+    restartScheduleRoot,
+    restartSchedule: (scope: RestartScope) =>
+      [...restartScheduleRoot(), scope.profile ?? "", scope.all_profiles ?? false] as const,
   };
 }
 
@@ -180,6 +187,7 @@ export const settingsKeys = {
 
   restartRoot: () => [...settingsKeys.all, "restart"] as const,
   restartStatus: (operationId: string) => [...settingsKeys.restartRoot(), operationId] as const,
+  restartTrigger: () => [...settingsKeys.restartRoot(), "trigger"] as const,
 
   applyRoot: () => [...settingsKeys.all, "apply"] as const,
   applyRecords: (filter: SettingsApplyRecordsFilter = {}) =>

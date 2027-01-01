@@ -8,6 +8,8 @@ export interface MenubarUpdateModel {
   state: ProductUpdateIndicatorState;
   /** Absent when this install cannot update itself in place. */
   onUpdate?: () => void;
+  /** The version on offer, when it is known. */
+  version?: string | null;
 }
 
 export interface MenubarUpdateIndicatorProps {
@@ -39,9 +41,9 @@ const UPDATING_CLASS = `${OFFER_CLASS} disabled:text-fg`;
  * the time. The offer is rimmed by `StarBorder` so it cannot be missed: its
  * glows travel only while the update is offered, the running update keeps the
  * still rim, and a failure drops the rim for the danger pill. Clicking the
- * offer updates CompozyOS in place: the daemon runs one operation over every
- * part of the product and the app restarts on the new version by itself. The
- * runtime/app split never reaches this control.
+ * offer shows what the update does to the work that runs now. The daemon then
+ * runs one operation over every part of the product and the app restarts on the
+ * new version by itself. The runtime/app split never reaches this control.
  */
 export function MenubarUpdateIndicator({
   state,

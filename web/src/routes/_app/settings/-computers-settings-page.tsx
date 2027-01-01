@@ -1,11 +1,13 @@
 import type { Locale } from "@compozy/i18n";
+import * as restart from "@compozy/i18n/messages/restart";
 import * as m from "@compozy/i18n/messages/web_routes";
 import { useLocale } from "@compozy/i18n/react";
-import { use } from "react";
+import { use, useState } from "react";
 import { Plus } from "@compozy/ui/icons";
 
 import { Button } from "@compozy/ui";
 
+import { notifyUser } from "@/lib/user-feedback";
 import {
   AccountGraceSignInPrompt,
   AccountRevokeDeviceDialog,
@@ -24,9 +26,11 @@ import {
   RemoveComputerDialog,
   RemoteLinkActivation,
   useComputersSettingsPage,
+  type ComputerFixture,
 } from "@/systems/computers";
 import { OsShellContext } from "@/systems/os";
 import {
+  RestartImpactDialog,
   SettingsPageFrame,
   SettingsPageState,
   SettingsRenameDialog,
@@ -50,6 +54,8 @@ export function ComputersSettingsPage() {
   const view = useComputersSettingsPage({
     openTerminalWindow: spec => shell?.coordinator.userOpen(spec),
   });
+
+  const [update, setUpdate] = useState<{ computer: ComputerFixture; open: boolean } | null>(null);
 
   useSettingsTopbar({
     actions:
@@ -185,9 +191,7 @@ export function ComputersSettingsPage() {
             void view.selectedProviders.signInProvider(provider, command);
           }}
           onStartUpdate={() => {
-            if (view.selectedComputer) {
-              void view.handleStartUpdate(view.selectedComputer);
-            }
+            if (view.selectedComputer) setUpdate({ computer: view.selectedComputer, open: true });
           }}
           onToggleScope={(scope, next) => {
             if (view.selectedComputer) {
@@ -200,6 +204,30 @@ export function ComputersSettingsPage() {
           providersLoading={view.selectedProviders.isLoading}
           showRouteReorder={false}
           signingInProviderId={view.selectedProviders.signingInProviderId}
+        />
+      ) : null}
+
+      {update ? (
+        <RestartImpactDialog
+          onNow={async () => {
+            // The details panel follows the update, so the dialog does not wait for its end.
+            void view.handleStartUpdate(update.computer);
+          }}
+          onOpenChange={open => setUpdate({ ...update, open })}
+          onWaiting={() =>
+            notifyUser({
+              message: restart.restart_computer_updates_when_idle(
+                { computer: update.computer.name },
+                { locale }
+              ),
+              tone: "success",
+            })
+          }
+          open={update.open}
+          target={{
+            request: { action: "update", targets: ["runtime"] },
+            computer: { id: update.computer.id, name: update.computer.name },
+          }}
         />
       ) : null}
 

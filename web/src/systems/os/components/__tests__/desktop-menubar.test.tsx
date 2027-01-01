@@ -48,6 +48,8 @@ import {
   pendingApproverFixture,
   signingContextFixture,
 } from "@/systems/credentials/mocks/fixtures";
+import { settingsKeys } from "@/systems/settings";
+import { scheduledRestartFixture } from "@/systems/settings/mocks";
 import { runtimeIdentityOptions, type RuntimeIdentityPayload } from "@/systems/status";
 import { runtimeIdentityFixture } from "@/systems/status/mocks/fixtures";
 import { DesktopMenubar } from "../desktop-menubar";
@@ -97,8 +99,10 @@ vi.mock("../../hooks/use-menubar-actions", () => ({
   }),
 }));
 
+const jumpToSession = vi.hoisted(() => vi.fn());
+
 vi.mock("../../hooks/use-attention-jump", () => ({
-  useAttentionJump: () => vi.fn(),
+  useAttentionJump: () => jumpToSession,
 }));
 
 vi.mock("../../hooks/use-open-target", () => ({
@@ -498,6 +502,34 @@ describe("DesktopMenubar tray", () => {
     expect(expanded).toHaveAttribute("aria-expanded", "true");
     await user.click(expanded);
     expect(onOverlayOpenChange).toHaveBeenLastCalledWith("desktops", false);
+  });
+
+  it("Should show what a scheduled restart waits for and open that session", async () => {
+    const user = userEvent.setup();
+    renderMenubar({
+      seed: queryClient =>
+        queryClient.setQueryData(
+          settingsKeys.forComputer().restartSchedule({ profile: "default" }),
+          {
+            supported: true,
+            schedule: { ...scheduledRestartFixture, hidden: { items: 1 } },
+          }
+        ),
+    });
+
+    expect(screen.queryByTestId("os-menubar-update")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Restarts when idle" }));
+    const details = await screen.findByTestId("os-menubar-restart-wait-details");
+    expect(details).toHaveTextContent("Agent working · docs-site");
+    expect(details).toHaveTextContent("1 more item belongs to other profiles.");
+
+    await user.click(within(details).getByRole("button", { name: /Translate the update page/ }));
+    expect(jumpToSession).toHaveBeenCalledWith({
+      sessionId: "sess_translate",
+      workspaceId: "ws_docs",
+      reuseSessionWindow: true,
+    });
+    await waitFor(() => expect(screen.queryByTestId("os-menubar-restart-wait-details")).toBeNull());
   });
 
   it("Should leave Settings out of the tray and every tray control outside the menubars", () => {
