@@ -2,19 +2,27 @@ package core
 
 import (
 	"context"
+	"io"
+	"net/http"
 	"slices"
+	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/admission"
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/computers"
 	"github.com/compozy/compozy/internal/config"
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
 	"github.com/compozy/compozy/internal/modelcatalog"
 	"github.com/compozy/compozy/internal/providerusage"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/settings"
 	"github.com/compozy/compozy/internal/skills"
+	"github.com/compozy/compozy/internal/uilocale"
 	"github.com/compozy/compozy/internal/workspace"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 func TestHostResources(t *testing.T) {
@@ -194,7 +202,7 @@ func TestHostCapacity(t *testing.T) {
 			t.Fatal(cache.request, result)
 		}
 	})
-	t.Run("Should distinguish unknown and pressured resources", func(t *testing.T) {
+	t.Run("Should distinguish unknown and pressured resources [UT-007]", func(t *testing.T) {
 		t.Parallel()
 		r := contract.HostResourcesResponse{Agents: contract.HostAgentSlots{Limit: 1}}
 		if hostResourceState(&r) != hostAvailable {
@@ -241,4 +249,93 @@ func (s *hostCapacityCache) ListCollection(
 			},
 		},
 	}, nil
+}
+
+func TestPlacementProtocol(t *testing.T) {
+	t.Parallel()
+	t.Run("Should skip an old identity before it discloses the project [IT-012]", func(t *testing.T) {
+		t.Parallel()
+		h := BaseHandlers{Computers: remoteComputerStub{roundTrip: func(r *http.Request) (*http.Response, error) {
+			if r.Method != http.MethodGet || r.URL.Path != "/api/status/identity" || r.Body != http.NoBody {
+				t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+			}
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(`{"capabilities":["session_move/1"]}`)),
+			}, nil
+		}}}
+		candidate := computers.PlacementCandidate{ComputerID: "old", Preference: 50}
+		h.placementCapacity(t.Context(), computers.PlacementRequest{RepositoryKey: "private"}, &candidate)
+		if candidate.State != computers.UpdateRequired {
+			t.Fatalf("old computer = %+v", candidate)
+		}
+	})
+	t.Run("Should limit a silent linked computer to one preview deadline [IT-012]", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			start := time.Now()
+			h := BaseHandlers{Computers: remoteComputerStub{roundTrip: func(r *http.Request) (*http.Response, error) {
+				<-r.Context().Done()
+				return nil, r.Context().Err()
+			}}}
+			service := h.PlacementService()
+			service.Candidates = func(context.Context, computers.PlacementRequest) ([]computers.PlacementCandidate, error) {
+				return []computers.PlacementCandidate{
+					{ComputerID: "offline", Preference: 50},
+					{ComputerID: "silent", Preference: 50},
+				}, nil
+			}
+			d, err := service.Preview(t.Context(), computers.PlacementRequest{})
+			if err == nil || time.Since(start) != 2*time.Second || d.Candidates[0].State != computers.NoAnswer ||
+				d.Candidates[1].State != computers.NoAnswer {
+				t.Fatalf("preview after %v: %+v, %v", time.Since(start), d, err)
+			}
+		})
+	})
+	t.Run("Should preserve a confirmed session through a lost worktree response [IT-002]", func(t *testing.T) {
+		t.Parallel()
+		var replays sessionCreateReplays
+		now := time.Unix(1000, 0)
+		key := sessionCreateKey{deviceID: "controller", id: "key"}
+		request := contract.CreateSessionRequest{
+			Workspace:   "ws",
+			NewWorktree: &contract.NewSessionWorktreeRequest{Name: "topic"},
+		}
+		_, owner, err := replays.claim(t.Context(), key, request, now)
+		if err != nil || !owner {
+			t.Fatal(err)
+		}
+		replays.settle(key, &session.Info{ID: "one"}, "", now, sessionCreateTTL(true))
+		retry := now.Add(worktree.MoveProjectTimeout + 10*time.Minute - time.Second)
+		got, owner, err := replays.claim(t.Context(), key, request, retry)
+		if err != nil || owner || got.sessionID != "one" {
+			t.Fatalf("late replay = %+v, %v", got, err)
+		}
+	})
+	t.Run("Should keep only a matching pressure cause on the link [UT-007]", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			reason, cause string
+			valid         bool
+		}{
+			{placementLocalPressure, hostCPUBusy, true}, {placementLocalPressure, hostMemoryBusy, true},
+			{placementLocalPressure, "unknown", false}, {"local_full", hostMemoryBusy, false},
+			{"local_checkout_state", "no_origin", false},
+		} {
+			input := &contract.SessionPlacementInput{Reason: tc.reason, Cause: tc.cause}
+			if validPlacementCause(input) != tc.valid {
+				t.Errorf("cause = %+v", input)
+			}
+		}
+		h := BaseHandlers{}
+		req := contract.CreateSessionRequest{
+			Placed: &contract.SessionPlacementInput{Reason: placementLocalPressure, Cause: hostMemoryBusy},
+		}
+		stored := h.createdPlacement(&req, materializedSessionWorktree{})
+		english := sessionPlacement(uilocale.English, stored)
+		portuguese := sessionPlacement(uilocale.Portuguese, stored)
+		if english.Cause != hostMemoryBusy || english.Message != "This computer is low on memory." ||
+			portuguese.Message != "Este computador tem pouca memória livre." {
+			t.Fatal(english, portuguese)
+		}
+	})
 }

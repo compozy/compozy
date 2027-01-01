@@ -2079,6 +2079,7 @@ func TestRuntimeIdentityHandlerStaysIndependentFromRuntimeAggregation(t *testing
 					contract.CapabilityCredentials,
 					contract.CapabilitySessionRows,
 					contract.CapabilityToolDetails,
+					"placement/1",
 				},
 			) {
 			t.Fatalf("identity capabilities = %v, error = %v", capabilities, err)

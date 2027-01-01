@@ -16,7 +16,11 @@ func TestSlotLedger(t *testing.T) {
 		t.Parallel()
 		now := time.Unix(1000, 0)
 		s := &Session{ID: "slow", State: StateStarting}
-		m := &Manager{agentLimit: newAgentLimit(1), now: func() time.Time { return now }, sessions: map[string]*Session{s.ID: s}}
+		m := &Manager{
+			agentLimit: newAgentLimit(1),
+			now:        func() time.Time { return now },
+			sessions:   map[string]*Session{s.ID: s},
+		}
 		_, held := m.tryAgentSlot(1)
 		if !held {
 			t.Fatal("initial slot unavailable")

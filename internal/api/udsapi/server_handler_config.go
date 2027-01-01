@@ -65,6 +65,7 @@ func (s *Server) handlerDependencies() *handlerConfig {
 		contextWindowResolver: s.contextWindowResolver,
 		modelCatalog:          s.modelCatalog,
 		account:               s.account, remote: s.remote, computers: s.computers,
+		sessionCreateRegistry: s.sessionCreateRegistry,
 		providerProxy:         s.providerProxy,
 		providerUsage:         s.providerUsage,
 		providerAdapters:      s.providerAdapters,

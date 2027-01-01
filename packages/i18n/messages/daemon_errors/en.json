@@ -1,4 +1,5 @@
 {
+    "daemon_errors_session_create_unconfirmed": "The computer did not confirm the new session. Check its sessions before you try again.",
     "daemon_errors_provider_proxy_status": "Check the provider proxy state.",
     "daemon_errors_provider_proxy_checking": "Checking the provider proxy.",
     "daemon_errors_provider_proxy_management_key_missing": "The provider proxy has no management key. Add the management key to test accounts and see limits.",

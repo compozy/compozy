@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/computers"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/version"
 	"github.com/gin-gonic/gin"
@@ -30,6 +31,7 @@ func (h *BaseHandlers) GetRuntimeIdentity(c *gin.Context) {
 			remoteproto.SessionMoveAddDirTokensCapability,
 		)
 	}
+	capabilities = append(capabilities, computers.PlacementProtocol)
 	c.JSON(http.StatusOK, contract.RuntimeIdentityPayload{
 		SchemaVersion: contract.StatusSchemaVersion,
 		Capabilities:  capabilities,

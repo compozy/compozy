@@ -1,88 +1,304 @@
 package core
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/json/v2"
-	"fmt"
+	"errors"
+	"io"
+	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/computers"
 	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/session"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
 const (
+	hostExecutionOff         = "local_execution_disabled"
+	hostCPUBusy              = "cpu_busy"
+	hostMemoryBusy           = "memory_busy"
+	hostNotPermitted         = "not_permitted"
+	placementLocalPressure   = "local_pressure"
 	placementWorkspacesPath  = "/api/workspaces?include_repository=true"
 	maxComputerResponseBytes = 4 << 20
 )
 
 func (h *BaseHandlers) PreviewComputerPlacement(c *gin.Context) {
-	if !h.computersReady(c) {
-		return
-	}
 	var input contract.ComputerPlacementRequest
-	if err := decodeStrictJSONBody(c, &input); err != nil || strings.TrimSpace(input.Workspace) == "" {
+	if err := decodeStrictJSONBody(c, &input); err != nil {
 		invalidComputerBody(c)
 		return
 	}
-	result, err := h.computerPlacement(c.Request.Context(), input)
-	h.computerResult(c, http.StatusOK, result, err)
+	req := contract.CreateSessionRequest{
+		Computer: computers.AutoPlacement, Workspace: input.Workspace, ProjectComputerID: input.ProjectComputerID,
+		AgentName: input.AgentName, PlacementRuntime: input.PlacementRuntime, Worktree: input.Worktree,
+		NewWorktree: input.NewWorktree, FolderID: input.FolderID, ParentSessionID: input.ParentSessionID,
+	}
+	if err := h.validateCreateSessionRequest(req); err != nil {
+		invalidComputerBody(c)
+		return
+	}
+	if !h.validateAutoSessionCaller(c, &req) {
+		return
+	}
+	inputScope, err := h.resolveProfileMutationSelection(c)
+	if err != nil {
+		h.respondProfileReadScopeError(c, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), computers.PlacementTimeout)
+	defer cancel()
+	r, err := h.SessionPlacementRequest(ctx, &req, inputScope.ProfileName)
+	if err != nil {
+		h.computerResult(c, 0, nil, err)
+		return
+	}
+	d, err := h.PlacementService().Preview(ctx, r)
+	if err != nil {
+		h.computerResult(c, 0, nil, err)
+		return
+	}
+	c.JSON(http.StatusOK, placementPreview(c, d))
 }
 
-func (h *BaseHandlers) computerPlacement(
-	ctx context.Context, req contract.ComputerPlacementRequest,
-) (contract.ComputerPlacementResponse, error) {
-	settings := h.Computers.LocalSettings()
-	if !settings.LoadBalancing {
-		return contract.ComputerPlacementResponse{}, computers.NoEligibleComputer(
-			map[string]string{computers.AutoPlacement: "load_balancing_disabled"},
-		)
+func (h *BaseHandlers) SessionPlacementRequest(
+	ctx context.Context,
+	req *contract.CreateSessionRequest,
+	profile string,
+) (computers.PlacementRequest, error) {
+	var r computers.PlacementRequest
+	if !h.Computers.LocalSettings().LoadBalancing {
+		return r, computers.NoEligibleComputer(map[string]string{computers.AutoPlacement: "load_balancing_disabled"})
 	}
+	ctx, cancel := context.WithTimeout(ctx, computers.PlacementTimeout)
+	defer cancel()
+	r.ProbeDeadline, _ = ctx.Deadline()
+	r.ProjectComputerID = cmp.Or(req.ProjectComputerID, computers.LocalID)
+	r.RepositoryKey, r.WorkspaceID = h.placementProject(ctx, r.ProjectComputerID, req.Workspace)
+	if r.RepositoryKey == "" {
+		return r, computers.NoEligibleComputer(map[string]string{string(r.ProjectComputerID): hostProjectMissing})
+	}
+	r.RequestID = rand.Text()
+	r.ProfileID = profile
+	r.Agent = strings.TrimSpace(req.AgentName)
+	r.NewWorktree = req.NewWorktree != nil
+	if req.PlacementRuntime != nil {
+		r.Provider = strings.TrimSpace(req.PlacementRuntime.Provider)
+		r.Model = strings.TrimSpace(req.PlacementRuntime.Model)
+	}
+	if req.Worktree != "" || req.FolderID != "" || req.ParentSessionID != "" {
+		r.StayLocal = computers.LocalResource
+	}
+	return r, nil
+}
+
+func (h *BaseHandlers) PlacementService() computers.PlacementService {
+	return computers.PlacementService{
+		Candidates: h.placementCandidates,
+		Capacity:   h.placementCapacity,
+		Acquire:    h.acquirePlacement,
+	}
+}
+
+func (h *BaseHandlers) placementCandidates(
+	ctx context.Context,
+	_ computers.PlacementRequest,
+) ([]computers.PlacementCandidate, error) {
+	settings := h.Computers.LocalSettings()
 	views, err := h.Computers.List(ctx)
 	if err != nil {
-		return contract.ComputerPlacementResponse{}, err
+		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	projectHost := cmp.Or(req.ProjectComputerID, computers.LocalID)
-	project, sourceWorkspace := h.placementProject(ctx, projectHost, req.Workspace)
-	if project == "" {
-		return contract.ComputerPlacementResponse{}, computers.NoEligibleComputer(
-			map[string]string{string(projectHost): "project_not_found"},
+	local := computers.PlacementCandidate{
+		ComputerID: computers.LocalID,
+		Name:       cmp.Or(h.Computers.LocalDescriptor().Name, "This computer"),
+		Preference: settings.LocalLoadBalancingWeight,
+	}
+	if !settings.LocalRunAgents {
+		local.State = hostExecutionOff
+	}
+	candidates := []computers.PlacementCandidate{local}
+	for i := range views {
+		v := &views[i]
+		candidate := computers.PlacementCandidate{ComputerID: v.ID, Name: v.Name, Preference: v.Weight}
+		switch {
+		case !v.Enabled:
+			candidate.State = "computer_disabled"
+		case v.Weight == 0:
+			candidate.State = "manual_only"
+		case v.RouteInUse == nil:
+			candidate.State = "computer_offline"
+		}
+		candidates = append(candidates, candidate)
+	}
+	return candidates, nil
+}
+
+func (h *BaseHandlers) placementCapacity(
+	ctx context.Context,
+	r computers.PlacementRequest,
+	c *computers.PlacementCandidate,
+) {
+	input := contract.HostCapacityRequest{
+		RepositoryKey:      r.RepositoryKey,
+		Profile:            r.ProfileID,
+		AgentName:          r.Agent,
+		Provider:           r.Provider,
+		Model:              r.Model,
+		OptionalSkills:     r.Skills.Optional,
+		MCPServers:         r.MCPServers.Required,
+		OptionalMCPServers: r.MCPServers.Optional,
+	}
+	for _, name := range r.Skills.Required {
+		input.Skills = append(input.Skills, contract.HostRequiredSkill{Name: name, InCommit: r.Skills.InCommit[name]})
+	}
+	var answer contract.HostCapacityResponse
+	if c.ComputerID == computers.LocalID {
+		answer = h.HostCapacity(ctx, &input)
+	} else {
+		var identity contract.RuntimeIdentityPayload
+		status, err := h.placementRPC(ctx, c.ComputerID, http.MethodGet, "/api/status/identity", nil, &identity)
+		if state := computers.ProbeState(status, err); state != "" {
+			c.State = state
+			return
+		}
+		if !slices.Contains(identity.Capabilities, computers.PlacementProtocol) {
+			c.State = computers.UpdateRequired
+			return
+		}
+		status, err = h.placementRPC(ctx, c.ComputerID, http.MethodPost, contract.HostCapacityPath, &input, &answer)
+		if state := computers.ProbeState(status, err); state != "" {
+			c.State = state
+			return
+		}
+	}
+	c.WorkspaceID = answer.WorkspaceID
+	if c.ComputerID == r.ProjectComputerID && c.WorkspaceID != "" {
+		c.WorkspaceID = r.WorkspaceID
+	}
+	c.Occupied, c.Limit = answer.Resources.Agents.Occupied, answer.Resources.Agents.Limit
+	c.Load = answer.Resources.CPUUtil
+	c.State = computers.CandidateState(answer.State)
+	if c.State == "" {
+		c.State = computers.NoAnswer
+	}
+}
+
+func (h *BaseHandlers) acquirePlacement(
+	ctx context.Context,
+	r computers.PlacementRequest,
+	c computers.PlacementCandidate,
+) (computers.Reservation, computers.CandidateState) {
+	if c.ComputerID == computers.LocalID {
+		ledger, ok := h.Sessions.(hostSlotLedger)
+		if !ok {
+			return computers.Reservation{}, computers.NoAnswer
+		}
+		if !h.localHostSettings().LocalRunAgents {
+			return computers.Reservation{}, hostExecutionOff
+		}
+		grant, err := ledger.ReserveSlot(
+			session.SlotRequest{Owner: "local", RequestID: r.RequestID},
+			h.HostLimits().Effective,
 		)
-	}
-	candidates := make([]computers.PlacementCandidate, len(views)+1)
-	candidates[0] = computers.PlacementCandidate{
-		ComputerID: computers.LocalID, Name: "This computer", Enabled: settings.LocalRunAgents,
-		Connected: true, Weight: settings.LocalLoadBalancingWeight,
-	}
-	var wg sync.WaitGroup
-	for i := range candidates {
-		if i > 0 {
-			view := views[i-1]
-			candidates[i] = computers.PlacementCandidate{
-				ComputerID: view.ID, Name: view.Name, Enabled: view.Enabled,
-				Connected: view.RouteInUse != nil, Weight: view.Weight,
+		if errors.Is(err, session.ErrAutomaticLimit) {
+			return computers.Reservation{}, computers.AutomaticLimitReached
+		}
+		if err != nil {
+			return computers.Reservation{}, computers.NoAnswer
+		}
+		return computers.Reservation{ID: grant.ID, ExpiresAt: grant.ExpiresAt, Release: func() {
+			if err := ledger.ReleaseSlot("local", grant.ID); err != nil && !errors.Is(err, session.ErrSlotReservation) {
+				slog.Warn("release local slot", "error", err)
 			}
-		}
-		c := &candidates[i]
-		if c.Enabled && c.Connected && c.Weight > 0 {
-			wg.Go(func() { h.samplePlacementCandidate(ctx, c, projectHost, project, sourceWorkspace) })
-		}
+		}}, ""
 	}
-	wg.Wait()
-	selected, err := computers.SelectPlacement(h.nowUTC(), candidates)
-	return contract.ComputerPlacementResponse{
-		ComputerID: selected.ComputerID, Name: selected.Name, WorkspaceID: selected.WorkspaceID,
-	}, err
+	var out struct {
+		contract.HostReservationResponse
+		contract.HostReservationConflict
+	}
+	status, err := h.placementRPC(
+		ctx,
+		c.ComputerID,
+		http.MethodPost,
+		contract.HostReservationsPath,
+		contract.HostReservationRequest{RequestID: r.RequestID},
+		&out,
+	)
+	if status == http.StatusConflict && out.State != "" {
+		return computers.Reservation{}, computers.CandidateState(out.State)
+	}
+	if out.ReservationID == "" {
+		return computers.Reservation{}, computers.NoAnswer
+	}
+	grant := computers.Reservation{ID: out.ReservationID, ExpiresAt: out.ExpiresAt, Release: func() {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), computers.ReservationTimeout)
+		defer cancel()
+		status, err := h.placementRPC(
+			cleanup,
+			c.ComputerID,
+			http.MethodDelete,
+			contract.HostReservationsPath+"/"+url.PathEscape(out.ReservationID),
+			nil,
+			nil,
+		)
+		if err != nil || status != http.StatusNoContent && status != http.StatusForbidden {
+			slog.Warn("release remote slot", "computer", c.ComputerID, "status", status, "error", err)
+		}
+	}}
+	if status != http.StatusCreated || err != nil {
+		return grant, computers.NoAnswer
+	}
+	return grant, ""
+}
+
+func (h *BaseHandlers) placementRPC(
+	ctx context.Context,
+	id remoteproto.ComputerID,
+	method, path string,
+	in, out any,
+) (int, error) {
+	var body io.Reader = http.NoBody
+	if in != nil {
+		data, err := json.Marshal(in)
+		if err != nil {
+			return 0, err
+		}
+		body = bytes.NewReader(data)
+	}
+	request, err := http.NewRequestWithContext(ctx, method, path, body)
+	if err != nil {
+		return 0, err
+	}
+	if in != nil {
+		request.Header.Set("Content-Type", gin.MIMEJSON)
+	}
+	response, err := h.Computers.RoundTrip(ctx, id, request)
+	if err != nil {
+		return 0, err
+	}
+	defer closePlacementBody(response.Body)
+	if out != nil {
+		err = json.UnmarshalRead(http.MaxBytesReader(nil, response.Body, maxComputerResponseBytes), out)
+	}
+	return response.StatusCode, err
+}
+
+func closePlacementBody(body io.ReadCloser) {
+	_, err := io.Copy(io.Discard, io.LimitReader(body, maxComputerResponseBytes))
+	if err := errors.Join(err, body.Close()); err != nil {
+		slog.Debug("close placement response", "error", err)
+	}
 }
 
 func (h *BaseHandlers) placementProject(ctx context.Context, host remoteproto.ComputerID, ref string) (string, string) {
@@ -94,49 +310,24 @@ func (h *BaseHandlers) placementProject(ctx context.Context, host remoteproto.Co
 		return h.workspaceRepositoryKey(ctx, workspace), workspace.ID
 	}
 	var catalog contract.WorkspacesResponse
-	if err := h.readPlacementComputer(ctx, host, placementWorkspacesPath, &catalog); err != nil {
+	if status, err := h.placementRPC(
+		ctx,
+		host,
+		http.MethodGet,
+		placementWorkspacesPath,
+		nil,
+		&catalog,
+	); err != nil ||
+		status != http.StatusOK {
 		return "", ""
 	}
-	for _, workspace := range catalog.Workspaces {
-		if workspace.ID == ref {
+	for i := range catalog.Workspaces {
+		workspace := &catalog.Workspaces[i]
+		if workspace.ID == ref || workspace.Name == ref {
 			return workspace.RepositoryKey, workspace.ID
 		}
 	}
 	return "", ""
-}
-
-func (h *BaseHandlers) samplePlacementCandidate(
-	ctx context.Context,
-	c *computers.PlacementCandidate,
-	source remoteproto.ComputerID,
-	project, sourceWorkspace string,
-) {
-	switch c.ComputerID {
-	case source:
-		c.WorkspaceID = sourceWorkspace
-	case computers.LocalID:
-		c.WorkspaceID = h.localWorkspaceForPlacement(ctx, project)
-	default:
-		var catalog contract.WorkspacesResponse
-		if err := h.readPlacementComputer(ctx, c.ComputerID, placementWorkspacesPath, &catalog); err == nil {
-			for _, workspace := range catalog.Workspaces {
-				if workspace.RepositoryKey == project && (c.WorkspaceID == "" || workspace.ID < c.WorkspaceID) {
-					c.WorkspaceID = workspace.ID
-				}
-			}
-		}
-	}
-	if c.WorkspaceID == "" {
-		return
-	}
-	if c.ComputerID == computers.LocalID {
-		c.Resources = placementResourceSample(h.hostResourceSample(ctx))
-		return
-	}
-	var sample contract.HostResourcesResponse
-	if err := h.readPlacementComputer(ctx, c.ComputerID, contract.HostResourcesPath, &sample); err == nil {
-		c.Resources = placementResourceSample(sample)
-	}
 }
 
 func (h *BaseHandlers) localWorkspaceForPlacement(ctx context.Context, project string) string {
@@ -168,35 +359,4 @@ func (h *BaseHandlers) workspaceRepositoryKey(ctx context.Context, workspace wor
 		return ""
 	}
 	return key
-}
-
-func (h *BaseHandlers) readPlacementComputer(
-	ctx context.Context,
-	id remoteproto.ComputerID,
-	path string,
-	out any,
-) error {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, path, http.NoBody)
-	if err != nil {
-		return err
-	}
-	response, err := h.Computers.RoundTrip(ctx, id, request)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = response.Body.Close() }()
-	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("computer placement probe: HTTP %d", response.StatusCode)
-	}
-	return json.UnmarshalRead(http.MaxBytesReader(nil, response.Body, maxComputerResponseBytes), out)
-}
-
-func placementResourceSample(sample contract.HostResourcesResponse) computers.ResourceSample {
-	return computers.ResourceSample{
-		CPUCount:     sample.CPUCount,
-		CPUUtil:      sample.CPUUtil,
-		MemTotal:     sample.MemTotal,
-		MemAvailable: sample.MemAvailable,
-		SampledAt:    sample.SampledAt,
-	}
 }

@@ -40,6 +40,7 @@ func (parts sessionRowParts) payload(info *session.Info, spawnMaxChildren int, n
 	ref := workref.NewPath(info.WorkspaceID, info.Workspace)
 	badge := session.BadgeForInfo(info)
 	payload := contract.SessionPayload{
+		Placement:                 sessionPlacement("", info.ComputerPlacement),
 		ComputerMove:              computerMovePayload(info.ComputerMove),
 		ComputerMoveRequest:       computerMoveRequestPayload(info.ComputerMoveRequest),
 		SupportsSourceReplacement: true,
