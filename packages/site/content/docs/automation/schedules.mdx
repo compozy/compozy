@@ -324,8 +324,8 @@ CompozyOS refuses a new one-time `at` schedule whose time is in the past. HTTP a
 with the code `invalid_schedule_time`. A job in `config.toml` with a past time stays listed and does not
 run. After an `at` job fires, CompozyOS unregisters it from the scheduler.
 
-If the daemon was off at the time of an `at` job, the job does not run later. CompozyOS records a
-`canceled` run with the reason `misfire_grace_exceeded`, and the job shows its last run as **Missed**.
+If the daemon misses a registered `at` job, it runs that job once at startup, regardless of the delay.
+CompozyOS staggers the starts of overdue jobs.
 
 A local time that does not exist, because the clock goes forward, has no run. When the local clock goes back, one hour of the day occurs two times. A `cron` job with a fixed hour,
 such as `30 1 * * *`, runs in the first one only. A job with a wildcard hour, such as `*/15 * * * *`,
@@ -356,8 +356,8 @@ fresh observation instead of replaying every missed poll; other Loop-target jobs
 `skip_missed`.
 
 `misfire_grace_seconds` applies to `skip_missed`. A positive value sets the maximum lateness that
-still dispatches one missed fire. Zero or omission uses the daemon's one-second scheduler-jitter
-grace. The field is valid only for recurring `cron` and `every` schedules.
+still dispatches one missed fire. If you omit the field or set it to zero, startup allows up to 10 minutes of delay.
+After host sleep, the default remains one second. The field is valid only for recurring `cron` and `every` schedules.
 
 When `compozy automation jobs update --schedule` changes one recurring schedule to another, CompozyOS
 preserves its current `catch_up_policy` and `misfire_grace_seconds` unless the matching flags are

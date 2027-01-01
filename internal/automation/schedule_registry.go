@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Register adds a new scheduled job registration.
@@ -94,7 +95,7 @@ func (s *Scheduler) Update(ctx context.Context, job Job) (ScheduledJobState, err
 	}
 	s.registrations[normalized.ID] = updated
 	if s.started {
-		s.startJobLoopLocked(normalized.ID)
+		s.startJobLoopLocked(normalized.ID, time.Time{})
 	}
 	s.logger.Info(
 		"automation.scheduler.updated",
@@ -206,7 +207,7 @@ func (s *Scheduler) registerLocked(ctx context.Context, job Job) (ScheduledJobSt
 	}
 	s.registrations[job.ID] = registration
 	if s.started {
-		s.startJobLoopLocked(job.ID)
+		s.startJobLoopLocked(job.ID, time.Time{})
 	}
 	s.logger.Info(
 		"automation.scheduler.registered",

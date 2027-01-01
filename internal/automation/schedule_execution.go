@@ -48,7 +48,7 @@ func (s *Scheduler) buildSchedulePlan(job Job) (schedulePlan, error) {
 	}
 }
 
-func (s *Scheduler) startJobLoopLocked(jobID string) {
+func (s *Scheduler) startJobLoopLocked(jobID string, startAt time.Time) {
 	registration, exists := s.registrations[jobID]
 	if !exists || s.runtime == nil {
 		return
@@ -62,6 +62,15 @@ func (s *Scheduler) startJobLoopLocked(jobID string) {
 	registration.cancel = cancel
 	s.registrations[jobID] = registration
 	runtime.workers.Go(func() {
+		if delay := startAt.Sub(s.now()); delay > 0 {
+			timer := s.clock.NewTimer(delay)
+			select {
+			case <-jobCtx.Done():
+				timer.Stop()
+				return
+			case <-timer.Chan():
+			}
+		}
 		s.runJobLoop(jobCtx, cancel, jobID)
 	})
 }

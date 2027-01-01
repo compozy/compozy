@@ -50,7 +50,9 @@ func (s *Scheduler) claimScheduledJob(
 		firstAttemptAt.Sub(scheduledAt) > schedulerCatchUpJitterGrace &&
 		(state.LastMisfireAt == nil || scheduledAt.After(*state.LastMisfireAt)) {
 		// A reconciled backlog keeps its original recovery boundary while replay drains it.
-		state, skipReason = reconcileMissedSchedulerCursor(job, state, firstAttemptAt, s.location)
+		state, skipReason = reconcileMissedSchedulerCursor(
+			job, state, firstAttemptAt, s.location, schedulerCatchUpGrace(state),
+		)
 		misfire = true
 		if skipReason == "" {
 			scheduledAt = *state.NextRunAt

@@ -33,8 +33,15 @@ func (s *Scheduler) Start(ctx context.Context) error {
 		done:   make(chan struct{}),
 	}
 	s.runtime = runtime
-	for jobID := range s.registrations {
-		s.startJobLoopLocked(jobID)
+	now := s.now()
+	nextStart := now
+	for jobID, registration := range s.registrations {
+		var startAt time.Time
+		if due := schedulerDueAt(registration.state); due != nil && !due.After(now) {
+			startAt = nextStart
+			nextStart = nextStart.Add(schedulerRestartSpacing)
+		}
+		s.startJobLoopLocked(jobID, startAt)
 	}
 	s.started = true
 	go s.ownRuntime(runtime)

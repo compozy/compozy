@@ -83,8 +83,9 @@ manual checks.
 QA impact 2026-12-25 (one-time jobs, clock changes and the failure limit):
 
 - Create an `at` job for a time in some minutes. Stop the daemon before that time and start it after it.
-  The history has one canceled row with `misfire_grace_exceeded`, the Web row says Missed, and no session
-  starts. Restart again: the history does not get a second row.
+  Verify one run at the original scheduled time, even after a day of downtime. Restart again and verify no duplicate.
+- Restart with two `skip_missed` jobs exactly 10 minutes late. Verify separate starts and one run per job.
+  Repeat beyond 10 minutes and verify `misfire_grace_exceeded`. Repeat with an explicit 30-second limit and 31 seconds of delay.
 - Create an `at` job with a past time from the Web UI, the CLI and HTTP. Each one refuses it, and HTTP
   gives `422` with `invalid_schedule_time`.
 - Create a job with `--failure-limit 2` and a provider that fails. After the second failed scheduled run

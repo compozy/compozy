@@ -61,7 +61,11 @@ func (s *Scheduler) reconcileSchedulerState(
 		return s.store.SaveSchedulerState(ctx, state)
 	}
 	if !signedOut && !state.NextRunAt.After(now) {
-		return s.reconcileMissedSchedulerState(ctx, job, state, now)
+		grace := schedulerCatchUpGrace(state)
+		if !s.started && state.MisfireGraceSeconds == 0 {
+			grace = schedulerRestartGrace
+		}
+		return s.reconcileMissedSchedulerState(ctx, job, state, now, grace)
 	}
 	return s.store.SaveSchedulerState(ctx, state)
 }
@@ -83,7 +87,7 @@ func heldOneTimeFire(state SchedulerState, signedOut bool) bool {
 }
 
 // keepsOneTimeFire reports whether the past time of a one-time job is a fire that the scheduler
-// accepted earlier. Such a fire runs in its grace time or leaves a missed run.
+// accepted earlier. A completed fire has no saved cursor.
 func keepsOneTimeFire(saved SchedulerState, current SchedulerState) bool {
 	savedAt, currentAt := cloneTimePointer(saved.NextRunAt), cloneTimePointer(current.NextRunAt)
 	return savedAt != nil && currentAt != nil && savedAt.Equal(*currentAt)
@@ -175,9 +179,10 @@ func (s *Scheduler) reconcileMissedSchedulerState(
 	job Job,
 	state SchedulerState,
 	now time.Time,
+	grace time.Duration,
 ) (SchedulerState, error) {
 	missedAt := *state.NextRunAt
-	state, skipReason := reconcileMissedSchedulerCursor(job, state, now, s.location)
+	state, skipReason := reconcileMissedSchedulerCursor(job, state, now, s.location, grace)
 	if skipReason == "" {
 		return s.store.SaveSchedulerState(ctx, state)
 	}
