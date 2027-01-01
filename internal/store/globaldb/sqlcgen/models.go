@@ -1493,6 +1493,37 @@ type CredentialWithdrawal struct {
 	DeletedAt   int64  `json:"deleted_at"`
 }
 
+type DaemonRestart struct {
+	ID            string `json:"id"`
+	Kind          string `json:"kind"`
+	Cause         string `json:"cause"`
+	FromVersion   string `json:"from_version"`
+	ToVersion     string `json:"to_version"`
+	StoppedAt     string `json:"stopped_at"`
+	ReadyAt       string `json:"ready_at"`
+	SettledAt     string `json:"settled_at"`
+	LastSeenAt    string `json:"last_seen_at"`
+	LiveTerminals int64  `json:"live_terminals"`
+}
+
+type DaemonRestartItem struct {
+	RestartID   string `json:"restart_id"`
+	Kind        string `json:"kind"`
+	ItemID      string `json:"item_id"`
+	SessionID   string `json:"session_id"`
+	WorkspaceID string `json:"workspace_id"`
+	ProfileID   string `json:"profile_id"`
+	Outcome     string `json:"outcome"`
+	Reason      string `json:"reason"`
+	UpdatedAt   string `json:"updated_at"`
+}
+
+type DaemonRestartNotice struct {
+	ProfileID string `json:"profile_id"`
+	RestartID string `json:"restart_id"`
+	NoticeID  string `json:"notice_id"`
+}
+
 type DailyBudgetRecoveryCursor struct {
 	SessionID     string `json:"session_id"`
 	AfterSequence int64  `json:"after_sequence"`
@@ -2871,6 +2902,20 @@ type ResourceSourceState struct {
 	UpdatedAt           string `json:"updated_at"`
 }
 
+type ScheduledRestart struct {
+	ID          string `json:"id"`
+	Revision    int64  `json:"revision"`
+	Action      string `json:"action"`
+	TargetsJson string `json:"targets_json"`
+	RequestedBy string `json:"requested_by"`
+	RequestedAt string `json:"requested_at"`
+	AskAt       string `json:"ask_at"`
+	Immediate   int64  `json:"immediate"`
+	OperationID string `json:"operation_id"`
+	Failure     string `json:"failure"`
+	State       string `json:"state"`
+}
+
 type SchedulerPause struct {
 	ID        int64          `json:"id"`
 	Paused    int64          `json:"paused"`
@@ -3137,6 +3182,23 @@ type SessionInputQueue struct {
 	OriginSenderKey          string         `json:"origin_sender_key"`
 	QuotaWaitJson            sql.NullString `json:"quota_wait_json"`
 	QuotaRestoredTurnID      string         `json:"quota_restored_turn_id"`
+}
+
+type SessionInterruption struct {
+	ID            string `json:"id"`
+	SessionID     string `json:"session_id"`
+	TurnID        string `json:"turn_id"`
+	RestartID     string `json:"restart_id"`
+	WorkspaceID   string `json:"workspace_id"`
+	ProfileID     string `json:"profile_id"`
+	InterruptedAt string `json:"interrupted_at"`
+	State         string `json:"state"`
+	Reason        string `json:"reason"`
+	QuestionID    string `json:"question_id"`
+	ClaimedBy     string `json:"claimed_by"`
+	InputID       string `json:"input_id"`
+	RetryAt       string `json:"retry_at"`
+	UpdatedAt     string `json:"updated_at"`
 }
 
 type SessionLabel struct {
@@ -3456,6 +3518,15 @@ type SessionReplyMarker struct {
 	Content         string `json:"content"`
 }
 
+type SessionRestartNote struct {
+	SessionID string `json:"session_id"`
+	RestartID string `json:"restart_id"`
+	ItemsJson string `json:"items_json"`
+	State     string `json:"state"`
+	TurnID    string `json:"turn_id"`
+	UpdatedAt string `json:"updated_at"`
+}
+
 type SessionResultUrl struct {
 	SessionID string `json:"session_id"`
 	Digest    string `json:"digest"`
@@ -3610,6 +3681,48 @@ type TelemetryDeletedScope struct {
 type TelemetryDeletedSession struct {
 	SessionID string `json:"session_id"`
 	Pending   int64  `json:"pending"`
+}
+
+type TerminalRecord struct {
+	TerminalID        string `json:"terminal_id"`
+	Run               int64  `json:"run"`
+	WorkspaceID       string `json:"workspace_id"`
+	ProfileID         string `json:"profile_id"`
+	SessionID         string `json:"session_id"`
+	HomeSessionID     string `json:"home_session_id"`
+	WorktreeID        string `json:"worktree_id"`
+	Mode              string `json:"mode"`
+	Title             string `json:"title"`
+	Shell             string `json:"shell"`
+	Cols              int64  `json:"cols"`
+	Rows              int64  `json:"rows"`
+	Cwd               string `json:"cwd"`
+	Command           string `json:"command"`
+	LaunchJson        string `json:"launch_json"`
+	NotRunnableReason string `json:"not_runnable_reason"`
+	OwnerKind         string `json:"owner_kind"`
+	OwnerRef          string `json:"owner_ref"`
+	InstanceID        string `json:"instance_id"`
+	State             string `json:"state"`
+	EndReason         string `json:"end_reason"`
+	Pid               int64  `json:"pid"`
+	ProcessStartedAt  string `json:"process_started_at"`
+	StartedAt         string `json:"started_at"`
+	EndedAt           string `json:"ended_at"`
+	SeqBase           int64  `json:"seq_base"`
+	SeqLimit          int64  `json:"seq_limit"`
+	LastSeq           int64  `json:"last_seq"`
+	OutputTail        []byte `json:"output_tail"`
+	OutputState       string `json:"output_state"`
+	OutputRun         int64  `json:"output_run"`
+	Restartable       int64  `json:"restartable"`
+	ReadyJson         string `json:"ready_json"`
+	ApprovedDigest    string `json:"approved_digest"`
+	Relaunch          string `json:"relaunch"`
+	RelaunchReason    string `json:"relaunch_reason"`
+	RelaunchAttempts  int64  `json:"relaunch_attempts"`
+	RelaunchFirstAt   string `json:"relaunch_first_at"`
+	LostAt            string `json:"lost_at"`
 }
 
 type TokenStat struct {
