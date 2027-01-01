@@ -48,7 +48,9 @@ overlaps:
 5. Fill the project to its terminal limit. Select **Run again**. Expect the limit dialog. Close one terminal there and retry.
 6. Repeat step 1 with a long output, with saved output turned off, after a crash, with a command that contains a
    secret, and with an idle shell. Expect the clipped note, the two explanations without output, no **Run again** for
-   the secret, and **New shell here** for the shell.
+   the secret, and **New shell here** for the shell. With saved output turned off, select **Open Terminal settings**.
+   Expect **Settings → Terminal** with **Save output when a restart ends a terminal** turned off. Turn it on, save and
+   repeat step 1. Expect the saved lines.
 7. Close the window with **Close**, with the tab ×, and with the keyboard. Expect no confirmation. Expect the record to
    be absent from `compozy terminal list` and from the session list.
 8. Run the steps against a daemon of an earlier release on a linked computer. Expect the earlier behavior and no error.

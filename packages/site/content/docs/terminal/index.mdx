@@ -145,8 +145,9 @@ stay available. A command that had a secret cannot run again, because CompozyOS 
 If the permissions of the session changed, the bar asks for your approval. **Run again** gives it.
 At the terminal limit of the project, close one terminal and select **Run again**.
 
-CompozyOS removes the secrets that it finds and saves up to 64 KiB of the most recent output. To turn this off, set
-`save_output = false` under `[terminal]`. Each project keeps up to 200 ended terminals for seven days.
+CompozyOS removes the secrets that it finds and saves up to 64 KiB of the most recent output. To turn this off, open
+**Settings → Terminal** and turn off **Save output when a restart ends a terminal**, or set `save_output = false`
+under `[terminal]`. Each project keeps up to 200 ended terminals for seven days.
 
 ### Use ended terminals from the CLI and the API
 
