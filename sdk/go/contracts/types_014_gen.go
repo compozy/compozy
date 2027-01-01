@@ -4,6 +4,16 @@ package contracts
 
 import "time"
 
+// IssueSeverity classifies one extension-package validation issue.
+type IssueSeverity string
+
+const (
+	IssueSeverityError   IssueSeverity = "error"
+	IssueSeverityWarning IssueSeverity = "warning"
+	IssueSeverityWarn    IssueSeverity = "warn"
+	IssueSeverityInfo    IssueSeverity = "info"
+)
+
 // Job is the canonical scheduled automation definition used by runtime and storage layers.
 type Job struct {
 	AuthoredBy          string             `json:"authored_by,omitempty"`
@@ -318,11 +328,4 @@ type LoopExecutionPage struct {
 	Limit      int    `json:"limit"`
 	HasMore    bool   `json:"has_more"`
 	NextCursor string `json:"next_cursor"`
-}
-
-// LoopExecutionParams identifies an execution and its owning Loop run.
-type LoopExecutionParams struct {
-	WorkspaceID string `json:"workspace_id,omitempty"`
-	RunID       string `json:"run_id"`
-	ExecutionID string `json:"execution_id"`
 }

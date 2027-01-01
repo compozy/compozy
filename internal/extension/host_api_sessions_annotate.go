@@ -31,12 +31,21 @@ func (h *HostAPIHandler) handleSessionsAnnotate(ctx context.Context, raw json.Ra
 		return nil, err
 	}
 
-	if params.RequireChildEligible || (params.InvocationID == "" && !params.Clear) {
+	repair := params.InvocationID == "" && !params.Clear
+	closing := repair && target.InstanceID != "" && params.Annotation.Outcome != "" && target.Annotation != nil &&
+		target.Annotation.Key == params.Annotation.Key && target.Annotation.Kind == params.Annotation.Kind
+	if params.RequireChildEligible || (repair && !closing) {
 		if h.children.manager == nil {
 			return nil, unavailableRPCError(errors.New("child session manager is not configured"))
 		}
-		if err := h.checkChildParent(ctx, target); err != nil {
+		ceiling, err := h.authorizeChildParent(ctx, target)
+		if err != nil {
 			return nil, err
+		}
+		if ceiling != nil {
+			if err := requireChildTools(ctx, ceiling, params.RequiredChildTools); err != nil {
+				return nil, err
+			}
 		}
 	}
 	annotation, err := ownedSessionAnnotation(ctx, params.Annotation)

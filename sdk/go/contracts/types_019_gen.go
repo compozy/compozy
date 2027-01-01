@@ -7,6 +7,31 @@ import (
 	"time"
 )
 
+type PanelRow struct {
+	ID             string           `json:"id"`
+	Title          string           `json:"title"`
+	Subtitle       string           `json:"subtitle,omitempty"`
+	Tags           []string         `json:"tags,omitempty"`
+	SessionID      string           `json:"session_id,omitempty"`
+	SecondaryState string           `json:"secondary_state,omitempty"`
+	Children       []PanelRow       `json:"children,omitempty"`
+	Actions        []PanelAction    `json:"actions,omitempty"`
+	Detail         []PanelBlock     `json:"detail,omitempty"`
+	Session        *PanelRowSession `json:"session,omitempty"`
+	Status         string           `json:"status,omitempty"`
+	Group          string           `json:"group,omitempty"`
+	Since          string           `json:"since,omitempty"`
+	Headline       string           `json:"headline,omitempty"`
+	Cause          *PanelCause      `json:"cause,omitempty"`
+	WaitingFor     []string         `json:"waiting_for,omitempty"`
+	Model          string           `json:"model,omitempty"`
+	Tokens         *int64           `json:"tokens,omitempty"`
+	Parent         string           `json:"parent,omitempty"`
+	Handled        bool             `json:"handled,omitzero"`
+	Code           string           `json:"code,omitempty"`
+	Part           string           `json:"part,omitempty"`
+}
+
 type PanelRowGroup struct {
 	Title     string     `json:"title"`
 	Count     int        `json:"count"`
@@ -280,6 +305,3 @@ type PermissionResolutionPayload struct {
 	ToolInput       json.RawMessage    `json:"tool_input,omitempty"`
 	ToolCall        PermissionToolCall `json:"tool_call"`
 }
-
-// PermissionResolvedPatch is the resolved patch surface.
-type PermissionResolvedPatch struct{}

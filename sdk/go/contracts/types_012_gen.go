@@ -7,6 +7,16 @@ import (
 	"time"
 )
 
+// HeartbeatPreferencesPayload captures config-bound wake policy hints.
+type HeartbeatPreferencesPayload struct {
+	ActiveDays   []Weekday                         `json:"active_days,omitempty"`
+	Timezone     string                            `json:"timezone,omitempty"`
+	MinInterval  string                            `json:"min_interval"`
+	ActiveHours  []HeartbeatTimeWindowPayload      `json:"active_hours,omitempty"`
+	QuietWindows []HeartbeatTimeWindowPayload      `json:"quiet_windows,omitempty"`
+	Context      HeartbeatContextProjectionPayload `json:"context"`
+}
+
 // HeartbeatPromptContributionPayload is the bounded synthetic-wake prompt contribution.
 type HeartbeatPromptContributionPayload struct {
 	Active           bool                               `json:"active"`
@@ -215,24 +225,4 @@ type HeartbeatWakeStatePayload struct {
 	LastResult       HeartbeatWakeResult `json:"last_result"`
 	LastReason       HeartbeatWakeReason `json:"last_reason,omitempty"`
 	UpdatedAt        time.Time           `json:"updated_at"`
-}
-
-// HookDecl is the declarative record supplied by config, agent definitions, or skills.
-type HookDecl struct {
-	Name         string            `json:"name"`
-	ProfileID    string            `json:"profile_id,omitempty"`
-	Event        HookEvent         `json:"event"`
-	Mode         HookMode          `json:"mode,omitempty"`
-	Matcher      HookMatcher       `json:"matcher"`
-	ExecutorKind HookExecutorKind  `json:"executor_kind,omitempty"`
-	Command      string            `json:"command,omitempty"`
-	Args         []string          `json:"args,omitempty"`
-	Env          map[string]string `json:"env,omitempty"`
-	SecretEnv    map[string]string `json:"secret_env,omitempty"`
-	Metadata     map[string]string `json:"metadata,omitempty"`
-	Timeout      time.Duration     `json:"timeout,omitempty"`
-	Enabled      *bool             `json:"enabled,omitempty"`
-	Priority     int32             `json:"priority,omitempty"`
-	Source       HookSource        `json:"source"`
-	Required     bool              `json:"required,omitempty"`
 }

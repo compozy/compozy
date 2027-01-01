@@ -240,6 +240,7 @@ export type {
   AgentInstanceSeenRequest,
   AgentInstanceSeenResponse,
   AgentInstanceSnoozeRequest,
+  AgentInstanceTeam,
   AgentInstanceUnsnoozeResponse,
   AgentInstanceUpdateRequest,
   AgentLimitsPayload,

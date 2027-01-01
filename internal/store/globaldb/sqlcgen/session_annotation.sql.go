@@ -11,6 +11,23 @@ import (
 	"strings"
 )
 
+const childWorktreeOccupied = `-- name: ChildWorktreeOccupied :one
+SELECT EXISTS(SELECT 1 FROM sessions WHERE workspace_id=?1
+ AND worktree_id=?2 AND archived_at IS NULL AND state NOT IN ('stopped','failed','crashed'))
+`
+
+type ChildWorktreeOccupiedParams struct {
+	WorkspaceID string         `json:"workspace_id"`
+	WorktreeID  sql.NullString `json:"worktree_id"`
+}
+
+func (q *Queries) ChildWorktreeOccupied(ctx context.Context, arg ChildWorktreeOccupiedParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, childWorktreeOccupied, arg.WorkspaceID, arg.WorktreeID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const compareAndSetSessionAnnotation = `-- name: CompareAndSetSessionAnnotation :execrows
 UPDATE sessions
 SET annotation_namespace = ?1,
@@ -69,6 +86,19 @@ func (q *Queries) CompareAndSetSessionAnnotation(ctx context.Context, arg Compar
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const countLiveInstanceChildren = `-- name: CountLiveInstanceChildren :one
+SELECT count(*) FROM sessions
+WHERE spend_instance_id=?1 AND spend_instance_id<>''
+ AND annotation_intent IS NOT NULL AND archived_at IS NULL AND state NOT IN ('stopped','failed','crashed')
+`
+
+func (q *Queries) CountLiveInstanceChildren(ctx context.Context, instanceID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countLiveInstanceChildren, instanceID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const listSessionAnnotationsByIDs = `-- name: ListSessionAnnotationsByIDs :many

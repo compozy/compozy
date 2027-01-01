@@ -4,6 +4,10 @@ package contracts
 
 import "time"
 
+type BrowserProfilesResult struct {
+	Profiles []BrowserProfileSummary `json:"profiles"`
+}
+
 type BrowserReopenParams struct {
 	WorkspaceID string `json:"workspace_id"`
 	TabID       string `json:"tab_id"`
@@ -221,13 +225,4 @@ type CmdPaletteAction struct {
 	App  string         `json:"app,omitempty"`
 	URL  string         `json:"url,omitempty"`
 	Args map[string]any `json:"args,omitempty"`
-}
-
-// CmdPaletteArgument describes one inline command argument.
-type CmdPaletteArgument struct {
-	Name        string   `json:"name"`
-	Type        string   `json:"type"`
-	Placeholder string   `json:"placeholder,omitempty"`
-	Required    bool     `json:"required,omitempty"`
-	Options     []string `json:"options,omitempty"`
 }

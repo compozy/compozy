@@ -45,9 +45,19 @@ func (s settings) limits() limits {
 }
 
 func readSettings(ctx context.Context, q rowQuery) (settings, error) {
+	return startSettings(ctx, q, false)
+}
+
+func startSettings(ctx context.Context, q rowQuery, instance bool) (settings, error) {
 	value := settings{LiveMembers: 8, Helpers: true, StallMinutes: 5}
 	var raw []byte
-	err := q.QueryRowContext(ctx, "SELECT value FROM settings WHERE key = 'defaults'").Scan(&raw)
+	query := "SELECT value FROM settings WHERE key = 'defaults'"
+	if instance {
+		value.Helpers = false
+		query = `SELECT json_object('default_live_members',json_extract(value,'$.default_live_members'),
+ 'stall_minutes',json_extract(value,'$.stall_minutes')) FROM settings WHERE key='defaults'`
+	}
+	err := q.QueryRowContext(ctx, query).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return value, nil
 	}

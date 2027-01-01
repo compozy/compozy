@@ -4,6 +4,9 @@ package contracts
 
 import "time"
 
+// BackendKind identifies the executable backend class.
+type BackendKind string
+
 // BackendRef binds a descriptor to its executable backend.
 type BackendRef struct {
 	Kind                 BackendKind `json:"kind"`
@@ -228,7 +231,3 @@ type BrowserProfileSummary struct {
 }
 
 type BrowserProfilesListParams struct{}
-
-type BrowserProfilesResult struct {
-	Profiles []BrowserProfileSummary `json:"profiles"`
-}

@@ -4,6 +4,14 @@ package contracts
 
 import "time"
 
+type AgentInstanceTeam struct {
+	SwarmID string `json:"swarm_id,omitempty"`
+	Live    int64  `json:"live"`
+	Limit   int    `json:"limit"`
+	State   string `json:"state"`
+	Reason  string `json:"reason,omitempty"`
+}
+
 // AgentLifecyclePatch captures optional labels for observation events.
 type AgentLifecyclePatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
@@ -271,11 +279,4 @@ type AgentSoulSnapshotResolvedPayload struct {
 	Valid            bool      `json:"valid"`
 	Active           bool      `json:"active"`
 	Reason           string    `json:"reason,omitempty"`
-}
-
-// AgentSoulValidateParams validates a proposed SOUL.md body or the current file.
-type AgentSoulValidateParams struct {
-	WorkspaceID string `json:"workspace_id,omitempty"`
-	AgentName   string `json:"agent_name,omitempty"`
-	Body        string `json:"body,omitempty"`
 }

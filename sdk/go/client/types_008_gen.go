@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+// CmdPalettePinResponse is a daemon API value.
+type CmdPalettePinResponse struct {
+	Pinned bool `json:"pinned"`
+}
+
 // CmdPaletteRankSignalsResponse is a daemon API value.
 type CmdPaletteRankSignalsResponse struct {
 	ProfileLens ProfileLens   `json:"profile_lens"`
@@ -440,11 +445,4 @@ type ComputerMoveWriterPayload struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Command string `json:"command,omitempty"`
-}
-
-// ComputerMoveWritersPayload is a daemon API value.
-type ComputerMoveWritersPayload struct {
-	Revision  int64                       `json:"revision"`
-	Current   []ComputerMoveWriterPayload `json:"current"`
-	Confirmed []ComputerMoveWriterPayload `json:"confirmed"`
 }

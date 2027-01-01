@@ -7,6 +7,15 @@ import (
 	"time"
 )
 
+// CmdPaletteArgument describes one inline command argument.
+type CmdPaletteArgument struct {
+	Name        string   `json:"name"`
+	Type        string   `json:"type"`
+	Placeholder string   `json:"placeholder,omitempty"`
+	Required    bool     `json:"required,omitempty"`
+	Options     []string `json:"options,omitempty"`
+}
+
 // CmdPaletteCommand is one manifest-authored command before extension namespacing.
 type CmdPaletteCommand struct {
 	ID              string                     `json:"id"`
@@ -200,9 +209,4 @@ type ContextCompactionPayload struct {
 	Status          string    `json:"status,omitempty"`
 	Summary         string    `json:"summary,omitempty"`
 	Error           string    `json:"error,omitempty"`
-}
-
-// ContextPostCompactPatch annotates observed compaction.
-type ContextPostCompactPatch struct {
-	Labels map[string]string `json:"labels,omitempty"`
 }

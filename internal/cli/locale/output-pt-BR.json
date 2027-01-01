@@ -2465,6 +2465,7 @@
     "Main session: %s\n": "Sessão principal: %s\n",
     "%s main session cleared in %s. Queued inputs and memory are kept.\nMain session: %s\n": "Sessão principal de %s limpa em %s. As entradas na fila e a memória foram mantidas.\nSessão principal: %s\n",
     "%s\t%s\t%s\nProfile: %s\nMain session: %s\nPause reason: %s\nUnattended turns: %s/%s\nHeld wakes: %s\n": "%s\t%s\t%s\nPerfil: %s\nSessão principal: %s\nMotivo da pausa: %s\nTurnos sem supervisão: %s/%s\nAtivações retidas: %s\n",
+    "Team: %s/%s\n": "Equipe: %s/%s\n",
     "Checks: %s\nSkill auto-approve: %s\n": "Verificações: %s\nAprovação automática de skills: %s\n",
     "Next cursor: %s\n": "Próximo cursor: %s\n",
     "instance.archived": "arquivada",

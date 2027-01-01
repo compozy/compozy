@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+// ResourcesListParams filters same-source resource visibility for one extension actor.
+type ResourcesListParams struct {
+	Kind  ResourceKind   `json:"kind,omitempty"`
+	Scope *ResourceScope `json:"scope,omitempty"`
+	Limit int            `json:"limit,omitempty"`
+}
+
 // ResourcesSnapshotParams replaces one extension source snapshot.
 type ResourcesSnapshotParams struct {
 	SourceVersion int64                    `json:"source_version"`
@@ -189,9 +196,4 @@ type SessionActivityHealth struct {
 	Status             string     `json:"status"`
 	StallState         string     `json:"stall_state,omitempty"`
 	StallReason        string     `json:"stall_reason,omitempty"`
-}
-
-type SessionAnnotationFilter struct {
-	Namespace string `json:"namespace"`
-	Key       string `json:"key,omitempty"`
 }

@@ -40,6 +40,20 @@ func (r instanceDefinitions) instancePayload(
 		}
 		if info != nil && info.ProfileID == instance.ProfileID {
 			projectInstanceMain(&payload, info)
+			if a := info.Annotation; a != nil && a.Kind == store.SessionAnnotationKindLead && a.Outcome == "" &&
+				r.childCount != nil {
+				ceiling, err := r.sessions.ChildCeiling(ctx, info.ID)
+				if err != nil {
+					return payload, err
+				}
+				if ceiling != nil && ceiling.InstanceID == instance.ID && ceiling.Main {
+					live, err := r.childCount(ctx, instance.ID)
+					if err != nil {
+						return payload, err
+					}
+					payload.Team = contract.AgentInstanceTeamFromSession(info, ceiling, live)
+				}
+			}
 			payload.NeedsAttention = instance.State == nativeFilterActiveValue && mainStoppedByShutdown(info) &&
 				(r.mainRecoveryReady == nil || r.mainRecoveryReady())
 			if r.monitors != nil {

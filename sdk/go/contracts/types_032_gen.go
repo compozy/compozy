@@ -4,6 +4,15 @@ package contracts
 
 import "time"
 
+// WorkSignal is ephemeral evidence of work; it never enters session persistence.
+type WorkSignal struct {
+	HeldReason     string         `json:"held_reason,omitempty"`
+	HeldInstanceID string         `json:"held_instance_id,omitempty"`
+	Kind           WorkSignalKind `json:"kind"`
+	Since          time.Time      `json:"since"`
+	Ref            string         `json:"ref,omitempty"`
+}
+
 // WorkSignalKind names the authoritative sources allowed to defer inactivity stops.
 type WorkSignalKind string
 

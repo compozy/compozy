@@ -4,6 +4,23 @@ package contracts
 
 import "time"
 
+// SessionStatus is the detailed host-visible session status shape.
+type SessionStatus struct {
+	InstanceTeam *AgentInstanceTeam    `json:"instance_team,omitempty"`
+	SessionID    string                `json:"session_id"`
+	Name         string                `json:"name,omitempty"`
+	Agent        string                `json:"agent"`
+	Runtime      SessionRuntimePayload `json:"runtime"`
+	WorkspaceID  string                `json:"workspace_id,omitempty"`
+	Workspace    string                `json:"workspace,omitempty"`
+	State        State                 `json:"state"`
+	ArchivedAt   *time.Time            `json:"archived_at"`
+	StopReason   StopReason            `json:"stop_reason,omitempty"`
+	StopDetail   string                `json:"stop_detail,omitempty"`
+	CreatedAt    time.Time             `json:"created_at"`
+	UpdatedAt    time.Time             `json:"updated_at"`
+}
+
 // SessionStatusGetParams identifies an existing session.
 type SessionStatusGetParams struct {
 	WorkspaceID string `json:"workspace_id"`
@@ -101,6 +118,7 @@ type SessionUsageWindow struct {
 }
 
 type SessionsAnnotateParams struct {
+	RequiredChildTools   []string                  `json:"required_child_tools,omitempty"`
 	RequireChildEligible bool                      `json:"require_child_eligible,omitempty"`
 	InvocationID         string                    `json:"invocation_id"`
 	WorkspaceID          string                    `json:"workspace_id,omitempty"`
@@ -222,12 +240,4 @@ type ShutdownRequest struct {
 // ShutdownResponse acknowledges a cooperative drain request.
 type ShutdownResponse struct {
 	Acknowledged bool `json:"acknowledged"`
-}
-
-// SignalSourceState makes absence, stale evidence and failed inspections explicit.
-type SignalSourceState struct {
-	Kind  WorkSignalKind `json:"kind"`
-	State string         `json:"state"`
-	Ref   string         `json:"ref,omitempty"`
-	Error string         `json:"error,omitempty"`
 }

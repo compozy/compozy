@@ -4,6 +4,18 @@ package client
 
 import "time"
 
+// SettingsInstalledExtensionPaletteCommandPayload is a daemon API value.
+type SettingsInstalledExtensionPaletteCommandPayload struct {
+	ID             string   `json:"id"`
+	Title          string   `json:"title"`
+	Bindings       []string `json:"bindings"`
+	DefaultBinding string   `json:"default_binding,omitempty"`
+	DefaultDormant bool     `json:"default_dormant"`
+	ConflictWith   string   `json:"conflict_with,omitempty"`
+	Available      bool     `json:"available"`
+	Reason         string   `json:"reason,omitempty"`
+}
+
 // SettingsInstalledExtensionPalettePayload is a daemon API value.
 type SettingsInstalledExtensionPalettePayload struct {
 	Commands []SettingsInstalledExtensionPaletteCommandPayload `json:"commands"`

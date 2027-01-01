@@ -132,8 +132,15 @@ func (s *sessionStartSpec) materializeRootDelegationPolicy(
 	return nil
 }
 
-func (m *Manager) DelegationTools(resolved compozyconfig.ResolvedAgent) ([]string, error) {
-	return concreteDelegationTools(resolved, m.toolsetCatalog, m.toolUniverse)
+// DelegationTools expands authored patterns against native tools and the supplied extension IDs.
+func (m *Manager) DelegationTools(resolved compozyconfig.ResolvedAgent, extensions []string) ([]string, error) {
+	universe := slices.Clip(m.toolUniverse)
+	for _, id := range extensions {
+		if strings.HasPrefix(id, "ext__") {
+			universe = append(universe, toolspkg.ToolID(id))
+		}
+	}
+	return concreteDelegationTools(resolved, m.toolsetCatalog, universe)
 }
 
 func concreteDelegationTools(

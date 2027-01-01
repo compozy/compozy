@@ -7,6 +7,34 @@ import (
 	"time"
 )
 
+// ModelSourceRow is one extension-provided model catalog source row.
+type ModelSourceRow struct {
+	SourceID               string                        `json:"source_id"`
+	ProviderID             string                        `json:"provider_id"`
+	ModelID                string                        `json:"model_id"`
+	DisplayName            string                        `json:"display_name,omitempty"`
+	Priority               int                           `json:"priority,omitempty"`
+	Available              *bool                         `json:"available,omitempty"`
+	Stale                  bool                          `json:"stale,omitempty"`
+	RefreshedAt            time.Time                     `json:"refreshed_at"`
+	ExpiresAt              time.Time                     `json:"expires_at"`
+	ContextWindow          *int64                        `json:"context_window,omitempty"`
+	MaxInputTokens         *int64                        `json:"max_input_tokens,omitempty"`
+	MaxOutputTokens        *int64                        `json:"max_output_tokens,omitempty"`
+	SupportsTools          *bool                         `json:"supports_tools,omitempty"`
+	SupportsReasoning      *bool                         `json:"supports_reasoning,omitempty"`
+	ReasoningEfforts       []Effort                      `json:"reasoning_efforts,omitempty"`
+	DefaultReasoningEffort *Effort                       `json:"default_reasoning_effort,omitempty"`
+	ConfigOptions          []ModelSourceOptionDescriptor `json:"config_options,omitempty"`
+	TransportBindings      []ModelSourceTransportBinding `json:"transport_bindings,omitempty"`
+	Cost                   *ModelCatalogCostPayload      `json:"cost,omitempty"`
+	Deprecated             *bool                         `json:"deprecated,omitempty"`
+	Hidden                 *bool                         `json:"hidden,omitempty"`
+	Featured               *bool                         `json:"featured,omitempty"`
+	ReleaseDate            *string                       `json:"release_date,omitempty"`
+	LastError              string                        `json:"last_error,omitempty"`
+}
+
 // ModelSourceTransportBinding maps a logical model configuration to a provider transport identifier.
 type ModelSourceTransportBinding struct {
 	TransportModelID string                       `json:"transport_model_id"`
@@ -293,14 +321,4 @@ type PanelConfirmation struct {
 	Title       string `json:"title"`
 	Body        string `json:"body"`
 	ActionLabel string `json:"action_label"`
-}
-
-type PanelEdge struct {
-	From     string  `json:"from"`
-	To       string  `json:"to"`
-	Weight   float64 `json:"weight"`
-	Critical bool    `json:"critical,omitzero"`
-	Since    string  `json:"since,omitempty"`
-	Ref      string  `json:"ref,omitempty"`
-	Part     string  `json:"part,omitempty"`
 }

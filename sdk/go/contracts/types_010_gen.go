@@ -7,6 +7,17 @@ import (
 	"time"
 )
 
+// ExtensionManifestSummary is the stable authoring-facing subset of a validated manifest.
+type ExtensionManifestSummary struct {
+	TranscriptComponents []ExtensionComponentListItem `json:"transcript_components,omitempty"`
+	Name                 string                       `json:"name"`
+	Version              string                       `json:"version"`
+	Description          string                       `json:"description,omitempty"`
+	MinCompozyVersion    string                       `json:"min_compozy_version"`
+	Provides             []string                     `json:"provides"`
+	Permissions          []string                     `json:"permissions"`
+}
+
 // ExtensionProvideToolsResponse is the extension host runtime descriptor response.
 type ExtensionProvideToolsResponse struct {
 	Tools []ExtensionToolRuntimeDescriptor `json:"tools"`
@@ -197,14 +208,4 @@ type ForgePRSearchRequest struct {
 type ForgePRSearchResponse struct {
 	Items   []ForgePRCandidate `json:"items"`
 	HasMore bool               `json:"has_more"`
-}
-
-// ForgeReview is one submitted review. It never carries the review body.
-type ForgeReview struct {
-	ID          string     `json:"id"`
-	Author      string     `json:"author,omitempty"`
-	IsBot       bool       `json:"is_bot,omitempty"`
-	State       string     `json:"state"`
-	SubmittedAt *time.Time `json:"submitted_at,omitempty"`
-	Commit      string     `json:"commit,omitempty"`
 }

@@ -4,6 +4,15 @@ package client
 
 import "time"
 
+// AttachSessionRequest is a daemon API value.
+type AttachSessionRequest struct {
+	AttachedTo string `json:"attached_to,omitempty"`
+	TTLSeconds int    `json:"ttl_seconds,omitzero"`
+}
+
+// AttentionClass is a daemon API value.
+type AttentionClass string
+
 // AttentionNotificationPayload is a daemon API value.
 type AttentionNotificationPayload struct {
 	ID               string                `json:"id"`
@@ -437,6 +446,3 @@ type Budget struct {
 	WallClockSec int32          `json:"wall_clock_sec"`
 	OnExceeded   BudgetExceeded `json:"on_exceeded,omitempty"`
 }
-
-// BudgetExceeded is a daemon API value.
-type BudgetExceeded string

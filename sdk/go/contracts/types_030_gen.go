@@ -7,6 +7,15 @@ import (
 	"time"
 )
 
+// ToolResultPatch mutates or denies tool outputs.
+type ToolResultPatch struct {
+	Deny       bool            `json:"deny,omitempty"`
+	DenyReason string          `json:"deny_reason,omitempty"`
+	Title      *string         `json:"title,omitempty"`
+	ToolResult json.RawMessage `json:"tool_result,omitempty"`
+	Error      *string         `json:"error,omitempty"`
+}
+
 // ToolsErrorCode is the stable public tool error code.
 type ToolsErrorCode string
 
@@ -295,11 +304,4 @@ type ViewChrome struct {
 	OnChip      string      `json:"on_chip,omitempty"`
 	OnSelection string      `json:"on_selection,omitempty"`
 	OnLoadMore  string      `json:"on_load_more,omitempty"`
-}
-
-// ViewCloseRequest is the extension-facing view/close request.
-type ViewCloseRequest struct {
-	ViewSession string      `json:"view_session"`
-	ProfileLens ProfileLens `json:"profile_lens"`
-	Reason      string      `json:"reason,omitempty"`
 }

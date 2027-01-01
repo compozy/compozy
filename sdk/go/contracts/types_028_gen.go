@@ -7,6 +7,21 @@ import (
 	"time"
 )
 
+/*
+StuckLoopExecution reports one open Loop execution that exceeded its stuck threshold. AgeMillis is
+the time since its last sign of life.
+*/
+type StuckLoopExecution struct {
+	ExecutionID string              `json:"execution_id"`
+	LoopRunID   string              `json:"loop_run_id"`
+	Kind        LoopExecutionKind   `json:"kind"`
+	NodeID      string              `json:"node_id,omitempty"`
+	Status      LoopExecutionStatus `json:"status"`
+	OriginKind  OriginKind          `json:"origin_kind,omitempty"`
+	SessionID   string              `json:"session_id,omitempty"`
+	AgeMillis   int64               `json:"age_ms"`
+}
+
 // SubagentObservationPatch captures optional labels for committed autonomy lifecycle events.
 type SubagentObservationPatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
@@ -290,22 +305,4 @@ type TerminalCommandFinishedPayload struct {
 	DurationMS  int64     `json:"duration_ms"`
 	DetectedBy  string    `json:"detected_by"`
 	Approval    string    `json:"approval"`
-}
-
-type TerminalCommandStartedPayload struct {
-	Event       HookEvent `json:"event"`
-	Timestamp   time.Time `json:"timestamp"`
-	WorkspaceID string    `json:"workspace_id"`
-	ProfileID   string    `json:"profile_id"`
-	TerminalID  string    `json:"terminal_id,omitempty"`
-	ActorKind   string    `json:"actor_kind"`
-	ActorID     string    `json:"actor_id"`
-	SessionID   string    `json:"session_id,omitempty"`
-	RunID       string    `json:"run_id,omitempty"`
-	Generation  int64     `json:"generation,omitempty"`
-	At          time.Time `json:"at"`
-	CommandID   string    `json:"command_id"`
-	Command     string    `json:"command"`
-	Cwd         string    `json:"cwd"`
-	DetectedBy  string    `json:"detected_by"`
 }

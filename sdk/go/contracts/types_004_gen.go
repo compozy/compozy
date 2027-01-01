@@ -4,6 +4,17 @@ package contracts
 
 import "time"
 
+// AutomationJobPostFirePayload is delivered after a job fire hands off to a session.
+type AutomationJobPostFirePayload struct {
+	ProfileID   string `json:"profile_id,omitempty"`
+	JobID       string `json:"job_id"`
+	JobName     string `json:"job_name,omitempty"`
+	AgentName   string `json:"agent_name,omitempty"`
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	RunID       string `json:"run_id,omitempty"`
+	SessionID   string `json:"session_id,omitempty"`
+}
+
 // AutomationJobPreFirePayload is delivered before a job fire dispatches.
 type AutomationJobPreFirePayload struct {
 	ProfileID   string                     `json:"profile_id,omitempty"`
@@ -249,6 +260,3 @@ type AutonomyMatcher struct {
 type AutonomyObservationPatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
 }
-
-// BackendKind identifies the executable backend class.
-type BackendKind string

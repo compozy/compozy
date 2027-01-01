@@ -108,6 +108,7 @@
     "swarm_pause_lead_archived": "A sessão do lead está arquivada.",
     "swarm_pause_lead_stopped": "A sessão do lead parou, então o swarm está pausado.",
     "swarm_pause_lead_unavailable": "A sessão do lead não está disponível.",
+    "swarm_pause_daily_budget": "Pausado. Este agente atingiu o limite diário.",
     "swarm_pause_limit": "O swarm usou o limite de tokens.",
     "swarm_pause_manual": "O swarm está pausado.",
     "swarm_pause_stopped": "O swarm está pausado, e os membros pararam.",

@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+// LoopExecutionParams identifies an execution and its owning Loop run.
+type LoopExecutionParams struct {
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	RunID       string `json:"run_id"`
+	ExecutionID string `json:"execution_id"`
+}
+
 // LoopExecutionPreClaimPatch denies or monotonically narrows Loop execution claim criteria.
 type LoopExecutionPreClaimPatch struct {
 	Deny                    bool     `json:"deny,omitempty"`
@@ -441,13 +448,4 @@ type LoopStartedPayload struct {
 	Cause           string          `json:"cause,omitempty"`
 	ReasonCode      string          `json:"reason_code,omitempty"`
 	Details         json.RawMessage `json:"details,omitempty"`
-}
-
-// LoopTarget configures an automation fire to start a Loop instead of an agent session.
-type LoopTarget struct {
-	WorkspaceID  string            `json:"workspace_id"`
-	LoopName     string            `json:"loop_name"`
-	Inputs       map[string]any    `json:"inputs,omitempty"`
-	InputMapping map[string]string `json:"input_mapping,omitempty"`
-	InputCommand string            `json:"input_command,omitempty"`
 }

@@ -2596,6 +2596,19 @@
           "state": {
             "type": "string"
           },
+          "team": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AgentInstanceTeam"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "triage_remediation": {
             "oneOf": [
               {
@@ -3165,6 +3178,32 @@
         "required": [
           "proposal",
           "until"
+        ],
+        "type": "object"
+      },
+      "AgentInstanceTeam": {
+        "properties": {
+          "limit": {
+            "type": "integer"
+          },
+          "live": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "swarm_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "limit",
+          "live",
+          "state"
         ],
         "type": "object"
       },
@@ -50900,6 +50939,12 @@
           "routine_suggestions": {
             "type": "boolean"
           },
+          "swarm_enabled": {
+            "type": "boolean"
+          },
+          "swarm_max_live_members": {
+            "type": "integer"
+          },
           "triage_timeout": {
             "type": "string"
           },
@@ -50929,6 +50974,8 @@
           "repeat_limit",
           "rotation_threshold",
           "routine_suggestions",
+          "swarm_enabled",
+          "swarm_max_live_members",
           "triage_timeout",
           "unattended_turn_limit"
         ],
@@ -51016,6 +51063,14 @@
           "routine_suggestions": {
             "nullable": true,
             "type": "boolean"
+          },
+          "swarm_enabled": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "swarm_max_live_members": {
+            "nullable": true,
+            "type": "integer"
           },
           "triage_timeout": {
             "nullable": true,

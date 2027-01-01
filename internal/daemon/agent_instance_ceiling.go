@@ -63,6 +63,9 @@ func instanceCeilingReader(repo *globaldb.InstanceRepo) session.InstanceCeilingR
 			activeMainID = instance.MainSessionID
 		}
 		return &session.InstanceCeiling{
+			InstanceID:   instanceID,
+			PauseReason:  instance.PauseReason,
+			Swarm:        compozyconfig.DefaultAlwaysOnConfig().Swarm,
 			CreatorLevel: level,
 			Policy:       ceiling,
 			Grant:        grant,

@@ -4,6 +4,9 @@ package client
 
 import "encoding/json"
 
+// BudgetExceeded is a daemon API value.
+type BudgetExceeded string
+
 // BulkCloseRequest is a daemon API value.
 type BulkCloseRequest struct {
 	Mine      bool      `json:"mine,omitempty"`
@@ -440,11 +443,4 @@ type CaseSummary struct {
 	SignalsTotal     int                `json:"signals_total,omitempty"`
 	MatchedSignal    *CaseMatchedSignal `json:"matched_signal,omitempty"`
 	SessionAttemptID string             `json:"session_attempt_id,omitempty"`
-}
-
-// CaseWait is a daemon API value.
-type CaseWait struct {
-	Kind      string `json:"kind"`
-	StartedAt string `json:"started_at"`
-	EndedAt   string `json:"ended_at"`
 }

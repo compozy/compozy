@@ -74,6 +74,12 @@ func (h *HostAPIHandler) listAnnotatedSessions(
 				errors.New("annotated catalog row is missing its annotation")
 		}
 		summary := annotatedSessionSummary(info)
+		if info.Annotation.Kind == store.SessionAnnotationKindLead && info.Annotation.Outcome == "" {
+			summary.InstanceTeam, err = h.instanceTeam(ctx, info)
+			if err != nil {
+				return result, err
+			}
+		}
 		summary.CreatedByExtension = summary.CreatedByExtension ||
 			extensionChildReceiptMatches(receipts[info.ID], info.Lineage, info.Annotation.Namespace)
 		if err := h.populateSessionSummaryFacts(ctx, info, &summary.SessionSummary); err != nil {

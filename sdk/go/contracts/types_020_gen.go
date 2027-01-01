@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// PermissionResolvedPatch is the resolved patch surface.
+type PermissionResolvedPatch struct{}
+
 // PermissionResolvedPayload is shared by resolved and denied events.
 type PermissionResolvedPayload struct {
 	Event           HookEvent          `json:"event"`
@@ -241,9 +244,4 @@ type ProviderModelPayload struct {
 type ProviderModelRefreshResponse struct {
 	Sources []ModelCatalogSourceStatusPayload `json:"sources"`
 	Error   string                            `json:"error,omitempty"`
-}
-
-// ProviderModelStatusResponse reports provider model catalog source status.
-type ProviderModelStatusResponse struct {
-	Sources []ModelCatalogSourceStatusPayload `json:"sources"`
 }

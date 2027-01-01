@@ -18,6 +18,9 @@ import (
 
 // InstanceCeiling is the authority an instance lineage imposes on one session.
 type InstanceCeiling struct {
+	InstanceID   string
+	PauseReason  string
+	Swarm        compozyconfig.AlwaysOnSwarmConfig
 	CreatorLevel compozyconfig.PermissionMode
 	Policy       store.SessionPermissionPolicy
 	Grant        string
@@ -49,8 +52,15 @@ func (m *Manager) applyInstanceCeiling(
 			ceiling.Main = false
 		}
 	}
-	if err != nil || ceiling == nil {
+	if err != nil {
 		return err
+	}
+	if spec.spendInstanceID != "" && spec.annotation != nil && spec.startAction == sessionStartActionCreate &&
+		(ceiling == nil || !ceiling.ActiveMain || ceiling.InstanceID != spec.spendInstanceID) {
+		return fmt.Errorf("%w: the parent is no longer the active main session", ErrValidation)
+	}
+	if ceiling == nil {
+		return nil
 	}
 	policy, err := m.instanceToolPolicy(spec, resolved, ceiling.Policy)
 	if err != nil {
@@ -102,7 +112,7 @@ func (m *Manager) instanceToolPolicy(
 	resolved *compozyconfig.ResolvedAgent,
 	policy store.SessionPermissionPolicy,
 ) (store.SessionPermissionPolicy, error) {
-	tools, err := concreteDelegationTools(*resolved, m.toolsetCatalog, m.toolUniverse)
+	tools, err := m.DelegationTools(*resolved, policy.Tools)
 	if err != nil {
 		return store.SessionPermissionPolicy{}, err
 	}

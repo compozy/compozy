@@ -4,6 +4,11 @@ package contracts
 
 import "time"
 
+type SessionAnnotationFilter struct {
+	Namespace string `json:"namespace"`
+	Key       string `json:"key,omitempty"`
+}
+
 // SessionAnnotationPayload exposes the extension owner and group membership of a session.
 type SessionAnnotationPayload struct {
 	Namespace string `json:"namespace"`
@@ -250,9 +255,4 @@ type SessionHealthPayload struct {
 	LastPresenceAt      *time.Time                       `json:"last_presence_at,omitempty"`
 	LastError           string                           `json:"last_error,omitempty"`
 	UpdatedAt           time.Time                        `json:"updated_at"`
-}
-
-// SessionHealthResponse wraps one session health read model.
-type SessionHealthResponse struct {
-	Health SessionHealthPayload `json:"health"`
 }

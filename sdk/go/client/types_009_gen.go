@@ -4,6 +4,13 @@ package client
 
 import "time"
 
+// ComputerMoveWritersPayload is a daemon API value.
+type ComputerMoveWritersPayload struct {
+	Revision  int64                       `json:"revision"`
+	Current   []ComputerMoveWriterPayload `json:"current"`
+	Confirmed []ComputerMoveWriterPayload `json:"confirmed"`
+}
+
 // ComputerPlacementRequest is a daemon API value.
 type ComputerPlacementRequest struct {
 	Workspace         string     `json:"workspace"`

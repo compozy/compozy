@@ -19,6 +19,8 @@ type SettingsActionMetadataPayload struct {
 
 // SettingsAlwaysOnConfigPayload is a daemon API value.
 type SettingsAlwaysOnConfigPayload struct {
+	SwarmEnabled          bool                        `json:"swarm_enabled"`
+	SwarmMaxLiveMembers   int                         `json:"swarm_max_live_members"`
 	InspectionBuiltins    []string                    `json:"inspection_builtins"`
 	PushEnabled           bool                        `json:"push_enabled"`
 	ReminderDelays        []string                    `json:"reminder_delays"`
@@ -45,6 +47,8 @@ type SettingsAlwaysOnConfigPayload struct {
 
 // SettingsAlwaysOnPatch is a daemon API value.
 type SettingsAlwaysOnPatch struct {
+	SwarmEnabled          *bool                        `json:"swarm_enabled,omitempty"`
+	SwarmMaxLiveMembers   *int                         `json:"swarm_max_live_members,omitempty"`
 	ReminderDelays        *[]string                    `json:"reminder_delays,omitempty"`
 	QuietHours            *string                      `json:"quiet_hours,omitempty"`
 	MonthlyUSDLimit       *float64                     `json:"monthly_usd_limit,omitempty"`
@@ -434,16 +438,4 @@ type SettingsHooksResponse struct {
 // SettingsInspectionPattern is a daemon API value.
 type SettingsInspectionPattern struct {
 	Argv []string `json:"argv"`
-}
-
-// SettingsInstalledExtensionPaletteCommandPayload is a daemon API value.
-type SettingsInstalledExtensionPaletteCommandPayload struct {
-	ID             string   `json:"id"`
-	Title          string   `json:"title"`
-	Bindings       []string `json:"bindings"`
-	DefaultBinding string   `json:"default_binding,omitempty"`
-	DefaultDormant bool     `json:"default_dormant"`
-	ConflictWith   string   `json:"conflict_with,omitempty"`
-	Available      bool     `json:"available"`
-	Reason         string   `json:"reason,omitempty"`
 }

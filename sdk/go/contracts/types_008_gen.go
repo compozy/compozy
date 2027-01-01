@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+// ContextPostCompactPatch annotates observed compaction.
+type ContextPostCompactPatch struct {
+	Labels map[string]string `json:"labels,omitempty"`
+}
+
 // ContextPostCompactPayload is shared by context compaction hooks.
 type ContextPostCompactPayload struct {
 	Event           HookEvent `json:"event"`
@@ -262,12 +267,4 @@ type DescribeResources struct {
 	SessionPanels []SessionPanelManifest `json:"session_panels,omitempty"`
 	CmdPalette    CmdPaletteConfig       `json:"cmd_palette,omitzero"`
 	Transcript    *TranscriptConfig      `json:"transcript,omitempty"`
-}
-
-// DescribeSDKInfo identifies the SDK and compatibility floor that authored the payload.
-type DescribeSDKInfo struct {
-	Name              string `json:"name"`
-	Version           string `json:"version"`
-	ProtocolVersion   string `json:"protocol_version"`
-	MinCompozyVersion string `json:"min_compozy_version"`
 }

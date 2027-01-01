@@ -12533,6 +12533,7 @@ export interface components {
       skill_auto_approve: boolean;
       sources: components["schemas"]["HeartbeatSourceStatus"][];
       state: string;
+      team?: components["schemas"]["AgentInstanceTeam"] | null;
       triage_remediation?: components["schemas"]["TriageRemediation"] | null;
       /** Format: int64 */
       unattended_turn_limit: number;
@@ -12671,6 +12672,14 @@ export interface components {
     AgentInstanceSnoozeRequest: {
       proposal: number | null;
       until: string;
+    };
+    AgentInstanceTeam: {
+      limit: number;
+      /** Format: int64 */
+      live: number;
+      reason?: string;
+      state: string;
+      swarm_id?: string;
     };
     AgentInstanceUnsnoozeResponse: {
       cleared: boolean;
@@ -25682,6 +25691,8 @@ export interface components {
       /** Format: double */
       rotation_threshold: number;
       routine_suggestions: boolean;
+      swarm_enabled: boolean;
+      swarm_max_live_members: number;
       triage_timeout: string;
       /** Format: int64 */
       unattended_turn_limit: number;
@@ -25708,6 +25719,8 @@ export interface components {
       /** Format: double */
       rotation_threshold?: number | null;
       routine_suggestions?: boolean | null;
+      swarm_enabled?: boolean | null;
+      swarm_max_live_members?: number | null;
       triage_timeout?: string | null;
       /** Format: int64 */
       unattended_turn_limit?: number | null;

@@ -5947,6 +5947,14 @@ export interface SessionSoulRefreshRequest {
   idempotency_key?: string;
 }
 
+export interface AgentInstanceTeam {
+  swarm_id?: string;
+  live: number;
+  limit: number;
+  state: string;
+  reason?: string;
+}
+
 export type StopReason =
   | "completed"
   | "user_canceled"
@@ -5961,6 +5969,7 @@ export type StopReason =
   | "session_move";
 
 export interface SessionStatus {
+  instance_team?: AgentInstanceTeam;
   session_id: string;
   name?: string;
   agent: string;
@@ -6275,6 +6284,7 @@ export interface SessionUsage {
 }
 
 export interface SessionsAnnotateParams {
+  required_child_tools?: string[];
   require_child_eligible?: boolean;
   invocation_id: string;
   workspace_id?: string;
@@ -6296,6 +6306,7 @@ export interface SessionAnnotationPending {
 }
 
 export interface AnnotatedSessionSummary {
+  instance_team?: AgentInstanceTeam;
   turn?: ExtensionSessionTurn;
   stopped_by?: string;
   stop_seq: number;

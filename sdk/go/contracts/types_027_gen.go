@@ -4,6 +4,14 @@ package contracts
 
 import "time"
 
+// SignalSourceState makes absence, stale evidence and failed inspections explicit.
+type SignalSourceState struct {
+	Kind  WorkSignalKind `json:"kind"`
+	State string         `json:"state"`
+	Ref   string         `json:"ref,omitempty"`
+	Error string         `json:"error,omitempty"`
+}
+
 // SkillActivationPayload reports whether a skill can activate and why it cannot.
 type SkillActivationPayload struct {
 	Active  bool                           `json:"active"`
@@ -309,19 +317,4 @@ type StreamStats struct {
 	SendP95MS     int64   `json:"send_p95_ms"`
 	InputP95MS    int64   `json:"input_p95_ms"`
 	Backlogged    bool    `json:"backlogged"`
-}
-
-/*
-StuckLoopExecution reports one open Loop execution that exceeded its stuck threshold. AgeMillis is
-the time since its last sign of life.
-*/
-type StuckLoopExecution struct {
-	ExecutionID string              `json:"execution_id"`
-	LoopRunID   string              `json:"loop_run_id"`
-	Kind        LoopExecutionKind   `json:"kind"`
-	NodeID      string              `json:"node_id,omitempty"`
-	Status      LoopExecutionStatus `json:"status"`
-	OriginKind  OriginKind          `json:"origin_kind,omitempty"`
-	SessionID   string              `json:"session_id,omitempty"`
-	AgeMillis   int64               `json:"age_ms"`
 }

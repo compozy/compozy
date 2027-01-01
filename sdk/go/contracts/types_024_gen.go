@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+// SessionHealthResponse wraps one session health read model.
+type SessionHealthResponse struct {
+	Health SessionHealthPayload `json:"health"`
+}
+
 // SessionHealthState describes daemon-owned runtime state for wake eligibility.
 type SessionHealthState string
 
@@ -327,15 +332,4 @@ type SessionPreCreatePayload struct {
 	SoulDigest      string    `json:"soul_digest,omitempty"`
 	CreatedAt       time.Time `json:"created_at"`
 	UpdatedAt       time.Time `json:"updated_at"`
-}
-
-// SessionPreResumePatch mutates or denies session lifecycle operations.
-type SessionPreResumePatch struct {
-	Deny        bool    `json:"deny,omitempty"`
-	DenyReason  string  `json:"deny_reason,omitempty"`
-	SessionName *string `json:"session_name,omitempty"`
-	SessionType *string `json:"session_type,omitempty"`
-	AgentName   *string `json:"agent_name,omitempty"`
-	WorkspaceID *string `json:"workspace_id,omitempty"`
-	Workspace   *string `json:"workspace,omitempty"`
 }

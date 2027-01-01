@@ -4,6 +4,16 @@ package contracts
 
 import "time"
 
+// ForgeReview is one submitted review. It never carries the review body.
+type ForgeReview struct {
+	ID          string     `json:"id"`
+	Author      string     `json:"author,omitempty"`
+	IsBot       bool       `json:"is_bot,omitempty"`
+	State       string     `json:"state"`
+	SubmittedAt *time.Time `json:"submitted_at,omitempty"`
+	Commit      string     `json:"commit,omitempty"`
+}
+
 /*
 ForgeReviewThread is one unresolved review thread. Commit is the commit the thread was opened on, which
 stays fixed when the head moves; empty means the provider cannot tell.
@@ -221,14 +231,4 @@ type HeartbeatPolicyPayload struct {
 	Diagnostics      []AuthoredContextDiagnosticPayload `json:"diagnostics,omitempty"`
 	Limits           AuthoredContextLimitsPayload       `json:"limits"`
 	CreatedAt        *time.Time                         `json:"created_at,omitempty"`
-}
-
-// HeartbeatPreferencesPayload captures config-bound wake policy hints.
-type HeartbeatPreferencesPayload struct {
-	ActiveDays   []Weekday                         `json:"active_days,omitempty"`
-	Timezone     string                            `json:"timezone,omitempty"`
-	MinInterval  string                            `json:"min_interval"`
-	ActiveHours  []HeartbeatTimeWindowPayload      `json:"active_hours,omitempty"`
-	QuietWindows []HeartbeatTimeWindowPayload      `json:"quiet_windows,omitempty"`
-	Context      HeartbeatContextProjectionPayload `json:"context"`
 }

@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+// CaseWait is a daemon API value.
+type CaseWait struct {
+	Kind      string `json:"kind"`
+	StartedAt string `json:"started_at"`
+	EndedAt   string `json:"ended_at"`
+}
+
 // CaseWaitingFor is a daemon API value.
 type CaseWaitingFor struct {
 	Kind  string `json:"kind"`
@@ -439,9 +446,4 @@ type CmdPalettePersonalizationResponse struct {
 	Recents           int         `json:"recents"`
 	FrecencyEntries   int         `json:"frecency_entries"`
 	QueryAssociations int         `json:"query_associations"`
-}
-
-// CmdPalettePinResponse is a daemon API value.
-type CmdPalettePinResponse struct {
-	Pinned bool `json:"pinned"`
 }

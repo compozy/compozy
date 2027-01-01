@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+// ProviderModelStatusResponse reports provider model catalog source status.
+type ProviderModelStatusResponse struct {
+	Sources []ModelCatalogSourceStatusPayload `json:"sources"`
+}
+
 // QuietWarning records one quiet episode and its optional inactivity-stop deadline.
 type QuietWarning struct {
 	QuietSince time.Time  `json:"quiet_since"`
@@ -137,10 +142,3 @@ type ResourceSource struct {
 
 // ResourceSourceKind identifies the stamped source family for a record.
 type ResourceSourceKind string
-
-// ResourcesListParams filters same-source resource visibility for one extension actor.
-type ResourcesListParams struct {
-	Kind  ResourceKind   `json:"kind,omitempty"`
-	Scope *ResourceScope `json:"scope,omitempty"`
-	Limit int            `json:"limit,omitempty"`
-}

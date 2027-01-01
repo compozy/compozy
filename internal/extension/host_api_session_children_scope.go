@@ -13,6 +13,8 @@ import (
 )
 
 type hostAPISessionAnnotationStore interface {
+	CountLiveInstanceChildren(context.Context, string) (int64, error)
+	ChildWorktreeOccupied(context.Context, string, string) (bool, error)
 	ListSessions(context.Context, store.SessionListQuery) ([]store.SessionInfo, error)
 	CompareAndSetSessionAnnotation(context.Context, store.SessionAnnotationUpdate) error
 }
@@ -20,7 +22,8 @@ type hostAPISessionAnnotationStore interface {
 type hostAPIChildSessionManager interface {
 	ListPage(context.Context, session.ListQuery) (session.ListPage, error)
 	ValidateChildRuntime(context.Context, *session.CreateOpts) error
-	HasInstanceCeiling(context.Context, string, string) (bool, error)
+	ChildCeiling(context.Context, string) (*session.InstanceCeiling, error)
+	CheckInstanceBudget(context.Context, string) error
 	PublishSessionCatalogChanged(context.Context, string)
 }
 
@@ -126,27 +129,7 @@ func ownedSessionAnnotation(
 	return &annotation, nil
 }
 
-func (h *HostAPIHandler) checkChildParent(ctx context.Context, parent *session.Info) error {
-	lineage := store.NormalizeSessionLineage(parent.ID, parent.Lineage)
-	if parent.Type == session.SessionTypeSpawned || parent.Type == session.SessionTypeCoordinator ||
-		parent.Type == session.SessionTypeTriage || lineage.PermissionPolicy.Thaw().ToolsMode == store.PermissionList ||
-		lineage.SpawnBudget != (store.SessionSpawnBudget{}) {
-		return parentPolicyRestricted()
-	}
-	hasCeiling, err := h.children.manager.HasInstanceCeiling(ctx, parent.ID, parent.InstanceID)
-	if err != nil {
-		return err
-	}
-	if hasCeiling {
-		return parentPolicyRestricted()
-	}
-	if lineage.Kind == store.LineageKindSide {
-		return invalidParamsRPCError(session.ErrSideFixedParent)
-	}
-	return nil
-}
-
 func parentPolicyRestricted() error {
 	return childSessionRPCError(CapabilityDeniedCode, "parent_policy_restricted",
-		"The parent session has a session policy, spawn budget, or instance ceiling")
+		"The parent session does not permit extension children.")
 }

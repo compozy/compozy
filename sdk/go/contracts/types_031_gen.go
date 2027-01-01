@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+// ViewCloseRequest is the extension-facing view/close request.
+type ViewCloseRequest struct {
+	ViewSession string      `json:"view_session"`
+	ProfileLens ProfileLens `json:"profile_lens"`
+	Reason      string      `json:"reason,omitempty"`
+}
+
 // ViewCollection updates one block at the base revision. Range bounds are inclusive sequence numbers.
 type ViewCollection struct {
 	From     string            `json:"from"`
@@ -233,13 +240,4 @@ type WindowManagerWindowOpenedPayload struct {
 	Changes     WindowManagerChanges `json:"changes"`
 	Actor       WindowManagerActor   `json:"actor"`
 	Origin      string               `json:"origin,omitempty"`
-}
-
-// WorkSignal is ephemeral evidence of work; it never enters session persistence.
-type WorkSignal struct {
-	HeldReason     string         `json:"held_reason,omitempty"`
-	HeldInstanceID string         `json:"held_instance_id,omitempty"`
-	Kind           WorkSignalKind `json:"kind"`
-	Since          time.Time      `json:"since"`
-	Ref            string         `json:"ref,omitempty"`
 }

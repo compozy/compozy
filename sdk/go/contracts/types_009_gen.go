@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+// DescribeSDKInfo identifies the SDK and compatibility floor that authored the payload.
+type DescribeSDKInfo struct {
+	Name              string `json:"name"`
+	Version           string `json:"version"`
+	ProtocolVersion   string `json:"protocol_version"`
+	MinCompozyVersion string `json:"min_compozy_version"`
+}
+
 // DescribeSubprocess declares the generated manifest's extension process entrypoint.
 type DescribeSubprocess struct {
 	Command string            `json:"command"`
@@ -220,14 +228,3 @@ type ExtensionComponentListItem struct {
 }
 
 type ExtensionComponentStatus string
-
-// ExtensionManifestSummary is the stable authoring-facing subset of a validated manifest.
-type ExtensionManifestSummary struct {
-	TranscriptComponents []ExtensionComponentListItem `json:"transcript_components,omitempty"`
-	Name                 string                       `json:"name"`
-	Version              string                       `json:"version"`
-	Description          string                       `json:"description,omitempty"`
-	MinCompozyVersion    string                       `json:"min_compozy_version"`
-	Provides             []string                     `json:"provides"`
-	Permissions          []string                     `json:"permissions"`
-}
