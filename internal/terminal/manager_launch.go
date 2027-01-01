@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/subprocess"
 )
 
@@ -115,6 +116,35 @@ func (m *Service) startTerminalProcess(ctx context.Context, actor Actor, spec Pr
 		subprocess.ApplyLaunchNiceness(m.logger, proc.ProcessGroupID(), m.agentNiceness)
 	}
 	return proc, nil
+}
+
+func (m *Service) startExecProcess(
+	ctx context.Context,
+	request *ExecRequest,
+	info *Info,
+	spec *ProcSpec,
+) (Proc, *credentialDelivery, error) {
+	delivery, err := m.prepareCredentials(ctx, *request, info.ID, spec)
+	if err != nil {
+		return nil, nil, err
+	}
+	if delivery != nil && delivery.request.Err() != nil {
+		delivery.finish(ctx, m, "terminal_start_canceled")
+		delivery.filter.close()
+		return nil, nil, delivery.request.Err()
+	}
+	markTerminalRun(spec, info.ID, info.Run)
+	proc, err := m.startTerminalProcess(ctx, request.Actor, *spec)
+	if err != nil {
+		if delivery != nil {
+			delivery.startFailure(ctx, m, err)
+		}
+		return nil, nil, fmt.Errorf("terminal: start exec %q: %w", info.Shell, err)
+	}
+	if delivery != nil {
+		delivery.receipt.Outcome = credential.Delivered
+	}
+	return proc, delivery, nil
 }
 
 func (m *Service) registerExec(ctx context.Context, item *session, spec ProcSpec, delivery *credentialDelivery) error {
