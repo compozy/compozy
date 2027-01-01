@@ -26,7 +26,11 @@ Without a key, inspect existing sessions before another attempt. An invalid rese
 
 1. With Load balancing on, call `compozy__session_create` with the local project, agent and `computer: "auto"`.
 2. Read `session.placement` for the original reason and slot counts. Keep `_meta.computer_id` for later calls.
-3. On `session_create_unconfirmed`, repeat the same tool call ID within ten minutes. A restart on either computer ends replay.
+3. On `session_create_unconfirmed`, list the sessions on the named computer before you try again.
+
+A new agent call gets a new ID and can create a second session.
+Only a transport retry with the same tool call ID returns the same session within ten minutes.
+A restart on either computer ends this guarantee.
 
 Auto skips computers outside your reach without asking for access. Folder limits keep work local.
 An existing computer named `auto` keeps that name as a selector until v0.10.0. Use the ID in the warning.

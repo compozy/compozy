@@ -227,7 +227,10 @@ Omit `computer` or use `"local"` to create the session here. Use a name or ID fo
 
 Read `_meta.computer_id` and `session.placement`. The reason and slot counts describe the original choice.
 Only a verified computer proof supplies `from_computer_id`.
-For ten minutes, the same sender and tool call ID return the same session. A restart on either computer ends this guarantee.
+On `session_create_unconfirmed`, the agent must first list the sessions on the named computer.
+A new agent call gets a new ID and can create a second session.
+Only a transport retry from the same sender with the same tool call ID returns the same session within ten minutes.
+A restart on either computer ends this guarantee.
 
 If a linked computer already has the exact name `auto`, the name still selects that computer until v0.10.0.
 Use the ID in the warning. New computers and renamed computers cannot use that name.
