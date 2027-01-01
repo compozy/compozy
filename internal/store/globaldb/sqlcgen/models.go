@@ -3522,6 +3522,8 @@ type SessionSubagent struct {
 	NativeResumeSeq        int64          `json:"native_resume_seq"`
 	LabelsJson             sql.NullString `json:"labels_json"`
 	FailureSeenAt          sql.NullString `json:"failure_seen_at"`
+	FilesJson              string         `json:"files_json"`
+	FileReturnJson         string         `json:"file_return_json"`
 }
 
 type SessionSubagentWake struct {

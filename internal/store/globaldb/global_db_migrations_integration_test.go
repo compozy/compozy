@@ -723,6 +723,14 @@ func TestGlobalDBNativeSubagentRunIdentityMigration(t *testing.T) {
 	})
 }
 
+func TestGlobalDBSubagentFilesMigration(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve earlier subagents without a file manifest or return (IT-019)", func(t *testing.T) {
+		t.Parallel()
+		assertPreserveNativeSubagentMigration(t.Context(), t, "00293_schema.sql")
+	})
+}
+
 func TestGlobalDBNativeSubagentResumeMigration(t *testing.T) {
 	t.Parallel()
 
@@ -3841,6 +3849,7 @@ func assertPreserveNativeSubagentMigration(parentCtx context.Context, t *testing
 	row, err := upgraded.GetSubagent(ctx, "usage-ws", "usage-row")
 	want := store.SubagentUsage{TotalTokens: 1200, ToolUses: 5}
 	if err != nil || row.Usage == nil || *row.Usage != want || row.Status != store.SubagentStatusCompleted ||
+		row.FilesJSON != "" || row.FileReturnJSON != "" ||
 		row.NativeResumeSeq != 0 || row.Result == nil || *row.Result != "prior answer" {
 		t.Fatalf("upgraded subagent = %#v, error = %v, want usage %#v", row, err, want)
 	}
