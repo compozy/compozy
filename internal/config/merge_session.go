@@ -3,6 +3,7 @@ package config
 import (
 	"log/slog"
 	"strings"
+	"time"
 )
 
 func (o sessionOverlay) Apply(dst *SessionConfig) {
@@ -10,6 +11,12 @@ func (o sessionOverlay) Apply(dst *SessionConfig) {
 		dst.ComponentCatalog = *o.ComponentCatalog
 	}
 	o.Restart.Apply(&dst.Restart)
+	if o.ProviderFallback.OnLimit != nil {
+		dst.ProviderFallback.OnLimit = *o.ProviderFallback.OnLimit
+	}
+	if o.ProviderFallback.MinWait != nil {
+		dst.ProviderFallback.MinWait = *o.ProviderFallback.MinWait
+	}
 	o.AuthRecovery.Apply(&dst.AuthRecovery)
 	if o.Stop.CooperativeGrace != nil {
 		dst.Stop.CooperativeGrace = *o.Stop.CooperativeGrace
@@ -73,4 +80,9 @@ func (o sessionBusyInputOverlay) Apply(dst *SessionBusyInputConfig) {
 	if o.MaxTextBytes != nil {
 		dst.MaxTextBytes = *o.MaxTextBytes
 	}
+}
+
+type sessionProviderFallbackOverlay struct {
+	OnLimit *bool          `toml:"on_limit"`
+	MinWait *time.Duration `toml:"min_wait"`
 }

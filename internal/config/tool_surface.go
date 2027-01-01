@@ -135,6 +135,8 @@ var (
 		"session.component_catalog":                                ConfigValueBool,
 		"session.restart.max_attempts":                             ConfigValueInt,
 		"session.restart.window":                                   ConfigValueDuration,
+		"session.provider_fallback.on_limit":                       ConfigValueBool,
+		"session.provider_fallback.min_wait":                       ConfigValueDuration,
 		"session.auth_recovery.enabled":                            ConfigValueBool,
 		"session.auth_recovery.window":                             ConfigValueDuration,
 		"session.auth_recovery.initial_delay":                      ConfigValueDuration,

@@ -83,20 +83,21 @@ type limitsOverlay struct {
 }
 
 type sessionOverlay struct {
-	ComponentCatalog *bool                      `toml:"component_catalog"`
-	Restart          sessionRestartOverlay      `toml:"restart"`
-	AuthRecovery     sessionAuthRecoveryOverlay `toml:"auth_recovery"`
-	Stop             sessionStopOverlay         `toml:"stop"`
-	Limits           sessionLimitsOverlay       `toml:"limits"`
-	Supervision      sessionSupervisionOverlay  `toml:"supervision"`
-	BusyInput        sessionBusyInputOverlay    `toml:"busy_input"`
-	Messaging        sessionMessagingOverlay    `toml:"messaging"`
-	Attachments      sessionAttachmentsOverlay  `toml:"attachments"`
-	Checkpoints      sessionCheckpointsOverlay  `toml:"checkpoints"`
-	Move             sessionMoveOverlay         `toml:"move"`
-	Derive           sessionDeriveOverlay       `toml:"derive"`
-	Spawn            sessionSpawnOverlay        `toml:"spawn"`
-	Voice            sessionVoiceOverlay        `toml:"voice"`
+	ComponentCatalog *bool                          `toml:"component_catalog"`
+	Restart          sessionRestartOverlay          `toml:"restart"`
+	ProviderFallback sessionProviderFallbackOverlay `toml:"provider_fallback"`
+	AuthRecovery     sessionAuthRecoveryOverlay     `toml:"auth_recovery"`
+	Stop             sessionStopOverlay             `toml:"stop"`
+	Limits           sessionLimitsOverlay           `toml:"limits"`
+	Supervision      sessionSupervisionOverlay      `toml:"supervision"`
+	BusyInput        sessionBusyInputOverlay        `toml:"busy_input"`
+	Messaging        sessionMessagingOverlay        `toml:"messaging"`
+	Attachments      sessionAttachmentsOverlay      `toml:"attachments"`
+	Checkpoints      sessionCheckpointsOverlay      `toml:"checkpoints"`
+	Move             sessionMoveOverlay             `toml:"move"`
+	Derive           sessionDeriveOverlay           `toml:"derive"`
+	Spawn            sessionSpawnOverlay            `toml:"spawn"`
+	Voice            sessionVoiceOverlay            `toml:"voice"`
 }
 
 type sessionStopOverlay struct {

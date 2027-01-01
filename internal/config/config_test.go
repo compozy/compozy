@@ -4406,3 +4406,29 @@ codex = "direct"
 		})
 	}
 }
+
+func TestSessionProviderFallbackConfig(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve the threshold when an overlay disables limit fallback", func(t *testing.T) {
+		t.Parallel()
+		cfg := defaultSessionConfig()
+		if !cfg.ProviderFallback.OnLimit || cfg.ProviderFallback.MinWait != 15*time.Minute {
+			t.Fatalf("defaults = %+v", cfg.ProviderFallback)
+		}
+		sessionOverlay{ProviderFallback: sessionProviderFallbackOverlay{OnLimit: new(false)}}.Apply(&cfg)
+		if cfg.ProviderFallback.OnLimit || cfg.ProviderFallback.MinWait != 15*time.Minute {
+			t.Fatalf("overlay = %+v", cfg.ProviderFallback)
+		}
+	})
+	t.Run("Should accept only thresholds from one minute to one day", func(t *testing.T) {
+		t.Parallel()
+		for _, wait := range []time.Duration{0, time.Minute - time.Second, time.Minute, 24 * time.Hour, 24*time.Hour + time.Second} {
+			cfg := defaultSessionConfig()
+			sessionOverlay{ProviderFallback: sessionProviderFallbackOverlay{MinWait: &wait}}.Apply(&cfg)
+			valid := wait >= time.Minute && wait <= 24*time.Hour
+			if err := cfg.Validate(); (err == nil) != valid {
+				t.Fatalf("Validate(%s) = %v", wait, err)
+			}
+		}
+	})
+}
