@@ -47,7 +47,7 @@ func (s *Service) ignoredAt(ctx context.Context, root, commit string, names []st
 		if err != nil {
 			return nil, err
 		}
-		if err = errors.Join(parent.AtomicWriteFile(base, data, 0600, false), parent.Close()); err != nil {
+		if err := errors.Join(parent.AtomicWriteFile(base, data, 0600, false), parent.Close()); err != nil {
 			return nil, err
 		}
 	}
@@ -97,7 +97,7 @@ func (s *Service) checkIgnore(
 		if len(out) >= maxGitOutputBytes {
 			return nil, errors.New("worktree: incomplete ignored file list")
 		}
-		for _, name := range strings.Split(string(out), "\x00") {
+		for name := range strings.SplitSeq(string(out), "\x00") {
 			if name != "" {
 				ignored[name] = true
 			}

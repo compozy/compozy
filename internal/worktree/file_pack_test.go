@@ -157,7 +157,7 @@ func TestPackFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 		in.Files = []string{"logs/extra"}
-		file := filepath.Join(f.source, "logs/extra")
+		file := filepath.Join(f.source, "logs", "extra")
 		if err = os.Truncate(file, MaxPackBytes); err != nil {
 			t.Fatal(err)
 		}
@@ -190,7 +190,7 @@ func TestInstallFiles(t *testing.T) {
 		}
 		f.write(f.target, "logs/two", "setup")
 		requirePackError(t, s.InstallFiles(t.Context(), f.target, pack), "file_path_conflict")
-		if _, err = os.Stat(filepath.Join(f.target, "logs/one")); !errors.Is(err, os.ErrNotExist) {
+		if _, err = os.Stat(filepath.Join(f.target, "logs", "one")); !errors.Is(err, os.ErrNotExist) {
 			t.Fatal(err)
 		}
 		f.expectFile(f.target, "logs/two", "setup")
@@ -204,6 +204,35 @@ func TestInstallFiles(t *testing.T) {
 		if got := f.git(f.target, "status", "--porcelain"); got != "" {
 			t.Fatal(got)
 		}
+	})
+	t.Run("Should keep a replacement file during rollback after the original closes UT-035", func(t *testing.T) {
+		t.Parallel()
+		f, s, in := packFixture(t)
+		f.write(f.source, "logs/one", "original")
+		in.Files = []string{"logs/one"}
+		pack, err := s.PackFiles(t.Context(), in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		root, err := fileutil.OpenDirectoryForMutation(f.target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer root.Close()
+		name := filepath.Join(f.target, "logs", "one")
+		original, err := installPackFile(root, pack.Files[0], []byte("original"))
+		if err != nil || original == nil {
+			t.Fatalf("installPackFile() = %v, %v", original, err)
+		}
+		if err := os.Rename(name, name+".moved"); err != nil {
+			t.Fatal(err)
+		}
+		f.write(f.target, "logs/one", "replacement")
+		err = removeInstalledFile(root, "logs/one", original)
+		if !errors.Is(err, fileutil.ErrMoveSourceIdentityChanged) {
+			t.Fatal(err)
+		}
+		f.expectFile(f.target, "logs/one", "replacement")
 	})
 	t.Run("Should reject tampered packs and a replaced parent UT-035", func(t *testing.T) {
 		t.Parallel()
@@ -232,11 +261,10 @@ func TestInstallFiles(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer target.Close()
-			created, err := fileutil.OpenRegularFile(filepath.Join(f.target, "logs", "a"))
+			created, err := os.Stat(filepath.Join(f.target, "logs", "a"))
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer created.Close()
 			if err = os.Rename(filepath.Join(f.target, "logs"), filepath.Join(f.target, "moved")); err != nil {
 				t.Fatal(err)
 			}
@@ -250,10 +278,13 @@ func TestInstallFiles(t *testing.T) {
 			if _, err = os.Stat(filepath.Join(outside, "a")); !errors.Is(err, os.ErrNotExist) {
 				t.Fatal(err)
 			}
-			if err = os.Remove(filepath.Join(pack.Path, "logs/a")); err != nil {
+			if err = os.Remove(filepath.Join(pack.Path, "logs", "a")); err != nil {
 				t.Fatal(err)
 			}
-			if err = os.Symlink(filepath.Join(f.source, "logs/a"), filepath.Join(pack.Path, "logs/a")); err != nil {
+			if err = os.Symlink(
+				filepath.Join(f.source, "logs", "a"),
+				filepath.Join(pack.Path, "logs", "a"),
+			); err != nil {
 				t.Fatal(err)
 			}
 			if err = s.InstallFiles(t.Context(), f.source, pack); err == nil {
@@ -324,8 +355,8 @@ func TestCollectFiles(t *testing.T) {
 			f.write(f.target, "logs/out/"+name, "report")
 		}
 		if err = os.Link(
-			filepath.Join(f.target, "logs/out/.env.local"),
-			filepath.Join(f.target, "logs/out/alias"),
+			filepath.Join(f.target, "logs", "out", ".env.local"),
+			filepath.Join(f.target, "logs", "out", "alias"),
 		); err != nil {
 			t.Fatal(err)
 		}
@@ -348,7 +379,7 @@ func TestCollectFiles(t *testing.T) {
 			t.Fatal("recovery after a lost terminal write", again, err)
 		}
 		collect.Destination = filepath.Join(f.root, "oversized")
-		if err = os.Truncate(filepath.Join(f.target, "logs/out/report"), MaxPackBytes+1); err != nil {
+		if err = os.Truncate(filepath.Join(f.target, "logs", "out", "report"), MaxPackBytes+1); err != nil {
 			t.Fatal(err)
 		}
 		_, _, err = s.CollectFiles(t.Context(), collect)

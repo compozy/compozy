@@ -125,7 +125,7 @@ func (h *BaseHandlers) PatchHostLimits(c *gin.Context) {
 		c.AbortWithStatusJSON(
 			http.StatusBadRequest,
 			contract.ErrorPayload{
-				Code:  "invalid_request",
+				Code:  invalidRequestCode,
 				Error: "computers.automatic_limit must be between 0 and 100.",
 			},
 		)
