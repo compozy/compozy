@@ -5,7 +5,11 @@ import { X } from "@compozy/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import { isSingular } from "@/lib/plural";
 import { GateGraceBanner } from "@/systems/account";
-import { RuntimeRestartNoticeHost } from "@/systems/settings";
+import {
+  RestartDialogHost,
+  RuntimeRestartNoticeHost,
+  ScheduledRestartNoticeHost,
+} from "@/systems/settings";
 import { useProjectApprovalNotice } from "../hooks/use-project-approval-notice";
 import { AgentReachNotice, OsUpgradeNotice } from "./os-upgrade-notice";
 
@@ -53,6 +57,8 @@ export function DesktopNotices() {
         />
       ) : null}
       <RuntimeRestartNoticeHost />
+      <ScheduledRestartNoticeHost />
+      <RestartDialogHost />
     </>
   );
 }

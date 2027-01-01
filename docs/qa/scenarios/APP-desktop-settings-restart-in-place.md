@@ -27,7 +27,7 @@ Walk, in an isolated home (never the operator's default home or port):
 
 1. Launch the desktop app (dev build with `COMPOZY_DESKTOP_BUNDLE_ROOT`, or packaged), complete
    onboarding, open Settings → General, toggle "Hide passwords and keys in logs" and save.
-2. Choose Restart CompozyOS. To exercise the slow branch, hold the lab's `compozy daemon relaunch`
+2. Choose Restart CompozyOS, then **Restart now** in the dialog. To exercise the slow branch, hold the lab's `compozy daemon relaunch`
    helper with `SIGSTOP` for 15 s, then `SIGCONT`. Never signal a process outside the lab home.
 3. Expect one product window on `/settings/general` throughout, "Restarting…" while
    `/api/status/identity` is unreachable, `runtime unreachable; awaiting reconnect` and

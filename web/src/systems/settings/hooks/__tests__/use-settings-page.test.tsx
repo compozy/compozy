@@ -14,6 +14,10 @@ vi.mock("@/systems/settings/adapters/settings-api", () => ({
   triggerSettingsRestart: vi.fn(),
 }));
 
+vi.mock("@/systems/settings/adapters/restart-schedule-api", () => ({
+  getOpenScheduledRestart: vi.fn(async () => null),
+}));
+
 import { getSettingsRestartStatus } from "@/systems/settings/adapters/settings-api";
 import { settingsRestartStore } from "@/systems/settings/stores/settings-restart-store";
 import { resetSettingsRestartStore } from "@/systems/settings/stores/use-settings-restart-store";
