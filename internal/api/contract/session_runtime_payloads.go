@@ -88,6 +88,7 @@ type ReplyWatchPayload struct {
 type SessionInstanceSummary store.SessionInstanceSummary
 
 type SessionPlacement struct {
+	Cause          string                 `json:"cause,omitempty"`
 	Reason         string                 `json:"reason"`
 	Message        string                 `json:"message"`
 	Occupied       int                    `json:"occupied"`

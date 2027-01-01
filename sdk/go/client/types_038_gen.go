@@ -448,20 +448,3 @@ type SubprocessHealthAggregatePayload struct {
 	Unhealthy int                              `json:"unhealthy"`
 	Sessions  []SubprocessHealthSessionPayload `json:"sessions,omitempty"`
 }
-
-// SubprocessHealthSessionPayload is a daemon API value.
-type SubprocessHealthSessionPayload struct {
-	SessionID           string     `json:"session_id"`
-	WorkspaceID         string     `json:"workspace_id"`
-	AgentName           string     `json:"agent_name"`
-	ConsecutiveFailures int        `json:"consecutive_failures"`
-	LastCheckedAt       *time.Time `json:"last_checked_at,omitempty"`
-	Reason              string     `json:"reason,omitempty"`
-}
-
-// SuggestionEvidence is a daemon API value.
-type SuggestionEvidence struct {
-	SessionID  string    `json:"session_id"`
-	MessageID  string    `json:"message_id"`
-	OccurredAt time.Time `json:"occurred_at"`
-}

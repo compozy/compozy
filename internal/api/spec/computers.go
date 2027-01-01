@@ -23,6 +23,7 @@ func computerOperations() []OperationSpec {
 	placement := computerOperation(http.MethodPost, path+"/placement", "previewComputerPlacement",
 		"Resolve Auto placement for a project", contract.ComputerPlacementRequest{},
 		computerSuccess(http.StatusOK, "Selected computer and workspace", contract.ComputerPlacementResponse{}))
+	placement.Parameters = withProfileSelector()
 	remove := computerOperation(http.MethodDelete, id, "removeComputer", "Remove a computer from this controller",
 		nil, computerSuccess(http.StatusOK, "Computer removed", contract.RemoveComputerResponse{}))
 	remove.Parameters = append(remove.Parameters,

@@ -8,6 +8,6 @@ type ComputerPlacement struct {
 	FromComputerID string `json:"from_computer_id,omitempty"`
 	StartingCommit string `json:"starting_commit,omitempty"`
 	FetchFailed    bool   `json:"fetch_failed,omitempty"`
-	Pressure       string `json:"pressure,omitempty"`
+	Cause          string `json:"cause,omitempty"`
 	Computer       string `json:"computer,omitempty"`
 }
