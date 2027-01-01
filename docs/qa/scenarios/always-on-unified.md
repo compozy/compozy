@@ -58,6 +58,11 @@ overlaps: MS-web-stays-on-placement, ET-web-session-list-pinned, MS-web-stays-on
    - Remove the read rules. Compare a successful read, a failed allowed read, and a check without reads.
    - Only success advances `verified_at`. A failed read shows a tool error. A check without reads has no verification badge.
    - Verify a run with incomplete or errored required reads fails closed to `incomplete_read`, surfaces an honest `@compozy/ui` `<Alert>` and per-job `last_read_status`, and never emits a false "nothing new" claim.
+   - Without rules, let a read time out. Check the tool name, `observed`, `call_seq` and `call_incomplete` in the occurrence.
+   - Repeat with different input, then identical input. Only the successful identical retry clears the failure.
+   - Repeat a failed briefing three times. Expect one failure report, no pause and no unattended turns.
+   - Verify that a new proposal remains visible with `incomplete_read` and settles its event once.
+   - Verify that a possible write stops retries. A different job must show its own failure.
    - Verify a `report_always` job delivers an informational `scheduled_briefing` card in chat with evidence disclosure and no action-proposal buttons.
 
 5. **Proposal Triage (`Pick`, `Snooze`, `Dismiss`, `Unsnooze`) & Retention (`US-003`, `US-005`, `US-011`, `US-012`):**

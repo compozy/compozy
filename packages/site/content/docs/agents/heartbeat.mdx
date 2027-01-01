@@ -745,6 +745,23 @@ A missing read, wrong thread, tool error, or partial page produces `incomplete_r
 Inspect `unsatisfied_reads` and the call's `error_code` before you conclude that nothing changed.
 Reports count execution errors in `tool_calls.errors` and denials in `tool_calls.denied`.
 
+### When a read fails
+
+Without `required_reads`, each heartbeat checks all allowed gateway reads, including previews and scheduled checks.
+Only a later successful call to the same tool with the same input after hooks clears the failure.
+If you specify `required_reads`, only those rules determine whether the check is complete.
+
+Use `compozy agent instance occurrence <occurrence-id>` to identify the tool and the call number.
+For `observed: true`, `read_id` identifies the tool. Match `call_seq` to `tool_calls[].seq`.
+`call_incomplete` indicates a timeout, cancellation, open call or unknown outcome.
+The report names the tools. It omits the input digest.
+
+An unresolved read sets `read_status` to `incomplete_read`. The agent stays active.
+Without a proposal, the check fails and the event stays open for another attempt.
+A scheduled event has up to three attempts. A possible write stops retries.
+The same failures in the same job produce one report. A new proposal stays visible and completes the event.
+A heartbeat without reads can still finish quietly.
+
 If the latest check failed with `triage_unsupported` or `triage_config_unavailable`, read `triage_remediation` on the instance.
 It gives the original code, current provider, and suggested providers. These errors do not increase the failure streak.
 

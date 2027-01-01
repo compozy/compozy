@@ -490,6 +490,23 @@ O comando aguarda até que `state` atinja `finished`. Com `--no-wait`, retorna u
 
 O daemon compara cada argumento esperado com a entrada completa da ferramenta antes de encurtar o texto de auditoria. Se faltar uma leitura, a conversa estiver errada, a ferramenta falhar ou a página estiver incompleta, o resultado será `incomplete_read`. Consulte `unsatisfied_reads` e o campo `error_code` da chamada antes de concluir que nada mudou. Os relatórios contam erros de execução em `tool_calls.errors` e recusas em `tool_calls.denied`.
 
+### Quando uma leitura falha
+
+Sem `required_reads`, cada heartbeat verifica todas as leituras permitidas pelo gateway, inclusive em prévias e verificações agendadas.
+Só uma chamada posterior bem-sucedida à mesma ferramenta com a mesma entrada após os hooks resolve a falha.
+Se você especificar `required_reads`, somente essas regras determinam se a verificação está completa.
+
+Use `compozy agent instance occurrence <occurrence-id>` para identificar a ferramenta e o número da chamada.
+Quando `observed` é `true`, `read_id` identifica a ferramenta. Compare `call_seq` com `tool_calls[].seq`.
+`call_incomplete` indica tempo esgotado, cancelamento, chamada em andamento ou resultado desconhecido.
+O relatório identifica as ferramentas e omite o digest da entrada.
+
+Uma leitura sem sucesso mantém `read_status` em `incomplete_read`. O agente continua ativo.
+Sem proposta, a verificação falha e o evento fica aberto para outra tentativa.
+Um evento agendado permite até três tentativas. Uma possível escrita impede novas tentativas.
+As mesmas falhas no mesmo job geram um único relatório. Uma nova proposta permanece visível e conclui o evento.
+Um heartbeat sem leituras ainda pode terminar em silêncio.
+
 Se a última verificação falhou com `triage_unsupported` ou `triage_config_unavailable`, consulte `triage_remediation` na instância. Esse campo mostra o código original, o provedor atual e os provedores sugeridos. Esses erros não aumentam a contagem de falhas consecutivas.
 
 ## Como uma verificação escolhe o modelo

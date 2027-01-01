@@ -2283,6 +2283,38 @@ func TestAgentInstanceCommands(t *testing.T) {
 }
 
 func TestAgentInstanceOccurrenceLanguage(t *testing.T) {
+	for _, tc := range []struct{ lang, reason, call, next string }{
+		{"en", "A read failed and was not repeated.", "timeout\tcall 4", "In 30 minutes"},
+		{cliPortuguese, "Uma leitura falhou e não foi repetida.", "tempo esgotado\tchamada 4", "Em 30 minutos"},
+	} {
+		t.Run("Should explain an observed timeout in "+tc.lang, func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", tc.lang)
+			now := time.Date(2030, 5, 1, 9, 0, 0, 0, time.UTC)
+			result := contract.AgentInstanceOccurrenceResponse{
+				Result: "failed", ReadStatus: "incomplete_read", UnsatisfiedReads: []model.UnsatisfiedRead{
+					{ReadID: "inbox", Observed: true, CallSeq: 4, Reason: "call_incomplete"},
+				},
+				ToolCalls: []agentinstance.CheckInToolCall{
+					{Seq: 1, ToolID: "calendar", Decision: "allowed", Access: "read", Outcome: "ok"},
+					{
+						Seq:       4,
+						ToolID:    "inbox",
+						Decision:  "allowed",
+						Access:    "read",
+						Outcome:   "cancelled", //nolint:misspell // Persisted enum.
+						ErrorCode: "tool_timed_out",
+					},
+				},
+			}
+			got := observedOccurrenceText(result, now.Add(30*time.Minute).Format(time.RFC3339), now)
+			for _, want := range []string{tc.reason, tc.call, tc.next, "calendar", "inbox"} {
+				if !strings.Contains(got, want) {
+					t.Fatalf("missing %q in %q", want, got)
+				}
+			}
+		})
+	}
+
 	t.Run("Should localize preview results and keep read evidence and tool identifiers", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		result := contract.AgentInstanceOccurrenceResponse{
