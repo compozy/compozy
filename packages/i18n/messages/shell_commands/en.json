@@ -1,4 +1,6 @@
 {
+    "shell_commands_restart_paused": "Automatic continuation paused",
+    "shell_commands_restart_paused_reason": "The daemon exited unexpectedly three times in five minutes. You can resume interrupted sessions manually.",
     "shell_commands_extension_auto_disabled": "{name} stopped after repeated failures",
     "shell_commands_extension_auto_disabled_recovery": "Review the extension logs and enable it in Marketplace.",
     "shell_commands_failed_to_load_approval": "Failed to load approval",

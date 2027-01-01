@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
@@ -22,6 +23,9 @@ const (
 
 // QualifyRestartContinuation shares restart safety checks with Loop recovery, whose durable node transition owns retry.
 func (m *Manager) QualifyRestartContinuation(ctx context.Context, id string) (bool, error) {
+	if m.restartBoot.paused {
+		return false, nil
+	}
 	meta, err := m.readMetaWithContext(ctx, id)
 	if err != nil {
 		return false, err
@@ -45,6 +49,9 @@ func (m *Manager) restartSkipReason(
 ) (string, error) {
 	if checkpoint.Reason != "" {
 		return checkpoint.Reason, nil
+	}
+	if !checkpoint.InterruptedAt.IsZero() && m.restartBoot.at.Sub(checkpoint.InterruptedAt) >= 24*time.Hour {
+		return "interruption_expired", nil
 	}
 	if restartFailureRequiresOperator(meta.Failure) {
 		return "agent_failure", nil

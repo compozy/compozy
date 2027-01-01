@@ -230,6 +230,17 @@ Stop the daemon cleanly:
 compozy daemon stop
 ```
 
+Use `compozy service stop` to stop only a daemon that the user service owns.
+Both stop commands retain checkpoints and prevent automatic continuation. An older CLI sends no stop intent, so a new daemon can resume that work.
+
+After a reboot, logout, external service restart or crash, CompozyOS can resume eligible turns and their monitors.
+At boot, an interruption of 24 hours or more produces `session.restart_skipped` with reason `interruption_expired`.
+After a crash, the last recorded turn activity supplies the interruption time.
+
+Three unclean starts within five minutes pause automatic continuation for that start. The bell shows one notice.
+You can send input immediately. A later healthy start can continue pending work within the age limit.
+Planned restarts and explicit stops do not count.
+
 The CLI reads `$COMPOZY_HOME/daemon.json`, verifies that the PID is alive, asks the daemon to stop, and
 waits until the daemon releases its home. It prints how long the daemon has to end its active work. This
 command also works when `config.toml` does not load.
@@ -427,7 +438,6 @@ Group=compozy
 Environment=COMPOZY_HOME=/var/lib/compozy
 EnvironmentFile=-/etc/compozy/compozy.env
 ExecStart=/usr/local/bin/compozy daemon start --foreground
-ExecStop=/usr/local/bin/compozy daemon stop
 Restart=on-failure
 TimeoutStopSec=90
 RestartSec=3

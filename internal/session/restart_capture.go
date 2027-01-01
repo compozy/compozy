@@ -13,25 +13,20 @@ import (
 func (m *Manager) PrepareDaemonShutdown(ctx context.Context, restart bool) error {
 	m.markDaemonShutdown(restart)
 	var errs []error
-	infos, err := m.ListAll(ctx)
-	if err != nil {
-		return err
-	}
-	for _, info := range infos {
-		active, ok := m.Get(info.ID)
-		if ok && active.IsPrompting() && active.promptCancellationRequested(active.CurrentTurnID()) {
-			// The user already canceled this turn; it is not interrupted work to continue.
-			m.skipDaemonShutdownResume(ctx, active, active.CurrentTurnID())
+	for _, active := range m.activeSessions() {
+		if ctx.Err() != nil {
+			return errors.Join(ctx.Err(), errors.Join(errs...))
+		}
+		if !active.IsPrompting() {
 			continue
 		}
-		if !ok || !active.IsPrompting() {
-			if !restart && info.StopReason == store.StopShutdown {
-				errs = append(errs, m.cancelPendingRestart(ctx, info.ID))
-			}
+		turnID := active.CurrentTurnID()
+		if active.promptCancellationRequested(turnID) {
+			// The user already canceled this turn; it is not interrupted work to continue.
+			m.skipDaemonShutdownResume(ctx, active, turnID)
 			continue
 		}
 		meta := active.Meta()
-		turnID := active.CurrentTurnID()
 		if err := m.captureRestartInterruption(ctx, &meta, daemonShutdownCaptureReason(restart)); err != nil {
 			errs = append(errs, err)
 		}
@@ -40,19 +35,6 @@ func (m *Manager) PrepareDaemonShutdown(ctx context.Context, restart bool) error
 		}
 	}
 	return errors.Join(errs...)
-}
-
-func (m *Manager) cancelPendingRestart(ctx context.Context, id string) error {
-	meta, err := m.readMetaWithContext(ctx, id)
-	if err != nil {
-		return err
-	}
-	checkpoint, pending, err := m.pendingRestartCheckpoint(ctx, &meta)
-	if err != nil || !pending {
-		return err
-	}
-	checkpoint.Reason = "daemon_stopped_by_user"
-	return m.appendRestartEvent(ctx, &meta, restartSkippedEvent, checkpoint, "Stopped by user.")
 }
 
 // CaptureRestartInterruptions runs before pending-interaction expiration and history repair. A session
@@ -107,6 +89,21 @@ func (m *Manager) captureRestartInterruption(ctx context.Context, meta *store.Se
 	terminal, err := m.restartTurnTerminal(ctx, meta.ID, checkpoint.TurnID)
 	if err != nil || terminal {
 		return err
+	}
+	if !m.daemonShuttingDown() {
+		// A crash has no shutdown event. Use the last durable activity of this turn,
+		// before boot repair can add events and make an old interruption appear new.
+		rows, err := m.Events(
+			ctx,
+			meta.ID,
+			store.EventQuery{TurnID: checkpoint.TurnID, Limit: 1, Archive: store.EventArchiveUnarchived},
+		)
+		if err != nil {
+			return err
+		}
+		if len(rows) > 0 {
+			checkpoint.InterruptedAt = rows[0].Timestamp
+		}
 	}
 	checkpoint.Reason = reason
 	if reason == "" && PromptDelivery(checkpoint.Delivery).isCommand() {

@@ -632,14 +632,14 @@ func TestAgentExitClassification(t *testing.T) {
 			wantErrorEvt: true,
 		},
 		{
-			name:        "Should classify an agent exit during daemon shutdown as stopped by the daemon",
+			name:        "Should classify an agent exit during an explicit daemon stop as canceled",
 			shutdown:    true,
 			wantReason:  store.StopUserCanceled,
 			wantDetail:  "daemon stopped by user",
 			wantFailure: store.FailureCanceled,
 		},
 		{
-			name:       "Should classify an agent exit during daemon restart as a restart interruption",
+			name:       "Should classify an agent exit during system shutdown or restart as interrupted",
 			shutdown:   true,
 			restart:    true,
 			wantReason: store.StopShutdown,

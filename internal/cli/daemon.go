@@ -244,7 +244,7 @@ func newDaemonStopCommand(deps commandDeps) *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			deps.progress = commandProgress(cmd)
-			status, startsAtLogin, err := stopLocalDaemon(cmd.Context(), deps)
+			status, startsAtLogin, err := stopLocalDaemon(cmd.Context(), deps, cmd.Parent().Name() == "service")
 			if err != nil {
 				return err
 			}
@@ -280,7 +280,7 @@ func newDaemonRestartCommand(deps commandDeps) *cobra.Command {
 }
 
 // stopLocalDaemon also reports a user service that starts the daemon again at the next login.
-func stopLocalDaemon(ctx context.Context, deps commandDeps) (DaemonStatus, bool, error) {
+func stopLocalDaemon(ctx context.Context, deps commandDeps, serviceOnly bool) (DaemonStatus, bool, error) {
 	runtime, err := loadRepairRuntimeContext(deps)
 	if err != nil {
 		return DaemonStatus{}, false, err
@@ -292,7 +292,16 @@ func stopLocalDaemon(ctx context.Context, deps commandDeps) (DaemonStatus, bool,
 	if !running {
 		return DaemonStatus{}, false, cliErrorf("cli: daemon is not running; start it with `compozy daemon start`")
 	}
-	startsAtLogin, err := requestDaemonStop(ctx, deps, runtime.HomePaths, info.PID)
+	manager, startsAtLogin := daemonUserService(ctx, deps, runtime.HomePaths, info.PID)
+	if serviceOnly && manager == nil {
+		return DaemonStatus{}, false, serviceOperationError(service.ErrDaemonConflict)
+	}
+	release, err := compozydaemon.HoldStopIntent(runtime.HomePaths.DaemonInfo, info)
+	if err != nil {
+		return DaemonStatus{}, false, wrapCLIError("cli: record daemon stop", err)
+	}
+	defer release()
+	err = signalDaemonStop(ctx, deps, manager, info.PID)
 	if err != nil {
 		return DaemonStatus{}, false, err
 	}
@@ -301,5 +310,9 @@ func stopLocalDaemon(ctx context.Context, deps commandDeps) (DaemonStatus, bool,
 		humanDuration(daemonStopWaitTimeout(deps.stopTimeout, &runtime.Config).String()),
 	)
 	status, err := waitForDaemonStop(ctx, deps, runtime, info)
+	if err == nil && runtime.HomePaths.DaemonInfo != "" {
+		// Forced termination can prevent the daemon from recording the stop itself.
+		err = compozydaemon.WriteInfo(runtime.HomePaths.DaemonInfo+".stopped", info)
+	}
 	return status, startsAtLogin, err
 }

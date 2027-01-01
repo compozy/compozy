@@ -22,7 +22,10 @@ import (
 	"github.com/compozy/compozy/internal/admission"
 	core "github.com/compozy/compozy/internal/api/core"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/observe/attention"
+	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/telemetrydb"
 	"github.com/compozy/compozy/internal/testutil"
@@ -773,9 +776,7 @@ func TestRelaunchHelperWaitsForReleaseBeforeLaunchingReplacement(t *testing.T) {
 	if err := os.Remove(operation.OldSocketPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("os.Remove(old socket) error = %v", err)
 	}
-	if err := RemoveInfo(homePaths.DaemonInfo); err != nil {
-		t.Fatalf("RemoveInfo() error = %v", err)
-	}
+	// A watchdog exit leaves the original discovery record behind.
 	if err := lock.Release(); err != nil {
 		t.Fatalf("lock.Release() error = %v", err)
 	}
@@ -925,7 +926,9 @@ func TestRelaunchHelperReleaseTimeoutPersistsFailure(t *testing.T) {
 		ReadyTimeout:   50 * time.Millisecond,
 	})
 	helper.processAlive = func(int) bool { return true }
-	helper.processStartedAt = func(int) (time.Time, error) { return operation.OldStartedAt, nil }
+	helper.inspectProcess = func(int) (procutil.ScannedProcess, error) {
+		return procutil.ScannedProcess{StartedAt: operation.OldStartedAt}, nil
+	}
 	helper.startDetached = func(context.Context, detachedStartRequest) (restartProcess, error) {
 		t.Fatal("helper.startDetached() was called before release conditions were met")
 		return nil, nil
@@ -1011,7 +1014,7 @@ func TestRelaunchHelperReleaseConditionsMetBranches(t *testing.T) {
 		}
 		paths := testHomePaths(t)
 		op := baseOperation
-		op.OldSocketPath = filepath.Join(t.TempDir(), "s")
+		op.OldSocketPath = paths.DaemonSocket
 		listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: op.OldSocketPath, Net: "unix"})
 		if err != nil {
 			t.Fatal(err)
@@ -1020,16 +1023,23 @@ func TestRelaunchHelperReleaseConditionsMetBranches(t *testing.T) {
 		if err := listener.Close(); err != nil {
 			t.Fatal(err)
 		}
-		if err := WriteInfo(paths.DaemonInfo, Info{PID: op.OldPID, StartedAt: op.OldStartedAt, Socket: op.OldSocketPath}); err != nil {
+		if err := WriteInfo(
+			paths.DaemonInfo,
+			Info{PID: op.OldPID, StartedAt: op.OldStartedAt, Socket: op.OldSocketPath},
+		); err != nil {
 			t.Fatal(err)
 		}
 		helper := newRelaunchHelper(&RelaunchHelperConfig{HomePaths: paths})
 		helper.processAlive = func(int) bool { return true }
-		helper.processStartedAt = func(int) (time.Time, error) { return op.OldStartedAt, nil }
+		helper.inspectProcess = func(int) (procutil.ScannedProcess, error) {
+			return procutil.ScannedProcess{StartedAt: op.OldStartedAt}, nil
+		}
 		if released, err := helper.releaseConditionsMet(op); err != nil || released {
 			t.Fatalf("live owner released=%t, err=%v", released, err)
 		}
-		helper.processStartedAt = func(int) (time.Time, error) { return op.OldStartedAt.Add(time.Hour), nil }
+		helper.inspectProcess = func(int) (procutil.ScannedProcess, error) {
+			return procutil.ScannedProcess{StartedAt: op.OldStartedAt.Add(time.Hour)}, nil
+		}
 		if released, err := helper.releaseConditionsMet(op); err != nil || !released {
 			t.Fatalf("stale owner released=%t, err=%v", released, err)
 		}
@@ -2497,6 +2507,94 @@ func TestRestartStoreConcurrentReadDuringProgressUpdates(t *testing.T) {
 		}
 		if final.Status != RestartStatusReady || final.NewPID != 9900 {
 			t.Fatalf("final operation = %+v, want ready with PID 9900", final)
+		}
+	})
+}
+
+// A stop applies only while its caller holds the intent for this exact process.
+func TestDaemonStopIntent(t *testing.T) {
+	t.Parallel()
+	t.Run("Should ignore a failed stop and a reused PID", func(t *testing.T) {
+		t.Parallel()
+		path := testHomePaths(t).DaemonInfo
+		target := Info{PID: 42, StartedAt: time.Now().UTC()}
+		release, err := HoldStopIntent(path, target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		held := hasStopIntent(path, target)
+		reused := hasStopIntent(path, Info{PID: 42, StartedAt: target.StartedAt.Add(time.Second)})
+		release()
+		if !held || reused || hasStopIntent(path, target) {
+			t.Fatalf("held=%t reused=%t", held, reused)
+		}
+		if err := os.WriteFile(stopIntentPath(path, target), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if hasStopIntent(path, target) {
+			t.Fatal("an abandoned lock file requested a final stop")
+		}
+	})
+}
+
+// The boot history belongs to the home. Every simulated process opens the same SQLite database.
+func TestRestartBootHistory(t *testing.T) {
+	t.Parallel()
+	t.Run("Should pause only on the third unclean boot and retain one notice", func(t *testing.T) {
+		t.Parallel()
+		paths := testHomePaths(t)
+		cfg := testConfig(t, paths)
+		d := newTestDaemon(t, paths, &cfg)
+		now := time.Now().UTC()
+		d.now = func() time.Time { return now }
+		ctx := t.Context()
+		for i, step := range []struct {
+			exit  string
+			pause bool
+			delay time.Duration
+		}{
+			{exit: "planned"}, {exit: "operator"}, {}, {}, {}, {pause: true, exit: "system"}, {}, {delay: 6 * time.Minute},
+		} {
+			now = now.Add(time.Second + step.delay)
+			db, err := globaldb.OpenGlobalDB(ctx, paths.DatabaseFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			state := &bootState{startedAt: now}
+			if err := d.recordBoot(ctx, state, db); err != nil {
+				t.Fatal(err)
+			}
+			if state.restartPaused != step.pause || state.restartHistory.StoppedThrough.Equal(now) != (i == 2) {
+				t.Fatalf(
+					"boot %d: paused=%t stopped through=%v",
+					i,
+					state.restartPaused,
+					state.restartHistory.StoppedThrough,
+				)
+			}
+			if step.exit != "" {
+				if err := state.restartHistory.save(ctx, db, step.exit); err != nil {
+					t.Fatal(err)
+				}
+			}
+			notices, err := db.ListUnreadOperatorNotices(
+				ctx,
+				attention.Scope{
+					ProfileID:  store.DefaultProfileID,
+					ActorKind:  "operator",
+					ActorID:    "local",
+					Population: "all",
+				},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if i < 5 && len(notices) != 0 || i >= 5 && (len(notices) != 1 || notices[0].Action != "restart_paused") {
+				t.Fatalf("boot %d: notices=%+v", i, notices)
+			}
+			if err := db.Close(ctx); err != nil {
+				t.Fatal(err)
+			}
 		}
 	})
 }

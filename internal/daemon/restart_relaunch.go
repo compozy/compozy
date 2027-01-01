@@ -26,13 +26,13 @@ type RelaunchHelperConfig struct {
 }
 
 type relaunchHelper struct {
-	cfg              RelaunchHelperConfig
-	now              func() time.Time
-	processAlive     func(int) bool
-	processStartedAt func(int) (time.Time, error)
-	acquireLock      func(string, int) (*Lock, error)
-	readInfo         func(string) (Info, error)
-	startDetached    detachedStartFunc
+	cfg            RelaunchHelperConfig
+	now            func() time.Time
+	processAlive   func(int) bool
+	inspectProcess func(int) (procutil.ScannedProcess, error)
+	acquireLock    func(string, int) (*Lock, error)
+	readInfo       func(string) (Info, error)
+	startDetached  detachedStartFunc
 }
 
 // RunRelaunchHelper runs the detached helper that waits for daemon shutdown resources to release
@@ -73,13 +73,13 @@ func newRelaunchHelper(cfg *RelaunchHelperConfig) *relaunchHelper {
 	}
 
 	return &relaunchHelper{
-		cfg:              normalized,
-		now:              func() time.Time { return time.Now().UTC() },
-		processAlive:     procutil.Alive,
-		processStartedAt: procutil.StartedAt,
-		acquireLock:      AcquireLock,
-		readInfo:         ReadInfo,
-		startDetached:    defaultDetachedStart,
+		cfg:            normalized,
+		now:            func() time.Time { return time.Now().UTC() },
+		processAlive:   procutil.Alive,
+		inspectProcess: procutil.InspectProcess,
+		acquireLock:    AcquireLock,
+		readInfo:       ReadInfo,
+		startDetached:  defaultDetachedStart,
 	}
 }
 
@@ -214,8 +214,12 @@ func (h *relaunchHelper) waitForRelease(
 
 func (h *relaunchHelper) releaseConditionsMet(operation RestartOperation) (bool, error) {
 	if h.processAlive(operation.OldPID) {
-		started, err := h.processStartedAt(operation.OldPID)
-		if err != nil || procutil.MatchesObservedStartTime(started, operation.OldStartedAt) {
+		process, err := h.inspectProcess(operation.OldPID)
+		if err != nil && !errors.Is(err, procutil.ErrProcessIdentityGone) {
+			return false, nil
+		}
+		if err == nil && !process.Zombie &&
+			(process.StartedAt.IsZero() || procutil.MatchesObservedStartTime(process.StartedAt, operation.OldStartedAt)) {
 			return false, nil
 		}
 	}
@@ -224,7 +228,10 @@ func (h *relaunchHelper) releaseConditionsMet(operation RestartOperation) (bool,
 	case err == nil:
 		released, cleanupErr := h.removeOldDiscovery(operation)
 		if releaseErr := lock.Release(); releaseErr != nil {
-			return false, errors.Join(cleanupErr, fmt.Errorf("daemon: release lock probe %q: %w", h.cfg.HomePaths.DaemonLock, releaseErr))
+			return false, errors.Join(
+				cleanupErr,
+				fmt.Errorf("daemon: release lock probe %q: %w", h.cfg.HomePaths.DaemonLock, releaseErr),
+			)
 		}
 		return released, cleanupErr
 	case errors.Is(err, ErrAlreadyRunning):

@@ -88,6 +88,9 @@ type bootState struct {
 	accountToken         string
 	signInDeferred       []func(context.Context) error
 	idleUpgrades         []idleSessionUpgrade
+	restartHistory       restartHistory
+	restartBootAt        time.Time
+	restartPaused        bool
 	sessionWatermarks    *bootSessionWatermarks             // Read last by the restart resume, which releases it.
 	heldSessions         map[string]session.RecoveryFailure // Written only by the start itself.
 	remoteOperator       *remoteOperatorHandler

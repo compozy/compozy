@@ -107,7 +107,7 @@ func (m *Manager) resumeMonitorOwnerBinding(
 	if !restartResumeOwns(normalizeSessionType(Type(meta.SessionType)), meta.Lineage) {
 		return &MonitorOwnerIneligibleError{Reason: "session_type"}
 	}
-	if sessionMetaStopReason(&meta) != store.StopShutdown {
+	if sessionMetaStopReason(&meta) != store.StopShutdown || m.restartBoot.stopped(meta.UpdatedAt) {
 		return ErrMonitorOwnerStopped
 	}
 	if normalizeSessionType(Type(meta.SessionType)) == SessionTypeSpawned {

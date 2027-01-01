@@ -39,6 +39,13 @@ func (d *Daemon) shutdownPersistentResources(
 			*errs = append(*errs, err)
 		}
 	}
+	if !targets.operatorStop && !d.restartInProgress() {
+		appendWrappedError(
+			errs,
+			"daemon: record clean exit",
+			targets.restartHistory.save(ctx, targets.registry, systemExit),
+		)
+	}
 	if targets.registry != nil {
 		appendWrappedError(errs, "daemon: close global database", targets.registry.Close(ctx))
 	}

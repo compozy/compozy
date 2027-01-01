@@ -4,8 +4,9 @@ Read `references/runtime-operations.md` first. It has the safety rules and the l
 
 ## Automatic continuation after daemon restart
 
-Use `compozy daemon restart` for a restart that should preserve running work. An explicit
-`compozy daemon stop` or session stop cancels work and never automatically continues it. One exception: a session that waits for quota
+Use `compozy daemon restart` for a restart that should preserve running work. Only an explicit stop prevents automatic continuation.
+Use `compozy daemon stop` or, for a service daemon, `compozy service stop`. Both retain the checkpoint.
+A session stop also cancels work. One exception: a session that waits for quota
 has no work in progress, and its wait survives `compozy daemon stop` ("Waiting For Quota" below). When the user
 service owns the daemon, the command stops the service, and the daemon stays stopped until the next login or
 the next `compozy daemon start`. A crash
@@ -13,6 +14,12 @@ or SIGKILL is recovered from the continuously persisted turn boundary, not from 
 snapshot. Boot reconciles interruptions, surviving processes, unknown-outcome tool calls and
 pending interactions before reopening new-work admission. Public `undrain` cannot bypass this boot
 reconciliation fence; admission opens only when the composition root publishes readiness.
+
+An external SIGTERM, logout, reboot or service restart preserves eligible work and monitors.
+At boot, check for `session.restart_skipped` with reason `interruption_expired` after 24 hours.
+After a crash, use the last recorded turn activity as the interruption time.
+Three unclean boots in five minutes pause automatic continuation for that boot. Planned restarts and operator stops do not count.
+The operator receives one notice. Input stays open. A later healthy boot can resume pending work within 24 hours.
 
 Eligible ordinary sessions reload their accepted native provider session with `session/load`, or
 `session/resume` when only that capability is supported; the existing bounded transcript replay

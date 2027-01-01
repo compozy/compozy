@@ -156,8 +156,16 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 		mode       string
 		skipReason string
 		wantResume bool
+		age        time.Duration
+		pause      bool
 	}{
 		{
+			name: "Should skip work interrupted exactly one day before boot", age: 24 * time.Hour,
+			delivery: store.SessionInputDeliveryAfterTurn, skipReason: "interruption_expired",
+		}, {
+			name: "Should leave a paused checkpoint open for a later boot", age: 24*time.Hour - time.Second,
+			delivery: store.SessionInputDeliveryAfterTurn, pause: true, wantResume: true,
+		}, {
 			name:       "Should continue a turn whose boundary carries the after_turn queue ordering",
 			delivery:   store.SessionInputDeliveryAfterTurn,
 			wantResume: true,
@@ -250,6 +258,32 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 				t.Fatal(err)
 			}
 			simulateDaemonRestart(h.manager)
+			if tc.age > 0 {
+				rows, err := h.manager.Events(
+					t.Context(),
+					target.ID,
+					store.EventQuery{Type: restartInterruptedEvent, Limit: 1},
+				)
+				if err != nil || len(rows) != 1 {
+					t.Fatalf("interruption = %+v, %v", rows, err)
+				}
+				at := rows[0].Timestamp.Add(tc.age)
+				if tc.pause {
+					h.manager.SetRestartPolicy(at, time.Time{}, true)
+					if err := h.manager.ResumeInterruptedSessions(
+						t.Context(),
+						*NewCheckpointResumeFilter(),
+					); err != nil {
+						t.Fatal(err)
+					}
+					pending, err := h.manager.HasPendingRestart(t.Context(), target.ID)
+					_, held := h.manager.restartInputsHeld.Load(target.ID)
+					if err != nil || !pending || held {
+						t.Fatalf("pending=%t held=%t err=%v", pending, held, err)
+					}
+				}
+				h.manager.SetRestartPolicy(at, time.Time{}, false)
+			}
 			resumed, err := h.manager.ResumeInterruptedSession(t.Context(), target.ID)
 			if resumed != tc.wantResume {
 				t.Fatalf("resumed = %t, want %t; error %v", resumed, tc.wantResume, err)

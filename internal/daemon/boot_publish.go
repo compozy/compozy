@@ -83,6 +83,7 @@ func (d *Daemon) publishBootStateLocked(state *bootState) {
 		effectRelayCancel:     state.effectRelayCancel,
 		effectRelayDone:       state.effectRelayDone,
 		viewPatches:           state.viewPatches,
+		restartHistory:        state.restartHistory,
 		startedAt:             state.startedAt,
 		info:                  state.info,
 	}
