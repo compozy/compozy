@@ -49,29 +49,51 @@ func namedOutput(root, raw string) string {
 	return filepath.ToSlash(path)
 }
 
+func changedOutputPaths(checkpoint *store.SessionCheckpoint) (map[string]bool, error) {
+	var changes []sessioncheckpoint.FileChange
+	if checkpoint.ChangedFilesJSON != "" {
+		if err := json.Unmarshal([]byte(checkpoint.ChangedFilesJSON), &changes); err != nil {
+			return nil, err
+		}
+	}
+	changed := make(map[string]bool, len(changes))
+	for _, f := range changes {
+		if f.Action == sessioncheckpoint.FileActionCreated || f.Action == sessioncheckpoint.FileActionModified {
+			changed[filepath.ToSlash(f.Path)] = true
+		}
+	}
+	return changed, nil
+}
+
+func outputMatchPath(root, line string, match []int, claims map[int]bool, last int) string {
+	start := match[0]
+	if claims != nil && !claims[start] {
+		if last < 0 || start-last > 64 || !outputSeparator.MatchString(line[last:start]) {
+			return ""
+		}
+	}
+	for i := 2; i < len(match); i += 2 {
+		if match[i] >= 0 {
+			return namedOutput(root, line[match[i]:match[i+1]])
+		}
+	}
+	return ""
+}
+
 func deliveredFiles(
 	ctx context.Context,
 	root, reply string,
 	checkpoint *store.SessionCheckpoint,
 ) ([]agentoutput.File, error) {
-	changed := map[string]bool{}
+	var changed map[string]bool
 	proof := agentoutput.Declared
 	if checkpoint != nil {
+		var err error
+		changed, err = changedOutputPaths(checkpoint)
+		if err != nil || len(changed) == 0 {
+			return nil, err
+		}
 		proof = agentoutput.Proven
-		var changes []sessioncheckpoint.FileChange
-		if checkpoint.ChangedFilesJSON != "" {
-			if err := json.Unmarshal([]byte(checkpoint.ChangedFilesJSON), &changes); err != nil {
-				return nil, err
-			}
-		}
-		for _, f := range changes {
-			if f.Action == sessioncheckpoint.FileActionCreated || f.Action == sessioncheckpoint.FileActionModified {
-				changed[filepath.ToSlash(f.Path)] = true
-			}
-		}
-		if len(changed) == 0 {
-			return nil, nil
-		}
 	}
 	var files []agentoutput.File
 	seen := map[string]bool{}
@@ -88,19 +110,7 @@ func deliveredFiles(
 		}
 		last := -1
 		for _, match := range outputPath.FindAllStringSubmatchIndex(line, -1) {
-			if claims != nil && !claims[match[0]] {
-				if last < 0 || match[0]-last > 64 || !outputSeparator.MatchString(line[last:match[0]]) {
-					continue
-				}
-			}
-			start, end := match[0], match[1]
-			for i := 2; i < len(match); i += 2 {
-				if match[i] >= 0 {
-					start, end = match[i], match[i+1]
-					break
-				}
-			}
-			path := namedOutput(root, line[start:end])
+			path := outputMatchPath(root, line, match, claims, last)
 			if path == "" || seen[path] || checkpoint != nil && !changed[path] {
 				continue
 			}
@@ -136,7 +146,7 @@ func (m *Manager) scanAgentOutput(index agentoutput.Index, id string) {
 	for {
 		positions, err := index.DeliveryPositions(ctx, id, after)
 		if err != nil {
-			m.logger.WarnContext(ctx, "Cannot read the delivery cursor", "session_id", id, "error", err)
+			m.logger.WarnContext(ctx, "Cannot read the delivery cursor", sessionIDFieldKey, id, errorFieldKey, err)
 			return
 		}
 		if len(positions) == 0 {
@@ -147,9 +157,9 @@ func (m *Manager) scanAgentOutput(index agentoutput.Index, id string) {
 				m.logger.WarnContext(
 					ctx,
 					"Cannot index the session deliveries",
-					"session_id",
+					sessionIDFieldKey,
 					pos.SessionID,
-					"error",
+					errorFieldKey,
 					err,
 				)
 			}
@@ -180,7 +190,7 @@ func (m *Manager) scanDeliverySession(ctx context.Context, index agentoutput.Ind
 			}
 			if err != nil {
 				m.logger.WarnContext(ctx, "Cannot read the delivery evidence",
-					"session_id", pos.SessionID, "turn_id", e.TurnID, "error", err)
+					sessionIDFieldKey, pos.SessionID, turnIDFieldKey, e.TurnID, errorFieldKey, err)
 				root, files = "", nil
 			}
 			pos.Sequence = e.Sequence

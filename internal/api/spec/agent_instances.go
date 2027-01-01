@@ -56,34 +56,7 @@ func agentInstanceOperations() []OperationSpec {
 			{Status: 200, Description: "Global monthly budget", Body: contract.GlobalMonthlyBudgetResponse{}},
 		},
 	})
-	operations = append(operations, OperationSpec{
-		Method:      httpMethodGet,
-		Path:        "/api/agents/{name}/deliveries",
-		OperationID: "listAgentDeliveries",
-		Summary:     "List agent deliveries across authorized projects",
-		Parameters: []ParameterSpec{
-			pathParam("name", "Agent name"),
-			queryParam("workspace", "Project ID or name", false),
-			queryParam(
-				"locale",
-				"Catalog language (en or pt-BR)",
-				false,
-			),
-			queryParam("kind", "File type or pull_request", false),
-			queryParam("proof", "proven or declared", false),
-			queryParam("since", "Start time in RFC 3339, 7d, 30d or all", false),
-			queryParam("until", "Exclusive end time in RFC 3339", false),
-			queryParam(
-				"cursor",
-				"Cursor from the previous page",
-				false,
-			),
-			intQueryParam("limit", "Number of deliveries per page (1 to 100, default 50)"),
-		},
-		Responses: []ResponseSpec{
-			{Status: 200, Description: "Agent deliveries", Body: contract.AgentDeliveriesResponse{}},
-		},
-	})
+	operations = append(operations, agentDeliveriesOperation())
 	operations = append(operations, agentInstanceDetailOperations()...)
 	operations = append(operations, agentInstanceQuietOperation())
 	operations = append(operations, agentSkillReviewOperations()...)
@@ -351,3 +324,34 @@ func agentInstanceDetailOperations() []OperationSpec {
 }
 
 const agentInstanceAwaySuffix = "/away"
+
+func agentDeliveriesOperation() OperationSpec {
+	return OperationSpec{
+		Method:      httpMethodGet,
+		Path:        "/api/agents/{name}/deliveries",
+		OperationID: "listAgentDeliveries",
+		Summary:     "List agent deliveries across authorized projects",
+		Parameters: []ParameterSpec{
+			pathParam("name", "Agent name"),
+			queryParam(specWorkspaceKey, "Project ID or name", false),
+			queryParam(
+				"locale",
+				"Catalog language (en or pt-BR)",
+				false,
+			),
+			queryParam(specKindKey, "File type or pull_request", false),
+			queryParam("proof", "proven or declared", false),
+			queryParam("since", "Start time in RFC 3339, 7d, 30d or all", false),
+			queryParam("until", "Exclusive end time in RFC 3339", false),
+			queryParam(
+				"cursor",
+				"Cursor from the previous page",
+				false,
+			),
+			intQueryParam("limit", "Number of deliveries per page (1 to 100, default 50)"),
+		},
+		Responses: []ResponseSpec{
+			{Status: 200, Description: "Agent deliveries", Body: contract.AgentDeliveriesResponse{}},
+		},
+	}
+}

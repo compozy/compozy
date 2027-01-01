@@ -27,7 +27,7 @@ func (h *BaseHandlers) ListAgentDeliveries(c *gin.Context) {
 		return
 	}
 	selection := agentActivityScopes{handlers: h, context: c, profileID: scope.ProfileID, actor: actor}
-	workspaces, err := selection.selectWorkspaces([]string{c.Query("workspace")})
+	workspaces, err := selection.selectWorkspaces([]string{c.Query(workspaceQueryKey)})
 	if err != nil {
 		h.respondAgentActivityError(c, err)
 		return
@@ -40,7 +40,7 @@ func (h *BaseHandlers) ListAgentDeliveries(c *gin.Context) {
 		h.respondError(c, 503, errors.New("agent deliveries unavailable"))
 		return
 	}
-	limit, err := strconv.Atoi(c.DefaultQuery("limit", "50"))
+	limit, err := strconv.Atoi(c.DefaultQuery(limitKey, "50"))
 	if err != nil || limit < 1 || limit > 100 {
 		h.respondError(c, 422, agentoutput.ErrFilter)
 		return

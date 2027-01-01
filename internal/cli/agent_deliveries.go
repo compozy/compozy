@@ -27,14 +27,14 @@ func newAgentDeliveriesCommand(deps commandDeps) *cobra.Command {
 		Args:  exactOneNonBlankArg(),
 	}
 	var limit int
-	cmd.Flags().IntVar(&limit, "limit", 50, "Number of deliveries per page (1-100)")
-	flags := []string{"workspace", "kind", "proof", "since", "until", "cursor"}
-	cmd.Flags().String("workspace", "", "Project name or ID")
-	cmd.Flags().String("kind", "", "Filter by file, report or pull_request")
+	cmd.Flags().IntVar(&limit, listLimitField, 50, "Number of deliveries per page (1-100)")
+	flags := []string{workspaceFlagName, cliKindKey, "proof", cliSinceKey, cliUntilKey, cliCursorKey}
+	cmd.Flags().String(workspaceFlagName, "", "Project name or ID")
+	cmd.Flags().String(cliKindKey, "", "Filter by file, report or pull_request")
 	cmd.Flags().String("proof", "", "Filter by proven or declared")
-	cmd.Flags().String("since", "", "Start time in RFC 3339, 7d, 30d or all")
-	cmd.Flags().String("until", "", "Exclusive end time in RFC 3339")
-	cmd.Flags().String("cursor", "", "Cursor from the previous page")
+	cmd.Flags().String(cliSinceKey, "", "Start time in RFC 3339, 7d, 30d or all")
+	cmd.Flags().String(cliUntilKey, "", "Exclusive end time in RFC 3339")
+	cmd.Flags().String(cliCursorKey, "", "Cursor from the previous page")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		if limit < 1 || limit > 100 {
 			return agentoutput.ErrFilter
@@ -47,7 +47,7 @@ func newAgentDeliveriesCommand(deps commandDeps) *cobra.Command {
 		if !ok {
 			return cliErrorf("Agent deliveries are unavailable.")
 		}
-		q := url.Values{"limit": {strconv.Itoa(limit)}}
+		q := url.Values{listLimitField: {strconv.Itoa(limit)}}
 		if usePortuguese() {
 			q.Set("locale", cliPortuguese)
 		}

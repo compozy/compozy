@@ -50,7 +50,7 @@ var entries = []entry{
 		"Explain the project, its main parts and how they work together."},
 	{"project-next-steps", "project", "Next steps", "Próximos passos",
 		"Recommend the next steps for this project. Cite evidence for each step."},
-	{"project-open-notes", "project", "Open notes in the code", "Notas pendentes no código",
+	{notesTask, "project", "Open notes in the code", "Notas pendentes no código",
 		"List open notes, TODOs and FIXMEs. Include their file paths."},
 	{"text-to-plan", "work", "Turn text into a plan", "Transformar texto em plano",
 		"Organize the text into a plan with priorities and next actions."},
@@ -111,7 +111,11 @@ func Preview(ctx context.Context, scope *Scope, locale string) Catalog {
 		}
 		task := e.task(scope, paths, locale)
 		if e.id == notesTask {
-			task, _, _ = e.notes(ctx, scope, tracked, locale, &acp.FirstTaskScope{})
+			var err error
+			task, _, err = e.notes(ctx, scope, tracked, locale, &acp.FirstTaskScope{})
+			if err != nil {
+				task.PreviewID = ""
+			}
 		}
 		catalog.Tasks = append(catalog.Tasks, task)
 	}
@@ -223,7 +227,6 @@ func (e entry) notes(
 	switch {
 	case err != nil:
 		t.Notice = localized(locale, "The search did not finish.", "A busca não terminou.")
-		t.PreviewID = ""
 		return t, nil, ErrPreview
 	case count == 0:
 		t.Notice = localized(
@@ -231,7 +234,6 @@ func (e entry) notes(
 			"No eligible file contains TODO or FIXME.",
 			"Nenhum arquivo elegível contém TODO ou FIXME.",
 		)
-		t.PreviewID = ""
 		return t, nil, ErrInvalid
 	case count > maxProjectFiles:
 		t.Notice = fmt.Sprintf(localized(locale, "The task includes %d of %d files with notes.",

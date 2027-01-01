@@ -129,7 +129,8 @@ func deliveryCatalog(q agentoutput.Query, cursor deliveryCursor, until string) (
  v.source_agent,v.session_id,v.session_title,v.turn_id,v.title,v.proof,v.forge_account,
  v.at,v.checkout_root,s.id IS NULL,
  CASE WHEN f.origin_observation IS NOT NULL THEN json_extract(f.origin_observation,'$.state') ELSE f.pr_state END,
- CASE WHEN f.origin_observation IS NOT NULL THEN json_extract(f.origin_observation,'$.fetched_at') ELSE f.observed_at END,
+ CASE WHEN f.origin_observation IS NOT NULL THEN json_extract(f.origin_observation,'$.fetched_at')
+ ELSE f.observed_at END,
  CASE WHEN f.origin_observation IS NOT NULL THEN json_extract(f.origin_observation,'$.url') ELSE f.pr_url END
  FROM totals t LEFT JOIN page p ON TRUE
  LEFT JOIN agent_deliveries d ON d.dedupe_key=p.delivery_id
@@ -243,7 +244,7 @@ func (r *agentDeliveryRow) addSource(item *agentoutput.Delivery) {
 		return
 	}
 	repo, number, ok := worktree.PullRequestURLIdentity(r.url.String)
-	if r.url.String != "" && (!ok || fmt.Sprintf("pr:%s#%d", repo, number) != item.ID) {
+	if r.url.String != "" && (!ok || deliveryPRKey(repo, int64(number)) != item.ID) {
 		return
 	}
 	item.ObservedAt, item.PRState = r.observed.String, r.state.String
@@ -255,13 +256,9 @@ func (f deliveryFile) state(ctx context.Context, path string) string {
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return "missing"
-	case err != nil:
+	case err != nil || (size == f.size && (current == "" || f.digest == "")):
 		return "unavailable"
-	case size != f.size:
-		return "changed"
-	case current == "" || f.digest == "":
-		return "unavailable"
-	case current != f.digest:
+	case size != f.size || current != f.digest:
 		return "changed"
 	default:
 		return "unchanged"

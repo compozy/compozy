@@ -116,7 +116,8 @@ func (n *daemonNativeTools) agentInstanceCall(
 	if err := input.applyScope(scope, req.ToolID); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	if req.ToolID == toolspkg.ToolIDAgentActivity || req.ToolID == toolspkg.ToolIDAgentDeliveries {
+	switch req.ToolID {
+	case toolspkg.ToolIDAgentActivity, toolspkg.ToolIDAgentDeliveries:
 		return n.nativeAgentActivity(ctx, scope, req, input, actor)
 	}
 	action := strings.TrimPrefix(req.ToolID.String(), "compozy__agent_instance_")

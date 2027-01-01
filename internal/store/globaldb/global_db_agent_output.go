@@ -121,6 +121,36 @@ func (r *repoBase) projectDeliveryLinks(ctx context.Context, key worktree.PullRe
 	}
 }
 
+func deliveryPRKey(origin string, number int64) string {
+	return fmt.Sprintf("pr:%s#%d", origin, number)
+}
+
+func confirmDeliveryLinks(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	key worktree.PullRequestKey,
+	origin string,
+	entry *worktree.PullRequestEntry,
+) (int64, string, error) {
+	f := entry.Facts
+	if f == nil || entry.LookupState != "ok" || f.PRNumber == nil {
+		return 0, "", nil
+	}
+	number := int64(*f.PRNumber)
+	if !matchesLinkedOrigin(*entry, number) && !(entry.Key.OriginOnly && f.PRURL == "") {
+		return 0, "", nil
+	}
+	title := strings.TrimSpace(fmt.Sprintf("#%d %s", number, redact.String(f.Title)))
+	err := q.ConfirmDeliveryLinks(ctx, sqlcgen.ConfirmDeliveryLinksParams{
+		WorkspaceID: store.SQLNullString(key.WorkspaceID),
+		RepoKey:     key.RepoKey,
+		Branch:      key.Branch,
+		DeliveryID:  deliveryPRKey(origin, number),
+		Title:       title,
+	})
+	return number, title, err
+}
+
 func updateDeliveryLinks(
 	ctx context.Context,
 	q *sqlcgen.Queries,
@@ -144,27 +174,15 @@ func updateDeliveryLinks(
 		RepoKey:     key.RepoKey,
 		Branch:      key.Branch,
 	}
-	var confirmed int64
-	var title string
-	if f := entry.Facts; f != nil && entry.LookupState == "ok" && f.PRNumber != nil {
-		if matchesLinkedOrigin(*entry, int64(*f.PRNumber)) || (entry.Key.OriginOnly && f.PRURL == "") {
-			confirmed = int64(*f.PRNumber)
-			title = strings.TrimSpace(fmt.Sprintf("#%d %s", confirmed, redact.String(f.Title)))
-			base.DeliveryID = fmt.Sprintf("pr:%s#%d", normalized, confirmed)
-			if err := q.ConfirmDeliveryLinks(
-				ctx,
-				sqlcgen.ConfirmDeliveryLinksParams{WorkspaceID: store.SQLNullString(key.WorkspaceID),
-					RepoKey: key.RepoKey, Branch: key.Branch, DeliveryID: base.DeliveryID, Title: title},
-			); err != nil {
-				return err
-			}
-		}
+	confirmed, title, err := confirmDeliveryLinks(ctx, q, key, normalized, entry)
+	if err != nil {
+		return err
 	}
 	for _, link := range links {
 		n := link.PrNumber.Int64
 		base.SessionID = link.SessionID
 		base.PrNumber = n
-		base.DeliveryID = fmt.Sprintf("pr:%s#%d", normalized, n)
+		base.DeliveryID = deliveryPRKey(normalized, n)
 		if link.Unlinked != 0 {
 			base.PrNumber = 0
 		}
