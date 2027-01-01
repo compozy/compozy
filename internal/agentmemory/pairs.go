@@ -36,7 +36,7 @@ func candidates(content string) []note {
 		if IsRule(line) || strings.TrimSpace(line) == "" {
 			continue
 		}
-		n := note{Candidate: Candidate{ID: i + 1, Text: line}}
+		n := note{ID: i + 1, Text: line}
 		parts := strings.SplitN(line, " · ", 3)
 		if len(parts) == 3 && strings.HasPrefix(line, "- ") {
 			date := strings.TrimPrefix(parts[0], "- ")
@@ -129,7 +129,10 @@ var factTokens = regexp.MustCompile(
 
 func qualifiers(text string) []string {
 	var out []string
-	for _, word := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) && r != '\'' && r != '’' }) {
+	words := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
+		return !unicode.IsLetter(r) && r != '\'' && r != '’'
+	})
+	for _, word := range words {
 		word = strings.ReplaceAll(word, "’", "'")
 		switch word {
 		case "if",

@@ -54,7 +54,7 @@ func memoryPairProposer(state *bootState, env *instanceCheckEnvironment) agentme
 			return nil, backgroundmodel.ErrInvalidResponse
 		}
 		current, err := env.instances.Get(ctx, id)
-		if err != nil || !enabled() || current.State != "active" || current.ArchivedAt != nil {
+		if err != nil || !enabled() || current.State != instanceStateActive || current.ArchivedAt != nil {
 			return nil, err
 		}
 		resolved, err := instanceMemoryKey(ctx, state, env.definitions, current)
@@ -75,7 +75,7 @@ func activeMemoryOwner(
 		ProfileID:     key.ProfileID,
 		AllWorkspaces: true,
 		AgentName:     key.Agent,
-		State:         "active",
+		State:         instanceStateActive,
 		Limit:         100,
 	}
 	for {

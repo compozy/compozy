@@ -93,6 +93,14 @@ func (s *Store) changes(key Key, asAgent bool) ([]Change, error) {
 		for _, id := range removed {
 			hidden[id] = true
 		}
+		// The journal can outlive the file revisions and their removal marks.
+		for i := range records {
+			if !records[i].Undone {
+				for id := range records[i].Sources.Mark {
+					hidden[id] = true
+				}
+			}
+		}
 	}
 	out := make([]Change, 0, len(records))
 	for i := range records {
@@ -241,11 +249,11 @@ func (s *Store) editedSources(key Key, old, content string, r *Record) error {
 	if r.Kind == "" {
 		switch {
 		case len(change.Before) == 0:
-			r.Kind = "add"
+			r.Kind = kindAdd
 		case len(change.After) == 0:
-			r.Kind = "remove"
+			r.Kind = kindRemove
 		default:
-			r.Kind = "edit"
+			r.Kind = kindEdit
 		}
 	}
 	if len(change.Before) == 0 {

@@ -70,9 +70,9 @@ func agentMemoryRoute(operation string) (string, string, error) {
 	case cliValidateVerb:
 		return http.MethodPost, "/validate", nil
 	case agentMemoryChangesOperation:
-		return http.MethodGet, "/changes", nil
+		return http.MethodGet, agentMemoryChangesPath, nil
 	case agentMemoryUndoOperation:
-		return http.MethodPost, "/changes", nil
+		return http.MethodPost, agentMemoryChangesPath, nil
 	case agentMemoryHistoryOperation:
 		return http.MethodGet, "/history", nil
 	case agentMemoryRollbackOperation:

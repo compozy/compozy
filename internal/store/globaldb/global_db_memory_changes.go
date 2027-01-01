@@ -157,48 +157,8 @@ func (r *InstanceRepo) ApplyMemoryChange(k agentmemory.Key, item *agentmemory.Re
 					return agentmemory.ErrAlreadyBack
 				}
 			}
-			for id, sources := range item.Sources.After {
-				if err := replaceMemorySources(ctx, q, k, id, sources); err != nil {
-					return err
-				}
-			}
-			for id, sources := range item.Sources.Mark {
-				for _, source := range sources {
-					if err := q.StartMemoryRemoval(ctx, sqlcgen.StartMemoryRemovalParams{
-						ProfileID: k.ProfileID, Origin: k.Origin, AgentName: k.Agent, EntryDigest: id,
-						SessionID: source.SessionID, TurnID: source.TurnID, RemovedAt: r.now().UnixMilli(),
-					}); err != nil {
-						return err
-					}
-				}
-				if err := q.CompleteMemoryRemoval(
-					ctx,
-					sqlcgen.CompleteMemoryRemovalParams{
-						ProfileID:   k.ProfileID,
-						Origin:      k.Origin,
-						AgentName:   k.Agent,
-						EntryDigest: id,
-					},
-				); err != nil {
-					return err
-				}
-			}
-			for id, sources := range item.Sources.Clear {
-				for _, source := range sources {
-					if err := q.ClearMemoryMark(
-						ctx,
-						sqlcgen.ClearMemoryMarkParams{
-							ProfileID:   k.ProfileID,
-							Origin:      k.Origin,
-							AgentName:   k.Agent,
-							EntryDigest: id,
-							SessionID:   source.SessionID,
-							TurnID:      source.TurnID,
-						},
-					); err != nil {
-						return err
-					}
-				}
+			if err := r.applySourceDelta(ctx, q, k, &item.Sources); err != nil {
+				return err
 			}
 			return q.TrimMemoryChanges(
 				ctx,
@@ -206,6 +166,55 @@ func (r *InstanceRepo) ApplyMemoryChange(k agentmemory.Key, item *agentmemory.Re
 			)
 		},
 	)
+}
+
+func (r *InstanceRepo) applySourceDelta(
+	ctx context.Context, q *sqlcgen.Queries, k agentmemory.Key, delta *agentmemory.SourceDelta,
+) error {
+	for id, sources := range delta.After {
+		if err := replaceMemorySources(ctx, q, k, id, sources); err != nil {
+			return err
+		}
+	}
+	for id, sources := range delta.Mark {
+		for _, source := range sources {
+			if err := q.StartMemoryRemoval(ctx, sqlcgen.StartMemoryRemovalParams{
+				ProfileID: k.ProfileID, Origin: k.Origin, AgentName: k.Agent, EntryDigest: id,
+				SessionID: source.SessionID, TurnID: source.TurnID, RemovedAt: r.now().UnixMilli(),
+			}); err != nil {
+				return err
+			}
+		}
+		if err := q.CompleteMemoryRemoval(
+			ctx,
+			sqlcgen.CompleteMemoryRemovalParams{
+				ProfileID:   k.ProfileID,
+				Origin:      k.Origin,
+				AgentName:   k.Agent,
+				EntryDigest: id,
+			},
+		); err != nil {
+			return err
+		}
+	}
+	for id, sources := range delta.Clear {
+		for _, source := range sources {
+			if err := q.ClearMemoryMark(
+				ctx,
+				sqlcgen.ClearMemoryMarkParams{
+					ProfileID:   k.ProfileID,
+					Origin:      k.Origin,
+					AgentName:   k.Agent,
+					EntryDigest: id,
+					SessionID:   source.SessionID,
+					TurnID:      source.TurnID,
+				},
+			); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func replaceMemorySources(

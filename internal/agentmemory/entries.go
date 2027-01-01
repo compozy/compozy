@@ -206,12 +206,11 @@ func (s *Store) changeEntry(key Key, id, text string) (Document, error) {
 	if err != nil {
 		return Document{}, err
 	}
-	for _, file := range []string{activeFile, archiveFile} {
-		path := filepath.Join(dir, file)
-		content, err := readFile(path)
-		if err != nil {
-			return Document{}, err
-		}
+	old, err := readMemory(dir)
+	if err != nil {
+		return Document{}, err
+	}
+	for i, content := range []string{old.active, old.archive} {
 		next, replacement, changed, err := changeNoteLines(content, id, text)
 		if err != nil {
 			return Document{}, err
@@ -220,40 +219,32 @@ func (s *Store) changeEntry(key Key, id, text string) (Document, error) {
 			continue
 		}
 		updated := join(next)
-		if file == activeFile && !fits(updated) && text != "" {
+		inActive := i == 0
+		if inActive && !fits(updated) && text != "" {
 			return Document{}, ErrBudgetExceeded
 		}
 		all, err := s.sources(key)
 		if err != nil {
 			return Document{}, err
 		}
-		old, err := readMemory(dir)
-		if err != nil {
-			return Document{}, err
-		}
 		nextFiles := old
-		r := Record{Author: operator, Kind: "edit", Sources: newSources()}
-		if text == "" {
-			r.Kind = "remove"
+		r := Record{Author: operator, Kind: kindEdit, Sources: newSources()}
+		switch {
+		case text == "":
+			r.Kind = kindRemove
 			r.Sources.forget(all, id)
 			nextFiles = files{without(old.active, r.Sources.Mark), without(old.archive, r.Sources.Mark)}
-		} else {
+		case inActive:
+			nextFiles.active = updated
+		default:
+			nextFiles.archive = updated
+		}
+		if text != "" {
 			nextID := digest(replacement)
-			if nextID != id && len(all[id]) > 0 {
-				present, err := hasMemoryDigest(dir, nextID)
-				if err != nil {
-					return Document{}, err
-				}
-				if present {
-					return Document{}, ErrConflict
-				}
+			if nextID != id && len(all[id]) > 0 && old.containsDigest(nextID) {
+				return Document{}, ErrConflict
 			}
 			r.Sources.move(all, id, nextID)
-			if file == activeFile {
-				nextFiles.active = updated
-			} else {
-				nextFiles.archive = updated
-			}
 		}
 		if err := s.persist(key, dir, old, nextFiles, &r); err != nil {
 			return Document{}, err

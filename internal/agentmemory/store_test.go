@@ -1079,6 +1079,26 @@ func TestMemoryChangeUndo(t *testing.T) {
 			t.Fatalf("undo removal = %+v, %v", doc, err)
 		}
 	})
+	t.Run("Should hide a forgotten line after its removal marks expire", func(t *testing.T) {
+		t.Parallel()
+		s, ledger, before, _ := setup(t, false)
+		entry := before.Entries[9]
+		if _, err := s.ForgetEntry(key, entry.EntryDigest); err != nil {
+			t.Fatal(err)
+		}
+		ledger.forgotten = nil
+		changes, err := s.AsAgent().Changes(key)
+		if err != nil || len(changes) == 0 || len(changes[0].Before) != 0 {
+			t.Fatalf("agent view = %+v, %v", changes, err)
+		}
+		if _, err := s.Undo(key, changes[0].ID); err != nil {
+			t.Fatal(err)
+		}
+		changes, err = s.AsAgent().Changes(key)
+		if err != nil || !slices.Contains(changes[0].After, entry.Text) {
+			t.Fatalf("restored line = %+v, %v", changes, err)
+		}
+	})
 	t.Run("Should refuse when a removed line returned", func(t *testing.T) {
 		t.Parallel()
 		s, _, before, id := setup(t, false)

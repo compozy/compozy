@@ -72,7 +72,7 @@ func (s *Store) Learn(key Key, now time.Time, sessionID, operator string, propos
 		return s.attachSource(key, dir, old, entry, source)
 	}
 	switch proposal.Action {
-	case "add":
+	case kindAdd:
 		if proposal.Replace != "" {
 			return errors.Join(ErrInvalidLearning, ErrConflict)
 		}
@@ -90,11 +90,11 @@ func (s *Store) Learn(key Key, now time.Time, sessionID, operator string, propos
 	if err != nil {
 		return err
 	}
-	r := Record{Author: daemon, Kind: "add", Sources: newSources()}
+	r := Record{Author: daemon, Kind: kindAdd, Sources: newSources()}
 	id := digest(entry)
 	r.Sources.set(sources, id, []Source{source})
 	if proposal.Replace != "" {
-		r.Kind = "edit"
+		r.Kind = kindEdit
 		r.Sources.move(sources, proposal.Replace, id)
 	}
 	return s.saveUpdate(key, dir, old, join(all), kept, archived, &r)
@@ -150,22 +150,26 @@ func (s *Store) finishLearning(key Key, dir string) error {
 }
 
 func hasMemoryDigest(dir, id string) (bool, error) {
-	for _, file := range []string{activeFile, archiveFile} {
-		content, err := readFile(filepath.Join(dir, file))
-		if err != nil {
-			return false, err
-		}
+	current, err := readMemory(dir)
+	if err != nil {
+		return false, err
+	}
+	return current.containsDigest(id), nil
+}
+
+func (f files) containsDigest(id string) bool {
+	for _, content := range []string{f.active, f.archive} {
 		for _, line := range lines(content) {
 			if digest(line) == id {
-				return true, nil
+				return true
 			}
 		}
 	}
-	return false, nil
+	return false
 }
 
 func learningEntry(now time.Time, sessionID, operator string, proposal Learning) (string, error) {
-	if proposal.Action != "add" && proposal.Action != "replace" || sessionID == "" || proposal.TurnID == "" ||
+	if proposal.Action != kindAdd && proposal.Action != "replace" || sessionID == "" || proposal.TurnID == "" ||
 		strings.TrimSpace(proposal.Quote) == "" || !strings.Contains(redact.String(operator), proposal.Quote) {
 		return "", errors.Join(ErrInvalidLearning, errors.New("invalid source for a memory note"))
 	}

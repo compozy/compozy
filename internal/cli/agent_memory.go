@@ -24,7 +24,8 @@ func newAgentMemoryCommand(deps commandDeps) *cobra.Command {
 		cliValidateVerb,
 		agentMemorySearchOperation,
 		agentMemoryHistoryOperation,
-		agentMemoryChangesOperation, agentMemoryUndoOperation,
+		agentMemoryChangesOperation,
+		agentMemoryUndoOperation,
 		agentMemoryRollbackOperation,
 	} {
 		cmd.AddCommand(newAgentMemoryOperation(deps, operation))
@@ -32,8 +33,7 @@ func newAgentMemoryCommand(deps commandDeps) *cobra.Command {
 	return cmd
 }
 
-func newAgentMemoryOperation(deps commandDeps, operation string) *cobra.Command {
-	var options agentMemoryOptions
+func agentMemoryUsage(operation string) (string, string, int) {
 	count := 1
 	use := operation + " <agent>"
 	short := strings.ToUpper(operation[:1]) + operation[1:] + " agent memory"
@@ -70,6 +70,12 @@ func newAgentMemoryOperation(deps commandDeps, operation string) *cobra.Command 
 		count = 2
 		use += " <revision>"
 	}
+	return use, short, count
+}
+
+func newAgentMemoryOperation(deps commandDeps, operation string) *cobra.Command {
+	var options agentMemoryOptions
+	use, short, count := agentMemoryUsage(operation)
 	cmd := &cobra.Command{
 		Use:   use,
 		Short: short,
@@ -292,6 +298,8 @@ const (
 	agentMemoryHistoryOperation  = "history"
 	agentMemoryRollbackOperation = "rollback"
 	agentMemoryEntriesPath       = "/entries"
+	agentMemoryChangesPath       = "/changes"
+	agentMemoryOperator          = "operator"
 )
 
 func agentMemoryChangesText(raw json.RawMessage, format OutputFormat) (string, error) {
@@ -310,8 +318,21 @@ func agentMemoryChangesText(raw json.RawMessage, format OutputFormat) (string, e
 		c := &result.Changes[i]
 		who, kind := c.Author, c.Kind
 		if format == OutputHuman && usePortuguese() {
-			who = map[string]string{"operator": "operador", "daemon": "daemon", "agent": "agente"}[who]
-			kind = map[string]string{"edit": "edição", "remove": "remoção", "merge": "junção", "add": "adição", "archive": "arquivamento", "rollback": "restauração", "undo": "reversão"}[kind]
+			switch who {
+			case agentMemoryOperator:
+				who = "operador"
+			case agentAgentKey:
+				who = "agente"
+			}
+			kind = map[string]string{
+				agentMemoryEditOperation:     "edição",
+				cliRemoveAction:              "remoção",
+				"merge":                      "junção",
+				agentMemoryAddOperation:      "adição",
+				agentMemoryArchiveOperation:  "arquivamento",
+				agentMemoryRollbackOperation: "restauração",
+				agentMemoryUndoOperation:     "reversão",
+			}[kind]
 		}
 		rows = append(rows, strings.Join([]string{c.ID, time.UnixMilli(c.CreatedAt).Format(date), who, kind}, "\t"))
 		for _, line := range c.Before {
