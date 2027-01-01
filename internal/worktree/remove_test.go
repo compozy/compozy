@@ -1820,7 +1820,25 @@ func newRemovalTestFixture(t *testing.T) *removalTestFixture {
 			}
 			return gitResponse{}
 		case command == "--git-dir "+commonDir+" worktree list --porcelain -z":
-			return gitResponse{stdout: worktreeListFixture(workspace.Root, "main")}
+			list := worktreeListFixture(workspace.Root, "main")
+			adminRoot := filepath.Join(commonDir, "worktrees")
+			entries, err := os.ReadDir(adminRoot)
+			if err != nil {
+				return gitResponse{err: err}
+			}
+			for _, entry := range entries {
+				backlink, err := os.ReadFile(filepath.Join(adminRoot, entry.Name(), "gitdir"))
+				if err != nil {
+					return gitResponse{err: err}
+				}
+				checkout := filepath.Dir(strings.TrimSpace(string(backlink)))
+				branch := fixture.item.Branch
+				if checkout == fixture.switchedCheckout {
+					branch = "someone-else"
+				}
+				list = append(list, worktreeListFixture(checkout, branch)...)
+			}
+			return gitResponse{stdout: list}
 		case command == "--git-dir "+commonDir+" for-each-ref --format=%(objectname) %(symref) refs/heads/run/recover":
 			return gitResponse{stdout: []byte("base-head \n")}
 		case call.dir == workspace.Root && command == "--git-dir "+commonDir+" update-ref --no-deref -d refs/heads/run/recover base-head":
