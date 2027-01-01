@@ -172,6 +172,7 @@ func TestCredentialOutput(t *testing.T) {
 					m,
 					p,
 					Info{Mode: ModePipe},
+					nil,
 					testAgentActor(),
 					DefaultSettings(),
 					"",

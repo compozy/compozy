@@ -412,6 +412,7 @@ func expectedNativeEntries() map[string]toolmeta.Entry {
 		"compozy__terminal_open":                expectedNativeEntry("Opening", " ", false, "🖥️", "auto"),
 		"compozy__terminal_read":                expectedNativeEntry("Reading", " ", false, "🖥️", "auto"),
 		"compozy__terminal_request_input":       expectedNativeEntry("Requesting input", " ", false, "🖥️", "auto"),
+		"compozy__terminal_run_again":           expectedNativeEntry("Running", " ", false, "🖥️", "auto"),
 		"compozy__terminal_signal":              expectedNativeEntry("Signaling", " ", false, "🖥️", "auto"),
 		"compozy__terminal_wait":                expectedNativeEntry("Waiting", " ", false, "🖥️", "auto"),
 		"compozy__terminal_write":               expectedNativeEntry("Writing", " ", false, "🖥️", "auto"),
