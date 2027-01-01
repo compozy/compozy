@@ -250,9 +250,9 @@ func (m *Manager) finishStoppedPersistence(ctx context.Context, session *Session
 		m.dispatchSessionPostStop(ctx, session)
 		return errors.Join(session.stopFinalizationErr, err)
 	}
-	reason := "session-stopped"
+	reason := interactionSessionStopped
 	if info := session.Info(); isDaemonShutdownStop(info.StopReason, info.StopActor, info.StopDetail) {
-		reason = "failed-by-restart"
+		reason = interactionFailedByRestart
 	}
 	if err := m.cancelSessionInteractions(ctx, session.ID, reason); err != nil {
 		session.setPendingStopState(true, true)

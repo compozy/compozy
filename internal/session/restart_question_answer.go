@@ -9,6 +9,8 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
+const restartQuestionSkipped = "skipped"
+
 func (m *Manager) answerRestartQuestion(
 	ctx context.Context,
 	interaction store.PendingInteraction,
@@ -16,7 +18,8 @@ func (m *Manager) answerRestartQuestion(
 	answer toolspkg.ClarifyAnswer,
 ) (toolspkg.ClarifyAnswerResult, bool, error) {
 	var empty toolspkg.ClarifyAnswerResult
-	if interaction.Status == store.PendingInteractionStatusCanceled && interaction.Resolution == "skipped" {
+	if interaction.Status == store.PendingInteractionStatusCanceled &&
+		interaction.Resolution == restartQuestionSkipped {
 		return restartAnswerResult(interaction, store.PendingInteractionOutcomeAlreadyResolved), true, nil
 	}
 	if interaction.Status != store.PendingInteractionStatusOrphaned {
@@ -37,7 +40,7 @@ func (m *Manager) answerRestartQuestion(
 		if readErr != nil {
 			return empty, true, readErr
 		}
-		if current.Status == store.PendingInteractionStatusResolved || current.Resolution == "skipped" {
+		if current.Status == store.PendingInteractionStatusResolved || current.Resolution == restartQuestionSkipped {
 			return restartAnswerResult(current, store.PendingInteractionOutcomeAlreadyResolved), true, nil
 		}
 		// An independent question has no interrupted turn. Its normal answer path owns the queue.
@@ -54,7 +57,7 @@ func (m *Manager) answerRestartQuestion(
 	}
 	message := restartContinueMessage
 	if answer.Canceled {
-		change.Status, change.Resolution = store.PendingInteractionStatusCanceled, "skipped"
+		change.Status, change.Resolution = store.PendingInteractionStatusCanceled, restartQuestionSkipped
 	} else {
 		change.Status, change.Resolution = store.PendingInteractionStatusResolved, answer.Resolution(question)
 		change.Answer = storedClarifyAnswer(answer)
@@ -120,7 +123,7 @@ func (m *Manager) claimQuestionAnswer(
 	case store.PendingInteractionStatusTimedOut:
 		return empty, toolspkg.ErrClarifyCanceled
 	case store.PendingInteractionStatusCanceled:
-		if winner.Resolution != "skipped" {
+		if winner.Resolution != restartQuestionSkipped {
 			return empty, toolspkg.ErrClarifyCanceled
 		}
 	}

@@ -9,6 +9,11 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
+const (
+	interactionSessionStopped  = "session-stopped"
+	interactionFailedByRestart = "failed-by-restart"
+)
+
 func (m *Manager) permissionEventHandler(target *Session) func(acp.AgentEvent, bool) {
 	if m.attentionStore == nil {
 		return nil
@@ -52,8 +57,9 @@ func terminalInteractionTransition(
 func (m *Manager) cancelSessionInteractions(ctx context.Context, sessionID, reason string) error {
 	target, active := m.Get(sessionID)
 	if active {
-		if reason == "session-stopped" && m.daemonShuttingDown() && target.activeStopActor() == stopActorDaemon {
-			reason = "failed-by-restart"
+		if reason == interactionSessionStopped && m.daemonShuttingDown() &&
+			target.activeStopActor() == stopActorDaemon {
+			reason = interactionFailedByRestart
 		}
 		target.interactionLifecycleMu.Lock()
 	}
@@ -81,7 +87,7 @@ func (m *Manager) commitCanceledSessionInteractions(
 	var commits []store.SessionAttentionCommit
 	for _, interaction := range interactions {
 		var commit store.SessionAttentionCommit
-		if reason == "failed-by-restart" {
+		if reason == interactionFailedByRestart {
 			// Boot owns expiry after it has classified the interrupted turn.
 			if interaction.Kind == store.PendingInteractionKindClarify {
 				if interaction.Status == store.PendingInteractionStatusOrphaned {
