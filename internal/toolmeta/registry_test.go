@@ -170,6 +170,12 @@ func expectedNativeEntries() map[string]toolmeta.Entry {
 		"compozy__automation_triggers_list":          expectedNativeEntry("Reading", " ", false, "⏱️", "auto"),
 		"compozy__automation_triggers_update":        expectedNativeEntry("Updating", " ", false, "⏱️", "auto"),
 
+		"compozy__native_app_act":          expectedNativeEntry("Interacting", " ", true, "🖥️", "auto"),
+		"compozy__native_app_list":         expectedNativeEntry("Listing", " ", true, "🖥️", "auto"),
+		"compozy__native_app_open":         expectedNativeEntry("Opening", " ", true, "🖥️", "auto"),
+		"compozy__native_app_snapshot":     expectedNativeEntry("Inspecting", " ", true, "🖥️", "auto"),
+		"compozy__native_app_status":       expectedNativeEntry("Reading", " ", true, "🖥️", "auto"),
+		"compozy__native_app_windows":      expectedNativeEntry("Listing", " ", true, "🖥️", "auto"),
 		"compozy__browser_act":             expectedNativeEntry("Interacting", " ", false, "🌐", "auto"),
 		"compozy__browser_close":           expectedNativeEntry("Closing", " ", false, "🌐", "auto"),
 		"compozy__browser_reopen":          expectedNativeEntry("Reopening", " ", false, "🌐", "auto"),
