@@ -311,6 +311,32 @@ func TestPlacementProtocol(t *testing.T) {
 			t.Fatalf("late replay = %+v, %v", got, err)
 		}
 	})
+	t.Run("Should distinguish local ineligibility from a queue under pressure [UT-007]", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			reason computers.PlacementReason
+			en, pt string
+		}{
+			{
+				computers.LocalUnavailable,
+				"This computer cannot run this work.",
+				"Este computador não pode executar este trabalho.",
+			},
+			{
+				computers.NoOtherComputer,
+				"No other computer can run this now.",
+				"Nenhum outro computador pode executar este trabalho agora.",
+			},
+		} {
+			h := BaseHandlers{}
+			req := contract.CreateSessionRequest{Placed: &contract.SessionPlacementInput{Reason: string(tc.reason)}}
+			stored := h.createdPlacement(&req, materializedSessionWorktree{})
+			if placementMessage(uilocale.English, stored) != tc.en ||
+				placementMessage(uilocale.Portuguese, stored) != tc.pt {
+				t.Errorf("incorrect message for %s", tc.reason)
+			}
+		}
+	})
 	t.Run("Should keep only a matching pressure cause on the link [UT-007]", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {

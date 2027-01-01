@@ -24,6 +24,8 @@ const (
 	NoAnswer              CandidateState         = "no_answer"
 	UpdateRequired        CandidateState         = "update_required"
 	AllFull               PlacementReason        = "all_full"
+	NoOtherComputer       PlacementReason        = "no_other_computer"
+	LocalUnavailable      PlacementReason        = "local_unavailable"
 	LocalResource         PlacementReason        = "local_resource"
 )
 
@@ -124,7 +126,10 @@ func placementBefore(a, b PlacementCandidate) bool {
 
 func (d PlacementDecision) reason() PlacementReason {
 	if d.Chosen.full() {
-		return AllFull
+		if d.Chosen.State == AutomaticLimitReached || d.Chosen.Limit > 0 && d.Chosen.Occupied >= d.Chosen.Limit {
+			return AllFull
+		}
+		return NoOtherComputer
 	}
 	if d.Chosen.ComputerID == LocalID {
 		return "local_available"
@@ -144,7 +149,7 @@ func (d PlacementDecision) reason() PlacementReason {
 	case Available:
 		return "preferred_computer"
 	}
-	return "no_other_computer"
+	return LocalUnavailable
 }
 
 func NoEligibleComputer(reasons map[string]string) error {
@@ -227,7 +232,7 @@ func (p PlacementService) Preview(ctx context.Context, r PlacementRequest) (Plac
 
 func choose(r PlacementRequest, candidates []PlacementCandidate) (PlacementDecision, error) {
 	d, err := SelectPlacement(candidates)
-	if err == nil && r.StayLocal != "" && d.Reason != AllFull {
+	if err == nil && r.StayLocal != "" && d.Chosen.State == Available {
 		d.Reason = r.StayLocal
 	}
 	return d, err
@@ -280,7 +285,7 @@ func (p PlacementService) reserve(
 	d PlacementDecision,
 ) (PlacementDecision, Reservation, error) {
 	var grant Reservation
-	for d.Reason != AllFull {
+	for d.Chosen.State == Available {
 		if err := ctx.Err(); err != nil {
 			return d, Reservation{}, err
 		}

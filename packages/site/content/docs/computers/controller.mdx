@@ -74,6 +74,16 @@ The same rule applies at or below 5% free memory. An unknown reading does not ex
 These conditions count as full here. If all candidates are full, the session enters the normal queue here.
 If this computer cannot run the project, Auto chooses the candidate with the lowest occupied share.
 
+Read `reason` in the preview or in `session.placement` after creation.
+
+- `local_available` means this computer has a free slot. `preferred_computer` means a linked computer has a higher preference.
+- `local_full` means this computer reached its automatic limit and another computer has a free slot.
+- `local_pressure`, `local_on_battery` and `local_low_disk` explain why Auto used another computer. For pressure, `cause` identifies CPU or memory.
+- `local_execution_disabled` means local execution is off. `local_unavailable` means this computer cannot run the work. Check its candidate state.
+- `all_full` means the selected computer reached its automatic limit. `no_other_computer` means the work stays here despite load, low memory, low disk or battery use.
+  Both use the normal queue without a reservation.
+- `local_resource` keeps the session with its worktree, folder or parent.
+
 With `new_worktree`, the destination fetches the default branch from `origin`. This can take several minutes.
 If the fetch fails, the session uses the last fetched commit. See `starting_commit` and `fetch_warning` in `session.placement`.
 An existing worktree, folder or parent session keeps the work on its computer.
@@ -160,6 +170,7 @@ Use the same `profile`, `workspace`, `project_computer_id`, `agent_name` and `pl
 The `placement_runtime` field specifies the provider and model for selection. The first prompt sets the session runtime.
 After a lost response, repeat the same request with the same `idempotency_key` within ten minutes.
 The controller keeps the destination even if the load changes. An unreachable destination returns `503 session_create_unconfirmed`.
+A definite failure before creation frees the key. If a retry finds a released reservation and no session, Auto selects again.
 A restart of either daemon ends this guarantee. Without a key, inspect existing sessions before another attempt.
 A reservation that does not belong to the device returns `403 invalid_reservation`.
 
