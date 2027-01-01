@@ -206,6 +206,13 @@ func (m *Manager) resolveOrphanedPermission(
 	}, nil
 }
 
+// An empty workspace identifies User scope and must match exactly.
+func matchesClarificationScope(scope toolspkg.Scope, meta *store.SessionMeta) bool {
+	return scope.Operator && (scope.ProfileID == "" || scope.ProfileID == meta.ProfileID) &&
+		strings.TrimSpace(scope.WorkspaceID) == strings.TrimSpace(meta.WorkspaceID) &&
+		(strings.TrimSpace(scope.AgentName) == "" || strings.TrimSpace(scope.AgentName) == meta.AgentName)
+}
+
 // ResolveOrphanedClarification atomically records and queues an answer after daemon restart.
 func (m *Manager) ResolveOrphanedClarification(
 	ctx context.Context,
@@ -233,19 +240,10 @@ func (m *Manager) ResolveOrphanedClarification(
 	if err != nil {
 		return toolspkg.ClarifyAnswerResult{}, err
 	}
-	if !scope.Operator ||
-		(scope.ProfileID != "" && scope.ProfileID != meta.ProfileID) ||
-		// An empty WorkspaceID is the User scope, so it matches exactly, never as a wildcard.
-		strings.TrimSpace(scope.WorkspaceID) != strings.TrimSpace(meta.WorkspaceID) ||
-		(strings.TrimSpace(scope.AgentName) != "" && strings.TrimSpace(scope.AgentName) != meta.AgentName) {
+	if !matchesClarificationScope(scope, &meta) {
 		return toolspkg.ClarifyAnswerResult{}, fmt.Errorf("%w: %s", toolspkg.ErrClarifyNotFound, target)
 	}
-	interaction, err := m.interactionForResolution(
-		ctx,
-		sessionID,
-		store.PendingInteractionKindClarify,
-		target,
-	)
+	interaction, err := m.interactionForResolution(ctx, sessionID, store.PendingInteractionKindClarify, target)
 	if err != nil {
 		return toolspkg.ClarifyAnswerResult{}, fmt.Errorf("%w: %s", toolspkg.ErrClarifyNotFound, target)
 	}
