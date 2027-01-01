@@ -7,6 +7,45 @@ import (
 	"time"
 )
 
+// LoopGenerationOrigin is a daemon API value.
+type LoopGenerationOrigin string
+
+// LoopGenerationOutput is a daemon API value.
+type LoopGenerationOutput struct {
+	Generation      int64                `json:"generation,omitzero"`
+	NodeID          string               `json:"node_id"`
+	ItemIndex       int                  `json:"item_index,omitzero"`
+	Status          string               `json:"status"`
+	OutputRef       string               `json:"output_ref,omitempty"`
+	ExecutionID     string               `json:"execution_id,omitempty"`
+	SessionID       string               `json:"session_id,omitempty"`
+	ChildLoopRunID  string               `json:"child_loop_run_id,omitempty"`
+	ResolvedRuntime *LoopResolvedRuntime `json:"resolved_runtime,omitzero"`
+	Attempt         int                  `json:"attempt,omitzero"`
+	NextAttemptAt   *time.Time           `json:"next_attempt_at,omitempty"`
+	FailureClass    string               `json:"failure_class,omitempty"`
+	Disposition     string               `json:"disposition,omitempty"`
+}
+
+// LoopGenerationPayload is a daemon API value.
+type LoopGenerationPayload struct {
+	Generation       int64                    `json:"generation"`
+	ParentGeneration int64                    `json:"parent_generation"`
+	Origin           LoopGenerationOrigin     `json:"origin"`
+	RouteCauses      []LoopRouteCausePayload  `json:"route_causes"`
+	Verdicts         []LoopGateVerdictPayload `json:"verdicts"`
+	Outputs          []LoopGenerationOutput   `json:"outputs"`
+}
+
+// LoopGenerationStartedEventPayload is a daemon API value.
+type LoopGenerationStartedEventPayload struct {
+	Generation        int64                 `json:"generation"`
+	ParentGeneration  int64                 `json:"parent_generation"`
+	Origin            LoopGenerationOrigin  `json:"origin"`
+	ReattemptStrategy LoopReattemptStrategy `json:"reattempt_strategy"`
+	LoopName          string                `json:"loop_name"`
+}
+
 // LoopGenerationStartedRunEventPayload is a daemon API value.
 type LoopGenerationStartedRunEventPayload struct {
 	ID          string                            `json:"id"`
@@ -403,42 +442,4 @@ type LoopRunProgress struct {
 	Round      int `json:"round"`
 	StepsDone  int `json:"steps_done"`
 	StepsTotal int `json:"steps_total"`
-}
-
-// LoopRunResponse is a daemon API value.
-type LoopRunResponse struct {
-	Run                  LoopRunPayload             `json:"run"`
-	ExecutedDefinition   *LoopDefinitionDocument    `json:"executed_definition,omitzero"`
-	MaterializedContract LoopContract               `json:"materialized_contract"`
-	EffectiveConfig      LoopEffectiveConfig        `json:"effective_config"`
-	Generations          []LoopGenerationPayload    `json:"generations,omitempty"`
-	NodeControls         []LoopNodeControlPayload   `json:"node_controls"`
-	Waits                []LoopNodeWaitPayload      `json:"waits"`
-	Requests             []LoopRequestPayload       `json:"requests"`
-	Amendments           []LoopNodeAmendmentPayload `json:"amendments"`
-	WatchEvents          *LoopWatchEventsState      `json:"watch_events,omitzero"`
-}
-
-// LoopRunStatus is a daemon API value.
-type LoopRunStatus string
-
-// LoopRunTerminal is a daemon API value.
-type LoopRunTerminal struct {
-	Status     LoopRunStatus `json:"status"`
-	Cause      string        `json:"cause,omitempty"`
-	ReasonCode string        `json:"reason_code,omitempty"`
-	GateID     string        `json:"gate_id,omitempty"`
-	NodeID     string        `json:"node_id,omitempty"`
-	Message    string        `json:"message,omitempty"`
-	At         time.Time     `json:"at,omitzero"`
-}
-
-// LoopRunsAggregatePayload is a daemon API value.
-type LoopRunsAggregatePayload struct {
-	Total      int `json:"total"`
-	Live       int `json:"live"`
-	Terminal   int `json:"terminal"`
-	Succeeded  int `json:"succeeded"`
-	Failed     int `json:"failed"`
-	Historical int `json:"historical"`
 }

@@ -60,6 +60,7 @@ func (s *Server) handlerDependencies() *handlerConfig {
 		worktrees:             s.worktrees,
 		workspaceAccess:       s.workspaceAccess,
 		onboarding:            s.onboarding,
+		agentImports:          s.agentImports,
 		firstTasks:            s.firstTasks,
 		agentCatalog:          s.agentCatalog,
 		agentSync:             s.agentSync,

@@ -1,4 +1,10 @@
 {
+    "Preview or import a local agent": "Ver a prévia ou importar um agente local",
+    "Source app (hermes, openclaw, openbot)": "Aplicativo de origem (hermes, openclaw, openbot)",
+    "Source ID from the list of agents": "ID de origem da lista de agentes",
+    "Name for the imported agent": "Nome do agente importado",
+    "Show the import plan without saving an agent": "Mostrar o plano de importação sem salvar o agente",
+    "Import the default selection with routines paused": "Importar a seleção inicial com as rotinas pausadas",
     "Manage access to desktop apps": "Gerenciar o acesso aos apps do computador",
     "Show desktop app availability": "Mostrar a disponibilidade dos apps do computador",
     "List desktop app permissions": "Listar as permissões dos apps do computador",
