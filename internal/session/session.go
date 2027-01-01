@@ -47,10 +47,8 @@ const (
 	SessionTypeSpawned     Type = "spawned"
 )
 
-const (
-	// EventTypeSessionStopped is emitted when a session transitions to the stopped state.
-	EventTypeSessionStopped = "session_stopped"
-)
+// EventTypeSessionStopped is emitted when a session transitions to the stopped state.
+const EventTypeSessionStopped = "session_stopped"
 
 // Info is the external read model returned by session list/get operations.
 type Info struct {
@@ -81,6 +79,7 @@ type Info struct {
 	VerdictOnly              bool `json:"-"`
 	Supervision              *SupervisionState
 	QuotaWait                *QuotaWaitInfo
+	catalogQuotaWait         bool
 	BusyInput                *BusyInputState
 	ID                       string
 	ProfileID                string

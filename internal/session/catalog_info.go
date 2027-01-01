@@ -23,10 +23,11 @@ func activeCatalogMatch(row *store.SessionInfo, activeByID map[string]*Info) *In
 func InfoFromCatalog(info *store.SessionInfo) *Info {
 	attention := info.AttentionSnapshot()
 	result := &Info{
-		CatalogInstance: info.CatalogInstance,
-		Annotation:      info.Annotation,
-		InstanceID:      info.InstanceID,
-		InitiatorKind:   info.InitiatorKind, InitiatorID: info.InitiatorID,
+		catalogQuotaWait: info.WaitingForQuota,
+		CatalogInstance:  info.CatalogInstance,
+		Annotation:       info.Annotation,
+		InstanceID:       info.InstanceID,
+		InitiatorKind:    info.InitiatorKind, InitiatorID: info.InitiatorID,
 		VerdictOnly:              info.VerdictOnly,
 		ID:                       strings.TrimSpace(info.ID),
 		ProfileID:                strings.TrimSpace(info.ProfileID),

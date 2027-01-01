@@ -335,6 +335,7 @@ func countStatusFromMeta(
 	}
 	badge := CanonicalBadge(BadgeInputs{
 		Restart: restart, SuppressRestartAttention: row != nil && row.SuppressRestartAttention,
+		WaitingForQuota:        row != nil && row.WaitingForQuota,
 		BlockersAcknowledged:   attention.Acknowledged(),
 		State:                  meta.state,
 		StopVerificationFailed: meta.stopVerificationFailed,
