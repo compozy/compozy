@@ -1932,8 +1932,8 @@ func rotateExtractionOwner(t *testing.T, db *globaldb.GlobalDB, owner memoryOwne
 // IT-027. Boot must settle an abandoned first task without another provider call.
 func TestFirstTaskRestart(t *testing.T) {
 	t.Parallel()
-	t.Run("Should interrupt the running row and retain its idempotency key", func(t *testing.T) {
-		t.Parallel()
+	restart := func(t *testing.T, workspace, task string) {
+		t.Helper()
 		ctx := t.Context()
 		home := testHomePaths(t)
 		cfg := testConfig(t, home)
@@ -1941,12 +1941,14 @@ func TestFirstTaskRestart(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ws := workspacepkg.Workspace{ID: "ws-first", Name: "first", RootDir: t.TempDir()}
-		if err := db.InsertWorkspace(ctx, ws); err != nil {
-			t.Fatal(err)
+		if workspace != "" {
+			ws := workspacepkg.Workspace{ID: workspace, Name: "first", RootDir: t.TempDir()}
+			if err := db.InsertWorkspace(ctx, ws); err != nil {
+				t.Fatal(err)
+			}
 		}
-		run := firsttask.Run{ID: "first-1", Profile: store.DefaultProfileID, Workspace: ws.ID,
-			TaskID: "project-overview", Provider: "claude", Model: "model"}
+		run := firsttask.Run{ID: "first-1", Profile: store.DefaultProfileID, Workspace: workspace,
+			TaskID: task, Provider: "claude", Model: "model"}
 		if err := db.FirstTasks().Insert(ctx, &run, "original"); err != nil {
 			t.Fatal(err)
 		}
@@ -1965,13 +1967,22 @@ func TestFirstTaskRestart(t *testing.T) {
 		repo := d.registry.(interface {
 			FirstTasks() *globaldb.FirstTaskRepo
 		}).FirstTasks()
-		got, err := repo.Find(ctx, run.Profile, ws.ID, "original")
-		if err != nil || got.ID != run.ID || got.State != "interrupted" || got.Result != "" {
+		got, err := repo.Find(ctx, run.Profile, workspace, "original")
+		if err != nil || got.ID != run.ID || got.Workspace != workspace || got.State != "interrupted" ||
+			got.Result != "" {
 			t.Fatalf("recovered: %+v, %v", got, err)
 		}
-		if _, err := repo.Find(ctx, run.Profile, ws.ID, "other"); !errors.Is(err, firsttask.ErrNotFound) {
+		if _, err := repo.Find(ctx, run.Profile, workspace, "other"); !errors.Is(err, firsttask.ErrNotFound) {
 			t.Fatalf("replay: %v", err)
 		}
+	}
+	t.Run("Should interrupt the running row and retain its idempotency key", func(t *testing.T) {
+		t.Parallel()
+		restart(t, "ws-first", "project-overview")
+	})
+	t.Run("Should interrupt a User run without replaying pasted text", func(t *testing.T) {
+		t.Parallel()
+		restart(t, "", "text-to-summary")
 	})
 }
 
