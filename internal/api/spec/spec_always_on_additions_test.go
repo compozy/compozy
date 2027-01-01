@@ -178,6 +178,12 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/AgentInstancePayload", []string{"skill_auto_approve"}},
 	{"#/components/schemas/AgentInstancePayload", []string{"follow_ups_enabled", "auto_memory_enabled"}},
 	{"#/components/schemas/AgentInstanceUpdateRequest", []string{"follow_ups_enabled", "auto_memory_enabled"}},
+	// Follow-up requests select an answer. Only responses expose the message and verdict.
+	{"#/components/schemas/AddFollowUpRequest", []string{"expects"}},
+	{"#/components/schemas/UpdateFollowUpRequest", []string{"expects"}},
+	{"#/components/schemas/Item", []string{
+		"expects", "answer_message_id", "answer_at", "answer_text", "answer_verdict",
+	}},
 	{"#/components/schemas/JobPayload", []string{"warning", "authored_by", "author_level"}},
 	{"#/components/schemas/CreateTriggerRequest", []string{"delivery_mode"}},
 	{"#/components/schemas/UpdateTriggerRequest", []string{"delivery_mode"}},

@@ -2271,7 +2271,9 @@ func TestAlwaysOnInstanceTransportParity(t *testing.T) {
 			target := path + "/" + approval.FollowUp.ID
 			for _, fields := range []string{`{"expects":"reply"}`, `{"expects":"item","clear_due":true}`,
 				`{"state":"done","evidence":"ok"}`} {
-				p.both("PATCH", target, fields, agent, 403, `"code":"follow_up_needs_person"`)
+				for _, caller := range []map[string]string{agent, shell} {
+					p.both("PATCH", target, fields, caller, 403, `"code":"follow_up_needs_person"`)
+				}
 			}
 			p.both("PATCH", target, `{"expects":"reply"}`, nil, 200, `"expects":"reply"`)
 		}
