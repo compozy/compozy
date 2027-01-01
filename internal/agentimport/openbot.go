@@ -37,7 +37,9 @@ func (o openBot) Detect(ctx context.Context) ([]Candidate, error) {
 					Name  string `json:"name"`
 					Title string `json:"title"`
 				}
-				_ = json.Unmarshal([]byte(row["agent_json"]), &info)
+				if err := json.Unmarshal([]byte(row["agent_json"]), &info); err != nil {
+					info.Name = id
+				}
 				c := candidate(o.ID(), dir, "", id, cmp.Or(info.Name, info.Title, id))
 				c.workspace = filepath.Join(o.home, "OpenBot")
 				out = append(out, c)
@@ -124,7 +126,9 @@ func (b *Bundle) botRoutines(p *projection) {
 			Timezone: row["timezone"],
 			Script:   row["check_script"],
 		}
-		_ = json.Unmarshal([]byte(triggers[j.ID]), &j.Schedule)
+		if err := json.Unmarshal([]byte(triggers[j.ID]), &j.Schedule); err != nil {
+			j.Schedule = schedule{}
+		}
 		b.routine(&j, row["ends_at"] != "")
 	}
 }

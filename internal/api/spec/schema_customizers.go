@@ -4,6 +4,7 @@ import (
 	"encoding/json/jsontext"
 	"reflect"
 
+	"github.com/compozy/compozy/internal/agentimport"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/importer"
@@ -155,6 +156,35 @@ var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
 	},
 	reflect.TypeFor[browser.DownloadInfo](): func(schema *openapi3.Schema) {
 		setStringEnum(schema.Properties["state"].Value, browserDownloadStates)
+	},
+	reflect.TypeFor[agentimport.AgentImportItem](): func(schema *openapi3.Schema) {
+		setStringEnum(
+			schema.Properties["kind"].Value,
+			[]string{"instructions", "note", "routine", "skill", "heartbeat", "excluded"},
+		)
+		setStringEnum(schema.Properties["reason"].Value, []string{
+			"included",
+			"secret",
+			"suspicious",
+			"critical",
+			"memory_limit",
+			"unsupported_schedule",
+			"script",
+			"chained",
+			"bundled",
+			"permissions",
+			"channels",
+			"credentials",
+			"history",
+			"settings",
+			"unsupported",
+			"too_large",
+			"existing",
+			"schedule_changed",
+		})
+	},
+	reflect.TypeFor[agentimport.Candidate](): func(schema *openapi3.Schema) {
+		setStringEnum(schema.Properties["product"].Value, []string{"hermes", "openclaw", "openbot"})
 	},
 	reflect.TypeFor[contract.AgentInstanceCheckRequest](): func(schema *openapi3.Schema) {
 		customizeClosedObjectSchema(schema)

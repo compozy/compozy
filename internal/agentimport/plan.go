@@ -47,8 +47,8 @@ func clean(raw string) (string, int) {
 	return text, dropped
 }
 
-func preview(e *entry, now time.Time) Item {
-	item := Item{Kind: e.kind, ID: fingerprint(e.kind, e.key), Reason: cmp.Or(e.reason, "included")}
+func preview(e *entry, now time.Time) AgentImportItem {
+	item := AgentImportItem{Kind: e.kind, ID: fingerprint(e.kind, e.key), Reason: cmp.Or(e.reason, "included")}
 	item.Title, item.SecretLines = clean(e.title)
 	if item.Title == "" || len(item.Title) > 160 || strings.ContainsAny(item.Title, "\n\x1b") {
 		item.Title = e.kind
@@ -89,7 +89,7 @@ func preview(e *entry, now time.Time) Item {
 	return item
 }
 
-func scan(item *Item) {
+func scan(item *AgentImportItem) {
 	if item.Kind == "skill" {
 		for _, warning := range skills.VerifyContent(item.Text) {
 			if warning.Severity == skills.SeverityCritical {
@@ -113,22 +113,23 @@ func Plan(b Bundle, target Target) ImportPlan {
 	plan := ImportPlan{
 		Source:    b.Source,
 		Agent:     target.Name,
-		Items:     []Item{},
+		Items:     []AgentImportItem{},
 		ExpiresAt: target.Date.Add(30 * time.Minute),
 	}
-	entries := slices.Clone(b.entries)
-	slices.SortStableFunc(entries, func(a, b entry) int {
-		if a.kind == "note" && b.kind == "note" {
-			return b.date.Compare(a.date)
+	entries := make([]entry, 0, len(b.entries))
+	for i := range b.entries {
+		if b.entries[i].kind != "note" {
+			entries = append(entries, b.entries[i])
 		}
-		if a.kind == "note" {
-			return 1
+	}
+	firstNote := len(entries)
+	// Append-only text stores put the newest undated item last.
+	for i := len(b.entries) - 1; i >= 0; i-- {
+		if b.entries[i].kind == "note" {
+			entries = append(entries, b.entries[i])
 		}
-		if b.kind == "note" {
-			return -1
-		}
-		return 0
-	})
+	}
+	slices.SortStableFunc(entries[firstNote:], func(a, b entry) int { return b.date.Compare(a.date) })
 	memory := target.Memory
 	seen := map[string]bool{}
 	for i := range entries {
@@ -151,11 +152,14 @@ func Plan(b Bundle, target Target) ImportPlan {
 		for _, code := range []string{"permissions", "channels", "credentials", "history", "settings"} {
 			plan.Items = append(
 				plan.Items,
-				Item{ID: fingerprint("excluded", code), Title: code, Kind: "excluded", Reason: code},
+				AgentImportItem{ID: fingerprint("excluded", code), Title: code, Kind: "excluded", Reason: code},
 			)
 		}
 	}
-	data, _ := json.Marshal(plan, json.Deterministic(true))
+	data, err := json.Marshal(plan, json.Deterministic(true))
+	if err != nil {
+		return ImportPlan{}
+	}
 	plan.Digest = fingerprint(b.digest, target.Memory, string(data))
 	return plan
 }

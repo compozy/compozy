@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/redact"
 )
@@ -105,9 +106,15 @@ func (openClaw) Read(ctx context.Context, c Candidate) (Bundle, error) {
 }
 
 func (b *Bundle) notes(name, body string) {
+	when, _ := time.Parse(time.DateOnly, strings.TrimSuffix(name, ".md"))
 	for line := range strings.SplitSeq(body, "\n") {
 		line = strings.TrimSpace(line)
-		b.add("note", name, line, fingerprint(name, line))
+		if line != "" {
+			b.entries = append(
+				b.entries,
+				entry{kind: "note", title: name, body: line, key: fingerprint(name, line), date: when},
+			)
+		}
 	}
 }
 

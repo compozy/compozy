@@ -214,7 +214,7 @@ func (s *Service) Apply(
 	for _, id := range req.Selection {
 		selected[id] = true
 	}
-	var items []Item
+	var items []AgentImportItem
 	for i := range plan.Items {
 		item := &plan.Items[i]
 		if selected[item.ID] && item.Selectable {

@@ -45,14 +45,14 @@ type ApplyRequest struct {
 	Selection []string `json:"selection"`
 }
 
-type Item struct {
+type AgentImportItem struct {
 	ID          string              `json:"id"`
-	Kind        string              `json:"kind"               enum:"instructions,note,routine,skill,heartbeat,excluded"`
+	Kind        string              `json:"kind"`
 	Title       string              `json:"title"`
 	Entered     bool                `json:"entered"`
 	Selected    bool                `json:"selected"`
 	Selectable  bool                `json:"selectable"`
-	Reason      string              `json:"reason"             enum:"included,secret,suspicious,critical,memory_limit,unsupported_schedule,script,chained,bundled,permissions,channels,credentials,history,settings,unsupported,too_large,existing,schedule_changed"`
+	Reason      string              `json:"reason"`
 	SecretLines int                 `json:"secret_lines"`
 	Text        string              `json:"text,omitempty"`
 	Rule        string              `json:"rule,omitempty"`
@@ -60,13 +60,13 @@ type Item struct {
 }
 
 type ImportPlan struct {
-	ID          string    `json:"id"`
-	Digest      string    `json:"digest"`
-	Agent       string    `json:"agent"`
-	Source      Candidate `json:"source"`
-	Items       []Item    `json:"items"`
-	SecretLines int       `json:"secret_lines"`
-	ExpiresAt   time.Time `json:"expires_at"`
+	ID          string            `json:"id"`
+	Digest      string            `json:"digest"`
+	Agent       string            `json:"agent"`
+	Source      Candidate         `json:"source"`
+	Items       []AgentImportItem `json:"items"`
+	SecretLines int               `json:"secret_lines"`
+	ExpiresAt   time.Time         `json:"expires_at"`
 }
 
 type Result struct {

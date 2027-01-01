@@ -18,7 +18,7 @@ import (
 
 const receipt = "import.json"
 
-func (s *Service) publish(ctx context.Context, t *ticket, target *Target, items []Item) error {
+func (s *Service) publish(ctx context.Context, t *ticket, target *Target, items []AgentImportItem) error {
 	home, err := fileutil.OpenDirectoryForMutation(filepath.Dir(s.agents))
 	if err != nil {
 		return ErrUnavailable
@@ -90,7 +90,7 @@ func (s *Service) publish(ctx context.Context, t *ticket, target *Target, items 
 	return nil
 }
 
-func stageItems(stage *fileutil.Directory, meta *origin, target *Target, items []Item) (string, error) {
+func stageItems(stage *fileutil.Directory, meta *origin, target *Target, items []AgentImportItem) (string, error) {
 	var body, heartbeat []string
 	memory := target.Memory
 	for i := range items {
@@ -162,7 +162,7 @@ func definition(stage *fileutil.Directory, target *Target, body []string) error 
 	return stage.AtomicWriteFile(file, data, 0600, false)
 }
 
-func stageSkill(stage *fileutil.Directory, item *Item) error {
+func stageSkill(stage *fileutil.Directory, item *AgentImportItem) error {
 	if !validID(item.Title) {
 		return ErrInvalid
 	}
@@ -190,7 +190,7 @@ func writeReceipt(dir *fileutil.Directory, meta *origin, replace bool) error {
 	return dir.AtomicWriteFile(receipt, data, 0600, replace)
 }
 
-func (s *Service) createJobs(ctx context.Context, t *ticket, items []Item, jobs Jobs) Result {
+func (s *Service) createJobs(ctx context.Context, t *ticket, items []AgentImportItem, jobs Jobs) Result {
 	result := Result{Agent: t.name, SourceMayStillRun: true, FailedRoutines: []string{}}
 	for i := range items {
 		item := &items[i]
@@ -218,7 +218,7 @@ func (s *Service) createJobs(ctx context.Context, t *ticket, items []Item, jobs 
 	return result
 }
 
-func (s *Service) recordJob(t *ticket, item *Item) {
+func (s *Service) recordJob(t *ticket, item *AgentImportItem) {
 	dir, err := fileutil.OpenDirectoryForMutation(filepath.Join(s.agents, t.name))
 	if err != nil {
 		return
