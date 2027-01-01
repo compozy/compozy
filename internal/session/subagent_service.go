@@ -14,6 +14,7 @@ import (
 )
 
 type subagentSnapshot struct {
+	CWD             string
 	Held            bool
 	Info            *Info
 	TurnID          string
@@ -129,6 +130,7 @@ type subagentFlight struct {
 }
 
 type subagentService struct {
+	files              subagentFiles
 	starts             *subagentStartQueue
 	worktrees          SubagentWorktrees
 	caseLine           func(context.Context, *store.SessionSubagent) string
@@ -392,6 +394,6 @@ func (s *subagentService) Summaries(ctx context.Context, ids []string) (map[stri
 
 func (s *subagentService) logError(ctx context.Context, operation string, err error) {
 	if err != nil {
-		s.logger.ErrorContext(ctx, "subagent."+operation, "error", err)
+		s.logger.ErrorContext(ctx, "subagent."+operation, "error", subagentLogCause(err))
 	}
 }

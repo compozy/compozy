@@ -4410,7 +4410,8 @@ func TestAutomaticLimit(t *testing.T) {
 				t.Fatalf("computer settings = %+v", cfg)
 			}
 			err := cfg.Validate()
-			if (err != nil) != tt.invalid || (err != nil && !strings.Contains(err.Error(), "computers.automatic_limit")) {
+			if (err != nil) != tt.invalid ||
+				(err != nil && !strings.Contains(err.Error(), "computers.automatic_limit")) {
 				t.Fatalf("validation = %v", err)
 			}
 		})

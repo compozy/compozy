@@ -549,6 +549,8 @@ CREATE TABLE session_subagents (
  native_resume_seq INTEGER NOT NULL DEFAULT 0,
  labels_json TEXT,
  failure_seen_at TEXT,
+ files_json TEXT NOT NULL DEFAULT '',
+ file_return_json TEXT NOT NULL DEFAULT '',
  FOREIGN KEY (workspace_id,parent_session_id) REFERENCES sessions(workspace_id,id) ON DELETE CASCADE,
  UNIQUE (parent_session_id,idempotency_key)
 );

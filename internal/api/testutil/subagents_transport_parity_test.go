@@ -36,6 +36,8 @@ func TestSubagentHTTPUDSParity(t *testing.T) {
 		status                             int
 	}{
 		{"list", "GET", "/api/workspaces/ws-public/sessions/parent/subagents", "", `"next_cursor":null`, 200},
+		{"file return", "GET", "/api/workspaces/ws-public/subagents/sub-1", "", `"file_return":{"state":"returned"`, 200},
+		{"file return in list", "GET", "/api/workspaces/ws-public/sessions/parent/subagents", "", `"file_return":{"state":"pending"`, 200},
 		{"show", "GET", "/api/workspaces/ws-public/subagents/sub-1", "", `"result_preview":"answer"`, 200},
 		{"cancel", "POST", "/api/workspaces/ws-public/subagents/sub-1/cancel", `{"reason":"done"}`, `"status":"cancel_requested"`, 202},
 		{"cancel without body", "POST", "/api/workspaces/ws-public/subagents/sub-1/cancel", "", `"status":"cancel_requested"`, 202},
@@ -214,6 +216,7 @@ func (s *subagentParityService) Get(_ context.Context, workspaceID, id string) (
 		return session.Subagent{}, session.ErrSubagentNotFound
 	}
 	row := store.SessionSubagent{
+		FileReturnJSON:  `{"state":"returned","path":"/files","files_total":1,"bytes":12}`,
 		ID:              id,
 		WorkspaceID:     workspaceID,
 		ParentSessionID: "parent",
@@ -254,7 +257,12 @@ func (s *subagentParityService) List(_ context.Context, q store.SubagentListQuer
 	}
 	return store.SubagentPage{
 		Items: []store.SessionSubagent{
-			{ID: string(q.Archive), ParentSessionID: q.ParentSessionID, WorkspaceID: q.WorkspaceID},
+			{
+				FileReturnJSON:  `{"state":"pending"}`,
+				ID:              string(q.Archive),
+				ParentSessionID: q.ParentSessionID,
+				WorkspaceID:     q.WorkspaceID,
+			},
 		},
 	}, nil
 }

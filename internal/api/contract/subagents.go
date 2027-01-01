@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 )
@@ -33,14 +34,15 @@ type SubagentUsagePayload struct {
 }
 
 type SubagentPayload struct {
-	Isolation            string                   `json:"isolation"`
-	Worktree             *SubagentWorktreePayload `json:"worktree,omitempty"`
-	SubagentID           string                   `json:"subagent_id"`
-	WorkspaceID          string                   `json:"workspace_id"`
-	ParentSessionID      string                   `json:"parent_session_id"`
-	ParentTurnID         string                   `json:"parent_turn_id"`
-	ArchivedAt           *time.Time               `json:"archived_at"`
-	AttentionDismissible bool                     `json:"attention_dismissible,omitzero"`
+	FileReturn           *hooks.SubagentFileReturnPayload `json:"file_return,omitempty"`
+	Isolation            string                           `json:"isolation"`
+	Worktree             *SubagentWorktreePayload         `json:"worktree,omitempty"`
+	SubagentID           string                           `json:"subagent_id"`
+	WorkspaceID          string                           `json:"workspace_id"`
+	ParentSessionID      string                           `json:"parent_session_id"`
+	ParentTurnID         string                           `json:"parent_turn_id"`
+	ArchivedAt           *time.Time                       `json:"archived_at"`
+	AttentionDismissible bool                             `json:"attention_dismissible,omitzero"`
 	// FailureSeen reports that the operator marked the failure as seen.
 	FailureSeen              bool    `json:"failure_seen,omitzero"`
 	AttentionAcknowledgeable bool    `json:"attention_acknowledgeable,omitzero"`
@@ -70,6 +72,7 @@ type SubagentPayload struct {
 	WaitingForQuota bool                  `json:"waiting_for_quota,omitempty"`
 	Until           *time.Time            `json:"until,omitempty"`
 	Hint            string                `json:"hint,omitempty"`
+	Hints           []string              `json:"hints,omitempty"`
 	Delivery        string                `json:"delivery"`
 	StartedAt       *time.Time            `json:"started_at"`
 	SettledAt       *time.Time            `json:"settled_at"`
@@ -134,12 +137,23 @@ func SubagentFromDomain(row *session.Subagent) SubagentPayload {
 	if row.ResultTruncated && row.Hint == "" {
 		hint = "Read the full answer with compozy__session_history on child_session_id."
 	}
+	var hints []string
+	if hint != "" {
+		hints = append(hints, hint)
+	}
+	if fileHint := session.SubagentFileHint(&row.SessionSubagent); fileHint != "" && fileHint != hint {
+		hints = append(hints, fileHint)
+		if hint == "" {
+			hint = fileHint
+		}
+	}
 	var toolCallID *string
 	if row.ProviderToolCallID != "" {
 		toolCallID = new(row.ProviderToolCallID)
 	}
 	return SubagentPayload{
-		Isolation: subagentIsolation(row.Isolation), Worktree: subagentWorktreePayload(row),
+		FileReturn: session.SubagentFileReturn(&row.SessionSubagent),
+		Isolation:  subagentIsolation(row.Isolation), Worktree: subagentWorktreePayload(row),
 		SubagentID: row.ID, WorkspaceID: row.WorkspaceID,
 		ParentSessionID: row.ParentSessionID, ParentTurnID: row.ParentTurnID,
 		ArchivedAt: row.ArchivedAt, AttentionDismissible: row.AttentionDismissible,
@@ -156,7 +170,7 @@ func SubagentFromDomain(row *session.Subagent) SubagentPayload {
 		Depth:  row.Depth, Progress: row.Progress, Result: row.Result, ResultPreview: resultPreview,
 		ResultTruncated: row.ResultTruncated, Error: row.Error, WaitTimedOut: row.WaitTimedOut,
 		WaitingForQuota: row.WaitingForQuota, Until: row.QuotaWaitUntil,
-		Hint: hint, Delivery: row.Delivery, StartedAt: row.StartedAt,
+		Hint: hint, Hints: hints, Delivery: row.Delivery, StartedAt: row.StartedAt,
 		SettledAt: row.SettledAt, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 	}
 }

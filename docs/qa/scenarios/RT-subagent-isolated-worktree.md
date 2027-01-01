@@ -50,3 +50,10 @@ This packet does not authorize QA labs; the controller owns the scenario walk af
    committed change and excludes the uncommitted file. Repeat with an explicit base pointing to
    the original starting commit and confirm that base wins. Repeat with a prior shared subagent
    and an omitted base and confirm the new checkout starts at the caller's HEAD.
+
+8. Commit an ignore rule for `reports/`. Send `files: ["reports/input"]` and `return_files: ["reports/output"]` with worktree isolation.
+   Change the source during the queue. Confirm that setup cannot see the input and the child receives the original bytes.
+9. Change the input in the child. Create the requested report and a dummy `.env.local` under the output folder.
+   Compare `file_return` in the hook, status, CLI, HTTP and UDS. Expect two returned files and one credential exclusion.
+   Confirm that the parent checkout stays unchanged. Delete the subagent and confirm that the return folder disappears.
+10. Restart while another request waits. Confirm one parent wake, status `failed`, error `delegation interrupted` and removal of `in`.

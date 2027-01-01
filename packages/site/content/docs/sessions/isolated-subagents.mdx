@@ -80,6 +80,33 @@ to deliver:
 [You are working in an isolated worktree on branch run/extract-billing-client-3f9a0c12, based on origin/main. Commit your changes on this branch. To open a pull request, run `compozy worktree deliver`.]
 ```
 
+## Send a spec and receive a report
+
+If the starting commit ignores `.compozy/tasks/`, the parent can send this request.
+
+```json
+{
+  "task": "Read the export spec. Write the report in .compozy/tasks/export/qa/report.md.",
+  "isolation": "worktree",
+  "files": [".compozy/tasks/export/spec.md"],
+  "return_files": [".compozy/tasks/export/qa"]
+}
+```
+
+CompozyOS copies the inputs when it receives the request. It searches the session directory, checkout root and project root in order.
+The first match keeps its path relative to its checkout. The setup command runs before installation.
+A different file at the destination stops the start. Names that differ only in case conflict.
+
+Each direction permits 64 paths, 500 regular files and 50 MiB.
+Commit code separately. Exclude links, credentials and agent instructions or configuration.
+Check the contents yourself. A file with an ordinary name can contain secrets.
+
+Missing return paths are optional. The starting commit determines the ignore rules even if the child edits `.gitignore`.
+The child returns committed files as code. Read `file_return.skipped` for exclusions.
+The first 20 returned names and 20 skipped paths appear in the result.
+Read the files in `$COMPOZY_HOME/subagents/<subagent_id>/files`. Your checkout stays unchanged.
+Deleting the subagent removes that folder. Oversized outputs stay in the worktree.
+
 ## Step 2: Watch the branches on the cards
 
 The three subagents share one group card in the transcript, the same as any subagents started

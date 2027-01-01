@@ -150,7 +150,7 @@ func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (re
 			return Subagent{}, err
 		}
 	}
-	row, created, err := s.reserveDelegation(ctx, req, resolution.target, depth, fingerprint)
+	row, created, err := s.reserveWithFiles(ctx, &req, snap, &resolution, depth, fingerprint)
 	if err != nil {
 		unlock()
 		if errors.Is(err, store.ErrSubagentIdempotencyConflict) {
@@ -262,6 +262,9 @@ func (s *subagentService) startDelegation(
 	defer cancel()
 	if err := s.markFirstPromptAdmitted(settleCtx, id); err != nil {
 		return Subagent{}, err
+	}
+	if row.FilesJSON != "" {
+		s.removeFiles(settleCtx, row.ID, false)
 	}
 	if err := s.OnChildSettled(settleCtx, child); err != nil {
 		return Subagent{}, err
@@ -448,6 +451,7 @@ func (s *subagentService) reserveDelegation(
 	}
 	taskChars := int32(utf8.RuneCountInString(req.Task)) //nolint:gosec // a task is far below 2^31 runes
 	row := store.SessionSubagent{
+		FilesJSON: req.fileManifest, FileReturnJSON: pendingFileReturn(&req),
 		SignalKeys: req.SignalKeys, PriorSubagentID: req.PriorSubagentID,
 		Isolation: req.Isolation, ID: id, WorkspaceID: req.Caller.WorkspaceID, ParentSessionID: req.Caller.SessionID,
 		ParentTurnID: req.Caller.TurnID, ParentToolCallID: req.Caller.ToolCallID,

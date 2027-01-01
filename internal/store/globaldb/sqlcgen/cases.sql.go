@@ -1962,7 +1962,7 @@ func (q *Queries) ListCaseLiveSessions(ctx context.Context, caseID string) ([]Se
 }
 
 const listCaseLiveSubagents = `-- name: ListCaseLiveSubagents :many
-SELECT s.id, s.workspace_id, s.parent_session_id, s.parent_turn_id, s.parent_tool_call_id, s.child_session_id, s.origin, s.provider_tool_call_id, s.idempotency_key, s.request_fingerprint, s.title, s.role, s.task_chars, s.pending_task, s.runtime_agent, s.runtime_provider, s.runtime_model, s.runtime_reasoning_effort, s.runtime_speed, s.depth, s.status, s.work_state, s.progress, s.result, s.result_truncated, s.error, s.wake_policy, s.delivery, s.wake_message_id, s.acknowledged_turn_id, s.started_at, s.settled_at, s.created_at, s.updated_at, s.isolation, s.worktree_id, s.worktree_name, s.worktree_branch, s.worktree_base_ref, s.worktree_path, s.worktree_base_sha, s.worktree_cleanup, s.git_head_sha, s.git_commits_ahead, s.git_dirty_files, s.git_observed_at, s.pr_status, s.pr_url, s.pr_number, s.child_activity, s.usage_total_tokens, s.usage_tool_uses, s.usage_run_id, s.native_resume_seq, s.labels_json, s.failure_seen_at FROM session_subagents s WHERE s.id IN (SELECT subagent_id FROM case_attempts WHERE case_id = ?)
+SELECT s.id, s.workspace_id, s.parent_session_id, s.parent_turn_id, s.parent_tool_call_id, s.child_session_id, s.origin, s.provider_tool_call_id, s.idempotency_key, s.request_fingerprint, s.title, s.role, s.task_chars, s.pending_task, s.runtime_agent, s.runtime_provider, s.runtime_model, s.runtime_reasoning_effort, s.runtime_speed, s.depth, s.status, s.work_state, s.progress, s.result, s.result_truncated, s.error, s.wake_policy, s.delivery, s.wake_message_id, s.acknowledged_turn_id, s.started_at, s.settled_at, s.created_at, s.updated_at, s.isolation, s.worktree_id, s.worktree_name, s.worktree_branch, s.worktree_base_ref, s.worktree_path, s.worktree_base_sha, s.worktree_cleanup, s.git_head_sha, s.git_commits_ahead, s.git_dirty_files, s.git_observed_at, s.pr_status, s.pr_url, s.pr_number, s.child_activity, s.usage_total_tokens, s.usage_tool_uses, s.usage_run_id, s.native_resume_seq, s.labels_json, s.failure_seen_at, s.files_json, s.file_return_json FROM session_subagents s WHERE s.id IN (SELECT subagent_id FROM case_attempts WHERE case_id = ?)
 `
 
 func (q *Queries) ListCaseLiveSubagents(ctx context.Context, caseID string) ([]SessionSubagent, error) {
@@ -2031,6 +2031,8 @@ func (q *Queries) ListCaseLiveSubagents(ctx context.Context, caseID string) ([]S
 			&i.NativeResumeSeq,
 			&i.LabelsJson,
 			&i.FailureSeenAt,
+			&i.FilesJson,
+			&i.FileReturnJson,
 		); err != nil {
 			return nil, err
 		}

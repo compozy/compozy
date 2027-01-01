@@ -9,6 +9,7 @@ import (
 	"github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 func (d *Daemon) bootSubagents(_ context.Context, state *bootState) error {
@@ -21,6 +22,7 @@ func (d *Daemon) bootSubagents(_ context.Context, state *bootState) error {
 		return errors.New("daemon: registry does not implement the subagent store")
 	}
 	service, err := session.NewSubagentService(db, manager,
+		session.WithSubagentFiles(d.homePaths.HomeDir, func() *worktree.Service { return state.worktrees }),
 		session.WithSubagentWorktrees(daemonSubagentWorktrees{lookup: func() subagentWorktreeService {
 			if state.worktrees == nil {
 				return nil
@@ -79,6 +81,7 @@ func (b subagentSettledBridge) DispatchSubagentSettled(ctx context.Context, row 
 	payload := hooks.SubagentSettledPayload{
 		Isolation:       row.Isolation,
 		Worktree:        subagentSettledWorktree(row),
+		FileReturn:      session.SubagentFileReturn(row),
 		Event:           hooks.HookSubagentSettled,
 		Timestamp:       row.UpdatedAt,
 		WorkspaceID:     row.WorkspaceID,

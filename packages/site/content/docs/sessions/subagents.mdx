@@ -390,6 +390,14 @@ Settlement fields, including `pull_request_status`, are omitted while the child 
 A settled `unknown` PR status means the forge lookup was unavailable or failed; it does not mean
 that no PR exists.
 
+## Send ignored files
+
+With `isolation: "worktree"`, use `files` for ignored inputs and `return_files` for output paths relative to the new worktree.
+The field `handoff.files` sends names only. CompozyOS also returns changed inputs.
+Read `file_return` in `compozy__subagent_status`, the API or the `subagent.settled` hook.
+Use `compozy session subagents show <subagent-id> --json` for the same details.
+See [the file example](/docs/sessions/isolated-subagents#send-a-spec-and-receive-a-report).
+
 ## Corrective rounds and handoff
 
 When a subagent's result fails verification or needs another pass, delegate a new `task` with

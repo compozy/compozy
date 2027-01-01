@@ -62,6 +62,33 @@ O CompozyOS acrescenta uma linha ao início do primeiro prompt do subagente para
 [You are working in an isolated worktree on branch run/extract-billing-client-3f9a0c12, based on origin/main. Commit your changes on this branch. To open a pull request, run `compozy worktree deliver`.]
 ```
 
+## Envie uma especificação e receba um relatório
+
+Se o commit inicial ignora `.compozy/tasks/`, a sessão pai pode enviar esta solicitação.
+
+```json
+{
+  "task": "Read the export spec. Write the report in .compozy/tasks/export/qa/report.md.",
+  "isolation": "worktree",
+  "files": [".compozy/tasks/export/spec.md"],
+  "return_files": [".compozy/tasks/export/qa"]
+}
+```
+
+O CompozyOS copia as entradas ao receber a solicitação. Ele procura primeiro no diretório da sessão, depois nas raízes do checkout e do projeto.
+O primeiro resultado mantém o caminho relativo ao checkout. O setup ocorre antes da instalação.
+Um arquivo diferente no destino impede o início. Nomes que diferem apenas em maiúsculas e minúsculas geram conflito.
+
+Cada direção permite 64 caminhos, 500 arquivos comuns e 50 MiB.
+Faça commit do código separadamente. Exclua links, credenciais, instruções e configurações de agentes.
+Revise o conteúdo. Um arquivo com nome comum pode conter segredos.
+
+Caminhos de retorno ausentes são opcionais. O commit inicial determina as regras mesmo que o subagente altere a `.gitignore`.
+Arquivos com commit voltam como código. Consulte as exclusões em `file_return.skipped`.
+O resultado mostra até 20 nomes de arquivos recebidos e 20 caminhos ignorados.
+Leia os arquivos em `$COMPOZY_HOME/subagents/<subagent_id>/files`. Seu checkout permanece intacto.
+Excluir o subagente remove essa pasta. Saídas acima do limite ficam na worktree.
+
 ## Etapa 2. Acompanhe as branches nos cartões
 
 A transcrição reúne os três subagentes em um cartão de grupo, como faz com todos os subagentes iniciados juntos. Expanda o grupo. A segunda linha de cada cartão começa com a branch.

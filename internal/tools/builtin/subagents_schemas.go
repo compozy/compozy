@@ -197,6 +197,14 @@ const subagentDelegateInputSchema = `{
       ],
       "description": "Shared uses the caller checkout (default); worktree creates a separate branch and checkout."
     },
+    "files": {
+      "type": "array", "maxItems": 64, "items": {"type": "string", "minLength": 1},
+      "description": "Worktree only. Send files or folders that the starting commit ignores. Search the current directory, checkout root, then project root. Each direction permits 500 files and 50 MiB. Exclude credentials, links and agent configuration."
+    },
+    "return_files": {
+      "type": "array", "maxItems": 64, "items": {"type": "string", "minLength": 1},
+      "description": "Worktree only. List paths relative to the new worktree. Changed inputs also return. Missing paths are optional. Read file_return for the separate output folder."
+    },
     "base_ref": {
       "type": "string",
       "description": "Worktree only. Defaults to the linked prior subagent's worktree branch or the caller HEAD."
