@@ -30,6 +30,19 @@ Queued inputs remain ordered behind the continuation. Restart notices appear in 
 and in `compozy session events`; interrupted sessions retain `stop_reason: "shutdown"` without a
 fabricated provider failure. Confirmed provider crashes retain their failure classification.
 
+In the web app and on the phone, an interrupted session shows one of these states:
+
+| State           | Meaning                                                                       |
+| --------------- | ----------------------------------------------------------------------------- |
+| **Idle**        | The last turn ended before the restart. The session waits for a message.      |
+| **Continuing**  | The daemon queued the continuation, and the agent takes the turn next.         |
+| **Interrupted** | The turn did not continue. The session shows the reason and needs your action. |
+
+In the web app, the transcript has one row for each interrupted turn. If the turn did not continue, the row
+gives the reason. It also shows **Continue** when the daemon can continue the turn. Without **Continue**, do
+what the reason says, or send a message. A new message replaces the interrupted turn. To keep a session
+without more work, mark it as seen. The session then shows **Idle**, and the transcript keeps **Continue**.
+
 During recovery, the session queues accepted prompts and wakes behind the interrupted turn.
 If a turn finishes during shutdown, eligible sessions reopen for queued input without repeating that turn.
 If a newer turn starts first, the daemon records `session.restart_skipped` with reason `superseded`.

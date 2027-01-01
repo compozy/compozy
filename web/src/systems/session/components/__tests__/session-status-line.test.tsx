@@ -77,7 +77,7 @@ describe("SessionStatusLine", () => {
     );
   });
 
-  it.each([
+  it.each<{ badge: SessionPayload["badge"]; state: string; word: string }>([
     { badge: "idle", state: "idle", word: "Idle" },
     { badge: "waiting", state: "continuing", word: "Continuing" },
   ])("Should say $word for a released session that is $state", ({ badge, state, word }) => {
