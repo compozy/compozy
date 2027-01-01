@@ -457,7 +457,7 @@ export {
   restartWaitLabel,
   restartWaitReasonText,
 } from "./lib/restart-impact-view";
-export { RESTART_WAIT_CONTROL_ID, restartDialogStore } from "./stores/restart-dialog-store";
+export { restartDialogStore } from "./stores/restart-dialog-store";
 export { useRestartDialogState } from "./stores/use-restart-dialog-store";
 export type { RestartImpact, RestartImpactItem, RestartWait, ScheduledRestart } from "./types";
 export {

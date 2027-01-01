@@ -8,7 +8,6 @@ import { Button, Popover, PopoverContent, PopoverTrigger, StateGlyph } from "@co
 
 import { isSingular } from "@/lib/plural";
 import {
-  RESTART_WAIT_CONTROL_ID,
   distinctRestartWaits,
   restartWaitControlLabel,
   restartWaitKey,
@@ -17,6 +16,8 @@ import {
   type RestartWait,
   type ScheduledRestart,
 } from "@/systems/settings";
+
+import { useRestartWaitFocus } from "../../hooks/use-restart-wait-focus";
 
 const VISIBLE_WAITS = 5;
 
@@ -41,6 +42,7 @@ export function MenubarRestartWait({
 }: MenubarRestartWaitProps) {
   const locale = useLocale();
   const [open, setOpen] = useState(false);
+  const controlRef = useRestartWaitFocus(schedule.id);
   const isUpdate = schedule.action === "update";
   const label = restartWaitControlLabel(schedule, locale);
   const title =
@@ -51,13 +53,13 @@ export function MenubarRestartWait({
   return (
     <Popover onOpenChange={setOpen} open={open}>
       <PopoverTrigger
+        ref={controlRef}
         render={
           <Button
             aria-label={label}
             className="rounded-pill bg-fg/6 px-3 text-fg-2 hover:bg-fg/10 aria-expanded:bg-fg/10"
             data-state={schedule.state}
             data-testid="os-menubar-restart-wait"
-            id={RESTART_WAIT_CONTROL_ID}
             size="sm"
             type="button"
             variant="ghost"

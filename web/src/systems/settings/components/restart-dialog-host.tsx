@@ -2,7 +2,7 @@ import { useProductUpdate } from "../hooks/use-product-update";
 import { useApplySettingsUpdate } from "../hooks/use-settings-update-mutations";
 import { useTriggerSettingsRestart } from "../hooks/use-trigger-settings-restart";
 import type { RestartDialogTarget } from "../hooks/use-restart-impact-dialog";
-import { RESTART_WAIT_CONTROL_ID, restartDialogStore } from "../stores/restart-dialog-store";
+import { restartDialogStore } from "../stores/restart-dialog-store";
 import { useRestartDialogState } from "../stores/use-restart-dialog-store";
 import { RestartImpactDialog } from "./restart-impact-dialog";
 
@@ -25,6 +25,8 @@ export function RestartDialogHost() {
 
   return (
     <RestartImpactDialog
+      // The menubar takes focus for a wait that starts here.
+      finalFocus={() => restartDialogStore.getSnapshot().context.focusWaitId === null}
       onNow={async () => {
         if (!isUpdate) return restart.mutateAsync();
         // Another window can take the update while this dialog is open.
@@ -33,9 +35,11 @@ export function RestartDialogHost() {
       onOpenChange={next => {
         if (!next) restartDialogStore.trigger.restartDialogClosed();
       }}
+      onWaiting={schedule =>
+        restartDialogStore.trigger.restartWaitStarted({ scheduleId: schedule.id })
+      }
       open={open}
       target={target}
-      waitControlId={RESTART_WAIT_CONTROL_ID}
     />
   );
 }

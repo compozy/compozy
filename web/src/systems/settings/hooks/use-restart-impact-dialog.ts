@@ -5,7 +5,7 @@ import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 
 import { restartItemKey } from "../lib/restart-impact-view";
 import { restartImpactOptions } from "../lib/restart-schedule-query";
-import type { RestartImpact, ScheduleRestartRequest } from "../types";
+import type { RestartImpact, ScheduledRestart, ScheduleRestartRequest } from "../types";
 import {
   useAnswerScheduledRestart,
   useRestartScope,
@@ -35,7 +35,7 @@ interface RestartImpactDialogOptions {
   onNow: () => Promise<unknown>;
   onDone: () => void;
   /** The restart now waits until the computer is idle. */
-  onWaiting: () => void;
+  onWaiting: (schedule: ScheduledRestart) => void;
 }
 
 /** Mount it when the dialog opens: the items of the first answer are the ones that are not new. */
@@ -85,11 +85,13 @@ export function useRestartImpactDialog({
     },
     restartWhenIdle: () => {
       if (waiting) {
-        onWaiting();
+        onWaiting(waiting);
         return;
       }
       now.reset();
-      schedule.mutate(target.request, { onSuccess: onWaiting });
+      schedule.mutate(target.request, {
+        onSuccess: started => (started ? onWaiting(started) : onDone()),
+      });
     },
   };
 }
