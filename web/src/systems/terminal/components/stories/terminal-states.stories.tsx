@@ -36,6 +36,14 @@ const COLS = 104;
 /** A shell keeps the padding, a full-screen program takes the whole ground. */
 const SHELL_ROWS = 28;
 const FULL_ROWS = 30;
+/** The room under the earlier output of a command that runs again. */
+const SPLIT_ROWS = 16;
+const NEW_TEST_RUN = [
+  "~/dev/storefront $ go test ./...",
+  "ok      storefront/internal/cart        4.102s",
+  "ok      storefront/internal/catalog     11.377s",
+  "",
+].join("\r\n");
 
 const ACTIONS: TerminalWindowAppProps["actions"] = {
   onOpenTerminal: fn(),
@@ -170,6 +178,7 @@ type Story = StoryObj<typeof meta>;
 // Module scope: a factory with a new identity on each render attaches again.
 const SOCKETS = {
   tests: screenSocket(TEST_RUN_SCREEN),
+  again: screenSocket(NEW_TEST_RUN, SPLIT_ROWS),
   devServer: screenSocket(DEV_SERVER_SCREEN),
   diff: screenSocket(GIT_DIFF_SCREEN),
   scrollback: screenSocket(Array.from({ length: 6 }, () => TEST_RUN_SCREEN).join("\r\n")),
@@ -301,7 +310,7 @@ export const EndedCommandWithSecret: Story = {
       {
         command: "stripe listen --api-key •••••••",
         can_run_again: false,
-        not_runnable_reason: "command_has_secret",
+        not_runnable_reason: "secret",
       },
       { title: "stripe listen" }
     ),
@@ -317,7 +326,7 @@ export const RunningAgain: Story = {
       foreground: { command: "go", started_at: "2026-08-25T13:03:02Z" },
     }),
     owner: OWNER,
-    socketFactory: SOCKETS.tests,
+    socketFactory: SOCKETS.again,
   },
 };
 

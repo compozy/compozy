@@ -332,5 +332,6 @@
     "terminal_options_for": "Opções de {title}",
     "terminal_open_output": "Abrir saída",
     "terminal_stopping": "Parando…",
-    "terminal_remove_from_the_list": "Remover da lista"
+    "terminal_remove_from_the_list": "Remover da lista",
+    "terminal_previous_process_may_run": "O processo de antes da reinicialização ainda pode estar em execução. Encerre-o primeiro."
 }

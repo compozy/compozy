@@ -165,6 +165,18 @@ export interface TerminalListRowProps extends Omit<ComponentProps<"li">, "childr
   starting?: boolean;
 }
 
+/** The second line: what happens now, else why it ended, else where it is. */
+function terminalStatusLine(
+  row: SessionTerminal,
+  { detail, stopping, title }: { detail?: string; stopping: boolean; title: string },
+  locale: Locale
+): string {
+  if (stopping) return m.terminal_stopping({}, { locale });
+  const { label } = terminalMark(row, locale);
+  if (row.state === "exited") return [label, detail].filter(Boolean).join(" · ");
+  return detail ?? terminalFolder(row.terminal, title) ?? label;
+}
+
 /** One terminal in a list, on two lines. The row opens it, and its menu has the other actions. */
 export function TerminalListRow({
   row,
@@ -181,21 +193,11 @@ export function TerminalListRow({
 }: TerminalListRowProps) {
   const locale = useLocale();
   const { terminal, state } = row;
-  const ended = state === "exited";
   const title = sessionTerminalTitle(terminal, locale);
-  const stateMark = terminalMark(row, locale);
+  const startingLabel = m.terminal_starting_again({}, { locale });
   const mark = starting
-    ? { glyph: "running" as const, label: m.terminal_starting_again({}, { locale }) }
-    : stateMark;
-  const place = detail ?? terminalFolder(terminal, title);
-  const status = starting
-    ? mark.label
-    : stopping
-      ? m.terminal_stopping({}, { locale })
-      : ended
-        ? [mark.label, detail].filter(Boolean).join(" · ")
-        : (place ?? mark.label);
-  const endAction = ended ? onRemove : onStop;
+    ? { glyph: "running" as const, label: startingLabel }
+    : terminalMark(row, locale);
   return (
     <li
       className={cn(
@@ -216,51 +218,87 @@ export function TerminalListRow({
         <StateGlyph label={mark.label} size="sm" state={mark.glyph} />
         <span className="flex min-w-0 flex-1 flex-col">
           <bdi className="truncate text-small-body font-medium text-fg-strong">{title}</bdi>
-          <bdi className="truncate text-meta text-muted-foreground">{status}</bdi>
+          <bdi className="truncate text-meta text-muted-foreground">
+            {starting
+              ? startingLabel
+              : terminalStatusLine(row, { detail, stopping, title }, locale)}
+          </bdi>
         </span>
-        {ended ? <TerminalEndTime terminal={terminal} /> : <TerminalElapsed row={row} />}
+        {state === "exited" ? (
+          <TerminalEndTime terminal={terminal} />
+        ) : (
+          <TerminalElapsed row={row} />
+        )}
       </button>
-      {endAction || onRunAgain ? (
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                aria-label={m.terminal_options_for({ title }, { locale })}
-                className="text-muted-foreground"
-                size="icon-xs"
-                type="button"
-                variant="ghost"
-              />
-            }
-          >
-            <Ellipsis aria-hidden="true" className="size-3.5" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="min-w-60">
-            {onRunAgain ? (
-              <DropdownMenuItem disabled={starting} onClick={onRunAgain}>
-                {terminal.ended
-                  ? terminalRunAgainLabel(terminal.ended, locale)
-                  : m.terminal_run_again({}, { locale })}
-              </DropdownMenuItem>
-            ) : null}
-            <DropdownMenuItem onClick={onOpen}>
-              {ended
-                ? m.terminal_open_output({}, { locale })
-                : m.terminal_open_terminal({}, { locale })}
-            </DropdownMenuItem>
-            {endAction ? (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem disabled={stopping || starting} onClick={endAction}>
-                  {ended
-                    ? m.terminal_remove_from_the_list({}, { locale })
-                    : m.terminal_stop({}, { locale })}
-                </DropdownMenuItem>
-              </>
-            ) : null}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ) : null}
+      <TerminalListRowMenu
+        busy={starting || stopping}
+        onEnd={state === "exited" ? onRemove : onStop}
+        onOpen={onOpen}
+        onRunAgain={onRunAgain}
+        row={row}
+        title={title}
+      />
     </li>
+  );
+}
+
+/** The actions of one row. Open alone needs no menu, because the row itself opens the terminal. */
+function TerminalListRowMenu({
+  row: { terminal, state },
+  title,
+  busy,
+  onOpen,
+  onRunAgain,
+  onEnd,
+}: {
+  row: SessionTerminal;
+  title: string;
+  busy: boolean;
+  onOpen: () => void;
+  onRunAgain?: () => void;
+  /** Stops a live terminal, or removes one that ended. */
+  onEnd?: () => void;
+}) {
+  const locale = useLocale();
+  if (!onEnd && !onRunAgain) return null;
+  const ended = state === "exited";
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            aria-label={m.terminal_options_for({ title }, { locale })}
+            className="text-muted-foreground"
+            size="icon-xs"
+            type="button"
+            variant="ghost"
+          />
+        }
+      >
+        <Ellipsis aria-hidden="true" className="size-3.5" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-60">
+        {onRunAgain && terminal.ended ? (
+          <DropdownMenuItem disabled={busy} onClick={onRunAgain}>
+            {terminalRunAgainLabel(terminal.ended, locale)}
+          </DropdownMenuItem>
+        ) : null}
+        <DropdownMenuItem onClick={onOpen}>
+          {ended
+            ? m.terminal_open_output({}, { locale })
+            : m.terminal_open_terminal({}, { locale })}
+        </DropdownMenuItem>
+        {onEnd ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem disabled={busy} onClick={onEnd}>
+              {ended
+                ? m.terminal_remove_from_the_list({}, { locale })
+                : m.terminal_stop({}, { locale })}
+            </DropdownMenuItem>
+          </>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

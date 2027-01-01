@@ -78,7 +78,7 @@ export function TerminalEarlierOutput({
     >
       <div
         aria-label={m.terminal_earlier_output({}, { locale })}
-        className="min-h-0 overflow-auto px-4 pt-3 focus-visible:shadow-focus-inset focus-visible:outline-none"
+        className="min-h-0 overflow-auto px-3 pt-3 focus-visible:shadow-focus-inset focus-visible:outline-none"
         ref={scrollerRef}
         role="log"
         aria-live="off"
@@ -86,7 +86,7 @@ export function TerminalEarlierOutput({
       >
         <TerminalSavedOutput clipped={data.truncated} dim text={data.content} />
       </div>
-      <div className="flex flex-none items-center gap-3 px-4 py-3 text-meta text-muted-foreground">
+      <div className="flex flex-none items-center gap-3 px-3 py-3 text-meta text-muted-foreground">
         <span>{startedAgain}</span>
         <span aria-hidden="true" className="h-px flex-1 bg-line" />
       </div>

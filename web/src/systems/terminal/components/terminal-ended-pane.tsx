@@ -61,7 +61,7 @@ export function TerminalEndedPane({
     ),
     enabled: saved,
   });
-  const screenRef = useWindowAutofocus<HTMLDivElement>(focused);
+  const screenRef = useWindowAutofocus<HTMLDivElement>(focused, { quiet: true });
   useScrolledToEnd(screenRef, output.data?.content);
   const { runAgain, refusal, isStarting } = useTerminalRunAgain({
     workspaceId,
@@ -77,7 +77,7 @@ export function TerminalEndedPane({
 
   function start() {
     // The button leaves the bar while the command starts, so the screen takes the keyboard.
-    screenRef.current?.focus({ preventScroll: true });
+    screenRef.current?.focus({ preventScroll: true, focusVisible: false });
     runAgain(terminal);
   }
 
@@ -96,7 +96,7 @@ export function TerminalEndedPane({
       <div
         aria-label={terminalDisplayTitle(terminal, locale)}
         aria-live="off"
-        className="flex min-h-0 flex-1 flex-col overflow-auto px-4 py-3 focus-visible:shadow-focus-inset focus-visible:outline-none"
+        className="flex min-h-0 flex-1 flex-col overflow-auto px-3 py-3 focus-visible:shadow-focus-inset focus-visible:outline-none"
         onKeyDown={startOnEnter}
         ref={screenRef}
         role="log"

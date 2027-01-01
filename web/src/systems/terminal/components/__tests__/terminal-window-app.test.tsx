@@ -2066,7 +2066,7 @@ describe("TerminalWindowApp — ended by a restart", () => {
     ["of a shell", { command: "" }, "Ended by a restart", "New shell here"],
     [
       "of a command with a secret",
-      { can_run_again: false, not_runnable_reason: "command_has_secret" },
+      { can_run_again: false, not_runnable_reason: "secret" },
       "It can't run again because the command had a secret in it.",
       null,
     ],
@@ -2154,6 +2154,40 @@ describe("TerminalWindowApp — ended by a restart", () => {
     expect(screen.queryByTestId(`terminal-limit-row-${ended.id}`)).toBeNull();
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(await screen.findByRole("button", { name: /Run again/ })).toBeEnabled();
+  });
+
+  it.each([
+    [
+      "the folder is gone",
+      new terminalAPI.TerminalApiError("invalid", 400, "invalid_cwd"),
+      "It can't run again because its folder is gone.",
+      false,
+    ],
+    [
+      "the process from before may still run",
+      new terminalAPI.TerminalApiError("uncertain", 409, "run_again_unavailable", {
+        reason: "previous_process_uncertain",
+      }),
+      "The process from before the restart may still run. End it first.",
+      true,
+    ],
+    [
+      "the policy refuses the command",
+      new terminalAPI.TerminalApiError("rejected", 403, "approval_rejected"),
+      "The current permissions do not allow this command.",
+      true,
+    ],
+  ])("Should say that %s, and offer another try only when it can help", async (...variant) => {
+    const [, error, text, canRetry] = variant;
+    vi.spyOn(terminalAPI, "readTerminal").mockResolvedValue(savedOutput("ok"));
+    vi.spyOn(terminalRunsAPI, "runTerminalAgain").mockRejectedValue(error);
+    renderWindow({ terminals: [ended], requestedTerminalId: ended.id });
+    await userEvent.click(await screen.findByRole("button", { name: /Run again/ }));
+    const bar = await screen.findByTestId("terminal-ended-bar");
+    await waitFor(() => expect(bar).toHaveTextContent(text));
+    expect(within(bar).queryAllByRole("button", { name: /Run again/ })).toHaveLength(
+      canRetry ? 1 : 0
+    );
   });
 
   it("Should ask for the approval that a policy change needs, and take the next click as it", async () => {

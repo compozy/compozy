@@ -332,5 +332,6 @@
     "terminal_options_for": "Options for {title}",
     "terminal_open_output": "Open output",
     "terminal_stopping": "Stopping…",
-    "terminal_remove_from_the_list": "Remove from the list"
+    "terminal_remove_from_the_list": "Remove from the list",
+    "terminal_previous_process_may_run": "The process from before the restart may still run. End it first."
 }
