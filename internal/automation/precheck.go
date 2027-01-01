@@ -45,9 +45,9 @@ type Prechecker interface {
 }
 
 type TriggerTemplate struct {
-	ID, Source, Needs string
-	Fields, Operators []string
-	Sample            jsontext.Value
+	ID, Source, Needs, Reader string
+	Fields, Operators         []string
+	Sample                    jsontext.Value
 }
 
 func NeedsPrecheckApproval(p *Precheck) bool {

@@ -3,6 +3,11 @@
 package automation
 
 import (
+	"context"
+	"encoding/json/jsontext"
+	"errors"
+	"github.com/compozy/compozy/internal/config"
+
 	"bytes"
 	"fmt"
 	"github.com/compozy/compozy/internal/heartbeat/source"
@@ -327,6 +332,90 @@ func TestDiscardedJobReplay(t *testing.T) {
 			position, err := db.AutomationPosition(ctx, "job", job.ID)
 			if err != nil || position.Generation != 0 {
 				t.Fatalf("position: %+v %v", position, err)
+			}
+		})
+	}
+}
+
+type templateSink struct {
+	fail      string
+	delivered []string
+}
+
+func (s *templateSink) Deliver(_ context.Context, _ InstanceTarget, event InstanceEvent) (InstanceEventDelivery, error) {
+	if s.fail != "" && strings.Contains(event.Summary, s.fail) {
+		return InstanceEventDelivery{}, errors.New("instance_moving")
+	}
+	s.delivered = append(s.delivered, event.Summary)
+	return InstanceEventDelivery{InstanceID: "instance", EventID: "event-" + event.RunID}, nil
+}
+
+// IT-011. The source drops the second issue during a restart. Its saved reading remains available.
+func TestTemplatePendingItems(t *testing.T) {
+	t.Parallel()
+	for _, moving := range []string{"first", "second"} {
+		t.Run(moving, func(t *testing.T) {
+			ctx := testutil.Context(t)
+			db := openAutomationIntegrationDB(t, ctx)
+			now := time.Now().UTC()
+			def := testEventTrigger(AutomationScopeGlobal, "issues", "", "source.changed")
+			def.TargetKind, def.TargetInstanceScope = TargetKindAgentInstance, "global"
+			def.Prompt, def.TemplateID, def.TemplateConfig = "{{ .Data.title }}", issueOpenedTemplate, []byte(`{"repo":"org/repo"}`)
+			def.FilterRules = []FilterRule{{Field: "title", Op: "not_equals", Value: []string{"ignore"}}}
+			def, err := db.CreateTrigger(ctx, def)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reads := 0
+			checks := &SourceChecks{Store: db, Settings: config.DefaultAutomationPrechecks, Now: func() time.Time { return now },
+				Slots: make(chan struct{}, 1), Read: func(_ context.Context, o PrecheckOwner, _ jsontext.Value, _ bool) (source.Result, error) {
+					reads++
+					if o.Precheck.Kind != "github/issues" {
+						return source.Result{}, errors.New("wrong reader")
+					}
+					switch reads {
+					case 1:
+						return source.Result{State: []byte("1")}, nil
+					case 2:
+						return source.Result{State: []byte("2"), Items: []source.Item{{Key: "0", Title: "ignore"}, {Key: "1", Title: "first"}, {Key: "2", Title: "second"}}}, nil
+					default:
+						return source.Result{}, source.Failure("source_kind_unavailable", "extension removed")
+					}
+				}}
+			sink := &templateSink{fail: moving}
+			poll := func() error {
+				d := newTestDispatcher(t, newRecordingSessionCreator(), db, WithDispatcherNow(checks.Now), WithPrechecker(checks), WithDispatcherInstanceEvents(sink))
+				e := newTestTriggerEngine(t, d, WithTriggerEngineWebhookDeliveryStore(db), WithTriggerEngineNow(checks.Now))
+				reg := TriggerRegistration{Trigger: def}
+				if err := e.Register(reg); err != nil {
+					return err
+				}
+				m := &Manager{store: db, dispatcher: d, now: checks.Now, logger: d.logger, running: true, triggers: e, runtimeCtx: ctx, ownedRuns: &sync.WaitGroup{}}
+				defer m.ownedRuns.Wait()
+				return m.pollTemplate(ctx, e, &reg)
+			}
+			if err := poll(); err != nil || len(sink.delivered) != 0 {
+				t.Fatalf("baseline: %v", err)
+			}
+			now = now.Add(5 * time.Minute)
+			if err := poll(); err == nil {
+				t.Fatal("moving target completed the reading")
+			}
+			sink.fail = ""
+			if err := poll(); err != nil || reads != 2 || len(sink.delivered) != 2 || !strings.Contains(sink.delivered[1], "second") {
+				t.Fatalf("resume: reads=%d events=%+v err=%v", reads, sink.delivered, err)
+			}
+			events, err := db.ListDiscards(ctx, "", def.ID)
+			if err != nil || len(events) != 1 {
+				t.Fatalf("discarded: %+v %v", events, err)
+			}
+			now = now.Add(5 * time.Minute)
+			if err := poll(); err != nil {
+				t.Fatal(err)
+			}
+			disabled, err := db.GetTrigger(ctx, def.ID)
+			if err != nil || disabled.Enabled {
+				t.Fatalf("removed extension: %+v %v", disabled, err)
 			}
 		})
 	}

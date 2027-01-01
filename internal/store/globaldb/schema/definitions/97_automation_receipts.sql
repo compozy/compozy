@@ -15,10 +15,10 @@ BEGIN
     UPDATE automation_runs SET loop_run_id = NEW.id
     WHERE id = json_extract(NEW.start_metadata_json,'$.automation_run_id')
       AND profile_id = NEW.profile_id AND status IN ('scheduled','running')
-      AND loop_run_id IS NULL AND EXISTS (
+      AND loop_run_id IS NULL AND ((trigger_id IS NOT NULL AND fire_id LIKE 'source:%') OR EXISTS (
           SELECT 1 FROM automation_prechecks p WHERE p.pending_run_id = automation_runs.id
           AND p.owner_kind = 'job' AND p.owner_id = automation_runs.job_id
-      );
+      ));
 END;
 
 CREATE TRIGGER automation_precheck_commit
@@ -44,4 +44,12 @@ AFTER DELETE ON automation_triggers
 BEGIN
     DELETE FROM automation_prechecks WHERE owner_kind = 'trigger' AND owner_id = OLD.id;
     DELETE FROM automation_discarded_events WHERE trigger_id = OLD.id;
+END;
+
+CREATE TRIGGER automation_precheck_change_job
+AFTER UPDATE OF precheck_json ON automation_jobs
+WHEN OLD.precheck_json <> NEW.precheck_json
+BEGIN
+    DELETE FROM automation_change_effects WHERE job_id = OLD.id;
+    DELETE FROM automation_prechecks WHERE owner_kind = 'job' AND owner_id = OLD.id;
 END;

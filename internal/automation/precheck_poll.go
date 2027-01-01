@@ -25,11 +25,12 @@ type PositionStore interface {
 type SourceReader func(context.Context, PrecheckOwner, jsontext.Value, bool) (source.Result, error)
 
 type SourceChecks struct {
-	Store    PositionStore
-	Read     SourceReader
-	Settings func() config.AutomationPrechecks
-	Now      func() time.Time
-	Slots    chan struct{}
+	Templates func(context.Context, source.CatalogScope) ([]TriggerTemplate, error)
+	Store     PositionStore
+	Read      SourceReader
+	Settings  func() config.AutomationPrechecks
+	Now       func() time.Time
+	Slots     chan struct{}
 }
 
 var _ Prechecker = (*SourceChecks)(nil)
@@ -95,6 +96,12 @@ func (s *SourceChecks) Poll(ctx context.Context, o PrecheckOwner, runID string) 
 	p.LastCheckedAt = store.FormatTimestamp(now)
 	p.NextCheckAt = store.FormatTimestamp(now.Add(max(interval, o.Interval)))
 	reading, err := s.Read(readCtx, o, jsontext.Value(p.State), runID == "")
+	if e, ok := errors.AsType[*source.Error](err); ok && e.DiagnosticCode() == "source_starting" {
+		return PrecheckResult{}, err
+	}
+	if o.Current != nil && !o.Current() {
+		return PrecheckResult{}, model.ErrPositionChanged
+	}
 	if err != nil {
 		return s.failure(ctx, &update, runID, cfg.FailureThreshold, err)
 	}
