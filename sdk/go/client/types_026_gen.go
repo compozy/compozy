@@ -7,6 +7,31 @@ import (
 	"time"
 )
 
+// QuietCheckAgent is a daemon API value.
+type QuietCheckAgent struct {
+	AgentInstanceID string       `json:"agent_instance_id"`
+	AgentName       string       `json:"agent_name"`
+	WorkspaceID     string       `json:"workspace_id"`
+	ProfileName     string       `json:"profile_name"`
+	State           string       `json:"state"`
+	ChecksEnabled   bool         `json:"checks_enabled"`
+	ActiveHours     []TimeWindow `json:"active_hours,omitempty"`
+}
+
+// QuietCheckGroup is a daemon API value.
+type QuietCheckGroup struct {
+	ID              string             `json:"id"`
+	AgentInstanceID string             `json:"agent_instance_id"`
+	AgentName       string             `json:"agent_name"`
+	Reason          string             `json:"reason"`
+	RawReason       string             `json:"raw_reason,omitempty"`
+	Evidence        string             `json:"evidence"`
+	Count           int64              `json:"count"`
+	FirstAt         string             `json:"first_at"`
+	LastAt          string             `json:"last_at"`
+	Sources         []QuietCheckSource `json:"sources"`
+}
+
 // QuietCheckInsResponse is a daemon API value.
 type QuietCheckInsResponse struct {
 	Groups           []QuietCheckGroup    `json:"groups"`
@@ -415,32 +440,4 @@ type RemoveWorktreesRequest struct {
 type RemoveWorktreesResponse struct {
 	DryRun  bool                    `json:"dry_run"`
 	Results []WorktreeRemovalResult `json:"results"`
-}
-
-// RenameProfilePlan is a daemon API value.
-type RenameProfilePlan struct {
-	Revision          string             `json:"revision"`
-	MachineFolders    []string           `json:"machine_folders"`
-	RepoCandidates    []ProfileFolderRef `json:"repo_candidates"`
-	DormantPlacements []ProfilePlacement `json:"dormant_placements"`
-	VaultRefRewrites  int                `json:"vault_ref_rewrites"`
-}
-
-// RenameProfileRequest is a daemon API value.
-type RenameProfileRequest struct {
-	NewName      string   `json:"new_name"`
-	Repos        []string `json:"repos,omitempty"`
-	PlanRevision string   `json:"plan_revision"`
-}
-
-// RenameProfileResponse is a daemon API value.
-type RenameProfileResponse struct {
-	Renamed           bool                       `json:"renamed"`
-	RepoResults       []ProfileRepoRenameOutcome `json:"repo_results"`
-	DormantPlacements []ProfilePlacement         `json:"dormant_placements"`
-}
-
-// RenameSessionFolderRequest is a daemon API value.
-type RenameSessionFolderRequest struct {
-	Name string `json:"name"`
 }

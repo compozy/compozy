@@ -9,6 +9,40 @@ import (
 	"strings"
 )
 
+// ListCredentialGrants List active access
+func (c *Client) ListCredentialGrants(ctx context.Context, params ListCredentialGrantsParams) (*CredentialGrantsResponse, error) {
+	path := "/api/credentials/grants"
+	query := url.Values{}
+	if params.Session != nil {
+		query.Set("session", *params.Session)
+	}
+	if params.Cursor != nil {
+		query.Set("cursor", *params.Cursor)
+	}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out CredentialGrantsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListCredentialItemsParams carries the path, query, and header parameters.
+type ListCredentialItemsParams struct {
+	Profile *string `url:"profile"`
+}
+
 // ListCredentialItems List item names
 func (c *Client) ListCredentialItems(ctx context.Context, params ListCredentialItemsParams) (*CredentialItemsResponse, error) {
 	path := "/api/credentials/items"
@@ -396,54 +430,4 @@ type ListGoalTurnsParams struct {
 	Item        *int    `url:"item"`
 	AfterSeq    *int    `url:"after_seq"`
 	Limit       *int    `url:"limit"`
-}
-
-// ListGoalTurns List Goal turns in run-wide sequence order
-func (c *Client) ListGoalTurns(ctx context.Context, params ListGoalTurnsParams) (*GoalTurnPage, error) {
-	path := "/api/workspaces/{workspace_id}/loop-runs/{run_id}/turns"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{run_id}", url.PathEscape(params.RunID))
-	query := url.Values{}
-	if params.Node != nil {
-		query.Set("node", *params.Node)
-	}
-	if params.Item != nil {
-		query.Set("item", strconv.Itoa(*params.Item))
-	}
-	if params.AfterSeq != nil {
-		query.Set("after_seq", strconv.Itoa(*params.AfterSeq))
-	}
-	if params.Limit != nil {
-		query.Set("limit", strconv.Itoa(*params.Limit))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out GoalTurnPage
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListLogsParams carries the path, query, and header parameters.
-type ListLogsParams struct {
-	WorkspaceID *string `url:"workspace_id"`
-	SessionID   *string `url:"session_id"`
-	AgentName   *string `url:"agent_name"`
-	Type        *string `url:"type"`
-	Run         *string `url:"run"`
-	Actor       *string `url:"actor"`
-	ActorKind   *string `url:"actor_kind"`
-	ActorID     *string `url:"actor_id"`
-	Provider    *string `url:"provider"`
-	Outcome     *string `url:"outcome"`
-	Component   *string `url:"component"`
-	ErrorOnly   *bool   `url:"error_only"`
-	AfterSeq    *int    `url:"after_seq"`
-	Since       *string `url:"since"`
-	BeforeSeq   *int    `url:"before_seq"`
-	Limit       *int    `url:"limit"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
 }

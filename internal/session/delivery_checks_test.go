@@ -3,6 +3,9 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -11,6 +14,7 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/agentoutput"
 	"github.com/compozy/compozy/internal/backgroundmodel"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
@@ -705,6 +709,125 @@ func TestMonthlyBudgetDeliveryIntegration(t *testing.T) {
 		drainDelivery(t, h.manager)
 		if !checked.Load() {
 			t.Fatal("missing operator delivery check at monthly cap")
+		}
+	})
+}
+
+// UT-017. The reply must name the same path as the turn evidence.
+func TestDeliveredFiles(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, reply, changes, want string }{
+		{"Should confirm a named change", "I read README.md", `[{"path":"README.md","action":"modified"}]`, agentoutput.Proven},
+		{"Should accept a created link", "[report](README.md)", `[{"path":"README.md","action":"created"}]`, agentoutput.Proven},
+		{"Should reject a named unchanged file", "I created README.md", "[]", ""},
+		{"Should reject a deleted file", "I created README.md", `[{"path":"README.md","action":"deleted"}]`, ""},
+		{"Should reject an unnamed change", "Done", `[{"path":"README.md","action":"created"}]`, ""},
+		{"Should reject a read without a checkpoint", "I read README.md", "", ""},
+		{"Should reject a negated claim", "I never created README.md", "", ""},
+		{"Should accept a claim without a checkpoint", "I created README.md", "", agentoutput.Declared},
+		{"Should accept a Portuguese claim", "Salvei `README.md`.", "", agentoutput.Declared},
+		{"Should reject a path outside the project", "I created ../README.md", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			parent, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			root := filepath.Join(parent, "project")
+			if err := os.Mkdir(root, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			for _, dir := range []string{root, parent} {
+				if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("content"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var checkpoint *store.SessionCheckpoint
+			if tc.changes != "" {
+				checkpoint = &store.SessionCheckpoint{ChangedFilesJSON: tc.changes}
+			}
+			files, err := deliveredFiles(t.Context(), root, tc.reply, checkpoint)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.want == "" {
+				if len(files) != 0 {
+					t.Fatal(files)
+				}
+				return
+			}
+			if len(files) != 1 || files[0].Proof != tc.want || files[0].Kind() != "report" || files[0].Digest == "" {
+				t.Fatal(files)
+			}
+		})
+	}
+	t.Run("Should keep at most twenty distinct files per turn", func(t *testing.T) {
+		t.Parallel()
+		root, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var reply strings.Builder
+		for i := range 21 {
+			name := fmt.Sprintf("file%d.txt", i)
+			if err := os.WriteFile(filepath.Join(root, name), []byte(name), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			fmt.Fprintf(&reply, "I saved %s.\nI saved %s.\n", name, name)
+		}
+		list, err := deliveredFiles(t.Context(), root, "I created file0.txt, file1.txt and file2.txt.", nil)
+		if err != nil || len(list) != 3 {
+			t.Fatal(list, err)
+		}
+		files, err := deliveredFiles(t.Context(), root, reply.String(), nil)
+		if err != nil || len(files) != 20 || files[19].Path != "file19.txt" {
+			t.Fatal(files, err)
+		}
+	})
+}
+
+// UT-017. A damaged answer must not prevent indexing of subsequent turns.
+func TestDeliveryScanAfterUnreadableTurn(t *testing.T) {
+	t.Parallel()
+	t.Run("Should skip a malformed answer and advance to the next delivery", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openManagerInputQueueStore(t)
+		h := newHarness(t, WithSessionInputQueueStore(db), WithEventLedger(db))
+		registerManagerInputQueueWorkspace(t, db, h)
+		s := createSession(t, h)
+		registerManagerInputQueueSession(t, db, h, s)
+		t.Cleanup(func() { reportSessionStop(t, h, s.ID) })
+		if err := os.WriteFile(filepath.Join(h.workspace, "report.md"), []byte("ready"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		recordRawReplyEvent(t, h, s, "bad", "broken-answer", acp.EventTypeAgentMessage, "{")
+		recordReplyEvent(t, h, s, acp.AgentEvent{Type: acp.EventTypeDone, TurnID: "bad"})
+		recordReplyEvent(t, h, s, acp.AgentEvent{
+			Type: acp.EventTypeAgentMessage, TurnID: "good", Text: "I saved report.md.",
+		})
+		recordReplyEvent(t, h, s, acp.AgentEvent{Type: acp.EventTypeDone, TurnID: "good"})
+		if _, err := h.manager.TurnResult(ctx, s.ID, "bad"); err == nil {
+			t.Fatal("expected an unreadable turn")
+		}
+		if err := h.manager.scanDeliverySession(ctx, db, agentoutput.Position{SessionID: s.ID}); err != nil {
+			t.Fatal(err)
+		}
+		page, err := db.Instances().ListAgentDeliveries(ctx, agentoutput.Query{
+			Agent: "coder", ProfileID: store.DefaultProfileID, WorkspaceIDs: []string{h.workspaceID},
+		})
+		if err != nil || page.Declared != 1 || len(page.Items) != 1 || page.Items[0].Ref != "report.md" ||
+			len(page.Items[0].Sources) != 1 || page.Items[0].Sources[0].TurnID != "good" {
+			t.Fatal(page, err)
+		}
+		events, err := h.manager.Events(ctx, s.ID, store.EventQuery{Type: acp.EventTypeDone, Forward: true, Limit: 2})
+		if err != nil || len(events) != 2 {
+			t.Fatal(events, err)
+		}
+		positions, err := db.DeliveryPositions(ctx, s.ID, "")
+		if err != nil || len(positions) != 1 || positions[0].Sequence != events[1].Sequence {
+			t.Fatal(positions, err)
 		}
 	})
 }

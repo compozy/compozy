@@ -4,6 +4,52 @@ package client
 
 import "time"
 
+// SessionStatusResponse is a daemon API value.
+type SessionStatusResponse struct {
+	Diagnostics         []DiagnosticItem                 `json:"diagnostics,omitempty"`
+	ReplyWatches        []ReplyWatchPayload              `json:"reply_watches,omitempty"`
+	Queue               *SessionQueueSummaryPayload      `json:"queue,omitempty"`
+	LifecycleState      SessionState                     `json:"lifecycle_state,omitempty"`
+	Verified            *bool                            `json:"verified,omitempty"`
+	Escalated           *bool                            `json:"escalated,omitempty"`
+	Attention           string                           `json:"attention,omitempty"`
+	SessionID           string                           `json:"session_id"`
+	WorkspaceID         string                           `json:"workspace_id"`
+	AgentName           string                           `json:"agent_name"`
+	State               SessionHealthState               `json:"state"`
+	Badge               Badge                            `json:"badge"`
+	Health              SessionHealthStatus              `json:"health"`
+	ActivePrompt        bool                             `json:"active_prompt"`
+	Attachable          bool                             `json:"attachable"`
+	EligibleForWake     bool                             `json:"eligible_for_wake"`
+	IneligibilityReason SessionHealthIneligibilityReason `json:"ineligibility_reason,omitempty"`
+	WakeState           *HeartbeatWakeStatePayload       `json:"wake_state,omitempty"`
+	PendingInteractions []PendingInteractionPayload      `json:"pending_interactions"`
+	Lineage             *SessionLineagePayload           `json:"lineage,omitempty"`
+	Derivation          *SessionDerivationPayload        `json:"derivation,omitempty"`
+	StopReason          StopReason                       `json:"stop_reason,omitempty"`
+	StopDetail          string                           `json:"stop_detail,omitempty"`
+	Failure             *SessionFailurePayload           `json:"failure,omitempty"`
+	Runtime             *SessionRuntimePayload           `json:"runtime,omitempty"`
+	Supervision         *SupervisionState                `json:"supervision,omitempty"`
+	ComputerMove        *ComputerMovePayload             `json:"computer_move,omitempty"`
+	CreatedAt           *time.Time                       `json:"created_at,omitempty"`
+	UpdatedAt           time.Time                        `json:"updated_at"`
+}
+
+// SessionStopPayload is a daemon API value.
+type SessionStopPayload struct {
+	SessionID    string       `json:"session_id"`
+	Status       string       `json:"status"`
+	State        SessionState `json:"state"`
+	Verified     bool         `json:"verified"`
+	Escalated    bool         `json:"escalated"`
+	StopCause    string       `json:"stop_cause,omitempty"`
+	Phase        StopPhase    `json:"phase,omitempty"`
+	StoppedAfter string       `json:"stopped_after,omitempty"`
+	Attention    string       `json:"attention,omitempty"`
+}
+
 // SessionToolGrant is a daemon API value.
 type SessionToolGrant struct {
 	ID        string     `json:"id"`
@@ -401,53 +447,3 @@ type SettingsCmdPaletteResponse struct {
 
 // SettingsCollectionName is a daemon API value.
 type SettingsCollectionName string
-
-// SettingsConfigPathsPayload is a daemon API value.
-type SettingsConfigPathsPayload struct {
-	HomeDir          string `json:"home_dir"`
-	GlobalConfig     string `json:"global_config"`
-	GlobalMCPSidecar string `json:"global_mcp_sidecar"`
-	LogFile          string `json:"log_file"`
-	DaemonInfo       string `json:"daemon_info"`
-}
-
-// SettingsDaemonPayload is a daemon API value.
-type SettingsDaemonPayload struct {
-	KeepAwake            string                              `json:"keep_awake,omitempty"`
-	Socket               string                              `json:"socket"`
-	MemoryReportInterval string                              `json:"memory_report_interval"`
-	ReloadTimeouts       SettingsDaemonReloadTimeoutsPayload `json:"reload_timeouts"`
-}
-
-// SettingsDaemonReloadTimeoutsPayload is a daemon API value.
-type SettingsDaemonReloadTimeoutsPayload struct {
-	Providers string `json:"providers"`
-	MCP       string `json:"mcp"`
-}
-
-// SettingsDaemonRuntimePayload is a daemon API value.
-type SettingsDaemonRuntimePayload struct {
-	Available              bool       `json:"available"`
-	Status                 string     `json:"status,omitempty"`
-	PID                    int        `json:"pid,omitzero"`
-	StartedAt              *time.Time `json:"started_at,omitempty"`
-	UptimeSeconds          int64      `json:"uptime_seconds"`
-	Socket                 string     `json:"socket,omitempty"`
-	HTTPHost               string     `json:"http_host,omitempty"`
-	HTTPPort               int        `json:"http_port,omitzero"`
-	ActiveSessions         int        `json:"active_sessions"`
-	ActiveAgents           int        `json:"active_agents"`
-	TotalSessions          int        `json:"total_sessions"`
-	Version                string     `json:"version,omitempty"`
-	HostTimezone           string     `json:"host_timezone,omitempty"`
-	FallbackTimezone       string     `json:"fallback_timezone,omitempty"`
-	FallbackTimezoneSource string     `json:"fallback_timezone_source,omitempty"`
-}
-
-// SettingsDefaultsPayload is a daemon API value.
-type SettingsDefaultsPayload struct {
-	Agent           string `json:"agent"`
-	Provider        string `json:"provider,omitempty"`
-	Model           string `json:"model,omitempty"`
-	ReasoningEffort string `json:"reasoning_effort,omitempty"`
-}

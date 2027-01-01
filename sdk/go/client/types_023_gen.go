@@ -7,6 +7,34 @@ import (
 	"time"
 )
 
+// PanelLogEntry is a daemon API value.
+type PanelLogEntry struct {
+	ID        string   `json:"id"`
+	Action    string   `json:"action"`
+	Actor     string   `json:"actor,omitempty"`
+	Subject   string   `json:"subject,omitempty"`
+	After     string   `json:"after,omitempty"`
+	Quote     string   `json:"quote,omitempty"`
+	At        *int64   `json:"at,omitempty"`
+	TimeLabel string   `json:"time_label,omitempty"`
+	Status    string   `json:"status,omitempty"`
+	Group     string   `json:"group,omitempty"`
+	Thread    string   `json:"thread,omitempty"`
+	Merges    []string `json:"merges,omitempty"`
+	Detail    string   `json:"detail,omitempty"`
+}
+
+// PanelLoop is a daemon API value.
+type PanelLoop struct {
+	ID      string   `json:"id"`
+	From    string   `json:"from"`
+	To      string   `json:"to"`
+	Count   int      `json:"count"`
+	Label   string   `json:"label,omitempty"`
+	Reasons []string `json:"reasons,omitempty"`
+	Failed  bool     `json:"failed,omitzero"`
+}
+
 // PanelMark is a daemon API value.
 type PanelMark struct {
 	Lane     string   `json:"lane"`
@@ -412,37 +440,4 @@ type PermissionRollupResponse struct {
 	Since   time.Time                      `json:"since"`
 	Until   time.Time                      `json:"until"`
 	Rollups []PermissionDailyRollupPayload `json:"rollups"`
-}
-
-// Pick is a daemon API value.
-type Pick struct {
-	ReportID      string    `json:"report_id"`
-	ProposalIndex int       `json:"proposal_index"`
-	ActionID      string    `json:"action_id,omitempty"`
-	Actor         string    `json:"actor"`
-	TargetSession string    `json:"target_session_id"`
-	QueueEntryID  string    `json:"queue_entry_id"`
-	State         string    `json:"state"`
-	PickedAt      time.Time `json:"picked_at"`
-}
-
-// PickFilesEffect is a daemon API value.
-type PickFilesEffect struct {
-	Directories bool `json:"directories,omitempty"`
-}
-
-// Precheck is a daemon API value.
-type Precheck struct {
-	Kind       string          `json:"kind"`
-	With       json.RawMessage `json:"with,omitempty"`
-	Filter     []FilterRule    `json:"filter,omitempty"`
-	RunOnFirst bool            `json:"run_on_first,omitzero"`
-}
-
-// Predicate is a daemon API value.
-type Predicate struct {
-	Key      ContextKey        `json:"key"`
-	Operator PredicateOperator `json:"operator,omitempty"`
-	Value    any               `json:"value"`
-	Reason   string            `json:"reason,omitempty"`
 }

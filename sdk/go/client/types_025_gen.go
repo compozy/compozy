@@ -7,6 +7,28 @@ import (
 	"time"
 )
 
+// ProviderModelCurationRequest is a daemon API value.
+type ProviderModelCurationRequest struct {
+	ModelID                string  `json:"model_id"`
+	Hidden                 *bool   `json:"hidden,omitzero"`
+	Featured               *bool   `json:"featured,omitzero"`
+	Deprecated             *bool   `json:"deprecated,omitzero"`
+	DefaultReasoningEffort *Effort `json:"default_effort,omitzero"`
+	DefaultSpeed           *Speed  `json:"default_speed,omitzero"`
+}
+
+// ProviderModelCurationResponse is a daemon API value.
+type ProviderModelCurationResponse struct {
+	Model        ProviderModelPayload  `json:"model"`
+	Apply        SettingsApplyResponse `json:"apply"`
+	DefaultSpeed Speed                 `json:"default_speed,omitempty"`
+}
+
+// ProviderModelListResponse is a daemon API value.
+type ProviderModelListResponse struct {
+	Models []ProviderModelPayload `json:"models"`
+}
+
 // ProviderModelPayload is a daemon API value.
 type ProviderModelPayload struct {
 	ProviderID             string                              `json:"provider_id"`
@@ -420,29 +442,4 @@ type QueryHit struct {
 	Query     string    `json:"query"`
 	CommandID CommandID `json:"command_id"`
 	Weight    float64   `json:"weight"`
-}
-
-// QuietCheckAgent is a daemon API value.
-type QuietCheckAgent struct {
-	AgentInstanceID string       `json:"agent_instance_id"`
-	AgentName       string       `json:"agent_name"`
-	WorkspaceID     string       `json:"workspace_id"`
-	ProfileName     string       `json:"profile_name"`
-	State           string       `json:"state"`
-	ChecksEnabled   bool         `json:"checks_enabled"`
-	ActiveHours     []TimeWindow `json:"active_hours,omitempty"`
-}
-
-// QuietCheckGroup is a daemon API value.
-type QuietCheckGroup struct {
-	ID              string             `json:"id"`
-	AgentInstanceID string             `json:"agent_instance_id"`
-	AgentName       string             `json:"agent_name"`
-	Reason          string             `json:"reason"`
-	RawReason       string             `json:"raw_reason,omitempty"`
-	Evidence        string             `json:"evidence"`
-	Count           int64              `json:"count"`
-	FirstAt         string             `json:"first_at"`
-	LastAt          string             `json:"last_at"`
-	Sources         []QuietCheckSource `json:"sources"`
 }

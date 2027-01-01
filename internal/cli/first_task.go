@@ -12,6 +12,7 @@ import (
 
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/firsttask"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/spf13/cobra"
 )
@@ -92,7 +93,10 @@ func (f *firstTaskFlags) execute(cmd *cobra.Command, deps commandDeps, args []st
 		if cmd.Name() == cliListVerb {
 			var lines []string
 			for _, task := range catalog.Tasks {
-				lines = append(lines, task.ID+"  "+task.Title+"  "+strings.Join(task.Reads, ", "))
+				lines = append(
+					lines,
+					strings.TrimSpace(task.ID+"  "+task.Title+"  "+strings.Join(task.Reads, ", ")+"  "+task.Notice),
+				)
 			}
 			header := catalog.Provider + " / " + catalog.Model + "\n" + catalog.CreditNotice
 			if !catalog.ReadOnlySupported {
@@ -129,6 +133,12 @@ func (f *firstTaskFlags) run(ctx context.Context, cmd *cobra.Command, deps comma
 	for _, task := range catalog.Tasks {
 		if task.ID != id {
 			continue
+		}
+		if task.Notice != "" {
+			cmd.PrintErrln(task.Notice)
+		}
+		if task.PreviewID == "" {
+			return firsttask.ErrInvalid
 		}
 		if _, err := fmt.Fprintf(
 			cmd.ErrOrStderr(),

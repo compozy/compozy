@@ -8,6 +8,7 @@ import (
 
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 func (g *SessionRepo) SaveSessionWorkLink(ctx context.Context, link store.SessionWorkLink, automatic bool) error {
@@ -54,6 +55,10 @@ func (g *SessionRepo) SaveSessionWorkLink(ctx context.Context, link store.Sessio
 	if err != nil {
 		return fmt.Errorf("store: save session work link: %w", err)
 	}
+	g.projectDeliveryLinks(
+		ctx,
+		worktree.PullRequestKey{WorkspaceID: link.WorkspaceID, RepoKey: link.Repository, Branch: link.Branch},
+	)
 	return nil
 }
 
@@ -84,6 +89,10 @@ func (g *SessionRepo) UnlinkSessionWork(ctx context.Context, link store.SessionW
 	if err != nil {
 		return fmt.Errorf("store: unlink session work: %w", err)
 	}
+	g.projectDeliveryLinks(
+		ctx,
+		worktree.PullRequestKey{WorkspaceID: link.WorkspaceID, RepoKey: link.Repository, Branch: link.Branch},
+	)
 	return nil
 }
 

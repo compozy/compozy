@@ -4,6 +4,30 @@ package client
 
 import "time"
 
+// SearchMatch is a daemon API value.
+type SearchMatch struct {
+	Origin    *OutlineOrigin  `json:"origin,omitempty"`
+	Sequence  int64           `json:"sequence"`
+	TurnID    string          `json:"turn_id"`
+	Role      string          `json:"role"`
+	Snippet   string          `json:"snippet"`
+	PartIndex *int            `json:"part_index,omitzero"`
+	Field     string          `json:"field,omitempty"`
+	Segments  []SearchSegment `json:"segments,omitempty"`
+}
+
+// SearchResult is a daemon API value.
+type SearchResult struct {
+	Matches   []SearchMatch `json:"matches"`
+	Truncated bool          `json:"truncated"`
+}
+
+// SearchSegment is a daemon API value.
+type SearchSegment struct {
+	Text string `json:"text"`
+	Hit  bool   `json:"hit,omitzero"`
+}
+
 // Section is a daemon API value.
 type Section struct {
 	Title string `json:"title,omitempty"`
@@ -422,23 +446,4 @@ type SessionCheckpointsResponse struct {
 	ConflictingSessions         []SessionCheckpointConflict `json:"conflicting_sessions"`
 	Checkpoints                 []SessionCheckpoint         `json:"checkpoints"`
 	NextCursor                  string                      `json:"next_cursor"`
-}
-
-// SessionChildrenPayload is a daemon API value.
-type SessionChildrenPayload struct {
-	Total    int `json:"total"`
-	NeedsYou int `json:"needs_you"`
-	Working  int `json:"working"`
-	Waiting  int `json:"waiting"`
-	InReview int `json:"in_review"`
-	Done     int `json:"done"`
-}
-
-// SessionCommandInvokeRequest is a daemon API value.
-type SessionCommandInvokeRequest struct {
-	Args                    string `json:"args,omitempty"`
-	AllowUnadvertised       bool   `json:"allow_unadvertised,omitempty"`
-	ExpectedCatalogRevision string `json:"expected_catalog_revision,omitempty"`
-	MessageID               string `json:"message_id,omitempty"`
-	IdempotencyKey          string `json:"idempotency_key,omitempty"`
 }

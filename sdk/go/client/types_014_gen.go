@@ -7,6 +7,45 @@ import (
 	"time"
 )
 
+// GlobalShortcut is a daemon API value.
+type GlobalShortcut struct {
+	IntendedChord string `json:"intended_chord"`
+	ActiveChord   string `json:"active_chord,omitempty"`
+	Status        string `json:"status,omitempty"`
+	Reason        string `json:"reason,omitempty"`
+	SettingsURL   string `json:"settings_url,omitempty"`
+}
+
+// GlobalShortcutRegistration is a daemon API value.
+type GlobalShortcutRegistration struct {
+	CommandID     string               `json:"command_id"`
+	IntendedChord string               `json:"intended_chord"`
+	ActiveChord   string               `json:"active_chord,omitempty"`
+	Status        GlobalShortcutStatus `json:"status"`
+	Reason        string               `json:"reason,omitempty"`
+	SettingsURL   string               `json:"settings_url,omitempty"`
+}
+
+// GlobalShortcutStatus is a daemon API value.
+type GlobalShortcutStatus string
+
+// GoalBlockingIssue is a daemon API value.
+type GoalBlockingIssue struct {
+	ID   string `json:"id"`
+	Note string `json:"note"`
+}
+
+// GoalCommandOutcome is a daemon API value.
+type GoalCommandOutcome string
+
+// GoalCommandResult is a daemon API value.
+type GoalCommandResult struct {
+	Outcome       GoalCommandOutcome `json:"outcome"`
+	ReasonCode    *GoalReasonCode    `json:"reason_code"`
+	Snapshot      *GoalSnapshot      `json:"snapshot"`
+	ReplacedRunID *string            `json:"replaced_run_id"`
+}
+
 // GoalContextSnapshot is a daemon API value.
 type GoalContextSnapshot struct {
 	State      GoalContextState `json:"state"`
@@ -398,34 +437,4 @@ type HeartbeatSourceCatalogPayload struct {
 type HeartbeatSourceLimitsPayload struct {
 	MaxPerAgent int `json:"max_per_agent"`
 	MaxItems    int `json:"max_items"`
-}
-
-// HeartbeatSourceScriptPayload is a daemon API value.
-type HeartbeatSourceScriptPayload struct {
-	LineCount      int        `json:"line_count,omitzero"`
-	LastModified   *time.Time `json:"last_modified,omitempty"`
-	Name           string     `json:"name"`
-	Path           string     `json:"path,omitempty"`
-	Executable     bool       `json:"executable"`
-	SHA256         string     `json:"sha256"`
-	Approved       bool       `json:"approved"`
-	ApprovedSHA256 *string    `json:"approved_sha256"`
-}
-
-// HeartbeatSourceStatus is a daemon API value.
-type HeartbeatSourceStatus struct {
-	Warnings         []string     `json:"warnings,omitempty"`
-	ID               string       `json:"id"`
-	Kind             string       `json:"kind,omitempty"`
-	Script           string       `json:"script,omitempty"`
-	Status           string       `json:"status"`
-	LastPolledAt     string       `json:"last_polled_at,omitempty"`
-	LastSuccessAt    string       `json:"last_success_at,omitempty"`
-	LastItemCount    int64        `json:"last_item_count"`
-	FailureStreak    int64        `json:"failure_streak"`
-	Error            *SourceError `json:"error,omitempty"`
-	NextPollAt       string       `json:"next_poll_at,omitempty"`
-	ScriptSHA256     string       `json:"script_sha256,omitempty"`
-	ScriptPath       string       `json:"script_path,omitempty"`
-	AwaitingApproval bool         `json:"awaiting_approval,omitempty"`
 }
