@@ -19,58 +19,77 @@ import (
 func (g moveGit) buildMoveBundle(
 	ctx context.Context, refs [3]string, c MoveCapture, known []string,
 ) (_ MoveCapture, err error) {
-	if !filepath.IsAbs(c.BundlePath) {
-		return MoveCapture{}, errors.New("worktree: move bundle path must be absolute")
-	}
-	if err := g.checkMoveHistory(ctx, c.Head, known); err != nil {
-		return MoveCapture{}, fmt.Errorf("verify move bundle history: %w", err)
-	}
-	parent := filepath.Dir(c.BundlePath)
-	if err := os.MkdirAll(parent, 0o700); err != nil {
+	bundle, header, err := g.writeGitBundle(ctx, refs[:], c.Head, known, c.BundlePath, c.MaxBundleBytes)
+	if err != nil {
 		return MoveCapture{}, err
+	}
+	c.BundleBytes, c.BundleSHA256 = bundle.Size, bundle.SHA256
+	c.Prerequisites = header.prerequisites
+	c.SelfContained = len(c.Prerequisites) == 0
+	return c, nil
+}
+
+type GitBundle struct {
+	Path   string
+	Size   int64
+	SHA256 string
+}
+
+func (g moveGit) writeGitBundle(
+	ctx context.Context, refs []string, head string, known []string, bundlePath string, limit int64,
+) (_ GitBundle, _ moveBundleHeader, err error) {
+	if !filepath.IsAbs(bundlePath) {
+		return GitBundle{}, moveBundleHeader{}, errors.New("worktree: move bundle path must be absolute")
+	}
+	if err := g.checkMoveHistory(ctx, head, known); err != nil {
+		return GitBundle{}, moveBundleHeader{}, fmt.Errorf("verify move bundle history: %w", err)
+	}
+	parent := filepath.Dir(bundlePath)
+	if err := os.MkdirAll(parent, 0o700); err != nil {
+		return GitBundle{}, moveBundleHeader{}, err
 	}
 	temporary, err := os.MkdirTemp(parent, ".bundle-")
 	if err != nil {
-		return MoveCapture{}, err
+		return GitBundle{}, moveBundleHeader{}, err
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(temporary)) }()
 	path := filepath.Join(temporary, "bundle")
-	args := append([]string{"bundle", "create", path}, refs[:]...)
+	args := append([]string{"bundle", "create", path}, refs...)
 	objects, err := g.objectInfo(ctx, known)
 	if err != nil {
-		return MoveCapture{}, err
+		return GitBundle{}, moveBundleHeader{}, err
 	}
 	exclude := slices.Clone(known)
 	slices.Sort(exclude)
 	for _, oid := range slices.Compact(exclude) {
 		if objects[oid].kind != gitCommit {
-			return MoveCapture{}, errors.New("worktree: negotiated prerequisite is not a known commit on the source")
+			return GitBundle{}, moveBundleHeader{}, errors.New(
+				"worktree: negotiated prerequisite is not a known commit on the source",
+			)
 		}
 		args = append(args, "^"+oid)
 	}
 	if err := g.command(ctx, args...); err != nil {
-		return MoveCapture{}, err
+		return GitBundle{}, moveBundleHeader{}, err
 	}
 	if err := os.Chmod(path, 0o600); err != nil {
-		return MoveCapture{}, err
+		return GitBundle{}, moveBundleHeader{}, err
 	}
-	c.BundleBytes, c.BundleSHA256, err = moveBundleDigest(path, c.MaxBundleBytes)
+	size, digest, err := moveBundleDigest(path, limit)
 	if err != nil {
-		return MoveCapture{}, err
+		return GitBundle{}, moveBundleHeader{}, err
 	}
 	header, err := readMoveBundleHeader(path)
 	if err != nil {
-		return MoveCapture{}, err
+		return GitBundle{}, moveBundleHeader{}, err
 	}
-	c.Prerequisites = header.prerequisites
-	c.SelfContained = len(c.Prerequisites) == 0
-	if err := os.Link(path, c.BundlePath); err != nil {
-		return MoveCapture{}, fmt.Errorf("worktree: publish move bundle: %w", err)
+	if err := os.Link(path, bundlePath); err != nil {
+		return GitBundle{}, moveBundleHeader{}, fmt.Errorf("worktree: publish move bundle: %w", err)
 	}
 	if err := os.RemoveAll(temporary); err != nil {
-		return MoveCapture{}, errors.Join(err, os.Remove(c.BundlePath))
+		return GitBundle{}, moveBundleHeader{}, errors.Join(err, os.Remove(bundlePath))
 	}
-	return c, nil
+	return GitBundle{Path: bundlePath, Size: size, SHA256: digest}, header, nil
 }
 
 func moveBundleDigest(path string, limit int64) (_ int64, _ string, err error) {
@@ -100,6 +119,7 @@ func moveBundleDigest(path string, limit int64) (_ int64, _ string, err error) {
 type moveBundleHeader struct {
 	prerequisites []string
 	refs          map[string]string
+	refCount      int
 }
 
 func readMoveBundleHeader(path string) (_ moveBundleHeader, err error) {
@@ -131,6 +151,7 @@ func readMoveBundleHeader(path string) (_ moveBundleHeader, err error) {
 			header.prerequisites = append(header.prerequisites, oid)
 		} else {
 			header.refs[name] = oid
+			header.refCount++
 		}
 	}
 	return moveBundleHeader{}, errors.Join(errors.New("worktree: incomplete Git bundle header"), reader.Err())
@@ -140,14 +161,9 @@ func (g moveGit) verifyMoveBundle(ctx context.Context, c MoveCapture) error {
 	if !filepath.IsAbs(c.BundlePath) || !moveOID(c.Head) || !moveOID(c.IndexCommit) || !moveOID(c.WorktreeCommit) {
 		return errors.New("worktree: invalid move bundle input")
 	}
-	bytes, digest, err := moveBundleDigest(c.BundlePath, c.MaxBundleBytes)
-	if err != nil {
-		return err
-	}
-	if bytes != c.BundleBytes || digest != c.BundleSHA256 {
-		return errors.New("worktree: move bundle size or digest mismatch")
-	}
-	header, err := readMoveBundleHeader(c.BundlePath)
+	header, err := verifyGitBundleFile(
+		GitBundle{Path: c.BundlePath, Size: c.BundleBytes, SHA256: c.BundleSHA256}, c.MaxBundleBytes,
+	)
 	if err != nil {
 		return err
 	}
@@ -161,7 +177,22 @@ func (g moveGit) verifyMoveBundle(ctx context.Context, c MoveCapture) error {
 	if head, advertised := header.refs[refs[0]]; advertised && head != c.Head {
 		return errors.New("worktree: Git bundle head does not match the move snapshot")
 	}
-	if verifyErr := g.command(ctx, "bundle", "verify", c.BundlePath); verifyErr != nil {
+	return g.verifyBundleHistory(ctx, c.BundlePath, header)
+}
+
+func verifyGitBundleFile(bundle GitBundle, limit int64) (moveBundleHeader, error) {
+	bytes, digest, err := moveBundleDigest(bundle.Path, limit)
+	if err != nil {
+		return moveBundleHeader{}, err
+	}
+	if bytes != bundle.Size || digest != bundle.SHA256 {
+		return moveBundleHeader{}, errors.New("worktree: move bundle size or digest mismatch")
+	}
+	return readMoveBundleHeader(bundle.Path)
+}
+
+func (g moveGit) verifyBundleHistory(ctx context.Context, path string, header moveBundleHeader) error {
+	if verifyErr := g.command(ctx, "bundle", "verify", path); verifyErr != nil {
 		known, err := g.objectInfo(ctx, header.prerequisites)
 		if err != nil {
 			return errors.Join(verifyErr, err)
