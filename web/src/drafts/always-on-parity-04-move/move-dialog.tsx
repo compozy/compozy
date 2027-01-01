@@ -26,7 +26,7 @@ import {
 import { SessionMoveDestinationHero } from "@/systems/session/components/session-move-destination-hero";
 import { SessionMoveRoute } from "@/systems/session/components/session-move-dialog-parts";
 
-import { useDraftCopy } from "../always-on-parity-shared/locale";
+import { useDraftCopy } from "../always-on-parity-shared/hooks/use-draft-copy";
 import { HERE, targetsOf } from "./computers";
 import { MOVE_COPY } from "./copy";
 import { MovePlan, PlanLoading } from "./plan";

@@ -5,7 +5,7 @@ import { Button } from "@compozy/ui";
 
 import { AgentAvatar } from "../always-on-agents-shared/agent-avatar";
 import type { DraftAgent } from "../always-on-agents-shared/fixtures";
-import { useDraftCopy } from "../always-on-parity-shared/locale";
+import { useDraftCopy } from "../always-on-parity-shared/hooks/use-draft-copy";
 import { DESKTOP_APPS_COPY } from "./copy";
 
 export function ActivityStrip({
