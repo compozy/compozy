@@ -73,7 +73,8 @@ func (b *Bound) valid() bool {
 }
 func (g *Grant) valid() bool {
 	return g.SessionID != "" && g.WorkspaceID != "" && g.ProfileID != "" && g.Agent != "" && g.Depth > 0 && g.Level.Rank() >= 0 &&
-		approvalRank(g.Approvals) >= 0 && g.Tools.valid() &&
+		approvalRank(g.Approvals) >= 0 &&
+		g.Tools.valid() &&
 		g.Skills.valid() &&
 		g.MCPServers.valid()
 }

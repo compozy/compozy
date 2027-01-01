@@ -236,3 +236,137 @@ func TestTargetProtocol(t *testing.T) {
 		}
 	})
 }
+
+type childRecorder struct {
+	creates, prompts, stops int
+	result                  Result
+}
+
+func (r *childRecorder) Create(context.Context, *Child) error            { r.creates++; return nil }
+func (r *childRecorder) Prompt(context.Context, *Child) error            { r.prompts++; return nil }
+func (r *childRecorder) Observe(context.Context, string) (Result, error) { return r.result, nil }
+func (r *childRecorder) Stop(context.Context, string) error              { r.stops++; return nil }
+func (r *childRecorder) Resume(context.Context, string) error            { return nil }
+
+type directSlots struct{ Slots }
+
+func (directSlots) BeginSlot(ctx context.Context, _, _ string, _ int) (context.Context, func(), error) {
+	return ctx, func() {}, nil
+}
+
+func TestTargetRecovery(t *testing.T) {
+	t.Parallel()
+	t.Run("Should serialize start and cancel between child creation and prompt admission (UT-046)", func(t *testing.T) {
+		t.Parallel()
+		target, owner, call := testTarget(t)
+		e := preparedEntry(t, target, owner, call)
+		child := &childRecorder{}
+		target.Children = child
+		target.Slots = directSlots{}
+		ctx := t.Context()
+		e.progress.Files = true
+		e.progress.Checked = true
+		if err := target.save(ctx, e, starting, false); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := target.step(ctx, "source", call.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := target.Handle(ctx, owner, cancelOp, call, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := target.Recover(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := target.advance(ctx, "source", call.ID); err != nil {
+			t.Fatal(err)
+		}
+		if child.creates != 1 || child.prompts != 0 || child.stops != 1 {
+			t.Fatalf("unexpected work: %+v", child)
+		}
+	})
+	t.Run("Should reuse the saved identifiers across each target restart (UT-018, UT-046)", func(t *testing.T) {
+		t.Parallel()
+		target, owner, call := testTarget(t)
+		e := preparedEntry(t, target, owner, call)
+		child := &childRecorder{result: Result{Status: store.SubagentStatusRunning}}
+		target.Children = child
+		target.Slots = directSlots{}
+		ctx := t.Context()
+		e.progress.Files = true
+		if err := target.save(ctx, e, starting, false); err != nil {
+			t.Fatal(err)
+		}
+		for range 5 {
+			if err := target.Recover(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := target.step(ctx, "source", call.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := target.load(ctx, "source", call.ID)
+		if err != nil || got.row.Phase != running || got.row.SessionID != e.row.SessionID || got.progress.MessageID != e.progress.MessageID ||
+			child.creates != 1 ||
+			child.prompts != 1 {
+			t.Fatalf("restart: %+v %v", child, err)
+		}
+	})
+	t.Run("Should stop only at the 24 hour boundary and retain the session (UT-031)", func(t *testing.T) {
+		t.Parallel()
+		target, owner, call := testTarget(t)
+		now := time.Now().UTC()
+		target.Now = func() time.Time { return now }
+		e := preparedEntry(t, target, owner, call)
+		child := &childRecorder{result: Result{Status: store.SubagentStatusRunning}}
+		target.Children = child
+		e.progress.Child = true
+		e.progress.Prompt = true
+		ctx := t.Context()
+		if err := target.save(ctx, e, running, true); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(24*time.Hour - time.Minute)
+		if err := target.advance(ctx, "source", call.ID); err != nil || child.stops != 0 {
+			t.Fatalf("premature stop: %v", err)
+		}
+		now = now.Add(time.Minute)
+		if err := target.advance(ctx, "source", call.ID); err != nil {
+			t.Fatal(err)
+		}
+		got, err := target.load(ctx, "source", call.ID)
+		if err != nil || child.stops != 1 || got.row.SessionID != e.row.SessionID ||
+			got.state.Status != store.SubagentStatusCanceled {
+			t.Fatalf("expiry: %+v %v", got, err)
+		}
+	})
+	t.Run("Should retain an earlier result across a stop and restart (UT-020)", func(t *testing.T) {
+		t.Parallel()
+		target, owner, call := testTarget(t)
+		e := preparedEntry(t, target, owner, call)
+		child := &childRecorder{result: Result{Status: store.SubagentStatusCompleted, Text: "original"}}
+		target.Children = child
+		e.progress.Prompt = true
+		ctx := t.Context()
+		if err := target.save(ctx, e, running, true); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if _, err := target.Handle(ctx, owner, cancelOp, call, nil); err != nil {
+				t.Fatal(err)
+			}
+			child.result.Text = "another"
+			if err := target.Recover(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		row, err := target.DB.TargetDelegation(ctx, "source", call.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var result Result
+		if err := decode(row.ResultJson, &result); err != nil || result.Text != "original" || child.stops != 0 {
+			t.Fatalf("result: %+v %v", result, err)
+		}
+	})
+}

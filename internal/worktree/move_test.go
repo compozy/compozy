@@ -888,6 +888,31 @@ func TestMoveRawBytes(t *testing.T) {
 
 func TestMoveDeferredSetup(t *testing.T) {
 	t.Parallel()
+	t.Run("Should refuse a command added after checkout below full access (UT-022)", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		settings := config.DefaultWorktreesConfig()
+		s := f.service(f.runner, settings)
+		ctx := t.Context()
+		head := f.git(f.target, "rev-parse", "HEAD")
+		item, err := s.CreateSubagentWorktree(
+			ctx,
+			f.ws.ID,
+			head,
+			CreateOptions{ProfileID: testWorktreeProfileID, Name: "limited"},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		settings.SetupCommand = "echo started > setup.log"
+		s.Reconfigure(settings, f.ws.WorktreesRoot)
+		if err := s.RunDelegationSetup(ctx, f.ws.ID, item.ID, false, nil); err == nil {
+			t.Fatal("setup accepted")
+		}
+		if _, err := os.Stat(filepath.Join(item.Path, "setup.log")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("setup ran: %v", err)
+		}
+	})
 	for _, tc := range []struct {
 		name  string
 		fails bool

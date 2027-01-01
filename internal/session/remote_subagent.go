@@ -144,13 +144,18 @@ func (m *Manager) StopRemoteChild(ctx context.Context, id string) error {
 	} else if err != nil {
 		return err
 	}
-	descendants := m.subagentService().OnParentStopped(ctx, id)
+	var descendants error
+	if service, ok := m.subagentService().(*subagentService); ok {
+		descendants = service.stopDelegateTree(ctx, id)
+	} else {
+		descendants = m.subagentService().OnParentStopped(ctx, id)
+	}
 	quota := m.CancelStoppedSessionQuotaWaits(ctx, id)
 	stop := m.Stop(ctx, id)
 	if errors.Is(stop, ErrSessionNotActive) || errors.Is(stop, ErrSessionNotFound) {
 		stop = nil
 	}
-	return errors.Join(descendants, quota, stop)
+	return errors.Join(descendants, quota, stop, m.clearRemoteInputs(ctx, id))
 }
 
 type remoteOwners struct{ rows, children map[string]bool }
@@ -204,4 +209,19 @@ func (m *Manager) ResumeRemoteChild(ctx context.Context, id string) error {
 		return err
 	}
 	return r.ResumeChild(ctx, &store.SessionSubagent{ChildSessionID: &id})
+}
+
+func (m *Manager) clearRemoteInputs(ctx context.Context, id string) error {
+	if m.inputQueue == nil {
+		return nil
+	}
+	turn, err := m.newPromptTurnID()
+	if err != nil {
+		return err
+	}
+	_, err = m.inputQueue.Clear(
+		ctx,
+		store.SessionInputClearRequest{SessionID: id, TurnID: turn, ActorKind: LinkProvenanceAgent, ActorID: id},
+	)
+	return err
 }

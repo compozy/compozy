@@ -18,7 +18,8 @@ func (m *Manager) normalizeCreateOptsLineage(
 ) (*store.SessionLineage, error) {
 	if opts.remoteDelegation {
 		by := opts.Creator.StartedBy
-		if sessionType != SessionTypeSpawned || by.Kind != remoteComputerSenderKind || by.ComputerID == "" || by.SessionID == "" ||
+		if sessionType != SessionTypeSpawned || by.Kind != remoteComputerSenderKind || by.ComputerID == "" ||
+			by.SessionID == "" ||
 			opts.Creator.Limits == nil ||
 			!opts.Lineage.RemoteSubagentRoot(sessionID) {
 			return nil, ErrValidation
