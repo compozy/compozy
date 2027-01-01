@@ -848,7 +848,7 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 	)
 
 	t.Run(
-		"Should hand crash-before-row to restart recovery and crash-after-row-before-event to quota wait (UT-035)",
+		"Should assign each interrupted turn to one recovery path before and after the wait row (UT-035, IT-016)",
 		func(t *testing.T) {
 			t.Parallel()
 			ctx := testutil.Context(t)
@@ -1030,6 +1030,11 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 				active, ok := restarted.Get(sAfterRow.ID)
 				return done && ok && !active.IsPrompting()
 			})
+			resumeMu.Lock()
+			defer resumeMu.Unlock()
+			if len(resumedMessages) != 1 || resumedMessages[0] != "work interrupted after row" {
+				t.Fatalf("unexpected recovery prompts: %q", resumedMessages)
+			}
 		},
 	)
 
@@ -4525,13 +4530,14 @@ func TestQuotaWaitWorkerLifetimeExactShift(t *testing.T) {
 func TestQuotaWaitTemporaryModelIntegration(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name                           string
-		direct, unknown, restart, stop bool
+		name                                 string
+		direct, unknown, restart, stop, free bool
 	}{
 		{name: "Should continue on a direct route and return at reset", direct: true},
 		{name: "Should return after a pool with no reset opens", unknown: true},
 		{name: "Should reopen on the earliest reserve after restart", restart: true},
 		{name: "Should keep the operator stop after every pool opens", stop: true},
+		{name: "Should prefer a free proxy account over the reserve", free: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -4551,6 +4557,9 @@ func TestQuotaWaitTemporaryModelIntegration(t *testing.T) {
 				}
 				if tc.unknown {
 					primary.Status, primary.ReopensAt = ProviderPoolNoAccount, nil
+				}
+				if tc.free {
+					primary.Status, primary.AccountsAvailable = ProviderPoolOpen, 1
 				}
 				pools.Set("claude", "", primary)
 			}
@@ -4601,6 +4610,13 @@ func TestQuotaWaitTemporaryModelIntegration(t *testing.T) {
 				collectEvents(t, stream)
 			}
 			prompt("review once")
+			if tc.free {
+				rows, err := m.inputQueue.PendingQuotaWaits(ctx, id)
+				if err != nil || len(rows) != 0 || calls.Load() != 1 || s.Info().LimitFallback != nil {
+					t.Fatalf("unexpected reserve with an open account: (%+v, %v)", rows, err)
+				}
+				return
+			}
 			if tc.stop || tc.restart {
 				rows, err := m.inputQueue.PendingQuotaWaits(ctx, id)
 				if err != nil || len(rows) != 1 || !limitSelectionPending(rows[0].QuotaWait) ||

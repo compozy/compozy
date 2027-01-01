@@ -182,11 +182,12 @@ func (m *Manager) markLimitChange(ctx context.Context, s *Session, turn string, 
 	e := change.episode
 	from, to := e.Original, e.Selected
 	reason := InputHeldProviderLimit
-	summary := fmt.Sprintf("%s reached its limit. This conversation continues on %s.", from.Provider, to.Model)
+	summary := fmt.Sprintf("%s reached its limit. This conversation continues on %s/%s.",
+		from.Provider, to.Provider, to.Model)
 	if change.returning {
 		from, to = to, from
 		reason = "provider_limit_return"
-		summary = fmt.Sprintf("The conversation returned to %s after the provider limit.", to.Model)
+		summary = fmt.Sprintf("The conversation returned to %s/%s after the provider limit.", to.Provider, to.Model)
 	}
 	evidence := map[string]any{
 		"reason": reason, "provider": to.Provider, "model": to.Model,
