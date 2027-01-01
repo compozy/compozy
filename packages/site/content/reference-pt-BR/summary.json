@@ -1,4 +1,6 @@
 {
+    "List the last 200 memory changes (experimental)": "Listar as últimas 200 alterações da memória (experimental)",
+    "Undo one memory change (operator only) (experimental)": "Desfazer uma alteração da memória (somente operador) (experimental)",
     "List project declarations and their approval states": "Listar as declarações do projeto e seus estados de aprovação",
     "Approve the reviewed version of a project declaration": "Aprovar a versão revisada de uma declaração do projeto",
     "Revoke approval for a project declaration": "Revogar a aprovação de uma declaração do projeto",

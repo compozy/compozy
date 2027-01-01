@@ -3,7 +3,7 @@ package spec
 import "github.com/compozy/compozy/internal/api/contract"
 
 func agentMemoryOperations() []OperationSpec {
-	operations := make([]OperationSpec, 0, 12)
+	operations := make([]OperationSpec, 0, 14)
 	for _, item := range []struct {
 		method, suffix, id, summary string
 		request, response           any
@@ -45,6 +45,8 @@ func agentMemoryOperations() []OperationSpec {
 			httpMethodPost, "/validate", "validateAgentMemory", "Validate proposed memory content",
 			contract.AgentMemoryValidateRequest{}, contract.AgentMemoryValidateResponse{},
 		},
+		{httpMethodGet, "/changes", "listAgentMemoryChanges", "List the last 200 memory changes", nil, contract.AgentMemoryChangesResponse{}},
+		{httpMethodPost, agentMemoryUndoSuffix, "undoAgentMemoryChange", "Undo one memory change (operator only)", nil, contract.AgentMemoryDocument{}},
 		{
 			httpMethodGet, "/history", "listAgentMemoryHistory", "List the last fifty memory revisions",
 			nil, contract.AgentMemoryHistoryResponse{},
@@ -55,6 +57,9 @@ func agentMemoryOperations() []OperationSpec {
 		},
 	} {
 		params := []ParameterSpec{pathParam("name", "Agent name")}
+		if item.suffix == agentMemoryUndoSuffix {
+			params = append(params, pathParam("id", "Memory change ID"))
+		}
 		if item.suffix == agentMemoryEntrySuffix {
 			params = append(params, pathParam("entry_digest", "Digest of the current or archived note"))
 		}
@@ -76,6 +81,7 @@ func agentMemoryOperations() []OperationSpec {
 	return operations
 }
 
+const agentMemoryUndoSuffix = "/changes/{id}/undo"
 const agentMemoryEntriesSuffix = "/entries"
 const agentMemoryEntrySuffix = agentMemoryEntriesSuffix + "/{entry_digest}"
 

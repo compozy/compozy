@@ -159,7 +159,7 @@ func (s *Store) rollback(key Key, revision string, guardRules bool) (Document, e
 			}
 		}
 		return "", os.ErrNotExist
-	}, false, guardRules)
+	}, false, guardRules, kindRollback)
 }
 
 func (s *Store) Retire(key Key, now time.Time) error {
@@ -167,6 +167,11 @@ func (s *Store) Retire(key Key, now time.Time) error {
 	dir, err := s.directory(key)
 	if err != nil {
 		return err
+	}
+	if s.ledger != nil {
+		if err := s.ledger.RetireMemory(key); err != nil {
+			return err
+		}
 	}
 	target := dir + ".retired-" + now.UTC().Format("20060102T150405.000000000Z")
 	if _, err := os.Lstat(target); err == nil {

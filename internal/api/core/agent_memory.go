@@ -19,6 +19,8 @@ func (h *BaseHandlers) RegisterAgentMemoryRoutes(agents gin.IRouter) {
 		{http.MethodPost, agentMemoryEntriesRoute, "add"}, {http.MethodPatch, agentMemoryEntriesRoute, "replace"},
 		{http.MethodDelete, agentMemoryEntriesRoute, "remove"}, {http.MethodPost, "/:name/memory/search", "search"},
 		{http.MethodPost, "/:name/memory/validate", "validate"}, {http.MethodGet, "/:name/memory/history", "history"},
+		{http.MethodGet, "/:name/memory/changes", memoryOpChanges},
+		{http.MethodPost, "/:name/memory/changes/:id/undo", memoryOpUndo},
 		{http.MethodPost, "/:name/memory/rollback", "rollback"},
 		{http.MethodGet, "/:name/memory/archive", "archive"},
 		{http.MethodPatch, agentMemoryEntriesRoute + "/:entry_digest", memoryOpEdit},
@@ -78,9 +80,9 @@ func (h *BaseHandlers) agentMemoryTarget(c *gin.Context) (agentmemory.Key, strin
 }
 
 func (h *BaseHandlers) agentMemoryOperation(c *gin.Context, operation string) {
-	if (operation == memoryOpEdit || operation == memoryOpForget) && !projectOperator(c) {
+	if (operation == memoryOpEdit || operation == memoryOpForget || operation == memoryOpUndo) && !projectOperator(c) {
 		c.JSON(http.StatusForbidden, contract.ErrorPayload{
-			Code: personOnlyErrorCode, Error: "Only the operator can edit or forget a memory entry.",
+			Code: personOnlyErrorCode, Error: "Only the operator can edit, forget or undo a memory entry.",
 		})
 		return
 	}
@@ -121,6 +123,11 @@ func (h *BaseHandlers) performAgentMemoryOperation(
 		}
 	case memoryOpForget:
 		result, err = h.AgentMemory.ForgetEntry(key, c.Param("entry_digest"))
+	case memoryOpChanges:
+		changes, err := h.AgentMemory.Changes(key)
+		return agentMemoryChangesPayload(changes), err
+	case memoryOpUndo:
+		return h.AgentMemory.Undo(key, c.Param("id"))
 	case "history":
 		var revisions []agentmemory.Revision
 		revisions, err = h.AgentMemory.History(key)
@@ -204,6 +211,9 @@ func (h *BaseHandlers) addAgentMemory(
 ) (agentmemory.Document, error) {
 	switch req.Kind {
 	case "", agentmemory.KindNote:
+		if agentCaller {
+			return h.AgentMemory.AsAgent().Add(key, time.Now(), source, req.Text, req.Until)
+		}
 		return h.AgentMemory.Add(key, time.Now(), source, req.Text, req.Until)
 	case agentmemory.KindRule:
 		if agentCaller {
@@ -224,7 +234,9 @@ func (h *BaseHandlers) respondAgentMemoryError(c *gin.Context, err error) {
 		status = http.StatusUnprocessableEntity
 	}
 	switch {
-	case errors.Is(err, agentmemory.ErrConflict):
+	case errors.Is(err, agentmemory.ErrConflict),
+		errors.Is(err, agentmemory.ErrChangedAgain),
+		errors.Is(err, agentmemory.ErrAlreadyBack):
 		status = http.StatusConflict
 	case errors.Is(err, agentmemory.ErrRuleProtected):
 		status = http.StatusForbidden
@@ -239,6 +251,10 @@ func (h *BaseHandlers) respondAgentMemoryError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, agentmemory.ErrConflict):
 		code = "agent_memory_conflict"
+	case errors.Is(err, agentmemory.ErrChangedAgain):
+		code = "memory_changed_again"
+	case errors.Is(err, agentmemory.ErrAlreadyBack):
+		code = "memory_already_back"
 	case errors.Is(err, agentmemory.ErrBudgetExceeded):
 		code = "agent_memory_budget_exceeded"
 	case errors.Is(err, agentmemory.ErrEntryTooLarge):
@@ -270,6 +286,8 @@ func (e agentMemoryRouteError) DiagnosticCode() string { return e.code }
 const (
 	agentMemoryEntriesRoute = "/:name/memory/entries"
 	memoryOpRead            = "read"
+	memoryOpUndo            = "undo"
+	memoryOpChanges         = "changes"
 	memoryOpEdit            = "edit"
 	memoryOpForget          = "forget"
 )

@@ -53,6 +53,7 @@ type memoryUpkeep struct {
 	workers *ownedWorkerGroup
 	store   *agentmemory.Store
 	runner  backgroundmodel.Runner
+	propose agentmemory.Propose
 	prune   func(context.Context, time.Time, *agentmemory.Store) error
 	resolve func(context.Context, string) (agentmemory.Key, bool, error)
 
@@ -81,13 +82,14 @@ func startMemoryUpkeep(
 	ctx context.Context, state *bootState, cleanup *bootCleanup,
 	env *instanceCheckEnvironment, records *followups.Service,
 ) {
-	if state.backgroundModel == nil {
+	if state.agentMemory == nil {
 		return
 	}
 	definitions := env.definitions
 	workerCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	w := &memoryUpkeep{
 		prune:   env.instances.PruneMemoryRemovals,
+		propose: memoryPairProposer(state, env),
 		store:   state.agentMemory,
 		runner:  state.backgroundModel,
 		workers: newOwnedWorkerGroup(cancel),
@@ -110,7 +112,9 @@ func startMemoryUpkeep(
 		},
 	}
 	state.runtimeWorkers.memoryUpkeep = w
-	bindOperatorTurns(w, env.sessions)
+	if w.runner != nil {
+		bindOperatorTurns(w, env.sessions)
+	}
 	cleanup.add(func(ctx context.Context) error { return stopOwnedWorker(ctx, "memory upkeep", w.workers) })
 	complete, ok := w.workers.Begin()
 	if !ok {
@@ -134,7 +138,7 @@ func (w *memoryUpkeep) run(ctx context.Context) {
 		now := time.Now()
 		if !now.Before(sweep) {
 			if w.store != nil {
-				if err := w.store.Sweep(ctx, now); err != nil && ctx.Err() == nil {
+				if err := w.store.Daily(ctx, now, w.propose); err != nil && ctx.Err() == nil {
 					w.warn(ctx, "daemon: could not update all memory files", "", err)
 				}
 			}
@@ -143,7 +147,10 @@ func (w *memoryUpkeep) run(ctx context.Context) {
 			}
 			sweep = now.Add(24 * time.Hour)
 		}
-		delay := w.runDue(ctx, now)
+		delay := 24 * time.Hour
+		if w.runner != nil {
+			delay = w.runDue(ctx, now)
+		}
 		timer.Reset(min(time.Until(now.Add(delay)), time.Until(sweep)))
 	}
 }

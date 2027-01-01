@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -34,6 +35,27 @@ func TestAgentMemoryRoutes(t *testing.T) {
 	}
 	fixture.Handlers.RegisterAgentMemoryRoutes(fixture.Engine.Group("/agents"))
 	const base = "/agents/coder/memory"
+	// IT-029: refuse every agent identity before the route reads a change.
+	t.Run("Should reserve undo for a person", func(t *testing.T) {
+		for _, header := range []string{agentidentity.HeaderSessionID, agentidentity.HeaderShellSession} {
+			request := httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				base+"/changes/chg_unknown/undo",
+				http.NoBody,
+			)
+			request.Header.Set(header, "session")
+			recorder := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(recorder, request)
+			if recorder.Code != http.StatusForbidden || !strings.Contains(recorder.Body.String(), "person_only") {
+				t.Fatalf("undo with %s: %d %s", header, recorder.Code, recorder.Body.String())
+			}
+		}
+		response := performRequest(t, fixture.Engine, http.MethodGet, base+"/changes", nil)
+		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"changes":[]`) {
+			t.Fatalf("changes: %d %s", response.Code, response.Body.String())
+		}
+	})
 	t.Run("Should deny agent and shell callers before a digest lookup", func(t *testing.T) {
 		for _, header := range []string{agentidentity.HeaderSessionID, agentidentity.HeaderShellSession} {
 			for _, method := range []string{http.MethodPatch, http.MethodDelete} {
@@ -82,7 +104,10 @@ func TestAgentMemoryRoutes(t *testing.T) {
 		old := "/entries/" + doc.Entries[0].EntryDigest
 		edited := read(http.MethodPatch, old, `{"text":"new instruction"}`)
 		if len(edited.Entries) != 2 || !strings.Contains(edited.Entries[0].Text, "new instruction") ||
-			edited.Entries[1] != doc.Entries[1] || edited.Entries[0].EntryDigest == doc.Entries[0].EntryDigest {
+			!reflect.DeepEqual(
+				edited.Entries[1],
+				doc.Entries[1],
+			) || edited.Entries[0].EntryDigest == doc.Entries[0].EntryDigest {
 			t.Fatalf("edited entries = %+v", edited.Entries)
 		}
 		stale := performRequest(t, fixture.Engine, http.MethodDelete, base+old, nil)
@@ -90,7 +115,7 @@ func TestAgentMemoryRoutes(t *testing.T) {
 			t.Fatalf("stale delete: %d %s", stale.Code, stale.Body.String())
 		}
 		current := read(http.MethodDelete, "/entries/"+edited.Entries[0].EntryDigest, "")
-		if len(current.Entries) != 1 || current.Entries[0] != doc.Entries[1] {
+		if len(current.Entries) != 1 || !reflect.DeepEqual(current.Entries[0], doc.Entries[1]) {
 			t.Fatalf("remaining entries = %+v", current.Entries)
 		}
 		if archive := read(http.MethodGet, "/archive", ""); len(archive.Entries) != 0 {

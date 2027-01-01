@@ -135,12 +135,11 @@ func (s *Store) Load(key Key) (string, error) {
 		return "", err
 	}
 	if archived != "" {
-		doc, err := s.save(dir, content, kept, archived)
+		err := s.saveUpdate(key, dir, content, kept, kept, archived, &Record{Author: daemon, Kind: kindArchive})
 		if err != nil {
 			return "", err
 		}
-		s.refreshIndex(key, dir)
-		return redact.String(doc.Content), nil
+		return redact.String(kept), nil
 	}
 	return redact.String(kept), nil
 }
@@ -155,16 +154,19 @@ func (s *Store) write(key Key, content, expectedDigest string, guardRules bool) 
 			return "", ErrConflict
 		}
 		return content, nil
-	}, false, guardRules)
+	}, false, guardRules, "")
 }
 
 func (s *Store) Add(key Key, now time.Time, scope, text, until string) (Document, error) {
+	return s.add(key, now, scope, text, until, false)
+}
+func (s *Store) add(key Key, now time.Time, scope, text, until string, asAgent bool) (Document, error) {
 	entry, err := FormatEntry(now, scope, text, until)
 	if err != nil {
 		return Document{}, err
 	}
 	return s.update(
-		key, func(old string) (string, error) { return join(append(lines(old), entry)), nil }, true, false,
+		key, func(old string) (string, error) { return join(append(lines(old), entry)), nil }, true, asAgent, "",
 	)
 }
 
@@ -185,14 +187,14 @@ func (s *Store) AddRule(key Key, text string) (Document, error) {
 		return Document{}, err
 	}
 	return s.update(
-		key, func(old string) (string, error) { return join(append(lines(old), entry)), nil }, false, false,
+		key, func(old string) (string, error) { return join(append(lines(old), entry)), nil }, false, false, "",
 	)
 }
 
 // update applies one change under the key lock. guardRules refuses a result whose
 // operator rules differ from the current ones: the single check behind every agent write.
 func (s *Store) update(
-	key Key, change func(string) (string, error), tool, guardRules bool,
+	key Key, change func(string) (string, error), tool, guardRules bool, kind string,
 ) (Document, error) {
 	defer s.lock(key)()
 	dir, err := s.prepare(key)
@@ -212,67 +214,35 @@ func (s *Store) update(
 	if err != nil {
 		return Document{}, err
 	}
+	author := operator
 	if guardRules {
-		before, _ := Split(old)
-		after, _ := Split(content)
-		if !slices.Equal(before, after) {
+		author = agent
+		if !slices.Equal(rawRules(old), rawRules(content)) {
 			return Document{}, ErrRuleProtected
 		}
 	}
-	kept, archived, err := Overflow(redact.String(content))
+	content = redactUpdate(old, content)
+	kept, archived, err := Overflow(content)
 	if err != nil {
 		return Document{}, err
 	}
-	if !guardRules {
-		if err := s.beginRemoval(key, old, content, kept); err != nil {
-			return Document{}, err
-		}
-	}
-	doc, err := s.save(dir, old, kept, archived)
-	if err != nil {
+	if err := s.saveUpdate(key, dir, old, content, kept, archived, &Record{Author: author, Kind: kind}); err != nil {
 		return Document{}, err
 	}
-	if _, err := s.prepare(key); err != nil {
-		return Document{}, err
-	}
-	s.refreshIndex(key, dir)
-	return s.describe(key, doc.Content)
+	return s.describe(key, kept)
 }
 
-func (s *Store) save(dir, old, kept, archived string) (Document, error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return Document{}, err
-	}
-	if err := saveRevision(dir, redact.String(old)); err != nil {
-		return Document{}, err
-	}
-	if archived != "" {
-		path := filepath.Join(dir, "archive.md")
-		previous, err := readFile(path)
-		if err != nil {
-			return Document{}, err
-		}
-		if err := fileutil.AtomicWriteFile(
-			path,
-			[]byte(redact.String(join(append(lines(previous), lines(archived)...)))),
-			0o600,
-		); err != nil {
-			return Document{}, err
+func rawRules(content string) []string {
+	return slices.DeleteFunc(lines(content), func(line string) bool { return !IsRule(line) })
+}
+
+func redactUpdate(old, content string) string {
+	rules := rawRules(old)
+	rows := strings.Split(content, "\n")
+	for i, line := range rows {
+		if !IsRule(line) || !slices.Contains(rules, line) {
+			rows[i] = redact.String(line)
 		}
 	}
-	// Never rewrite an existing rule during automatic maintenance.
-	keptLines := strings.Split(kept, "\n")
-	for i, line := range keptLines {
-		if !IsRule(line) {
-			keptLines[i] = redact.String(line)
-		}
-	}
-	kept = strings.Join(keptLines, "\n")
-	if err := fileutil.AtomicWriteFile(filepath.Join(dir, "MEMORY.md"), []byte(kept), 0o600); err != nil {
-		return Document{}, err
-	}
-	if err := saveRevision(dir, redact.String(kept)); err != nil {
-		return Document{}, err
-	}
-	return document(kept), nil
+	return strings.Join(rows, "\n")
 }

@@ -28,6 +28,7 @@ var singleResultAgent = map[toolspkg.ToolID]SingleResultReason{
 	toolspkg.ToolIDAgentMemoryAdd:                SingleResultMinimal,
 	toolspkg.ToolIDAgentMemoryRemove:             SingleResultMinimal,
 	toolspkg.ToolIDAgentMemoryReplace:            SingleResultMinimal,
+	toolspkg.ToolIDAgentMemoryChanges:            SingleResultContent,
 	toolspkg.ToolIDAgentMemorySearch:             SingleResultContent,
 	toolspkg.ToolIDAgentSkillPropose:             SingleResultMinimal,
 	toolspkg.ToolIDAgentSkillReviews:             SingleResultCallerBounded,

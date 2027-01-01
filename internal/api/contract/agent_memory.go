@@ -8,12 +8,18 @@ type AgentMemoryBudget struct {
 	MaxBytes int `json:"max_bytes"`
 }
 
+type AgentMemorySource struct {
+	SessionID string `json:"session_id"`
+	TurnID    string `json:"turn_id"`
+}
+
 type AgentMemoryEntry struct {
-	EntryDigest string `json:"entry_digest"`
-	Text        string `json:"text"`
-	Learned     bool   `json:"learned"`
-	SessionID   string `json:"session_id,omitempty"`
-	TurnID      string `json:"turn_id,omitempty"`
+	Sources     []AgentMemorySource `json:"sources,omitempty"`
+	EntryDigest string              `json:"entry_digest"`
+	Text        string              `json:"text"`
+	Learned     bool                `json:"learned"`
+	SessionID   string              `json:"session_id,omitempty"`
+	TurnID      string              `json:"turn_id,omitempty"`
 }
 
 type AgentMemoryEditRequest struct {
@@ -84,4 +90,22 @@ type AgentMemoryHistoryResponse struct {
 }
 type AgentMemoryRollbackRequest struct {
 	Revision string `json:"revision"`
+}
+
+type AgentMemoryChangesResponse struct {
+	Changes []AgentMemoryChange `json:"changes"`
+}
+
+type AgentMemoryChange struct {
+	ID            string   `json:"id"`
+	CreatedAt     int64    `json:"created_at"`
+	Author        string   `json:"author"                enum:"operator,agent,daemon"`
+	Kind          string   `json:"kind"                  enum:"add,edit,remove,archive,merge,rollback,undo"`
+	Before        []string `json:"before"`
+	After         []string `json:"after"`
+	ArchiveBefore []string `json:"archive_before"`
+	ArchiveAfter  []string `json:"archive_after"`
+	CanUndo       bool     `json:"can_undo"`
+	Undone        bool     `json:"undone"`
+	UndoReason    string   `json:"undo_reason,omitempty" enum:"memory_changed_again,memory_already_back,agent_memory_budget_exceeded"`
 }

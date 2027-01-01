@@ -86,19 +86,18 @@ func (s *Store) Learn(key Key, now time.Time, sessionID, operator string, propos
 	if err != nil {
 		return err
 	}
-	source.PendingReplace = &proposal.Replace
-	if err := s.ledger.CommitMemoryOrigin(key, "", digest(entry), source); err != nil {
+	sources, err := s.sources(key)
+	if err != nil {
 		return err
 	}
-	if _, err = s.save(dir, old, kept, archived); err != nil {
-		return err
+	r := Record{Author: daemon, Kind: "add", Sources: newSources()}
+	id := digest(entry)
+	r.Sources.set(sources, id, []Source{source})
+	if proposal.Replace != "" {
+		r.Kind = "edit"
+		r.Sources.move(sources, proposal.Replace, id)
 	}
-	source.PendingReplace = nil
-	if err := s.ledger.CommitMemoryOrigin(key, proposal.Replace, digest(entry), source); err != nil {
-		return err
-	}
-	s.refreshIndex(key, dir)
-	return nil
+	return s.saveUpdate(key, dir, old, join(all), kept, archived, &r)
 }
 
 // Recover a stop on either side of the atomic Markdown write. Never assign an
@@ -219,6 +218,12 @@ func (s *Store) pruneIndex(ctx context.Context, root string) error {
 
 // Sweep visits existing memory directories only. It never follows a symlink or visits revisions.
 func (s *Store) Sweep(ctx context.Context, now time.Time) error {
+	return s.sweep(ctx, now, nil, false)
+}
+func (s *Store) Daily(ctx context.Context, now time.Time, propose Propose) error {
+	return s.sweep(ctx, now, propose, true)
+}
+func (s *Store) sweep(ctx context.Context, now time.Time, propose Propose, tidy bool) error {
 	root := filepath.Join(s.home, "agent-memory")
 	failures := []error{s.pruneIndex(ctx, root)}
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
@@ -246,6 +251,10 @@ func (s *Store) Sweep(ctx context.Context, now time.Time) error {
 			key := Key{ProfileID: parts[0], Origin: parts[1], Agent: parts[2]}
 			if err := s.ArchiveExpired(key, now); err != nil {
 				failures = append(failures, err)
+			} else if tidy {
+				if err := s.Tidy(ctx, key, now, propose); err != nil {
+					failures = append(failures, err)
+				}
 			}
 		}
 		return filepath.SkipDir

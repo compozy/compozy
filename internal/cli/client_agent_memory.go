@@ -31,6 +31,14 @@ func (c *daemonClient) AgentMemory(
 			body = mutation.edit
 		}
 	}
+	if operation == agentMemoryUndoOperation {
+		id, ok := body.(string)
+		if !ok || !strings.HasPrefix(id, "chg_") || strings.ContainsAny(id, "/\\") {
+			return nil, cliErrorf("Invalid memory change ID.")
+		}
+		path += "/" + url.PathEscape(id) + "/undo"
+		body = nil
+	}
 	var response json.RawMessage
 	path = "/api/agents/" + url.PathEscape(strings.TrimSpace(name)) + "/memory" + path
 	if err := c.doJSON(ctx, method, path, agentValues(query), body, &response); err != nil {
@@ -61,6 +69,10 @@ func agentMemoryRoute(operation string) (string, string, error) {
 		return http.MethodPost, "/search", nil
 	case cliValidateVerb:
 		return http.MethodPost, "/validate", nil
+	case agentMemoryChangesOperation:
+		return http.MethodGet, "/changes", nil
+	case agentMemoryUndoOperation:
+		return http.MethodPost, "/changes", nil
 	case agentMemoryHistoryOperation:
 		return http.MethodGet, "/history", nil
 	case agentMemoryRollbackOperation:
