@@ -2097,11 +2097,11 @@ func TestProviderProxyQuotaWaitProxyOffTransitions(t *testing.T) {
 }
 
 // Invariant: loop runs, automation act turns, and internal role sessions never create quota wait rows,
-// while a running user session whose agent has a fallback_chain waits on the pool after acceptance.
+// while an agent with fallback disabled waits on the pool after acceptance.
 // Owner: session quota refusal decision table and daemon config wiring (IT-011).
 func TestProviderProxyQuotaWaitExclusionsAndFallbackChain(t *testing.T) {
 	t.Run(
-		"Should exclude loop, automation act, and internal role sessions while letting fallback_chain user sessions wait [IT-011]",
+		"Should retain proxy waits with limit fallback off and exclude managed turns [IT-011, IT-016]",
 		func(t *testing.T) {
 			t.Parallel()
 			ctx := testutil.Context(t)
@@ -2126,6 +2126,7 @@ func TestProviderProxyQuotaWaitExclusionsAndFallbackChain(t *testing.T) {
 			})
 
 			cfg := seedQuotaWaitConfig(t, home, reg, func(c *compozyconfig.Config) {
+				c.Session.ProviderFallback.OnLimit = false
 				c.Agents.Overrides = map[string]compozyconfig.AgentOverride{
 					reg.AgentName: {
 						FallbackChain: []compozyconfig.RoleFallback{{Provider: "codex", Model: "gpt-5"}},
@@ -2896,4 +2897,37 @@ func TestProviderProxyAccountRecheckResumesWaitingSession(t *testing.T) {
 			}
 		},
 	)
+}
+
+// IT-016. Rotation and Swarm members inherit the original runtime while the instance shows the reserve.
+func TestQuotaWaitRuntimeInheritance(t *testing.T) {
+	t.Parallel()
+	original := &store.SessionRuntimeSelection{Provider: "claude", Model: "primary"}
+	reserve := &store.SessionRuntimeSelection{Provider: "codex", Model: "reserve"}
+	info := &session.Info{
+		Provider:      reserve.Provider,
+		Model:         reserve.Model,
+		RuntimeStatus: session.RuntimeStatusReady,
+		LimitFallback: &store.SessionLimitFallback{
+			Original:    original,
+			Selected:    reserve,
+			Reason:      "provider_limit",
+			ReturnState: "unknown",
+		},
+	}
+	var instance contract.AgentInstancePayload
+	projectInstanceMain(&instance, info)
+	payload := core.SessionPayloadFromInfo(info, 1)
+	if info.RequestedRuntime().Model != original.Model || payload.Runtime.Requested == nil ||
+		payload.Runtime.Requested.Model != original.Model || payload.Runtime.Effective == nil ||
+		payload.Runtime.Effective.Model != reserve.Model || payload.Runtime.Selected != nil {
+		t.Fatalf("runtime = %+v", payload.Runtime)
+	}
+	if instance.LimitFallback == nil || payload.LimitFallback == nil ||
+		instance.LimitFallback.From.Model != original.Model ||
+		instance.LimitFallback.To.Model != reserve.Model ||
+		instance.LimitFallback.Until != nil ||
+		*instance.LimitFallback != *payload.LimitFallback {
+		t.Fatalf("instance = %+v, session = %+v", instance.LimitFallback, payload.LimitFallback)
+	}
 }

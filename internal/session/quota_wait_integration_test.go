@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/session/inputqueue"
@@ -4467,4 +4468,203 @@ func TestQuotaWaitWorkerLifetimeExactShift(t *testing.T) {
 			}
 		},
 	)
+}
+
+// IT-016. The queue owns one continuation across restart. A reserve never becomes a personal preference.
+func TestQuotaWaitTemporaryModelIntegration(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name                           string
+		direct, unknown, restart, stop bool
+	}{
+		{name: "Should continue on a direct route and return at reset", direct: true},
+		{name: "Should return after a pool with no reset opens", unknown: true},
+		{name: "Should reopen on the earliest reserve after restart", restart: true},
+		{name: "Should keep the operator stop after every pool opens", stop: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			start := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(start)
+			reset, early := start.Add(30*time.Minute), start.Add(20*time.Minute)
+			pools := newMutableTestProviderPools()
+			var router ProviderProxyRouter
+			if !tc.direct {
+				router = newBoundTestProxyRouter("claude", "r1")
+				primary := ProviderPoolState{
+					RouteID:        "r1",
+					Status:         ProviderPoolWaiting,
+					ResumeSessions: true,
+					ReopensAt:      &reset,
+				}
+				if tc.unknown {
+					primary.Status, primary.ReopensAt = ProviderPoolNoAccount, nil
+				}
+				pools.Set("claude", "", primary)
+			}
+			if tc.restart || tc.stop {
+				pools.Set(
+					"codex",
+					"",
+					ProviderPoolState{
+						RouteID:        "r2",
+						Status:         ProviderPoolWaiting,
+						ResumeSessions: true,
+						ReopensAt:      &early,
+					},
+				)
+			}
+			h, db := newQuotaTestHarness(t, clock, pools, router)
+			installFallbackAgent(t, h, codexRoute(h))
+			m := h.manager
+			cleanupTestManager(t, m)
+			var calls atomic.Int32
+			h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				ch := make(chan acp.AgentEvent, 2)
+				if calls.Add(1) == 1 {
+					ev := quotaTestRefusal()
+					ev.SessionID, ev.TurnID, ev.Timestamp = proc.handle.SessionID, req.TurnID, clock.Now()
+					if tc.direct {
+						ev.ProviderError.RetryAt = &reset
+					}
+					ch <- ev
+				} else {
+					ch <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, TurnID: req.TurnID, Text: "done", Timestamp: clock.Now()}
+					ch <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: req.TurnID, Timestamp: clock.Now()}
+				}
+				close(ch)
+				return ch, nil
+			}
+			s, err := m.Create(ctx, &CreateOpts{AgentName: "reviewer", Workspace: h.workspaceID, Name: "limit-test"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			id := s.ID
+			prompt := func(msg string) {
+				t.Helper()
+				stream, err := m.Prompt(ctx, id, msg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				collectEvents(t, stream)
+			}
+			prompt("review once")
+			if tc.stop || tc.restart {
+				rows, err := m.inputQueue.PendingQuotaWaits(ctx, id)
+				if err != nil || len(rows) != 1 || !limitSelectionPending(rows[0].QuotaWait) ||
+					!rows[0].QuotaWait.LimitFallback.NextSelectionAt.Equal(early) {
+					t.Fatalf("pending waits = (%+v, %v)", rows, err)
+				}
+				if tc.stop {
+					if err := m.Stop(ctx, id); err != nil {
+						t.Fatal(err)
+					}
+					pools.Delete("claude", "")
+					pools.Delete("codex", "")
+					m.ProviderPoolChanged("")
+					left, err := m.inputQueue.PendingQuotaWaits(ctx, id)
+					if err != nil || len(left) != 0 || calls.Load() != 1 {
+						t.Fatalf("stopped waits = (%+v, %v)", left, err)
+					}
+					return
+				}
+				if err := m.StopWithCause(ctx, id, CauseShutdown, "daemon shutdown"); err != nil {
+					t.Fatal(err)
+				}
+				if err := m.Shutdown(ctx); err != nil {
+					t.Fatal(err)
+				}
+				m = newManagerWithHarness(
+					t,
+					h,
+					WithSessionCatalog(db),
+					WithSessionInputQueueStore(db),
+					WithNow(clock.Now),
+					WithProviderPools(pools),
+					WithProviderProxy(router),
+				)
+				cleanupTestManager(t, m)
+				m.recoverQuotaWaitSessionsForBoot(ctx)
+				if calls.Load() != 1 {
+					t.Fatal("a limited route started during boot")
+				}
+				clock.Advance(20 * time.Minute)
+				pools.Delete("codex", "")
+				m.ProviderPoolChanged("codex")
+			}
+			waitForCondition(t, "one completed continuation", func() bool {
+				live, ok := m.Get(id)
+				return ok && calls.Load() == 2 && !live.IsPrompting()
+			})
+			info, err := m.Status(ctx, id)
+			if err != nil || info.LimitFallback == nil || info.RequestedRuntime().Provider != "claude" ||
+				info.EffectiveRuntime().Provider != "codex" || info.SelectedRuntime != nil {
+				t.Fatalf("reserve = (%+v, %v)", info, err)
+			}
+			if tc.unknown && (info.LimitFallback.ReturnState != "unknown" || !info.LimitFallback.Until.IsZero()) {
+				t.Fatalf("unknown reset = %+v", info.LimitFallback)
+			}
+			if !tc.unknown {
+				clock.Advance(reset.Sub(clock.Now()))
+			}
+			if !tc.direct {
+				pools.Set(
+					"claude",
+					"",
+					ProviderPoolState{RouteID: "r1", Status: ProviderPoolOpen, ResumeSessions: true},
+				)
+				m.ProviderPoolChanged("claude")
+			}
+			prompt("next question")
+			info, err = m.Status(ctx, id)
+			if err != nil || info.LimitFallback != nil || info.Provider != "claude" || calls.Load() != 3 {
+				t.Fatalf("original route = (%+v, %v), prompts = %d", info, err, calls.Load())
+			}
+			if marks := transcriptMarkersOfKind(t, m, id, transcript.MarkerRuntimeChanged); len(marks) != 2 {
+				t.Fatalf("change and return markers = %+v", marks)
+			}
+		})
+	}
+}
+
+func TestSilentTemporaryModelIntegration(t *testing.T) {
+	t.Parallel()
+	for _, refusal := range []bool{false, true} {
+		t.Run(fmt.Sprintf("Should send one silent continuation with refusal=%t (IT-016)", refusal), func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			stall := startSilentQuotaStall(t, &failingQuotaWaitInputStore{})
+			h := stall.h
+			ws, err := h.resolver.Resolve(ctx, h.workspaceID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ws.Config.Agents.Overrides = map[string]compozyconfig.AgentOverride{
+				"coder": {FallbackChain: []compozyconfig.RoleFallback{codexRoute(h)}},
+			}
+			h.resolver.upsert(&ws)
+			reset := stall.clock.Now().Add(time.Hour)
+			stall.pools.Set("claude", "", ProviderPoolState{Status: ProviderPoolWaiting, RouteID: "r1",
+				ResumeSessions: true, ReopensAt: &reset})
+			if refusal {
+				h.driver.cancelHook = func(*fakeProcess) error {
+					stall.finishFirst(quotaTestRefusal())
+					return nil
+				}
+			}
+			h.manager.checkSilentQuotaTurn(ctx, stall.sess, nil, stall.clock.Now())
+			<-stall.streamDone
+			waitForCondition(t, "one reserve prompt", func() bool {
+				return stall.promptCount.Load() == 2 && !stall.sess.IsPrompting()
+			})
+			row, found, err := h.manager.inputQueue.QuotaWaitForSourceTurn(ctx, stall.sess.ID, stall.turnID)
+			if err != nil || !found || row.Status != store.SessionInputQueueStatusSent ||
+				row.QuotaWait.Provider != "codex" ||
+				stall.sess.Info().EffectiveRuntime().Provider != "codex" ||
+				countUserMessageEvents(readStoredEvents(t, stall.sess)) != 1 {
+				t.Fatalf("silent continuation = (%+v, %t, %v)", row, found, err)
+			}
+		})
+	}
 }
