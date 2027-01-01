@@ -5,7 +5,7 @@ import type { AttentionNotification } from "@/systems/notifications";
 import {
   getSessionDisplayTitle,
   pendingInteractionReason,
-  sessionBadgeSignal,
+  sessionSignal,
   toSessionBadge,
   type SessionPayload,
 } from "@/systems/session";
@@ -223,10 +223,7 @@ export function projectHomeNeedsYouItems(
 
   const sessionItems: HomeNeedsYouItem[] = input.sessions.map(session => {
     const { kind, actionLabel } = sessionNeedsKindAndAction(session, locale);
-    const badge = toSessionBadge(session.badge);
-    const reason =
-      pendingInteractionReason(session) ??
-      sessionBadgeSignal(badge, session.waiting_on, locale).displayLabel;
+    const reason = pendingInteractionReason(session) ?? sessionSignal(session, locale).displayLabel;
     const notificationId = sessionNotificationById.get(session.id);
     return {
       id: `session:${session.id}`,

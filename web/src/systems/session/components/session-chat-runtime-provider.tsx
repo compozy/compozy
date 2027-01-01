@@ -167,6 +167,7 @@ function SessionRuntimeExtensions({
     profileName,
     sessionInstanceId,
     sessionArchived,
+    sessionRestart,
     sessionResolved,
     transcript,
   } = useSessionRuntimeExtensions({
@@ -207,6 +208,7 @@ function SessionRuntimeExtensions({
         sessionProfileName={profileName}
         sessionInstanceId={sessionInstanceId}
         sessionArchived={sessionArchived}
+        sessionRestart={sessionRestart}
         sessionResolved={sessionResolved}
         sessionId={sessionId}
         workspaceId={workspaceId}

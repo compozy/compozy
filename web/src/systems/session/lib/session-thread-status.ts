@@ -77,6 +77,7 @@ export interface SessionStopFacts {
   stop_detail?: string;
   escalated?: boolean | null;
   verified?: boolean | null;
+  restart?: SessionPayload["restart"];
 }
 
 // The quiet episode a supervision event records: `raw.supervision.quiet_warning.quiet_since`.
@@ -126,6 +127,8 @@ function sessionStopAttribution(
   // The transcript can name the stop before the resource catches up. An active
   // session never reads a previous session stop as the end of its current work.
   if (!stoppedState && facts.state !== undefined) return null;
+  // CompozyOS closed between turns or during one. The restart line in the transcript says so.
+  if (facts.restart) return null;
   if (recordedCause === "inactivity") {
     return { kind: "inactivity", noWorkMs };
   }

@@ -258,5 +258,18 @@
     "session_status_answer_pending": "Still waiting for an answer",
     "session_status_waiting_for_quota": "Waiting for quota",
     "session_status_waiting_for_quota_time": "Waiting for quota · {time}",
-    "session_status_waiting_for_quota_until": "Waiting for quota until {time}"
+    "session_status_waiting_for_quota_until": "Waiting for quota until {time}",
+    "session_status_restart_continuing": "Continuing",
+    "session_status_restart_interruption_too_old": "More than 24 hours ago",
+    "session_status_restart_operator_stop": "You stopped CompozyOS",
+    "session_status_restart_crash_loop": "CompozyOS stopped unexpectedly",
+    "session_status_restart_attempt_limit": "Too many attempts",
+    "session_status_restart_disabled": "Automatic continuation is off",
+    "session_status_restart_archived": "The session is archived",
+    "session_status_restart_permissions_changed": "Permissions changed",
+    "session_status_restart_directory_missing": "The project folder is missing",
+    "session_status_restart_worktree_missing": "The worktree is missing",
+    "session_status_restart_provider_unavailable": "The provider is not available",
+    "session_status_restart_question_expired": "A question expired",
+    "session_status_restart_unknown": "The agent could not continue"
 }
