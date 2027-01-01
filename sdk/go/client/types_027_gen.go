@@ -7,6 +7,37 @@ import (
 	"time"
 )
 
+// ReplyWatchPayload is a daemon API value.
+type ReplyWatchPayload struct {
+	ID              string    `json:"id"`
+	TargetSessionID string    `json:"target_session_id"`
+	MessageID       string    `json:"message_id"`
+	State           string    `json:"state"`
+	CreatedAt       time.Time `json:"created_at"`
+}
+
+// ReplyWatchRefPayload is a daemon API value.
+type ReplyWatchRefPayload struct {
+	ID    string `json:"id"`
+	State string `json:"state"`
+}
+
+// RequiredReadSpec is a daemon API value.
+type RequiredReadSpec struct {
+	ID              string            `json:"id"`
+	Tool            string            `json:"tool"`
+	ExpectedArgs    map[string]string `json:"expected_args,omitempty"`
+	RequireComplete *bool             `json:"require_complete,omitempty"`
+}
+
+// RerunLoopRequest is a daemon API value.
+type RerunLoopRequest struct {
+	FromNode  string `json:"from_node"`
+	ItemIndex *int   `json:"item_index,omitzero"`
+	Reason    string `json:"reason,omitempty"`
+	RequestID string `json:"request_id,omitempty"`
+}
+
 // RerunLoopResponse is a daemon API value.
 type RerunLoopResponse struct {
 	RunID            string   `json:"run_id"`
@@ -411,29 +442,3 @@ type RunEventKind string
 
 // RunID is a daemon API value.
 type RunID string
-
-// RunLoopRequest is a daemon API value.
-type RunLoopRequest struct {
-	Inputs          map[string]any `json:"inputs,omitempty"`
-	ParentLoopRunID string         `json:"parent_loop_run_id,omitempty"`
-	ConfigOverrides *LoopConfig    `json:"config_overrides,omitzero"`
-}
-
-// RunLoopResponse is a daemon API value.
-type RunLoopResponse struct {
-	Run    *LoopRunPayload  `json:"run,omitzero"`
-	DryRun *LoopPlanPayload `json:"dry_run,omitzero"`
-	WebURL string           `json:"web_url,omitempty"`
-}
-
-// RunOutcome is a daemon API value.
-type RunOutcome struct {
-	Status     Status    `json:"status"`
-	Cause      string    `json:"cause"`
-	ActorKind  string    `json:"actor_kind,omitempty"`
-	ActorRef   string    `json:"actor_ref,omitempty"`
-	ReasonCode string    `json:"reason_code,omitempty"`
-	NodeID     NodeID    `json:"node_id,omitempty"`
-	Message    string    `json:"message,omitempty"`
-	At         time.Time `json:"at"`
-}

@@ -7,6 +7,28 @@ import (
 	"time"
 )
 
+// SessionComponentDescriptor is a daemon API value.
+type SessionComponentDescriptor struct {
+	OpenUIName string                   `json:"openui_name"`
+	ID         string                   `json:"id"`
+	Title      string                   `json:"title"`
+	Args       []string                 `json:"args"`
+	Live       bool                     `json:"live"`
+	Status     ExtensionComponentStatus `json:"status"`
+}
+
+// SessionComponentLibraryResponse is a daemon API value.
+type SessionComponentLibraryResponse struct {
+	Root          string                       `json:"root"`
+	LibrarySchema json.RawMessage              `json:"library_schema"`
+	Components    []SessionComponentDescriptor `json:"components"`
+}
+
+// SessionComponentLiveClosedEvent is a daemon API value.
+type SessionComponentLiveClosedEvent struct {
+	Reason string `json:"reason"`
+}
+
 // SessionComponentLiveEventRequest is a daemon API value.
 type SessionComponentLiveEventRequest struct {
 	Handler      string        `json:"handler"`
@@ -422,27 +444,3 @@ type SessionHealthState string
 
 // SessionHealthStatus is a daemon API value.
 type SessionHealthStatus string
-
-// SessionHistoryCleanupChoices is a daemon API value.
-type SessionHistoryCleanupChoices struct {
-	Everything int `json:"everything"`
-	Children   int `json:"children"`
-	Subagents  int `json:"subagents"`
-}
-
-// SessionHistoryCleanupCounts is a daemon API value.
-type SessionHistoryCleanupCounts struct {
-	Sessions  int `json:"sessions"`
-	Children  int `json:"children"`
-	Subagents int `json:"subagents"`
-	Total     int `json:"total"`
-}
-
-// SessionHistoryCleanupFailure is a daemon API value.
-type SessionHistoryCleanupFailure struct {
-	SessionID   string `json:"session_id"`
-	WorkspaceID string `json:"workspace_id"`
-	Title       string `json:"title"`
-	Code        string `json:"code"`
-	Message     string `json:"message"`
-}

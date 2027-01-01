@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+// BrowserStatus is a daemon API value.
+type BrowserStatus struct {
+	State string `json:"state"`
+}
+
 // BrowserStreamTicketRequest is a daemon API value.
 type BrowserStreamTicketRequest struct {
 	Path string `json:"path"`
@@ -87,6 +92,13 @@ type CancelComputerMoveResponse struct {
 // CancelWorktreeExitActionRequest is a daemon API value.
 type CancelWorktreeExitActionRequest struct {
 	OperationID string `json:"op_id"`
+}
+
+// Candidate is a daemon API value.
+type Candidate struct {
+	ID      string `json:"id"`
+	Product string `json:"product"`
+	Name    string `json:"name"`
 }
 
 // Case is a daemon API value.

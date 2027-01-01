@@ -264,6 +264,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/agent-imports/plans": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Preview an agent import */
+    post: operations["planAgentImport"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/agent-imports/plans/{id}/apply": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Import selected items with routines paused */
+    post: operations["applyAgentImport"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/agent-imports/sources": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List local agents available for import */
+    get: operations["listAgentImportSources"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/agent-instances": {
     parameters: {
       query?: never;
@@ -12419,6 +12470,31 @@ export interface components {
       provider: string;
       session_id: string;
     };
+    AgentImportConflict: {
+      code: string;
+      error: string;
+      plan?: components["schemas"]["AgentImportPlan"] | null;
+    };
+    AgentImportPlan: {
+      agent: string;
+      digest: string;
+      /** Format: date-time */
+      expires_at: string;
+      id: string;
+      items: components["schemas"]["AgentimportItem"][];
+      secret_lines: number;
+      source: components["schemas"]["Candidate"];
+    };
+    AgentImportResult: {
+      agent: string;
+      failed_routines: string[];
+      paused_routines: number;
+      source_may_still_run: boolean;
+    };
+    AgentImportSources: {
+      computer: string;
+      sources: components["schemas"]["Candidate"][];
+    };
     AgentInstanceAdoptRequest: {
       agent: string;
       session_id: string;
@@ -13406,6 +13482,19 @@ export interface components {
       name?: string;
       root_dir?: string;
     };
+    AgentimportItem: {
+      entered: boolean;
+      id: string;
+      kind: string;
+      reason: string;
+      rule?: string;
+      schedule?: components["schemas"]["ScheduleSpec"] | null;
+      secret_lines: number;
+      selectable: boolean;
+      selected: boolean;
+      text?: string;
+      title: string;
+    };
     AgentsResponse: {
       agents: components["schemas"]["AgentPayload"][];
     };
@@ -13444,6 +13533,10 @@ export interface components {
     };
     AppTokensResponse: {
       app_tokens: components["schemas"]["AppTokenPayload"][];
+    };
+    ApplyAgentImportRequest: {
+      digest: string;
+      selection: string[];
     };
     Approval: {
       /** Format: date-time */
@@ -13956,6 +14049,11 @@ export interface components {
     };
     CancelWorktreeExitActionRequest: {
       op_id: string;
+    };
+    Candidate: {
+      id: string;
+      name: string;
+      product: string;
     };
     Case: {
       batch?: components["schemas"]["CaseBatch"] | null;
@@ -16983,10 +17081,49 @@ export interface components {
       workspace_id: string;
     };
     FollowUpResponse: {
-      follow_up: components["schemas"]["Item"];
+      follow_up: components["schemas"]["FollowupsItem"];
     };
     FollowUpsResponse: {
-      follow_ups: components["schemas"]["Item"][];
+      follow_ups: components["schemas"]["FollowupsItem"][];
+    };
+    FollowupsItem: {
+      /** Format: date-time */
+      answer_at?: string | null;
+      answer_message_id?: string;
+      answer_text?: string;
+      answer_verdict?: string;
+      /** Format: date-time */
+      closed_at?: string | null;
+      closed_reason?: string;
+      /** Format: int64 */
+      deadline_generation: number;
+      /** Format: date-time */
+      due_at?: string | null;
+      due_date_only: boolean;
+      expects: string;
+      id: string;
+      instance_id: string;
+      kind: string;
+      /** Format: date-time */
+      last_check_at?: string | null;
+      last_check_error?: string;
+      /** Format: int64 */
+      nudged_generation: number;
+      origin: string;
+      owner: string;
+      person?: string;
+      quote?: string;
+      /** Format: date-time */
+      snoozed_until?: string | null;
+      source_account?: string;
+      source_ref?: string;
+      source_session_id?: string;
+      source_tool?: string;
+      source_turn_id?: string;
+      state: string;
+      subject?: string;
+      timezone?: string;
+      title: string;
     };
     ForkLoopRequest: {
       /** Format: int64 */
@@ -18371,45 +18508,6 @@ export interface components {
     };
     /** @enum {string} */
     IssueSeverity: "error" | "warning" | "warn" | "info";
-    Item: {
-      /** Format: date-time */
-      answer_at?: string | null;
-      answer_message_id?: string;
-      answer_text?: string;
-      answer_verdict?: string;
-      /** Format: date-time */
-      closed_at?: string | null;
-      closed_reason?: string;
-      /** Format: int64 */
-      deadline_generation: number;
-      /** Format: date-time */
-      due_at?: string | null;
-      due_date_only: boolean;
-      expects: string;
-      id: string;
-      instance_id: string;
-      kind: string;
-      /** Format: date-time */
-      last_check_at?: string | null;
-      last_check_error?: string;
-      /** Format: int64 */
-      nudged_generation: number;
-      origin: string;
-      owner: string;
-      person?: string;
-      quote?: string;
-      /** Format: date-time */
-      snoozed_until?: string | null;
-      source_account?: string;
-      source_ref?: string;
-      source_session_id?: string;
-      source_tool?: string;
-      source_turn_id?: string;
-      state: string;
-      subject?: string;
-      timezone?: string;
-      title: string;
-    };
     JobPayload: {
       agent_name: string;
       author_level?: string;
@@ -21734,6 +21832,10 @@ export interface components {
     };
     PickFilesEffect: {
       directories?: boolean;
+    };
+    PlanAgentImportRequest: {
+      name?: string;
+      source_id: string;
     };
     Precheck: {
       filter?: components["schemas"]["FilterRule"][];
@@ -33232,6 +33334,223 @@ export interface operations {
         };
       };
       /** @description Account or cloud unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  planAgentImport: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PlanAgentImportRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentImportPlan"];
+        };
+      };
+      /** @description Invalid import selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Only a person can import agents */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Unknown source or expired plan */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Agent name in use or source changed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentImportConflict"];
+        };
+      };
+      /** @description Agent import unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  applyAgentImport: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Agent import plan ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ApplyAgentImportRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentImportResult"];
+        };
+      };
+      /** @description Invalid import selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Only a person can import agents */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Unknown source or expired plan */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Agent name in use or source changed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentImportConflict"];
+        };
+      };
+      /** @description Agent import unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listAgentImportSources: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentImportSources"];
+        };
+      };
+      /** @description Invalid import selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Only a person can import agents */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Unknown source or expired plan */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Agent name in use or source changed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentImportConflict"];
+        };
+      };
+      /** @description Agent import unavailable */
       503: {
         headers: {
           [name: string]: unknown;

@@ -9,6 +9,54 @@ import (
 	"strings"
 )
 
+// SummarizeFinishedSessionsParams carries the path, query, and header parameters.
+type SummarizeFinishedSessionsParams struct {
+	AllWorkspaces *bool     `url:"all_workspaces"`
+	WorkspaceID   *[]string `url:"workspace_id"`
+	EndedSince    *string   `url:"ended_since"`
+	GroupBy       *string   `url:"group_by"`
+	Tz            *string   `url:"tz"`
+	Profile       *string   `url:"profile"`
+	AllProfiles   *bool     `url:"all_profiles"`
+}
+
+// SummarizeFinishedSessions Count normally finished user sessions by day
+func (c *Client) SummarizeFinishedSessions(ctx context.Context, params SummarizeFinishedSessionsParams) (*FinishedSessionsSummaryResponse, error) {
+	path := "/api/sessions/finished-summary"
+	query := url.Values{}
+	if params.AllWorkspaces != nil {
+		query.Set("all_workspaces", strconv.FormatBool(*params.AllWorkspaces))
+	}
+	if params.WorkspaceID != nil {
+		for _, value := range *params.WorkspaceID {
+			query.Add("workspace_id", value)
+		}
+	}
+	if params.EndedSince != nil {
+		query.Set("ended_since", *params.EndedSince)
+	}
+	if params.GroupBy != nil {
+		query.Set("group_by", *params.GroupBy)
+	}
+	if params.Tz != nil {
+		query.Set("tz", *params.Tz)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out FinishedSessionsSummaryResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // SummarizeLoopExecutionsParams carries the path, query, and header parameters.
 type SummarizeLoopExecutionsParams struct {
 	AllWorkspaces *bool     `url:"all_workspaces"`
@@ -392,56 +440,4 @@ type UnpinCmdPaletteCommandParams struct {
 	ID        string  `url:"id"`
 	Workspace string  `url:"workspace"`
 	Profile   *string `url:"profile"`
-}
-
-// UnpinCmdPaletteCommand Unpin one command palette command
-func (c *Client) UnpinCmdPaletteCommand(ctx context.Context, params UnpinCmdPaletteCommandParams) (*CmdPalettePinResponse, error) {
-	path := "/api/cmd-palette/pins/{id}"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	query.Set("workspace", params.Workspace)
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out CmdPalettePinResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// UnpinSessionParams carries the path, query, and header parameters.
-type UnpinSessionParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
-}
-
-// UnpinSession Unpin a session so it returns to its place in the list; an unpinned session is unchanged
-func (c *Client) UnpinSession(ctx context.Context, params UnpinSessionParams) (*SessionResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/pin"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// UnregisterWindowManagerClientParams carries the path, query, and header parameters.
-type UnregisterWindowManagerClientParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	ClientID    string  `url:"client_id"`
-	Profile     *string `url:"profile"`
 }

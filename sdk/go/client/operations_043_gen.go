@@ -5,9 +5,41 @@ package client
 import (
 	"context"
 	"net/url"
-	"strconv"
 	"strings"
 )
+
+// RecoverCheckoutRewind Acknowledge inspected records with the recovery token and report refs pending cleanup
+func (c *Client) RecoverCheckoutRewind(ctx context.Context, params RecoverCheckoutRewindParams, body CheckoutRewindRecoverRequest) (*CheckoutRewindRecoverResponse, error) {
+	path := "/api/workspaces/{workspace_id}/checkpoints/recover"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out CheckoutRewindRecoverResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// RefreshMarketplaceCatalog Refresh the extension catalog
+func (c *Client) RefreshMarketplaceCatalog(ctx context.Context) (*MarketplaceRefreshResponse, error) {
+	path := "/api/marketplace/refresh"
+	var out MarketplaceRefreshResponse
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// RefreshMarketplaceSourceParams carries the path, query, and header parameters.
+type RefreshMarketplaceSourceParams struct {
+	Name string `url:"name"`
+}
 
 // RefreshMarketplaceSource Refresh one enabled marketplace source Experimental: pin the exact SDK version.
 func (c *Client) RefreshMarketplaceSource(ctx context.Context, params RefreshMarketplaceSourceParams) (*MarketplaceSourceResponse, error) {
@@ -395,51 +427,4 @@ type RemoveComputerParams struct {
 	ID        string `url:"id"`
 	Unlink    *bool  `url:"unlink"`
 	Uninstall *bool  `url:"uninstall"`
-}
-
-// RemoveComputer Remove a computer from this controller
-func (c *Client) RemoveComputer(ctx context.Context, params RemoveComputerParams) (*RemoveComputerResponse, error) {
-	path := "/api/computers/{id}"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Unlink != nil {
-		query.Set("unlink", strconv.FormatBool(*params.Unlink))
-	}
-	if params.Uninstall != nil {
-		query.Set("uninstall", strconv.FormatBool(*params.Uninstall))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out RemoveComputerResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// RemoveComputerRouteParams carries the path, query, and header parameters.
-type RemoveComputerRouteParams struct {
-	ID      string `url:"id"`
-	RouteID string `url:"route_id"`
-}
-
-// RemoveComputerRoute Remove a learned route
-func (c *Client) RemoveComputerRoute(ctx context.Context, params RemoveComputerRouteParams) error {
-	path := "/api/computers/{id}/routes/{route_id}"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	path = strings.ReplaceAll(path, "{route_id}", url.PathEscape(params.RouteID))
-	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
-}
-
-// RemoveCredentialApproverParams carries the path, query, and header parameters.
-type RemoveCredentialApproverParams struct {
-	ID string `url:"id"`
-}
-
-// RemoveCredentialApprover Remove an approval device
-func (c *Client) RemoveCredentialApprover(ctx context.Context, params RemoveCredentialApproverParams) error {
-	path := "/api/credentials/approvers/{id}"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
 }

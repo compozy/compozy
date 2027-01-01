@@ -162,6 +162,13 @@
             "resource": "workspaces",
             "app_access": "denied"
         },
+        "applyAgentImport": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.applyAgentImport({ path: { \"id\": \"id\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ApplyAgentImport(ctx, client.ApplyAgentImportParams{ID: \"id\"}, client.ApplyAgentImportRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "agents",
+            "app_access": "denied"
+        },
         "applySettingsUpdate": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.settings.applySettingsUpdate({ body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ApplySettingsUpdate(ctx, client.SettingsUpdateApplyRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
@@ -2927,6 +2934,13 @@
             "resource": "agents",
             "app_access": "denied"
         },
+        "listAgentImportSources": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.listAgentImportSources();",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListAgentImportSources(ctx, client.ListAgentImportSourcesParams{})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "agents",
+            "app_access": "denied"
+        },
         "listAgentInstanceAlwaysAsk": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.listAgentInstanceAlwaysAsk({ path: { \"id\": \"id\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListAgentInstanceAlwaysAsk(ctx, client.ListAgentInstanceAlwaysAskParams{ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",
@@ -4032,6 +4046,13 @@
             "kind": "json",
             "resource": "sessions",
             "app_access": "allowed"
+        },
+        "planAgentImport": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.planAgentImport({ body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.PlanAgentImport(ctx, client.PlanAgentImportParams{}, client.PlanAgentImportRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "agents",
+            "app_access": "denied"
         },
         "planSessionHistoryCleanup": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.planSessionHistoryCleanup({ body: { /* request fields */ } });",

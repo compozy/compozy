@@ -141,6 +141,31 @@ type AgentIdentityPayload struct {
 	Model     string `json:"model,omitempty"`
 }
 
+// AgentImportPlan is a daemon API value.
+type AgentImportPlan struct {
+	ID          string    `json:"id"`
+	Digest      string    `json:"digest"`
+	Agent       string    `json:"agent"`
+	Source      Candidate `json:"source"`
+	Items       []Item    `json:"items"`
+	SecretLines int       `json:"secret_lines"`
+	ExpiresAt   time.Time `json:"expires_at"`
+}
+
+// AgentImportResult is a daemon API value.
+type AgentImportResult struct {
+	Agent             string   `json:"agent"`
+	PausedRoutines    int      `json:"paused_routines"`
+	FailedRoutines    []string `json:"failed_routines"`
+	SourceMayStillRun bool     `json:"source_may_still_run"`
+}
+
+// AgentImportSources is a daemon API value.
+type AgentImportSources struct {
+	Computer string      `json:"computer"`
+	Sources  []Candidate `json:"sources"`
+}
+
 // AgentInstanceAdoptRequest is a daemon API value.
 type AgentInstanceAdoptRequest struct {
 	Agent     string `json:"agent"`

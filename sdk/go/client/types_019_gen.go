@@ -7,6 +7,23 @@ import (
 	"time"
 )
 
+// LoopValidationResponse is a daemon API value.
+type LoopValidationResponse struct {
+	Valid             bool                               `json:"valid"`
+	Errors            []LoopLintErrorPayload             `json:"errors,omitempty"`
+	RuntimeValidation []LoopRuntimeValidationItemPayload `json:"runtime_validation,omitempty"`
+	InputValidation   *LoopInputValidationErrorPayload   `json:"input_validation,omitzero"`
+}
+
+// LoopWatchEventKind is a daemon API value.
+type LoopWatchEventKind string
+
+// LoopWatchEventOverride is a daemon API value.
+type LoopWatchEventOverride struct {
+	Kind   string `json:"kind"`
+	Filter string `json:"filter,omitempty"`
+}
+
 // LoopWatchEventSubscription is a daemon API value.
 type LoopWatchEventSubscription struct {
 	Kind   LoopWatchEventKind `json:"kind"`
@@ -414,37 +431,4 @@ type MediaPreview struct {
 	TargetID string `json:"target_id"`
 	Property string `json:"property"`
 	Value    string `json:"value"`
-}
-
-// MediaRecord is a daemon API value.
-type MediaRecord struct {
-	ID               string             `json:"id"`
-	Kind             string             `json:"kind"`
-	TabID            string             `json:"tab_id"`
-	PageURL          string             `json:"page_url"`
-	PageTitle        string             `json:"page_title"`
-	Comment          string             `json:"comment"`
-	TargetSummary    string             `json:"target_summary"`
-	StyleChanges     []MediaStyleChange `json:"style_changes,omitempty"`
-	Elements         []MediaDetail      `json:"elements,omitempty"`
-	RegionCount      int                `json:"region_count,omitempty"`
-	StrokeCount      int                `json:"stroke_count,omitempty"`
-	AttachmentID     string             `json:"attachment_id,omitempty"`
-	ScreenshotFailed bool               `json:"screenshot_failed,omitempty"`
-}
-
-// MediaSelection is a daemon API value.
-type MediaSelection struct {
-	Element  *MediaElement  `json:"element,omitempty"`
-	Elements []MediaElement `json:"elements,omitempty"`
-	Quads    [][]float64    `json:"quads"`
-}
-
-// MediaStyleChange is a daemon API value.
-type MediaStyleChange struct {
-	TargetID string `json:"target_id"`
-	Selector string `json:"selector"`
-	Property string `json:"property"`
-	Before   string `json:"before"`
-	After    string `json:"after"`
 }

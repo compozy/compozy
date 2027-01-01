@@ -7,6 +7,7 @@
         "delete",
         "draft",
         "duplicate",
+        "import",
         "info",
         "list",
         "update",

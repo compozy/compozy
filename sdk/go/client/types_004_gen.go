@@ -332,6 +332,12 @@ type AppTokensResponse struct {
 	AppTokens []AppTokenPayload `json:"app_tokens"`
 }
 
+// ApplyAgentImportRequest is a daemon API value.
+type ApplyAgentImportRequest struct {
+	Digest    string   `json:"digest"`
+	Selection []string `json:"selection"`
+}
+
 // Approval is a daemon API value.
 type Approval struct {
 	ID        string     `json:"id"`
@@ -441,6 +447,3 @@ type AttachSessionRequest struct {
 	AttachedTo string `json:"attached_to,omitempty"`
 	TTLSeconds int    `json:"ttl_seconds,omitzero"`
 }
-
-// AttentionClass is a daemon API value.
-type AttentionClass string

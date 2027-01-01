@@ -7,6 +7,37 @@ import (
 	"time"
 )
 
+// NoProgress is a daemon API value.
+type NoProgress struct {
+	Window int `json:"window"`
+}
+
+// Node is a daemon API value.
+type Node struct {
+	Type     NodeType        `json:"type"`
+	ID       string          `json:"id,omitempty"`
+	Props    json.RawMessage `json:"props"`
+	Children []Node          `json:"children,omitempty"`
+}
+
+// NodeAttemptView is a daemon API value.
+type NodeAttemptView struct {
+	Attempt      int        `json:"attempt"`
+	State        NodeState  `json:"state"`
+	FailureClass string     `json:"failure_class,omitempty"`
+	Disposition  string     `json:"disposition"`
+	StartedAt    time.Time  `json:"started_at"`
+	EndedAt      *time.Time `json:"ended_at,omitempty"`
+}
+
+// NodeCancellation is a daemon API value.
+type NodeCancellation struct {
+	Disposition string `json:"disposition"`
+	ActorKind   string `json:"actor_kind,omitempty"`
+	ActorRef    string `json:"actor_ref,omitempty"`
+	Cause       string `json:"cause,omitempty"`
+}
+
 // NodeClass is a daemon API value.
 type NodeClass string
 
@@ -413,32 +444,4 @@ type OverviewUsagePayload struct {
 	Days          []OverviewUsageDayPayload     `json:"days"`
 	AgentShare    []OverviewAgentSharePayload   `json:"agent_share"`
 	Profiles      []OverviewProfileUsagePayload `json:"profiles"`
-}
-
-// Page is a daemon API value.
-type Page struct {
-	Total      int64  `json:"total"`
-	Limit      int    `json:"limit"`
-	HasMore    bool   `json:"has_more"`
-	NextCursor string `json:"next_cursor"`
-}
-
-// Pagination is a daemon API value.
-type Pagination struct {
-	HasMore  bool `json:"has_more"`
-	PageSize int  `json:"page_size,omitempty"`
-}
-
-// Panel is a daemon API value.
-type Panel struct {
-	ProtocolVersion int               `json:"protocol_version,omitzero"`
-	Requires        []string          `json:"requires,omitempty"`
-	Header          *PanelBlock       `json:"header,omitempty"`
-	Tabs            []PanelTab        `json:"tabs,omitempty"`
-	Blocks          []PanelBlock      `json:"blocks,omitempty"`
-	Focus           *PanelFocus       `json:"focus,omitempty"`
-	Presentation    PanelPresentation `json:"presentation,omitempty"`
-	Warnings        []string          `json:"warnings,omitempty"`
-	Detail          *PanelPart        `json:"detail,omitempty"`
-	Part            *PanelPart        `json:"part,omitempty"`
 }

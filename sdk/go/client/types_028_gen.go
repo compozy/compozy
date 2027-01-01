@@ -4,6 +4,32 @@ package client
 
 import "time"
 
+// RunLoopRequest is a daemon API value.
+type RunLoopRequest struct {
+	Inputs          map[string]any `json:"inputs,omitempty"`
+	ParentLoopRunID string         `json:"parent_loop_run_id,omitempty"`
+	ConfigOverrides *LoopConfig    `json:"config_overrides,omitzero"`
+}
+
+// RunLoopResponse is a daemon API value.
+type RunLoopResponse struct {
+	Run    *LoopRunPayload  `json:"run,omitzero"`
+	DryRun *LoopPlanPayload `json:"dry_run,omitzero"`
+	WebURL string           `json:"web_url,omitempty"`
+}
+
+// RunOutcome is a daemon API value.
+type RunOutcome struct {
+	Status     Status    `json:"status"`
+	Cause      string    `json:"cause"`
+	ActorKind  string    `json:"actor_kind,omitempty"`
+	ActorRef   string    `json:"actor_ref,omitempty"`
+	ReasonCode string    `json:"reason_code,omitempty"`
+	NodeID     NodeID    `json:"node_id,omitempty"`
+	Message    string    `json:"message,omitempty"`
+	At         time.Time `json:"at"`
+}
+
 // RunPayload is a daemon API value.
 type RunPayload struct {
 	QuietCount      int            `json:"quiet_count,omitzero"`
@@ -420,30 +446,4 @@ type SessionActivityHealthPayload struct {
 	Status             string     `json:"status"`
 	StallState         string     `json:"stall_state,omitempty"`
 	StallReason        string     `json:"stall_reason,omitempty"`
-}
-
-// SessionAgentChoice is a daemon API value.
-type SessionAgentChoice struct {
-	Name            string              `json:"name"`
-	Label           string              `json:"label"`
-	Kind            string              `json:"kind,omitempty"`
-	Appearance      map[string]any      `json:"appearance"`
-	Provider        string              `json:"provider"`
-	Model           string              `json:"model,omitempty"`
-	ReasoningEffort Effort              `json:"reasoning_effort,omitempty"`
-	Speed           Speed               `json:"speed,omitempty"`
-	FallbackChain   []SessionAgentRoute `json:"fallback_chain,omitempty"`
-}
-
-// SessionAgentChoicesResponse is a daemon API value.
-type SessionAgentChoicesResponse struct {
-	Agents    []SessionAgentChoice         `json:"agents"`
-	Instances []SessionAgentInstanceChoice `json:"instances"`
-}
-
-// SessionAgentInstanceChoice is a daemon API value.
-type SessionAgentInstanceChoice struct {
-	ID            string `json:"id"`
-	AgentName     string `json:"agent_name"`
-	MainSessionID string `json:"main_session_id"`
 }

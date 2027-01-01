@@ -2,10 +2,40 @@
 
 package client
 
-import (
-	"encoding/json"
-	"time"
-)
+import "time"
+
+// MediaRecord is a daemon API value.
+type MediaRecord struct {
+	ID               string             `json:"id"`
+	Kind             string             `json:"kind"`
+	TabID            string             `json:"tab_id"`
+	PageURL          string             `json:"page_url"`
+	PageTitle        string             `json:"page_title"`
+	Comment          string             `json:"comment"`
+	TargetSummary    string             `json:"target_summary"`
+	StyleChanges     []MediaStyleChange `json:"style_changes,omitempty"`
+	Elements         []MediaDetail      `json:"elements,omitempty"`
+	RegionCount      int                `json:"region_count,omitempty"`
+	StrokeCount      int                `json:"stroke_count,omitempty"`
+	AttachmentID     string             `json:"attachment_id,omitempty"`
+	ScreenshotFailed bool               `json:"screenshot_failed,omitempty"`
+}
+
+// MediaSelection is a daemon API value.
+type MediaSelection struct {
+	Element  *MediaElement  `json:"element,omitempty"`
+	Elements []MediaElement `json:"elements,omitempty"`
+	Quads    [][]float64    `json:"quads"`
+}
+
+// MediaStyleChange is a daemon API value.
+type MediaStyleChange struct {
+	TargetID string `json:"target_id"`
+	Selector string `json:"selector"`
+	Property string `json:"property"`
+	Before   string `json:"before"`
+	After    string `json:"after"`
+}
 
 // Mergeable is a daemon API value.
 type Mergeable string
@@ -416,34 +446,3 @@ type NewSessionWorktreeRequest struct {
 
 // NewWindowPolicy is a daemon API value.
 type NewWindowPolicy string
-
-// NoProgress is a daemon API value.
-type NoProgress struct {
-	Window int `json:"window"`
-}
-
-// Node is a daemon API value.
-type Node struct {
-	Type     NodeType        `json:"type"`
-	ID       string          `json:"id,omitempty"`
-	Props    json.RawMessage `json:"props"`
-	Children []Node          `json:"children,omitempty"`
-}
-
-// NodeAttemptView is a daemon API value.
-type NodeAttemptView struct {
-	Attempt      int        `json:"attempt"`
-	State        NodeState  `json:"state"`
-	FailureClass string     `json:"failure_class,omitempty"`
-	Disposition  string     `json:"disposition"`
-	StartedAt    time.Time  `json:"started_at"`
-	EndedAt      *time.Time `json:"ended_at,omitempty"`
-}
-
-// NodeCancellation is a daemon API value.
-type NodeCancellation struct {
-	Disposition string `json:"disposition"`
-	ActorKind   string `json:"actor_kind,omitempty"`
-	ActorRef    string `json:"actor_ref,omitempty"`
-	Cause       string `json:"cause,omitempty"`
-}

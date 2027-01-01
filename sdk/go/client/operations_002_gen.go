@@ -123,6 +123,30 @@ func (c *Client) AnswerTerminalInputRequest(ctx context.Context, params AnswerTe
 	return &out, nil
 }
 
+// ApplyAgentImportParams carries the path, query, and header parameters.
+type ApplyAgentImportParams struct {
+	ID      string  `url:"id"`
+	Profile *string `url:"profile"`
+}
+
+// ApplyAgentImport Import selected items with routines paused
+func (c *Client) ApplyAgentImport(ctx context.Context, params ApplyAgentImportParams, body ApplyAgentImportRequest) (*AgentImportResult, error) {
+	path := "/api/agent-imports/plans/{id}/apply"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentImportResult
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ApplySettingsUpdate Durably acquire an asynchronous software update operation
 func (c *Client) ApplySettingsUpdate(ctx context.Context, body SettingsUpdateApplyRequest) (*SettingsUpdateApplyResponse, error) {
 	path := "/api/settings/update/apply"
@@ -420,22 +444,4 @@ func (c *Client) ArchiveSubagent(ctx context.Context, params ArchiveSubagentPara
 // ArchiveWorkspaceParams carries the path, query, and header parameters.
 type ArchiveWorkspaceParams struct {
 	ID string `url:"id"`
-}
-
-// ArchiveWorkspace archive a workspace without removing its data
-func (c *Client) ArchiveWorkspace(ctx context.Context, params ArchiveWorkspaceParams) (*WorkspaceResponse, error) {
-	path := "/api/workspaces/{id}/archive"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	var out WorkspaceResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// AttachSessionParams carries the path, query, and header parameters.
-type AttachSessionParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
 }

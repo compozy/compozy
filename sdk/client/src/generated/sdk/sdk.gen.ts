@@ -79,6 +79,9 @@ import type {
   AnswerTerminalInputRequestData,
   AnswerTerminalInputRequestErrors,
   AnswerTerminalInputRequestResponses,
+  ApplyAgentImportData,
+  ApplyAgentImportErrors,
+  ApplyAgentImportResponses,
   ApplySettingsUpdateData,
   ApplySettingsUpdateErrors,
   ApplySettingsUpdateResponses,
@@ -1252,6 +1255,9 @@ import type {
   ListAgentHeartbeatHistoryData,
   ListAgentHeartbeatHistoryErrors,
   ListAgentHeartbeatHistoryResponses,
+  ListAgentImportSourcesData,
+  ListAgentImportSourcesErrors,
+  ListAgentImportSourcesResponses,
   ListAgentInstanceAlwaysAskData,
   ListAgentInstanceAlwaysAskErrors,
   ListAgentInstanceAlwaysAskResponses,
@@ -1726,6 +1732,9 @@ import type {
   PinSessionData,
   PinSessionErrors,
   PinSessionResponses,
+  PlanAgentImportData,
+  PlanAgentImportErrors,
+  PlanAgentImportResponses,
   PlanSessionHistoryCleanupData,
   PlanSessionHistoryCleanupErrors,
   PlanSessionHistoryCleanupResponses,
@@ -2865,6 +2874,73 @@ export class account extends HeyApiClient {
 }
 
 export class agents extends HeyApiClient {
+  /**
+   * Preview an agent import
+   */
+  public planAgentImport<ThrowOnError extends boolean = true>(
+    options: Options<PlanAgentImportData, ThrowOnError>
+  ): RequestResult<PlanAgentImportResponses, PlanAgentImportErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      PlanAgentImportResponses,
+      PlanAgentImportErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-imports/plans",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Import selected items with routines paused
+   */
+  public applyAgentImport<ThrowOnError extends boolean = true>(
+    options: Options<ApplyAgentImportData, ThrowOnError>
+  ): RequestResult<ApplyAgentImportResponses, ApplyAgentImportErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      ApplyAgentImportResponses,
+      ApplyAgentImportErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-imports/plans/{id}/apply",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * List local agents available for import
+   */
+  public listAgentImportSources<ThrowOnError extends boolean = true>(
+    options?: Options<ListAgentImportSourcesData, ThrowOnError>
+  ): RequestResult<
+    ListAgentImportSourcesResponses,
+    ListAgentImportSourcesErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListAgentImportSourcesResponses,
+      ListAgentImportSourcesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-imports/sources",
+      ...options,
+    });
+  }
+
   /**
    * List agent instances
    */

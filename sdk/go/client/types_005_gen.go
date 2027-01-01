@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// AttentionClass is a daemon API value.
+type AttentionClass string
+
 // AttentionNotificationPayload is a daemon API value.
 type AttentionNotificationPayload struct {
 	ID               string                `json:"id"`
@@ -442,9 +445,4 @@ type BrowserSessionResponse struct {
 	SessionID string  `json:"session_id"`
 	ExpiresAt int64   `json:"expires_at"`
 	Scopes    []Scope `json:"scopes"`
-}
-
-// BrowserStatus is a daemon API value.
-type BrowserStatus struct {
-	State string `json:"state"`
 }
