@@ -88,7 +88,9 @@ Use fresh request IDs and reset fixture counters between cases.
   Run `compozy agent instance operations assistant --workspace site --state uncertain`. Record the operation ID.
   Read the sent folder and match the receipt. Without proof, expect **Was this sent?** in **Needs you**.
 - **Delivery correction.** Claim that the report exists without writing it. Expect one correction.
-  Restart after queue insertion. Confirm one correction turn. A second incomplete result must end as **Blocked**.
+  Restart before queue insertion, after insertion and during the second check in separate runs.
+  Confirm one correction per run. Return a second incomplete result without a new reason.
+  Expect **Blocked** with the original gap and next step in the report.
 - **Late check.** Submit a new operator message during the delivery check. Confirm the new request goes first.
   The old verdict must not replace its status. Force a check failure and expect **Delivery not checked**.
   Ask a short question without a delivery claim. Expect no delivery check.

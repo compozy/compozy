@@ -105,6 +105,9 @@ var alwaysOnHardeningAdditions = []struct {
 	}},
 	{"#/components/schemas/AgentInstanceReportPayload", []string{
 		"delivery_state",
+		"gap",
+		"next_action",
+		"evidence",
 		"dispositions",
 		"origin_session_id",
 		"request_id",

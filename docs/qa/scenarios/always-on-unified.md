@@ -126,7 +126,11 @@ its name saves.
 ## Delivery checks on the main session
 
 1. Enable `delivery_check` in the global always-on settings. Ask the agent to change a file.
-2. Return a completion claim without evidence. Verify one correction and one final delivery state.
+2. Claim completion without the requested test. Verify that the single correction names the missing test.
+   Return another incomplete answer. Verify one `blocked` report and no third turn.
+   Compare `gap`, `next_action` and `evidence` in `compozy agent instance reports` and `compozy__agent_instance_reports`.
+   Check that each evidence item contains only the tool and status. Verify that the hook excludes all three fields.
+   Repeat with a test token in both text fields. Verify that the correction and report omit the token.
 3. Restart with the correction in the queue. Restart again after delivery. Verify one correction in the transcript.
 4. Repeat the message ID in another main session. Verify that each session has its own delivery result.
 5. Send a new operator message during the background check. Verify that the late result adds no correction.

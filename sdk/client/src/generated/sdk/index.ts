@@ -1541,6 +1541,7 @@ export type {
   DeliverWorkspaceWebhookErrors,
   DeliverWorkspaceWebhookResponse,
   DeliverWorkspaceWebhookResponses,
+  DeliveryEvidenceStep,
   DenyCredentialRequestData,
   DenyCredentialRequestError,
   DenyCredentialRequestErrors,

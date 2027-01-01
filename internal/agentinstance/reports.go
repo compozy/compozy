@@ -10,6 +10,12 @@ import (
 	"time"
 )
 
+// DeliveryEvidenceStep contains only the tool and status of a recorded event.
+type DeliveryEvidenceStep struct {
+	Tool   string `json:"tool"`
+	Status string `json:"status"`
+}
+
 type ReportInput struct {
 	SourceKey   string
 	Kind        string
