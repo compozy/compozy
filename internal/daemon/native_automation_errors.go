@@ -14,6 +14,20 @@ import (
 
 func nativeAutomationToolError(id toolspkg.ToolID, err error) error {
 	switch {
+	case errors.Is(err, automationpkg.ErrPrecheckNotApproved):
+		return toolspkg.NewToolError(
+			toolspkg.ErrorCode("precheck_not_approved"),
+			id,
+			automationpkg.ErrPrecheckNotApproved.Error(),
+			err,
+		)
+	case errors.Is(err, automationpkg.ErrPrecheckPrivateAddress):
+		return toolspkg.NewToolError(
+			toolspkg.ErrorCode("precheck_private_address"),
+			id,
+			automationpkg.ErrPrecheckPrivateAddress.Error(),
+			err,
+		)
 	case errors.Is(err, automationpkg.ErrJobExpired):
 		return toolspkg.NewToolError(toolspkg.ErrorCode("automation_job_expired"), id, err.Error(), err)
 	case errors.Is(err, store.ErrWorkspaceArchived), errors.Is(err, admission.ErrLocalExecutionDisabled):

@@ -32,8 +32,13 @@ const (
 )
 
 func checkDiagnosticCode(err error) string {
+	if errors.Is(err, automationpkg.ErrPrecheckNotApproved) {
+		return "precheck_not_approved"
+	}
+	if errors.Is(err, automationpkg.ErrPrecheckPrivateAddress) {
+		return "precheck_private_address"
+	}
 	for _, sentinel := range []error{
-		automationpkg.ErrPrecheckNotApproved, automationpkg.ErrPrecheckPrivateAddress,
 		automationpkg.ErrInvalidRequiredRead, heartbeat.ErrConflictingCheckMode,
 		heartbeat.ErrPreviewFields, heartbeat.ErrInvalidCheckMode,
 		automationpkg.ErrJobExpired, automationpkg.ErrInvalidScheduleTimezone, automationpkg.ErrInvalidScheduleTime,
