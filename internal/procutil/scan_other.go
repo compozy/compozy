@@ -13,6 +13,10 @@ func scanProcesses(context.Context, bool, int) ([]ScannedProcess, bool, error) {
 	return []ScannedProcess{}, false, nil
 }
 
+func scanProcessesForExit(ctx context.Context) ([]ScannedProcess, bool, error) {
+	return scanProcesses(ctx, true, 0)
+}
+
 func scanProcessDescendants(ctx context.Context, _, _ []int) ([]ScannedProcess, bool, error) {
 	return scanProcesses(ctx, false, 0)
 }

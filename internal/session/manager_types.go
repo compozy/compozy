@@ -382,6 +382,7 @@ type Manager struct {
 	assembler                    PromptAssembler
 	supervision                  compozyconfig.SessionSupervisionConfig
 	stopConfig                   compozyconfig.SessionStopConfig
+	scanForExit                  processScanner // nil uses procutil.ScanProcessesForExit
 	treeStopLimit                int
 	busyInput                    compozyconfig.SessionBusyInputConfig
 	busyInputMu                  sync.RWMutex

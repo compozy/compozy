@@ -30,6 +30,94 @@ func scanProcesses(ctx context.Context, environment bool, pgid int) ([]ScannedPr
 	return readLinuxProcesses(ctx, os.DirFS(linuxProcRoot), clock, environment, pgid)
 }
 
+func scanProcessesForExit(ctx context.Context) ([]ScannedProcess, bool, error) {
+	clock, err := linuxProcessClock()
+	if err != nil {
+		return nil, false, err
+	}
+	return readLinuxProcessesForExit(ctx, os.DirFS(linuxProcRoot), clock)
+}
+
+// readLinuxProcessesForExit compares the PIDs listed before the scan with the rows that still have
+// readable markers after it. A PID that is gone, or a process that died before its markers were read,
+// can hide a fork.
+func readLinuxProcessesForExit(ctx context.Context, proc fs.FS, clock linuxClock) ([]ScannedProcess, bool, error) {
+	entries, err := fs.ReadDir(proc, ".")
+	if err != nil {
+		return nil, false, fmt.Errorf("read process directory: %w", err)
+	}
+	rows, complete, err := readLinuxProcesses(ctx, proc, clock, true, 0)
+	if err != nil {
+		return nil, false, err
+	}
+	read := make(map[int]*ScannedProcess, len(rows))
+	for i := range rows {
+		read[rows[i].PID] = &rows[i]
+	}
+	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return nil, false, err
+		}
+		pid, err := strconv.Atoi(entry.Name())
+		if err != nil {
+			continue
+		}
+		p := read[pid]
+		if p == nil {
+			return rows, false, nil
+		}
+		if p.Zombie {
+			if err := reviveLinuxThreadGroup(ctx, proc, entry.Name(), p, clock); err != nil {
+				return rows, false, ctx.Err()
+			}
+			continue
+		}
+		current, err := readLinuxProcessStatByName(proc, entry.Name(), pid, clock)
+		if err != nil || current.Zombie || current.KernelToken != p.KernelToken {
+			return rows, false, nil
+		}
+	}
+	return rows, complete, ctx.Err()
+}
+
+// reviveLinuxThreadGroup clears Zombie when only the group leader exited. A live thread keeps the process
+// running and still exposes the markers that the leader lost.
+func reviveLinuxThreadGroup(
+	ctx context.Context, proc fs.FS, name string, p *ScannedProcess, clock linuxClock,
+) error {
+	threads, err := fs.ReadDir(proc, name+"/task")
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read threads of PID %d: %w", p.PID, err)
+	}
+	for _, thread := range threads {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if thread.Name() == name {
+			continue
+		}
+		path := name + "/task/" + thread.Name()
+		current, err := readLinuxProcessStatByName(proc, path, p.PID, clock)
+		if err != nil {
+			return err
+		}
+		if current.Zombie {
+			continue
+		}
+		env, err := fs.ReadFile(proc, path+"/environ")
+		if err != nil && !errors.Is(err, fs.ErrPermission) {
+			return fmt.Errorf("read environment of PID %d: %w", p.PID, err)
+		}
+		p.Zombie = false
+		processMarkers(p, env)
+		return nil
+	}
+	return nil
+}
+
 func scanProcessGroup(ctx context.Context, pgid int) ([]ScannedProcess, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, false, err

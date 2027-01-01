@@ -1,6 +1,7 @@
 package procutil
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -84,6 +85,97 @@ func TestLinuxProcessTree(t *testing.T) {
 			}
 		})
 	}
+
+	for _, tc := range []struct {
+		name                 string
+		exitList, exitMarker bool
+	}{
+		{name: "Should prove absence when every listed process stays alive"},
+		{name: "Should not prove absence when a listed process exits before its identity is read", exitList: true},
+		{name: "Should not prove absence when a process exits while its markers are read", exitMarker: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			exit := func(files fstest.MapFS) { delete(files, "102/stat") }
+			proc := &changingProcessDirectory{
+				MapFS: fstest.MapFS{
+					"101/stat": linuxGroupStat(101, 100),
+					"102/stat": linuxGroupStat(102, 100),
+				},
+				afterList: func(files fstest.MapFS) {
+					if tc.exitList {
+						exit(files)
+					}
+				},
+				beforeRead: func(files fstest.MapFS, name string) {
+					if tc.exitMarker && name == "102/environ" {
+						exit(files)
+					}
+				},
+			}
+			_, complete, err := readLinuxProcessesForExit(t.Context(), proc, linuxClock{boot: 100, ticks: 100})
+			if want := !tc.exitList && !tc.exitMarker; err != nil || complete != want {
+				t.Fatalf("exit scan complete = %v, error = %v; want %v", complete, err, want)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name, worker string
+		zombie       bool
+	}{
+		{name: "Should attribute a process whose leader exited before another thread", worker: "S"},
+		{name: "Should keep a process with no live thread as a zombie", worker: "Z", zombie: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			stat := func(state string) *fstest.MapFile {
+				live := string(linuxGroupStat(101, 100).Data)
+				return &fstest.MapFile{Data: []byte(strings.Replace(live, ") S ", ") "+state+" ", 1))}
+			}
+			proc := fstest.MapFS{
+				"101/stat":             stat("Z"),
+				"101/task/101/stat":    stat("Z"),
+				"101/task/102/stat":    stat(tc.worker),
+				"101/task/102/environ": {Data: []byte("COMPOZY_SESSION_ID=sess-threads\x00")},
+			}
+			rows, complete, err := readLinuxProcessesForExit(t.Context(), proc, linuxClock{boot: 100, ticks: 100})
+			if err != nil || !complete || len(rows) != 1 {
+				t.Fatalf("exit scan = %+v, complete = %v, error = %v; want one row", rows, complete, err)
+			}
+			if rows[0].Zombie != tc.zombie || (rows[0].SessionID == "sess-threads") == tc.zombie {
+				t.Fatalf("process = %+v, want zombie = %v", rows[0], tc.zombie)
+			}
+		})
+	}
+
+	t.Run("Should stop the thread walk when the scan is canceled", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		zombie := &fstest.MapFile{
+			Data: []byte(strings.Replace(string(linuxGroupStat(101, 100).Data), ") S ", ") Z ", 1)),
+		}
+		reads := 0
+		proc := &changingProcessDirectory{
+			MapFS: fstest.MapFS{"101/stat": zombie, "101/task/101/stat": zombie, "101/task/102/stat": zombie},
+			afterList: func(fstest.MapFS) {
+				if reads > 0 { // The leader was read, so this lists its threads.
+					cancel()
+				}
+			},
+			beforeRead: func(_ fstest.MapFS, name string) {
+				reads++
+				if strings.Contains(name, "/task/") {
+					t.Errorf("read %s after cancellation", name)
+				}
+			},
+		}
+		_, complete, err := readLinuxProcessesForExit(ctx, proc, linuxClock{boot: 100, ticks: 100})
+		if complete || !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled exit scan complete = %v, error = %v; want context.Canceled", complete, err)
+		}
+	})
 
 	t.Run("Should distinguish kernel threads by flags even with identical command names", func(t *testing.T) {
 		t.Parallel()
@@ -257,7 +349,15 @@ func TestLinuxProcessGroup(t *testing.T) {
 
 type changingProcessDirectory struct {
 	fstest.MapFS
-	afterList func(fstest.MapFS)
+	afterList  func(fstest.MapFS)
+	beforeRead func(fstest.MapFS, string)
+}
+
+func (p *changingProcessDirectory) ReadFile(name string) ([]byte, error) {
+	if p.beforeRead != nil {
+		p.beforeRead(p.MapFS, name)
+	}
+	return p.MapFS.ReadFile(name)
 }
 
 func (p *changingProcessDirectory) ReadDir(name string) ([]fs.DirEntry, error) {

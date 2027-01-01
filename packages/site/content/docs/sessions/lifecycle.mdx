@@ -842,6 +842,13 @@ Archive after upgrading. Recovery recognizes the unbound runtime with both proce
 fields cleared and completes the stop without signaling another process. Partial identities
 still require proof of exit. Repeated verification causes appear once in the error message.
 
+If the daemon crashes while it binds an agent, the session can have no recorded process identity. On
+Linux and macOS, recovery scans the host for processes that carry the session's `COMPOZY_SESSION_ID`.
+When two consecutive scans find none and no process exits during them, the session settles as stopped,
+so Stop, Archive and Remove work again. If a process still carries the marker, the session stays in `stopping` and the daemon log names
+its PID. Recovery does not signal that process, because terminal and background work carries the same
+marker. End the process, then retry Stop.
+
 HTTP and UDS share the same operation:
 
 ```bash
