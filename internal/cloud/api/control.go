@@ -72,6 +72,7 @@ func (r *Router) RegisterControl(cfg ControlRoutesConfig) {
 	r.mux.Handle("PATCH /v1/account", h.device(h.patchAccountEmail))
 	r.mux.Handle("DELETE /v1/account", h.device(h.deleteAccount))
 	r.mux.HandleFunc("POST "+remoteproto.BrowserRedemptionPath, h.browserToken)
+	h.registerAgentMoves(r.mux)
 	if cfg.Push != nil {
 		h.registerPush(r.mux)
 	}

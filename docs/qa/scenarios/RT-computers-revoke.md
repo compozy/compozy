@@ -31,3 +31,12 @@ E2E-006 uses one signed-in hosted tab. It blocks the first phone module request 
 E2E-007 revokes the second signed-in CLI device from Settings → Account. Its `compozy computer status testhost --json` must show `device_revoked` within three seconds of the revoke response.
 
 Walk this scenario after integrating the host, controller, and hosted browser UI. `IT-072` checks transcript SSE and terminal WebSocket closure on one hosted origin. `IT-077` checks catalog SSE closure and `403 device_revoked` on both hosted origins for one browser device. Record timestamps and redacted event IDs in the QA report.
+
+## Agent ownership after computer removal
+
+1. Move an agent from A to B. Disconnect B after confirmation and before activation.
+2. Select **Restore here** on A. Check that Cloud identifies B as the linked owner.
+3. Remove B from the account. Restore on A twice. Check that the second request returns the same generation.
+4. Reconnect B. Check that its earlier generation cannot activate.
+5. Repeat with A offline before confirmation. Remove A. Restore the prepared copy on B.
+6. Interrupt Cloud access on B. Check that the agent continues without a lease.

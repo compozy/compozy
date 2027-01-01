@@ -133,7 +133,7 @@ func TestCheckInRequiredReads(t *testing.T) {
 			if tc.match {
 				want = []string{"thread"}
 			}
-			if !slices.Equal(recorder.attempt.MatchedReadIDs, want) ||
+			if !slices.Equal(recorder.attempt.MatchedReadIDs, want) || recorder.attempt.InputDigest == "" ||
 				strings.Contains(recorder.attempt.ArgsPreview, "threadId") {
 				t.Fatalf("audit=%+v", recorder.attempt)
 			}

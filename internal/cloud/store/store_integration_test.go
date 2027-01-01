@@ -25,6 +25,33 @@ import (
 func TestCloudStore(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should keep existing computers and protect allocated agent generations [IT-017]", func(t *testing.T) {
+		t.Parallel()
+		conn, migrations := openMigrations(t, remotetest.NewDatabase(t))
+		if _, err := migrations.UpTo(t.Context(), 20); err != nil {
+			t.Fatal(err)
+		}
+		execSQL(t, conn, releasedRowsSQL)
+		before := releasedRows(t, conn)
+		if _, err := migrations.UpTo(t.Context(), 21); err != nil {
+			t.Fatal(err)
+		}
+		if !maps.Equal(before, releasedRows(t, conn)) {
+			t.Fatal("owner migration changed existing rows")
+		}
+		execSQL(t, conn, `INSERT INTO agent_owner_generations
+            (account_id,origin_id,generation,source_computer_id,target_computer_id,move_id,token_digest,state)
+            VALUES ('acc_google','origin',2,'cmp_box','target','ab',sha256('token'),'released')`)
+		if _, err := migrations.DownTo(t.Context(), 20); err == nil {
+			t.Fatal("downgrade lost a generation")
+		}
+		var kept int
+		err := conn.QueryRow(t.Context(), "SELECT count(*) FROM agent_owner_generations WHERE generation=2").Scan(&kept)
+		if err != nil || kept != 1 {
+			t.Fatalf("protected generations = %d, %v", kept, err)
+		}
+	})
+
 	t.Run("Should keep active sessions and unapplied receipts while cleanup advances in batches", func(t *testing.T) {
 		t.Parallel()
 		conn, cloud := openCloudStore(t, remotetest.NewDatabase(t))

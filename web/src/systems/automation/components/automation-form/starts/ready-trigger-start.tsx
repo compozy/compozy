@@ -10,7 +10,6 @@ import {
   AlertActions,
   AlertDescription,
   AlertTitle,
-  Button,
   Field,
   FieldDescription,
   FieldLabel,
@@ -18,10 +17,10 @@ import {
   NativeSelect,
   NativeSelectOption,
   RadioCardGroup,
+  buttonVariants,
 } from "@compozy/ui";
 
 import type { AutomationFormModel } from "../../../hooks/use-automation-form";
-import { useGithubTriggerMissing } from "../../../hooks/use-github-trigger-source";
 import type { AutomationFormDraft } from "../../../lib/automation-form-draft";
 import {
   READY_TRIGGERS,
@@ -33,23 +32,27 @@ import {
   readyTriggerTarget,
   type ReadyTriggerId,
 } from "../../../lib/automation-trigger-templates";
-import { ProjectPathField } from "../check-first/check-source-fields";
+import { ProjectPathField } from "../project-path-field";
 
 const READY_ICONS = {
   "file.changed": FilePenLine,
   "github.issue_opened": GithubLogo,
 } as const satisfies Record<ReadyTriggerId, unknown>;
 
-interface ReadyTriggerStartProps {
+interface ReadyTriggerSourceProps {
   draft: AutomationFormDraft;
   form: AutomationFormModel;
 }
 
+interface ReadyTriggerStartProps extends ReadyTriggerSourceProps {
+  /** True when the extension that reads the issues is not on. */
+  githubMissing: boolean;
+}
+
 /** The ready triggers: CompozyOS looks at a source and starts for each new item. */
-export function ReadyTriggerStart({ draft, form }: ReadyTriggerStartProps) {
+export function ReadyTriggerStart({ draft, form, githubMissing }: ReadyTriggerStartProps) {
   const locale = useLocale();
   const labelId = useId();
-  const githubMissing = useGithubTriggerMissing(draft.computerId);
   const hasProject = form.effectiveScope === "workspace";
   const needsGithub = m.automation_needs_github_extension({}, { locale });
   const describe = (id: ReadyTriggerId) => {
@@ -86,14 +89,13 @@ export function ReadyTriggerStart({ draft, form }: ReadyTriggerStartProps) {
           <AlertTitle>{needsGithub}</AlertTitle>
           <AlertDescription>{m.automation_needs_github_hint({}, { locale })}</AlertDescription>
           <AlertActions>
-            <Button
-              nativeButton={false}
-              render={<Link search={{}} to="/marketplace" />}
-              size="xs"
-              variant="secondary"
+            <Link
+              className={buttonVariants({ size: "xs", variant: "secondary" })}
+              search={{}}
+              to="/marketplace"
             >
               {m.automation_get_github_extension({}, { locale })}
-            </Button>
+            </Link>
           </AlertActions>
         </Alert>
       ) : form.readyTrigger ? (
@@ -104,7 +106,7 @@ export function ReadyTriggerStart({ draft, form }: ReadyTriggerStartProps) {
 }
 
 /** What to read, and how often. */
-function ReadyTriggerSource({ draft, form, id }: ReadyTriggerStartProps & { id: ReadyTriggerId }) {
+function ReadyTriggerSource({ draft, form, id }: ReadyTriggerSourceProps & { id: ReadyTriggerId }) {
   const locale = useLocale();
   const target = readyTriggerTarget(draft);
   return (
