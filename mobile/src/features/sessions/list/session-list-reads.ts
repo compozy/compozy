@@ -18,7 +18,10 @@ export interface ListRead {
   nextCursor: string | null;
   /** More sessions need the user or work now than one page has. */
   moreActive: boolean;
-  /** Sessions of the profiles that the list leaves out that need the user or work now. */
+  /**
+   * Sessions of the profiles that the list leaves out: the ones that need the user or work now, and
+   * the always-on agents, because a message can name one.
+   */
   otherProfiles: SessionSummary[];
 }
 
@@ -92,6 +95,8 @@ export async function readList(
   { pages, order, profile, readsAlwaysOn, hasOtherProfiles }: ListReadInput
 ): Promise<ListRead> {
   const scope = profile === null ? {} : { profile };
+  const readsOthers = profile !== null && hasOtherProfiles;
+  const inList = (row: SessionSummary) => profile === null || profileOf(row) === profile;
   const rows = new Map<string, SessionSummary>();
   const ancestors = new Map<string, SessionSummary>();
   const keep = (page: SessionListPage) => {
@@ -103,40 +108,60 @@ export async function readList(
   let first: SessionListPage[] = [];
   let last: SessionListPage[] = [];
   let moreActive = false;
-  const [pinned, active, alwaysOn, elsewhere] = await Promise.all([
+  const [pinned, active, agents, elsewhere] = await Promise.all([
     cursor ? api.list(computerId, { ...scope, pinned: true, order: { sort: "created" } }) : null,
     cursor ? api.list(computerId, { ...scope, active: true }) : null,
-    cursor && readsAlwaysOn ? alwaysOnPage(api, computerId, scope) : NO_PAGE,
-    profile !== null && hasOtherProfiles ? api.list(computerId, { active: true }) : NO_PAGE,
+    readsAlwaysOn && (cursor || readsOthers)
+      ? alwaysOnPage(api, computerId, readsOthers ? {} : scope)
+      : NO_PAGE,
+    readsOthers ? api.list(computerId, { active: true }) : NO_PAGE,
   ]);
   if (pinned && active) {
     moreActive = active.nextCursor !== null;
+    const alwaysOn = {
+      ...agents,
+      sessions: agents.sessions.filter(inList),
+      ancestors: agents.ancestors?.filter(inList),
+    };
     // The cache keeps only the first rows, so the pinned ones go first. The answers of these reads
     // are newer than the pages, so they also go last. A row keeps its first place.
     first = [pinned, alwaysOn, active];
     last = [active, alwaysOn, pinned];
   }
   for (const page of [...first, ...loaded, ...last]) keep(page);
+  const others = [...elsewhere.sessions, ...agents.sessions].filter(row => !inList(row));
   return {
     sessions: [...rows.values()],
     ancestors: [...ancestors.values()],
     projects: loaded.at(-1)?.projects,
     nextCursor: cursor,
     moreActive: moreActive || elsewhere.nextCursor !== null,
-    otherProfiles: elsewhere.sessions.filter(row => profileOf(row) !== profile),
+    otherProfiles: [...new Map(others.map(row => [row.id, row])).values()],
   };
 }
 
+/** The profiles of these sessions, by name. */
+export const profileNames = (
+  sessions: readonly SessionSummary[],
+  known: readonly string[] = []
+): string[] => [...new Set([...known, ...sessions.map(profileOf)])].sort();
+
 /**
  * The profiles that have a session on the computer. A phone cannot ask for the list of profiles, so
- * their names come from the latest sessions.
+ * their names come from the latest sessions. With `more`, an older session can have another one.
  */
-export async function readProfiles(api: ListApi, computerId: string): Promise<string[]> {
+export async function readProfiles(
+  api: ListApi,
+  computerId: string
+): Promise<{ names: string[]; more: boolean }> {
   const pages = await pagesOf(
     api,
     computerId,
     { order: { sort: "last_activity" }, limit: LARGE_PAGE },
     PROFILE_PAGES
   );
-  return [...new Set(pages.flatMap(page => page.sessions.map(profileOf)))].sort();
+  return {
+    names: profileNames(pages.flatMap(page => page.sessions)),
+    more: (pages.at(-1)?.nextCursor ?? null) !== null,
+  };
 }

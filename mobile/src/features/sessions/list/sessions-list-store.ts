@@ -140,7 +140,7 @@ export class SessionsListStore {
     if (profile === this.profile) return;
     this.profile = profile;
     for (const entry of this.entries.values()) {
-      leaveProfile(entry, profile);
+      leaveProfile(entry);
       void this.reader.load(entry);
     }
     this.publish();

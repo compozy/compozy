@@ -6,6 +6,7 @@ import { useMemo, useState, useSyncExternalStore } from "react";
 import { useDataSource } from "@/data/data-source-context";
 import type { SessionRef } from "@/data/sessions";
 import { useAgentInk, useAgentName } from "@/features/agents/session-agent-face";
+import { useStableHandler } from "@/lib/use-stable-handler";
 
 import { discardImage } from "../composer/prepare-image";
 import { openSessionStore } from "../details/open-sessions";
@@ -46,6 +47,7 @@ export function useSessionMessages(
     agentName: summary?.agent_name ?? "",
   };
   const label = useAgentName(agent);
+  const loadOlder = useStableHandler(() => void store.loadOlder());
   const ink = useAgentInk(agent);
   return {
     title: label && m.transcript_messages_agent_drawer_title({ agent: label }, { locale }),
@@ -57,7 +59,7 @@ export function useSessionMessages(
       available: !atStart,
       loading: loadingOlder,
       failed: olderFailed,
-      onLoad: () => void store.loadOlder(),
+      onLoad: loadOlder,
     },
     loadAttachment: store.loadAttachment,
     onRetry: () => void store.connect(),

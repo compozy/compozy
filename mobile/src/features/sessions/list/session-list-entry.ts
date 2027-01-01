@@ -58,10 +58,14 @@ export interface ComputerEntry {
   projects: readonly SessionProjectOption[];
   /** More sessions need the user or work now than one page has. */
   moreActive: boolean;
-  /** Active sessions of the profiles that the list leaves out. Only the activity counts them. */
+  /** Active sessions and always-on agents of the profiles that the list leaves out. */
   otherProfiles: SessionSummary[];
   /** The names of the profiles that have a session. Empty until the first read of them. */
   profiles: readonly string[];
+  /** The computer has more sessions than the read of the profiles covers. */
+  moreProfiles: boolean;
+  /** Reads of the profiles that started. Only the last one can change them. */
+  profileReads: number;
   /** Start of the last read of the profiles, in milliseconds. */
   profilesAt: number;
   /** The computer answered or failed at least once. */
@@ -110,6 +114,8 @@ export function computerEntry(
     moreActive: false,
     otherProfiles: [],
     profiles: [],
+    moreProfiles: false,
+    profileReads: 0,
     profilesAt: 0,
     settled: false,
     failed: false,
@@ -228,13 +234,12 @@ export function addRows(rows: SessionSummary[], page: readonly SessionSummary[])
 }
 
 /**
- * The list now shows another profile. The rows that do not belong to it leave at once. A computer
- * that does not answer keeps them, so the user can go back to them.
+ * The list now shows another profile. The former rows leave the screen at once, but they stay here
+ * until a read replaces them. If no read succeeds, the user can go back to them.
  */
-export function leaveProfile(entry: ComputerEntry, profile: string | null): void {
+export function leaveProfile(entry: ComputerEntry): void {
   entry.pages = 1;
   if (entry.access !== "live") return;
-  entry.sessions = sessionsOfProfile(entry.sessions, profile);
   entry.nextCursor = null;
   entry.settled = false;
 }
@@ -255,6 +260,7 @@ export function toComputerSessions(entry: ComputerEntry, profile: string | null)
     moreActive: live && entry.moreActive,
     otherProfiles: entry.otherProfiles,
     profiles,
+    moreProfiles: entry.moreProfiles,
   };
 }
 

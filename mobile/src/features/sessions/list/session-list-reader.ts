@@ -15,7 +15,7 @@ import {
   shareRows,
   type ComputerEntry,
 } from "./session-list-entry";
-import { readList, readProfiles, type ListRead } from "./session-list-reads";
+import { profileNames, readList, readProfiles, type ListRead } from "./session-list-reads";
 import type { ThreadOrder } from "./session-order";
 import { listOrderOn } from "./session-view";
 
@@ -24,6 +24,12 @@ export const SESSION_READS = 8;
 
 /** The time between two reads of the profiles of a computer. They seldom change. */
 const PROFILES_MAX_AGE_MS = 10 * 60_000;
+
+/** The computer can have sessions of another profile than this one. */
+const hasOtherProfiles = (
+  { profiles, moreProfiles }: Pick<ComputerEntry, "profiles" | "moreProfiles">,
+  profile: string | null
+) => moreProfiles || profiles.some(name => name !== profile);
 
 /** What the reader needs from the store of the list. */
 interface ReaderHost {
@@ -124,7 +130,7 @@ export class SessionListReader {
         order: listOrder,
         profile,
         readsAlwaysOn: computerReadsAlwaysOnShelf(entry.computer.computer.version),
-        hasOtherProfiles: entry.profiles.some(name => name !== profile),
+        hasOtherProfiles: hasOtherProfiles(entry, profile),
       });
     } catch (error) {
       if (!this.host.has(entry)) return;
@@ -147,6 +153,10 @@ export class SessionListReader {
     entry.nextCursor = found.nextCursor;
     entry.moreActive = found.moreActive;
     entry.otherProfiles = shareRows(entry.otherProfiles, found.otherProfiles);
+    if (entry.moreProfiles) {
+      const rows = [...found.sessions, ...found.otherProfiles];
+      entry.profiles = shareEqual(entry.profiles, profileNames(rows, entry.profiles));
+    }
     entry.savedAt = new Date().toISOString();
     entry.failed = false;
     entry.settled = true;
@@ -242,17 +252,22 @@ export class SessionListReader {
   /** The rows do not wait for this read. A failed one keeps the names, and the next one is later. */
   private async refreshProfiles(entry: ComputerEntry): Promise<void> {
     entry.profilesAt = Date.now();
-    const profiles = await readProfiles(this.api, entry.id).catch(() => null);
-    if (!profiles || !this.host.has(entry)) return;
-    const former = entry.profiles;
-    entry.profiles = shareEqual(former, profiles);
-    if (entry.profiles === former) return;
+    entry.profileReads += 1;
+    const read = entry.profileReads;
+    const found = await readProfiles(this.api, entry.id).catch(() => null);
+    // A later read has newer names, also when this one answers last.
+    if (!found || !this.host.has(entry) || entry.profileReads !== read) return;
+    const profile = this.host.profile();
+    const hadOthers = hasOtherProfiles(entry, profile);
+    const { profiles: former, moreProfiles: hadMore } = entry;
+    const names = found.more ? profileNames([], [...former, ...found.names]) : found.names;
+    entry.profiles = shareEqual(former, names);
+    entry.moreProfiles = found.more;
+    if (entry.profiles === former && found.more === hadMore) return;
     this.host.publish();
     this.host.saveCache();
     // The activity of the other profiles was not in the last read.
-    const profile = this.host.profile();
-    const others = (names: readonly string[]) => names.some(name => name !== profile);
-    if (profile !== null && others(profiles) && !others(former)) void this.load(entry);
+    if (profile !== null && !hadOthers && hasOtherProfiles(entry, profile)) void this.load(entry);
   }
 
   /** The rows do not wait for this read. */

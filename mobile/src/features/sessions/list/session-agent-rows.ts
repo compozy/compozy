@@ -1,5 +1,6 @@
 import {
   alwaysOnAvatarState,
+  alwaysOnLine,
   alwaysOnRowSummary,
   computerReadsAlwaysOnShelf,
   type AlwaysOnRowSummary,
@@ -35,7 +36,19 @@ export function agentSummary(
   return { ...summary, text: alwaysOnLineText(summary.line, locale) };
 }
 
-function agentState(state: AgentAvatarState): SessionState {
+/**
+ * The state of an always-on agent. A paused agent keeps its paused face, but what waits for the user
+ * waits all the same.
+ */
+function agentState(
+  avatar: AgentAvatarState,
+  line: Pick<AlwaysOnRowSummary["line"], "id">
+): SessionState {
+  let state = avatar;
+  if (avatar === "paused") {
+    if (line.id === "needs-you" || line.id === "skill-reviews") state = "needs-you";
+    if (line.id === "failed-checks") state = "failed";
+  }
   switch (state) {
     case "needs-you":
       return { glyph: "attention", tone: "warning", needsYou: true };
@@ -54,7 +67,8 @@ function agentState(state: AgentAvatarState): SessionState {
  */
 export function rowState(session: SessionSummary): SessionState {
   const { instance_summary: instance } = session;
-  return instance ? agentState(alwaysOnAvatarState(session, instance)) : sessionState(session);
+  if (!instance) return sessionState(session);
+  return agentState(alwaysOnAvatarState(session, instance), alwaysOnLine(session, instance));
 }
 
 /** The state of a row, in words. */
@@ -63,7 +77,26 @@ export const rowSignal = (
   agent: AgentRowSummary | null,
   locale: Locale
 ): SessionSignal =>
-  agent ? { ...agentState(agent.avatarState), label: agent.text } : sessionStatus(session, locale);
+  agent
+    ? { ...agentState(agent.avatarState, agent.line), label: agent.text }
+    : sessionStatus(session, locale);
+
+/** The width of one agent in the strip, and the space around the agents, as the strip draws them. */
+const TILE_WIDTH = 72;
+const TILE_GAP = 4;
+const STRIP_PADDING = 10;
+
+/**
+ * The width of each agent in the strip. When the agents do not fit, half of one shows at the edge,
+ * so the user sees that the strip scrolls.
+ */
+export function stripTileWidth(count: number, stripWidth: number): number {
+  const room = stripWidth - STRIP_PADDING;
+  const step = TILE_WIDTH + TILE_GAP;
+  if (count * step - TILE_GAP + STRIP_PADDING <= room) return TILE_WIDTH;
+  const whole = Math.max(1, Math.floor(room / step - 0.5));
+  return Math.max(TILE_WIDTH, room / (whole + 0.5) - TILE_GAP);
+}
 
 /** The computer tells its always-on agents apart. One with an earlier release does not. */
 export const listsAgents = ({ computer }: ComputerSessions): boolean =>

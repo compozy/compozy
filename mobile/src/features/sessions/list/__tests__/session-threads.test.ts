@@ -2,7 +2,7 @@
 // the pure model of the list (view, threads, sections, items, filter, and row).
 import type { Locale } from "@compozy/i18n";
 
-import { fixtureAlwaysOnSessions } from "@/data/fixture-always-on";
+import { fixtureAgentSession, fixtureAlwaysOnSessions } from "@/data/fixture-always-on";
 import { createFixtureDataSource } from "@/data/fixture-data-source";
 import { fixtureLabelCatalog } from "@/data/fixture-session-details";
 import {
@@ -16,6 +16,7 @@ import { createMemoryStore } from "@/data/key-value-store";
 import { ALL_PROJECTS_ID } from "@/data/session-summary";
 import type { SessionSummary } from "@/data/sessions";
 
+import { stripTileWidth } from "../session-agent-rows";
 import { filterChips, filterGroups } from "../session-filter-options";
 import {
   ALL_PROFILES,
@@ -476,9 +477,17 @@ describe("always-on agents", () => {
     expect(itemsOf(place("strip"))).toEqual([
       "platform 1",
       ["release-watch", "merge-gate", "ledger"],
+      // The session below this agent needs a row that opens it.
+      "ses_ledger_guard",
       "plain",
       "storefront 0",
       ["triage"],
+    ]);
+    const unfolded = toggleFold(DEFAULT_FOLDS, "cmp_studio:ses_ledger_guard", false);
+    expect(itemsOf(place("strip"), unfolded).slice(2, 5)).toEqual([
+      "ses_ledger_guard",
+      "run",
+      "plain",
     ]);
     const closed = ["platform 1", "Always-on agents 3 closed", "plain"];
     expect(itemsOf(place("drawer"))).toEqual([
@@ -496,6 +505,38 @@ describe("always-on agents", () => {
       "ses_ledger_guard",
       "plain",
     ]);
+  });
+
+  it("Should show what waits for the user on an agent that the user paused", () => {
+    const { pending_interactions } = fixtureStudioSessions.find(
+      row => row.pending_interactions.length > 0
+    )!;
+    const paused = { state: "paused", pause_reason: "manual" } as const;
+    const signalOf = (asks: typeof pending_interactions) => {
+      const row = fixtureAgentSession(
+        { id: "ses_paused", agent_name: "triage", pending_interactions: asks },
+        paused
+      );
+      const { rows } = listedSessions([{ ...studio, sessions: [row] }], FIXTURE_NOW, "en");
+      return { ...rows[0]!.signal, face: rows[0]!.agent?.avatarState };
+    };
+    expect(signalOf([])).toMatchObject({ needsYou: false, glyph: "idle", face: "paused" });
+    expect(signalOf(pending_interactions)).toMatchObject({
+      needsYou: true,
+      glyph: "attention",
+      face: "paused",
+    });
+  });
+
+  it("Should cut an agent at the edge of the strip when more of them follow", () => {
+    expect(stripTileWidth(5, 400)).toBe(72);
+    for (const width of [320, 375, 393, 430, 744]) {
+      const tile = stripTileWidth(20, width);
+      const shown = ((width - 10) % (tile + 4)) / tile;
+      expect(tile).toBeGreaterThanOrEqual(72);
+      expect(shown).toBeGreaterThan(0.3);
+      expect(shown).toBeLessThan(0.7);
+    }
   });
 
   it("Should put a pinned agent in the strip and let a folded group show its state", () => {
@@ -795,6 +836,12 @@ describe("session filter", () => {
     const facetsOf = (groups: ReturnType<typeof filterGroups>) => groups.map(({ facet }) => facet);
     const one = [{ ...studio, profiles: ["default"] }];
     expect(facetsOf(filterGroups(one, NO_FILTER, "en"))).not.toContain("profile");
+    // Older sessions can have a profile that the phone does not know yet.
+    const more = filterGroups([{ ...one[0]!, moreProfiles: true }], NO_FILTER, "en");
+    expect(more.find(({ facet }) => facet === "profile")?.options.map(({ name }) => name)).toEqual([
+      "default",
+      "All profiles",
+    ]);
 
     expect(chosenProfile(NO_FILTER)).toBe("default");
     const design = toggleFilter(NO_FILTER, "profile", "open-design");

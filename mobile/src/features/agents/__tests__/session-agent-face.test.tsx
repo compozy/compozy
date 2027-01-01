@@ -220,6 +220,43 @@ describe("AgentFacesStore", () => {
     expect(next.face("ledger")).toBeNull();
   });
 
+  it("Should not save the agents of an account again after its data is deleted", async () => {
+    const storage = createMemoryStore();
+    const first = setup(storage);
+    first.show(STUDIO, PLATFORM, "analyst");
+    first.show(STUDIO, STORE, "ledger");
+    await first.update(online);
+
+    // This run loads both projects from the storage and shows one of them.
+    const { store, options, update, show, face } = setup(storage);
+    let send: (options: SessionOptions) => void = () => undefined;
+    options.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          send = resolve;
+        })
+    );
+    show(STUDIO, PLATFORM, "analyst");
+    await update(online);
+    expect(face("analyst")).toMatchObject(emoji("🦊"));
+
+    store.reset();
+    const set = jest.spyOn(storage, "set");
+    expect(face("analyst")).toBeNull();
+    send(answer({ analyst: "🦊" }));
+    await settle();
+    expect(set).not.toHaveBeenCalled();
+    expect(face("analyst")).toBeNull();
+
+    // The next account reads its own agents, and only these go to the storage.
+    options.mockResolvedValue(answer({ analyst: "🐙" }));
+    await update(online);
+    expect(face("analyst")).toMatchObject(emoji("🐙"));
+    const next = setup(storage);
+    expect(next.face("analyst")).toMatchObject(emoji("🐙"));
+    expect(next.face("ledger", STORE)).toBeNull();
+  });
+
   it("Should forget the faces of a computer that left the account", async () => {
     const { update, show, face } = setup();
     const hide = show(STUDIO);

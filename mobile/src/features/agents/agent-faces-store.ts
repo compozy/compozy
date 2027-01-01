@@ -102,6 +102,16 @@ export class AgentFacesStore {
     return this.entry(computerId, workspaceId).agents.get(agentName)?.displayName ?? null;
   }
 
+  /**
+   * Sign-out: no face or name of this account stays in memory, and a read in progress keeps none.
+   * The next computers start the reads again.
+   */
+  reset(): void {
+    this.saved = new Map();
+    this.online = new Set();
+    for (const [key, entry] of this.entries) this.forget(key, entry);
+  }
+
   private entry(computerId: string, workspaceId: string): WorkspaceFaces {
     const key = entryKey(computerId, workspaceId);
     const known = this.entries.get(key);
@@ -242,6 +252,11 @@ function sameAppearance(a: AgentAppearance, b: AgentAppearance): boolean {
 }
 
 const stores = new WeakMap<SessionsApi, AgentFacesStore>();
+
+/** Sign-out: the store does not write the agents of this account again. */
+export function forgetAgentFaces(api: SessionsApi): void {
+  stores.get(api)?.reset();
+}
 
 /** Every screen of a data source shares one store. */
 export function agentFacesStoreFor({

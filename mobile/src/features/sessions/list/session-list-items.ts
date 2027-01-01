@@ -110,7 +110,12 @@ function agentItems({ agents }: SessionSection, folds: SessionFolds): SessionLis
   const { placement, section } = agents;
   if (placement === "strip") {
     const rows = section.threads.map(({ root }) => root);
-    return [{ kind: "agents", key: `strip:${section.key}`, rows }];
+    // A face cannot open the sessions below its agent, so these threads also keep their row.
+    const parents = section.threads.filter(({ children }) => children.length > 0);
+    return [
+      { kind: "agents", key: `strip:${section.key}`, rows },
+      ...parents.flatMap(thread => threadItems(thread, section, folds)),
+    ];
   }
   const open = folds.open.get(section.key) ?? folds.depth === "expanded";
   const header: SectionHeaderItem = { kind: "header", key: `header:${section.key}`, section, open };

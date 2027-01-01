@@ -21,6 +21,7 @@ import type {
 } from "@/data/sessions";
 import type { ComputerSnapshot } from "@/data/types";
 
+import type { ComputerSessions } from "../session-list-model";
 import { listedSessions } from "../session-threads";
 import { DEFAULT_VIEW } from "../session-view";
 import { SESSION_READS } from "../session-list-reader";
@@ -77,7 +78,10 @@ function setup(rows: SessionSummary[] = fixtureStudioSessions, cached = [offline
   }));
   const labelCatalog = jest.fn(async () => computer.catalog);
   // The read for the names of the profiles has its own mock, so `list` has only the reads of rows.
-  const profiles = jest.fn(async () => ({ sessions: computer.rows, nextCursor: null }));
+  const profiles = jest.fn<ReturnType<List>, []>(async () => ({
+    sessions: computer.rows,
+    nextCursor: null,
+  }));
   const api: Partial<SessionsApi> = {
     list: (id, options) => (options?.limit && !options.alwaysOn ? profiles() : list(id, options)),
     get,
@@ -106,14 +110,28 @@ function setup(rows: SessionSummary[] = fixtureStudioSessions, cached = [offline
     get.mockClear();
     return counts;
   };
-  return { store, stop, hide, draw, reads, computer, watches, list, labelCatalog, writeCache };
+  return {
+    store,
+    stop,
+    hide,
+    draw,
+    reads,
+    computer,
+    watches,
+    list,
+    labelCatalog,
+    writeCache,
+    profiles,
+  };
 }
 
-/** The loaded sessions of the first computer, as the list holds them. */
-function sessionsOf(store: SessionsListStore): SessionSummary[] {
+/** The first computer, as the list holds it. */
+function firstOf(store: SessionsListStore): ComputerSessions | undefined {
   const { list } = store.getSnapshot();
-  return list.status === "ready" ? (list.computers[0]?.sessions ?? []) : [];
+  return list.status === "ready" ? list.computers[0] : undefined;
 }
+
+const sessionsOf = (store: SessionsListStore) => firstOf(store)?.sessions ?? [];
 
 const advance = (ms: number) => jest.advanceTimersByTimeAsync(ms);
 
@@ -723,6 +741,93 @@ describe("SessionsListStore", () => {
     await advance(0);
     expect(Object.keys(rowsOf(store)).sort()).toEqual(["ses_design", "ses_own"]);
     expect(first().otherProfiles ?? []).toEqual([]);
+    stop();
+  });
+
+  it("Should know the always-on agents of the other profiles, also without an active one", async () => {
+    const { store, stop, list, computer } = setup();
+    const own = fixtureSessionSummary({ id: "ses_own", updated_at: minutesAgo(5) });
+    const paused = fixtureAgentSession(
+      { id: "ses_paused", agent_name: "triage", profile_name: "design" },
+      { state: "paused", pause_reason: "manual" }
+    );
+    computer.rows = [own, paused];
+    list.mockImplementation(async (_id, { profile, active } = {}) => ({
+      sessions: active
+        ? []
+        : computer.rows.filter(row => !profile || (row.profile_name || "default") === profile),
+      nextCursor: null,
+    }));
+    store.setComputers(ready(online));
+    await advance(0);
+    expect(Object.keys(rowsOf(store))).toEqual(["ses_own"]);
+    expect(firstOf(store)?.otherProfiles?.map(({ id }) => id)).toEqual(["ses_paused"]);
+    stop();
+  });
+
+  it("Should give the rows of a profile back when no read of another one succeeds", async () => {
+    const { store, stop, computer } = setup([
+      fixtureSessionSummary({ id: "ses_own", updated_at: minutesAgo(5) }),
+    ]);
+    store.setComputers(ready(online));
+    await advance(0);
+
+    computer.reachable = false;
+    store.setProfile("design");
+    await advance(0);
+    expect(rowsOf(store)).toEqual({});
+    store.setProfile("default");
+    await advance(0);
+    expect(Object.keys(rowsOf(store))).toEqual(["ses_own"]);
+    stop();
+  });
+
+  it("Should keep the newest profiles when an older read answers last", async () => {
+    const { store, stop, profiles } = setup();
+    const own = fixtureSessionSummary({ id: "ses_own", updated_at: minutesAgo(5) });
+    const design = fixtureSessionSummary({
+      id: "ses_design",
+      profile_name: "design",
+      updated_at: minutesAgo(5),
+    });
+    let answerFirst: () => void = () => undefined;
+    profiles.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          answerFirst = () => resolve({ sessions: [own], nextCursor: null });
+        })
+    );
+    profiles.mockResolvedValue({ sessions: [own, design], nextCursor: null });
+    store.setComputers(ready(online));
+    await advance(0);
+    await store.refresh();
+    await advance(0);
+    answerFirst();
+    await advance(0);
+    expect(firstOf(store)?.profiles).toEqual(["default", "design"]);
+    stop();
+  });
+
+  it("Should say when older sessions can have another profile, and learn its name from a row", async () => {
+    const { store, stop, list, profiles } = setup();
+    const own = fixtureSessionSummary({ id: "ses_own", updated_at: minutesAgo(5) });
+    const old = fixtureSessionSummary({
+      id: "ses_old",
+      profile_name: "design",
+      updated_at: minutesAgo(5),
+    });
+    profiles.mockResolvedValue({ sessions: [own], nextCursor: "older" });
+    list.mockImplementation(async (_id, { profile, active } = {}) => ({
+      sessions: active ? [] : profile ? [own] : [own, old],
+      nextCursor: null,
+    }));
+    store.setComputers(ready(online));
+    await advance(0);
+    expect(firstOf(store)).toMatchObject({ profiles: ["default"], moreProfiles: true });
+
+    store.setProfile(null);
+    await advance(0);
+    expect(firstOf(store)).toMatchObject({ profiles: ["default", "design"], moreProfiles: true });
     stop();
   });
 

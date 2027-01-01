@@ -211,7 +211,8 @@ export function markedRows(index: AgentMessageIndex): ReadonlyMap<string, Marked
   for (const key of index.hidden) put(key, null);
   for (const mark of index.marks) {
     const summary = summarizeAgentMessageMark(mark, index);
-    put(mark.anchor, { kind: "mark", key: `mark:${mark.anchor}`, summary });
+    const lastItemKey = mark.itemKeys.at(-1) ?? summary.firstItemKey;
+    put(mark.anchor, { kind: "mark", key: `mark:${mark.anchor}`, summary, lastItemKey });
   }
   markedByIndex.set(index, marked);
   return marked;

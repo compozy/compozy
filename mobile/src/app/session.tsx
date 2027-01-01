@@ -9,25 +9,27 @@ import type { TalkTarget } from "@/features/sessions/agent-messages/talk-target"
 import {
   sessionParams,
   sessionRefOf,
-  type SessionRouteParams,
+  type TitledRouteParams,
 } from "@/features/sessions/list/session-sheet-routes";
+import { useRouteTitle } from "@/features/sessions/list/use-route-title";
 import { SessionScreen } from "@/features/sessions/session-screen";
 import { useSessionScreen } from "@/features/sessions/use-session-screen";
 
-/** `title` shows in the header until the session loads. */
-type SessionParams = SessionRouteParams & { title?: string; focus?: string };
+/** The title shows in the header until the session loads. */
+type SessionParams = TitledRouteParams & { focus?: string };
 
 /** M5. `computer`, `workspace`, and `session` are the three parts of a `SessionRef`. */
 export default function SessionRoute() {
   const params = useLocalSearchParams<SessionParams>();
   const session = sessionRefOf(params);
+  const title = useRouteTitle(params);
   // A new key gives another session its own transcript, draft, and stream.
   const key = `${session.computerId}:${session.sessionId}`;
   return (
     <Session
       key={key}
       session={session}
-      title={params.title}
+      title={title}
       focusComposer={params.focus === "composer"}
     />
   );

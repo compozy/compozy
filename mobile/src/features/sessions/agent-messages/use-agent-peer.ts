@@ -10,6 +10,7 @@ import type { SessionRef, SessionSummary } from "@/data/sessions";
 import { agentFacesStoreFor, type AgentFacesStore } from "@/features/agents/agent-faces-store";
 import { useAgentInk } from "@/features/agents/session-agent-face";
 
+import { loadedSession } from "../list/session-list-model";
 import { sessionsListStoreFor, type SessionsListStore } from "../list/sessions-list-store";
 import { sessionTitle } from "../session-status";
 import {
@@ -147,7 +148,8 @@ export function useAgentPeerNames(
   const watch = useCallback(
     (listener: () => void) => {
       const refs = peers.flatMap(peer => localRef(peer, session) ?? []);
-      const stops = stores ? refs.map(ref => watchPeer(stores, ref, listener)) : [];
+      // The stores keep each callback once, so each peer needs its own.
+      const stops = stores ? refs.map(ref => watchPeer(stores, ref, () => listener())) : [];
       return () => stops.forEach(stop => stop());
     },
     [peers, session, stores]
@@ -212,7 +214,7 @@ function usePaused(ref: SessionRef | null, stores: PeerStores | null): boolean {
     const state = list?.getSnapshot().list;
     if (state?.status !== "ready") return false;
     const rows = state.computers.find(({ computer }) => computer.computer.id === computerId);
-    return rows?.sessions.find(({ id }) => id === sessionId)?.instance_summary?.state === "paused";
+    return Boolean(rows && loadedSession(rows, sessionId)?.instance_summary?.state === "paused");
   }, [list, computerId, sessionId]);
   return useSyncExternalStore(watch, read);
 }

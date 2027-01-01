@@ -158,7 +158,8 @@ Walk (E2E-004, E2E-012, US-013–US-015, Decision D8):
     arrows to go to the previous and the next mark. Tap the name of a session to open it.
 46. Ask one agent to message a deleted session. The mark says that a message was not sent, and the
     conversation shows the reason. Pause an always-on agent and message it. The conversation says
-    that the message is held until the agent resumes.
+    that the message is held until the agent resumes, also for an agent of another profile. Scroll up
+    while another agent sends a message. The unread count of the transcript goes up.
 47. While agents talk, let the agent ask you a question and ask for a permission. Both stay in the
     transcript and above the composer, and not behind a mark. **See the talk** opens the messages
     of that turn.

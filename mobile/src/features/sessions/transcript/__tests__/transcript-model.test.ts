@@ -508,6 +508,24 @@ describe("unreadCount", () => {
     expect(unreadCount(rowsOfPage("msg_1", "msg_2", "msg_3", "msg_4"), seen)).toBe(2);
   });
 
+  it("counts a mark when it appears and when it gets a new message", () => {
+    const sent = (id: string) =>
+      userMessage(id, `Update ${id}`, [], { origin: { kind: "session", session_id: "ses_peer" } });
+    const rowsWith = (...ids: string[]) =>
+      transcriptRows(
+        fixtureTranscript([userMessage("msg_user", "Start"), ...ids.map(sent)]),
+        false,
+        "en"
+      );
+    const unread = (before: string[], after: string[]) =>
+      unreadCount(rowsWith(...after), new Set(newsKeys(rowsWith(...before))));
+
+    expect(only(rowsWith("msg_1", "msg_2"), "mark")).toHaveLength(1);
+    expect(unread([], ["msg_1"])).toBe(1);
+    expect(unread(["msg_1"], ["msg_1"])).toBe(0);
+    expect(unread(["msg_1"], ["msg_1", "msg_2"])).toBe(1);
+  });
+
   it("does not count an older page", () => {
     const seen = new Set(newsKeys(rowsOfPage("msg_1")));
 

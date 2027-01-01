@@ -274,7 +274,7 @@ export const AlwaysOnShelfOnOlderRelease: Story = {
 export const AllProfiles: Story = {
   args: {
     state: ready({
-      ...studioWith("ses_checkout", { profile_name: "design" }),
+      ...studioWith("ses_spei", { profile_name: "design" }),
       profiles: ["default", "design"],
     }),
     filter: toggleFilter(NO_FILTER, "profile", ALL_PROFILES),

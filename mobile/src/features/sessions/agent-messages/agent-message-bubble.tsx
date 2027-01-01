@@ -85,8 +85,8 @@ function Quote({ quote, self, onTarget }: QuoteProps) {
   return (
     <Pressable
       className={cn(
-        "border-l-2 border-line-strong active:opacity-60",
-        question ? "rounded-r-md bg-background/60 px-2.5 py-1.5" : "pl-2"
+        "border-s-2 border-line-strong active:opacity-60",
+        question ? "rounded-e-md bg-background/60 px-2.5 py-1.5" : "ps-2"
       )}
       hitSlop={question ? 4 : 12}
       accessibilityRole="button"

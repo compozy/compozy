@@ -29,11 +29,20 @@ export interface ComputerSessions {
   projects?: readonly SessionProjectOption[];
   /** More sessions need the user or work now than the phone loaded. */
   moreActive?: boolean;
-  /** Active sessions of the profiles that the list leaves out. The list does not show them. */
+  /** Active sessions and always-on agents of the profiles that the list leaves out. */
   otherProfiles?: readonly SessionSummary[];
   /** The names of the profiles that have a session on the computer. */
   profiles?: readonly string[];
+  /** The computer has too many sessions to know every profile. */
+  moreProfiles?: boolean;
 }
+
+/** A session that the phone loaded, also one of a profile that the list leaves out. */
+export const loadedSession = (
+  { sessions, otherProfiles = [] }: Pick<ComputerSessions, "sessions" | "otherProfiles">,
+  id: string
+): SessionSummary | undefined =>
+  sessions.find(session => session.id === id) ?? otherProfiles.find(session => session.id === id);
 
 export type SessionsListState =
   | { status: "loading" }

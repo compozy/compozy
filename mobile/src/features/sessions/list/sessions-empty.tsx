@@ -138,8 +138,9 @@ function NoRow({
 }
 
 function hasOtherProfiles(computers: readonly ComputerSessions[], filter: SessionListFilter) {
-  return filteredComputers(computers, filter).some(({ profiles = [] }) =>
-    profiles.some(name => name !== DEFAULT_PROFILE)
+  return filteredComputers(computers, filter).some(
+    ({ profiles = [], moreProfiles = false }) =>
+      moreProfiles || profiles.some(name => name !== DEFAULT_PROFILE)
   );
 }
 

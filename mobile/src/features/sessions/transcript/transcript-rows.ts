@@ -151,6 +151,8 @@ export interface MarkRow {
   kind: "mark";
   key: string;
   summary: AgentMessageMarkSummary;
+  /** The newest message behind the mark. */
+  lastItemKey: string;
 }
 
 /** The message of another session that opened this one, or a message of an automation. */
@@ -256,14 +258,20 @@ const NEWS: ReadonlySet<TranscriptRow["kind"]> = new Set([
   "user",
   "text",
   "session-message",
+  "mark",
   "answer",
   "report",
   "turn-end",
 ]);
 
-/** The rows that say something to the reader. Tool calls and markers do not count as unread. */
+/**
+ * The rows that say something to the reader. Tool calls and markers do not count as unread. A mark
+ * counts again when it gets a new message.
+ */
 export function newsKeys(rows: readonly TranscriptRow[]): string[] {
-  return rows.filter(row => NEWS.has(row.kind)).map(row => row.key);
+  return rows
+    .filter(row => NEWS.has(row.kind))
+    .map(row => (row.kind === "mark" ? `${row.key}:${row.lastItemKey}` : row.key));
 }
 
 /** The news after the last row that the reader saw. An older page adds nothing to it. */

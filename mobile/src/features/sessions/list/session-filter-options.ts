@@ -97,7 +97,8 @@ const profileOption = (value: string, locale: Locale): FilterOption => ({
 function profileOptions(computers: readonly ComputerSessions[], locale: Locale): FilterOption[] {
   const names = new Set(computers.flatMap(({ profiles = [] }) => profiles));
   names.delete(DEFAULT_PROFILE);
-  if (names.size === 0) return [];
+  // With more sessions than the phone can look through, "All profiles" leads to the other names.
+  if (names.size === 0 && !computers.some(({ moreProfiles }) => moreProfiles)) return [];
   const others = [...names].sort((left, right) => left.localeCompare(right, locale));
   return [DEFAULT_PROFILE, ...others, ALL_PROFILES].map(value => profileOption(value, locale));
 }

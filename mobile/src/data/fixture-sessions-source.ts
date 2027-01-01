@@ -68,11 +68,19 @@ function runningTurn(turnId: string, startedAt: number): SessionSummary["activit
 function toToday(session: SessionSummary, startedAt: number): SessionSummary {
   const today = (time: string) => startedAt - (FIXTURE_NOW.getTime() - Date.parse(time));
   const updatedAt = today(session.updated_at);
+  // An agent without a check has an empty time.
+  const check = (time: string | null) => time && new Date(today(time)).toISOString();
+  const { instance_summary: instance } = session;
   return {
     ...session,
     created_at: new Date(today(session.created_at)).toISOString(),
     updated_at: new Date(updatedAt).toISOString(),
     available_commands: fixtureCommands,
+    instance_summary: instance && {
+      ...instance,
+      last_check_at: check(instance.last_check_at),
+      next_wake_at: check(instance.next_wake_at),
+    },
     activity: session.turn_running
       ? runningTurn(`turn_${session.id}`, updatedAt - TURN_AGE_MS)
       : undefined,
