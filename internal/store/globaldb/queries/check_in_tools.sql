@@ -71,11 +71,13 @@ AND json_extract(unsatisfied_reads,'$[0].observed')=1;
 
 -- name: PreviousInstanceReadFailure :one
 SELECT prior.occurrence_id FROM (
- SELECT occurrence_id, read_status, unsatisfied_reads FROM agent_heartbeat_wake_events
- WHERE instance_id=sqlc.arg(instance_id) AND result<>'skipped' ORDER BY created_at DESC,id DESC LIMIT 1
+ SELECT w.occurrence_id, w.read_status, w.unsatisfied_reads
+ FROM agent_heartbeat_wake_events w
+ WHERE w.instance_id=sqlc.arg(instance_id) AND w.result<>'skipped'
+ AND NOT EXISTS (SELECT 1 FROM agent_instance_job_read_status j
+  WHERE j.instance_id=w.instance_id AND j.last_occurrence_id=w.occurrence_id)
+ AND NOT EXISTS (SELECT 1 FROM agent_instance_events e
+  WHERE e.instance_id=w.instance_id AND e.source_kind='job' AND e.occurrence_id=w.occurrence_id)
+ ORDER BY w.created_at DESC,w.id DESC LIMIT 1
 ) prior
-WHERE prior.read_status='incomplete_read' AND json_extract(prior.unsatisfied_reads,'$[0].observed')=1
-AND NOT EXISTS (SELECT 1 FROM agent_instance_job_read_status j
- WHERE j.instance_id=sqlc.arg(instance_id) AND j.last_occurrence_id=prior.occurrence_id)
-AND NOT EXISTS (SELECT 1 FROM agent_instance_events e
- WHERE e.instance_id=sqlc.arg(instance_id) AND e.source_kind='job' AND e.occurrence_id=prior.occurrence_id);
+WHERE prior.read_status='incomplete_read' AND json_extract(prior.unsatisfied_reads,'$[0].observed')=1;

@@ -2747,10 +2747,12 @@ func TestAutonomyHistoryRetention(t *testing.T) {
 func TestObservedReadSettlement(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name                               string
+		name, interveningJob               string
 		scheduled, proposal, possibleWrite bool
 	}{
 		{name: "keep an ambient event and its digest open"},
+		{name: "skip a successful job between equal heartbeat failures", interveningJob: "ok"},
+		{name: "separate equal job and heartbeat failures", interveningJob: "failed"},
 		{name: "settle a briefing on the third failure", scheduled: true},
 		{name: "keep a new proposal on an equal retry", scheduled: true, proposal: true},
 		{name: "stop after a possible write", scheduled: true, possibleWrite: true},
@@ -2761,11 +2763,12 @@ func TestObservedReadSettlement(t *testing.T) {
 			db, target, id := instanceEventTestTarget(t)
 			repo := db.Instances()
 			now := time.Date(2030, 5, 1, 8, 0, 0, 0, time.UTC)
-			createEvent := func(event string) automation.Job {
+			jobsByEvent := make(map[string]automation.Job)
+			createEvent := func(event string, scheduled bool) {
 				t.Helper()
 				var job automation.Job
 				kind := "trigger"
-				if tc.scheduled {
+				if scheduled {
 					kind = "job"
 					job = automationJobForTest(
 						automation.AutomationScopeWorkspace,
@@ -2787,16 +2790,18 @@ func TestObservedReadSettlement(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				return job
+				jobsByEvent[event] = job
 			}
-			job := createEvent("first")
+			createEvent("first", tc.scheduled)
 			run := func(event, digest string, attempt, wantReports int, proposal, settled bool) {
 				t.Helper()
+				job := jobsByEvent[event]
+				scheduled := job.ID != ""
 				now = now.Add(time.Hour)
 				occ := fmt.Sprintf("read-%s-%d", event, attempt)
 				admitted, err := repo.Admit(ctx, heartbeat.AdmitRequest{
 					InstanceID: id, OccurrenceID: occ, Now: now, NextWakeAt: now.Add(time.Minute), MaxConcurrent: 1,
-					Scheduled: tc.scheduled, EventIDs: []string{event},
+					Scheduled: scheduled, EventIDs: []string{event},
 				})
 				if err != nil || !admitted {
 					t.Fatalf("admit %s: %v %v", occ, admitted, err)
@@ -2842,7 +2847,7 @@ func TestObservedReadSettlement(t *testing.T) {
 					Now:                 now,
 					ExpiresAt:           now.Add(24 * time.Hour),
 					Source:              "timer",
-					Scheduled:           tc.scheduled,
+					Scheduled:           scheduled,
 					Interval:            time.Minute,
 					MaxInterval:         time.Hour,
 					FatigueLimit:        1,
@@ -2876,19 +2881,23 @@ func TestObservedReadSettlement(t *testing.T) {
 					state.UnattendedTurns != 0 {
 					t.Fatalf("wake: %+v %v", state, err)
 				}
-				if !proposal &&
-					state.NextWakeAt != store.FormatTimestamp(heartbeat.NextCheckTime(now, 2*time.Minute, id)) {
-					t.Fatalf("expected one backoff step, got %s", state.NextWakeAt)
+				next := heartbeat.NextCheckTime(now, 2*time.Minute, id)
+				// A different pending event retains its earlier deadline.
+				if event == "between" || tc.interveningJob == "failed" && attempt == 2 {
+					next = now.Add(time.Minute)
+				}
+				if !proposal && state.NextWakeAt != store.FormatTimestamp(next) {
+					t.Fatalf("next wake: got %s, want %s", state.NextWakeAt, next)
 				}
 				var consumed bool
 				var attempts int
 				err = db.DB().
 					QueryRowContext(ctx, `SELECT consumed_at IS NOT NULL,attempt_count FROM agent_instance_events WHERE id=?`, event).
 					Scan(&consumed, &attempts)
-				if err != nil || consumed != settled || tc.scheduled && attempts != attempt {
+				if err != nil || consumed != settled || scheduled && attempts != attempt {
 					t.Fatalf("event: %v %d %v", consumed, attempts, err)
 				}
-				if tc.scheduled {
+				if scheduled {
 					jobs := []automation.Job{job}
 					if err := db.HydrateJobReadStatuses(ctx, jobs); err != nil {
 						t.Fatal(err)
@@ -2941,6 +2950,39 @@ func TestObservedReadSettlement(t *testing.T) {
 				}
 			}
 			run("first", "a", 1, 1, false, tc.possibleWrite)
+			if tc.interveningJob != "" {
+				createEvent("between", true)
+				want := 1
+				if tc.interveningJob == "failed" {
+					run("between", "a", 1, 2, false, false)
+					want = 2
+				} else {
+					now = now.Add(time.Hour)
+					admitted, err := repo.Admit(ctx, heartbeat.AdmitRequest{
+						InstanceID: id, OccurrenceID: "successful-job", Now: now, NextWakeAt: now.Add(time.Minute),
+						MaxConcurrent: 1, Scheduled: true, EventIDs: []string{"between"},
+					})
+					if err != nil || !admitted {
+						t.Fatalf("admit job: %v %v", admitted, err)
+					}
+					result, err := repo.Finish(ctx, &heartbeat.FinishRequest{
+						InstanceID:   id,
+						OccurrenceID: "successful-job",
+						Now:          now,
+						ExpiresAt:    now.Add(time.Hour),
+						Source:       "timer",
+						Scheduled:    true,
+						Result:       "quiet",
+						Reason:       "quiet",
+						ReadStatus:   "ok",
+					})
+					if err != nil || !result.Changed {
+						t.Fatalf("finish job: %+v %v", result, err)
+					}
+				}
+				run("first", "a", 2, want, false, false)
+				return
+			}
 			if tc.possibleWrite {
 				return
 			}
@@ -2954,7 +2996,7 @@ func TestObservedReadSettlement(t *testing.T) {
 				return
 			}
 			run("first", "a", 3, 1, false, true)
-			job = createEvent("second")
+			createEvent("second", true)
 			run("second", "a", 1, 2, false, false)
 			run("second", "b", 2, 3, false, false)
 		})
