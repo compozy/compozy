@@ -2614,6 +2614,58 @@ func TestRestartBootHistory(t *testing.T) {
 			t.Fatalf("boot before receipt: history=%+v err=%v", state.restartHistory, err)
 		}
 	})
+	t.Run("Should retry the pause notice when its transaction fails", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		paths := testHomePaths(t)
+		cfg := testConfig(t, paths)
+		d := newTestDaemon(t, paths, &cfg)
+		db, err := globaldb.OpenGlobalDB(ctx, paths.DatabaseFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := db.Close(ctx); err != nil {
+				t.Error(err)
+			}
+		}()
+		now := time.Now().UTC()
+		d.now = func() time.Time { return now }
+		previous := restartHistory{
+			PID:       42,
+			StartedAt: now.Add(-time.Minute),
+			Unclean:   []time.Time{now.Add(-2 * time.Minute), now.Add(-time.Minute)},
+		}
+		if err := previous.save(ctx, db, ""); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.DB().ExecContext(ctx, `CREATE TRIGGER reject_pause BEFORE INSERT ON operator_notice_outbox
+			BEGIN SELECT RAISE(ABORT, 'pause notice unavailable'); END`); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.recordBoot(
+			ctx,
+			&bootState{startedAt: now},
+			db,
+		); err == nil ||
+			!strings.Contains(err.Error(), "pause notice unavailable") {
+			t.Fatalf("failed notice insert = %v", err)
+		}
+		if _, err := db.DB().ExecContext(ctx, "DROP TRIGGER reject_pause"); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(time.Second)
+		state := &bootState{startedAt: now}
+		if err := d.recordBoot(ctx, state, db); err != nil {
+			t.Fatal(err)
+		}
+		notices, err := db.ListUnreadOperatorNotices(ctx, attention.Scope{
+			ProfileID: store.DefaultProfileID, ActorKind: "operator", ActorID: "local", Population: "all",
+		})
+		if err != nil || !state.restartPaused || len(notices) != 1 || notices[0].Action != "restart_paused" {
+			t.Fatalf("retry: paused=%t notices=%+v error=%v", state.restartPaused, notices, err)
+		}
+	})
 	t.Run("Should pause only on the third unclean boot and retain one notice", func(t *testing.T) {
 		t.Parallel()
 		paths := testHomePaths(t)

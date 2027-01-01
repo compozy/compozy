@@ -90,7 +90,7 @@ func (d *Daemon) recordBoot(ctx context.Context, state *bootState, db *globaldb.
 	state.restartBootAt = now
 	wasPaused := h.Paused
 	state.restartPaused = h.begin(now, Info{PID: d.pid(), StartedAt: state.startedAt}, d.bootRestartOperationID() != "")
-	if err := h.save(ctx, db, ""); err != nil {
+	if err := h.saveBoot(ctx, db, now, wasPaused); err != nil {
 		return err
 	}
 	if previous.PID > 0 {
@@ -102,14 +102,22 @@ func (d *Daemon) recordBoot(ctx context.Context, state *bootState, db *globaldb.
 	if err := RemoveInfo(d.homePaths.DaemonInfo + ".stopped"); err != nil {
 		slog.Warn("daemon: remove consumed stop receipt", "error", err)
 	}
-	if !state.restartPaused || wasPaused {
-		return nil
+	return nil
+}
+
+func (h restartHistory) saveBoot(ctx context.Context, db *globaldb.GlobalDB, now time.Time, wasPaused bool) error {
+	if !h.Paused || wasPaused {
+		return h.save(ctx, db, "")
+	}
+	raw, err := json.Marshal(h)
+	if err != nil {
+		return fmt.Errorf("daemon: encode restart history: %w", err)
 	}
 	id, err := store.NewID("onot") //nolint:misspell // Existing notice ID prefix.
 	if err != nil {
 		return err
 	}
-	return db.EnqueueOperatorNotice(ctx, notifications.OperatorNotice{
+	return db.SetAppMetadataWithNotice(ctx, restartHistoryKey, string(raw), notifications.OperatorNotice{
 		NotificationID: id,
 		ProfileID:      store.DefaultProfileID,
 		At:             now,

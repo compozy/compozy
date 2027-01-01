@@ -85,7 +85,7 @@ func (d *Daemon) runShutdownOperation(
 		if targets.operatorStop {
 			exit = operatorExit
 		}
-		intentErr = targets.restartHistory.save(shutdownCtx, targets.registry, exit)
+		intentErr = targets.recordExit(shutdownCtx, exit)
 	}
 	// Stop admitting renewals before the drain. An admitted refresh can still finish using storage.
 	if worker := targets.runtimeWorkers.mcpAuthRenewal; worker != nil {
