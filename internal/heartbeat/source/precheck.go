@@ -43,6 +43,11 @@ type mcpParams struct {
 	ReadOnly  bool           `json:"read_only"`
 }
 
+const (
+	precheckUnavailable   = "source_kind_unavailable"
+	precheckInvalidParams = "source_params_invalid"
+)
+
 var approvalDigest = regexp.MustCompile("^sha256:[0-9a-f]{64}$")
 
 func ValidatePrecheck(kind string, with jsontext.Value) error {
@@ -54,55 +59,70 @@ func parsePrecheck(kind string, with jsontext.Value) (any, error) {
 	if len(with) == 0 {
 		with = jsontext.Value("{}")
 	}
-	invalid := Failure("source_params_invalid", "invalid precheck parameters")
 	if len(with) > 4096 || with.Kind() != jsontext.KindBeginObject || !with.IsValid() {
-		return nil, invalid
+		return nil, invalidPrecheck()
 	}
-	decode := func(dst any) bool { return json.Unmarshal(with, dst, json.RejectUnknownMembers(true)) == nil }
 	switch kind {
 	case "file":
 		var p fileParams
-		if !decode(&p) || !validPattern(p.Path) {
-			return nil, invalid
-		}
-		return p, nil
-	case "script":
-		var p scriptParams
-		if !decode(&p) || !ValidScript(p.Script) || len(p.Params) > 0 && p.Params.Kind() != jsontext.KindBeginObject {
-			return nil, invalid
-		}
-		if !approvalDigest.MatchString(p.ApprovedDigest) {
-			return nil, approvalRequired()
+		if !decodePrecheck(with, &p) || !validPattern(p.Path) {
+			return nil, invalidPrecheck()
 		}
 		return p, nil
 	case "http":
 		var p httpParams
-		if !decode(&p) || !p.Pointer.IsValid() {
-			return nil, invalid
-		}
-		u, err := url.Parse(p.URL)
-		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
-			return nil, invalid
-		}
-		if p.VaultRef != "" && !strings.HasPrefix(p.VaultRef, "vault:automation/") {
-			return nil, invalid
+		if !decodePrecheck(with, &p) || !p.valid() {
+			return nil, invalidPrecheck()
 		}
 		return p, nil
+	case "script":
+		return parseScriptParams(with)
 	case "mcp":
-		var p mcpParams
-		if !decode(&p) || !strings.HasPrefix(p.ToolID, "mcp__") || p.Arguments.Kind() != jsontext.KindBeginObject {
-			return nil, invalid
-		}
-		if !p.ReadOnly {
-			return nil, approvalRequired()
-		}
-		return p, nil
+		return parseMCPParams(with)
 	default:
 		if !kindPattern.MatchString(kind) {
-			return nil, invalid
+			return nil, invalidPrecheck()
 		}
 		return nil, nil
 	}
+}
+
+func decodePrecheck(with jsontext.Value, dst any) bool {
+	return json.Unmarshal(with, dst, json.RejectUnknownMembers(true)) == nil
+}
+
+func invalidPrecheck() error { return Failure(precheckInvalidParams, "invalid precheck parameters") }
+
+func (p httpParams) valid() bool {
+	u, err := url.Parse(p.URL)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
+		return false
+	}
+	return p.Pointer.IsValid() && (p.VaultRef == "" || strings.HasPrefix(p.VaultRef, "vault:automation/"))
+}
+
+func parseScriptParams(with jsontext.Value) (scriptParams, error) {
+	var p scriptParams
+	if !decodePrecheck(with, &p) || !ValidScript(p.Script) ||
+		len(p.Params) > 0 && p.Params.Kind() != jsontext.KindBeginObject {
+		return p, invalidPrecheck()
+	}
+	if !approvalDigest.MatchString(p.ApprovedDigest) {
+		return p, approvalRequired()
+	}
+	return p, nil
+}
+
+func parseMCPParams(with jsontext.Value) (mcpParams, error) {
+	var p mcpParams
+	if !decodePrecheck(with, &p) || !strings.HasPrefix(p.ToolID, "mcp__") ||
+		p.Arguments.Kind() != jsontext.KindBeginObject {
+		return p, invalidPrecheck()
+	}
+	if !p.ReadOnly {
+		return p, approvalRequired()
+	}
+	return p, nil
 }
 
 func approvalRequired() error {
@@ -114,7 +134,7 @@ func (r *PrecheckReader) Read(ctx context.Context, req Request) (Result, error) 
 		return Result{}, err
 	}
 	if req.Limits.MaxItems <= 0 || req.Limits.MaxOutputBytes <= 0 || req.Limits.MaxStateBytes <= 0 {
-		return Result{}, Failure("source_params_invalid", "set positive source limits")
+		return Result{}, Failure(precheckInvalidParams, "set positive source limits")
 	}
 	if len(req.State) > req.Limits.MaxStateBytes {
 		return Result{}, Failure("source_state_too_large", "source state exceeds limit")
@@ -133,6 +153,13 @@ func (r *PrecheckReader) Read(ctx context.Context, req Request) (Result, error) 
 	if err := ValidateResult(result, req.Limits); err != nil {
 		return Result{}, err
 	}
+	if budget := req.Limits.MaxSummaryBytes; budget > 0 {
+		for i := range result.Items {
+			item := &result.Items[i]
+			item.Summary = boundUTF8(item.Summary, budget)
+			budget -= len(item.Summary)
+		}
+	}
 	return result, nil
 }
 
@@ -148,7 +175,7 @@ func (r *PrecheckReader) read(ctx context.Context, req Request, params any) (Res
 		return r.readMCP(ctx, req, p)
 	default:
 		if r.Extensions == nil {
-			return Result{}, Failure("source_kind_unavailable", "the extension reader is unavailable")
+			return Result{}, Failure(precheckUnavailable, "the extension reader is unavailable")
 		}
 		scope := CatalogScope{ProfileID: r.ProfileID, WorkspaceID: req.Workspace.ID}
 		return r.Extensions.PollSource(ctx, scope, req.Kind, req)
@@ -182,12 +209,12 @@ func (r *PrecheckReader) readScript(ctx context.Context, req Request, p scriptPa
 }
 
 func projectRequired() error {
-	return Failure("source_params_invalid", "this precheck requires a project")
+	return Failure(precheckInvalidParams, "this precheck requires a project")
 }
 
 func (r *PrecheckReader) readMCP(ctx context.Context, req Request, p mcpParams) (Result, error) {
 	if r.CallMCP == nil {
-		return Result{}, Failure("source_kind_unavailable", "the MCP reader is unavailable")
+		return Result{}, Failure(precheckUnavailable, "the MCP reader is unavailable")
 	}
 	value, err := r.CallMCP(ctx, p.ToolID, p.Arguments)
 	if err != nil {

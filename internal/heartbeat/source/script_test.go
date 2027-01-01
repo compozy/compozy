@@ -3,6 +3,8 @@ package source
 import (
 	"context"
 	"errors"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -401,7 +403,9 @@ func TestPrecheckLimits(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.Params = []byte(`{"script":"poll","approved_digest":"sha256:` + precheckDigest(original) + `"}`)
-		reader := PrecheckReader{Scripts: &ScriptRunner{ScriptsEnabled: true, Timeout: 5 * time.Second, MaxOutputBytes: 4096}}
+		reader := PrecheckReader{
+			Scripts: &ScriptRunner{ScriptsEnabled: true, Timeout: 5 * time.Second, MaxOutputBytes: 4096},
+		}
 		if result, err := reader.Read(t.Context(), req); err != nil || string(result.State) != "1" {
 			t.Fatalf("read=%+v err=%v", result, err)
 		}
@@ -426,6 +430,45 @@ func TestPrecheckLimits(t *testing.T) {
 		}
 		_, err := new(PrecheckReader).Read(t.Context(), req)
 		requirePrecheckError(t, err, "source_file_invalid")
+	})
+	t.Run("Should reject an oversized HTTP body before selecting a JSON pointer", func(t *testing.T) {
+		t.Parallel()
+		req := precheckRequest(t, "http", `{"url":"https://example.org","pointer":"/version"}`)
+		reader := PrecheckReader{Get: func(*http.Request, string) (*http.Response, error) {
+			body := `{"version":1,"details":"` + strings.Repeat("x", req.Limits.MaxOutputBytes) + `"}`
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+		}}
+		_, err := reader.Read(t.Context(), req)
+		requirePrecheckError(t, err, "source_output_too_large")
+	})
+	t.Run("Should retain the selected value across a validator change and a 304", func(t *testing.T) {
+		t.Parallel()
+		req := precheckRequest(t, "http", `{"url":"https://example.org","pointer":"/a~1b/0/id"}`)
+		for i, row := range []struct {
+			previous, etag, body string
+			status, count        int
+		}{
+			{"", "first", `{"a/b":[{"id":1}]}`, 200, 1},
+			{"first", "second", `{"ignored":1,"a/b":[{"id":1}]}`, 200, 0},
+			{"second", "", "", 304, 0},
+			{"second", "third", `{"a/b":[{"id":2}]}`, 200, 1},
+		} {
+			reader := PrecheckReader{Get: func(request *http.Request, _ string) (*http.Response, error) {
+				if request.Method != http.MethodGet || request.Header.Get("If-None-Match") != row.previous {
+					t.Fatalf("request %d headers=%v", i, request.Header)
+				}
+				return &http.Response{
+					StatusCode: row.status,
+					Header:     http.Header{"Etag": {row.etag}},
+					Body:       io.NopCloser(strings.NewReader(row.body)),
+				}, nil
+			}}
+			result, err := reader.Read(t.Context(), req)
+			if err != nil || len(result.Items) != row.count {
+				t.Fatalf("read %d=%+v error=%v", i, result, err)
+			}
+			req.State = result.State
+		}
 	})
 	t.Run("Should require the operator mark before an MCP call", func(t *testing.T) {
 		t.Parallel()

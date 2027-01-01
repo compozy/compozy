@@ -49,7 +49,11 @@ func readFiles(ctx context.Context, req Request, pattern string) (Result, error)
 	if err := readState(req.State, &last); err != nil {
 		return Result{}, err
 	}
-	root, err := os.OpenRoot(req.Workspace.RootDir)
+	base, err := filepath.EvalSymlinks(req.Workspace.RootDir)
+	if err != nil {
+		return Result{}, fileReadError()
+	}
+	root, err := os.OpenRoot(base)
 	if err != nil {
 		return Result{}, fileReadError()
 	}
@@ -97,14 +101,22 @@ func (s fileSnapshot) collect(ctx context.Context, root *os.Root, dir, pattern s
 	part, rest, _ := strings.Cut(pattern, "/")
 	if !strings.ContainsAny(part, "*?[") {
 		name := path.Join(dir, part)
-		if _, err := root.Lstat(filepath.FromSlash(name)); errors.Is(err, os.ErrNotExist) {
+		parent, err := resolvedProjectPath(root, dir)
+		if err != nil {
+			return err
+		}
+		if _, err := root.Lstat(filepath.Join(parent, part)); errors.Is(err, os.ErrNotExist) {
 			return nil
 		} else if err != nil {
 			return fileReadError()
 		}
 		return s.visit(ctx, root, name, rest, limits)
 	}
-	handle, err := root.Open(filepath.FromSlash(dir))
+	relative, err := resolvedProjectPath(root, dir)
+	if err != nil {
+		return err
+	}
+	handle, err := root.Open(relative)
 	if err != nil {
 		return fileReadError()
 	}
@@ -112,7 +124,13 @@ func (s fileSnapshot) collect(ctx context.Context, root *os.Root, dir, pattern s
 	return errors.Join(readErr, handle.Close())
 }
 
-func (s fileSnapshot) match(ctx context.Context, root *os.Root, handle *os.File, dir, part, rest string, limits Limits) error {
+func (s fileSnapshot) match(
+	ctx context.Context,
+	root *os.Root,
+	handle *os.File,
+	dir, part, rest string,
+	limits Limits,
+) error {
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -146,8 +164,11 @@ func (s fileSnapshot) visit(ctx context.Context, root *os.Root, name, rest strin
 	if !utf8.ValidString(name) {
 		return fileReadError()
 	}
-	local := filepath.FromSlash(name)
-	info, err := root.Stat(local)
+	relative, err := resolvedProjectPath(root, name)
+	if err != nil {
+		return err
+	}
+	info, err := root.Stat(relative)
 	if err != nil {
 		return fileReadError()
 	}
@@ -166,27 +187,37 @@ func (s fileSnapshot) visit(ctx context.Context, root *os.Root, name, rest strin
 	if len(s) >= limits.MaxItems {
 		return Failure("source_output_too_large", "too many files match the path")
 	}
-	resolved, err := filepath.EvalSymlinks(filepath.Join(root.Name(), local))
+	return s.record(ctx, root, relative, name, info, limits.MaxOutputBytes)
+}
+
+func resolvedProjectPath(root *os.Root, name string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(filepath.Join(root.Name(), filepath.FromSlash(name)))
 	if err != nil {
-		return fileReadError()
+		return "", fileReadError()
 	}
-	base, err := filepath.EvalSymlinks(root.Name())
-	if err != nil {
-		return fileReadError()
-	}
-	relative, err := filepath.Rel(base, resolved)
+	relative, err := filepath.Rel(root.Name(), resolved)
 	if err != nil || !filepath.IsLocal(relative) {
-		return fileReadError()
+		return "", fileReadError()
 	}
+	return relative, nil
+}
+
+func (s fileSnapshot) record(
+	ctx context.Context,
+	root *os.Root,
+	relative, name string,
+	info os.FileInfo,
+	limit int,
+) error {
 	file, err := fileutil.OpenRegularFileAt(ctx, root, relative)
 	if err != nil {
 		return fileReadError()
 	}
 	hash := sha256.New()
-	n, err := io.Copy(hash, io.LimitReader(file, int64(limits.MaxOutputBytes)+1))
+	n, err := io.Copy(hash, io.LimitReader(file, int64(limit)+1))
 	after, statErr := file.Stat()
 	closeErr := file.Close()
-	if n > int64(limits.MaxOutputBytes) {
+	if n > int64(limit) {
 		return outputLimit()
 	}
 	if errors.Join(err, statErr, closeErr) != nil || !os.SameFile(info, after) || n != info.Size() ||
