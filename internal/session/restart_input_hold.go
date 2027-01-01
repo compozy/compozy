@@ -28,7 +28,7 @@ type restartInputHold struct {
 // An operator stop keeps the checkpoint available for manual recovery.
 func (m *Manager) bootProcessesCheckpoint(meta *store.SessionMeta, checkpoint store.SessionRestartCheckpoint) bool {
 	return !m.restartBoot.paused && !m.restartBoot.stopped(checkpoint.InterruptedAt) &&
-		sessionMetaStopReason(meta) == store.StopShutdown && checkpoint.Reason != "daemon_stopped_by_user"
+		sessionMetaStopReason(meta) == store.StopShutdown && checkpoint.Reason != restartUserStopReason
 }
 
 func (m *Manager) reserveRestartInput(id string) {

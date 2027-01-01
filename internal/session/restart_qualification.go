@@ -13,6 +13,8 @@ import (
 )
 
 const (
+	restartUserStopReason         = "daemon_stopped_by_user"
+	restartArchivedReason         = "archived"
 	restartBindingUnknownReason   = "binding_unknown"
 	restartDisabledReason         = "disabled"
 	restartInstanceInactiveReason = "instance_inactive"
@@ -74,14 +76,14 @@ func (m *Manager) restartClaimReason(
 	}
 	workspace, err := m.resolveResumeWorkspace(ctx, meta)
 	if err != nil {
-		return "workspace_unavailable", nil
+		return restartWorkspaceUnavailableReason, nil
 	}
 	cfg := workspace.Config.Session.Restart
 	if !cfg.AutoContinue && !restartOverride(actor, restartDisabledReason) {
 		return restartDisabledReason, nil
 	}
 	if err := m.requireSessionUnarchived(ctx, meta.WorkspaceID, meta.ID); err != nil {
-		return "archived", nil
+		return restartArchivedReason, nil
 	}
 	if reason, err := m.restartRuntimeSkipReason(ctx, meta, checkpoint, &workspace); err != nil || reason != "" {
 		return reason, err
@@ -182,17 +184,17 @@ func (m *Manager) restartRuntimeSkipReason(
 ) (string, error) {
 	worktree, root, err := m.resolveSessionWorktree(ctx, workspace.ID, meta.WorktreeIDValue())
 	if err != nil || worktree != checkpoint.WorktreeID {
-		return "worktree_changed", nil
+		return restartWorktreeChangedReason, nil
 	}
 	if root == "" {
 		root = workspace.RootDir
 	}
 	cwd, err := resumeSessionCWD(meta, root)
 	if err != nil && worktree == "" {
-		return "directory_missing", nil
+		return restartDirectoryMissingReason, nil
 	}
 	if err != nil || cwd != checkpoint.CWD {
-		return "worktree_changed", nil
+		return restartWorktreeChangedReason, nil
 	}
 	spec, err := sessionStartSpecFromMeta(meta, workspace, cwd)
 	if err != nil {
@@ -202,20 +204,20 @@ func (m *Manager) restartRuntimeSkipReason(
 	spec.acceptedRoute = store.CloneSessionAcceptedRoute(meta.AcceptedRoute)
 	runtime, err := m.resolveSessionStartRuntime(ctx, &spec, true)
 	if err != nil {
-		return "route_changed", nil
+		return restartRouteChangedReason, nil
 	}
 	if spec.acceptedRoute == nil || spec.resumeReplayReason == acceptedRouteMissingReason {
-		return "route_changed", nil
+		return restartRouteChangedReason, nil
 	}
 	if string(m.startPermissions(startSpecPermissions(&spec, runtime.agent.Permissions))) != checkpoint.Permissions {
-		return "permissions_changed", nil
+		return restartPermissionsChangedReason, nil
 	}
 	digest, err := restartPolicyDigest(runtime.agentDef)
 	if err != nil {
 		return "", err
 	}
 	if checkpoint.PolicyDigest != "" && digest != checkpoint.PolicyDigest {
-		return "permissions_changed", nil
+		return restartPermissionsChangedReason, nil
 	}
 	return "", nil
 }

@@ -329,8 +329,9 @@ func TestDaemonRestartContinuesSessions(t *testing.T) {
 					} else if got.Continuations != 1 || !got.Finished {
 						t.Fatalf("restart did not finish exactly once: %#v", got)
 					}
-					if i == 0 && !explicitStop && got.ShutdownWakes != 1 {
-						t.Fatalf("child shutdown wake was lost or duplicated: %#v", got)
+					// The child continued. A stale stop notice can cause its creator to repeat the work.
+					if i == 0 && !explicitStop && got.ShutdownWakes != 0 {
+						t.Fatalf("continued child sent a shutdown wake: %#v", got)
 					}
 					if i == 1 && mode == restartAfterDrainTimeout && got.FollowUps != 1 {
 						t.Fatalf("timed-out session lost or repeated queued work: %#v", got)

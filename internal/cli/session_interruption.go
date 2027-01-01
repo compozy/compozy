@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/spf13/cobra"
 )
 
@@ -64,7 +65,7 @@ func continueInterruptedError(cmd *cobra.Command, err error) error {
 		return err
 	}
 	switch api.payload.Code {
-	case "stale_interruption", "nothing_interrupted", "continue_refused":
+	case session.StaleInterruptionCode, session.NothingInterruptedCode, session.ContinueRefusedCode:
 		format, formatErr := resolveOutputFormat(cmd)
 		if formatErr != nil || format != OutputHuman {
 			return api
