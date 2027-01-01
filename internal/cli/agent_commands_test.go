@@ -2315,6 +2315,30 @@ func TestAgentInstanceOccurrenceLanguage(t *testing.T) {
 }
 
 func TestAgentProposalReportLanguage(t *testing.T) {
+	t.Run("Should translate delivery labels and preserve the finding and tool status", func(t *testing.T) {
+		page := contract.AgentInstanceReportsResponse{Reports: []contract.AgentInstanceReportPayload{{
+			Kind: "activity", State: "delivered", Gap: "No test", NextAction: "Run TestBilling",
+			Evidence: []agentinstance.DeliveryEvidenceStep{{Tool: "edit", Status: "ok"}},
+		}}}
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		if got := instanceReportsText(
+			page,
+		); !strings.Contains(
+			got,
+			"  Falta: No test\n  Próximo passo: Run TestBilling\n  Evidência: edit (ok)\n",
+		) {
+			t.Fatalf("Portuguese report = %q", got)
+		}
+		t.Setenv("COMPOZY_LANG", "en")
+		if got := instanceReportsText(
+			page,
+		); !strings.Contains(
+			got,
+			"  Missing: No test\n  Next: Run TestBilling\n  Evidence: edit (ok)\n",
+		) {
+			t.Fatalf("English report = %q", got)
+		}
+	})
 	t.Run("Should localize proposal reports and preserve user titles and IDs", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		report := contract.AgentInstanceReportPayload{
