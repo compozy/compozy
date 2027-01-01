@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/internal/fileutil"
@@ -285,9 +286,9 @@ func installPack(
 		if err == nil {
 			return
 		}
-		for i := len(created) - 1; i >= 0; i-- {
-			if created[i] != nil {
-				err = errors.Join(err, removeInstalledFile(target, names[i], created[i]))
+		for i, info := range slices.Backward(created) {
+			if info != nil {
+				err = errors.Join(err, removeInstalledFile(target, names[i], info))
 			}
 		}
 	}()
