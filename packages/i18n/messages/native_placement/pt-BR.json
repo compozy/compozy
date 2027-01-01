@@ -13,7 +13,7 @@
     "native_placement_named": "Selecionado pelo nome.",
     "native_placement_shared_checkout": "Usa este checkout.",
     "native_placement_local_checkout_state": "Este checkout tem um merge ou rebase em andamento.",
-    "native_placement_local_resource": "Usa um worktree, uma pasta ou uma sessão pai deste computador.",
+    "native_placement_local_resource": "Usa uma worktree, uma pasta ou uma sessão pai deste computador.",
     "native_placement_not_permitted": "Esta sessão não pode usar outros computadores.",
     "native_placement_fetch_warning": "Não foi possível atualizar a partir de origin.",
     "native_placement_unconfirmed": "{computer} não confirmou a nova sessão. Tente novamente para obter a mesma sessão.",

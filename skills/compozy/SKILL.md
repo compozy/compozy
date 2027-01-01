@@ -52,6 +52,7 @@ Also read the applicable references below before the operation. Paths are relati
 - Provider config keys: adapters, usage, proxy, on/off and sign-in recovery: references/configuration-providers.md.
 - To message a session or run a command elsewhere, read `references/agent-reach.md`.
 - For Remote Computers cloud readiness, verification keys, sign-in policy, phones, and push notifications, read references/computers.md.
+- For Auto, placement previews, slot limits and reservations, read references/computers-placement.md.
 - Worktree creation/binding/exit/delivery/removal/recovery; isolated delegation and subagent Git/PR facts: references/worktrees.md.
 - Operator profile selection and lifecycle: references/profiles.md.
 - External apps, TypeScript/Go clients and app tokens: references/app-sdk.md.
