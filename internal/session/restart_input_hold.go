@@ -4,13 +4,20 @@ import (
 	"context"
 	"time"
 
-	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
 )
 
-// The boot reservation precedes the exclusive resume claim. A deferred sign-in
-// must not prevent manual input indefinitely.
-const restartInputHoldLimit = 5 * time.Minute
+// WithRestartInputTimeout bounds the boot reservation and the subsequent recovery attempt.
+func WithRestartInputTimeout(timeout time.Duration) Option {
+	return func(m *Manager) { m.restartInputTimeout = timeout }
+}
+
+func (m *Manager) restartInputHoldLimit() time.Duration {
+	if m.restartInputTimeout > 0 {
+		return m.restartInputTimeout
+	}
+	return 5 * time.Minute
+}
 
 type restartInputHold struct {
 	timer *time.Timer
@@ -24,7 +31,7 @@ func (m *Manager) bootProcessesCheckpoint(meta *store.SessionMeta, checkpoint st
 
 func (m *Manager) reserveRestartInput(id string) {
 	hold := &restartInputHold{}
-	hold.timer = time.AfterFunc(restartInputHoldLimit, func() {
+	hold.timer = time.AfterFunc(m.restartInputHoldLimit(), func() {
 		m.restartInputsHeld.CompareAndDelete(id, hold)
 	})
 	if _, loaded := m.restartInputsHeld.LoadOrStore(id, hold); loaded {
@@ -56,34 +63,50 @@ func (m *Manager) claimRestartInput(id string) bool {
 	return true
 }
 
-// A later turn can win before boot repair observes the old checkpoint.
-// The skipped event survives another restart. A subsequent turn consumes the notice.
-func (m *Manager) restartNotice(ctx context.Context, id string) (string, error) {
-	rows, err := m.Events(ctx, id, store.EventQuery{
-		Type: restartSkippedEvent, Limit: 1, Archive: store.EventArchiveUnarchived,
-	})
+// Only an accepted normal prompt acknowledges a notice. A later failed turn
+// or command cannot change the durable acknowledgement.
+func (m *Manager) prepareRestartNotice(
+	ctx context.Context,
+	session *Session,
+	input *preparedPromptInput,
+) (string, error) {
+	rows, err := m.Events(
+		ctx,
+		session.ID,
+		store.EventQuery{Type: restartSkippedEvent, Limit: 1, Archive: store.EventArchiveUnarchived},
+	)
 	if err != nil || len(rows) == 0 {
 		return "", err
+	}
+	session.mu.RLock()
+	consumed := session.restartBoundary != nil && session.restartBoundary.NoticeDeliveredFor == rows[0].TurnID
+	session.mu.RUnlock()
+	if consumed {
+		return "", nil
 	}
 	checkpoint, err := decodeRestartCheckpoint(rows[0])
 	if err != nil || checkpoint.Reason != restartSupersededReason {
 		return "", err
 	}
-	later, err := m.Events(ctx, id, store.EventQuery{
-		Types:         []string{acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry},
-		SequenceFloor: rows[0].Sequence, Limit: 1, Archive: store.EventArchiveUnarchived,
-	})
-	if err != nil {
-		return "", err
+	input.message = "The daemon restart interrupted an earlier turn. A newer turn started before recovery. " +
+		"Check the previous work before you repeat any action.\n\n" + input.message
+	return checkpoint.TurnID, nil
+}
+
+func (m *Manager) consumeRestartNotice(session *Session, turnID, source string) {
+	if source == "" {
+		return
 	}
-	if len(later) > 0 {
-		done, err := m.Events(ctx, id, store.EventQuery{Type: acp.EventTypeDone, TurnID: later[0].TurnID, Limit: 1})
-		if err != nil || len(done) > 0 {
-			return "", err
-		}
+	session.mu.Lock()
+	if session.restartBoundary == nil || session.restartBoundary.TurnID != turnID {
+		session.mu.Unlock()
+		return
 	}
-	return "The daemon restart interrupted an earlier turn. A newer turn started before recovery. " +
-		"Check the previous work before you repeat any action.\n\n", nil
+	session.restartBoundary.NoticeDeliveredFor = source
+	session.mu.Unlock()
+	if err := m.persistSessionMetadataOnly(session); err != nil {
+		m.sessionLogger(session).Error("session: cannot save restart notice delivery", "error", err)
+	}
 }
 
 func (m *Manager) releaseBootReservation(id string) {

@@ -202,6 +202,7 @@ type Manager struct {
 	automationActAdmission        atomic.Pointer[func(context.Context, string, string) error]
 	actRestartFilter              atomic.Pointer[CheckpointResumeFilter]
 	restartInputsHeld             sync.Map
+	restartInputTimeout           time.Duration
 	daemonShutdown                atomic.Pointer[daemonShutdownStop]
 	daemonShutdownTurnGrace       time.Duration
 	pullRequestReader             PullRequestReader

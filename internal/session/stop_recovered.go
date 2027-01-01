@@ -167,20 +167,16 @@ func (m *Manager) finalizeStoppedRecovery(
 	_, held := m.restartInputsHeld.Load(id)
 	stoppedDuringBoot := operatorStop && held && sessionMetaStopReason(meta) == store.StopShutdown
 	if stoppedDuringBoot {
-		checkpoint, pending, err := m.pendingRestartCheckpoint(cleanupCtx, meta)
-		if err != nil {
-			return errors.Join(cleanupErr, err)
+		if err := m.cancelReservedRestart(cleanupCtx, meta); err != nil {
+			return errors.Join(cleanupErr, ErrRecoveryPersistence, err)
 		}
-		if pending {
-			if err := m.recordCanceledRestart(cleanupCtx, meta, checkpoint); err != nil {
-				return errors.Join(cleanupErr, err)
-			}
-		}
-		m.releaseBootReservation(id)
 		meta.StopReason = new(store.StopUserCanceled)
 		meta.StopDetail = "Stopped by user."
 	}
-	if !stoppedDuringBoot && (!operatorStop || !unboundRuntimeWithoutProcess(meta) ||
+	// A previous attempt can have saved metadata before the catalog failed.
+	retryCatalog := operatorStop && held && sessionMetaStopReason(meta) == store.StopUserCanceled &&
+		meta.StopActor == stopActorHuman
+	if !stoppedDuringBoot && !retryCatalog && (!operatorStop || !unboundRuntimeWithoutProcess(meta) ||
 		(meta.StopActor != stopActorDaemon && meta.StopActor != stopActorHuman)) {
 		return cleanupErr
 	}
@@ -198,7 +194,18 @@ func (m *Manager) finalizeStoppedRecovery(
 		return errors.Join(cleanupErr, fmt.Errorf("%w: persist recovered operator stop for %s: %w",
 			ErrRecoveryPersistence, id, err))
 	}
+	if stoppedDuringBoot || retryCatalog {
+		m.releaseBootReservation(id)
+	}
 	return cleanupErr
+}
+
+func (m *Manager) cancelReservedRestart(ctx context.Context, meta *store.SessionMeta) error {
+	checkpoint, pending, err := m.pendingRestartCheckpoint(ctx, meta)
+	if err != nil || !pending {
+		return err
+	}
+	return m.recordCanceledRestart(ctx, meta, checkpoint)
 }
 
 func (m *Manager) replayRecoveredStopSettlement(

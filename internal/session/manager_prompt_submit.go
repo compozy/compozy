@@ -220,7 +220,7 @@ func (m *Manager) submitPromptInReservedSlot(
 			m.settleTurnCheckpoint(turnState.checkpoint)
 		}
 	}()
-	dispatchMessage, reserved, err := m.prepareReservedPromptInput(ctx, session, &req, dispatchInput, turnState)
+	dispatchMessage, reserved, err := m.prepareReservedPromptInput(ctx, session, &req, &dispatchInput, turnState)
 	if err != nil {
 		return nil, err
 	}
@@ -431,6 +431,7 @@ func drainPromptSource(source <-chan acp.AgentEvent) {
 
 // Only an accepted dispatch consumes its replay and promotion notice.
 type reservedPromptContext struct {
+	restartNoticeSource string
 	replayBlock         string
 	promotionGeneration int64
 }
@@ -439,7 +440,7 @@ func (m *Manager) prepareReservedPromptInput(
 	ctx context.Context,
 	session *Session,
 	req *promptRequest,
-	input preparedPromptInput,
+	input *preparedPromptInput,
 	turnState *promptTurnDispatchState,
 ) (string, reservedPromptContext, error) {
 	var reserved reservedPromptContext
@@ -447,11 +448,11 @@ func (m *Manager) prepareReservedPromptInput(
 		return "", reserved, err
 	}
 	if req.delivery == PromptDeliveryNormal {
-		notice, err := m.restartNotice(ctx, session.ID)
+		notice, err := m.prepareRestartNotice(ctx, session, input)
 		if err != nil {
 			return "", reserved, err
 		}
-		input.message = notice + input.message
+		reserved.restartNoticeSource = notice
 	}
 	if err := m.recordRestartBoundary(session, *req); err != nil {
 		return "", reserved, err
@@ -465,11 +466,12 @@ func (m *Manager) prepareReservedPromptInput(
 		return "", reserved, err
 	}
 	raiseBatchedPromptHops(session, input.batched)
+	dispatchMessage := input.message
 	if req.delivery == PromptDeliveryNormal {
 		reserved.replayBlock = m.pendingResumeReplay(session.ID)
-		input.message = session.worktreeBindingNotice(input.message)
+		dispatchMessage = session.worktreeBindingNotice(dispatchMessage)
 	}
-	message, generation := sideDispatchMessage(session, req.delivery, reserved.replayBlock, input.message)
+	message, generation := sideDispatchMessage(session, req.delivery, reserved.replayBlock, dispatchMessage)
 	reserved.promotionGeneration = generation
 	m.captureTurnCheckpoint(ctx, turnState, req)
 	if _, err := m.persistSessionPromptActivity(ctx, session, m.now()); err != nil {
@@ -485,6 +487,7 @@ func (m *Manager) consumeReservedPromptContext(session *Session, req promptReque
 	if req.delivery != PromptDeliveryNormal {
 		return
 	}
+	m.consumeRestartNotice(session, req.turnID, reserved.restartNoticeSource)
 	m.consumePromotionNotice(session, reserved.promotionGeneration)
 	m.consumeResumeReplay(session.ID, reserved.replayBlock)
 	m.consumeWorktreeBindingNotice(session)

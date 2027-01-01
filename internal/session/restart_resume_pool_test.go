@@ -72,6 +72,14 @@ func TestRestartResumePool(t *testing.T) {
 				t.Fatal(err)
 			}
 			if interruptedTurn {
+				_, err = h.manager.SendPrompt(
+					ctx,
+					target.ID,
+					SendPromptOpts{Message: "stale work", Mode: BusyInputModeInterrupt, ExpectedTurnID: "turn-stale"},
+				)
+				if !errors.Is(err, ErrPromptNotInProgress) {
+					t.Fatalf("turn-fenced input error = %v", err)
+				}
 				result, err := h.manager.SendPrompt(ctx, target.ID, SendPromptOpts{Message: "queued work"})
 				if err != nil || result.Status != store.SessionPromptResultStatusQueued {
 					t.Fatalf("boot input = %+v, %v", result, err)
@@ -95,6 +103,10 @@ func TestRestartResumePool(t *testing.T) {
 			}
 			if err := h.manager.ResumeInterruptedSessions(ctx, CheckpointResumeFilter{}); err != nil {
 				t.Fatal(err)
+			}
+			attempts, err := h.manager.Events(ctx, target.ID, store.EventQuery{Type: restartAttemptEvent, Limit: 2})
+			if err != nil || len(attempts) != 1 {
+				t.Fatalf("restart attempts = %d, %v", len(attempts), err)
 			}
 			want := []string{"initial work", "queued work"}
 			if interruptedTurn {

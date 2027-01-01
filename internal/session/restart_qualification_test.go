@@ -233,9 +233,14 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 				}
 			}
 		}
+		saved := readMeta(t, target.MetaPath())
+		if saved.RestartBoundary == nil || saved.RestartBoundary.NoticeDeliveredFor != checkpoint.TurnID {
+			t.Fatalf("missing durable notice acknowledgement: %+v", saved.RestartBoundary)
+		}
 		calls := managerPromptCalls(h)
 		const notice = "A newer turn started before recovery"
-		if len(calls) != 3 || !strings.Contains(calls[1].Message, notice) ||
+		if len(calls) != 3 || strings.Contains(calls[0].Message, notice) ||
+			!strings.Contains(calls[1].Message, notice) ||
 			strings.Contains(calls[2].Message, notice) {
 			t.Fatalf("unexpected interruption notice delivery: %+v", calls)
 		}

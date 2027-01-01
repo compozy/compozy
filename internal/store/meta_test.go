@@ -124,9 +124,10 @@ func TestWriteSessionMetaAndReadBack(t *testing.T) {
 			t.Fatal("legacy metadata acquired a restart boundary")
 		}
 		readBack.RestartBoundary = &SessionRestartCheckpoint{
-			TurnID:          "turn-interrupted",
-			PolicyDigest:    "policy",
-			RuntimeRevision: 4,
+			TurnID:             "turn-interrupted",
+			NoticeDeliveredFor: "turn-superseded",
+			PolicyDigest:       "policy",
+			RuntimeRevision:    4,
 		}
 		if err := WriteSessionMeta(path, &readBack); err != nil {
 			t.Fatal(err)

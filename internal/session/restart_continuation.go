@@ -202,6 +202,18 @@ func (m *Manager) reopenRestartWaitingSession(
 		return err
 	}
 	if boundary != nil {
+		if m.inputQueue != nil && instance == nil {
+			_, ready, err := m.inputQueue.PeekNext(ctx, meta.ID)
+			if err != nil {
+				return err
+			}
+			if ready {
+				if err := m.checkPromptAdmissionSuperseded(ctx, meta.ID); err != nil {
+					return err
+				}
+				return m.resumeMonitorOwnerBinding(ctx, meta.ID, *boundary, resumeIdleOwner)
+			}
+		}
 		return m.resumeWaitingBinding(ctx, meta.ID, boundary)
 	}
 	if instance == nil || !instance.ActiveMain {
@@ -292,7 +304,7 @@ func (m *Manager) resumeInterruptedSession(ctx context.Context, id, expectedTurn
 	if !m.claimRestartInput(id) {
 		return false, fmt.Errorf("%w: restart recovery already running", ErrPromptInProgress)
 	}
-	ctx, cancel := context.WithTimeout(ctx, restartInputHoldLimit)
+	ctx, cancel := context.WithTimeout(ctx, m.restartInputHoldLimit())
 	defer cancel()
 	var resumed bool
 	defer func() {
@@ -365,8 +377,10 @@ func (m *Manager) resumeRestartCheckpoint(
 			drainPromptSource(result.Events)
 		})
 	}
+	settleCtx, finish := detachedPromptStopContext(ctx, m)
+	defer finish()
 	if err := m.appendRestartEvent(
-		ctx,
+		settleCtx,
 		&current,
 		restartResumedEvent,
 		checkpoint,

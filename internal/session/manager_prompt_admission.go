@@ -176,10 +176,11 @@ func (m *Manager) admitTargetPrompt(
 	if err := m.preparePromptAdmissionDelivery(ctx, target, &preparation.request, &admissionReq, found); err != nil {
 		return SendPromptResult{}, err
 	}
+	// A queued input cannot retain an expected-turn fence across restart.
+	if held && req.expectedTurnID != "" {
+		return SendPromptResult{}, ErrPromptNotInProgress
+	}
 	if parked || (queueOnly && target.session == nil) {
-		if held && req.expectedTurnID != "" {
-			return SendPromptResult{}, ErrPromptNotInProgress
-		}
 		return m.enqueueAdmittedOfflinePrompt(
 			ctx,
 			preparation.request.target,
