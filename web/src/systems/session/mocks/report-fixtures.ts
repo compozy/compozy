@@ -114,3 +114,20 @@ export const REPORT_DELIVERY_CHECK = {
   payload: { reason: "delivery_check" },
   created_at: "2026-11-01T05:48:00Z",
 };
+
+/** The same check after it named what is missing and the steps that it read. */
+export const REPORT_DELIVERY_GAP = {
+  ...REPORT_DELIVERY_CHECK,
+  report_id: "arpt-delivery-gap",
+  payload: {
+    reason: "delivery_check",
+    origin_session_id: "sess-triage",
+    turn_id: "turn-triage",
+    gap: "The change is ready, but no test ran after it.",
+    next_action: "Run the tests of the parser and send the result.",
+    evidence: [
+      { tool: "edit_file", status: "completed" },
+      { tool: "run_tests", status: "failed" },
+    ],
+  },
+};

@@ -6,6 +6,7 @@ import { CheckInToolCallRows, CheckInToolCallsDisclosure } from "@/systems/agent
 import {
   REPORT_CHOICES,
   REPORT_DELIVERY_CHECK,
+  REPORT_DELIVERY_GAP,
   REPORT_TOOL_CALLS,
   REPORT_TRIAGE,
 } from "../../mocks/report-fixtures";
@@ -170,12 +171,13 @@ export const Activity: Story = {
   ),
 };
 
-/** A finished turn that waits for you, then one that something stopped. */
+/** A finished turn that waits for you, one that something stopped, and one with a known gap. */
 export const DeliveryCheck: Story = {
   render: () => (
     <>
       <DeliveryReport agent={REPORT_TRIAGE} alert="needs_you" data={REPORT_DELIVERY_CHECK} />
       <DeliveryReport agent={REPORT_TRIAGE} alert="blocked" data={REPORT_DELIVERY_CHECK} />
+      <DeliveryReport agent={REPORT_TRIAGE} alert="blocked" data={REPORT_DELIVERY_GAP} />
     </>
   ),
 };

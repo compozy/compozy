@@ -9,7 +9,11 @@ export {
   ReadEvidenceList,
 } from "./components/check-in-tool-calls";
 export { checkInReason, proposalKindLabel } from "./lib/agent-check-in-activity";
-export { summarizeToolCalls } from "./lib/agent-check-in-tool-calls";
+export {
+  summarizeToolCalls,
+  unreadSources,
+  unsatisfiedReadRows,
+} from "./lib/agent-check-in-tool-calls";
 export {
   agentInstanceAvatarState,
   agentInstanceResumeBlocked,

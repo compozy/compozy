@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
 import { useLocale } from "@compozy/i18n/react";
 /** What a check-in's tools did: honest summary counts, read evidence, incomplete-read alerts, and per-call outcomes. */
@@ -7,12 +8,13 @@ import type { ReactNode } from "react";
 import { Alert, AlertDescription, AlertTitle, Disclosure, Pill, cn } from "@compozy/ui";
 
 import {
+  isObservedFailure,
   readStatusMeta,
   summarizeToolCalls,
   toolCallLine,
   toolCallRows,
   toolCallSummaryHasErrors,
-  unsatisfiedReadReasonLabel,
+  unsatisfiedReadRows,
   type CheckInToolCall,
   type CheckInToolSummary,
 } from "../lib/agent-check-in-tool-calls";
@@ -31,37 +33,64 @@ export function JobReadStatusPill({ status }: { status: string | null | undefine
   );
 }
 
-/** Single canonical `@compozy/ui` warning alert whenever `required_reads` could not be verified. */
+function incompleteReadCopy(
+  unsatisfied: readonly UnsatisfiedRead[],
+  keptProposals: boolean,
+  locale: Locale
+) {
+  if (!isObservedFailure(unsatisfied)) {
+    return {
+      title: m.agent_editors_could_not_verify_required_reads({}, { locale }),
+      body: m.agent_editors_no_absence_claim_was_made_because_required_external_reads_were_incomplete(
+        {},
+        { locale }
+      ),
+    };
+  }
+  return {
+    title: m.agent_editors_this_check_is_incomplete({}, { locale }),
+    body: keptProposals
+      ? m.agent_editors_incomplete_check_kept_proposals({}, { locale })
+      : m.agent_editors_incomplete_check_cannot_say_nothing_new({}, { locale }),
+  };
+}
+
+/**
+ * The one warning for a check that could not read a source: a declared read failed, a read that the
+ * agent chose failed, or a check kept its proposals although a source did not answer.
+ */
 export function IncompleteReadAlert({
   unsatisfied,
   readStatus,
+  keptProposals = false,
   className,
 }: {
   unsatisfied: readonly UnsatisfiedRead[];
   readStatus?: AgentInstanceReadStatus | string | null;
+  keptProposals?: boolean;
   className?: string;
 }) {
   const locale = useLocale();
 
   if (unsatisfied.length === 0 && readStatus !== "incomplete_read") return null;
+  const copy = incompleteReadCopy(unsatisfied, keptProposals, locale);
+  const rows = unsatisfiedReadRows(unsatisfied, locale);
   return (
     <Alert className={className} data-testid="incomplete-read-alert" variant="warning">
       <TriangleAlert aria-hidden="true" className="size-4" />
-      <AlertTitle>{m.agent_editors_could_not_verify_required_reads({}, { locale })}</AlertTitle>
+      <AlertTitle>{copy.title}</AlertTitle>
       <AlertDescription className="flex flex-col gap-1.5">
-        <p>
-          {m.agent_editors_no_absence_claim_was_made_because_required_external_reads_were_incomplete(
-            {},
-            { locale }
-          )}
-        </p>
-        {unsatisfied.length > 0 ? (
-          <ul className="flex list-disc flex-col gap-1 ps-4 text-small-body">
-            {unsatisfied.map(item => (
-              <li key={`${item.read_id}:${item.reason}`}>
-                <span className="font-medium text-fg">{item.read_id}</span>
-                <span> — {unsatisfiedReadReasonLabel(item.reason, locale)} </span>
-                <span className="font-mono text-mono-id text-subtle">({item.reason})</span>
+        <p>{copy.body}</p>
+        {rows.length > 0 ? (
+          <ul className="flex list-disc flex-col gap-1 ps-4 text-small-body wrap-anywhere">
+            {rows.map(row => (
+              <li key={row.key}>
+                <span className="font-medium text-fg">{row.name}</span>
+                {row.server ? <span className="text-subtle"> {row.server}</span> : null}
+                <span> — {row.reason} </span>
+                {row.code ? (
+                  <span className="font-mono text-mono-id text-subtle">({row.code})</span>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -227,18 +256,25 @@ export function CheckInHistoryToolCalls({
   evidence,
   readStatus,
   unsatisfiedReads,
+  keptProposals,
 }: {
   calls: readonly CheckInToolCall[];
   evidence?: readonly ReadEvidence[];
   readStatus?: AgentInstanceReadStatus | null;
   unsatisfiedReads?: readonly UnsatisfiedRead[];
+  /** The check told you something although a source did not answer. */
+  keptProposals?: boolean;
 }) {
   const unsatisfied = unsatisfiedReads ?? [];
   const hasIncomplete = readStatus === "incomplete_read" || unsatisfied.length > 0;
   return (
     <div className="flex w-full flex-col gap-2">
       {hasIncomplete ? (
-        <IncompleteReadAlert readStatus={readStatus} unsatisfied={unsatisfied} />
+        <IncompleteReadAlert
+          keptProposals={keptProposals}
+          readStatus={readStatus}
+          unsatisfied={unsatisfied}
+        />
       ) : null}
       <CheckInToolCallsDisclosure
         className="w-full"

@@ -243,7 +243,14 @@ function unsatisfiedReadsOf(value: unknown): UnsatisfiedRead[] {
     const raw = record(item);
     const readId = text(raw?.read_id);
     if (!raw || !readId) return [];
-    return [{ read_id: readId, reason: text(raw.reason) ?? "" }];
+    return [
+      {
+        read_id: readId,
+        reason: text(raw.reason) ?? "",
+        ...(raw.observed === true ? { observed: true } : {}),
+        ...(typeof raw.call_seq === "number" ? { call_seq: raw.call_seq } : {}),
+      },
+    ];
   });
 }
 

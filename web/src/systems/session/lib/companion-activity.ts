@@ -29,12 +29,15 @@ export interface CompanionActivity {
   setRule?: (subject: string, enabled: boolean) => void;
 }
 
-interface Delivery {
+export interface Delivery {
   id: string;
   request: string;
   quote?: string;
   createdAt: string;
   state: "done" | "waiting" | "blocked" | "needs_you" | "unchecked";
+  /** What the check found missing, and the next step that it names. */
+  gap?: string;
+  nextAction?: string;
 }
 
 type ReportedDelivery = Delivery & { originSessionId: string };
@@ -103,6 +106,8 @@ export function requestDeliveries(reports: readonly AgentInstanceReport[]): Repo
       originSessionId: report.origin_session_id,
       createdAt: report.created_at,
       state,
+      ...(report.gap ? { gap: report.gap } : {}),
+      ...(report.next_action ? { nextAction: report.next_action } : {}),
     });
   }
   return Array.from(latest.values()).sort(

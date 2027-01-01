@@ -18,6 +18,8 @@ import {
   agentNextWakeLine,
   checkInReason,
   formatRelativeClock,
+  unreadSources,
+  unsatisfiedReadRows,
   type AgentInstanceCheckIn,
   type AgentInstancePayload,
 } from "@/systems/agent/companion-view";
@@ -182,7 +184,9 @@ export function CompanionSchedulesSection({
                     <TriangleAlert aria-hidden="true" className="size-3 shrink-0" />
                     <span>
                       {m.session_background_missing_reads({}, { locale })}{" "}
-                      {unsatisfied.map(item => item.read_id).join(", ")}
+                      {unsatisfiedReadRows(unsatisfied, locale)
+                        .map(row => [row.server, row.name].filter(Boolean).join(" · "))
+                        .join(", ")}
                     </span>
                   </p>
                 ) : null}
@@ -229,6 +233,24 @@ export function CompanionActivitySection({
   );
 }
 
+/** A check that missed a source says so first, and never as "nothing new". */
+function CheckHeadline({ item }: { item: AgentInstanceCheckIn }) {
+  const locale = useLocale();
+  const source = unreadSources(item.unsatisfied_reads, locale);
+  return (
+    <span className="flex min-w-0 items-start gap-1.5 text-small-body font-medium text-fg wrap-anywhere">
+      {item.read_status === "incomplete_read" ? (
+        <span className="flex h-lh shrink-0 items-center">
+          <TriangleAlert aria-hidden="true" className="size-3.5 text-warning" />
+        </span>
+      ) : null}
+      {source
+        ? m.session_background_follow_failed({ source }, { locale })
+        : item.detail || checkInReason(item.reason, locale)}
+    </span>
+  );
+}
+
 function RecentCompanionChecks({ checkIns }: { checkIns: readonly AgentInstanceCheckIn[] }) {
   const locale = useLocale();
 
@@ -249,9 +271,7 @@ function RecentCompanionChecks({ checkIns }: { checkIns: readonly AgentInstanceC
           {recent.map(item => (
             <li className="flex flex-col gap-1.5 py-2.5 first:pt-0 last:pb-0" key={item.id}>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-small-body font-medium text-fg">
-                  {item.detail || checkInReason(item.reason, locale)}
-                </span>
+                <CheckHeadline item={item} />
                 <div className="flex items-center gap-1.5">
                   {item.read_status ? <JobReadStatusPill status={item.read_status} /> : null}
                   <span className="text-eyebrow text-subtle tabular-nums">
@@ -267,6 +287,7 @@ function RecentCompanionChecks({ checkIns }: { checkIns: readonly AgentInstanceC
                   evidence={item.read_evidence}
                   readStatus={item.read_status}
                   unsatisfiedReads={item.unsatisfied_reads}
+                  keptProposals={item.result === "reported"}
                 />
               ) : null}
             </li>

@@ -784,5 +784,10 @@
     "agent_editors_file_invalid": "inválido",
     "agent_editors_file_enabled": "ativado",
     "agent_editors_file_disabled": "desativado",
-    "agent_editors_file_revision": "revisão"
+    "agent_editors_file_revision": "revisão",
+    "agent_editors_tool_did_not_finish_the_call": "A ferramenta não terminou a chamada",
+    "agent_editors_this_check_is_incomplete": "Esta verificação está incompleta",
+    "agent_editors_incomplete_check_cannot_say_nothing_new": "Algumas fontes não responderam. Por isso, esta verificação não pode afirmar que não há novidades.",
+    "agent_editors_incomplete_check_kept_proposals": "O que esta verificação encontrou continua aqui. Algumas fontes não responderam, e pode haver mais.",
+    "agent_editors_it_could_not_read_sources": "Não foi possível ler {sources}."
 }

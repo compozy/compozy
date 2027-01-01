@@ -48,7 +48,11 @@ For approvals, supply full `text` or `body`. A snippet alone gives `answer_unrea
 - Without a connected source, the panel says the agent cannot check the item. Select **Done** or **Snooze follow-up**.
 - The daemon sends at most one reminder per deadline. A new date or snooze permits a new reminder.
 
-Select **Change date** to move the deadline. Select **Dismiss** to close an unwanted item.
+The panel names the answer that each item expects, for example “Approval from Ana”.
+If a message does not close the item, the panel quotes it and shows **Still waiting**.
+Select **Mark as approved** to close an approval by hand. Other items show **Done**.
+
+Select **Change** to move the deadline or to change what closes the item. Select **Dismiss** to close an unwanted item.
 Only you can dismiss an item, manually close an approval or change its type.
 An agent needs evidence for other completions.
 A daemon restart preserves the list. Processing the same quote from the same turn again does not recreate a dismissed item.

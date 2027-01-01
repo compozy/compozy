@@ -784,5 +784,10 @@
     "agent_editors_file_invalid": "invalid",
     "agent_editors_file_enabled": "enabled",
     "agent_editors_file_disabled": "disabled",
-    "agent_editors_file_revision": "revision"
+    "agent_editors_file_revision": "revision",
+    "agent_editors_tool_did_not_finish_the_call": "The tool did not finish the call",
+    "agent_editors_this_check_is_incomplete": "This check is incomplete",
+    "agent_editors_incomplete_check_cannot_say_nothing_new": "Some sources did not answer, so this check cannot say that nothing is new.",
+    "agent_editors_incomplete_check_kept_proposals": "What this check found stays. Some sources did not answer, so there can be more.",
+    "agent_editors_it_could_not_read_sources": "It could not read {sources}."
 }
