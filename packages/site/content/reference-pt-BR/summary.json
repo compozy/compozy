@@ -401,6 +401,8 @@
     "Create a support bundle": "Criar um pacote de suporte",
     "Get support bundle operation status": "Consultar o estado de uma operação de pacote de suporte",
     "Download a completed support bundle archive": "Baixar um pacote de suporte concluído",
+    "Start the recorded command in the same terminal": "Iniciar o comando salvo no mesmo terminal",
+    "Delete the ended terminal and its saved output": "Excluir o terminal encerrado e a saída salva",
     "List workspace terminals": "Listar terminais do workspace",
     "Stream the workspace terminal catalog": "Transmitir o catálogo de terminais do workspace",
     "List remembered native-tool approval decisions for one workspace": "Listar decisões memorizadas sobre ferramentas nativas em um workspace",
@@ -576,6 +578,7 @@
     "Invoke one advertised agent command in a session": "Executar em uma sessão um comando anunciado pelo agente",
     "Request advertised native agent compaction (experimental)": "Solicitar a compactação nativa anunciada pelo agente (experimental)",
     "Continue a session with another agent, runtime, or declared route": "Continuar uma sessão com outro agente, runtime ou rota declarada",
+    "Continue a turn that a daemon restart interrupted": "Continuar um turno que o reinício do daemon interrompeu",
     "Preview what a continue or fork of a session would carry": "Visualizar os dados transferidos ao continuar ou derivar uma sessão",
     "List a session's child sessions, recursively": "Listar recursivamente as sessões filhas de uma sessão",
     "List persisted session events": "Listar eventos salvos de uma sessão",
@@ -795,5 +798,10 @@
     "Change the provider proxy settings (experimental)": "Alterar as configurações do proxy dos provedores (experimental)",
     "Delete the provider proxy connection (experimental)": "Excluir a conexão com o proxy dos provedores (experimental)",
     "Check the provider proxy (experimental)": "Verificar o proxy dos provedores (experimental)",
-    "Recheck one provider proxy account (experimental)": "Reverificar uma conta do proxy dos provedores (experimental)"
+    "Recheck one provider proxy account (experimental)": "Reverificar uma conta do proxy dos provedores (experimental)",
+    "Answer a scheduled restart": "Responder a uma reinicialização agendada",
+    "Get one restart schedule": "Obter um agendamento de reinicialização",
+    "Get the open restart schedule": "Obter o agendamento de reinicialização aberto",
+    "Schedule a restart or update when idle": "Agendar uma reinicialização ou uma atualização para quando não houver atividade",
+    "Show what a daemon restart affects": "Mostrar o que uma reinicialização do daemon afeta"
 }

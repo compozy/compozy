@@ -4,6 +4,28 @@ package contracts
 
 import "time"
 
+// WindowManagerWindowOpenedPayload observes one durable topology mutation.
+type WindowManagerWindowOpenedPayload struct {
+	Event       HookEvent            `json:"event"`
+	Timestamp   time.Time            `json:"timestamp"`
+	ProfileID   string               `json:"profile_id,omitempty"`
+	WorkspaceID string               `json:"workspace_id"`
+	Revision    uint64               `json:"revision"`
+	CommandID   string               `json:"command_id"`
+	Changes     WindowManagerChanges `json:"changes"`
+	Actor       WindowManagerActor   `json:"actor"`
+	Origin      string               `json:"origin,omitempty"`
+}
+
+// WorkSignal is ephemeral evidence of work; it never enters session persistence.
+type WorkSignal struct {
+	HeldReason     string         `json:"held_reason,omitempty"`
+	HeldInstanceID string         `json:"held_instance_id,omitempty"`
+	Kind           WorkSignalKind `json:"kind"`
+	Since          time.Time      `json:"since"`
+	Ref            string         `json:"ref,omitempty"`
+}
+
 // WorkSignalKind names the authoritative sources allowed to defer inactivity stops.
 type WorkSignalKind string
 

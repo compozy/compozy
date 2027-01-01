@@ -22,15 +22,20 @@ const (
 )
 
 type updateCommandOptions struct {
-	checkOnly    bool
-	cancel       bool
-	ifIdle       bool
-	drain        bool
-	drainTimeout time.Duration
+	whenIdle, wait bool
+	checkOnly      bool
+	cancel         bool
+	ifIdle         bool
+	drain          bool
+	drainTimeout   time.Duration
 }
 
 func (o updateCommandOptions) validate(cmd *cobra.Command) error {
 	switch {
+	case o.whenIdle && (o.ifIdle || o.drain || o.checkOnly || o.cancel):
+		return cliErrorf("cli: --when-idle conflicts with --if-idle, --drain, --check and --cancel")
+	case o.wait && !o.whenIdle:
+		return cliErrorf("cli: --wait requires --when-idle")
 	case o.checkOnly && o.cancel:
 		return cliErrorf("cli: --check and --cancel cannot be combined")
 	case o.ifIdle && o.drain:

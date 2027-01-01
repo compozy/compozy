@@ -2976,6 +2976,75 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/daemon/restart-impact": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Show what a daemon restart affects */
+    get: operations["getRestartImpact"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/daemon/scheduled-restarts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get the open restart schedule */
+    get: operations["getOpenScheduledRestart"];
+    put?: never;
+    /** Schedule a restart or update when idle */
+    post: operations["scheduleRestart"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/daemon/scheduled-restarts/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get one restart schedule */
+    get: operations["getScheduledRestart"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/daemon/scheduled-restarts/{id}/answer": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Answer a scheduled restart */
+    post: operations["answerScheduledRestart"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/doctor": {
     parameters: {
       query?: never;
@@ -5715,6 +5784,23 @@ export interface paths {
     get: operations["streamSessionComponentLive"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sessions/{session_id}/continue-interrupted": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Continue a turn that a daemon restart interrupted */
+    post: operations["continueInterruptedSession"];
     delete?: never;
     options?: never;
     head?: never;
@@ -15053,6 +15139,18 @@ export interface components {
       access: string;
       area: string;
     };
+    ContinueInterruptedError: {
+      code: string;
+      error: string;
+      reason?: string;
+    };
+    ContinueInterruptedRequest: {
+      interruption_id: string;
+    };
+    ContinueInterruptedResponse: {
+      session_id: string;
+      status: string;
+    };
     ContinueSessionRequest: {
       agent_name: string;
       /** Format: int64 */
@@ -22825,6 +22923,30 @@ export interface components {
       /** Format: date-time */
       updated_at: string;
     };
+    RestartHidden: {
+      items: number;
+    };
+    RestartImpact: {
+      counts: components["schemas"]["RestartImpactCounts"];
+      hidden: components["schemas"]["RestartHidden"];
+      items: components["schemas"]["RestartImpactItem"][];
+      truncated: boolean;
+      waits_for: components["schemas"]["RestartWait"][];
+    };
+    RestartImpactCounts: {
+      comes_back: number;
+      continues: number;
+      ends: number;
+      reopens: number;
+    };
+    RestartImpactItem: {
+      /** @enum {string} */
+      effect: "continues" | "reopens" | "comes_back" | "ends";
+      id: string;
+      kind: string;
+      label: string;
+      session_id?: string;
+    };
     RestartProgress: {
       /** Format: int64 */
       completed: number;
@@ -22835,6 +22957,28 @@ export interface components {
       total: number;
       /** Format: date-time */
       updated_at: string;
+    };
+    RestartStatus: {
+      can_continue: boolean;
+      interruption_id?: string;
+      reason?: string;
+      restart_id?: string;
+      state: string;
+      turn_id?: string;
+    };
+    RestartWait: {
+      label: string;
+      /** @enum {string} */
+      reason:
+        | "running_turn"
+        | "running_subagent"
+        | "loop_claim"
+        | "queued_input"
+        | "automation_run"
+        | "continuation"
+        | "terminal_typing"
+        | "drain_active";
+      session_id?: string;
     };
     ResultViewContract: {
       digest?: string;
@@ -23178,6 +23322,11 @@ export interface components {
       title?: string;
       url?: string;
     };
+    ScheduleRestartRequest: {
+      /** @enum {string} */
+      action: "restart" | "update";
+      targets?: ("runtime" | "app")[];
+    };
     ScheduleSpec: {
       /** @enum {string} */
       catch_up_policy?: "skip_missed" | "coalesce" | "replay" | "run_once_on_catchup";
@@ -23188,6 +23337,32 @@ export interface components {
       mode: "cron" | "every" | "at";
       time?: string;
       timezone?: string;
+    };
+    ScheduledRestart: {
+      /** @enum {string} */
+      action: "restart" | "update";
+      /** Format: date-time */
+      ask_at: string;
+      failure?: string;
+      id: string;
+      operation_id?: string;
+      /** Format: date-time */
+      requested_at: string;
+      /** Format: int64 */
+      revision: number;
+      /** @enum {string} */
+      state: "waiting" | "asking" | "applying" | "applied" | "failed" | "canceled" | "superseded";
+      targets?: ("runtime" | "app")[];
+      waits_for: components["schemas"]["RestartWait"][];
+    };
+    ScheduledRestartAnswer: {
+      /** @enum {string} */
+      answer: "restart_now" | "keep_waiting" | "cancel";
+      /** Format: int64 */
+      revision: number;
+    };
+    ScheduledRestartResponse: {
+      scheduled_restart: components["schemas"]["ScheduledRestart"] | null;
     };
     SchedulerCountersPayload: {
       capacity_waiting_runs: number;
@@ -24722,6 +24897,7 @@ export interface components {
       quota_wait?: components["schemas"]["SessionQuotaWaitPayload"] | null;
       replaced_by_session_id?: string;
       reply_watches?: components["schemas"]["ReplyWatchPayload"][];
+      restart?: components["schemas"]["RestartStatus"] | null;
       /** Format: date-time */
       returned_from_later_at?: string | null;
       runtime: components["schemas"]["SessionRuntimePayload"];
@@ -25328,6 +25504,7 @@ export interface components {
       pending_interactions: components["schemas"]["PendingInteractionPayload"][];
       queue?: components["schemas"]["SessionQueueSummaryPayload"] | null;
       reply_watches?: components["schemas"]["ReplyWatchPayload"][];
+      restart?: components["schemas"]["RestartStatus"] | null;
       runtime?: components["schemas"]["SessionRuntimePayload"] | null;
       session_id: string;
       /** @enum {string} */
@@ -50642,6 +50819,392 @@ export interface operations {
       };
     };
   };
+  getRestartImpact: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RestartImpact"];
+        };
+      };
+      /** @description Invalid request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description No scheduled restart */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Schedule changed or already open */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Restart service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getOpenScheduledRestart: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ScheduledRestartResponse"];
+        };
+      };
+      /** @description Invalid request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description No scheduled restart */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Schedule changed or already open */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Restart service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  scheduleRestart: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ScheduleRestartRequest"];
+      };
+    };
+    responses: {
+      /** @description Scheduled */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ScheduledRestartResponse"];
+        };
+      };
+      /** @description Invalid request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description No scheduled restart */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Schedule changed or already open */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Restart service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getScheduledRestart: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Scheduled restart ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ScheduledRestartResponse"];
+        };
+      };
+      /** @description Invalid request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description No scheduled restart */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Schedule changed or already open */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Restart service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  answerScheduledRestart: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Scheduled restart ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ScheduledRestartAnswer"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ScheduledRestartResponse"];
+        };
+      };
+      /** @description Invalid request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description No scheduled restart */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Schedule changed or already open */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Restart service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   getDoctor: {
     parameters: {
       query?: {
@@ -64772,6 +65335,82 @@ export interface operations {
       };
       /** @description Live session has closed */
       410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  continueInterruptedSession: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Session id */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ContinueInterruptedRequest"];
+      };
+    };
+    responses: {
+      /** @description The continuation is pending or already started */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ContinueInterruptedResponse"];
+        };
+      };
+      /** @description Invalid interruption ID */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The interruption is absent, stale or ineligible */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ContinueInterruptedError"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description New-work admission is unavailable while the daemon is draining */
+      503: {
         headers: {
           [name: string]: unknown;
         };

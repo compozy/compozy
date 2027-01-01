@@ -1567,3 +1567,51 @@ func TestFencedUpdateCommand(t *testing.T) {
 		})
 	}
 }
+
+func TestWhenIdleCommandContract(t *testing.T) {
+	t.Parallel()
+	t.Run("Should reject conflicting idle options before any request (UT-045)", func(t *testing.T) {
+		t.Parallel()
+		deps := newTestDeps(t, &stubClient{})
+		deps.newUpdateManager = func(compozyconfig.HomePaths) (updateManager, error) {
+			t.Fatal("unexpected update request")
+			return nil, nil
+		}
+		for _, flag := range []string{"--if-idle", "--drain", "--check", "--cancel"} {
+			_, _, err := executeRootCommand(t, deps, "update", "--when-idle", flag)
+			if err == nil || !strings.Contains(err.Error(), "--when-idle") {
+				t.Fatalf("conflict with %s = %v", flag, err)
+			}
+		}
+	})
+	t.Run("Should refuse an old daemon without a mutation (UT-048)", func(t *testing.T) {
+		t.Parallel()
+		var reads, writes atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodGet && r.URL.Path == contract.ScheduledRestartsPath {
+				reads.Add(1)
+			} else {
+				writes.Add(1)
+			}
+			http.NotFound(w, r)
+		}))
+		t.Cleanup(server.Close)
+		client := testDaemonHTTPClient(t, server)
+		for _, action := range []string{"restart", "update"} {
+			cmd := newDaemonRestartCommand(newTestDeps(t, &stubClient{}))
+			cmd.SetContext(t.Context())
+			err := createSchedule(
+				cmd,
+				client,
+				contract.ScheduleRestartRequest{Action: contract.ScheduledRestartAction(action)},
+				false,
+			)
+			if err == nil || !strings.Contains(err.Error(), "when_idle_unsupported") {
+				t.Fatalf("old daemon = %v", err)
+			}
+		}
+		if reads.Load() != 2 || writes.Load() != 0 {
+			t.Fatalf("reads = %d, mutations = %d", reads.Load(), writes.Load())
+		}
+	})
+}

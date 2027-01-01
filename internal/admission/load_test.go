@@ -288,3 +288,47 @@ func TestLoadMonitorMemory(t *testing.T) {
 		}
 	})
 }
+
+func TestDrainLease(t *testing.T) {
+	t.Parallel()
+	t.Run("Should fence a stale release and reject an undrain after commit", func(t *testing.T) {
+		t.Parallel()
+		gate := &Gate{}
+		first, err := gate.Acquire("schedule")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !gate.Undrain() {
+			t.Fatal("undrain did not release the first lease")
+		}
+		second, err := gate.Acquire("schedule")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if first.Release() || !errors.Is(first.Commit(t.Context().Err), ErrLeaseLost) {
+			t.Fatal("old lease affected the new drain")
+		}
+		if err := second.Commit(t.Context().Err); err != nil {
+			t.Fatal(err)
+		}
+		if gate.Undrain() || gate.Drain() || !second.Release() {
+			t.Fatal("only the owner can release a committed drain")
+		}
+	})
+	t.Run("Should refuse commit until all admissions and the final check settle", func(t *testing.T) {
+		t.Parallel()
+		gate := &Gate{}
+		finish := Track(gate)
+		lease, err := gate.Acquire("schedule")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := lease.Commit(t.Context().Err); !errors.Is(err, ErrInFlight) {
+			t.Fatalf("commit with work in progress = %v", err)
+		}
+		finish()
+		if err := lease.Commit(func() error { return ErrDraining }); !errors.Is(err, ErrDraining) || !gate.Undrain() {
+			t.Fatalf("failed check did not leave a reversible drain: %v", err)
+		}
+	})
+}

@@ -54,6 +54,7 @@ const sessionStatusOutputSchema = `{
 			"required":["id","agent_name","runtime","state","archived_at","created_at","updated_at"],
 			"properties":{
 				"branch":{"type":"string"},
+"restart": ` + sessionRestartSchema + `,
  "pull_request":{"type":["object","null"]},
  "pull_request_lookup":{"type":["object","null"]},
  "board_column":{"type":"string","enum":["needs_you","working","waiting","in_review","done"]},

@@ -310,6 +310,16 @@ func (c *Client) GetOpenAPIDocument(ctx context.Context, params GetOpenAPIDocume
 	return &out, nil
 }
 
+// GetOpenScheduledRestart Get the open restart schedule
+func (c *Client) GetOpenScheduledRestart(ctx context.Context) (*ScheduledRestartResponse, error) {
+	path := "/api/daemon/scheduled-restarts"
+	var out ScheduledRestartResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetPeerComputerMoveParams carries the path, query, and header parameters.
 type GetPeerComputerMoveParams struct {
 	MoveID string `url:"move_id"`
@@ -433,15 +443,4 @@ func (c *Client) GetPermissionRollup(ctx context.Context, params GetPermissionRo
 // GetProfileParams carries the path, query, and header parameters.
 type GetProfileParams struct {
 	Name string `url:"name"`
-}
-
-// GetProfile Get a profile
-func (c *Client) GetProfile(ctx context.Context, params GetProfileParams) (*Profile, error) {
-	path := "/api/profiles/{name}"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	var out Profile
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

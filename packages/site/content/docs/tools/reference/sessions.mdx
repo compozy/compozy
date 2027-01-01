@@ -50,7 +50,7 @@ Register a daemon-owned monitor that wakes this session with a new turn when the
 
 - Risk · `mutating`
 - Approval · required
-- Inputs · `branch`, `delay_seconds`, **`description`**, **`kind`**, `pattern`, `states`, `status_min`, `tab_id`, `target_session_ids`, `terminal_id`, `timeout_seconds`, `until`
+- Inputs · `branch`, `delay_seconds`, **`description`**, **`kind`**, `pattern`, `run`, `states`, `status_min`, `tab_id`, `target_session_ids`, `terminal_id`, `timeout_seconds`, `until`
 - CLI · `compozy tool info compozy__monitor_create`
 
 ## `compozy__monitor_list`
@@ -239,6 +239,17 @@ Continue a user session with another agent, runtime, or declared route. The new 
 - Approval · required
 - Inputs · **`agent`**, `expected_epoch`, `expected_generation`, `expected_max_sequence`, **`idempotency_key`**, `message`, `name`, `profile`, `replace_source`, `result_view`, `route`, `runtime`, **`session_id`**, `workspace`
 - CLI · `compozy tool info compozy__session_continue`
+
+## `compozy__session_continue_interrupted`
+
+**Session Continue Interrupted**
+
+Continue one interrupted turn. Use the interruption_id from session_status. A repeated request starts no extra turn.
+
+- Risk · `mutating`
+- Approval · required
+- Inputs · **`interruption_id`**, **`session_id`**
+- CLI · `compozy tool info compozy__session_continue_interrupted`
 
 ## `compozy__session_create`
 

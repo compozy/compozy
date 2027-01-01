@@ -8,6 +8,7 @@ const (
 )
 
 var singleResultRemoteHost = map[toolspkg.ToolID]SingleResultReason{
+	toolspkg.ToolIDDaemonRestartImpact: SingleResultContent,
 	toolspkg.ToolIDRemoteStatus:        SingleResultMinimal,
 	toolspkg.ToolIDRemotePushTest:      SingleResultMinimal,
 	toolspkg.ToolIDComputerSetupCancel: SingleResultMinimal,

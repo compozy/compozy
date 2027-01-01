@@ -12,6 +12,7 @@
         "open",
         "quote",
         "respond",
+        "run-again",
         "signal",
         "record"
     ]

@@ -28,7 +28,9 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/telemetrydb"
+	"github.com/compozy/compozy/internal/terminal"
 	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/tools"
 )
 
 func TestRestartStoreRoundTripAndReadyTransition(t *testing.T) {
@@ -2622,6 +2624,48 @@ func TestRestartBootHistory(t *testing.T) {
 			if err := db.Close(ctx); err != nil {
 				t.Fatal(err)
 			}
+		}
+	})
+}
+
+func TestRestartImpact(t *testing.T) {
+	t.Parallel()
+	scope := tools.Scope{ProfileID: "p", WorkspaceID: "w", SessionID: "s"}
+	build := terminalImpact(
+		terminal.Info{ID: "t", WS: "w", ProfileID: "p", Title: "go test", Owner: &terminal.Owner{SessionID: "s"}},
+	)
+	watch := restartItem("p", "w", "s", "monitor", "m", "PR", "reopens", "")
+	turn := restartItem("p", "w", "s", "turn", "turn", "Payments", "continues", "running_turn")
+	t.Run("Should name each effect and hold only for the turn (UT-040)", func(t *testing.T) {
+		t.Parallel()
+		result := projectImpact([]impactRecord{build, watch, turn}, scope)
+		if result.Counts.Continues != 1 || result.Counts.Ends != 1 || result.Counts.Reopens != 1 ||
+			len(result.WaitsFor) != 1 ||
+			result.WaitsFor[0].Reason != "running_turn" {
+			t.Fatalf("impact = %+v", result)
+		}
+	})
+	t.Run("Should hide other profiles, projects and operator terminals before counts (UT-041)", func(t *testing.T) {
+		t.Parallel()
+		otherProfile, otherWorkspace, operator := turn, turn, build
+		otherProfile.profile = "other"
+		otherWorkspace.workspace = "other"
+		operator.SessionID = ""
+		result := projectImpact([]impactRecord{otherProfile, otherWorkspace, operator, build}, scope)
+		if result.Hidden.Items != 3 || len(result.Items) != 1 || result.Items[0].ID != "t" ||
+			len(result.WaitsFor) != 0 ||
+			result.Counts.Continues != 0 ||
+			result.Counts.Ends != 1 {
+			t.Fatalf("impact = %+v", result)
+		}
+	})
+	t.Run("Should ignore servers and monitors for idle (UT-042)", func(t *testing.T) {
+		t.Parallel()
+		server := build
+		server.Label = "bun dev"
+		result := projectImpact([]impactRecord{server, watch}, scope)
+		if len(result.WaitsFor) != 0 || len(result.Items) != 2 {
+			t.Fatalf("impact = %+v", result)
 		}
 	})
 }
