@@ -7,6 +7,50 @@ import (
 	"time"
 )
 
+// HookEvent is a daemon API value.
+type HookEvent string
+
+// HookEventPayload is a daemon API value.
+type HookEventPayload struct {
+	Event         string `json:"event"`
+	Family        string `json:"family"`
+	SyncEligible  bool   `json:"sync_eligible"`
+	PayloadSchema string `json:"payload_schema"`
+	PatchSchema   string `json:"patch_schema,omitempty"`
+}
+
+// HookEventsResponse is a daemon API value.
+type HookEventsResponse struct {
+	Events []HookEventPayload `json:"events"`
+}
+
+// HookExecutorKind is a daemon API value.
+type HookExecutorKind string
+
+// HookMatcher is a daemon API value.
+type HookMatcher struct {
+	AgentName        string           `json:"agent_name,omitempty"`
+	AgentType        string           `json:"agent_type,omitempty"`
+	WorkspaceID      string           `json:"workspace_id,omitempty"`
+	WorktreeID       string           `json:"worktree_id,omitempty"`
+	WorkspaceRoot    string           `json:"workspace_root,omitempty"`
+	SessionType      string           `json:"session_type,omitempty"`
+	InputClass       string           `json:"input_class,omitempty"`
+	ACPEventType     string           `json:"acp_event_type,omitempty"`
+	TurnID           string           `json:"turn_id,omitempty"`
+	ToolID           string           `json:"tool_id,omitempty"`
+	ToolName         string           `json:"tool_name,omitempty"`
+	ToolReadOnly     *bool            `json:"tool_read_only,omitempty"`
+	DecisionClass    string           `json:"decision_class,omitempty"`
+	MessageRole      string           `json:"message_role,omitempty"`
+	MessageDeltaType string           `json:"message_delta_type,omitempty"`
+	Trigger          string           `json:"compaction_trigger,omitempty"`
+	Autonomy         *AutonomyMatcher `json:"autonomy,omitempty"`
+}
+
+// HookMode is a daemon API value.
+type HookMode string
+
 // HookRunPayload is a daemon API value.
 type HookRunPayload struct {
 	HookName      string          `json:"hook_name"`
@@ -398,23 +442,4 @@ type LocalComputer struct {
 	RunAgents           bool       `json:"run_agents"`
 	LoadBalancing       bool       `json:"load_balancing"`
 	LoadBalancingWeight int        `json:"load_balancing_weight"`
-}
-
-// LogEntry is a daemon API value.
-type LogEntry struct {
-	Source     string    `json:"source,omitempty"`
-	Line       int       `json:"line,omitempty"`
-	Column     int       `json:"column,omitempty"`
-	Stack      string    `json:"stack,omitempty"`
-	Seq        uint64    `json:"seq"`
-	Timestamp  time.Time `json:"timestamp"`
-	Kind       string    `json:"kind"`
-	Level      string    `json:"level,omitempty"`
-	Text       string    `json:"text,omitempty"`
-	Method     string    `json:"method,omitempty"`
-	URL        string    `json:"url,omitempty"`
-	Status     int       `json:"status,omitempty"`
-	Failed     bool      `json:"failed,omitempty"`
-	ErrorText  string    `json:"error_text,omitempty"`
-	DurationMS int64     `json:"duration_ms,omitempty"`
 }

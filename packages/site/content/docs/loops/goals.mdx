@@ -14,6 +14,33 @@ disconnecting the prompt response does not cancel a committed Goal.
   ordinary message.
 </Callout>
 
+## Start a Goal in the main chat
+
+Send `/goal` followed by your objective to an always-on agent. The daemon starts a linked session.
+You can continue the conversation while the Goal runs. Each instance can have one open Goal from the main chat.
+
+```bash
+compozy session goal set ses_main "Move the billing module to the new API" --request-id billing-1
+compozy session goal status ses_main -o json
+compozy agent instance goals assistant --workspace my-project --limit 10 -o json
+```
+
+Use the current main session ID for `status`, `pause`, `resume`, `stop`, `clear` or `replace`, even after rotation.
+The snapshot identifies the conversation with `goal_session_id`, the agent with `instance_id` and the link with `link_state`.
+In a Git project, the snapshot includes `worktree_id` and `branch`. The daemon retains the worktree and leaves the branch unmerged.
+Without Git, `shared_folder: true` means that both sessions use the project folder.
+
+For `set` or `replace`, the CLI accepts `--request-id`. The HTTP and UDS command and `compozy__goal_control` accept `request_id`.
+Reuse the ID and objective to retry the same request after a restart.
+
+- A different objective with that ID returns `goal_request_conflict`.
+- A new start while a Goal is open returns `goal_replace_required`. To replace it, pass its `run_id` as `--expected-run-id`.
+- After `instance_paused`, resume the agent. After `instance_budget_exhausted`, wait for the budget to reset.
+- Older daemons can return `goal_on_instance_main`. Update the daemon to use a linked Goal. Clients retain this code until v0.10.0.
+
+For history, use `GET /api/agent-instances/{id}/goals` over HTTP or UDS. The response contains `goals` and `next_offset`.
+The page size defaults to 50. Set `limit` from 1 to 100. Pass `next_offset` as `offset` or CLI `--offset` until it is null.
+
 ## Start and inspect
 
 Send a free-form objective to an active session:

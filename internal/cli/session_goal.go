@@ -10,11 +10,18 @@ import (
 )
 
 type sessionGoalMutationFlags struct {
+	requestID     string
 	expectedRunID string
 	runtime       sessionPromptRuntimeFlags
 }
 
 const sessionGoalValue = "goal"
+const goalRequestIDFlag = "request-id"
+
+func (flags *sessionGoalMutationFlags) bind(cmd *cobra.Command) {
+	cmd.Flags().StringVar(&flags.requestID, goalRequestIDFlag, "", "Reuse this ID to retry a Goal from the main chat")
+	bindSessionPromptRuntimeFlags(cmd, &flags.runtime)
+}
 
 func newSessionGoalCommand(deps commandDeps) *cobra.Command {
 	cmd := &cobra.Command{Use: sessionGoalValue, Short: "Manage a session-origin Goal", Args: cobra.NoArgs}
@@ -48,10 +55,11 @@ func newSessionGoalSetCommand(deps commandDeps) *cobra.Command {
 			}
 			return runSessionGoalMutation(cmd, deps, args[0], contract.SessionGoalCommandRequest{
 				Operation: contract.SessionGoalOperationSet, Objective: args[1], Runtime: runtime,
+				RequestID: flags.requestID,
 			})
 		},
 	}
-	bindSessionPromptRuntimeFlags(cmd, &flags.runtime)
+	flags.bind(cmd)
 	return cmd
 }
 
@@ -72,12 +80,12 @@ func newSessionGoalReplaceCommand(deps commandDeps) *cobra.Command {
 			}
 			return runSessionGoalMutation(cmd, deps, args[0], contract.SessionGoalCommandRequest{
 				Operation: contract.SessionGoalOperationReplace, Objective: args[1],
-				ExpectedRunID: expectedRunID, Runtime: runtime,
+				ExpectedRunID: expectedRunID, Runtime: runtime, RequestID: flags.requestID,
 			})
 		},
 	}
 	cmd.Flags().StringVar(&flags.expectedRunID, "expected-run-id", "", "Run id currently owned by the Goal")
-	bindSessionPromptRuntimeFlags(cmd, &flags.runtime)
+	flags.bind(cmd)
 	return cmd
 }
 
@@ -119,6 +127,13 @@ func runSessionGoalMutation(
 ) error {
 	if cmd == nil {
 		return cliErrorf("cli: Goal command is required")
+	}
+	if cmd.Flags().Changed(goalRequestIDFlag) {
+		id, err := changedNonEmptyStringFlag(cmd, goalRequestIDFlag, request.RequestID)
+		if err != nil {
+			return err
+		}
+		request.RequestID = id
 	}
 	if err := request.Validate(); err != nil {
 		return sessionGoalValidationError(request.Operation, err)
@@ -166,7 +181,8 @@ func renderSessionGoalExecutionError(err error) (string, bool) {
 	}
 	code := string(*goal.result.ReasonCode)
 	label, found := portugueseOutput()[code]
-	if !found || !strings.HasPrefix(code, "goal_") {
+	if !found || (!strings.HasPrefix(code, "goal_") && *goal.result.ReasonCode != contract.GoalReasonInstancePaused &&
+		*goal.result.ReasonCode != contract.GoalReasonInstanceBudgetExhausted) {
 		return "", false
 	}
 	return humanLabel(humanErrorPrefix) + code + ": " + label, true
@@ -194,19 +210,38 @@ func sessionGoalRows(result contract.GoalCommandResult) []keyValue {
 		rows = append(rows, keyValue{Label: "Replaced Run", Value: *result.ReplacedRunID})
 	}
 	if result.Snapshot != nil {
-		rows = append(rows,
-			keyValue{Label: cliRunValue, Value: result.Snapshot.RunID},
-			keyValue{Label: sessionStatusValue, Value: humanLabel(string(result.Snapshot.Status))},
-			keyValue{Label: "Objective", Value: result.Snapshot.Objective},
-			keyValue{
-				Label: cliTurnsValue,
-				Value: OutputHuman.count(
-					result.Snapshot.TurnsUsed,
-				) + "/" + OutputHuman.count(
-					result.Snapshot.TurnLimit,
-				),
-			},
-		)
+		rows = append(rows, goalSnapshotRows(result.Snapshot)...)
+	}
+	return rows
+}
+
+func goalSnapshotRows(snapshot *contract.GoalSnapshot) []keyValue {
+	rows := []keyValue{
+		{Label: cliRunValue, Value: snapshot.RunID},
+		{Label: sessionStatusValue, Value: humanLabel(string(snapshot.Status))},
+		{Label: "Objective", Value: snapshot.Objective},
+		{
+			Label: cliTurnsValue,
+			Value: OutputHuman.count(snapshot.TurnsUsed) + "/" + OutputHuman.count(snapshot.TurnLimit),
+		},
+	}
+	if snapshot.GoalSessionID != "" {
+		rows = append(rows, keyValue{Label: "Session", Value: snapshot.GoalSessionID})
+	}
+	if snapshot.InstanceID != "" {
+		rows = append(rows, keyValue{Label: "Main chat of instance", Value: snapshot.InstanceID})
+	}
+	if snapshot.LinkState != "" {
+		rows = append(rows, keyValue{Label: "Link state", Value: humanLabel(snapshot.LinkState)})
+	}
+	if snapshot.Branch != "" {
+		rows = append(rows, keyValue{Label: "Branch", Value: snapshot.Branch})
+	}
+	if snapshot.WorktreeID != "" {
+		rows = append(rows, keyValue{Label: "Worktree", Value: snapshot.WorktreeID})
+	}
+	if snapshot.SharedFolder {
+		rows = append(rows, keyValue{Label: "Location", Value: humanLabel("Shared folder")})
 	}
 	return rows
 }
@@ -215,6 +250,7 @@ func sessionGoalFields() []string {
 	return []string{
 		cliOutcomeKey, "reason_code", "replaced_run_id", agentKernelRunIDKey,
 		sessionStatusKey, "objective", "turns_used", "turn_limit", goalLiveKey,
+		"goal_session_id", "instance_id", "worktree_id", "branch", "link_state", "shared_folder",
 	}
 }
 
@@ -234,6 +270,12 @@ func sessionGoalValues(result contract.GoalCommandResult) []string {
 		values[6] = fmt.Sprintf("%d", result.Snapshot.TurnsUsed)
 		values[7] = fmt.Sprintf("%d", result.Snapshot.TurnLimit)
 		values[8] = fmt.Sprintf("%t", result.Snapshot.Live)
+		values[9] = result.Snapshot.GoalSessionID
+		values[10] = result.Snapshot.InstanceID
+		values[11] = result.Snapshot.WorktreeID
+		values[12] = result.Snapshot.Branch
+		values[13] = result.Snapshot.LinkState
+		values[14] = fmt.Sprintf("%t", result.Snapshot.SharedFolder)
 	}
 	return values
 }

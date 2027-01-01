@@ -7,6 +7,21 @@ import (
 	"time"
 )
 
+// LoopNodeInventoryResponse is a daemon API value.
+type LoopNodeInventoryResponse struct {
+	Items      []LoopNodeInventoryItem `json:"items"`
+	NextCursor string                  `json:"next_cursor,omitempty"`
+}
+
+// LoopNodeInventoryState is a daemon API value.
+type LoopNodeInventoryState string
+
+// LoopNodeMutationRequest is a daemon API value.
+type LoopNodeMutationRequest struct {
+	Reason    string `json:"reason,omitempty"`
+	ItemIndex *int   `json:"item_index,omitzero"`
+}
+
 // LoopNodePauseRequest is a daemon API value.
 type LoopNodePauseRequest struct {
 	Mode      string `json:"mode"`

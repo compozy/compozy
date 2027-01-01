@@ -7,6 +7,25 @@ import (
 	"time"
 )
 
+// LogEntry is a daemon API value.
+type LogEntry struct {
+	Source     string    `json:"source,omitempty"`
+	Line       int       `json:"line,omitempty"`
+	Column     int       `json:"column,omitempty"`
+	Stack      string    `json:"stack,omitempty"`
+	Seq        uint64    `json:"seq"`
+	Timestamp  time.Time `json:"timestamp"`
+	Kind       string    `json:"kind"`
+	Level      string    `json:"level,omitempty"`
+	Text       string    `json:"text,omitempty"`
+	Method     string    `json:"method,omitempty"`
+	URL        string    `json:"url,omitempty"`
+	Status     int       `json:"status,omitempty"`
+	Failed     bool      `json:"failed,omitempty"`
+	ErrorText  string    `json:"error_text,omitempty"`
+	DurationMS int64     `json:"duration_ms,omitempty"`
+}
+
 // LogEventPayload is a daemon API value.
 type LogEventPayload struct {
 	ID                   string          `json:"id"`
@@ -424,16 +443,3 @@ type LoopContract struct {
 	OnStalled        []LoopEffectSpec     `json:"on_stalled,omitempty"`
 	OnCanceled       []LoopEffectSpec     `json:"on_canceled,omitempty"`
 }
-
-// LoopControlProvenancePayload is a daemon API value.
-type LoopControlProvenancePayload struct {
-	ActorKind   string    `json:"actor_kind"`
-	ActorID     string    `json:"actor_id"`
-	Reason      string    `json:"reason,omitempty"`
-	RuleID      string    `json:"rule_id,omitempty"`
-	RequestedAt time.Time `json:"requested_at"`
-}
-
-// LoopDefinitionDocument is a daemon API value.
-// LoopDefinitionDocument preserves its custom JSON wire representation.
-type LoopDefinitionDocument = json.RawMessage

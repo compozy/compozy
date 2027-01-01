@@ -43,6 +43,7 @@
     "Ensure the main session exists": "Garantir que a sessão principal exista",
     "Read an instance check occurrence": "Consultar uma ocorrência de verificação da instância",
     "Pause an agent instance": "Pausar uma instância de agente",
+    "List Goals from the main chat of an always-on agent": "Listar as metas do chat principal de um agente sempre ativo",
     "List durable instance reports": "Listar relatórios persistentes da instância",
     "Dismiss an instance proposal": "Dispensar uma proposta da instância",
     "Pick an instance proposal": "Selecionar uma proposta da instância",

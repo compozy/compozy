@@ -603,6 +603,11 @@ export type AgentInstanceDispositionResponse = {
   disposition: AgentInstanceProposalDisposition;
 };
 
+export type AgentInstanceGoalsResponse = {
+  goals: Array<GoalSnapshot>;
+  next_offset: number | null;
+};
+
 export type AgentInstanceListResponse = {
   active_count: number;
   instances: Array<AgentInstancePayload>;
@@ -5215,6 +5220,9 @@ export type GoalCommandResult = {
     | "goal_runtime_invalid"
     | "goal_caller_unauthorized"
     | "goal_on_instance_main"
+    | "goal_request_conflict"
+    | "instance_paused"
+    | "instance_budget_exhausted"
     | "goal_wait_deferred"
     | "goal_wait_timeout"
     | "goal_wait_unavailable";
@@ -5273,6 +5281,7 @@ export type GoalPromptMeta = {
 
 export type GoalSnapshot = {
   bound_session_id: string;
+  branch?: string;
   cause:
     | "goal_not_active"
     | "goal_replace_required"
@@ -5309,12 +5318,18 @@ export type GoalSnapshot = {
     | "goal_runtime_invalid"
     | "goal_caller_unauthorized"
     | "goal_on_instance_main"
+    | "goal_request_conflict"
+    | "instance_paused"
+    | "instance_budget_exhausted"
     | "goal_wait_deferred"
     | "goal_wait_timeout"
     | "goal_wait_unavailable";
   context: GoalContextSnapshot;
   contract_summary: string;
+  goal_session_id?: string;
+  instance_id?: string;
   last_verdict: GoalVerdictSummary | null;
+  link_state?: string;
   live: boolean;
   node_id: string;
   objective: string;
@@ -5334,6 +5349,7 @@ export type GoalSnapshot = {
     | "exhausted"
     | "stalled"
     | "canceled";
+  shared_folder?: boolean;
   status:
     | "active"
     | "paused"
@@ -5344,6 +5360,7 @@ export type GoalSnapshot = {
     | "waiting";
   turn_limit: number;
   turns_used: number;
+  worktree_id?: string;
 };
 
 export type GoalTurn = {
@@ -5397,6 +5414,9 @@ export type GoalTurn = {
     | "goal_runtime_invalid"
     | "goal_caller_unauthorized"
     | "goal_on_instance_main"
+    | "goal_request_conflict"
+    | "instance_paused"
+    | "instance_budget_exhausted"
     | "goal_wait_deferred"
     | "goal_wait_timeout"
     | "goal_wait_unavailable";
@@ -12385,6 +12405,7 @@ export type SessionGoalCommandRequest = {
   expected_run_id?: string;
   objective?: string;
   operation: "set" | "replace" | "status" | "pause" | "resume" | "stop" | "clear";
+  request_id?: string;
   runtime?: PromptRuntimeSelectionPayload | null;
 };
 
@@ -21454,6 +21475,83 @@ export type UpdateAgentInstanceFollowUpResponses = {
 
 export type UpdateAgentInstanceFollowUpResponse =
   UpdateAgentInstanceFollowUpResponses[keyof UpdateAgentInstanceFollowUpResponses];
+
+export type ListAgentInstanceGoalsData = {
+  body?: never;
+  path: {
+    /**
+     * Instance ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Page size from 1 to 100. The default is 50.
+     */
+    limit?: number;
+    /**
+     * Number of Goals to skip. The default is 0.
+     */
+    offset?: number;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/agent-instances/{id}/goals";
+};
+
+export type ListAgentInstanceGoalsErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type ListAgentInstanceGoalsError =
+  ListAgentInstanceGoalsErrors[keyof ListAgentInstanceGoalsErrors];
+
+export type ListAgentInstanceGoalsResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceGoalsResponse;
+};
+
+export type ListAgentInstanceGoalsResponse =
+  ListAgentInstanceGoalsResponses[keyof ListAgentInstanceGoalsResponses];
 
 export type GetAgentInstanceOccurrenceData = {
   body?: never;
