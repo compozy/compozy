@@ -469,6 +469,9 @@ import type {
   ConnectProviderProxyData,
   ConnectProviderProxyErrors,
   ConnectProviderProxyResponses,
+  ContinueInterruptedSessionData,
+  ContinueInterruptedSessionErrors,
+  ContinueInterruptedSessionResponses,
   ContinueSessionData,
   ContinueSessionErrors,
   ContinueSessionResponses,
@@ -14858,6 +14861,33 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/sessions/{session_id}/components/{block_id}/live/{view_session}/events",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Continue a turn that a daemon restart interrupted
+   */
+  public continueInterruptedSession<ThrowOnError extends boolean = true>(
+    options: Options<ContinueInterruptedSessionData, ThrowOnError>
+  ): RequestResult<
+    ContinueInterruptedSessionResponses,
+    ContinueInterruptedSessionErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ContinueInterruptedSessionResponses,
+      ContinueInterruptedSessionErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/continue-interrupted",
       ...options,
       headers: {
         "Content-Type": "application/json",

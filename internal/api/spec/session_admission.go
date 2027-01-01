@@ -66,6 +66,7 @@ func sessionConversationAdmissionOperations() []OperationSpec {
 func sessionDeriveOperations() []OperationSpec {
 	return []OperationSpec{
 		continueSessionOperationSpec(),
+		continueInterruptedOperation(),
 		forkSessionOperationSpec(),
 		previewSessionDeriveOperationSpec(),
 		openSessionSideOperationSpec(),

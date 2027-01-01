@@ -12,6 +12,7 @@ const sessionCompactRecordSchema = `{
   "type": {"type":"string"},
   "state": {"type":"string"},
   "badge": {"type":"string"},
+  "restart": ` + sessionRestartSchema + `,
   "board_column": {"type":"string"},
   "attention": {"type":"string"},
   "waiting_on": {"type":"string"},
@@ -362,3 +363,12 @@ const sessionCompactRecordSchema = `{
 }`
 
 const sessionSpawnCompactOutputSchema = `{"type":"object","required":["session_id","spawn_role","spawn_depth","ttl_expires_at"],"properties":{"session_id":{"type":"string"},"spawn_role":{"type":"string"},"spawn_depth":{"type":"integer","minimum":1},"ttl_expires_at":{"type":"string","format":"date-time"},"worktree":{"type":"object","required":["id","name","branch","path","created"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"branch":{"type":"string"},"path":{"type":"string"},"base_sha":{"type":"string"},"created":{"type":"boolean"}},"additionalProperties":false},"prompt":{"type":"object","required":["message_id","status"],"properties":{"message_id":{"type":"string"},"status":{"type":"string"},"reply_watch_id":{"type":"string"},"reply_watch_state":{"type":"string"},"error":{"type":"string"}},"additionalProperties":false}},"additionalProperties":false}`
+
+const sessionRestartSchema = `{
+ "type":"object","required":["state","can_continue"],
+ "properties":{
+  "state":{"type":"string","enum":["idle","continuing","interrupted"]},
+  "reason":{"type":"string"},"interruption_id":{"type":"string"},
+  "restart_id":{"type":"string"},"turn_id":{"type":"string"},"can_continue":{"type":"boolean"}
+ },"additionalProperties":false
+}`

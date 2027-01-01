@@ -12518,6 +12518,50 @@
         ],
         "type": "object"
       },
+      "ContinueInterruptedError": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "error"
+        ],
+        "type": "object"
+      },
+      "ContinueInterruptedRequest": {
+        "properties": {
+          "interruption_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "interruption_id"
+        ],
+        "type": "object"
+      },
+      "ContinueInterruptedResponse": {
+        "properties": {
+          "session_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "status"
+        ],
+        "type": "object"
+      },
       "ContinueSessionRequest": {
         "properties": {
           "agent_name": {
@@ -40276,6 +40320,33 @@
         ],
         "type": "object"
       },
+      "RestartStatus": {
+        "properties": {
+          "can_continue": {
+            "type": "boolean"
+          },
+          "interruption_id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "restart_id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "turn_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "can_continue",
+          "state"
+        ],
+        "type": "object"
+      },
       "ResultViewContract": {
         "properties": {
           "digest": {
@@ -47535,6 +47606,19 @@
             },
             "type": "array"
           },
+          "restart": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RestartStatus"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "returned_from_later_at": {
             "format": "date-time",
             "nullable": true,
@@ -49878,6 +49962,19 @@
               "$ref": "#/components/schemas/ReplyWatchPayload"
             },
             "type": "array"
+          },
+          "restart": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RestartStatus"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "runtime": {
             "oneOf": [
@@ -116339,6 +116436,112 @@
           "uds"
         ],
         "x-stability": "experimental"
+      }
+    },
+    "/api/sessions/{session_id}/continue-interrupted": {
+      "post": {
+        "operationId": "continueInterruptedSession",
+        "parameters": [
+          {
+            "description": "Session id",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContinueInterruptedRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContinueInterruptedResponse"
+                }
+              }
+            },
+            "description": "The continuation is pending or already started"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid interruption ID"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContinueInterruptedError"
+                }
+              }
+            },
+            "description": "The interruption is absent, stale or ineligible"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "New-work admission is unavailable while the daemon is draining"
+          }
+        },
+        "summary": "Continue a turn that a daemon restart interrupted",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
       }
     },
     "/api/sessions/{session_id}/events": {

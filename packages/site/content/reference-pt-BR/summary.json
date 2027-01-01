@@ -576,6 +576,7 @@
     "Invoke one advertised agent command in a session": "Executar em uma sessão um comando anunciado pelo agente",
     "Request advertised native agent compaction (experimental)": "Solicitar a compactação nativa anunciada pelo agente (experimental)",
     "Continue a session with another agent, runtime, or declared route": "Continuar uma sessão com outro agente, runtime ou rota declarada",
+    "Continue a turn that a daemon restart interrupted": "Continuar um turno que o reinício do daemon interrompeu",
     "Preview what a continue or fork of a session would carry": "Visualizar os dados transferidos ao continuar ou derivar uma sessão",
     "List a session's child sessions, recursively": "Listar recursivamente as sessões filhas de uma sessão",
     "List persisted session events": "Listar eventos salvos de uma sessão",

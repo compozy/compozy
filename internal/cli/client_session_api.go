@@ -9,6 +9,7 @@ import (
 
 // sessionClientAPI groups the daemon's session-scoped CLI transport surface.
 type sessionClientAPI interface {
+	ContinueInterruptedSession(context.Context, string, string) (contract.ContinueInterruptedResponse, error)
 	SearchSessionTranscript(
 		context.Context,
 		string,
