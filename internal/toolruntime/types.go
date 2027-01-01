@@ -179,8 +179,8 @@ func normalizeRecord(record ProcessRecord, now time.Time, daemonPID int) Process
 	record.ID = strings.TrimSpace(record.ID)
 	record.Source = ProcessSource(strings.TrimSpace(string(record.Source)))
 	record.Owner = normalizeOwner(record.Owner)
+	record.Args = sanitizeArgs(record.Command, record.Args)
 	record.Command = trimBounded(redact.String(record.Command))
-	record.Args = sanitizeArgs(record.Args)
 	record.Cwd = trimBounded(record.Cwd)
 	record.Error = trimBounded(record.Error)
 	if record.ProcessGroupID < 0 {
@@ -289,14 +289,14 @@ func trimBounded(value string) string {
 }
 
 // sanitizeArgs redacts before it applies the size bounds, because a cut secret has no known shape.
-func sanitizeArgs(args []string) []string {
+func sanitizeArgs(command string, args []string) []string {
 	if len(args) == 0 {
 		return nil
 	}
 	limit := min(len(args), maxArgs)
 	sanitized := make([]string, 0, limit)
 	redactNext := false
-	for _, arg := range diagnostics.RedactArgs(args[:limit]) {
+	for _, arg := range diagnostics.RedactCommandArgs(command, args[:limit]) {
 		arg = strings.TrimSpace(arg)
 		if redactNext {
 			sanitized = append(sanitized, redact.Marker)

