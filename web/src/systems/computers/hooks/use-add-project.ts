@@ -2,7 +2,7 @@ import { useMutation, useMutationState, useQueryClient } from "@tanstack/react-q
 
 import { workspaceKeys } from "@/systems/workspace";
 
-import { addComputerProject } from "../adapters/computers-api";
+import { addComputerProject } from "../adapters/computer-projects-api";
 import type { AddProjectState } from "../lib/computer-projects";
 import { computerRegistryKeys } from "../lib/query-keys";
 import type { AddComputerProjectResponse } from "../types";

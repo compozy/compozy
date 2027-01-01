@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@compozy/ui";
 import type { AgentPayload } from "@/systems/agent";
 import { agentFixtures } from "@/systems/agent/mocks";
+import * as computerProjectsApi from "@/systems/computers/adapters/computer-projects-api";
 import * as computersApi from "@/systems/computers/adapters/computers-api";
 import type { ComputerPayload } from "@/systems/computers";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
@@ -369,7 +370,7 @@ describe("SessionCreateDialog Auto placement & local execution off (US-014, US-0
         )
       );
     const addSpy = vi
-      .spyOn(computersApi, "addComputerProject")
+      .spyOn(computerProjectsApi, "addComputerProject")
       .mockRejectedValueOnce(new Error("studio could not clone api: Permission denied."))
       .mockResolvedValue({
         computer_id: "cmp_studio",

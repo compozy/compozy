@@ -11,7 +11,6 @@ import {
 } from "@/lib/api-client";
 
 import type {
-  AddComputerProjectResponse,
   AddComputerRequest,
   AvailableComputersResponse,
   ComputerListResponse,
@@ -58,7 +57,8 @@ export class ComputersApiError extends Error {
   }
 }
 
-function throwComputersError(fallback: string, response: Response, error: unknown): never {
+/** Throws the failure of a computer route. The adapters of this system share it. */
+export function throwComputersError(fallback: string, response: Response, error: unknown): never {
   throw new ComputersApiError(
     defaultApiErrorMessage(fallback, response, error),
     response.status,
@@ -169,29 +169,6 @@ export async function previewComputerPlacement(
     data,
     response,
     m.computers_failed_to_preview_auto_placement({}, { locale: getLocale() })
-  );
-}
-
-/** Waits for the clone, which can take minutes. */
-export async function addComputerProject(
-  computerId: string,
-  workspaceId: string
-): Promise<AddComputerProjectResponse> {
-  const { data, error, response } = await apiClient.POST("/api/computers/{id}/projects", {
-    params: { path: { id: computerId } },
-    body: { workspace_id: workspaceId },
-  });
-  if (apiRequestFailed(response, error)) {
-    throwComputersError(
-      m.computers_failed_to_add_project({}, { locale: getLocale() }),
-      response,
-      error
-    );
-  }
-  return requireResponseData(
-    data,
-    response,
-    m.computers_failed_to_add_project({}, { locale: getLocale() })
   );
 }
 
