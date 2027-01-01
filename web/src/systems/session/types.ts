@@ -238,7 +238,10 @@ export type SessionInteractionStatus = NonNullable<
 export type SessionInteractionOutcome = OperationResponse<"getSessionInteraction", 200>;
 export type ClarificationsResponse = OperationResponse<"listSessionClarifications", 200>;
 /** Live pending clarification projection — the exact authority for pending truth. */
-export type ClarificationPending = ClarificationsResponse["clarifications"][number];
+export type ClarificationPending = ClarificationsResponse["clarifications"][number] & {
+  /** Set by this client on a question that `earlierQuestions` reads from the session. */
+  askedBeforeRestart?: true;
+};
 export type AnswerClarificationBody = OperationRequestBody<"answerSessionClarification">;
 export type AnswerClarificationResult = OperationResponse<"answerSessionClarification", 200>;
 export type ToolArtifactPage = OperationResponse<"readToolArtifact", 200>;

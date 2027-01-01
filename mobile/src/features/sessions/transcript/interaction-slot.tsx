@@ -1,5 +1,6 @@
 import {
   interactionBlocksAgent,
+  isEarlierQuestion,
   isPermissionOfInteraction,
   needsYouItemKey,
   type PendingInteraction,
@@ -156,7 +157,11 @@ function askLine(waiting: readonly NeedsYouEntry[]) {
   const blocking = waiting.filter(
     ({ item, held }) => !held && interactionBlocksAgent(item.interaction)
   );
-  return { asks: blocking.length > 0 ? blocking : waiting, blocks: blocking.length > 0 };
+  return {
+    asks: blocking.length > 0 ? blocking : waiting,
+    // No turn waits on a question from before a restart, so the composer stays for a new message.
+    blocks: blocking.some(({ item }) => !isEarlierQuestion(item.interaction)),
+  };
 }
 
 /**

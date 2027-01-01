@@ -167,6 +167,7 @@ function SessionRuntimeExtensions({
     profileName,
     sessionInstanceId,
     sessionArchived,
+    sessionQuestionTurnId,
     sessionRestart,
     sessionResolved,
     transcript,
@@ -208,6 +209,7 @@ function SessionRuntimeExtensions({
         sessionProfileName={profileName}
         sessionInstanceId={sessionInstanceId}
         sessionArchived={sessionArchived}
+        sessionQuestionTurnId={sessionQuestionTurnId}
         sessionRestart={sessionRestart}
         sessionResolved={sessionResolved}
         sessionId={sessionId}

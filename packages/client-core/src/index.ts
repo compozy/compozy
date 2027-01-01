@@ -173,6 +173,7 @@ export {
   blockingQuestionPending,
   interactionBlocksAgent,
   isPermissionOfInteraction,
+  isEarlierQuestion,
   isPendingInteraction,
   pendingInteractionPermission,
   pendingInteractions,

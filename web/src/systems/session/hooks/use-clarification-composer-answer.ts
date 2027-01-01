@@ -18,6 +18,7 @@ import type {
   SessionBusyInputHandler,
 } from "@/systems/session/types";
 import { isClarificationTerminalGone } from "@/systems/session/hooks/use-session-questionnaire";
+import { useEarlierQuestions } from "@/systems/session/hooks/use-earlier-questions";
 import {
   useAnswerSessionClarification,
   useClarificationSendGuard,
@@ -110,6 +111,12 @@ export function useClarificationComposerAnswer({
     enabled: enabled && !readOnly,
     computerId,
   });
+  // No turn waits on a question from before a restart, so a message runs as a message. The live
+  // read can hold that question until it reads again.
+  const earlier = useEarlierQuestions(workspaceId, sessionId, computerId);
+  const takesText = (clarification: ClarificationPending) =>
+    composerAnswerable(clarification) &&
+    !earlier.some(({ request_id }) => request_id === clarification.request_id);
   const isSending = useClarificationSendGuard(workspaceId, sessionId, computerId);
   const answerMutation = useAnswerSessionClarification(workspaceId, sessionId, computerId);
   const routable = enabled && !readOnly && allowBusyInput && stopPhase !== "stopping";
@@ -130,13 +137,13 @@ export function useClarificationComposerAnswer({
   // A multiple question that only accepts listed choices cannot take a loose text answer;
   // the dock owns it, so the composer must not offer the answer-by-text shortcut.
   const pending: ClarificationPending | null = routable
-    ? (clarifications.data?.find(composerAnswerable) ?? null)
+    ? (clarifications.data?.find(takesText) ?? null)
     : null;
 
   /** The live question after a re-read; `null` when none waits any more. */
   const rereadPending = async (): Promise<ClarificationPending | null> => {
     const reread = await clarifications.refetch({ throwOnError: true });
-    return reread.data?.find(composerAnswerable) ?? null;
+    return reread.data?.find(takesText) ?? null;
   };
 
   /** Answers `requestId`; `false` when that question settled before the answer landed. */

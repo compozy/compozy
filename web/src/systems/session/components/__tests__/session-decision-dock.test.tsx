@@ -36,10 +36,16 @@ import {
 } from "../../adapters/session-clarification-api";
 import { usePermissionDock } from "../../hooks/use-permission-dock";
 import { sessionQuestionnaireStore } from "../../stores/session-questionnaire-store";
+import { sessionDetailOptions } from "../../lib/query-options";
 import { SessionRuntimeRenderProvider } from "../../lib/session-runtime-render-context";
 import { SessionTranscriptThreadProvider } from "../../lib/session-transcript-thread-context";
-import type { ClarificationPending, SessionInteractionRecord } from "../../types";
+import type {
+  ClarificationPending,
+  SessionInteractionRecord,
+  SessionPendingInteraction,
+} from "../../types";
 import * as heldApi from "../../adapters/held-actions-api";
+import { primarySessionFixture } from "../../mocks/fixtures";
 import { heldMail } from "../../mocks/held-actions";
 import { SessionDecisionDock } from "../session-decision-dock";
 
@@ -89,7 +95,26 @@ function clarification(overrides: Partial<ClarificationPending> = {}): Clarifica
   };
 }
 
+/** The stored record of a question whose turn a restart ended. */
+function earlierQuestion(
+  overrides: Partial<SessionPendingInteraction> = {}
+): SessionPendingInteraction {
+  return {
+    session_id: SESSION_ID,
+    interaction_id: "int-1",
+    kind: "clarify",
+    provider_request_id: "clarify-1",
+    title: "Which currency does the refund use?",
+    choices: ["BRL, like the order", "USD, like the account"],
+    status: "orphaned",
+    created_at: "2026-07-19T20:00:00Z",
+    ...overrides,
+  };
+}
+
 interface RenderDockOptions {
+  /** The `pending_interactions` of the session that the window already loaded. */
+  interactions?: SessionPendingInteraction[];
   messages?: readonly ThreadMessage[];
   liveMessages?: readonly ThreadMessage[];
   clarifications?: ClarificationPending[];
@@ -100,6 +125,7 @@ interface RenderDockOptions {
 }
 
 function renderDock({
+  interactions,
   messages = [] as readonly ThreadMessage[],
   liveMessages,
   clarifications = [] as ClarificationPending[],
@@ -114,6 +140,13 @@ function renderDock({
     vi.mocked(fetchSessionClarifications).mockResolvedValue(clarifications);
   }
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  if (interactions) {
+    queryClient.setQueryData(sessionDetailOptions(workspaceId, SESSION_ID).queryKey, {
+      ...primarySessionFixture,
+      id: SESSION_ID,
+      pending_interactions: interactions,
+    });
+  }
   const dock = (
     <SessionTranscriptThreadProvider
       liveMessages={liveMessages}
@@ -803,6 +836,56 @@ describe("SessionDecisionDock", () => {
       "clarify-1",
       { choice_index: 0 },
     ]);
+  });
+
+  // Invariant: an open question stays answerable after its turn is gone, and shows one time.
+  it("Should dock and answer one time a question from before a restart", async () => {
+    vi.mocked(answerSessionClarification).mockResolvedValueOnce({
+      outcome: "resolved-after-restart",
+      request_id: "clarify-1",
+      choice: 0,
+      choice_indices: [0],
+      fallback: false,
+      text: "",
+    });
+    renderDock({
+      // The live read still holds the question right after the restart.
+      clarifications: [clarification({ question: "Which currency does the refund use?" })],
+      interactions: [earlierQuestion()],
+    });
+
+    expect(await screen.findByTestId("clarification-dock-origin")).toHaveTextContent(
+      "Asked before a restart"
+    );
+    await waitFor(() => expect(fetchSessionClarifications).toHaveBeenCalled());
+    expect(screen.queryByTestId("clarification-dock-count")).not.toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByText("BRL, like the order"));
+    await user.click(screen.getByTestId("clarification-dock-submit"));
+
+    await waitFor(() => expect(answerSessionClarification).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(answerSessionClarification).mock.calls[0]?.slice(0, 4)).toEqual([
+      WORKSPACE_ID,
+      SESSION_ID,
+      "clarify-1",
+      { choice_index: 0 },
+    ]);
+    await waitFor(() => expect(screen.queryByTestId("clarification-dock")).not.toBeInTheDocument());
+  });
+
+  it("Should dock no settled question and no browser sign-in from before a restart", async () => {
+    const { container } = renderDock({
+      interactions: [
+        earlierQuestion({ status: "timed_out" }),
+        earlierQuestion({
+          provider_request_id: "sign-in-1",
+          tool_id: "compozy__browser_request_login",
+        }),
+      ],
+    });
+    await waitFor(() => expect(fetchSessionClarifications).toHaveBeenCalled());
+    expect(container).toBeEmptyDOMElement();
   });
 
   it("Should prioritize a pending permission over pending clarifications", async () => {

@@ -18,7 +18,13 @@ import { cn } from "@/lib/cn";
 import { useThemeColor } from "@/theme/use-theme-color";
 
 import { QuestionForm } from "./question-form";
-import { AnswerProblemLine, AskBody, AskCount, OutcomeReceipt } from "./card-parts";
+import {
+  AnswerProblemLine,
+  AskBody,
+  AskCount,
+  AskedBeforeRestart,
+  OutcomeReceipt,
+} from "./card-parts";
 import { TEXT_ANSWER_CHOICE, questionChoiceId } from "./question-answer";
 import type { NeedsYouEntry, QuestionAnswer } from "./needs-you-store";
 
@@ -62,6 +68,7 @@ function SingleQuestionCard({
   return (
     <View className="gap-2.5">
       <AskBody docked={docked}>
+        <AskedBeforeRestart interaction={item.interaction} />
         <QuestionHeading card={card} count={count} />
         {phase.kind !== "settled" && (
           <Answers

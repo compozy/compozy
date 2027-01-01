@@ -2,6 +2,7 @@ import { use, useEffect } from "react";
 
 import { sessionRightRegionStore } from "@/systems/session-panels/right-region";
 
+import { useEarlierQuestions } from "@/systems/session/hooks/use-earlier-questions";
 import { useSessionClarifications } from "@/systems/session/hooks/use-session-clarifications";
 import {
   useSessionQuestionnaire,
@@ -79,7 +80,11 @@ export function SessionQuestionnairePanel({
   enabled = true,
 }: SessionQuestionnairePanelProps) {
   const clarifications = useSessionClarifications(workspaceId, sessionId);
-  const [pending] = useSessionQuestionnaireQueue(sessionId, clarifications.data ?? []);
+  const [pending] = useSessionQuestionnaireQueue(
+    sessionId,
+    clarifications.data ?? [],
+    useEarlierQuestions(workspaceId, sessionId)
+  );
   // A failed refresh retains the last authoritative list. Local settlement can exhaust it.
   const empty = !pending && (clarifications.isSuccess || Boolean(clarifications.data?.length));
   useEffect(() => {

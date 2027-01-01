@@ -1,5 +1,6 @@
 import { derivePendingPermissions } from "@compozy/client-core";
 import { useDecisionDockDismissals } from "./use-decision-dock-dismissals";
+import { useEarlierQuestions } from "./use-earlier-questions";
 import { useSessionClarifications } from "./use-session-clarifications";
 import { useSessionRuntimeRenderContext } from "./use-session-runtime-render-context";
 import { useSessionDecisionMessages } from "./use-session-transcript-thread-messages";
@@ -13,10 +14,12 @@ export function useLiveDecision(sessionId: string, workspaceId: string, enabled:
   // restart) are not asks: the transcript renders their receipt, the dock never docks them.
   const expiredInteractions = useSessionRuntimeRenderContext()?.expiredInteractions;
   const clarifications = useSessionClarifications(workspaceId, sessionId, { enabled });
+  const earlierQuestions = useEarlierQuestions(workspaceId, sessionId);
   // A failed read offers nothing to answer. A question that closed on an unsent answer still shows.
   const questionnaires = useSessionQuestionnaireQueue(
     sessionId,
-    clarifications.error ? [] : (clarifications.data ?? [])
+    clarifications.error ? [] : (clarifications.data ?? []),
+    earlierQuestions
   );
 
   const pendingPermissions = derivePendingPermissions(decisionMessages).filter(

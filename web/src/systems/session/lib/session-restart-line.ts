@@ -68,6 +68,8 @@ interface RestartLineInput {
   record: RestartRecord;
   /** The session as the daemon reports it now. It wins over the record in the transcript. */
   restart: SessionPayload["restart"];
+  /** The turn whose question still waits for an answer. */
+  questionTurnId: string | undefined;
   nowMs: number;
   locale: Locale;
 }
@@ -85,11 +87,22 @@ function noticeTitle(reason: RestartReason, when: string | null, locale: Locale)
 export function restartLineView({
   record,
   restart,
+  questionTurnId,
   nowMs,
   locale,
 }: RestartLineInput): RestartLineView | null {
   const at = record.interruptedAtMs;
   const when = at === null ? null : restartWhen(at, nowMs, locale);
+  // Nothing continues before the answer, so the open question wins over the state of the restart.
+  if (record.turnId && record.turnId === questionTurnId) {
+    if (!record.interrupted) return null;
+    return {
+      kind: "line",
+      text: when
+        ? m.transcript_restart_question_waits({ when }, { locale })
+        : m.transcript_interrupted_by_compozy_os_restart({}, { locale }),
+    };
+  }
   const current = Boolean(restart && record.turnId && restart.turn_id === record.turnId);
   if (current && restart && restart.state !== "idle") {
     // The row with the interruption speaks for the turn, so a later event of it adds no second one.

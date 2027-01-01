@@ -27,6 +27,13 @@ export function pendingInteractions<T extends Pick<PendingInteraction, "status">
   return (session.pending_interactions ?? []).filter(isPendingInteraction);
 }
 
+/** The agent asked this question before a restart. The answer starts the session again. */
+export function isEarlierQuestion(
+  interaction: Pick<PendingInteraction, "kind" | "status">
+): boolean {
+  return interaction.kind === QUESTION_INTERACTION_KIND && interaction.status === "orphaned";
+}
+
 /** The input of a reach question, from the sanitized place and action of its row. */
 function pendingReachInput({
   agent,

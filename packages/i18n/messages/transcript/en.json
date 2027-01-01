@@ -233,6 +233,7 @@
     "transcript_restart_continued": "CompozyOS restarted {when}. The agent continued.",
     "transcript_restart_continuing": "CompozyOS restarted {when}. The agent is continuing.",
     "transcript_restart_not_continued": "CompozyOS restarted {when}. The agent did not continue on its own.",
+    "transcript_restart_question_waits": "CompozyOS restarted {when}. The question still waits for you.",
     "transcript_restart_cut": "Interrupted by a restart {when}",
     "transcript_restart_crash_cut": "Interrupted {when}",
     "transcript_restart_operator_cut": "You stopped CompozyOS during this turn",

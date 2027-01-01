@@ -366,6 +366,25 @@ these rules.
 
 E2E-001 in `web/e2e/__tests__/session-hardening.spec.ts` owns steps 1, 2, 4 and 5 for the session list and the transcript.
 
+### Questions and permission requests from before a restart
+
+1. Let an agent ask a question with choices. Restart. The session says that it needs your input.
+2. Open the session. One question card says "Asked before a restart". The transcript says that the question
+   still waits. The Questions panel shows the same question and the same draft.
+3. Answer in the card. The card closes, the session starts, and the reply of the agent uses the answer.
+4. Repeat and select Cancel. The agent continues without an answer.
+5. Repeat and send a message. The message runs, the question closes, and the agent does not read the message as
+   the answer.
+6. Repeat with the session open in two windows. Answer in both. The first answer wins, and the second window
+   says that another answer reached the agent first.
+7. Repeat with a question that expires while the daemon is stopped. The transcript shows that the question timed
+   out. The session says Interrupted and has Continue.
+8. Restart during a permission request. The transcript says that CompozyOS restarted before you answered. The
+   turn continues, and the agent asks again.
+9. Repeat steps 1, 2, 3 and 5 on the phone. Repeat step 2 in Portuguese and at 390 px.
+
+E2E-003 in `web/e2e/__tests__/session-hardening.spec.ts` owns steps 1 to 3 on the web, without the Questions panel.
+
 ## Restart impact and idle scheduling
 
 1. Start a turn, a build in an unmarked terminal and a timer. Run `compozy daemon restart --dry-run -o json`.

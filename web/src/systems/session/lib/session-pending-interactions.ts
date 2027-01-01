@@ -24,8 +24,14 @@ import { terminalAttentionReason } from "@/systems/terminal/lib/terminal-permiss
 import type { SessionInteractionRecord, SessionPayload } from "../types";
 import { pendingReachTitle } from "./reach-place";
 
-/** Daemon resolution written when boot reconciliation expires a pre-crash decision. */
-export const RESTART_EXPIRED_RESOLUTION = "failed-by-restart";
+/**
+ * The resolutions of a request that a restart closed. `failed-by-restart` stays for the records of
+ * earlier versions.
+ */
+const RESTART_RESOLUTIONS: ReadonlySet<string | undefined> = new Set([
+  "canceled_by_restart",
+  "failed-by-restart",
+]);
 
 function countOfKind(session: SessionPayload, kind: string): number {
   return pendingInteractions(session).filter(
@@ -160,7 +166,7 @@ export function permissionOccurrenceKey(
 export function interactionExpiredByRestart(
   row: Pick<SessionInteractionRecord, "status" | "resolution">
 ): boolean {
-  return row.status === "canceled" && row.resolution === RESTART_EXPIRED_RESOLUTION;
+  return row.status === "canceled" && RESTART_RESOLUTIONS.has(row.resolution);
 }
 
 /**

@@ -233,6 +233,7 @@
     "transcript_restart_continued": "O CompozyOS reiniciou {when}. O agente continuou.",
     "transcript_restart_continuing": "O CompozyOS reiniciou {when}. O agente está continuando.",
     "transcript_restart_not_continued": "O CompozyOS reiniciou {when}. O agente não continuou sozinho.",
+    "transcript_restart_question_waits": "O CompozyOS reiniciou {when}. A pergunta ainda espera por você.",
     "transcript_restart_cut": "Interrompido por uma reinicialização {when}",
     "transcript_restart_crash_cut": "Interrompido {when}",
     "transcript_restart_operator_cut": "Você parou o CompozyOS durante este turno",

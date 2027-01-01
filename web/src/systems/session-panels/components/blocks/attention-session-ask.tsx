@@ -1,4 +1,5 @@
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
+import { isEarlierQuestion } from "@compozy/client-core";
 import { Skeleton, Time } from "@compozy/ui";
 import { useQuery } from "@tanstack/react-query";
 
@@ -10,6 +11,7 @@ import { PermissionDock } from "@/systems/session/components/permission-dock";
 import { SessionQuestionnaireDock } from "@/systems/session/components/session-questionnaire";
 import { usePendingPermission } from "@/systems/session/hooks/use-pending-permission";
 import { useClosedQuestionnaire } from "@/systems/session/hooks/use-session-questionnaire";
+import { questionFromInteraction } from "@/systems/session/lib/earlier-questions";
 import { sessionClarificationsOptions } from "@/systems/session/lib/query-options";
 import type { SessionPayload, SessionPendingInteraction } from "@/systems/session/types";
 
@@ -66,18 +68,26 @@ function AskOrigin({
 }
 
 /** The session's own clarification dock, answered on the session that asked. */
-function AttentionQuestion({ ask, workspaceId, countLabel, onResolved }: AskControlProps) {
+function AttentionQuestion({
+  ask,
+  agentName,
+  workspaceId,
+  countLabel,
+  onResolved,
+}: AskControlProps & { agentName: string }) {
   const computerId = useCurrentComputerId();
   const requestId = ask.provider_request_id;
   const closed = useClosedQuestionnaire(requestId);
+  // The clarification read has only the questions of a live turn.
+  const earlier = isEarlierQuestion(ask) ? questionFromInteraction(ask, agentName) : null;
   const { data } = useQuery({
-    ...sessionClarificationsOptions(workspaceId, ask.session_id, true, computerId),
+    ...sessionClarificationsOptions(workspaceId, ask.session_id, earlier === null, computerId),
     refetchInterval: query =>
       closed || query.state.data?.some(row => row.request_id === requestId)
         ? false
         : CLARIFICATION_CATCH_UP_MS,
   });
-  const clarification = closed ?? data?.find(row => row.request_id === requestId);
+  const clarification = closed ?? earlier ?? data?.find(row => row.request_id === requestId);
   if (!clarification) return <Skeleton className="h-24 w-full rounded-lg" />;
   return (
     <SessionQuestionnaireDock
@@ -147,6 +157,7 @@ export function AttentionAskControl({
   }
   return (
     <AttentionQuestion
+      agentName={session.agent_name}
       ask={ask}
       countLabel={countLabel}
       onResolved={onResolved}

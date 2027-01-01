@@ -11,6 +11,7 @@ import type { SessionQuestionnaireModel } from "@/systems/session/hooks/use-sess
 import {
   QuestionnaireActions,
   QuestionnaireCancelDialog,
+  QuestionnaireOrigin,
   QuestionnaireRequestStatus,
   QuestionnaireStatus,
   QuestionnaireSteps,
@@ -49,10 +50,16 @@ export function SessionQuestionnairePanelView({ model }: SessionQuestionnairePan
         </div>
       }
       header={
-        <div className="flex items-center gap-4 px-4 py-2.5">
-          <QuestionnaireRequestStatus model={model} />
-          <QuestionnaireSteps model={model} />
-          <QuestionnaireTalkButton className="ms-auto" requestId={model.questionnaire.requestId} />
+        <div className="px-4 py-2.5">
+          <div className="flex items-center gap-4">
+            <QuestionnaireRequestStatus model={model} />
+            <QuestionnaireSteps model={model} />
+            <QuestionnaireTalkButton
+              className="ms-auto"
+              requestId={model.questionnaire.requestId}
+            />
+          </div>
+          <QuestionnaireOrigin model={model} />
         </div>
       }
       icon="list-checks"

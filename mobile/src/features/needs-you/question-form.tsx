@@ -12,7 +12,7 @@ import { Pressable, View } from "react-native";
 import { Button, Icon, Text, TextField } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
-import { AnswerProblemLine, AskBody, AskCount } from "./card-parts";
+import { AnswerProblemLine, AskBody, AskCount, AskedBeforeRestart } from "./card-parts";
 import type { QuestionCardProps } from "./question-card";
 
 function selected(answer?: StepAnswer): number[] {
@@ -57,6 +57,7 @@ export function QuestionForm({
   return (
     <View className="gap-2.5">
       <AskBody docked={docked} key={step}>
+        <AskedBeforeRestart interaction={item.interaction} />
         <View className="flex-row items-center gap-2">
           <Text variant="meta" tone="muted" className="flex-1" accessibilityLiveRegion="polite">
             {position}

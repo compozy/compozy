@@ -90,6 +90,7 @@
     "composer_value_of_total_title": "{value} de {total}. {title}",
     "composer_answered_2": "Respondida",
     "composer_waiting_for_you": "Aguardando você",
+    "composer_asked_before_a_restart": "Feita antes de uma reinicialização",
     "composer_optional": "Opcional",
     "composer_not_sent": "Não enviada",
     "composer_unanswered": "Sem resposta",

@@ -175,17 +175,23 @@ export function useClosedQuestionnaire(requestId: string): ClarificationPending 
 
 /**
  * The questionnaires that a session shows, in order. A closed one leads, because its answers exist
- * only here. A request that this client settled hides before the pending read catches up.
+ * only here. A request that this client settled hides before the pending read catches up. Right
+ * after a restart, the live read can still hold a question that `earlier` also has. It shows once.
  */
 export function useSessionQuestionnaireQueue(
   sessionId: string,
-  pending: readonly ClarificationPending[]
+  live: readonly ClarificationPending[],
+  earlier: readonly ClarificationPending[]
 ): ClarificationPending[] {
   const settled = useSelector(sessionQuestionnaireStore, snapshot => snapshot.context.settled);
   const closed = useSelector(sessionQuestionnaireStore, snapshot => snapshot.context.closed);
   const kept = Object.values(closed).flatMap(item =>
     item.sessionId === sessionId ? [item.clarification] : []
   );
+  const pending = [
+    ...earlier,
+    ...live.filter(row => !earlier.some(({ request_id }) => request_id === row.request_id)),
+  ];
   return [
     ...kept,
     ...pending.filter(
