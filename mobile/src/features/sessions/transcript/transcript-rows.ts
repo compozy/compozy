@@ -266,12 +266,12 @@ const NEWS: ReadonlySet<TranscriptRow["kind"]> = new Set([
 
 /**
  * The rows that say something to the reader. Tool calls and markers do not count as unread. A mark
- * counts again when it gets a new message.
+ * counts again when it gets a new message. Older messages move its first one, so they do not count.
  */
 export function newsKeys(rows: readonly TranscriptRow[]): string[] {
   return rows
     .filter(row => NEWS.has(row.kind))
-    .map(row => (row.kind === "mark" ? `${row.key}:${row.lastItemKey}` : row.key));
+    .map(row => (row.kind === "mark" ? `mark:${row.lastItemKey}` : row.key));
 }
 
 /** The news after the last row that the reader saw. An older page adds nothing to it. */

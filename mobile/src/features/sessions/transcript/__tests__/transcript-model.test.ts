@@ -508,9 +508,10 @@ describe("unreadCount", () => {
     expect(unreadCount(rowsOfPage("msg_1", "msg_2", "msg_3", "msg_4"), seen)).toBe(2);
   });
 
+  const sent = (id: string) =>
+    userMessage(id, `Update ${id}`, [], { origin: { kind: "session", session_id: "ses_peer" } });
+
   it("counts a mark when it appears and when it gets a new message", () => {
-    const sent = (id: string) =>
-      userMessage(id, `Update ${id}`, [], { origin: { kind: "session", session_id: "ses_peer" } });
     const rowsWith = (...ids: string[]) =>
       transcriptRows(
         fixtureTranscript([userMessage("msg_user", "Start"), ...ids.map(sent)]),
@@ -530,5 +531,12 @@ describe("unreadCount", () => {
     const seen = new Set(newsKeys(rowsOfPage("msg_1")));
 
     expect(unreadCount(rowsOfPage("msg_0", "msg_1"), seen)).toBe(0);
+
+    // The older message joins the mark that starts the loaded part.
+    const marksOf = (...ids: string[]) =>
+      transcriptRows(fixtureTranscript(ids.map(sent)), false, "en", "Studio", false);
+    expect(only(marksOf("msg_0", "msg_1"), "mark")).toHaveLength(1);
+    const seenMark = new Set(newsKeys(marksOf("msg_1")));
+    expect(unreadCount(marksOf("msg_0", "msg_1"), seenMark)).toBe(0);
   });
 });

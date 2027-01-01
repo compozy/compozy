@@ -31,6 +31,12 @@ const hasOtherProfiles = (
   profile: string | null
 ) => moreProfiles || profiles.some(name => name !== profile);
 
+/** While the phone does not know every profile, the rows that it reads add their names. */
+function learnProfiles(entry: ComputerEntry, rows: readonly SessionSummary[]): void {
+  if (!entry.moreProfiles) return;
+  entry.profiles = shareEqual(entry.profiles, profileNames(rows, entry.profiles));
+}
+
 /** What the reader needs from the store of the list. */
 interface ReaderHost {
   /** The order that the user chose. */
@@ -153,10 +159,7 @@ export class SessionListReader {
     entry.nextCursor = found.nextCursor;
     entry.moreActive = found.moreActive;
     entry.otherProfiles = shareRows(entry.otherProfiles, found.otherProfiles);
-    if (entry.moreProfiles) {
-      const rows = [...found.sessions, ...found.otherProfiles];
-      entry.profiles = shareEqual(entry.profiles, profileNames(rows, entry.profiles));
-    }
+    learnProfiles(entry, [...found.sessions, ...found.otherProfiles]);
     entry.savedAt = new Date().toISOString();
     entry.failed = false;
     entry.settled = true;
@@ -181,6 +184,7 @@ export class SessionListReader {
       entry.sessions = addRows(entry.sessions, page.sessions);
       entry.ancestors = addRows(entry.ancestors, page.ancestors ?? []);
       redrawConfirmed(entry);
+      learnProfiles(entry, page.sessions);
       entry.nextCursor = page.nextCursor;
       entry.moreActive &&= page.nextCursor !== null;
     } catch (error) {

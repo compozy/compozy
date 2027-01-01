@@ -817,10 +817,18 @@ describe("SessionsListStore", () => {
       updated_at: minutesAgo(5),
     });
     profiles.mockResolvedValue({ sessions: [own], nextCursor: "older" });
-    list.mockImplementation(async (_id, { profile, active } = {}) => ({
-      sessions: active ? [] : profile ? [own] : [own, old],
-      nextCursor: null,
-    }));
+    const last = fixtureSessionSummary({
+      id: "ses_last",
+      profile_name: "atlas",
+      updated_at: minutesAgo(90),
+    });
+    list.mockImplementation(async (_id, { profile, active, pinned, alwaysOn, cursor } = {}) => {
+      if (active || pinned || alwaysOn) return { sessions: [], nextCursor: null };
+      if (profile) return { sessions: [own], nextCursor: null };
+      return cursor
+        ? { sessions: [last], nextCursor: null }
+        : { sessions: [own, old], nextCursor: "page_2" };
+    });
     store.setComputers(ready(online));
     await advance(0);
     expect(firstOf(store)).toMatchObject({ profiles: ["default"], moreProfiles: true });
@@ -828,6 +836,8 @@ describe("SessionsListStore", () => {
     store.setProfile(null);
     await advance(0);
     expect(firstOf(store)).toMatchObject({ profiles: ["default", "design"], moreProfiles: true });
+    await store.loadMore(null);
+    expect(firstOf(store)?.profiles).toEqual(["atlas", "default", "design"]);
     stop();
   });
 

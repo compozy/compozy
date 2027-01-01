@@ -508,11 +508,14 @@ describe("always-on agents", () => {
   });
 
   it("Should show what waits for the user on an agent that the user paused", () => {
-    const { pending_interactions } = fixtureStudioSessions.find(
-      row => row.pending_interactions.length > 0
-    )!;
+    const requests = (["permission", "clarify"] as const).map(kind =>
+      fixtureStudioSessions
+        .flatMap(row => row.pending_interactions)
+        .filter(interaction => interaction.kind === kind)
+        .slice(0, 1)
+    );
     const paused = { state: "paused", pause_reason: "manual" } as const;
-    const signalOf = (asks: typeof pending_interactions) => {
+    const signalOf = (asks: SessionSummary["pending_interactions"]) => {
       const row = fixtureAgentSession(
         { id: "ses_paused", agent_name: "triage", pending_interactions: asks },
         paused
@@ -521,11 +524,14 @@ describe("always-on agents", () => {
       return { ...rows[0]!.signal, face: rows[0]!.agent?.avatarState };
     };
     expect(signalOf([])).toMatchObject({ needsYou: false, glyph: "idle", face: "paused" });
-    expect(signalOf(pending_interactions)).toMatchObject({
-      needsYou: true,
-      glyph: "attention",
-      face: "paused",
-    });
+    for (const request of requests) {
+      expect(request).toHaveLength(1);
+      expect(signalOf(request)).toMatchObject({
+        needsYou: true,
+        glyph: "attention",
+        face: "paused",
+      });
+    }
   });
 
   it("Should cut an agent at the edge of the strip when more of them follow", () => {
