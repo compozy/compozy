@@ -62,6 +62,8 @@ func (s *session) finalize(exit Exit) {
 			subscribers = append(subscribers, subscriber)
 		}
 		s.subscribers = make(map[uint64]*subscription)
+		earlyExit := s.closeReason == "" && s.info.Relaunch != nil && s.info.Relaunch.State == RelaunchStarting &&
+			!s.manager.stopping.Load()
 		reason := s.closeReason
 		if reason == "" {
 			reason = exit.Cause
@@ -72,7 +74,10 @@ func (s *session) finalize(exit Exit) {
 		info := s.infoSnapshotLocked()
 		s.mu.Unlock()
 		s.eventMu.Unlock()
-		s.finishRecord(s.ctx, false)
+		s.finishRecord(s.ctx, earlyExit)
+		if earlyExit {
+			info = s.saveAttempt(info)
+		}
 		s.recordingMu.Lock()
 		s.recordingSealed = true
 		s.recordingMu.Unlock()
@@ -124,6 +129,9 @@ func (s *session) finalize(exit Exit) {
 			})
 		}
 		s.releaseWorktree()
+		if earlyExit {
+			s.manager.removeInserted(terminalKey{workspaceID: info.WS, profileID: info.ProfileID, id: info.ID}, s)
+		}
 		close(s.done)
 		s.cancel()
 	})

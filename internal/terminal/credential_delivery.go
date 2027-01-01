@@ -100,7 +100,7 @@ func (m *Service) beginDelivery(
 	fields []credential.FieldBinding,
 	filter *credentialFilter,
 ) (*credentialDelivery, error) {
-	if !validRunActor(actor) {
+	if !validRunActor(actor) && !(actor.relaunch && actor.Kind == ActorKindAgent && actor.SessionID != "") {
 		return nil, credential.ErrSessionRequired
 	}
 	m.mu.Lock()

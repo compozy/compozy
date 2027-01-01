@@ -70,7 +70,7 @@ func terminalEnvironmentProvider(state *bootState) terminal.EnvironmentProvider 
 func terminalEnvironmentDeclarations(
 	ctx context.Context, state *bootState, workspaceID, profileName string, actor terminal.Actor,
 ) (config.SessionEnv, error) {
-	if actor.Kind == terminal.ActorKindAgent {
+	if actor.Kind == terminal.ActorKindAgent && !actor.IsRelaunch() {
 		owner, ok := state.sessions.(terminalSessionEnvironment)
 		if !ok {
 			return nil, terminal.ErrServiceUnavailable
@@ -92,13 +92,30 @@ func terminalEnvironmentDeclarations(
 		return nil, err
 	}
 	providerName := resolved.Config.Defaults.Provider
+	agentName := resolved.Config.Defaults.Agent
+	if actor.IsRelaunch() && actor.Kind == terminal.ActorKindAgent {
+		info, err := state.sessions.Status(ctx, actor.SessionID)
+		if err != nil {
+			return nil, err
+		}
+		if info == nil || info.AgentName != actor.ID || info.ProfileID != actor.ProfileID ||
+			info.WorkspaceID != workspaceID ||
+			info.ArchivedAt != nil ||
+			info.ReplacedBySessionID != "" {
+			return nil, terminal.ErrSessionScope
+		}
+		agentName = actor.ID
+		if info.Provider != "" {
+			providerName = info.Provider
+		}
+	}
 	var agentDeclarations config.SessionEnv
 	for _, agent := range resolved.Agents {
-		if agent.Name != resolved.Config.Defaults.Agent {
+		if agent.Name != agentName {
 			continue
 		}
 		agentDeclarations = agent.SessionEnv
-		if strings.TrimSpace(agent.Provider) != "" {
+		if strings.TrimSpace(agent.Provider) != "" && !actor.IsRelaunch() {
 			providerName = agent.Provider
 		}
 		break

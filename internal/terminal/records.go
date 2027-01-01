@@ -47,6 +47,7 @@ const (
 )
 
 const (
+	RelaunchNone        = "none"
 	RelaunchPending     = "pending"
 	RelaunchStarting    = "starting"
 	RelaunchReady       = "ready"
@@ -54,10 +55,13 @@ const (
 	RelaunchStopped     = "stopped"
 )
 
-type Record struct {
-	ApprovedDigest       string
+type RelaunchWindow struct {
 	Attempts             int
 	FirstAttempt, LostAt time.Time
+}
+type Record struct {
+	ApprovedDigest string
+	Window         *RelaunchWindow
 	RunRef
 	SessionID, HomeSessionID, WorktreeID string
 	Mode                                 Mode

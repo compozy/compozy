@@ -2,6 +2,7 @@
     "Include run numbers and terminals that a restart ended": "Incluir números de execução e terminais encerrados por uma reinicialização",
     "Read the saved output of this run": "Ler a saída salva desta execução",
     "Run number of the ended terminal": "Número da execução do terminal encerrado",
+    "Updated terminal": "Terminal atualizado",
     "Started terminal": "Terminal iniciado",
     "Invalid launch request": "Solicitação de início inválida",
     "Deleted terminal record": "Registro do terminal excluído",

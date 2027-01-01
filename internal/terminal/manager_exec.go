@@ -47,17 +47,7 @@ type execRun struct {
 }
 
 func (m *Service) Exec(ctx context.Context, request ExecRequest) (*ExecResult, error) {
-	if ctx == nil {
-		return nil, errors.New("terminal: exec context is required")
-	}
-	if err := request.ValidateRestartable(); err != nil {
-		return nil, err
-	}
-	argv := append([]string{strings.TrimSpace(request.Command)}, request.Args...)
-	if argv[0] == "" {
-		return nil, errors.New("terminal: exec command is required")
-	}
-	yield, err := execYieldDuration(request.YieldMs)
+	argv, yield, err := request.execArguments(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -88,9 +78,11 @@ func (m *Service) Exec(ctx context.Context, request ExecRequest) (*ExecResult, e
 	if err != nil {
 		return nil, err
 	}
-	request, err = m.authorizeExec(ctx, request, roots, settings.Inspection)
-	if err != nil {
-		return nil, err
+	if !request.automatic {
+		request, err = m.authorizeExec(ctx, request, roots, settings.Inspection)
+		if err != nil {
+			return nil, err
+		}
 	}
 	ctx, releaseMove, err := m.guardSessionWrite(ctx, request.Actor.SessionID)
 	if err != nil {
@@ -98,6 +90,9 @@ func (m *Service) Exec(ctx context.Context, request ExecRequest) (*ExecResult, e
 	}
 	releaseMove = sync.OnceFunc(releaseMove)
 	defer releaseMove()
+	if err := m.authorizeRelaunch(ctx, &request, settings, roots); err != nil {
+		return nil, err
+	}
 	releaseAdmission, err := m.admitExec(ctx, request, settings)
 	if err != nil {
 		return nil, err
@@ -128,7 +123,13 @@ func (m *Service) Exec(ctx context.Context, request ExecRequest) (*ExecResult, e
 	if request.previous != nil {
 		run.finishCaptureRead()
 		info := run.item.Info()
-		return &ExecResult{relaunched: &info, TerminalID: &info.ID, StillRunning: true, Untrusted: true}, nil
+		return &ExecResult{
+			started:      run.item,
+			relaunched:   &info,
+			TerminalID:   &info.ID,
+			StillRunning: true,
+			Untrusted:    true,
+		}, nil
 	}
 	return m.awaitExecResult(ctx, run, request, yield)
 }
@@ -313,18 +314,7 @@ func (m *Service) startExec(
 		ApplyInspectionEnvironment(&spec)
 	}
 	info := m.execInfo(id, mode, request, argv)
-	info.Owner = m.execOwner(ctx, &request)
-	recipe := launchRequest{
-		Argv:        argv,
-		Env:         request.Env,
-		Credentials: request.Credentials,
-		Visible:     request.Visible,
-		restartable: request.Restartable,
-		ready:       request.Ready,
-		automatic:   request.automatic,
-		digest:      request.approvedDigest,
-	}
-	record, err := m.reserveRecord(ctx, &info, request.previous, request.Worktree, recipe, spec)
+	record, err := m.reserveCommand(ctx, &request, &info, argv, spec)
 	if err != nil {
 		return nil, err
 	}
@@ -453,4 +443,51 @@ func (m *Service) publishExec(ctx context.Context, run *execRun, request ExecReq
 	// A pipe has no terminal state to read.
 	run.item.watched.Store(info.Mode == ModePTY)
 	return nil
+}
+
+func (request *ExecRequest) execArguments(ctx context.Context) ([]string, time.Duration, error) {
+	if ctx == nil {
+		return nil, 0, errors.New("terminal: exec context is required")
+	}
+	if err := request.ValidateRestartable(); err != nil {
+		return nil, 0, err
+	}
+	argv := append([]string{strings.TrimSpace(request.Command)}, request.Args...)
+	if argv[0] == "" {
+		return nil, 0, errors.New("terminal: exec command is required")
+	}
+	yield, err := execYieldDuration(request.YieldMs)
+	if err != nil {
+		return nil, 0, err
+	}
+	return argv, yield, nil
+}
+
+func (m *Service) reserveCommand(
+	ctx context.Context,
+	request *ExecRequest,
+	info *Info,
+	argv []string,
+	spec ProcSpec,
+) (*Record, error) {
+	if request.automatic {
+		info.BoundRun = nil
+	}
+	info.Owner = m.execOwner(ctx, request)
+	recipe := launchRequest{
+		Argv:        argv,
+		Env:         request.Env,
+		Credentials: request.Credentials,
+		Visible:     request.Visible,
+		restartable: request.Restartable,
+		ready:       request.Ready,
+		automatic:   request.automatic,
+		digest:      request.approvedDigest,
+	}
+	if request.automatic {
+		if blocked := m.checkPreviousRun(ctx, *request.previous); blocked.Reason != "" {
+			return nil, &relaunchBlocked{blocked}
+		}
+	}
+	return m.reserveRecord(ctx, info, request.previous, request.Worktree, recipe, spec)
 }

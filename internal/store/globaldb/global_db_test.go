@@ -4919,6 +4919,90 @@ func TestTerminalRecordTransitions(t *testing.T) {
 			LaunchJSON:  `{"argv":["echo"]}`,
 		}
 	}
+	t.Run(
+		"Should keep the launch and last output until manual restart resets three failures [UT-063]",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx, db := t.Context(), openTestGlobalDB(t)
+			r := record(1)
+			r.Restartable = true
+			if err := db.ReserveTerminalRun(ctx, r); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.EndTerminalRuns(ctx, r.InstanceID, terminal.DaemonRestarted, now); err != nil {
+				t.Fatal(err)
+			}
+			next := func() {
+				t.Helper()
+				r.Run++
+				r.SeqBase, r.SeqLimit = r.SeqLimit, r.SeqLimit+terminal.SequenceBlock
+				if err := db.ReserveTerminalRun(ctx, r); err != nil {
+					t.Fatal(err)
+				}
+				start := terminal.RunChange{PID: 42, ProcessStartedAt: r.StartedAt}
+				if ok, err := db.AdvanceTerminalRun(
+					ctx,
+					r.RunRef,
+					terminal.Launching,
+					terminal.Live,
+					start,
+				); !ok ||
+					err != nil {
+					t.Fatalf("activate: %v, %v", ok, err)
+				}
+			}
+			for attempt, delay := range []time.Duration{0, 6 * time.Second, 37 * time.Second} {
+				r.StartedAt = now.Add(delay)
+				r.Relaunch = &terminal.RelaunchInfo{State: terminal.RelaunchStarting}
+				r.Window = &terminal.RelaunchWindow{Attempts: attempt + 1, FirstAttempt: now, LostAt: now}
+				next()
+				fail := terminal.RunChange{Reason: terminal.DidNotStart, At: r.StartedAt.Add(time.Second)}
+				if ok, err := db.AdvanceTerminalRun(
+					ctx,
+					r.RunRef,
+					terminal.Live,
+					terminal.EndedState,
+					fail,
+				); !ok ||
+					err != nil {
+					t.Fatalf("fail: %v, %v", ok, err)
+				}
+				tail := terminal.OutputTail{Bytes: []byte(fmt.Sprintf("failure %d", attempt+1)), Seq: r.SeqBase + 9}
+				if err := db.SaveTerminalOutputTail(ctx, r.RunRef, tail); err != nil {
+					t.Fatal(err)
+				}
+				got, err := db.ReadTerminalOutput(ctx, r.RunRef)
+				if err != nil || string(got.Bytes) != string(tail.Bytes) {
+					t.Fatalf("tail: %v, %v", got, err)
+				}
+				raw, err := db.GetTerminalLaunch(ctx, r.RunRef)
+				if err != nil || raw != r.LaunchJSON {
+					t.Fatalf("launch changed: %v", err)
+				}
+				rows, err := db.ListEndedTerminalRecords(ctx, scope)
+				if err != nil || len(rows) != 1 || rows[0].Window == nil || *rows[0].Window != *r.Window ||
+					rows[0].Relaunch == nil {
+					t.Fatalf("attempt %d: %+v, %v", attempt+1, rows, err)
+				}
+				want := terminal.RelaunchInfo{State: terminal.RelaunchPending}
+				if attempt == 2 {
+					want.State, want.Reason = terminal.RelaunchStopped, "attempt_limit"
+				}
+				if *rows[0].Relaunch != want {
+					t.Fatalf("relaunch: %+v", rows[0].Relaunch)
+				}
+			}
+			r.Window, r.Relaunch = nil, nil
+			next()
+			active := scope
+			active.IncludeActive, active.ID = true, r.ID
+			rows, err := db.ListEndedTerminalRecords(ctx, active)
+			if err != nil || len(rows) != 1 || rows[0].Window.Attempts != 0 || !rows[0].Window.FirstAttempt.IsZero() ||
+				!rows[0].Window.LostAt.IsZero() {
+				t.Fatalf("manual start: %+v, %v", rows, err)
+			}
+		},
+	)
 	t.Run("Should reserve one successor and fence stale writes and failures [UT-013]", func(t *testing.T) {
 		t.Parallel()
 		ctx, db := t.Context(), openTestGlobalDB(t)

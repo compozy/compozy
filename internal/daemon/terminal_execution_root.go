@@ -43,7 +43,7 @@ func resolveTerminalExecutionRoot(
 	actor terminalpkg.Actor,
 ) (root string, err error) {
 	defer func() { err = terminalExecutionError(err) }()
-	if !completeTerminalActor(actor) {
+	if !completeTerminalActor(actor) && !actor.IsRelaunch() {
 		return "", terminalpkg.ErrRunIdentityIncomplete
 	}
 	source := actor.RunScope(workspaceID)
@@ -55,17 +55,23 @@ func resolveTerminalExecutionRoot(
 		info.ProfileID != source.ProfileID {
 		return "", terminalpkg.ErrNotFound
 	}
-	active, err := sessions.ActivePromptRun(ctx, actor.SessionID)
-	if err != nil {
-		return "", err
-	}
-	if active.WorkspaceID != source.WorkspaceID || active.ProfileID != source.ProfileID ||
-		active.SessionID != actor.SessionID ||
-		active.RunID != actor.RunID {
-		return "", terminalpkg.ErrNotFound
-	}
-	if active.Generation != actor.Generation || info.RuntimeGeneration != actor.Generation {
-		return "", terminalpkg.ErrGenerationFenced
+	if actor.IsRelaunch() {
+		if info.ArchivedAt != nil || info.AgentName != actor.ID || info.ReplacedBySessionID != "" {
+			return "", terminalpkg.ErrSessionScope
+		}
+	} else {
+		active, err := sessions.ActivePromptRun(ctx, actor.SessionID)
+		if err != nil {
+			return "", err
+		}
+		if active.WorkspaceID != source.WorkspaceID || active.ProfileID != source.ProfileID ||
+			active.SessionID != actor.SessionID ||
+			active.RunID != actor.RunID {
+			return "", terminalpkg.ErrNotFound
+		}
+		if active.Generation != actor.Generation || info.RuntimeGeneration != actor.Generation {
+			return "", terminalpkg.ErrGenerationFenced
+		}
 	}
 	if source.WorkspaceID != workspaceID || source.ProfileID != actor.ProfileID {
 		return "", nil

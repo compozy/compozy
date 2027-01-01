@@ -1,0 +1,106 @@
+package terminal
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"strings"
+
+	"github.com/compozy/compozy/internal/credential"
+)
+
+type RelaunchAuthority struct {
+	Agent   string
+	Policy  string
+	Allowed bool
+}
+
+type RelaunchPolicy func(context.Context, RunRef, string) (RelaunchAuthority, error)
+
+func WithRelaunchPolicy(resolve RelaunchPolicy) Option {
+	return func(m *Service) error { m.relaunchPolicy = resolve; return nil }
+}
+
+// A recovered owner identifies a session but cannot act for a prompt.
+func (a Actor) IsRelaunch() bool { return a.relaunch }
+
+func (m *Service) authority(ctx context.Context, req ExecRequest) (RelaunchAuthority, error) {
+	var ref RunRef
+	var owner string
+	if req.previous != nil {
+		ref, owner = req.previous.RunRef, req.previous.SessionID
+		if req.previous.OwnerKind == "remote" {
+			return RelaunchAuthority{}, ErrApprovalRequired
+		}
+	} else {
+		ref.WorkspaceID, ref.ProfileID = req.WS, req.Actor.ProfileID
+		owner = req.Actor.SessionID
+		if req.Actor.Kind == ActorKindRemoteAgent {
+			return RelaunchAuthority{}, ErrApprovalRequired
+		}
+	}
+	if owner == "" {
+		return RelaunchAuthority{Allowed: true}, nil
+	}
+	if m.relaunchPolicy == nil {
+		return RelaunchAuthority{}, ErrApprovalRequired
+	}
+	return m.relaunchPolicy(ctx, ref, owner)
+}
+
+func restartApprovalDigest(req ExecRequest, authority RelaunchAuthority, settings Settings) (string, error) {
+	value, err := json.Marshal(struct {
+		Scope, Profile, Cwd, Worktree string
+		Argv                          []string
+		Env                           map[string]string `json:",omitempty"`
+		Credentials                   []credential.FieldBinding
+		Ready                         *ReadyCheck
+		Visible                       bool
+		Authority                     RelaunchAuthority
+		Inspection                    [][]string
+	}{req.WS, req.Actor.ProfileID, req.Cwd, req.Worktree, append([]string{strings.TrimSpace(req.Command)}, req.Args...),
+		req.Env, req.Credentials, req.Ready, req.Visible, authority, settings.Inspection})
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256(value)
+	return hex.EncodeToString(digest[:]), nil
+}
+
+func (m *Service) authorizeRelaunch(ctx context.Context, req *ExecRequest, settings Settings, roots []string) error {
+	if !req.Restartable {
+		return nil
+	}
+	authority, err := m.authority(ctx, *req)
+	if err != nil {
+		return err
+	}
+	digest, err := restartApprovalDigest(*req, authority, settings)
+	if err != nil {
+		return err
+	}
+	req.approvedDigest = digest
+	if !req.automatic {
+		return nil
+	}
+	if !settings.Relaunch {
+		return unavailableRun("disabled")
+	}
+	if req.previous == nil || req.previous.OwnerKind == "session" && req.Actor.ID != authority.Agent {
+		return ErrPolicyDenied
+	}
+	classification := ClassifyExec(*req, roots, settings.Inspection)
+	if classification.Verdict == CommandVerdictDenied {
+		return ErrPolicyDenied
+	}
+	if !authority.Allowed && digest != req.previous.ApprovedDigest {
+		return ErrApprovalRequired
+	}
+	if classification.Reason == ApprovalInspection {
+		req.Approval = ApprovalInspection
+	} else if req.Actor.IsAgent() {
+		req.Approval = "approved_once"
+	}
+	return nil
+}
