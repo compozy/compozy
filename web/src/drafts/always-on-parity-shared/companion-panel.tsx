@@ -143,7 +143,20 @@ function Pace() {
   );
 }
 
-function StatusNote({ mode }: { mode: PanelMode }) {
+/** Where a move of this agent stands, with the one thing that the person can do. */
+export interface MoveNotice {
+  title: string;
+  body: string;
+  action: string;
+  onAction?: () => void;
+  busy?: boolean;
+  /** The agent is stopped and waits for the person. */
+  attention?: boolean;
+  /** The word in the panel header, when it is not "Moving" or "Moved". */
+  badge?: string;
+}
+
+function StatusNote({ mode, move }: { mode: PanelMode; move?: MoveNotice }) {
   const t = useDraftCopy(COMPANION_COPY);
   if (mode === "daily-limit") {
     return (
@@ -163,19 +176,27 @@ function StatusNote({ mode }: { mode: PanelMode }) {
   }
   if (mode !== "moving" && mode !== "moved") return null;
   const moving = mode === "moving";
+  const notice = move ?? {
+    busy: moving,
+    title: moving ? t.movingTitle : t.movedNote,
+    body: moving ? t.movingBody : t.movedBody,
+    action: moving ? t.preview : t.openThere,
+  };
   return (
     <section className="p-4">
-      <Alert role="status" variant="neutral">
-        {moving ? (
+      <Alert role="status" variant={notice.attention ? "warning" : "neutral"}>
+        {notice.busy ? (
           <Spinner className="size-4" />
+        ) : notice.attention ? (
+          <TriangleAlert aria-hidden="true" className="size-4" />
         ) : (
           <Archive aria-hidden="true" className="size-4" />
         )}
-        <AlertTitle>{moving ? t.movingTitle : t.movedNote}</AlertTitle>
-        <AlertDescription>{moving ? t.movingBody : t.movedBody}</AlertDescription>
+        <AlertTitle>{notice.title}</AlertTitle>
+        <AlertDescription>{notice.body}</AlertDescription>
         <AlertActions>
-          <Button size="xs" type="button" variant="secondary">
-            {moving ? t.preview : t.openThere}
+          <Button onClick={notice.onAction} size="xs" type="button" variant="secondary">
+            {notice.action}
           </Button>
         </AlertActions>
       </Alert>
@@ -233,7 +254,15 @@ function LoadingBody() {
   );
 }
 
-export function CompanionPanel({ mode, onClose }: { mode: PanelMode; onClose: () => void }) {
+export function CompanionPanel({
+  mode,
+  move,
+  onClose,
+}: {
+  mode: PanelMode;
+  move?: MoveNotice;
+  onClose: () => void;
+}) {
   const locale = useLocale();
   const t = useDraftCopy(COMPANION_COPY);
   const draftLocale: DraftLocale = locale === "pt-BR" ? "pt-BR" : "en";
@@ -286,8 +315,8 @@ export function CompanionPanel({ mode, onClose }: { mode: PanelMode; onClose: ()
         badge={
           away
             ? {
-                label: mode === "moving" ? t.moving : t.moved,
-                tone: "neutral",
+                label: move?.badge ?? (mode === "moving" ? t.moving : t.moved),
+                tone: move?.attention ? "warning" : "neutral",
                 avatarState: mode === "moving" ? "starting" : "paused",
               }
             : companionStateBadge(instance, proposals.length + Number(asks), false, locale)
@@ -310,7 +339,7 @@ export function CompanionPanel({ mode, onClose }: { mode: PanelMode; onClose: ()
           <LoadingBody />
         ) : (
           <>
-            <StatusNote mode={mode} />
+            <StatusNote mode={mode} move={move} />
             {team && !asks ? <TeamSection stopped={limited} /> : null}
             {away ? null : (
               <div id="needs">
