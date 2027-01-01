@@ -5247,6 +5247,7 @@ export type RestartState = string;
 export interface RestartStatus {
   state: RestartState;
   reason?: string;
+  missing_path?: string;
   interruption_id?: string;
   restart_id?: string;
   turn_id?: string;

@@ -8,7 +8,15 @@ description: "Restart the local CompozyOS daemon"
 Restart the local CompozyOS daemon
 
 ```
-compozy daemon restart [flags]
+compozy daemon restart [schedule-id] [flags]
+```
+
+### Examples
+
+```
+# Output example
+compozy daemon restart --dry-run
+compozy daemon restart --status ID
 ```
 
 ### Options
@@ -45,5 +53,5 @@ The root `-o, --output` flag accepts these values. A renderer is supported only 
 Example:
 
 ```bash
-compozy daemon restart -o json
+compozy daemon restart --dry-run -o json
 ```

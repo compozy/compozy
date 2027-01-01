@@ -246,7 +246,8 @@ func (e *daemonAPIError) cliExitCode() int {
 	if e == nil || strings.HasPrefix(e.payload.Code, sessionLabelCodePrefix) ||
 		e.payload.Code == account.ErrSignInRequired.Code ||
 		e.payload.Code == contract.SessionToolGrantNotFoundCode ||
-		e.payload.Code == scopeNotAllowedForDeviceKindCode {
+		e.payload.Code == "stale_interruption" || e.payload.Code == "nothing_interrupted" ||
+		e.payload.Code == "continue_refused" || e.payload.Code == scopeNotAllowedForDeviceKindCode {
 		return 1
 	}
 	return apiStatusExitCode(e.statusCode)
@@ -464,6 +465,12 @@ func parseDaemonAPIError(statusCode int, status string, body []byte) (bool, erro
 	var payload contract.ErrorPayload
 	if json.Unmarshal(body, &payload) != nil || strings.TrimSpace(payload.Error) == "" {
 		return false, nil
+	}
+	if payload.Code == "continue_refused" {
+		var refusal contract.ContinueInterruptedError
+		if json.Unmarshal(body, &refusal) == nil && refusal.Reason != "" {
+			payload.Details = map[string]string{"reason": refusal.Reason}
+		}
 	}
 	payload.Error = redactToolDiagnostic(payload.Error)
 	cause := errors.New(payload.Error)

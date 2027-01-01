@@ -40427,6 +40427,9 @@
           "interruption_id": {
             "type": "string"
           },
+          "missing_path": {
+            "type": "string"
+          },
           "reason": {
             "type": "string"
           },
