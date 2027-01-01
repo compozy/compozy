@@ -22,7 +22,7 @@ func (m *Manager) ClaimInterruption(ctx context.Context, claim InterruptionClaim
 	defer release()
 	unlock := m.lockPromptKey("continue:" + claim.SessionID)
 	defer unlock()
-	row, err := m.checkedInterruption(ctx, claim.SessionID)
+	row, err := m.checkedInterruption(ctx, claim.SessionID, false)
 	if err != nil {
 		return ClaimResult{}, err
 	}
@@ -44,8 +44,14 @@ func (m *Manager) ClaimInterruption(ctx context.Context, claim InterruptionClaim
 	if row.State == "claimed" {
 		return ClaimResult{Status: "already_continuing", InputID: row.InputID}, nil
 	}
+	return m.claimOpenInterruption(ctx, repo, row, claim)
+}
+
+func (m *Manager) claimOpenInterruption(
+	ctx context.Context, repo interruptionStore, row *store.SessionInterruption, claim InterruptionClaim,
+) (ClaimResult, error) {
 	if !m.claimRestartInput(claim.SessionID) {
-		return ClaimResult{Status: "already_continuing"}, nil
+		return ClaimResult{}, ErrPromptInProgress
 	}
 	var started bool
 	defer func() { m.finishRestartInput(ctx, claim.SessionID, started) }()
@@ -155,4 +161,20 @@ func (m *Manager) refreshContinueEligibility(ctx context.Context, info *Info) er
 	)
 	s.CanContinue = err == nil && reason == ""
 	return err
+}
+
+// A human message must classify an upgraded session before admission. Only the
+// admission transaction can decide whether the message supersedes the old turn.
+func (m *Manager) prepareInterruptionInput(ctx context.Context, req *promptRequest) error {
+	if !req.humanIngress {
+		return nil
+	}
+	row, err := m.checkedInterruption(ctx, req.target, false)
+	if err != nil || row == nil {
+		return err
+	}
+	if !req.hasPromptAdmissionIdentity() {
+		req.messageID, req.idempotencyKey = req.turnID, req.turnID
+	}
+	return nil
 }

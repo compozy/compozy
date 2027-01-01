@@ -9,11 +9,14 @@ import (
 type restartBootPolicy struct {
 	id             string
 	at             time.Time
+	crashAt        time.Time
 	paused         bool
 	stoppedThrough time.Time
 }
 
-func (m *Manager) SetRestartID(id string) { m.restartBoot.id = id }
+func (m *Manager) SetRestartLedger(id string, crashAt time.Time) {
+	m.restartBoot.id, m.restartBoot.crashAt = id, crashAt
+}
 
 func (m *Manager) SetRestartPolicy(at, stoppedThrough time.Time, paused bool) {
 	m.restartBoot = restartBootPolicy{at: at, paused: paused, stoppedThrough: stoppedThrough}
@@ -69,4 +72,19 @@ func (m *Manager) StartRestartMaintenance() {
 			}
 		}
 	}()
+}
+
+func (m *Manager) stopRestartMaintenance(ctx context.Context) error {
+	m.mu.Lock()
+	cancel, done := m.restartMaintenanceCancel, m.restartMaintenanceDone
+	m.mu.Unlock()
+	if cancel != nil {
+		cancel()
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return nil
 }

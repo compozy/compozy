@@ -117,7 +117,7 @@ func (m *Manager) publishRestartChange(meta *store.SessionMeta) {
 	)
 }
 
-func (m *Manager) checkedInterruption(ctx context.Context, id string) (*store.SessionInterruption, error) {
+func (m *Manager) checkedInterruption(ctx context.Context, id string, resume bool) (*store.SessionInterruption, error) {
 	repo := m.interruptions()
 	if repo == nil {
 		return nil, nil
@@ -126,7 +126,7 @@ func (m *Manager) checkedInterruption(ctx context.Context, id string) (*store.Se
 	if err != nil || row == nil || row.State != "unchecked" {
 		return row, err
 	}
-	if err := m.checkUpgradeInterruption(ctx, repo, row); err != nil {
+	if err := m.checkUpgradeInterruption(ctx, repo, row, resume); err != nil {
 		return nil, err
 	}
 	return repo.SessionInterruption(ctx, id, "")
@@ -137,6 +137,7 @@ func (m *Manager) checkUpgradeInterruption(
 	ctx context.Context,
 	repo interruptionStore,
 	row *store.SessionInterruption,
+	resume bool,
 ) error {
 	meta, err := m.readMetaWithContext(ctx, row.SessionID)
 	if err != nil {
@@ -145,14 +146,14 @@ func (m *Manager) checkUpgradeInterruption(
 	u := m.interruptionUpdate(&meta, store.SessionRestartCheckpoint{})
 	u.UncheckedID = row.ID
 	if State(meta.State) != StateStopped || !isDaemonShutdownStop(u.StopReason, meta.StopActor, meta.StopDetail) {
-		return repo.ProjectInterruption(ctx, u)
+		return m.releaseUnchecked(ctx, repo, &meta, u)
 	}
 	cp, found, err := m.interruptedCheckpoint(ctx, &meta, "")
 	if err != nil {
 		return err
 	}
 	if !found {
-		return repo.ProjectInterruption(ctx, u)
+		return m.releaseUnchecked(ctx, repo, &meta, u)
 	}
 	skipped, err := m.Events(ctx, meta.ID, store.EventQuery{TurnID: cp.TurnID, Type: restartSkippedEvent, Limit: 1})
 	if err != nil {
@@ -182,7 +183,12 @@ func (m *Manager) checkUpgradeInterruption(
 	if err := repo.ProjectInterruption(ctx, u); err != nil {
 		return err
 	}
-	if u.State == "held" && !m.restartBoot.at.IsZero() {
+	current, err := repo.SessionInterruption(ctx, meta.ID, "")
+	if err != nil || current == nil || current.ID != u.ID {
+		return err
+	}
+	m.publishRestartChange(&meta)
+	if resume && current.State == "held" && !m.restartBoot.at.IsZero() {
 		_, err := m.ResumeInterruptedSession(ctx, meta.ID)
 		if !errors.Is(err, ErrRestartContinuationSkipped) {
 			return err
@@ -232,7 +238,7 @@ func (m *Manager) RunInterruptionUpgrade(ctx context.Context) error {
 		}
 		var failures []error
 		for i := range rows {
-			if err := m.checkUpgradeInterruption(ctx, repo, &rows[i]); err != nil {
+			if err := m.checkUpgradeInterruption(ctx, repo, &rows[i], true); err != nil {
 				failures = append(failures, fmt.Errorf("session: check interruption %s: %w", rows[i].ID, err))
 			}
 		}
@@ -251,10 +257,64 @@ func (m *Manager) RunInterruptionUpgrade(ctx context.Context) error {
 }
 
 func (m *Manager) readRestartProjection(ctx context.Context, info *Info) error {
-	row, err := m.checkedInterruption(ctx, info.ID)
+	row, err := m.checkedInterruption(ctx, info.ID, true)
 	if err != nil {
 		return err
 	}
 	info.Restart = restartProjection(info, row)
+	return nil
+}
+
+// The queue has marked this input sent. Read the original checkpoint, since the
+// live session now carries the boundary of the new turn.
+func (m *Manager) recordRestartDispatch(active *Session, id, inputID string) {
+	meta := active.Meta()
+	m.publishRestartChange(&meta)
+	ctx := m.fallbackLifecycleContext()
+	if err := m.recordContinuedTurn(ctx, &meta, id, inputID); err != nil {
+		m.sessionLogger(active).Warn("session: record restart continuation", "error", err)
+	}
+}
+
+func (m *Manager) recordContinuedTurn(ctx context.Context, meta *store.SessionMeta, id, inputID string) error {
+	repo := m.interruptions()
+	if repo == nil {
+		return nil
+	}
+	row, err := repo.SessionInterruption(ctx, meta.ID, id)
+	if err != nil || row == nil || row.State != "continued" || row.InputID != inputID {
+		return err
+	}
+	rows, err := m.Events(
+		ctx,
+		meta.ID,
+		store.EventQuery{ID: restartEventID(row.TurnID, restartInterruptedEvent), Limit: 1},
+	)
+	if err != nil || len(rows) == 0 {
+		return err
+	}
+	cp, err := decodeRestartCheckpoint(rows[0])
+	if err != nil {
+		return err
+	}
+	return m.appendRestartEvent(ctx, meta, restartResumedEvent, cp, "Resumed after CompozyOS restart.")
+}
+
+func (m *Manager) releaseUnchecked(
+	ctx context.Context, repo interruptionStore, meta *store.SessionMeta, update store.InterruptionUpdate,
+) error {
+	if err := repo.ProjectInterruption(ctx, update); err != nil {
+		return err
+	}
+	current, err := repo.SessionInterruption(ctx, meta.ID, "")
+	if err != nil || current != nil {
+		return err
+	}
+	m.publishRestartChange(meta)
+	info := m.sessionInfoFromMeta(ctx, meta)
+	if err := m.hydrateSessionInfoAttention(ctx, info); err != nil {
+		return err
+	}
+	m.publishWaitBadgeEdge(info, BadgeForInfo(info))
 	return nil
 }

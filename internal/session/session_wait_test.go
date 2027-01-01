@@ -304,6 +304,48 @@ func TestWaitForBadgeMatchesSnapshotsAndEdges(t *testing.T) {
 			t.Fatal("idle wait did not end after release")
 		}
 	})
+	t.Run("Should release an idle wait only after the claimed turn finishes (UT-009)", func(t *testing.T) {
+		t.Parallel()
+		db := openManagerInputQueueStore(t)
+		h, child, clock := newWaitTestHarness(t, WithSessionInputQueueStore(db), WithSessionPromptAdmissionStore(db))
+		registerManagerInputQueueWorkspace(t, db, h)
+		registerManagerInputQueueSession(t, db, h, child)
+		meta := child.Meta()
+		cp := restartCheckpointFromMeta(&meta, "interrupted-child")
+		if err := h.manager.appendRestartEvent(
+			t.Context(),
+			&meta,
+			restartInterruptedEvent,
+			cp,
+			"Interrupted.",
+		); err != nil {
+			t.Fatal(err)
+		}
+		wait := startBadgeWait(
+			t,
+			h.manager,
+			WaitRequest{SessionID: child.ID, Until: []Badge{BadgeIdle}, Timeout: time.Minute},
+		)
+		awaitWaitTimerCount(t, clock, 1)
+		assertWaitsPending(t, h.manager.waitRegistry, child.ID, 1)
+		h.manager.reserveRestartInput(child.ID)
+		defer h.manager.releaseBootReservations()
+		claim := InterruptionClaim{
+			SessionID:      child.ID,
+			InterruptionID: interruptionID(child.ID, cp.TurnID),
+			Actor:          "boot",
+		}
+		if _, err := h.manager.admitRestartContinuation(t.Context(), child, cp, claim); err != nil {
+			t.Fatal(err)
+		}
+		assertWaitsPending(t, h.manager.waitRegistry, child.ID, 1)
+		h.manager.finishRestartInput(t.Context(), child.ID, true)
+		got := awaitWaitCall(t, wait)
+		if got.err != nil || got.outcome.Outcome != WaitResultStateReached ||
+			(got.outcome.State != BadgeIdle && got.outcome.State != BadgeDone) {
+			t.Fatalf("wait after continuation = %+v", got)
+		}
+	})
 	for _, failurePoint := range []string{"startup", "delivery"} {
 		t.Run("Should publish idle after prompt "+failurePoint+" fails", func(t *testing.T) {
 			t.Parallel()
