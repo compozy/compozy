@@ -61,26 +61,38 @@ func TestAgentInstanceGoals(t *testing.T) {
 			return resp
 		}
 		calls := 0
-		f.Handlers.Loops = instanceGoalService{list: func(id string, limit, offset int) ([]session.GoalSnapshot, error) {
-			calls++
-			if id != instance.ID || limit != 2 {
-				t.Fatalf("Goal query = %q, limit %d", id, limit)
-			}
-			row := session.GoalSnapshot{
-				InstanceID: id, GoalSessionID: "linked", RunID: "run-1", SharedFolder: true,
-				LinkState: "settled", Status: "complete", RunStatus: "done",
-				Context: session.GoalContextSnapshot{State: "unknown"},
-			}
-			switch offset {
-			case 0:
-				return []session.GoalSnapshot{row, {InstanceID: id}}, nil
-			case 1:
-				row.InstanceID = "foreign"
-				return []session.GoalSnapshot{row}, nil
-			default:
-				return nil, nil
-			}
-		}}
+		f.Handlers.Loops = instanceGoalService{
+			list: func(id string, limit, offset int) ([]session.GoalSnapshot, error) {
+				calls++
+				if id != instance.ID || limit != 2 {
+					t.Fatalf("Goal query = %q, limit %d", id, limit)
+				}
+				row := session.GoalSnapshot{
+					InstanceID: id, GoalSessionID: "linked", RunID: "run-1", SharedFolder: true,
+					LinkState: "settled", Status: "complete", RunStatus: "done",
+					Context: session.GoalContextSnapshot{State: "unknown"},
+				}
+				switch offset {
+				case 0:
+					return []session.GoalSnapshot{row, {InstanceID: id}}, nil
+				case 1:
+					row.InstanceID = "foreign"
+					return []session.GoalSnapshot{row}, nil
+				default:
+					return nil, nil
+				}
+			},
+		}
+		f.Handlers.WorkspaceAccess = testutil.StubWorkspaceAccessPolicy{}
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
+		request.Header.Set(agentidentity.HeaderSessionID, "sess-peer")
+		request.Header.Set(agentidentity.HeaderAgent, "peer")
+		denied := httptest.NewRecorder()
+		f.Engine.ServeHTTP(denied, request)
+		if denied.Code != http.StatusForbidden ||
+			!strings.Contains(denied.Body.String(), agentinstance.ErrForbidden.Error()) {
+			t.Fatalf("denied Goal read = %d %s", denied.Code, denied.Body)
+		}
 		read("/instances/absent/goals", http.StatusNotFound)
 		for _, query := range []string{"?limit=0", "?limit=101", "?offset=-1", "?offset=bad"} {
 			read(path+query, http.StatusUnprocessableEntity)
@@ -94,7 +106,8 @@ func TestAgentInstanceGoals(t *testing.T) {
 			page.NextOffset == nil || *page.NextOffset != 1 {
 			t.Fatalf("linked Goals = %#v", page)
 		}
-		if resp := read(path+"?limit=1&offset=1", http.StatusForbidden); strings.Contains(resp.Body.String(), "linked") {
+		resp := read(path+"?limit=1&offset=1", http.StatusForbidden)
+		if strings.Contains(resp.Body.String(), "linked") {
 			t.Fatalf("foreign Goal exposed: %s", resp.Body)
 		}
 		var empty contract.AgentInstanceGoalsResponse

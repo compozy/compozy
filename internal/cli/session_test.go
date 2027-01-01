@@ -217,7 +217,8 @@ func TestSessionGoalCommandForwardsTypedMutation(t *testing.T) {
 			mutateSessionGoalFn: func(
 				_ context.Context, id string, request contract.SessionGoalCommandRequest,
 			) (contract.GoalCommandResult, error) {
-				if id != "main" || request.Operation != contract.SessionGoalOperationSet || request.RequestID != "req-1" {
+				if id != "main" || request.Operation != contract.SessionGoalOperationSet ||
+					request.RequestID != "req-1" {
 					t.Fatalf("set = %s %#v", id, request)
 				}
 				return contract.GoalCommandResult{
