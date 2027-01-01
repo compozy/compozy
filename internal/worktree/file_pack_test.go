@@ -205,6 +205,35 @@ func TestInstallFiles(t *testing.T) {
 			t.Fatal(got)
 		}
 	})
+	t.Run("Should keep a replacement file during rollback after the original closes UT-035", func(t *testing.T) {
+		t.Parallel()
+		f, s, in := packFixture(t)
+		f.write(f.source, "logs/one", "original")
+		in.Files = []string{"logs/one"}
+		pack, err := s.PackFiles(t.Context(), in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		root, err := fileutil.OpenDirectoryForMutation(f.target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer root.Close()
+		name := filepath.Join(f.target, "logs", "one")
+		original, err := installPackFile(root, pack.Files[0], []byte("original"))
+		if err != nil || original == nil {
+			t.Fatalf("installPackFile() = %v, %v", original, err)
+		}
+		if err := os.Rename(name, name+".moved"); err != nil {
+			t.Fatal(err)
+		}
+		f.write(f.target, "logs/one", "replacement")
+		err = removeInstalledFile(root, "logs/one", original)
+		if !errors.Is(err, fileutil.ErrMoveSourceIdentityChanged) {
+			t.Fatal(err)
+		}
+		f.expectFile(f.target, "logs/one", "replacement")
+	})
 	t.Run("Should reject tampered packs and a replaced parent UT-035", func(t *testing.T) {
 		t.Parallel()
 		f, s, in := packFixture(t)
@@ -232,11 +261,10 @@ func TestInstallFiles(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer target.Close()
-			created, err := fileutil.OpenRegularFile(filepath.Join(f.target, "logs", "a"))
+			created, err := os.Stat(filepath.Join(f.target, "logs", "a"))
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer created.Close()
 			if err = os.Rename(filepath.Join(f.target, "logs"), filepath.Join(f.target, "moved")); err != nil {
 				t.Fatal(err)
 			}
