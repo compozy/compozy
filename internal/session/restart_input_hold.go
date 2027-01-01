@@ -66,7 +66,6 @@ func (m *Manager) claimRestartInput(id string) bool {
 }
 
 func (m *Manager) finishRestartInput(ctx context.Context, id string, resumed bool) {
-
 	m.restartInputsHeld.Delete(id)
 	if m.daemonShuttingDown() {
 		return
