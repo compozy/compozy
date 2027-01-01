@@ -50,10 +50,17 @@ export function CheckFirstSection({
   const [address, setAddress] = useState(initialResult === "refused" ? PRIVATE_ADDRESS : ADDRESS);
   const [readOnly, setReadOnly] = useState(true);
   const [first, setFirst] = useState(false);
+  /** Nobody can add the check of an extension here. A job that has one keeps it. */
+  const kinds = initialKind === "extension" ? [...KINDS, initialKind] : KINDS;
 
   useEffect(() => {
     if (result !== "testing") return;
-    const done = address.includes("//10.") && kind === "http" ? "refused" : "changed";
+    const done =
+      kind === "extension"
+        ? "quiet"
+        : address.includes("//10.") && kind === "http"
+          ? "refused"
+          : "changed";
     const timer = window.setTimeout(() => setResult(done), 1400);
     return () => window.clearTimeout(timer);
   }, [result, address, kind]);
@@ -69,7 +76,7 @@ export function CheckFirstSection({
       <PillGroup
         aria-label={t.checkTitle}
         className="max-w-full flex-wrap"
-        items={KINDS.map(value => ({ value, label: t.kinds[value] }))}
+        items={kinds.map(value => ({ value, label: t.kinds[value] }))}
         onChange={next => {
           setKind(next);
           setResult("none");
@@ -98,6 +105,18 @@ export function CheckFirstSection({
               </Field>
             ) : null}
             {kind === "mcp" ? <ToolFields onReadOnly={setReadOnly} readOnly={readOnly} /> : null}
+            {kind === "extension" ? (
+              <Field>
+                <FieldLabel htmlFor="check-extension">{t.extensionCheck}</FieldLabel>
+                <Input
+                  aria-describedby="check-extension-hint"
+                  id="check-extension"
+                  readOnly
+                  value="parcel-tools: late_shipments"
+                />
+                <FieldDescription id="check-extension-hint">{t.extensionStays}</FieldDescription>
+              </Field>
+            ) : null}
             <SwitchLine
               checked={first}
               hint={t.firstHint}
@@ -113,7 +132,12 @@ export function CheckFirstSection({
           />
         </div>
       )}
-      {kind === "none" ? null : <FieldDescription>{t.manual}</FieldDescription>}
+      {kind === "none" ? null : (
+        <FieldDescription>
+          {kind === "extension" ? `${t.otherSettings} ` : null}
+          {t.manual}
+        </FieldDescription>
+      )}
     </AutomationFormSection>
   );
 }

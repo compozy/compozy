@@ -19,7 +19,7 @@ export const meta = definePrototype({
   states: [
     { id: "check-first", label: "Check first, before a test" },
     { id: "check-changed", label: "The test found changes" },
-    { id: "check-quiet", label: "The test found no change" },
+    { id: "check-quiet", label: "The check of an extension found no change" },
     { id: "check-refused", label: "The address is private" },
     { id: "check-script", label: "The script changed after its approval" },
     { id: "then-run", label: "Then run one allowed action" },
@@ -46,7 +46,13 @@ interface Scene {
 const SCENES: Record<string, Scene> = {
   "check-first": { subject: "job", editor: true, focus: "check" },
   "check-changed": { subject: "job", editor: true, focus: "check", result: "changed" },
-  "check-quiet": { subject: "job", editor: true, focus: "check", result: "quiet" },
+  "check-quiet": {
+    subject: "job",
+    editor: true,
+    focus: "check",
+    check: "extension",
+    result: "quiet",
+  },
   "check-refused": { subject: "job", editor: true, focus: "check", result: "refused" },
   "check-script": { subject: "job", editor: true, focus: "check", check: "script" },
   "then-run": { subject: "job", editor: true, focus: "then-run" },

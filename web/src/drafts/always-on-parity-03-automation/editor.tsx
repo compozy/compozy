@@ -12,12 +12,14 @@ import {
   EntityDialogBody,
   EntityDialogFooter,
   EntityDialogHeader,
+  EntityDialogToolbar,
   Field,
   FieldDescription,
   FieldLabel,
   Input,
   NativeSelect,
   NativeSelectOption,
+  Pill,
   Textarea,
 } from "@compozy/ui";
 
@@ -31,6 +33,7 @@ import { AutomationOptions } from "@/systems/automation/components/automation-fo
 import { AlwaysOnScheduleFields } from "@/systems/automation/components/automation-form/does/always-on-schedule-fields";
 import { AutomationDelivery } from "@/systems/automation/components/automation-form/does/automation-delivery";
 import { StartsSection } from "@/systems/automation/components/automation-form/starts/starts-section";
+import { AutomationSentenceText } from "@/systems/automation/components/automation-row-parts";
 import { scheduleDeliveryMode } from "@/systems/automation/lib/automation-drafts";
 import {
   automationJobToFormDraft,
@@ -47,7 +50,7 @@ import { CheckFirstSection, type CheckResult } from "./check-first";
 import { AUTOMATION_COPY, type CheckKind } from "./copy";
 import { TEMPLATES, type TemplateId } from "./filter-rules";
 import { FilterSection } from "./filter-section";
-import { ThenRun, type ThenRunState } from "./then-run";
+import { BLOCKED, THEN_RUN_ACTION, ThenRun, type ThenRunState } from "./then-run";
 import { TriggerStart } from "./trigger-start";
 import { useDraftForm } from "./use-draft-form";
 import { CONTEXT, lateOrdersJob, templateTrigger } from "./world";
@@ -63,6 +66,7 @@ function Editor({
   name,
   sentence,
   ready,
+  onlyReports = false,
   focus,
   onClose,
   children,
@@ -70,6 +74,8 @@ function Editor({
   name: string;
   sentence: AutomationSentence;
   ready: boolean;
+  /** The chosen action has no permission, so a run reports and does nothing else. */
+  onlyReports?: boolean;
   focus: EditorFocus;
   onClose: () => void;
   children: ReactNode;
@@ -97,7 +103,11 @@ function Editor({
           title={m.automation_edit_automation({}, { locale })}
         />
         <form className="flex min-h-0 flex-col" onSubmit={event => event.preventDefault()}>
-          <AutomationEditorSentenceBar ready={ready} sentence={sentence} />
+          {ready && onlyReports ? (
+            <OnlyReportsBar sentence={sentence} />
+          ) : (
+            <AutomationEditorSentenceBar ready={ready} sentence={sentence} />
+          )}
           <EntityDialogBody className="@container/automation">
             <AutomationFormSection
               description={m.automation_how_youll_find_it_in_the_list({}, { locale })}
@@ -134,6 +144,25 @@ function Editor({
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** `AutomationEditorSentenceBar` has no third status yet, so this is the same bar with a neutral one. */
+function OnlyReportsBar({ sentence }: { sentence: AutomationSentence }) {
+  const t = useDraftCopy(AUTOMATION_COPY);
+  return (
+    <EntityDialogToolbar
+      className="flex-nowrap border-b border-line-soft bg-sunken"
+      leading={
+        <p
+          aria-live="polite"
+          className="min-w-0 flex-1 wrap-anywhere text-small-body leading-snug text-muted-foreground"
+        >
+          <AutomationSentenceText sentence={sentence} />
+        </p>
+      }
+      trailing={<Pill tone="neutral">{t.onlyReports}</Pill>}
+    />
   );
 }
 
@@ -192,6 +221,7 @@ export function JobEditor({
   const t = useDraftCopy(AUTOMATION_COPY);
   const locale = useLocale();
   const { draft, form } = useDraftForm(automationJobToFormDraft(lateOrdersJob(t)));
+  const [action, setAction] = useState(THEN_RUN_ACTION[thenRun]);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const sentence = describeAutomation(
     {
@@ -213,7 +243,8 @@ export function JobEditor({
       focus={focus}
       name={draft.name}
       onClose={onClose}
-      ready={!scriptChanged && result !== "refused" && thenRun !== "missing"}
+      ready={!scriptChanged && result !== "refused" && action !== "gone"}
+      onlyReports={action === BLOCKED}
       sentence={sentence}
     >
       <StartsSection draft={draft} form={form} mode="edit" number={2} />
@@ -231,7 +262,7 @@ export function JobEditor({
             value={scheduleDeliveryMode(draft.delivery_mode)}
           />
           <div className="scroll-mt-3" data-focus="then-run">
-            <ThenRun state={thenRun} />
+            <ThenRun action={action} onAction={setAction} state={thenRun} />
           </div>
           <AlwaysOnScheduleFields draft={draft} form={form} />
           <Field>

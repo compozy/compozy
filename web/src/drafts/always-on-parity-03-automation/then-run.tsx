@@ -1,6 +1,5 @@
 /** Then run: one action of `HEARTBEAT.md` that this schedule may run without a question. */
 import { Check, FileText, ListChecks, TriangleAlert } from "@compozy/ui/icons";
-import { useState } from "react";
 
 import {
   Alert,
@@ -21,7 +20,7 @@ import { AUTOMATION_COPY } from "./copy";
 
 export type ThenRunState = "chosen" | "needs-permission" | "missing" | "empty";
 
-const INITIAL: Record<ThenRunState, string> = {
+export const THEN_RUN_ACTION: Record<ThenRunState, string> = {
   chosen: "draft-replies",
   "needs-permission": "credit-shipping",
   missing: "gone",
@@ -29,11 +28,18 @@ const INITIAL: Record<ThenRunState, string> = {
 };
 
 /** The only action of the example that the person has not allowed yet. */
-const BLOCKED = "credit-shipping";
+export const BLOCKED = "credit-shipping";
 
-export function ThenRun({ state }: { state: ThenRunState }) {
+export function ThenRun({
+  state,
+  action,
+  onAction,
+}: {
+  state: ThenRunState;
+  action: string;
+  onAction: (action: string) => void;
+}) {
   const t = useDraftCopy(AUTOMATION_COPY);
-  const [action, setAction] = useState(INITIAL[state]);
 
   const card = { className: "px-3.5 py-3", titleClassName: "whitespace-normal" };
   const options: RadioCardGroupOption<string>[] = [
@@ -88,7 +94,7 @@ export function ThenRun({ state }: { state: ThenRunState }) {
         <RadioCardGroup
           aria-labelledby="automation-then-run-label"
           className="grid-cols-1 gap-2"
-          onValueChange={setAction}
+          onValueChange={onAction}
           options={options}
           value={action}
         />

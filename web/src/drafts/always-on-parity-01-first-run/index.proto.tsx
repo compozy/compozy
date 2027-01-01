@@ -23,9 +23,11 @@ export const meta = definePrototype({
     { id: "preview", label: "Preview of a task that reads the project" },
     { id: "preview-text", label: "Preview of a task that reads pasted text" },
     { id: "no-read-only", label: "The provider has no read-only mode" },
+    { id: "preview-changed", label: "The files changed after the preview" },
+    { id: "signed-out", label: "The provider is signed out" },
     { id: "running", label: "The task runs" },
     { id: "result", label: "The result and what comes next" },
-    { id: "failed", label: "The task failed" },
+    { id: "failed", label: "The task did not finish in time" },
     { id: "interrupted", label: "The task was interrupted" },
     { id: "home-folder", label: "Home folder, without a project" },
     { id: "skipped", label: "Skipped, the present buttons" },
@@ -37,6 +39,8 @@ const PHASE: Record<string, TaskPhase> = {
   preview: "preview",
   "preview-text": "preview",
   "no-read-only": "preview",
+  "preview-changed": "preview",
+  "signed-out": "preview",
   running: "running",
   result: "result",
   failed: "failed",
@@ -65,6 +69,7 @@ function FirstRun({ state }: { state: string }) {
   const [provider, setProvider] = useState<TaskProvider>(
     state === "no-read-only" ? "gemini" : "claude"
   );
+  const [signedOut, setSignedOut] = useState(state === "signed-out");
   const [text, setText] = useState(state === "preview-text" ? t.pasted : "");
   const [skipped, setSkipped] = useState(state === "skipped");
 
@@ -109,9 +114,12 @@ function FirstRun({ state }: { state: string }) {
           setPhase(next);
         }}
         onProvider={setProvider}
+        onSignIn={() => setSignedOut(false)}
         onText={setText}
         phase={phase}
+        previewChanged={state === "preview-changed"}
         provider={provider}
+        signedOut={signedOut}
         task={task}
         text={text}
       />

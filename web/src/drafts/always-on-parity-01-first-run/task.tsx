@@ -4,6 +4,7 @@ import {
   ClipboardPaste,
   FolderTree,
   Play,
+  RefreshCw,
   RotateCcw,
   TriangleAlert,
 } from "@compozy/ui/icons";
@@ -16,16 +17,20 @@ import {
   AlertDescription,
   AlertTitle,
   Button,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
   Markdown,
   MetaLine,
   MetadataList,
+  Pill,
   Skeleton,
   Spinner,
   Textarea,
 } from "@compozy/ui";
 
 import { useDraftCopy } from "../always-on-parity-shared/locale";
-import { FIRST_RUN_COPY, type FirstTask } from "./copy";
+import { FIRST_RUN_COPY, NEW_READ, READS, type FirstTask } from "./copy";
 
 export type TaskPhase = "preview" | "running" | "result" | "failed" | "interrupted";
 export type TaskProvider = "claude" | "gemini";
@@ -42,8 +47,11 @@ export function FirstRunTask({
   task,
   phase,
   provider,
+  signedOut,
+  previewChanged,
   text,
   onText,
+  onSignIn,
   onProvider,
   onPhase,
   onBack,
@@ -51,8 +59,13 @@ export function FirstRunTask({
   task: FirstTask;
   phase: TaskPhase;
   provider: TaskProvider;
+  /** From the status of the provider, never from a failed run. */
+  signedOut: boolean;
+  /** The start was refused because the files or the model are not the ones of the preview. */
+  previewChanged: boolean;
   text: string;
   onText: (text: string) => void;
+  onSignIn: () => void;
   onProvider: (provider: TaskProvider) => void;
   onPhase: (phase: TaskPhase) => void;
   onBack: () => void;
@@ -62,7 +75,7 @@ export function FirstRunTask({
   const { name, model } = PROVIDER[provider];
   /** Every moment without a run or a result shows what the next run reads. */
   const editable = phase !== "running" && phase !== "result";
-  const ready = readOnly && (task.reads === "project" || text.trim() !== "");
+  const ready = readOnly && !signedOut && (task.reads === "project" || text.trim() !== "");
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -107,18 +120,30 @@ export function FirstRunTask({
               <AlertDescription>
                 {phase === "failed" ? t.failedBody : t.interruptedBody}
               </AlertDescription>
-              {phase === "failed" ? (
-                <AlertActions>
-                  <Button size="xs" type="button" variant="secondary">
-                    {t.signIn}
-                  </Button>
-                </AlertActions>
-              ) : null}
+            </Alert>
+          ) : null}
+          {phase === "preview" && previewChanged ? (
+            <Alert variant="neutral">
+              <RefreshCw aria-hidden="true" className="size-4" />
+              <AlertTitle>{t.changedTitle}</AlertTitle>
+              <AlertDescription>{t.changedBody}</AlertDescription>
+            </Alert>
+          ) : null}
+          {phase === "preview" && signedOut ? (
+            <Alert variant="warning">
+              <TriangleAlert aria-hidden="true" className="size-4" />
+              <AlertTitle>{t.signedOutTitle}</AlertTitle>
+              <AlertDescription>{t.signedOutBody}</AlertDescription>
+              <AlertActions>
+                <Button onClick={onSignIn} size="xs" type="button" variant="secondary">
+                  {t.signIn}
+                </Button>
+              </AlertActions>
             </Alert>
           ) : null}
           {editable ? (
             <>
-              <TaskScope provider={provider} task={task} />
+              <TaskScope changed={previewChanged} provider={provider} task={task} />
               {task.reads === "text" ? <PastedText onText={onText} text={text} /> : null}
               {readOnly ? null : (
                 <Alert variant="warning">
@@ -213,15 +238,23 @@ function ActionNote({ children }: { children: ReactNode }) {
   );
 }
 
-function TaskScope({ provider, task }: { provider: TaskProvider; task: FirstTask }) {
+function TaskScope({
+  provider,
+  task,
+  changed,
+}: {
+  provider: TaskProvider;
+  task: FirstTask;
+  changed: boolean;
+}) {
   const t = useDraftCopy(FIRST_RUN_COPY);
   const { name, model, Logo } = PROVIDER[provider];
   const Source = task.reads === "project" ? FolderTree : ClipboardPaste;
-  const rows: { label: string; icon: ReactNode; value: string }[] = [
+  const rows: { label: string; icon: ReactNode; value: ReactNode }[] = [
     {
       label: t.rowReads,
       icon: <Source aria-hidden="true" className="size-4 text-muted-foreground" />,
-      value: task.reads === "project" ? t.scopeProject : t.scopeText,
+      value: task.reads === "project" ? <ProjectReads changed={changed} /> : t.scopeText,
     },
     {
       label: t.rowProvider,
@@ -241,10 +274,45 @@ function TaskScope({ provider, task }: { provider: TaskProvider; task: FirstTask
           valueProps={{ className: "flex items-start gap-2 text-fg" }}
         >
           {row.icon ? <span className="flex h-5 shrink-0 items-center">{row.icon}</span> : null}
-          <span className="min-w-0 leading-5 text-pretty">{row.value}</span>
+          <div className="min-w-0 flex-1 leading-5 text-pretty">{row.value}</div>
         </MetadataList.Row>
       ))}
     </MetadataList>
+  );
+}
+
+/** What the run reads, exactly: the count, and the paths one click away. */
+function ProjectReads({ changed }: { changed: boolean }) {
+  const t = useDraftCopy(FIRST_RUN_COPY);
+  const [open, setOpen] = useState(changed);
+  return (
+    <Collapsible onOpenChange={setOpen} open={open}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span>{t.scopeProject}</span>
+        <CollapsibleTrigger
+          render={<Button className="-my-1 -ms-2" size="xs" type="button" variant="ghost" />}
+        >
+          {open ? t.hideFiles : t.showFiles}
+        </CollapsibleTrigger>
+      </div>
+      <CollapsibleContent>
+        <ul className="flex flex-col gap-1 pt-2.5">
+          {READS.map(path => (
+            <li
+              className="flex items-start gap-2 font-mono text-mono-id text-muted-foreground"
+              key={path}
+            >
+              <span className="min-w-0 wrap-anywhere">{path}</span>
+              {changed && path === NEW_READ ? (
+                <Pill size="sm" tone="neutral">
+                  {t.newFile}
+                </Pill>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 

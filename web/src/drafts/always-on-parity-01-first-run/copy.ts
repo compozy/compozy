@@ -1,6 +1,37 @@
 /** The first task catalog and the words around it, in both languages. */
 import type { DraftLocale } from "../always-on-parity-shared/locale";
 
+/** The files that the daemon selects for a project task, in its order: the main files, then by depth. */
+export const READS: readonly string[] = [
+  "README.md",
+  "package.json",
+  "CONTRIBUTING.md",
+  "apps/web/vite.config.ts",
+  "docs/architecture.md",
+  "docs/releases.md",
+  "packages/cart/README.md",
+  "packages/payments/README.md",
+  "scripts/import-old-catalog.ts",
+  "scripts/import-old-orders.ts",
+  "apps/web/src/main.tsx",
+  "apps/web/src/router.tsx",
+  "packages/cart/src/discounts.ts",
+  "packages/cart/src/prices.ts",
+  "packages/cart/src/taxes.ts",
+  "packages/cart/src/yearly-discount.ts",
+  "packages/payments/src/card-adapter.ts",
+  "packages/payments/src/currencies.ts",
+  "packages/payments/src/transfer-adapter.ts",
+  "apps/web/routes/account/index.tsx",
+  "apps/web/routes/catalog/index.tsx",
+  "apps/web/routes/checkout/index.tsx",
+  "apps/web/routes/checkout/payment-step.tsx",
+  "apps/web/routes/checkout/shipping-address-form-with-saved-addresses.tsx",
+];
+
+/** In the changed preview, this file entered the list after the person opened the task. */
+export const NEW_READ = "docs/releases.md";
+
 export type GoalId = "project" | "work" | "messages";
 
 export interface FirstTask {
@@ -37,7 +68,7 @@ const en = {
       {
         id: "notes",
         title: "List the open notes in the code",
-        line: "Each TODO and FIXME, grouped by topic",
+        line: "TODO and FIXME in the files it reads, grouped by topic",
         reads: "project",
       },
     ],
@@ -90,10 +121,13 @@ const en = {
   rowReads: "Reads",
   rowProvider: "Runs with",
   rowLimit: "Time",
-  scopeProject: "The files of storefront that Git tracks. Nothing outside this folder.",
+  scopeProject: "First 4 KB of 24 files in storefront",
+  showFiles: "Show the files",
+  hideFiles: "Hide the files",
+  newFile: "New",
   scopeText: "Only the text below. It cannot open any file.",
   limit: "3 minutes at most",
-  cost: "This run uses your provider credits. It cannot change anything.",
+  cost: "This run uses your provider credits. It cannot change your files.",
   paste: "Paste the text here",
   pasteLabel: "Text",
   pasted:
@@ -110,10 +144,13 @@ const en = {
   session: "Continue in a session",
   routine: "Make it a routine",
   another: "Try another task",
-  failedTitle: "The task did not finish",
-  failedBody:
-    "Claude refused the sign-in of this computer. Sign in again, and then run the task one more time.",
+  changedTitle: "The files changed after you opened this task",
+  changedBody: "Check the new list, and then run the task.",
+  signedOutTitle: "Claude is signed out on this computer",
+  signedOutBody: "Sign in, and then run the task.",
   signIn: "Sign in to Claude",
+  failedTitle: "The task did not finish in 3 minutes",
+  failedBody: "There is no result, and no file changed.",
   again: "Try again",
   interruptedTitle: "The task was interrupted",
   interruptedBody:
@@ -173,7 +210,7 @@ const pt: FirstRunCopy = {
       {
         id: "notes",
         title: "Listar as notas abertas no código",
-        line: "Cada TODO e FIXME, por assunto",
+        line: "TODO e FIXME nos arquivos lidos, por assunto",
         reads: "project",
       },
     ],
@@ -226,10 +263,13 @@ const pt: FirstRunCopy = {
   rowReads: "Lê",
   rowProvider: "Executa com",
   rowLimit: "Tempo",
-  scopeProject: "Os arquivos de storefront que o Git acompanha. Nada fora desta pasta.",
+  scopeProject: "Os primeiros 4 KB de 24 arquivos em storefront",
+  showFiles: "Mostrar os arquivos",
+  hideFiles: "Ocultar os arquivos",
+  newFile: "Novo",
   scopeText: "Somente o texto abaixo. Ele não pode abrir nenhum arquivo.",
   limit: "3 minutos no máximo",
-  cost: "Esta execução usa os créditos do seu provedor. Ela não pode alterar nada.",
+  cost: "Esta execução usa créditos do seu provedor. Ela não pode alterar seus arquivos.",
   paste: "Cole o texto aqui",
   pasteLabel: "Texto",
   pasted:
@@ -247,10 +287,13 @@ const pt: FirstRunCopy = {
   session: "Continuar em uma sessão",
   routine: "Transformar em rotina",
   another: "Tentar outra tarefa",
-  failedTitle: "A tarefa não terminou",
-  failedBody:
-    "O Claude recusou o login deste computador. Entre de novo e depois execute a tarefa mais uma vez.",
+  changedTitle: "Os arquivos mudaram depois que você abriu esta tarefa",
+  changedBody: "Confira a nova lista e depois execute a tarefa.",
+  signedOutTitle: "O Claude está sem login neste computador",
+  signedOutBody: "Entre e depois execute a tarefa.",
   signIn: "Entrar no Claude",
+  failedTitle: "A tarefa não terminou em 3 minutos",
+  failedBody: "Não há resultado, e nenhum arquivo mudou.",
   again: "Tentar de novo",
   interruptedTitle: "A tarefa foi interrompida",
   interruptedBody:

@@ -1,7 +1,7 @@
 /** Words of the automation draft that the product does not have yet, in both languages. */
 import type { DraftLocale } from "../always-on-parity-shared/locale";
 
-export type CheckKind = "none" | "script" | "http" | "file" | "mcp";
+export type CheckKind = "none" | "script" | "http" | "file" | "mcp" | "extension";
 export type FilterOp =
   | "equals"
   | "not_equals"
@@ -22,6 +22,7 @@ const en = {
     http: "Web address",
     file: "File",
     mcp: "MCP tool",
+    extension: "Extension",
   } satisfies Record<CheckKind, string>,
   noCheck: "Each run starts the agent, also when nothing is new.",
   script: "Script",
@@ -40,6 +41,9 @@ const en = {
   args: "Fixed arguments",
   readOnly: "This tool only reads",
   readOnlyHint: "Your confirmation is for this automation only.",
+  extensionCheck: "Check of the extension",
+  extensionStays: "This check was not made here. It stays as it is when you save.",
+  otherSettings: "Other settings of this check stay.",
   first: "Also start on the first check",
   firstHint: "Off: the first check only saves how things are now.",
   test: "Test now",
@@ -84,6 +88,7 @@ const en = {
   permissionTitle: "Assistant wrote this schedule, so you must allow this action",
   permissionBody:
     "Turn on automatic approval for it in HEARTBEAT.md. Until then, the schedule only reports.",
+  onlyReports: "Only reports",
   openHeartbeat: "Open HEARTBEAT.md",
   noActions: "Assistant has no actions yet",
   noActionsBody: "An action is a task that you describe and allow in HEARTBEAT.md.",
@@ -168,6 +173,7 @@ const pt: AutomationCopy = {
     http: "Endereço web",
     file: "Arquivo",
     mcp: "Ferramenta MCP",
+    extension: "Extensão",
   },
   noCheck: "Cada execução inicia o agente, mesmo quando não há nada novo.",
   script: "Script",
@@ -186,6 +192,9 @@ const pt: AutomationCopy = {
   args: "Argumentos fixos",
   readOnly: "Esta ferramenta somente lê",
   readOnlyHint: "Sua confirmação vale somente para esta automação.",
+  extensionCheck: "Verificação da extensão",
+  extensionStays: "Esta verificação não foi criada aqui. Ela continua igual quando você salva.",
+  otherSettings: "Outras configurações desta verificação continuam.",
   first: "Iniciar também na primeira verificação",
   firstHint: "Desligado: a primeira verificação só salva como tudo está agora.",
   test: "Testar agora",
@@ -230,6 +239,7 @@ const pt: AutomationCopy = {
   permissionTitle: "O Assistant criou este agendamento, então você precisa permitir a ação",
   permissionBody:
     "Ligue a aprovação automática dela no HEARTBEAT.md. Até lá, o agendamento só avisa.",
+  onlyReports: "Só avisa",
   openHeartbeat: "Abrir HEARTBEAT.md",
   noActions: "O Assistant ainda não tem ações",
   noActionsBody: "Uma ação é uma tarefa que você descreve e permite no HEARTBEAT.md.",
