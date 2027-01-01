@@ -3,6 +3,7 @@ import { PageContent } from "@compozy/ui";
 import {
   AgentAddPlace,
   AgentCheckInsEditor,
+  AgentDeliveriesPage,
   AgentMemoryEditor,
   AgentPermissionsEditor,
   AgentStartingInstructions,
@@ -83,6 +84,8 @@ function PageBody({
       return <AgentMemoryEditor {...props} />;
     case "permissions":
       return <AgentPermissionsEditor {...props} />;
+    case "deliveries":
+      return <AgentDeliveriesPage agent={agent} key={agent.name} state={profile.state} />;
     case "where":
       return (
         <AgentWhereItWorks
