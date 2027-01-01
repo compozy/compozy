@@ -971,6 +971,7 @@ describe("SessionInspector — origin", () => {
     ["local_pressure", "cpu_busy", "office-mac had high CPU load."],
     ["local_pressure", "memory_busy", "office-mac was low on memory."],
     ["local_execution_disabled", undefined, "Running agents on office-mac was off."],
+    ["local_unavailable", undefined, "office-mac could not run this work."],
     ["local_on_battery", undefined, "office-mac ran on battery."],
     ["local_low_disk", undefined, "office-mac had little free disk space."],
     ["local_available", undefined, "This computer has room (0 of 8 agents)."],

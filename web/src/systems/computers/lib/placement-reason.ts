@@ -51,6 +51,8 @@ export function placementReasonText(placement: PlacementReason, locale: Locale):
       return m.computers_placement_all_full({}, { locale });
     case "no_other_computer":
       return m.computers_placement_no_other_computer({}, { locale });
+    case "local_unavailable":
+      return m.computers_placement_local_unavailable({}, { locale });
     case "local_on_battery":
       return m.computers_placement_on_battery({}, { locale });
     case "local_low_disk":
@@ -98,6 +100,8 @@ function sourceReasonText(
         : null;
     case "local_execution_disabled":
       return m.computers_placement_source_execution_disabled({ computer }, { locale });
+    case "local_unavailable":
+      return m.computers_placement_source_unavailable({ computer }, { locale });
     case "local_on_battery":
       return m.computers_placement_source_on_battery({ computer }, { locale });
     case "local_low_disk":
