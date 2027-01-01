@@ -384,7 +384,7 @@ func (m *Manager) quotaGateOnTurnFinished(sessionID string, hasMoreRows bool) {
 	m.finalizeAndDispatchPermits(granted)
 	if hadPermit {
 		if live, ok := m.Get(sessionID); ok {
-			m.refreshQuotaWaitSession(m.fallbackLifecycleContext(), live)
+			m.refreshQuotaReplay(live)
 		}
 	}
 }
