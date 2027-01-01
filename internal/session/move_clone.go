@@ -39,7 +39,7 @@ func (s *MoveService) inspectMissingProject(ctx context.Context, in *MoveTargetC
 }
 
 func (s *MoveService) ProjectOrigin(ctx context.Context, root string) (string, error) {
-	return s.worktrees.MoveOrigin(ctx, root)
+	return s.worktrees.ProjectOrigin(ctx, root)
 }
 
 func (s *MoveService) AddProject(

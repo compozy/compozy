@@ -47,6 +47,17 @@ func PublicMoveOrigin(origin string) (string, error) {
 	return parsed.String(), nil
 }
 
+// ProjectOrigin requires a repository at the registered root. Git would otherwise use a parent repository.
+func (s *Service) ProjectOrigin(ctx context.Context, root string) (string, error) {
+	if _, err := s.commonDir(ctx, root); err != nil {
+		if errors.Is(err, ErrWorkspaceNotGitBacked) {
+			return "", ErrMoveNotGit
+		}
+		return "", err
+	}
+	return s.MoveOrigin(ctx, root)
+}
+
 // CloneOrigin creates a normal project checkout with no branch held at its root.
 func (s *Service) CloneOrigin(
 	ctx context.Context, stage *fileutil.Directory, root, origin string,

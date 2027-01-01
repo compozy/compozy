@@ -24,7 +24,7 @@ func (c *Coordinator) AddComputerProject(
 		if errors.Is(err, worktree.ErrMoveNoOrigin) || errors.Is(err, worktree.ErrMoveNotGit) {
 			err = refusal("project_no_origin", name+" has no origin. Add a Git remote named origin first.")
 		}
-		return contract.AddComputerProjectResponse{}, "", err
+		return contract.AddComputerProjectResponse{}, "", Failure(err)
 	}
 	return c.sendProject(ctx, target, origin)
 }

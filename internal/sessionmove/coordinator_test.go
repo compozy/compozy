@@ -961,7 +961,7 @@ type sourceProjectFixture struct {
 	origin string
 }
 
-func (f sourceProjectFixture) MoveOrigin(context.Context, string) (string, error) {
+func (f sourceProjectFixture) ProjectOrigin(context.Context, string) (string, error) {
 	if f.origin == "" {
 		return "", worktree.ErrMoveNoOrigin
 	}

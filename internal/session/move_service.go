@@ -106,6 +106,7 @@ type MoveWorktrees interface {
 	DropManagedMoveSnapshot(context.Context, worktree.Worktree, worktree.MoveCapture) error
 	Get(context.Context, string, string) (*worktree.Worktree, error)
 	MoveOrigin(context.Context, string) (string, error)
+	ProjectOrigin(context.Context, string) (string, error)
 	ValidateMoveOrigin(string) error
 	CloneOrigin(context.Context, *fileutil.Directory, string, string) (string, error)
 	CheckMoveHistory(context.Context, worktree.Worktree, []string) error

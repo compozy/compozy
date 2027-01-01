@@ -16,6 +16,18 @@ import (
 
 func TestCloneMoveOrigin(t *testing.T) {
 	t.Parallel()
+	t.Run("Should not use a parent repository as the project origin [UT-038]", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		folder := filepath.Join(f.source, "nested")
+		if err := os.Mkdir(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		s := f.service(f.runner, config.DefaultWorktreesConfig())
+		if origin, err := s.ProjectOrigin(t.Context(), folder); !errors.Is(err, ErrMoveNotGit) || origin != "" {
+			t.Fatalf("nested origin = %q, %v", origin, err)
+		}
+	})
 	// UT-009: origin validation and noninteractive clone behavior belong to the Git boundary.
 	t.Run("Should reject unsupported origins before creating the clone root", func(t *testing.T) {
 		t.Parallel()
