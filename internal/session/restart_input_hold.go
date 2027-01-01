@@ -111,6 +111,20 @@ func (m *Manager) needsPromptAdmission(req *promptRequest) bool {
 	return true
 }
 
+// A queued input cannot retain an expected-turn fence or a command's idle-only contract.
+func (req *promptRequest) validateRestartHold(held bool) error {
+	if !held {
+		return nil
+	}
+	if req.rejectIfBusy {
+		return ErrPromptInProgress
+	}
+	if req.expectedTurnID != "" {
+		return ErrPromptNotInProgress
+	}
+	return nil
+}
+
 func (m *Manager) claimRestartInput(id string) bool {
 	value, loaded := m.restartInputsHeld.LoadOrStore(id, true)
 	if !loaded {

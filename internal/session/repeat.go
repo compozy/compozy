@@ -12,9 +12,10 @@ import (
 )
 
 const (
-	repeatBlockedState = "blocked"
-	repeatDetail       = "The tool returned the same result repeatedly."
-	repeatReason       = string(tools.ReasonRepeatedWithoutProgress)
+	repeatBlockedState  = "blocked"
+	repeatStoppedSource = "repeat_stopped"
+	repeatDetail        = "The tool returned the same result repeatedly."
+	repeatReason        = string(tools.ReasonRepeatedWithoutProgress)
 )
 
 type repeatPolicy struct {
@@ -280,7 +281,7 @@ func (m *Manager) stopRepeat(s *Session, instance, turn string, policy *repeatPo
 	})
 	if err == nil && policy.reports != nil {
 		_, err = policy.reports.AppendReport(ctx, instance, agentinstance.ReportInput{
-			Kind: "repeat_stopped", SourceKey: "turn:repeat:" + s.ID + ":" + turn, Payload: payload,
+			Kind: repeatStoppedSource, SourceKey: "turn:repeat:" + s.ID + ":" + turn, Payload: payload,
 		})
 	}
 	if err != nil {

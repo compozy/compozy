@@ -14,6 +14,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/transcript"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
@@ -156,13 +157,14 @@ func TestRestartContinuationRetainedFailure(t *testing.T) {
 func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 	// A missing checkpoint must not turn a shutdown cancellation into a completed turn.
 	for _, tc := range []struct {
-		name, reason    string
-		cancel, pending bool
+		name, reason            string
+		cancel, pending, repeat bool
 	}{
-		{"Should recover a canceled shutdown turn", string(acp.PromptStopReasonCancelled), false, true},
-		{"Should recover a shutdown terminal", "shutdown", false, true},
-		{"Should preserve the operator cancellation marker", string(acp.PromptStopReasonCancelled), true, false},
-		{"Should preserve a completed turn", "end_turn", false, false},
+		{"Should recover a canceled shutdown turn", string(acp.PromptStopReasonCancelled), false, true, false},
+		{"Should recover a shutdown terminal", "shutdown", false, true, false},
+		{"Should preserve the operator cancellation marker", string(acp.PromptStopReasonCancelled), true, false, false},
+		{"Should preserve a completed turn", "end_turn", false, false, false},
+		{"Should preserve a repeat guard stop", string(acp.PromptStopReasonCancelled), false, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
@@ -180,6 +182,10 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 			}
 			if tc.cancel {
 				h.manager.emitPromptCancelMarker(ctx, target, turn)
+			}
+			if tc.repeat {
+				h.manager.emitTranscriptMarker(ctx, target, turn, transcript.MarkerPromptInterrupted, repeatDetail,
+					map[string]any{transcriptMarkerEvidenceSourceKey: repeatStoppedSource})
 			}
 			if err := h.manager.recordEvent(ctx, target, acp.AgentEvent{
 				Type: acp.EventTypeDone, TurnID: turn, StopReason: tc.reason, Timestamp: h.manager.now(),
