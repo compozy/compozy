@@ -3655,6 +3655,11 @@ func TestDaemonRestartQuestions(t *testing.T) {
 				rows[0].ExpiresAt == nil {
 				t.Fatalf("open questions = %+v, %v", rows, err)
 			}
+			if len(info.PendingInteractions) != 1 ||
+				info.PendingInteractions[0].InteractionID != rows[0].InteractionID ||
+				info.PendingInteractions[0].ProviderRequestID != rows[0].ProviderRequestID {
+				t.Fatalf("session detail lost the open question: %+v", info.PendingInteractions)
+			}
 			assertRestartQuestionItem(t, db, id, rows[0].TurnID, "needs_you")
 			scope := toolspkg.Scope{
 				Operator:    true,

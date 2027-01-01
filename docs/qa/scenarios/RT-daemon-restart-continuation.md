@@ -24,8 +24,9 @@ overlaps: RT-daemon-drain-admission; RT-subagent-restart
    do not dispatch twice. A dispatch with uncertain delivery is never blindly resent.
 3. Interrupt a tool after its side effect but before its result. History closes the call as aborted,
    with unknown outcome; the continuation asks the agent to inspect state before repeating actions.
-4. Interrupt pending permission and clarification requests. Neither is automatically answered;
-   continuation pauses with a reason and the operator can inspect retained history.
+4. Restart during a blocking question. Answer it or select Skip. Verify that exactly one turn continues.
+   Repeat with a permission request. Verify that restart cancels it and the agent requests permission again.
+   Approve only the new request. Verify that the old request stays canceled.
 5. Repeat with changed provider command, selected runtime, tool permissions, or worktree; an
    archived session; and an interrupted maintenance command. Each requires review.
 6. Set `session.restart.auto_continue = false`, then restart; no continuation runs. Restore the

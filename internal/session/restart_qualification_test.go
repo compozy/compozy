@@ -827,7 +827,8 @@ func TestRestartBlockingQuestion(t *testing.T) {
 				store.PendingInteractionKindClarify,
 				"refund",
 			)
-			if err != nil || question.InteractionID != row.QuestionID || question.Status != store.PendingInteractionStatusOrphaned ||
+			if err != nil || question.InteractionID != row.QuestionID ||
+				question.Status != store.PendingInteractionStatusOrphaned ||
 				question.ExpiresAt == nil ||
 				!question.ExpiresAt.Equal(deadline) ||
 				question.TurnID != row.TurnID {
@@ -885,11 +886,9 @@ func TestRestartBlockingQuestion(t *testing.T) {
 				}
 			case "replace":
 				want = "new work"
-				if _, err := h.manager.Resume(ctx, active.ID); err != nil {
-					t.Fatal(err)
-				}
 				result, err := h.manager.SendPrompt(ctx, active.ID, SendPromptOpts{
-					Caller: PromptCaller{Kind: "human"}, Message: want, MessageID: "replace", IdempotencyKey: "replace",
+					Caller: PromptCaller{Kind: "human"}, Mode: BusyInputModeQueue,
+					Message: want, MessageID: "replace", IdempotencyKey: "replace",
 				})
 				if err != nil {
 					t.Fatal(err)
@@ -904,16 +903,12 @@ func TestRestartBlockingQuestion(t *testing.T) {
 				}
 			}
 			testutil.Eventually(t, "one new provider prompt", 5*time.Second, func() bool {
-				h.driver.mu.Lock()
-				defer h.driver.mu.Unlock()
-				return len(h.driver.promptCalls) >= 2
+				return len(managerPromptCalls(h)) >= 2
 			})
 			if err := h.manager.WaitForPromptDrains(ctx); err != nil {
 				t.Fatal(err)
 			}
-			h.driver.mu.Lock()
-			calls := append([]acp.PromptRequest(nil), h.driver.promptCalls...)
-			h.driver.mu.Unlock()
+			calls := managerPromptCalls(h)
 			if len(calls) != 2 || !strings.Contains(calls[1].Message, want) ||
 				(action != "answer" && strings.Contains(calls[1].Message, "The operator answered:")) {
 				t.Fatalf("provider prompts = %+v", calls)
@@ -933,6 +928,16 @@ func TestRestartBlockingQuestion(t *testing.T) {
 			if err != nil || final.Status != expected[action] ||
 				(action == "replace" && final.Resolution != "superseded") {
 				t.Fatalf("final question = %+v, %v", final, err)
+			}
+			info, err := h.manager.Status(ctx, active.ID)
+			if err != nil || len(info.PendingInteractions) != 0 || info.PendingClarifyCount != 0 {
+				t.Fatalf("question still visible = %+v, %v", info, err)
+			}
+			events, err := h.manager.Events(ctx, active.ID, store.EventQuery{
+				Type: EventTypeClarify, TurnID: "clarify:refund", Forward: true,
+			})
+			if err != nil || len(events) != 2 || events[1].ID != "refund-"+final.Status {
+				t.Fatalf("question transcript = %+v, %v", events, err)
 			}
 		})
 	}

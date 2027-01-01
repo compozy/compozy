@@ -391,6 +391,9 @@ func (m *Manager) startRestartClaim(
 	}
 	result, err := m.admitRestartContinuation(ctx, active, checkpoint, claim)
 	if err != nil {
+		if claim.Question != nil && !m.daemonShuttingDown() {
+			return false, m.stopUnclaimedQuestion(ctx, claim, err)
+		}
 		if m.daemonShuttingDown() || errors.Is(err, store.ErrStaleInterruption) {
 			return false, err
 		}

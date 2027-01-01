@@ -106,8 +106,8 @@ func logBootSessionRepair(state *bootState, result *session.RepairResult) {
 	)
 }
 
-// recoverBootPendingInteractions expires the decisions that the restart made void. A session whose
-// decision cannot expire is held back with that decision still open.
+// Boot retains questions and cancels permissions before it admits new work.
+// A session with a failed interaction write waits for recovery.
 func recoverBootPendingInteractions(ctx context.Context, state *bootState, infos []*session.Info) error {
 	recoverer, ok := state.sessions.(sessionRestartInteractionExpirer)
 	if !ok {

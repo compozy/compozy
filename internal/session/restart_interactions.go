@@ -21,12 +21,12 @@ func (m *Manager) commitRestartInteraction(
 			InteractionID: row.InteractionID, Status: store.PendingInteractionStatusOrphaned, At: at,
 		}
 	}
+	if row.Kind == store.PendingInteractionKindPermission && !m.daemonShuttingDown() {
+		change.RestartID = m.restartBoot.id
+	}
 	commit, err := m.commitTransitionPendingInteraction(ctx, row.SessionID, change)
 	if err != nil || commit.Interaction == nil || commit.Outcome == store.PendingInteractionOutcomeAlreadyResolved {
 		return commit, err
-	}
-	if commit.Interaction.Resolution == store.RestartPermissionCanceled && m.restartNotes() != nil {
-		err = m.RecordCanceledPermission(ctx, row.SessionID, row.InteractionID)
 	}
 	if row.Kind == store.PendingInteractionKindClarify &&
 		commit.Interaction.Status == store.PendingInteractionStatusTimedOut {
@@ -75,4 +75,54 @@ func (m *Manager) expireRestartQuestion(ctx context.Context, sessionID, id strin
 		return err
 	}
 	return m.publishOrphanClarification(ctx, *commit.Interaction)
+}
+
+// Admission cancels the question and closes its interruption in the same transaction.
+func (m *Manager) publishReplacedQuestion(ctx context.Context, sessionID, questionID string) {
+	row, err := m.interactionForResolution(ctx, sessionID, store.PendingInteractionKindClarify, questionID)
+	if err == nil && row.Status == store.PendingInteractionStatusCanceled && row.Resolution == restartSupersededReason {
+		m.applyPendingInteractionCommit(sessionID, &row)
+		m.publishAttentionCommit(ctx, sessionID, store.SessionAttentionCommit{Interaction: &row})
+		err = m.publishOrphanClarification(ctx, row)
+	}
+	if err != nil {
+		m.logger.WarnContext(ctx, "session: publish the replaced question", "session_id", sessionID, "error", err)
+	}
+}
+
+func (m *Manager) watchRestartQuestions(ctx context.Context) {
+	delay := m.nextQuestionExpiry(ctx)
+	if delay <= 0 {
+		return
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+			delay = m.nextQuestionExpiry(ctx)
+			if delay <= 0 {
+				return
+			}
+			timer.Reset(delay)
+		}
+	}
+}
+
+func (m *Manager) projectRestartQuestion(ctx context.Context, update *store.InterruptionUpdate) error {
+	if m.attentionStore == nil || update.State == store.InterruptionClosed {
+		return nil
+	}
+	pending, err := m.PendingInteractions(ctx, update.SessionID, nil)
+	if err != nil {
+		return err
+	}
+	if id := restartBlockingQuestion(pending, update.TurnID); id != "" {
+		update.State = store.InterruptionAsking
+		update.Reason = restartPendingInteractionReason
+		update.QuestionID = id
+	}
+	return nil
 }

@@ -72,8 +72,11 @@ func (m *Manager) publishOrphanClarification(ctx context.Context, interaction st
 	}
 	status := toolspkg.ClarifyStatus(interaction.Status)
 	var answer *toolspkg.ClarifyAnswer
-	if status == toolspkg.ClarifyStatusResolved || status == toolspkg.ClarifyStatusTimedOut {
+	switch status {
+	case toolspkg.ClarifyStatusResolved:
 		answer = new(restoredClarifyAnswer(interaction.Payload.Answer))
+	case toolspkg.ClarifyStatusTimedOut:
+		answer = &toolspkg.ClarifyAnswer{Fallback: true}
 	}
 	return m.appendClarifyTranscriptEvent(ctx, toolspkg.ClarifyEvent{
 		Status: status, Answer: answer,

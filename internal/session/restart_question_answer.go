@@ -57,13 +57,9 @@ func (m *Manager) answerRestartQuestion(
 		change.Status, change.Resolution = store.PendingInteractionStatusCanceled, "skipped"
 	} else {
 		change.Status, change.Resolution = store.PendingInteractionStatusResolved, answer.Resolution(question)
-		change.Answer, change.AnswerIndices, change.AnswerText = storedClarifyAnswer(
-			answer,
-		), clarifyAnswerIndices(
-			&answer,
-		), clarifyAnswerText(
-			&answer,
-		)
+		change.Answer = storedClarifyAnswer(answer)
+		change.AnswerIndices = clarifyAnswerIndices(&answer)
+		change.AnswerText = clarifyAnswerText(&answer)
 		message = restartAnswerMessage(question, change.Resolution)
 	}
 	result, err := m.claimQuestionAnswer(ctx, interaction, row.ID, message, &change)
@@ -110,6 +106,10 @@ func (m *Manager) claimQuestionAnswer(
 	}
 	switch winner.Status {
 	case store.PendingInteractionStatusOrphaned:
+		if at := m.now().UTC(); winner.ExpiresAt != nil && !at.Before(*winner.ExpiresAt) {
+			err := m.expireRestartQuestion(ctx, winner.SessionID, winner.InteractionID, at)
+			return empty, errors.Join(toolspkg.ErrClarifyCanceled, err)
+		}
 		if errors.Is(claimErr, store.ErrSessionInputQueueFull) {
 			return restartAnswerResult(winner, store.PendingInteractionOutcomeQueueFull), nil
 		}
@@ -150,4 +150,34 @@ func restartAnswerResult(row store.PendingInteraction, outcome string) toolspkg.
 		ClarifyAnswer: answer, RequestID: row.ProviderRequestID, InteractionID: row.InteractionID, Outcome: outcome,
 		ResolvedAnswer: answer.Resolution(storedClarifyQuestion(row)),
 	}
+}
+
+// An expired question or a full queue can prevent admission after the provider starts.
+// Keep the original stop available for Continue or another answer. Never stop a newer turn.
+func (m *Manager) stopUnclaimedQuestion(ctx context.Context, claim InterruptionClaim, cause error) error {
+	stopCtx, cancel := detachedPromptStopContext(ctx, m)
+	defer cancel()
+	guard := &stopGuard{idleOnly: true, check: func(ctx context.Context, info *Info) error {
+		row, err := m.interruptions().SessionInterruption(ctx, info.ID, "")
+		if err != nil {
+			return err
+		}
+		if row == nil || row.ID != claim.InterruptionID ||
+			(row.State != store.InterruptionAsking && row.Reason != store.RestartQuestionExpired) {
+			return errStopDeclined
+		}
+		return nil
+	}}
+	_, err := m.guardedStopWithCauseReceipt(
+		stopCtx,
+		claim.SessionID,
+		CauseShutdown,
+		"Question admission deferred.",
+		guard,
+		nil,
+	)
+	if errors.Is(err, errStopDeclined) || errors.Is(err, errStopDeclinedEnded) {
+		return cause
+	}
+	return errors.Join(cause, err)
 }
