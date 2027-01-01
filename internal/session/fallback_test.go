@@ -539,14 +539,31 @@ func TestLimitFallbackSelection(t *testing.T) {
 		reset := now.Add(time.Hour)
 		key := makeQuotaGateKey("", "claude", s.Info().Model)
 		pool := ProviderPoolState{Status: ProviderPoolWaiting, ResumeSessions: true, ReopensAt: &reset}
-		if e := h.manager.planLimitFallback(ctx, s, key, pool, now); e == nil || e.Selected == nil {
+		if e := h.manager.planLimitFallback(ctx, s, key, pool, now, nil); e == nil || e.Selected == nil {
 			t.Fatalf("eligible route = %+v", e)
+		}
+		req := promptRequest{}
+		req.setPromptRuntime(&RuntimeSelection{Provider: key.provider, Model: key.model}, false)
+		input := snapshotQuotaTurnInput(req, "one message")
+		if e := h.manager.planLimitFallback(ctx, s, key, pool, now, input); e != nil {
+			t.Fatalf("prompt selection = %+v", e)
+		}
+		wait := &store.SessionInputQuotaWait{Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "source"}
+		insert, err := h.manager.buildQuotaWaitInsert(s.ID, 1, input, "", TurnSourceUser, wait)
+		if err != nil {
+			t.Fatal(err)
+		}
+		retry := promptRequest{}
+		retry.setQuotaWait(insert.QuotaWait.Normalize())
+		retry.resolveModelIntent(nil, key.provider, key.model)
+		if !retry.modelOverride {
+			t.Fatal("a replay lost the model selection")
 		}
 		s.mu.Lock()
 		s.SelectedRuntime = &RuntimeSelection{Provider: "claude", Model: "chosen"}
 		s.RuntimeSelectionRevision = 1
 		s.mu.Unlock()
-		if e := h.manager.planLimitFallback(ctx, s, key, pool, now); e != nil {
+		if e := h.manager.planLimitFallback(ctx, s, key, pool, now, nil); e != nil {
 			t.Fatalf("personal route = %+v", e)
 		}
 		for _, turn := range []*promptTurnDispatchState{

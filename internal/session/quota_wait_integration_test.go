@@ -4530,14 +4530,15 @@ func TestQuotaWaitWorkerLifetimeExactShift(t *testing.T) {
 func TestQuotaWaitTemporaryModelIntegration(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name                                 string
-		direct, unknown, restart, stop, free bool
+		name                                           string
+		direct, unknown, restart, stop, free, explicit bool
 	}{
 		{name: "Should continue on a direct route and return at reset", direct: true},
 		{name: "Should return after a pool with no reset opens", unknown: true},
 		{name: "Should reopen on the earliest reserve after restart", restart: true},
 		{name: "Should keep the operator stop after every pool opens", stop: true},
 		{name: "Should prefer a free proxy account over the reserve", free: true},
+		{name: "Should keep a refused one-message selection on its own route", direct: true, explicit: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -4609,6 +4610,24 @@ func TestQuotaWaitTemporaryModelIntegration(t *testing.T) {
 				}
 				collectEvents(t, stream)
 			}
+			if tc.explicit {
+				chosen := s.Info().RequestedRuntime()
+				result, err := m.SendPrompt(ctx, id, SendPromptOpts{
+					Message:        "review on this model",
+					MessageID:      "chosen",
+					IdempotencyKey: "chosen-key",
+					Runtime:        &chosen,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				collectEvents(t, result.Events)
+				rows, err := m.inputQueue.PendingQuotaWaits(ctx, id)
+				if err != nil || len(rows) != 0 || calls.Load() != 1 || s.Info().LimitFallback != nil {
+					t.Fatalf("unexpected reserve after explicit selection: (%+v, %v)", rows, err)
+				}
+				return
+			}
 			prompt("review once")
 			if tc.free {
 				rows, err := m.inputQueue.PendingQuotaWaits(ctx, id)
@@ -4672,7 +4691,11 @@ func TestQuotaWaitTemporaryModelIntegration(t *testing.T) {
 			if tc.unknown && (info.LimitFallback.ReturnState != "unknown" || !info.LimitFallback.Until.IsZero()) {
 				t.Fatalf("unknown reset = %+v", info.LimitFallback)
 			}
-			if !tc.unknown {
+			wantCalls := int32(3)
+			if tc.direct {
+				exerciseTemporaryPromptModels(t, m, s, clock, reset)
+				wantCalls += 3
+			} else if !tc.unknown {
 				clock.Advance(reset.Sub(clock.Now()))
 			}
 			if !tc.direct {
@@ -4685,13 +4708,55 @@ func TestQuotaWaitTemporaryModelIntegration(t *testing.T) {
 			}
 			prompt("next question")
 			info, err = m.Status(ctx, id)
-			if err != nil || info.LimitFallback != nil || info.Provider != "claude" || calls.Load() != 3 {
+			if err != nil || info.LimitFallback != nil || info.Provider != "claude" || calls.Load() != wantCalls {
 				t.Fatalf("original route = (%+v, %v), prompts = %d", info, err, calls.Load())
 			}
 			if marks := transcriptMarkersOfKind(t, m, id, transcript.MarkerRuntimeChanged); len(marks) != 2 {
 				t.Fatalf("change and return markers = %+v", marks)
 			}
 		})
+	}
+}
+
+// IT-016. Neither a composer snapshot nor a managed run can consume the return marker.
+func exerciseTemporaryPromptModels(t *testing.T, m *Manager, s *Session, clock *testQuotaClock, reset time.Time) {
+	t.Helper()
+	ctx := testutil.Context(t)
+	original := s.Info().RequestedRuntime()
+	reserve := s.Info().EffectiveRuntime()
+	send := func(id string, runtime *RuntimeSelection, snapshot bool) {
+		t.Helper()
+		result, err := m.SendPrompt(ctx, s.ID, SendPromptOpts{
+			Message: id, MessageID: id, IdempotencyKey: id + "-key", Runtime: runtime, RuntimeSnapshot: snapshot,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		collectEvents(t, result.Events)
+	}
+	send("untouched-composer", &original, true)
+	if got := s.Info(); got.Provider != reserve.Provider || got.LimitFallback == nil {
+		t.Fatalf("composer displaced the reserve: %+v", got)
+	}
+	clock.Advance(reset.Sub(clock.Now()))
+	chosen := RuntimeSelection{Provider: "codex", Model: "gpt-6-astra"}
+	if chosen.Model == reserve.Model {
+		chosen.Model = "gpt-5.6-sol"
+	}
+	send("one-message-choice", &chosen, false)
+	if got := s.Info(); got.Model != chosen.Model || got.SelectedRuntime != nil || got.LimitFallback == nil {
+		t.Fatalf("one-message choice = %+v", got)
+	}
+	stream, err := m.Prompt(WithManagedRun(ctx, "loop-run"), s.ID, "managed turn")
+	if err != nil {
+		t.Fatal(err)
+	}
+	collectEvents(t, stream)
+	if got := s.Info(); got.Model != chosen.Model || got.LimitFallback == nil {
+		t.Fatalf("managed model = %+v", got)
+	}
+	if marks := transcriptMarkersOfKind(t, m, s.ID, transcript.MarkerRuntimeChanged); len(marks) != 1 {
+		t.Fatalf("premature return markers = %+v", marks)
 	}
 }
 

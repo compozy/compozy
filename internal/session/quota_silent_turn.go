@@ -42,11 +42,11 @@ func (m *Manager) checkSilentQuotaTurn(ctx context.Context, target *Session, sta
 	if m == nil || m.inputQueue == nil || target == nil || target.isInternalRole() {
 		return
 	}
-	turnID, pool, key, ok := m.silentQuotaTurnPrecheck(ctx, target, state, now)
+	turnID, pool, key, input, ok := m.silentQuotaTurnPrecheck(ctx, target, state, now)
 	if !ok {
 		return
 	}
-	episode := m.planLimitFallback(ctx, target, key, pool, now)
+	episode := m.planLimitFallback(ctx, target, key, pool, now, input)
 	if pool.Status == ProviderPoolNoAccount && episode == nil {
 		return
 	}
@@ -84,38 +84,37 @@ func (m *Manager) checkSilentQuotaTurn(ctx context.Context, target *Session, sta
 
 func (m *Manager) silentQuotaTurnPrecheck(
 	ctx context.Context, target *Session, state *SupervisionState, now time.Time,
-) (string, ProviderPoolState, quotaGateKey, bool) {
+) (string, ProviderPoolState, quotaGateKey, *quotaTurnInputSnapshot, bool) {
 	turnID, _, eligible := m.silentQuotaTurnCandidate(target, state, now)
 	if !eligible {
-		return "", ProviderPoolState{}, quotaGateKey{}, false
+		return "", ProviderPoolState{}, quotaGateKey{}, nil, false
 	}
 	pool, _, routed := m.quotaPoolForActiveTurn(target, turnID)
 	if !routed || (pool.Status != ProviderPoolWaiting && pool.Status != ProviderPoolNoAccount) || !pool.ResumeSessions {
-		return "", ProviderPoolState{}, quotaGateKey{}, false
+		return "", ProviderPoolState{}, quotaGateKey{}, nil, false
 	}
 	quotaExists, err := m.hasQuotaWaitForSourceTurn(ctx, target.ID, turnID)
 	if err != nil {
 		m.sessionLogger(target).WarnContext(ctx, "session: check quota wait for silent turn failed",
 			"turn_id", turnID, "error", err)
-		return "", ProviderPoolState{}, quotaGateKey{}, false
+		return "", ProviderPoolState{}, quotaGateKey{}, nil, false
 	}
 	if quotaExists {
-		return "", ProviderPoolState{}, quotaGateKey{}, false
+		return "", ProviderPoolState{}, quotaGateKey{}, nil, false
 	}
 	activeTurn, hasTurn := m.quotaWaitTrack.activeTurn(target.ID)
-	if hasTurn && activeTurn.turnID == turnID &&
-		(activeTurn.excluded || quotaInputExcludedOwner(activeTurn.input)) {
-		return "", ProviderPoolState{}, quotaGateKey{}, false
+	if hasTurn && (activeTurn.turnID != turnID || activeTurn.excluded || quotaInputExcludedOwner(activeTurn.input)) {
+		return "", ProviderPoolState{}, quotaGateKey{}, nil, false
 	}
 	if m.quotaWaitTrack.isTurnCompleted(target.ID, turnID) {
-		return "", ProviderPoolState{}, quotaGateKey{}, false
+		return "", ProviderPoolState{}, quotaGateKey{}, nil, false
 	}
 	// Read the pool as the last step before claiming the turn stop.
 	pool, key, routed := m.quotaPoolForActiveTurn(target, turnID)
 	if !routed || (pool.Status != ProviderPoolWaiting && pool.Status != ProviderPoolNoAccount) || !pool.ResumeSessions {
-		return "", ProviderPoolState{}, quotaGateKey{}, false
+		return "", ProviderPoolState{}, quotaGateKey{}, nil, false
 	}
-	return turnID, pool, key, true
+	return turnID, pool, key, activeTurn.input, true
 }
 
 func (m *Manager) buildSilentQuotaTurnPlan(

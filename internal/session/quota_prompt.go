@@ -79,6 +79,7 @@ func snapshotQuotaTurnInput(req promptRequest, message string) *quotaTurnInputSn
 		text:                   cmp.Or(req.authoredMessage, message),
 		authoredText:           cmp.Or(req.authoredMessage, message),
 		runtime:                runtime,
+		modelOverride:          req.modelOverride,
 		skillInvocations:       append([]commandpkg.Invocation(nil), req.skillInvocations...),
 		mentions:               cloneMentions(req.mentions),
 		browserAnnotationsJSON: req.browserAnnotationsJSON,
@@ -144,6 +145,9 @@ func (m *Manager) buildQuotaWaitInsert(
 	wait *store.SessionInputQuotaWait,
 ) (store.SessionInputQueueInsert, error) {
 	now := m.now().UTC()
+	if snap != nil && snap.modelOverride {
+		wait.ModelOverride = true
+	}
 	if wait.Mode == store.SessionInputQuotaWaitModeContinue {
 		return m.buildContinueQuotaWaitInsert(sessionID, generation, snap, wait, now)
 	}

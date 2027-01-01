@@ -383,7 +383,7 @@ func LimitFallbackFromInfo(info *session.Info) *LimitFallbackPayload {
 	}
 	result := &LimitFallbackPayload{
 		From:   LimitFallbackRoute{Provider: f.Original.Provider, Model: f.Original.Model},
-		To:     LimitFallbackRoute{Provider: info.Provider, Model: info.Model},
+		To:     LimitFallbackRoute{Provider: f.Selected.Provider, Model: f.Selected.Model},
 		Reason: f.Reason,
 	}
 	if !f.Until.IsZero() {

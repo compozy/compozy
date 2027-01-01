@@ -66,6 +66,7 @@ func quotaWaitInfoEqual(a, b *QuotaWaitInfo) bool {
 }
 
 type quotaTurnInputSnapshot struct {
+	modelOverride          bool
 	text                   string
 	authoredText           string
 	runtime                store.SessionInputRuntime

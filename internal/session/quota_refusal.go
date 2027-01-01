@@ -142,7 +142,7 @@ func (m *Manager) quotaRefusalRoute(
 		key = makeQuotaGateKey("", route.provider, route.model)
 		pool = ProviderPoolState{Status: ProviderPoolWaiting, ResumeSessions: true, ReopensAt: diagnostic.RetryAt}
 	}
-	return pool, key, routed, m.planLimitFallback(ctx, target, key, pool, m.now().UTC())
+	return pool, key, routed, m.planLimitFallback(ctx, target, key, pool, m.now().UTC(), turnState.quotaInput)
 }
 
 func (m *Manager) persistQuotaRefusalRow(
@@ -259,8 +259,11 @@ func quotaWaitExcludedOwner(turnState *promptTurnDispatchState) bool {
 // quotaInputExcludedOwner reports input that another service retries: the act run retries an automation
 // act, and the subagent service retries a subagent wake.
 func quotaInputExcludedOwner(input *quotaTurnInputSnapshot) bool {
-	return input != nil && (input.syntheticKind == acp.PromptSyntheticKindAutomationAct ||
-		input.syntheticKind == subagentWakeKind)
+	return input != nil && quotaSyntheticExcludedOwner(input.syntheticKind)
+}
+
+func quotaSyntheticExcludedOwner(kind string) bool {
+	return kind == acp.PromptSyntheticKindAutomationAct || kind == subagentWakeKind
 }
 
 // settleProviderQuotaTurn applies the pre-decided quota refusal plan and returns true when the turn

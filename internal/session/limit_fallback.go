@@ -53,7 +53,11 @@ func (m *Manager) currentLimitRoutes(ctx context.Context, meta *store.SessionMet
 
 func (m *Manager) planLimitFallback(
 	ctx context.Context, target *Session, key quotaGateKey, pool ProviderPoolState, now time.Time,
+	input *quotaTurnInputSnapshot,
 ) *store.SessionLimitFallback {
+	if input != nil && input.modelOverride {
+		return nil
+	}
 	if target == nil || target.isInternalRole() || target.userStopRequested() {
 		return nil
 	}

@@ -17,13 +17,52 @@ type limitChange struct {
 	returning bool
 }
 
+// Admission fills missing runtime fields. Keep the original model intent before that step.
+func (req *promptRequest) setPromptRuntime(runtime *RuntimeSelection, snapshot bool) {
+	req.runtime = cloneRuntimeSelection(runtime)
+	req.modelOverride = runtime != nil && runtime.Model != ""
+	req.runtimeSnapshot = snapshot && runtime != nil
+}
+
+// Composer and queue snapshots include the default route even without a user selection.
+func (req *promptRequest) resolveModelIntent(current *store.SessionLimitFallback, provider, model string) {
+	if wait := req.quotaWaitValue(); wait != nil {
+		req.modelOverride = wait.ModelOverride
+		return
+	}
+	if !req.runtimeSnapshot {
+		return
+	}
+	req.runtimeSnapshot = false
+	next := req.runtime
+	if next == nil || next.Model == "" {
+		req.modelOverride = false
+		return
+	}
+	if current == nil {
+		req.modelOverride = next.Provider != provider || next.Model != model
+		return
+	}
+	matches := func(route *store.SessionRuntimeSelection) bool {
+		return route != nil && next.Provider == route.Provider && next.Model == route.Model
+	}
+	req.modelOverride = !matches(current.Original) && !matches(current.Selected)
+}
+
 func (m *Manager) prepareTurnSlot(
 	ctx context.Context, s *Session, req *promptRequest, proc *AgentProcess,
 ) (*AgentProcess, error) {
 	s.mu.RLock()
 	current := s.limitFallback.Clone()
 	revision := s.RuntimeSelectionRevision
+	provider, model := s.Provider, s.Model
 	s.mu.RUnlock()
+	req.resolveModelIntent(current, provider, model)
+	synthetic := req.meta.Synthetic
+	if req.modelOverride || ManagedRunID(ctx) != "" ||
+		(synthetic != nil && quotaSyntheticExcludedOwner(synthetic.Kind)) {
+		return m.prepareReservedPromptSlot(ctx, s, req.runtime, proc)
+	}
 	var change *limitChange
 	if wait := req.quotaWaitValue(); wait != nil && wait.LimitFallback != nil {
 		next := wait.LimitFallback

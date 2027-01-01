@@ -21,6 +21,7 @@ const (
 // SessionInputQuotaWait stores durable provider-quota wait state on a session_input_queue row.
 type SessionInputQuotaWait struct {
 	LimitFallback *SessionLimitFallback `json:"limit_fallback,omitempty"`
+	ModelOverride bool                  `json:"model_override,omitempty"`
 	Mode          string                `json:"mode"`
 	SourceTurnID  string                `json:"source_turn_id"`
 	UserTurnID    string                `json:"user_turn_id,omitempty"`
@@ -75,6 +76,7 @@ func (w *SessionInputQuotaWait) Normalize() *SessionInputQuotaWait {
 	}
 	normalized := &SessionInputQuotaWait{
 		LimitFallback: w.LimitFallback.Clone(),
+		ModelOverride: w.ModelOverride,
 		Mode:          strings.TrimSpace(w.Mode),
 		SourceTurnID:  strings.TrimSpace(w.SourceTurnID),
 		UserTurnID:    strings.TrimSpace(w.UserTurnID),
