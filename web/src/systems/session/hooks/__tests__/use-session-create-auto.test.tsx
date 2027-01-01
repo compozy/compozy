@@ -167,6 +167,17 @@ describe("SessionCreateDialog Auto placement & local execution off (US-014, US-0
       computer_id: "cmp_studio",
       name: "studio",
       workspace_id: "ws_studio_api",
+      reason: "local_full",
+      message: "This computer is at its automatic limit (4 of 4 agents).",
+      candidates: [
+        {
+          computer_id: "cmp_studio",
+          name: "studio",
+          preference: 50,
+          agents: { occupied: 0, limit: 6 },
+          state: "selected",
+        },
+      ],
     });
     mockMutateAsync.mockResolvedValue({
       ...primarySessionFixture,

@@ -7,6 +7,15 @@ import (
 	"time"
 )
 
+// ReleaseCheckoutIgnored is a daemon API value.
+type ReleaseCheckoutIgnored struct {
+	Entries            []ReleaseCheckoutIgnoredEntry `json:"entries"`
+	Count              int                           `json:"count"`
+	Bytes              int64                         `json:"bytes"`
+	BytesPartial       bool                          `json:"bytes_partial,omitzero"`
+	RegenerablePresent []string                      `json:"regenerable_present"`
+}
+
 // ReleaseCheckoutIgnoredEntry is a daemon API value.
 type ReleaseCheckoutIgnoredEntry struct {
 	Path  string `json:"path"`
@@ -438,6 +447,3 @@ type ResourceOwner struct {
 	Kind ResourceOwnerKind `json:"kind"`
 	ID   string            `json:"id"`
 }
-
-// ResourceOwnerKind is a daemon API value.
-type ResourceOwnerKind string

@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// ResourceOwnerKind is a daemon API value.
+type ResourceOwnerKind string
+
 // ResourceRecordPayload is a daemon API value.
 type ResourceRecordPayload struct {
 	Kind      ResourceKind    `json:"kind"`
@@ -439,10 +442,4 @@ type RunWorktreeExitActionRequest struct {
 	Body          string             `json:"body,omitempty"`
 	Draft         bool               `json:"draft,omitzero"`
 	Base          string             `json:"base,omitempty"`
-}
-
-// RunsResponse is a daemon API value.
-type RunsResponse struct {
-	Page *CursorPagePayload `json:"page,omitempty"`
-	Runs []RunPayload       `json:"runs"`
 }

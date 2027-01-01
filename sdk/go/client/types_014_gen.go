@@ -7,6 +7,25 @@ import (
 	"time"
 )
 
+// GroupedAgentCatalogItemPayload is a daemon API value.
+type GroupedAgentCatalogItemPayload struct {
+	Name             string       `json:"name"`
+	Label            string       `json:"label"`
+	Kind             string       `json:"kind"`
+	DefinitionDigest string       `json:"definition_digest"`
+	Scopes           []string     `json:"scopes"`
+	Active           int          `json:"active"`
+	Agent            AgentPayload `json:"agent"`
+}
+
+// HarvestSpec is a daemon API value.
+type HarvestSpec struct {
+	Kind string `json:"kind,omitempty"`
+}
+
+// HeartbeatActorKind is a daemon API value.
+type HeartbeatActorKind string
+
 // HeartbeatActorPayload is a daemon API value.
 type HeartbeatActorPayload struct {
 	Kind HeartbeatActorKind `json:"kind"`
@@ -424,17 +443,4 @@ type HostAgentSlots struct {
 	Occupied    int    `json:"occupied"`
 	Limit       int    `json:"limit"`
 	LimitSource string `json:"limit_source"`
-}
-
-// HostCapacityRequest is a daemon API value.
-type HostCapacityRequest struct {
-	RepositoryKey      string              `json:"repository_key"`
-	Profile            string              `json:"profile,omitempty"`
-	AgentName          string              `json:"agent_name,omitempty"`
-	Provider           string              `json:"provider,omitempty"`
-	Model              string              `json:"model,omitempty"`
-	Skills             []HostRequiredSkill `json:"skills,omitempty"`
-	MCPServers         []string            `json:"mcp_servers,omitempty"`
-	OptionalSkills     []string            `json:"optional_skills,omitempty"`
-	OptionalMCPServers []string            `json:"optional_mcp_servers,omitempty"`
 }

@@ -139,6 +139,17 @@ export const computersHandlers = [
       computer_id: DEFAULT_COMPUTERS_LIST.computers[0]?.id ?? "local",
       name: DEFAULT_COMPUTERS_LIST.computers[0]?.name ?? "This computer",
       workspace_id: "ws_devbox_api",
+      reason: "local_full",
+      message: "This computer is at its automatic limit (4 of 4 agents).",
+      candidates: [
+        {
+          computer_id: DEFAULT_COMPUTERS_LIST.computers[0]?.id ?? "local",
+          name: DEFAULT_COMPUTERS_LIST.computers[0]?.name ?? "This computer",
+          preference: 50,
+          agents: { occupied: 0, limit: 6 },
+          state: "selected",
+        },
+      ],
     })
   ),
   http.get("/api/host/resources", () =>

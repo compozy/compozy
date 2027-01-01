@@ -7,6 +7,18 @@ import (
 	"time"
 )
 
+// ProviderUsageAccount is a daemon API value.
+type ProviderUsageAccount struct {
+	Label string `json:"label"`
+	Plan  string `json:"plan"`
+}
+
+// ProviderUsageAmount is a daemon API value.
+type ProviderUsageAmount struct {
+	Value string `json:"value"`
+	Unit  string `json:"unit"`
+}
+
 // ProviderUsageBalance is a daemon API value.
 type ProviderUsageBalance struct {
 	ID        string              `json:"id"`
@@ -433,13 +445,4 @@ type RelayTicketResult struct {
 type ReleaseCheckoutDifference struct {
 	Path   string `json:"path"`
 	Change string `json:"change"`
-}
-
-// ReleaseCheckoutIgnored is a daemon API value.
-type ReleaseCheckoutIgnored struct {
-	Entries            []ReleaseCheckoutIgnoredEntry `json:"entries"`
-	Count              int                           `json:"count"`
-	Bytes              int64                         `json:"bytes"`
-	BytesPartial       bool                          `json:"bytes_partial,omitzero"`
-	RegenerablePresent []string                      `json:"regenerable_present"`
 }

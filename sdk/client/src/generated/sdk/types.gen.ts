@@ -3160,14 +3160,31 @@ export type ComputerMoveWritersPayload = {
   revision: number;
 };
 
+export type ComputerPlacementCandidate = {
+  agents: PlacementAgents | null;
+  computer_id: string;
+  name: string;
+  preference: number;
+  state: string;
+};
+
 export type ComputerPlacementRequest = {
+  agent_name?: string;
+  folder_id?: string;
+  new_worktree?: NewSessionWorktreeRequest | null;
+  parent_session_id?: string;
+  placement_runtime?: PlacementRuntime | null;
   project_computer_id?: string;
   workspace: string;
+  worktree?: string;
 };
 
 export type ComputerPlacementResponse = {
+  candidates: Array<ComputerPlacementCandidate>;
   computer_id: string;
+  message: string;
   name: string;
+  reason: string;
   workspace_id: string;
 };
 
@@ -3696,6 +3713,7 @@ export type CreateSessionRequest = {
   new_worktree?: NewSessionWorktreeRequest | null;
   parent_session_id?: string;
   placed?: SessionPlacementInput | null;
+  placement_runtime?: PlacementRuntime | null;
   project_computer_id?: string;
   reservation_id?: string;
   scope?: string;
@@ -9728,6 +9746,16 @@ export type PickFilesEffect = {
   directories?: boolean;
 };
 
+export type PlacementAgents = {
+  limit: number;
+  occupied: number;
+};
+
+export type PlacementRuntime = {
+  model: string;
+  provider: string;
+};
+
 export type Predicate = {
   key: string;
   operator?: string;
@@ -12942,6 +12970,7 @@ export type SessionPayload = {
   pending_interactions: Array<PendingInteractionPayload>;
   permission_mode_degraded: boolean;
   pinned_at?: string | null;
+  placement?: SessionPlacement | null;
   process_summary?: SessionProcessSummaryPayload | null;
   profile_archived?: boolean;
   profile_color?: string;
@@ -13007,6 +13036,17 @@ export type SessionPermissionPolicy = {
   tools_mode?: string;
   workspace_paths: Array<string>;
   workspace_paths_mode?: string;
+};
+
+export type SessionPlacement = {
+  fetch_warning?: string;
+  from_computer: string;
+  from_computer_id?: string;
+  limit: number;
+  message: string;
+  occupied: number;
+  reason: string;
+  starting_commit?: string;
 };
 
 export type SessionPlacementInput = {

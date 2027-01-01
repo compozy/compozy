@@ -411,32 +411,33 @@ type ComputerMoveWritersPayload struct {
 	Confirmed []ComputerMoveWriterPayload `json:"confirmed"`
 }
 
+// ComputerPlacementCandidate is a daemon API value.
+type ComputerPlacementCandidate struct {
+	ComputerID ComputerID       `json:"computer_id"`
+	Name       string           `json:"name"`
+	Preference int              `json:"preference"`
+	Agents     *PlacementAgents `json:"agents"`
+	State      string           `json:"state"`
+}
+
 // ComputerPlacementRequest is a daemon API value.
 type ComputerPlacementRequest struct {
-	Workspace         string     `json:"workspace"`
-	ProjectComputerID ComputerID `json:"project_computer_id,omitempty"`
+	AgentName         string                     `json:"agent_name,omitempty"`
+	PlacementRuntime  *PlacementRuntime          `json:"placement_runtime,omitzero"`
+	Worktree          string                     `json:"worktree,omitempty"`
+	NewWorktree       *NewSessionWorktreeRequest `json:"new_worktree,omitzero"`
+	FolderID          string                     `json:"folder_id,omitempty"`
+	ParentSessionID   string                     `json:"parent_session_id,omitempty"`
+	Workspace         string                     `json:"workspace"`
+	ProjectComputerID ComputerID                 `json:"project_computer_id,omitempty"`
 }
 
 // ComputerPlacementResponse is a daemon API value.
 type ComputerPlacementResponse struct {
-	ComputerID  ComputerID `json:"computer_id"`
-	Name        string     `json:"name"`
-	WorkspaceID string     `json:"workspace_id"`
-}
-
-// ComputerRoute is a daemon API value.
-type ComputerRoute struct {
-	ID        string    `json:"id"`
-	Kind      RouteKind `json:"kind"`
-	Address   string    `json:"address"`
-	InUse     bool      `json:"in_use"`
-	Learned   bool      `json:"learned"`
-	LastError *string   `json:"last_error"`
-}
-
-// ComputerRouteInUse is a daemon API value.
-type ComputerRouteInUse struct {
-	ID    string    `json:"id"`
-	Kind  RouteKind `json:"kind"`
-	Label string    `json:"label"`
+	Reason      string                       `json:"reason"`
+	Message     string                       `json:"message"`
+	Candidates  []ComputerPlacementCandidate `json:"candidates"`
+	ComputerID  ComputerID                   `json:"computer_id"`
+	Name        string                       `json:"name"`
+	WorkspaceID string                       `json:"workspace_id"`
 }
