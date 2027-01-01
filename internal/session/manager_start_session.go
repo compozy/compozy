@@ -39,6 +39,7 @@ func (s *sessionStartSpec) newStartingSession(
 		initialPermissions = string(s.permissions)
 	}
 	return &Session{RuntimeGeneration: generation,
+		computerPlacement:    s.computerPlacement,
 		creator:              s.creator,
 		EffectivePermissions: initialPermissions,
 		InitiatorKind:        s.initiatorKind, InitiatorID: s.initiatorID,

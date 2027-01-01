@@ -645,6 +645,37 @@ func connectBridgeProbe(t *testing.T, app probeApp) (*Registry, *connection) {
 func TestTunnelPatientTransport(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should let the remote create deadline govern slow headers [IT-003]", func(t *testing.T) {
+		t.Parallel()
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(150 * time.Millisecond):
+				w.WriteHeader(http.StatusCreated)
+			}
+		}))
+		t.Cleanup(server.Close)
+		dialer := &net.Dialer{}
+		ordinary, patient := tunnelTransports(dialer.DialContext, 20*time.Millisecond, 50*time.Millisecond)
+		link := &tunnel{transport: ordinary, patient: patient, moveTransport: ordinary.Clone()}
+		link.moveTransport.ResponseHeaderTimeout = 0
+		t.Cleanup(link.moveTransport.CloseIdleConnections)
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, server.URL+"/api/sessions", http.NoBody)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := link.transportFor(req).RoundTrip(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := resp.Body.Close(); err != nil || resp.StatusCode != http.StatusCreated {
+			t.Fatalf("session status %d, %v", resp.StatusCode, err)
+		}
+	})
+
 	t.Run("Should carry an eight-second source check across the bridge (IT-006)", func(t *testing.T) {
 		t.Parallel()
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

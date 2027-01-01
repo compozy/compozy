@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,14 +10,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gin-gonic/gin"
+
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/computers"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/worktree"
-	"github.com/gin-gonic/gin"
 )
 
 const (
@@ -63,9 +66,22 @@ func (h *BaseHandlers) CreateSession(c *gin.Context) {
 	if !validHostPlacement(c, &req) || !h.admitMobileCreateSession(c, req) {
 		return
 	}
-	selected, ok := h.placeSessionCreation(c, &req)
-	if ok {
-		h.createLocalSession(c, req, selected)
+	if req.Computer == computers.AutoPlacement {
+		h.createAutoSession(c, req)
+		return
+	}
+	if (req.Computer != "" && req.Computer != string(computers.LocalID)) || req.ProjectComputerID != "" ||
+		req.PlacementRuntime != nil {
+		invalidComputerBody(c)
+		return
+	}
+	if req.Placed != nil && req.NewWorktree != nil && strings.TrimSpace(req.IdempotencyKey) != "" {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), worktree.MoveProjectTimeout)
+		defer cancel()
+		c.Request = c.Request.WithContext(ctx)
+	}
+	if req.Placed != nil || h.admitLocalSessionCreation(c) {
+		h.createLocalSession(c, req, "")
 	}
 }
 
@@ -73,7 +89,7 @@ func (h *BaseHandlers) createLocalSession(
 	c *gin.Context,
 	req contract.CreateSessionRequest,
 	computerID remoteproto.ComputerID,
-) {
+) (refused computers.CandidateState) {
 	parent, err := h.resolveCreateSessionParent(c, req)
 	if err != nil {
 		h.respondError(c, StatusForAgentIdentityError(err), err)
@@ -101,7 +117,14 @@ func (h *BaseHandlers) createLocalSession(
 	var info *session.Info
 	var folderID string
 	defer func() { settle(info, folderID) }()
-	release, ok := h.beginHostSession(c, &req)
+	if req.Placed != nil && h.Computers != nil && !h.Computers.LocalSettings().LocalRunAgents {
+		if req.Computer == computers.AutoPlacement {
+			return hostExecutionOff
+		}
+		h.admitLocalSessionCreation(c)
+		return ""
+	}
+	release, ok, refused := h.beginHostSession(c, &req)
 	if !ok {
 		return
 	}
@@ -110,6 +133,7 @@ func (h *BaseHandlers) createLocalSession(
 	if info != nil {
 		h.respondCreatedSession(c, info, folderID, computerID)
 	}
+	return
 }
 
 // acceptLocalSession creates the session of a checked request. It responds and returns nil when the
@@ -134,14 +158,15 @@ func (h *BaseHandlers) acceptLocalSession(
 	}
 
 	opts := session.CreateOpts{
-		Scope:         workspacepkg.ScopeKind(req.Scope),
-		ProfileID:     mutationScope.ProfileID,
-		AgentName:     req.AgentName,
-		Name:          req.Name,
-		Workspace:     req.Workspace,
-		WorkspacePath: req.WorkspacePath,
-		Worktree:      worktreeTarget.ID,
-		Type:          session.SessionTypeUser,
+		ComputerPlacement: h.createdPlacement(&req, worktreeTarget),
+		Scope:             workspacepkg.ScopeKind(req.Scope),
+		ProfileID:         mutationScope.ProfileID,
+		AgentName:         req.AgentName,
+		Name:              req.Name,
+		Workspace:         req.Workspace,
+		WorkspacePath:     req.WorkspacePath,
+		Worktree:          worktreeTarget.ID,
+		Type:              session.SessionTypeUser,
 	}
 	if !h.linkCreateSessionParent(c, &opts, parent, mutationScope, req.LineageKind) {
 		return nil, ""
@@ -192,7 +217,25 @@ func (h *BaseHandlers) resolveCreateSessionWorktree(
 	if err != nil {
 		return materializedSessionWorktree{}, err
 	}
+	var target materializedSessionWorktree
+	if req.Placed != nil && req.Placed.Reason != "named" {
+		fetcher, ok := h.Worktrees.(interface {
+			PlacementBase(context.Context, string, string) (string, bool, error)
+		})
+		if !ok {
+			return target, errors.New("api: automatic worktree creation is unavailable")
+		}
+		target.StartingCommit, target.FetchFailed, err = fetcher.PlacementBase(
+			c.Request.Context(),
+			workspaceID,
+			profileID,
+		)
+		if err != nil {
+			return target, err
+		}
+	}
 	item, err := h.Worktrees.CreateReady(c.Request.Context(), workspaceID, worktree.CreateOptions{
+		BaseRef:   target.StartingCommit,
 		ProfileID: profileID,
 		Name:      strings.TrimSpace(req.NewWorktree.Name),
 		Origin:    worktree.OriginManual,
@@ -200,7 +243,8 @@ func (h *BaseHandlers) resolveCreateSessionWorktree(
 	if err != nil {
 		return materializedSessionWorktree{}, err
 	}
-	return materializedSessionWorktree{ID: item.ID, WorkspaceID: workspaceID, Created: true}, nil
+	target.ID, target.WorkspaceID, target.Created = item.ID, workspaceID, true
+	return target, nil
 }
 
 // GetSession returns one session snapshot.

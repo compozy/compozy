@@ -8,12 +8,15 @@ import (
 	"bytes"
 	"encoding/json/v2"
 	"net/http"
+	"net/http/httptest"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -187,21 +190,58 @@ func TestDaemonComputerLiveResourcePlacement(t *testing.T) {
 		localWorkspace := registerPlacementProject(t, controller, "https://github.com/compozy/placement-fixture.git")
 		remoteWorkspace := registerPlacementProject(t, host, "git@github.com:compozy/placement-fixture.git")
 		controller.uds(t, http.MethodPatch, contract.ComputersPath+"/local", contract.PatchLocalComputerRequest{
-			LoadBalancing: new(true), LoadBalancingWeight: new(25),
-		}).expect(t, http.StatusOK, `"load_balancing_weight":25`)
+			LoadBalancing: new(true), LoadBalancingWeight: new(50),
+		}).expect(t, http.StatusOK, `"load_balancing_weight":50`)
 		controller.uds(t, http.MethodPatch, computerAPI(id), contract.PatchComputerRequest{
-			Weight: new(100),
-		}).expect(t, http.StatusOK, `"load_balancing_weight":100`)
+			Weight: new(50),
+		}).expect(t, http.StatusOK, `"load_balancing_weight":50`)
 
 		assertFixedHostResources(t, controller, contract.HostResourcesPath, f.clock.Now(), localHealthy)
 		assertFixedHostResources(t, controller, bridgeAPI(id, contract.HostResourcesPath), f.clock.Now(), remoteHealthy)
 
-		// Remote score (100 * 8 * 0.80 * 0.75 = 480) beats local score (25 * 8 * 0.75 * 0.75 = 112.5).
-		assertAutoComputerSession(t, controller, host, localWorkspace, remoteWorkspace, id)
-
-		// Higher load on the remote host (100 * 8 * 0.10 * 0.25 = 20) makes local win despite its lower weight.
-		remoteLoad.set(fixedHostLoadSnapshot(8, 0.90, 16*memGiB, 4*memGiB))
-		assertAutoComputerSession(t, controller, controller, localWorkspace, localWorkspace, computers.LocalID)
+		// IT-001. The two computers have equal preference, but only B has a free slot after the first create.
+		controller.uds(t, http.MethodPatch, contract.HostLimitsPath, contract.PatchHostLimitsRequest{AutomaticLimit: new(1)}).
+			expect(t, 200, `"effective":1`)
+		host.uds(t, http.MethodPatch, contract.HostLimitsPath, contract.PatchHostLimitsRequest{AutomaticLimit: new(2)}).
+			expect(t, 200, `"effective":2`)
+		assertAutoComputerSession(
+			t,
+			controller,
+			controller,
+			localWorkspace,
+			localWorkspace,
+			computers.LocalID,
+			"local_available",
+		)
+		remoteSession := assertAutoComputerSession(
+			t,
+			controller,
+			host,
+			localWorkspace,
+			remoteWorkspace,
+			id,
+			"local_full",
+		)
+		preview := controller.uds(
+			t,
+			http.MethodPost,
+			contract.ComputersPath+"/placement",
+			contract.ComputerPlacementRequest{Workspace: localWorkspace, AgentName: computerFixtureAgent},
+		)
+		preview.expect(t, http.StatusOK, "local_full")
+		makeFixtureSession(t, host, "")
+		queued := controller.uds(
+			t,
+			http.MethodPost,
+			controllerSessions,
+			contract.CreateSessionRequest{Workspace: localWorkspace, AgentName: computerFixtureAgent, Computer: "auto"},
+		)
+		queued.expect(t, http.StatusCreated, "all_full")
+		if got := authJSON[contract.SessionResponse](t, queued); got.ComputerID != computers.LocalID {
+			t.Fatalf("queue = %+v", got)
+		}
+		controller.uds(t, http.MethodPatch, contract.HostLimitsPath, contract.PatchHostLimitsRequest{AutomaticLimit: new(5)}).
+			expect(t, 200, "configured")
 
 		// AST-002: Auto considers live connectivity independently of a service warning.
 		remoteLoad.set(remoteHealthy)
@@ -223,7 +263,7 @@ func TestDaemonComputerLiveResourcePlacement(t *testing.T) {
 		}).expect(t, http.StatusOK, `"run_agents":false`)
 
 		reply := controller.uds(t, http.MethodPost, contract.ComputersPath+"/placement",
-			contract.ComputerPlacementRequest{Workspace: localWorkspace})
+			contract.ComputerPlacementRequest{Workspace: localWorkspace, AgentName: computerFixtureAgent})
 		reply.expect(t, http.StatusOK, string(id))
 		if placement := authJSON[contract.ComputerPlacementResponse](t, reply); placement.ComputerID != id ||
 			placement.WorkspaceID != remoteWorkspace {
@@ -235,6 +275,13 @@ func TestDaemonComputerLiveResourcePlacement(t *testing.T) {
 		assertPlacementRejected(t, controller, localWorkspace, id, "cpu_busy")
 		remoteLoad.set(fixedHostLoadSnapshot(8, 0.20, 16*memGiB, 512<<20))
 		assertPlacementRejected(t, controller, localWorkspace, id, "memory_busy")
+		controller.stop()
+		stored := host.uds(t, http.MethodGet, controllerSessions+"/"+remoteSession, nil)
+		stored.expect(t, 200, "local_full")
+		reason := authJSON[contract.SessionResponse](t, stored).Session.Placement
+		if reason == nil || reason.Limit != 1 || reason.Occupied != 1 || reason.FromComputerID != "" {
+			t.Fatalf("stored placement = %+v", reason)
+		}
 	})
 }
 
@@ -358,7 +405,7 @@ func assertPlacementRejected(
 ) {
 	t.Helper()
 	reply := controller.uds(t, http.MethodPost, contract.ComputersPath+"/placement",
-		contract.ComputerPlacementRequest{Workspace: workspace})
+		contract.ComputerPlacementRequest{Workspace: workspace, AgentName: computerFixtureAgent})
 	reply.expect(t, http.StatusConflict, "no_eligible_computer")
 	failure := authJSON[contract.ErrorPayload](t, reply)
 	if got := failure.Details[string(computers.LocalID)]; got != "local_execution_disabled" {
@@ -374,19 +421,20 @@ func assertAutoComputerSession(
 	controller, target daemonAccountFixture,
 	source, workspace string,
 	id remoteproto.ComputerID,
-) {
+	reason string,
+) string {
 	t.Helper()
 	preview := controller.uds(
 		t,
 		http.MethodPost,
 		contract.ComputersPath+"/placement",
 		contract.ComputerPlacementRequest{
-			Workspace: source,
+			Workspace: source, AgentName: computerFixtureAgent,
 		},
 	)
 	preview.expect(t, http.StatusOK, string(id))
 	placement := authJSON[contract.ComputerPlacementResponse](t, preview)
-	if placement.ComputerID != id || placement.WorkspaceID != workspace {
+	if placement.ComputerID != id || placement.WorkspaceID != workspace || placement.Reason != reason {
 		t.Fatalf("Auto preview = %+v, want %s in %s", placement, id, workspace)
 	}
 	created := controller.uds(t, http.MethodPost, controllerSessions, contract.CreateSessionRequest{
@@ -398,11 +446,13 @@ func assertAutoComputerSession(
 	})
 	created.expect(t, http.StatusCreated, "Auto placement")
 	result := authJSON[contract.SessionResponse](t, created)
-	if result.ComputerID != id || result.Session.WorkspaceID != workspace {
+	if result.ComputerID != id || result.Session.WorkspaceID != workspace || result.Session.Placement == nil ||
+		result.Session.Placement.Reason != reason {
 		t.Fatalf("Auto session = %+v, want %s in %s", result, id, workspace)
 	}
 	target.uds(t, http.MethodGet, controllerSessions+"/"+result.Session.ID, nil).
 		expect(t, http.StatusOK, "Auto placement")
+	return result.Session.ID
 }
 
 func configureComputerACP(t *testing.T, home string) {
@@ -618,10 +668,181 @@ func TestHostSlotOwnership(t *testing.T) {
 		create.ReservationID = ""
 		create.Placed = &contract.SessionPlacementInput{Reason: "all_full", Occupied: 1, Limit: 1}
 		first.uds(t, http.MethodPost, sessions, create).expect(t, http.StatusCreated, sessionID)
+		create.Placed.Cause = "memory_busy"
+		first.uds(t, http.MethodPost, sessions, create).expect(t, http.StatusBadRequest, "invalid_request")
+		create.Placed.Cause = ""
 		host.uds(t, http.MethodGet, contract.HostResourcesPath, nil).expect(t, http.StatusOK, `"occupied":1`)
 		first.uds(t, http.MethodDelete, release, nil).expect(t, http.StatusForbidden, "invalid_reservation")
+		// IT-002. Two verified controllers may use the same key independently.
+		other := second.uds(t, http.MethodPost, sessions, create)
+		other.expect(t, http.StatusCreated, "session")
+		if authJSON[contract.SessionResponse](t, other).Session.ID == sessionID {
+			t.Fatal("two devices shared a session key")
+		}
 		create.IdempotencyKey = "all-full"
 		first.uds(t, http.MethodPost, sessions, create).expect(t, http.StatusCreated, "session")
-		host.uds(t, http.MethodGet, contract.HostResourcesPath, nil).expect(t, http.StatusOK, `"occupied":2`)
+		host.uds(t, http.MethodGet, contract.HostResourcesPath, nil).expect(t, http.StatusOK, `"occupied":3`)
 	})
+}
+
+func TestAutomaticSessionDelivery(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep the target across lost replies and a change of transport [IT-002]", func(t *testing.T) {
+		t.Parallel()
+		var drop, offline atomic.Bool
+		var sends atomic.Int32
+		first := make(chan string, 2)
+		lab := newMoveDaemonLab(t, t.TempDir(), func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != controllerSessions {
+					next.ServeHTTP(w, r)
+					return
+				}
+				sends.Add(1)
+				if offline.Load() {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				}
+				if !drop.Swap(false) {
+					next.ServeHTTP(w, r)
+					return
+				}
+				rec := httptest.NewRecorder()
+				next.ServeHTTP(rec, r)
+				var created contract.SessionResponse
+				if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil || rec.Code != http.StatusCreated {
+					t.Errorf("target status %d, %v", rec.Code, err)
+				}
+				first <- created.Session.ID
+				w.WriteHeader(http.StatusCreated)
+			})
+		}, placementLabOptions())
+		preferPlacementTarget(t, &lab)
+		lab.target.uds(t, http.MethodPatch, contract.HostLimitsPath, contract.PatchHostLimitsRequest{AutomaticLimit: new(1)}).
+			expect(t, 200, "effective")
+		req := contract.CreateSessionRequest{
+			Workspace:      lab.sourceWorkspace,
+			AgentName:      computerFixtureAgent,
+			Computer:       "auto",
+			IdempotencyKey: "lost",
+			Name:           "Only once",
+		}
+		drop.Store(true)
+		lab.source.uds(t, http.MethodPost, controllerSessions, req).expect(t, 503, "session_create_unconfirmed")
+		var id string
+		select {
+		case id = <-first:
+		case <-time.After(time.Second):
+			t.Fatal("target did not receive the create")
+		}
+		if id == "" {
+			t.Fatal("target did not accept the create")
+		}
+		offline.Store(true)
+		lab.source.request(t, http.MethodPost, controllerSessions, req).expect(t, 503, "session_create_unconfirmed")
+		offline.Store(false)
+		// Discard one client response. The next retry must still resolve the original ID on B.
+		lab.source.request(t, http.MethodPost, controllerSessions, req).expect(t, 201, id)
+		lab.source.uds(t, http.MethodPost, controllerSessions, req).expect(t, 201, id)
+		lab.target.uds(t, http.MethodGet, contract.HostResourcesPath, nil).expect(t, 200, `"occupied":1`)
+		req.IdempotencyKey = ""
+		req.Name = "No replay"
+		lab.target.uds(t, http.MethodPatch, contract.HostLimitsPath, contract.PatchHostLimitsRequest{AutomaticLimit: new(3)}).
+			expect(t, 200, "effective")
+		before := sends.Load()
+		drop.Store(true)
+		reply := lab.source.uds(t, http.MethodPost, controllerSessions, req)
+		reply.expect(t, 503, "session_create_unconfirmed")
+		if sends.Load() != before+1 || !bytes.Contains(reply.body, []byte("sessions")) {
+			t.Fatalf("unkeyed sends = %d, reply = %s", sends.Load()-before, reply.body)
+		}
+	})
+	t.Run(
+		"Should wait for origin on the target and report the last fetched commit offline [IT-003]",
+		func(t *testing.T) {
+			t.Parallel()
+			lab := newMoveDaemonLab(t, t.TempDir(), nil, placementLabOptions())
+			preferPlacementTarget(t, &lab)
+			runMoveGit(
+				t,
+				lab.sourceProject,
+				"-c",
+				"user.name=Test",
+				"-c",
+				"user.email=test@example.test",
+				"commit",
+				"--allow-empty",
+				"-m",
+				"new default",
+			)
+			runMoveGit(t, lab.sourceProject, "push", lab.originRepo, "HEAD:refs/heads/main")
+			head := strings.TrimSpace(runMoveGit(t, lab.sourceProject, "rev-parse", "HEAD"))
+			var delayed atomic.Bool
+			slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if !delayed.Swap(true) {
+					select {
+					case <-r.Context().Done():
+						return
+					case <-time.After(40 * time.Second):
+					}
+				}
+				lab.origin.Config.Handler.ServeHTTP(w, r)
+			}))
+			t.Cleanup(slow.Close)
+			runMoveGit(t, lab.targetProject, "remote", "set-url", "origin", slow.URL+fixtureMoveOriginPath)
+			client := *lab.source.udsClient
+			client.Timeout = 90 * time.Second
+			for _, name := range []string{"slow-fetch", "offline-fetch"} {
+				offline := name == "offline-fetch"
+				if offline {
+					slow.Close()
+				}
+				runtime := &contract.PlacementRuntime{Provider: acpmock.ProviderName}
+				checkout := &contract.NewSessionWorktreeRequest{Name: name}
+				preview := contract.ComputerPlacementRequest{
+					Workspace:        lab.sourceWorkspace,
+					AgentName:        computerFixtureAgent,
+					PlacementRuntime: runtime,
+					NewWorktree:      checkout,
+				}
+				lab.source.uds(t, http.MethodPost, contract.ComputersPath+"/placement", preview).
+					expect(t, 200, string(lab.targetID))
+				req := contract.CreateSessionRequest{
+					Workspace:        preview.Workspace,
+					AgentName:        preview.AgentName,
+					PlacementRuntime: runtime,
+					NewWorktree:      checkout,
+					Computer:         "auto",
+					IdempotencyKey:   name,
+				}
+				reply := accountDaemonRequest(t, &client, http.MethodPost, "http://localhost"+controllerSessions, req)
+				reply.expect(t, http.StatusCreated, head)
+				created := authJSON[contract.SessionResponse](t, reply)
+				p := created.Session.Placement
+				if !delayed.Load() || created.ComputerID != lab.targetID || p == nil || p.StartingCommit != head ||
+					(p.FetchWarning != "") != offline {
+					t.Fatalf("session placement = %+v", p)
+				}
+				lab.source.uds(t, http.MethodPost, controllerSessions, req).expect(t, 201, created.Session.ID)
+			}
+		},
+	)
+}
+
+func placementLabOptions() moveLabOptions {
+	sample := fixedHostLoadSnapshot(8, 0.20, 16<<30, 12<<30)
+	return moveLabOptions{
+		daemonOptions: []daemon.Option{daemon.WithHostLoadSnapshotSource(newFixedHostLoadSource(time.Now, sample))},
+	}
+}
+
+func preferPlacementTarget(t *testing.T, lab *moveDaemonLab) {
+	t.Helper()
+	local := contract.PatchLocalComputerRequest{LoadBalancing: new(true), LoadBalancingWeight: new(50)}
+	lab.source.uds(t, http.MethodPatch, contract.ComputersPath+"/local", local).
+		expect(t, 200, "load_balancing")
+	lab.source.uds(t, http.MethodPatch, computerAPI(lab.targetID), contract.PatchComputerRequest{Weight: new(100)}).
+		expect(t, 200, "load_balancing_weight")
+	lab.target.uds(t, http.MethodPatch, contract.HostLimitsPath, contract.PatchHostLimitsRequest{AutomaticLimit: new(3)}).
+		expect(t, 200, "configured")
 }

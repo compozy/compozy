@@ -74,6 +74,7 @@ type HostReservationConflict struct {
 }
 
 type SessionPlacementInput struct {
+	Cause        string `json:"cause,omitempty"`
 	Reason       string `json:"reason"`
 	Occupied     int    `json:"occupied"`
 	Limit        int    `json:"limit"`

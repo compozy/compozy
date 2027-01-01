@@ -12,6 +12,7 @@ import (
 )
 
 type sessionInfoRow struct {
+	placementJSON                       string
 	annotation                          sessionAnnotationColumns
 	annotationIntent                    sql.NullString
 	session                             store.SessionInfo
@@ -104,6 +105,11 @@ func (s *sessionInfoScanner) scan(scanner rowScanner) (store.SessionInfo, error)
 	session.StopActor = row.stopActor.String
 	session.Annotation = row.annotation.value()
 	session.AnnotationIntent = row.annotationIntent.String
+	if row.placementJSON != "" {
+		if err := json.Unmarshal([]byte(row.placementJSON), &session.ComputerPlacement); err != nil {
+			return store.SessionInfo{}, fmt.Errorf("store: decode placement: %w", err)
+		}
+	}
 	if row.name.Valid {
 		session.Name = row.name.String
 	}
@@ -352,7 +358,7 @@ func (row *sessionInfoRow) identityAndRuntimeDestinations() []any {
 		&row.session.StartedBy.SessionID,
 		&row.session.StartedBy.WorkspaceID,
 		&row.session.StartedBy.ProfileID,
-		&row.session.StartedBy.Title,
+		&row.session.StartedBy.Title, &row.placementJSON,
 		&row.session.EffectiveWorkspaceAccess,
 		&row.session.ID,
 		&row.session.ProfileID,

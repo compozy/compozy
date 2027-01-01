@@ -14958,6 +14958,7 @@ export interface components {
     };
     ComputerPlacementResponse: {
       candidates: components["schemas"]["ComputerPlacementCandidate"][];
+      cause?: string;
       computer_id: string;
       message: string;
       name: string;
@@ -24903,6 +24904,7 @@ export interface components {
       workspace_paths_mode?: string;
     };
     SessionPlacement: {
+      cause?: string;
       fetch_warning?: string;
       from_computer: string;
       from_computer_id?: string;
@@ -24913,6 +24915,7 @@ export interface components {
       starting_commit?: string;
     };
     SessionPlacementInput: {
+      cause?: string;
       from_computer: string;
       limit: number;
       occupied: number;
@@ -47860,7 +47863,10 @@ export interface operations {
   };
   previewComputerPlacement: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
       header?: never;
       path?: never;
       cookie?: never;

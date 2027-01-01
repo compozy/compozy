@@ -6,6 +6,7 @@
         "disable",
         "enable",
         "list",
+        "placement",
         "remove",
         "rename",
         "routes",

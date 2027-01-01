@@ -172,8 +172,8 @@ func sdkGoSample(operation spec.OperationSpec, kind, body string) string {
 	if body != "" {
 		arguments = append(arguments, body)
 	}
-	if operation.OperationID == "listWorkspaces" {
-		method = "ListWorkspacesWithParams"
+	if operation.OperationID == "listWorkspaces" || operation.OperationID == "previewComputerPlacement" {
+		method += "WithParams"
 	}
 	call := fmt.Sprintf("c.%s(%s)", method, strings.Join(arguments, ", "))
 	if kind == sdkKindSSE {

@@ -16,6 +16,7 @@ import (
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/uilocale"
 )
 
 type ComputersService interface {
@@ -216,8 +217,12 @@ func (h *BaseHandlers) computerResult(c *gin.Context, status int, body any, err 
 		if errors.Is(err, computers.ErrOffline) || errors.Is(err, computers.ErrResponseTimeout) {
 			ginutil.ExpectFailure(c)
 		}
+		message := fault.Message
+		if fault.Details[computers.AutoPlacement] == "load_balancing_disabled" {
+			message = uilocale.FromRequest(c.Request).Text("native_placement_disabled")
+		}
 		c.AbortWithStatusJSON(FailureStatus(c, fault.Status, err), contract.ErrorPayload{
-			Code: fault.Code, Error: fault.Message, Details: fault.Details,
+			Code: fault.Code, Error: message, Details: fault.Details,
 		})
 		return
 	}

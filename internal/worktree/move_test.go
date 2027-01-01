@@ -806,6 +806,34 @@ func TestMoveBundlePrerequisites(t *testing.T) {
 	)
 }
 
+func TestPlacementBase(t *testing.T) {
+	t.Parallel()
+	t.Run("Should pin the latest default branch and retain it after a failed fetch [IT-003]", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		f.git(f.source, "branch", "-m", "main")
+		f.git(f.source, "commit", "--allow-empty", "-m", "new default branch commit")
+		want := f.git(f.source, "rev-parse", "HEAD")
+		remote := filepath.Join(f.root, "origin.git")
+		f.git(f.root, "clone", "--bare", "--no-local", f.source, remote)
+		f.git(remote, "update-server-info")
+		server := httptest.NewServer(http.FileServer(http.Dir(remote)))
+		t.Cleanup(server.Close)
+		f.git(f.target, "remote", "set-url", "origin", server.URL)
+		service := f.service(f.runner, config.DefaultWorktreesConfig(), WithMoveLoopbackHTTPForTests())
+		for _, offline := range []bool{false, true} {
+			if offline {
+				server.Close()
+				f.git(f.target, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+			}
+			sha, warning, err := service.PlacementBase(t.Context(), f.ws.ID, testWorktreeProfileID)
+			if err != nil || warning != offline || sha != want {
+				t.Fatalf("offline %t: commit %s, warning %t, error %v", offline, sha, warning, err)
+			}
+		}
+	})
+}
+
 func TestMoveRawBytes(t *testing.T) {
 	t.Parallel()
 	t.Run("Should preserve CRLF and staged and unstaged filter bytes across Git settings", func(t *testing.T) {

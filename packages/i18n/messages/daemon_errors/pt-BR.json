@@ -1,4 +1,5 @@
 {
+    "daemon_errors_session_create_unconfirmed": "O computador não confirmou a nova sessão. Consulte as sessões dele antes de tentar novamente.",
     "daemon_errors_provider_proxy_status": "Verifique o estado do proxy dos provedores.",
     "daemon_errors_provider_proxy_checking": "Verificando o proxy dos provedores.",
     "daemon_errors_provider_proxy_management_key_missing": "O proxy dos provedores não tem chave de gerenciamento. Adicione a chave de gerenciamento para testar contas e ver os limites.",

@@ -9,6 +9,13 @@ import (
 	"strings"
 )
 
+// PreviewSessionRewindParams carries the path, query, and header parameters.
+type PreviewSessionRewindParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Profile     *string `url:"profile"`
+}
+
 // PreviewSessionRewind Preview discarded messages. Only the file plan and recovery details require files:read.
 func (c *Client) PreviewSessionRewind(ctx context.Context, params PreviewSessionRewindParams, body SessionRewindPreviewRequest) (*SessionRewindPreviewResponse, error) {
 	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/rewind/preview"

@@ -16,10 +16,18 @@ import (
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 // sessionCreateReplayTTL is how long a repeated create request gets the first session.
 const sessionCreateReplayTTL = 10 * time.Minute
+
+func sessionCreateTTL(forwarded bool) time.Duration {
+	if forwarded {
+		return sessionCreateReplayTTL + worktree.MoveProjectTimeout
+	}
+	return sessionCreateReplayTTL
+}
 
 var errSessionCreateKeyReused = errors.New("api: idempotency key belongs to another create request")
 
@@ -94,14 +102,20 @@ func (r *sessionCreateReplays) reserve(
 }
 
 // settle publishes the session of the owner. Without a session the key is free again.
-func (r *sessionCreateReplays) settle(key sessionCreateKey, info *session.Info, folderID string, now time.Time) {
+func (r *sessionCreateReplays) settle(
+	key sessionCreateKey,
+	info *session.Info,
+	folderID string,
+	now time.Time,
+	ttl time.Duration,
+) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	entry := r.entries[key]
 	if info == nil {
 		delete(r.entries, key)
 	} else {
-		entry.sessionID, entry.folderID, entry.expiresAt = info.ID, folderID, now.Add(sessionCreateReplayTTL)
+		entry.sessionID, entry.folderID, entry.expiresAt = info.ID, folderID, now.Add(ttl)
 	}
 	close(entry.done)
 }
@@ -123,6 +137,7 @@ func (h *BaseHandlers) claimSessionCreate(
 	req contract.CreateSessionRequest,
 	computerID remoteproto.ComputerID,
 ) (settle func(*session.Info, string), claimed bool) {
+	forwarded := req.Placed != nil || req.ReservationID != ""
 	req.ReservationID, req.Placed = "", nil
 	id := strings.TrimSpace(req.IdempotencyKey)
 	if id == "" {
@@ -130,9 +145,11 @@ func (h *BaseHandlers) claimSessionCreate(
 	}
 	ctx := c.Request.Context()
 	key := sessionCreateKey{profileID: profileID, id: id}
-	if principal, linked := remotehost.PrincipalFromContext(ctx); linked {
+	principal, linked := remotehost.PrincipalFromContext(ctx)
+	if linked {
 		key.deviceID = principal.DeviceID
 	}
+	ttl := sessionCreateTTL(forwarded && linked)
 	for {
 		entry, owner, err := h.sessionCreates.claim(ctx, key, req, h.nowUTC())
 		if errors.Is(err, errSessionCreateKeyReused) {
@@ -148,7 +165,7 @@ func (h *BaseHandlers) claimSessionCreate(
 		}
 		if owner {
 			return func(info *session.Info, folderID string) {
-				h.sessionCreates.settle(key, info, folderID, h.nowUTC())
+				h.sessionCreates.settle(key, info, folderID, h.nowUTC(), ttl)
 			}, true
 		}
 		info, err := h.Sessions.Status(ctx, entry.sessionID)
@@ -159,6 +176,11 @@ func (h *BaseHandlers) claimSessionCreate(
 		if err != nil {
 			h.respondError(c, StatusForSessionError(err), err)
 			return nil, false
+		}
+		if forwarded {
+			h.sessionCreates.mu.Lock()
+			entry.expiresAt = h.nowUTC().Add(ttl)
+			h.sessionCreates.mu.Unlock()
 		}
 		h.respondCreatedSession(c, info, entry.folderID, computerID)
 		return nil, false

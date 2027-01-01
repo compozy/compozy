@@ -34,6 +34,13 @@ func upsertSessionParams(record *sessionCatalogRecord) (sqlcgen.UpsertSessionPar
 		selectedACPOptionsJSON,
 		record.activityJSON,
 	)
+	if session.ComputerPlacement.Reason != "" {
+		data, err := json.Marshal(session.ComputerPlacement)
+		if err != nil {
+			return sqlcgen.UpsertSessionParams{}, fmt.Errorf("store: encode placement: %w", err)
+		}
+		params.PlacementJson = string(data)
+	}
 	applySessionCatalogLineage(&params, record)
 	if err := applySessionRegistrationAnnotation(&params, &session); err != nil {
 		return sqlcgen.UpsertSessionParams{}, err

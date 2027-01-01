@@ -2,22 +2,26 @@ package cli
 
 import (
 	"context"
-
 	"net/http"
 	"net/url"
-
 	"strconv"
+	"time"
 
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 func (c *daemonClient) CreateSession(ctx context.Context, request CreateSessionRequest) (SessionRecord, error) {
 	var response struct {
 		Session SessionRecord `json:"session"`
 	}
-	if err := c.doJSON(ctx, http.MethodPost, "/api/sessions", nil, request, &response); err != nil {
+	var wait time.Duration
+	if request.NewWorktree != nil {
+		wait = worktree.MoveProjectTimeout
+	}
+	if err := c.doJSONWithWait(ctx, wait, http.MethodPost, "/api/sessions", nil, request, &response); err != nil {
 		return SessionRecord{}, err
 	}
 	return response.Session, nil

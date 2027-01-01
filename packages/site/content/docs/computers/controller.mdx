@@ -61,7 +61,22 @@ Enable `computers.load_balancing` on the controller and register the same Git re
 New linked computers start at **Manual only**, including computers added through SSH. This computer defaults to **Normal**. Existing preferences stay the same.
 Each reservation, start, or active turn uses one slot. Idle sessions and agents that only wait for their subagents use no automatic slots.
 
-Auto considers enabled, connected computers that have a workspace for the repository. For samples up to 15 seconds old, a computer needs CPU utilization below 95% and available memory above 5%. The score multiplies the preference weight, logical CPU count, unused CPU share, and available memory share. If every eligible computer lacks a fresh, complete sample, the highest weight wins. Ties in that fallback favor this computer, then sort by name.
+Run `compozy computer placement --workspace <name-or-id>` to see the choice, reason and slots on each computer.
+The preview reserves no slot. Creation checks capacity again.
+
+Auto requires the same repository, agent and requested runtime.
+Among computers with free slots, the highest preference wins. At equal preference, this computer comes first.
+Then Auto compares the occupied share, the number of free slots and the name. A lower share and more free slots win.
+
+Auto skips linked computers without `placement/1` or without an answer in two seconds.
+It also skips computers on battery, with less than 10 GB free or with CPU load at or above 95%.
+The same rule applies at or below 5% free memory. An unknown reading does not exclude a computer.
+These conditions count as full here. If all candidates are full, the session enters the normal queue here.
+If this computer cannot run the project, Auto chooses the candidate with the lowest occupied share.
+
+With `new_worktree`, the destination fetches the default branch from `origin`. This can take several minutes.
+If the fetch fails, the session uses the last fetched commit. See `starting_commit` and `fetch_warning` in `session.placement`.
+An existing worktree, folder or parent session keeps the work on its computer.
 
 An SSH computer with a live connection remains eligible when a service warning appears in its status.
 
@@ -130,8 +145,15 @@ For operator tool calls, inspect `descriptor.remote_scope` in the tool catalog. 
 | `DELETE /api/host/reservations/{id}`               | Only the device that made the reservation can release the unused slot.                                                                                      |
 | `PATCH /api/computers/local`                       | Updates `run_agents`, `load_balancing`, or `load_balancing_weight` on the controller. `GET /api/computers` returns these values in `local`.                 |
 | `PATCH /api/computers/{id}`                        | Updates `load_balancing_weight`, `enabled`, or `name` for an added computer. A `name` change renames the computer on your account before it is stored here. |
-| `POST /api/computers/placement`                    | Resolves a draft's `workspace` to `{computer_id, name, workspace_id}`. Pass `project_computer_id` when the draft workspace belongs to a linked computer.    |
-| `POST /api/sessions` with `computer` set to `auto` | Resolves placement again and creates the session in the selected workspace. The response includes `computer_id`.                                            |
+| `POST /api/computers/placement`                    | Returns the choice, `reason`, optional `cause`, `message` and `candidates`.                                                                                 |
+| `POST /api/sessions` with `computer` set to `auto` | Returns `computer_id` and the original decision in `session.placement`.                                                                                     |
+
+Use the same `profile`, `workspace`, `project_computer_id`, `agent_name` and `placement_runtime` for preview and create.
+The `placement_runtime` field specifies the provider and model for selection. The first prompt sets the session runtime.
+After a lost response, repeat the same request with the same `idempotency_key` within ten minutes.
+The controller keeps the destination even if the load changes. An unreachable destination returns `503 session_create_unconfirmed`.
+A restart of either daemon ends this guarantee. Without a key, inspect existing sessions before another attempt.
+A reservation that does not belong to the device returns `403 invalid_reservation`.
 
 When Auto has no eligible computer, placement returns `409 no_eligible_computer` with reason codes in `details`, keyed by computer ID when the controller can evaluate the project.
 

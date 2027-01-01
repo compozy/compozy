@@ -1,0 +1,21 @@
+{
+    "native_placement_disabled": "Load balancing is off. Turn it on in Settings → Computers or set computers.load_balancing.",
+    "native_placement_local_available": "This computer has room ({occupied} of {limit} agents).",
+    "native_placement_preferred_computer": "{computer} is set to Prefer.",
+    "native_placement_local_full": "This computer is at its automatic limit ({occupied} of {limit} agents).",
+    "native_placement_local_pressure": "This computer has high CPU load.",
+    "native_placement_local_memory": "This computer is low on memory.",
+    "native_placement_local_execution_disabled": "Running agents on this computer is off.",
+    "native_placement_all_full": "All computers are at their automatic limit.",
+    "native_placement_no_other_computer": "No other computer can run this now.",
+    "native_placement_local_on_battery": "This computer runs on battery.",
+    "native_placement_local_low_disk": "This computer has little free disk space.",
+    "native_placement_named": "Selected by name.",
+    "native_placement_shared_checkout": "It uses this checkout.",
+    "native_placement_local_checkout_state": "This checkout has a merge or rebase in progress.",
+    "native_placement_local_resource": "It uses a worktree, folder or parent session of this computer.",
+    "native_placement_not_permitted": "This session cannot use other computers.",
+    "native_placement_fetch_warning": "Could not update from origin.",
+    "native_placement_unconfirmed": "{computer} did not confirm the new session. Try again to get the same session.",
+    "native_placement_unconfirmed_without_key": "{computer} did not confirm the new session. It can exist. Look at the sessions of {computer} before you try again."
+}

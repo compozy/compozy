@@ -334,6 +334,9 @@ func (c *daemonClient) doRequestWithReaderAndClient(
 		return nil, wrapCLIError("cli: build %s %s request", err, options.Method, options.Path)
 	}
 	req.Header.Set("User-Agent", defaultUserAgentName)
+	if req.URL.Path == "/api/computers/placement" && usePortuguese() {
+		req.Header.Set("Accept-Language", cliPortuguese)
+	}
 	maps.Copy(req.Header, options.Headers)
 	if options.ContentLength > 0 {
 		req.ContentLength = options.ContentLength

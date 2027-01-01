@@ -1,0 +1,21 @@
+{
+    "native_placement_disabled": "O balanceamento de carga está desativado. Ative em Configurações → Computadores ou defina computers.load_balancing.",
+    "native_placement_local_available": "Este computador tem espaço ({occupied} de {limit} agents).",
+    "native_placement_preferred_computer": "{computer} tem preferência.",
+    "native_placement_local_full": "Este computador atingiu o limite automático ({occupied} de {limit} agents).",
+    "native_placement_local_pressure": "A carga de CPU deste computador está alta.",
+    "native_placement_local_memory": "Este computador tem pouca memória livre.",
+    "native_placement_local_execution_disabled": "A execução de agents neste computador está desativada.",
+    "native_placement_all_full": "Todos os computadores atingiram o limite automático.",
+    "native_placement_no_other_computer": "Nenhum outro computador pode executar este trabalho agora.",
+    "native_placement_local_on_battery": "Este computador usa a bateria.",
+    "native_placement_local_low_disk": "Este computador tem pouco espaço livre em disco.",
+    "native_placement_named": "Selecionado pelo nome.",
+    "native_placement_shared_checkout": "Usa este checkout.",
+    "native_placement_local_checkout_state": "Este checkout tem um merge ou rebase em andamento.",
+    "native_placement_local_resource": "Usa um worktree, uma pasta ou uma sessão pai deste computador.",
+    "native_placement_not_permitted": "Esta sessão não pode usar outros computadores.",
+    "native_placement_fetch_warning": "Não foi possível atualizar a partir de origin.",
+    "native_placement_unconfirmed": "{computer} não confirmou a nova sessão. Tente novamente para obter a mesma sessão.",
+    "native_placement_unconfirmed_without_key": "{computer} não confirmou a nova sessão. Ela pode existir. Consulte as sessões de {computer} antes de tentar novamente."
+}

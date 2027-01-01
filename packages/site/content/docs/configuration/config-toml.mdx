@@ -3407,6 +3407,10 @@ The daemon divides the logical CPU count by two. It also subtracts 4 GiB from to
 It rounds both results down and uses the lower value, between 1 and 12. If memory is unknown, only the CPU count applies.
 A positive `limits.max_concurrent_agents` caps both the calculated and configured limits. Changes to `automatic_limit` apply immediately.
 
+At equal preference, Auto uses this computer while it has free slots.
+If all candidates are full, the session enters the normal queue. A named computer also uses its normal queue.
+Run `compozy computer placement --workspace <name-or-id>` before you create the session.
+
 Manage a linked computer's weight through its controller entry. See [Place new sessions automatically](/docs/computers/controller#place-new-sessions-automatically).
 
 ## `[remote.push]`

@@ -101,6 +101,7 @@ type Server struct {
 	account               core.AccountService
 	remote                core.RemoteHostService
 	computers             core.ComputersService
+	sessionCreateRegistry *core.SessionCreateRegistry
 	credentials           *credential.Engine
 	credentialSources     credential.Connections
 	moveCoordinator       *sessionmove.Coordinator
