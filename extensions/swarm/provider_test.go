@@ -549,15 +549,24 @@ func TestStart(t *testing.T) {
 			t.Fatal(err)
 		}
 		h.onRequest = func(method sdk.HostAPIMethod, _, out any) (bool, error) {
-			if method == sdk.HostAPIMethodWorktreesGet {
+			switch method {
+			case sdk.HostAPIMethodWorktreesGet:
 				out.(*contracts.WorktreesGetResult).ID = "wt-next"
 				return true, nil
+			case sdk.HostAPIMethodSessionsUsage:
+				// Interrupt the start after the lead receives the new annotation.
+				return true, errInterrupted
+			default:
+				return false, nil
 			}
-			return true, errInterrupted
 		}
 		in := startInput{Objective: "Second run", RequestID: "second", LandingWorktreeID: "wt-next"}
 		if _, err := p.start(ctx, c, in); !errors.Is(err, errInterrupted) {
 			t.Fatal(err)
+		}
+		pending := h.annotations[c.caller.SessionID]
+		if pending.Key == "" || pending.Key == prior.SwarmID || !isSwarmLead(pending.Key, pending) {
+			t.Fatalf("pending lead annotation = %+v", pending)
 		}
 		cancel := finishInput{Summary: "Cancel reservation", Outcome: outcomeCancelled}
 		if _, err := p.finishOrCancelStart(ctx, c, cancel); err != nil {
