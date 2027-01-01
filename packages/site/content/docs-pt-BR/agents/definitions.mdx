@@ -22,6 +22,34 @@ A definição de um agente informa ao CompozyOS qual agente iniciar e qual promp
   aparecem em uma lista separada para ajudar a evitar erros de inicialização.
 </OperatorNote>
 
+## Como importar um agente de outro aplicativo
+
+Só uma pessoa pode importar agentes do Hermes, OpenClaw ou OpenBot. O daemon lê os dados do computador selecionado.
+
+1. Execute `compozy agent import` para listar os agentes disponíveis.
+2. Se houver vários agentes no aplicativo, use `--source <id>` com o ID da lista.
+3. Leia o texto da prévia em JSON. Confira as linhas omitidas e o motivo de cada exclusão.
+4. Use `--yes` para importar a seleção inicial. Sem essa opção, o comando só mostra a prévia.
+
+```bash
+compozy agent import --from hermes --dry-run -o json
+compozy agent import --from hermes --yes
+```
+
+Para os outros aplicativos, use `--from openclaw` ou `--from openbot`. Se o nome já existir, escolha outro com `--name`.
+
+O CompozyOS omite linhas com segredos detectados. Ele exclui credenciais, permissões, canais, histórico de conversas e configurações do provider.
+Confira se o texto restante contém dados sensíveis. Uma nota que começa com `[rule]` entra como nota comum.
+A prévia seleciona as notas mais recentes que cabem na memória. Itens suspeitos exigem revisão. Uma skill com risco crítico fica bloqueada.
+
+A importação cria uma definição global. Nenhuma instância inicia. O Heartbeat fica desligado e as rotinas ficam pausadas.
+O aplicativo de origem ainda pode executar as mesmas rotinas. Confira o aplicativo antes de ativar uma rotina.
+Se uma rotina falhar, o resultado indica a falha e mantém o agente. Outra importação usa `import.json` para ignorar os itens já importados.
+
+Por HTTP ou UDS, consulte `GET /api/agent-imports/sources`. Envie o `source_id` escolhido para `POST /api/agent-imports/plans`.
+Em `POST /api/agent-imports/plans/{id}/apply`, envie o `digest` do plano e os IDs dos itens em `selection`.
+Os planos expiram em 30 minutos. Para cancelar, descarte o plano. Se receber `409 import_changed`, revise o novo `plan` antes de aplicar.
+
 ## Arquivo mínimo válido
 
 ```yaml

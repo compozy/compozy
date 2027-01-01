@@ -29,6 +29,34 @@ when it starts a session.
   can avoid writing definitions that fail at startup.
 </OperatorNote>
 
+## Import an agent from another app
+
+Only a person can import agents from Hermes, OpenClaw or OpenBot. The daemon reads the selected computer.
+
+1. Run `compozy agent import` to list available agents.
+2. Preview one agent. If the app has several agents, add `--source <id>` with the ID from the list.
+3. Read the text in the JSON preview. Check the omitted lines and the reason for each exclusion.
+4. Use `--yes` to import the default selection. Without it, the command only shows the preview.
+
+```bash
+compozy agent import --from hermes --dry-run -o json
+compozy agent import --from hermes --yes
+```
+
+Use `--from openclaw` or `--from openbot` for the other apps. If a name is in use, choose another with `--name`.
+
+CompozyOS omits lines with detected secrets. It excludes credentials, permissions, channels, chat history and provider settings.
+Review the remaining text for sensitive information. A note that starts with `[rule]` becomes an ordinary note.
+The preview selects the newest notes that fit. Suspicious items require review. You cannot select a critical skill.
+
+The import creates a global definition. It does not start an instance. Heartbeat stays off and routines stay paused.
+The original app can still run the same routines. Check that app before you enable a routine.
+If a routine fails, the result lists it and keeps the agent. A repeat import uses `import.json` to skip imported items.
+
+For HTTP or UDS, read `GET /api/agent-imports/sources`. Send the chosen `source_id` to `POST /api/agent-imports/plans`.
+Send the plan `digest` and the selected item IDs in `selection` to `POST /api/agent-imports/plans/{id}/apply`.
+Plans expire after 30 minutes. To cancel, discard the plan. If you receive `409 import_changed`, review the new `plan` before you apply it.
+
 ## Minimal valid file
 
 ```yaml

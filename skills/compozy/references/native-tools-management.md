@@ -93,6 +93,10 @@ This includes routine suggestions from a first task. Direct the person to the su
 
 Only a person can use `first-task` and `/api/first-tasks`. No native tool starts a first task.
 
+Only a person can use `compozy agent import` and `/api/agent-imports`. No native tool can list sources, preview or apply an import.
+For Hermes, OpenClaw or OpenBot, direct the person to `compozy agent import --from hermes --dry-run` with the applicable app name.
+The person can use `--yes` after review. Imported routines stay paused. The original app can still run them.
+
 Use `compozy__automation_precheck_test` with `job_id` to test a saved job check. The test preserves the source position.
 Inspect `result`, `checked` and `change_count`. Run history groups quiet checks with `quiet_count` and `quiet_since`.
 Job create and update accept `precheck` with `kind`, `with`, optional `filter` and optional `run_on_first`.
