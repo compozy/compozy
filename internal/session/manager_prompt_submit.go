@@ -217,6 +217,7 @@ func (m *Manager) submitPromptInReservedSlot(
 	pumpStarted := false
 	defer func() {
 		if !pumpStarted {
+			m.finishRestartNotes(ctx, turnState, false)
 			m.settleTurnCheckpoint(turnState.checkpoint)
 		}
 	}()

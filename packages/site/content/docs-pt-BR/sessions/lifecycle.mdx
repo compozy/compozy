@@ -211,6 +211,12 @@ Uma sessão que você parou permanece parada.
 Um turno elegível continua automaticamente se a interrupção ocorreu menos de 24 horas antes da inicialização.
 Uma continuação pendente aparece como **Aguardando**. Se a continuação falhar, a sessão mostra **Interrompida** e o motivo.
 
+No próximo turno, inclusive em uma continuação, o agente recebe uma nota com as mudanças desde o último turno concluído.
+A nota lista terminais encerrados, processos ativos com seus PIDs e portas conhecidas e pedidos de permissão cancelados.
+A nota por si só não inicia um turno. Um monitor de terminal pode reativar o agente.
+Quando o CompozyOS coloca o aviso do monitor na fila, a nota omite esse terminal.
+Se o turno falhar ou parar antes da conclusão, o próximo turno recebe a nota novamente.
+
 Após `compozy daemon stop`, confira o turno anterior antes de continuar.
 Verifique os efeitos de ferramentas que não retornaram um resultado.
 

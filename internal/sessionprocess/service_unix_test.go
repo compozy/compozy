@@ -551,3 +551,30 @@ func startTerminationHelper(t *testing.T, sessionID string) *terminationHelper {
 	}
 	return helper
 }
+
+func TestRestartSurvivorIdentity(t *testing.T) {
+	t.Parallel()
+	t.Run("Should reject a reused PID or another terminal run (UT-023)", func(t *testing.T) {
+		t.Parallel()
+		at := time.Unix(1_800_000_000, 0)
+		ref := sessionprocess.Survivor{PID: 4356, StartedAt: at, KernelToken: "token", TerminalRun: "term-a:1"}
+		p := sessionprocess.Process{
+			PID: ref.PID, StartedAt: at, KernelToken: ref.KernelToken, TerminalRun: ref.TerminalRun,
+		}
+		if !ref.Matches(&p) {
+			t.Fatal("the original process did not match")
+		}
+		p.StartedAt = at.Add(time.Second)
+		if ref.Matches(&p) {
+			t.Fatal("a reused PID matched")
+		}
+		p.StartedAt, p.TerminalRun = at, "term-a:2"
+		if ref.Matches(&p) {
+			t.Fatal("another run matched")
+		}
+		p.TerminalRun, p.KernelToken = ref.TerminalRun, "new-token"
+		if ref.Matches(&p) {
+			t.Fatal("another kernel token matched")
+		}
+	})
+}
