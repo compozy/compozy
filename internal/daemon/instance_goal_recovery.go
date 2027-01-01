@@ -263,9 +263,14 @@ func (s *daemonLoopAPIService) stopArchivedGoal(ctx context.Context, instance ag
 	if err != nil {
 		return err
 	}
+	actor.ReadScope = actorpkg.ReadScope{ProfileID: instance.ProfileID}
 	run, err := s.persistence.GetLoopRun(ctx, looppkg.WorkspaceID(instance.WorkspaceID), looppkg.RunID(link.RunID))
 	if err != nil {
 		return err
+	}
+	if run.Origin == nil || run.Origin.GoalLinkID != link.ID || run.Origin.SessionID != link.SessionID ||
+		run.ProfileID != instance.ProfileID {
+		return agentinstance.ErrScopeMismatch
 	}
 	if run.Status.Live() {
 		if err := s.aggregate.CancelRun(ctx, run.WorkspaceID, run.ID, "The operator archived the agent.", actor); err != nil {

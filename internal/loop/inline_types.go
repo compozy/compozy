@@ -24,9 +24,9 @@ const (
 
 // RunOrigin pins session creation truth for inline execution and reseed.
 type RunOrigin struct {
-	GoalLinkID          string
-	GoalRequestKey      string
-	GoalObjectiveDigest string
+	GoalLinkID          string `json:"-"`
+	GoalRequestKey      string `json:"-"`
+	GoalObjectiveDigest string `json:"-"`
 	Kind                RunOriginKind
 	SessionID           string
 	CreationProfileRef  string

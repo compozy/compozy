@@ -73,6 +73,7 @@ func loopRunFromGenerated(row *sqlcgen.LoopRun) (looppkg.Run, error) {
 		completedAt = sql.NullString{String: store.FormatTimestamp(row.CompletedAt.Time), Valid: true}
 	}
 	values := loopRunScanValues{
+		goalLinkID: row.GoalLinkID, goalRequestKey: row.GoalRequestKey, goalObjectiveDigest: row.GoalObjectiveDigest,
 		grantCeiling: row.GrantCeiling,
 		run: looppkg.Run{
 			ProfileID: row.ProfileID,

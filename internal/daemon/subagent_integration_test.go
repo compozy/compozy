@@ -6223,6 +6223,14 @@ func assertInstanceMainGoalTransports(t *testing.T, d *Daemon, workspace string,
 	if replacement.Outcome != compozycontract.GoalOutcomeReplaced || replacement.Snapshot == nil || replacement.Snapshot.RunID == original.RunID {
 		t.Fatalf("replacement = %+v", replacement)
 	}
+	stale := map[string]string{
+		"operation": "replace", "objective": "Stale", "request_id": "stale", "expected_run_id": original.RunID,
+	}
+	if got := post(stale, http.StatusConflict); got.ReasonCode == nil ||
+		*got.ReasonCode != compozycontract.GoalReasonReplaceStale || got.Snapshot == nil ||
+		got.Snapshot.RunID != replacement.Snapshot.RunID {
+		t.Fatalf("stale replacement = %+v", got)
+	}
 	if err := db.Instances().FinishGoal(ctx, link, "done", false); err != nil {
 		t.Fatal(err)
 	}
@@ -6233,7 +6241,9 @@ func assertInstanceMainGoalTransports(t *testing.T, d *Daemon, workspace string,
 	}
 	result := callGoalControlWithApproval(t, d, workspace, info, "replace", data)
 	var replay compozycontract.GoalCommandResult
-	if err := json.Unmarshal(result.Structured, &replay); err != nil || replay.Snapshot == nil || replay.Snapshot.RunID != replacement.Snapshot.RunID {
+	if err := json.Unmarshal(result.Structured, &replay); err != nil || replay.Snapshot == nil ||
+		replay.Outcome != compozycontract.GoalOutcomeReplaced || replay.ReplacedRunID == nil ||
+		*replay.ReplacedRunID != original.RunID || replay.Snapshot.RunID != replacement.Snapshot.RunID {
 		t.Fatalf("native replay = %+v, %v", replay, err)
 	}
 	if got := post(map[string]string{"operation": "stop"}, http.StatusOK); got.Outcome != compozycontract.GoalOutcomeStopped {
@@ -7213,6 +7223,22 @@ func TestLinkedGoalLifecycleIntegration(t *testing.T) {
 		}
 		repo := f.db.Instances()
 		old := f.instance.MainSessionID
+		watches, err := f.manager.Events(ctx, old, store.EventQuery{ID: "child-watch:" + original.GoalSessionID, Limit: 1})
+		if err != nil || len(watches) != 0 {
+			t.Fatalf("linked Goal registered a parent wake: %+v, %v", watches, err)
+		}
+		history, err := f.api.ListInstanceGoals(ctx, f.instance.ID, 101, 0)
+		if err != nil || len(history) != 1 || history[0].InstanceID != f.instance.ID ||
+			history[0].RunID != original.RunID || history[0].GoalSessionID != original.GoalSessionID {
+			t.Fatalf("linked history = %+v, %v", history, err)
+		}
+		denied, err := f.api.Handle(ctx, f.instance.WorkspaceID, old, session.PromptCaller{
+			Kind: "agent_session", ID: original.GoalSessionID, Source: "uds",
+		}, session.GoalCommand{Verb: "stop"})
+		if err != nil || denied.Result == nil || denied.Result.ReasonCode == nil ||
+			*denied.Result.ReasonCode != session.GoalReasonCallerUnauthorized {
+			t.Fatalf("unauthorized Goal control = %+v, %v", denied, err)
+		}
 		starter := instanceMainSessions{sessions: f.manager, attempts: repo}
 		next, err := starter.StartSuccessor(ctx, f.instance, "Continue.")
 		if err != nil {

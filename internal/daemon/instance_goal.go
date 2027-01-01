@@ -41,6 +41,15 @@ func (s *daemonLoopAPIService) routeInstanceGoal(ctx context.Context, ws, id str
 	}
 	cmd.Verb = strings.TrimSpace(cmd.Verb)
 	starting := cmd.Verb == session.GoalCommandVerbSet || cmd.Verb == session.GoalCommandVerbReplace
+	if starting && actor.Actor.Kind == actorpkg.KindAgentSession && s.sessionStatus != nil {
+		info, err := storedSessionStatus(ctx, s.sessionStatus, caller.ID)
+		if err != nil {
+			return session.GoalDispatchDecision{}, err
+		}
+		if info == nil || info.Type == session.SessionTypeTriage {
+			return goalCommandErrorDecision(session.GoalReasonCallerUnauthorized, nil), nil
+		}
+	}
 	if instance.ID == "" {
 		if starting {
 			if provider, ok := s.creationStore.(instanceRepositoryProvider); ok {
