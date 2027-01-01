@@ -2,6 +2,7 @@ package globaldb
 
 import (
 	"database/sql"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"strings"
@@ -196,9 +197,17 @@ func automationTriggerUpdateParams(trigger automation.Trigger) (sqlcgen.UpdateAu
 	}, nil
 }
 
+// An empty non-nil JSON value cannot be encoded, so a trigger without a template has no value.
+func storedTemplateConfig(raw string) jsontext.Value {
+	if raw == "" {
+		return nil
+	}
+	return jsontext.Value(raw)
+}
+
 func automationTriggerFromGenerated(row *sqlcgen.AutomationTrigger) (automation.Trigger, error) {
 	trigger := automation.Trigger{
-		TemplateID: row.TemplateID, TemplateConfig: []byte(row.TemplateConfigJson),
+		TemplateID: row.TemplateID, TemplateConfig: storedTemplateConfig(row.TemplateConfigJson),
 		GrantCeiling:        row.GrantCeiling,
 		TargetInstanceScope: row.TargetInstanceScope,
 		ID:                  row.ID,

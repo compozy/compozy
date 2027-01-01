@@ -87,18 +87,6 @@ export const APPS: readonly InstalledApp[] = [
 export const appName = (app: InstalledApp, locale: DraftLocale) =>
   locale === "pt-BR" ? (app.pt ?? app.name) : app.name;
 
-export function AppGlyph({ app }: { app: InstalledApp }) {
-  const Icon = app.icon;
-  return (
-    <span
-      aria-hidden="true"
-      className="flex size-7 shrink-0 items-center justify-center rounded-md bg-fg/7 text-fg-2"
-    >
-      <Icon className="size-4" />
-    </span>
-  );
-}
-
 export interface Grant {
   app: string;
   access: Access;

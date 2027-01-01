@@ -14,7 +14,7 @@ import {
 import { SettingRow } from "@/systems/settings/components/setting-row";
 import { SettingsGroup } from "@/systems/settings/components/settings-group";
 
-import { useDraftCopy } from "../always-on-parity-shared/locale";
+import { useDraftCopy } from "../always-on-parity-shared/hooks/use-draft-copy";
 import { DESKTOP_APPS_COPY, type Permission } from "./copy";
 
 const PERMISSIONS: readonly Permission[] = [

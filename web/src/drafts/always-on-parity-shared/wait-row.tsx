@@ -15,7 +15,7 @@ import {
 import { ProposalSnoozeMenu } from "@/systems/session/components/always-on/proposal-snooze-menu";
 
 import { COMPANION_COPY } from "./companion-copy";
-import { useDraftCopy } from "./locale";
+import { useDraftCopy } from "./hooks/use-draft-copy";
 import type { Expects, Wait } from "./waits";
 
 const ICON: Record<Expects, ComponentType<{ className?: string }>> = {

@@ -14,12 +14,15 @@ import {
 } from "../always-on-agents-shared/transcript";
 import { useMediaQuery } from "../always-on-agents-shared/hooks/use-media-query";
 import { COMPANION_COPY } from "../always-on-parity-shared/companion-copy";
-import { CompanionPanel, type PanelMode } from "../always-on-parity-shared/companion-panel";
+import type { PanelMode } from "../always-on-parity-shared/companion-data";
+import { CompanionPanel } from "../always-on-parity-shared/companion-panel";
 import { TALK } from "../always-on-parity-shared/conversation";
 import { busyDay, DAY, incompleteDay } from "../always-on-parity-shared/day";
-import { DayCard, DAY_CARD_ID } from "../always-on-parity-shared/day-card";
+import { DayCard } from "../always-on-parity-shared/day-card";
+import { DAY_CARD_ID } from "../always-on-parity-shared/day-card-id";
 import { LinkedGoalStrip, type GoalPhase } from "../always-on-parity-shared/goal-strip";
-import { DraftLanguage, useDraftCopy } from "../always-on-parity-shared/locale";
+import { useDraftCopy } from "../always-on-parity-shared/hooks/use-draft-copy";
+import { DraftLanguage } from "../always-on-parity-shared/locale";
 import { ASSISTANT, PROJECT, railGroups, SESSIONS } from "../always-on-parity-shared/world";
 import { RightRegion } from "../swarm-shared/right-region";
 

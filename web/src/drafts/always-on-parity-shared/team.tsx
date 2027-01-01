@@ -5,7 +5,7 @@ import { Button, Eyebrow } from "@compozy/ui";
 
 import { AgentAvatar } from "../always-on-agents-shared/agent-avatar";
 import { COMPANION_COPY } from "./companion-copy";
-import { useDraftCopy } from "./locale";
+import { useDraftCopy } from "./hooks/use-draft-copy";
 
 const MEMBERS = [
   { id: "german", label: "German" },
