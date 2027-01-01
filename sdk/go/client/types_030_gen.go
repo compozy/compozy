@@ -7,6 +7,48 @@ import (
 	"time"
 )
 
+// SessionCheckpoint is a daemon API value.
+type SessionCheckpoint struct {
+	MessageID         string    `json:"message_id"`
+	TurnID            string    `json:"turn_id"`
+	CheckpointIndex   int64     `json:"checkpoint_index"`
+	Sequence          int64     `json:"sequence"`
+	CreatedAt         time.Time `json:"created_at"`
+	PromptPreview     string    `json:"prompt_preview"`
+	AttachmentCount   int64     `json:"attachment_count"`
+	FileState         string    `json:"file_state"`
+	UnavailableReason string    `json:"unavailable_reason"`
+	FilesChanged      int64     `json:"files_changed"`
+	Insertions        int64     `json:"insertions"`
+	Deletions         int64     `json:"deletions"`
+	CheckoutRoot      string    `json:"checkout_root,omitempty"`
+	HeadSHA           string    `json:"head_sha,omitempty"`
+}
+
+// SessionCheckpointConflict is a daemon API value.
+type SessionCheckpointConflict struct {
+	SessionID string `json:"session_id"`
+	Title     string `json:"title"`
+	State     string `json:"state"`
+}
+
+// SessionCheckpointsResponse is a daemon API value.
+type SessionCheckpointsResponse struct {
+	SessionID                   string                      `json:"session_id"`
+	TranscriptEpoch             int64                       `json:"transcript_epoch"`
+	Generation                  int64                       `json:"generation"`
+	MaxSequence                 int64                       `json:"max_sequence"`
+	RewindEligible              bool                        `json:"rewind_eligible"`
+	RewindIneligibleReason      string                      `json:"rewind_ineligible_reason"`
+	FileRestoreSupported        bool                        `json:"file_restore_supported"`
+	FileRestoreEligible         bool                        `json:"file_restore_eligible"`
+	FileRestoreIneligibleReason string                      `json:"file_restore_ineligible_reason"`
+	HasHiddenConflicts          bool                        `json:"has_hidden_conflicts"`
+	ConflictingSessions         []SessionCheckpointConflict `json:"conflicting_sessions"`
+	Checkpoints                 []SessionCheckpoint         `json:"checkpoints"`
+	NextCursor                  string                      `json:"next_cursor"`
+}
+
 // SessionChildrenPayload is a daemon API value.
 type SessionChildrenPayload struct {
 	Total    int `json:"total"`
@@ -398,47 +440,4 @@ type SessionDerivedPayload struct {
 type SessionEnvBindingPayload struct {
 	Ref      string `json:"ref"`
 	Required bool   `json:"required"`
-}
-
-// SessionEventPayload is a daemon API value.
-type SessionEventPayload struct {
-	Origin               *PromptOriginMeta        `json:"origin,omitzero"`
-	SyntheticKind        string                   `json:"synthetic_kind,omitempty"`
-	ID                   string                   `json:"id"`
-	SessionID            string                   `json:"session_id"`
-	Sequence             int64                    `json:"sequence"`
-	TurnID               string                   `json:"turn_id"`
-	Type                 string                   `json:"type"`
-	AgentName            string                   `json:"agent_name"`
-	WorkspaceID          string                   `json:"workspace_id,omitempty"`
-	WorkspacePath        string                   `json:"workspace_path,omitempty"`
-	WorktreeID           string                   `json:"worktree_id,omitempty"`
-	TaskID               string                   `json:"task_id,omitempty"`
-	RunID                string                   `json:"run_id,omitempty"`
-	Generation           int64                    `json:"generation,omitzero"`
-	WorkflowID           string                   `json:"workflow_id,omitempty"`
-	ClaimTokenHash       string                   `json:"claim_token_hash,omitempty"`
-	LeaseUntil           *time.Time               `json:"lease_until,omitempty"`
-	CoordinatorSessionID string                   `json:"coordinator_session_id,omitempty"`
-	SchedulerReason      string                   `json:"scheduler_reason,omitempty"`
-	HookEvent            string                   `json:"hook_event,omitempty"`
-	HookName             string                   `json:"hook_name,omitempty"`
-	ActorKind            string                   `json:"actor_kind,omitempty"`
-	ActorID              string                   `json:"actor_id,omitempty"`
-	ReleaseReason        string                   `json:"release_reason,omitempty"`
-	ParentSessionID      string                   `json:"parent_session_id,omitempty"`
-	RootSessionID        string                   `json:"root_session_id,omitempty"`
-	SpawnDepth           int                      `json:"spawn_depth"`
-	Content              json.RawMessage          `json:"content"`
-	Goal                 *GoalPromptMeta          `json:"goal,omitzero"`
-	StopReason           StopReason               `json:"stop_reason,omitempty"`
-	StopDetail           string                   `json:"stop_detail,omitempty"`
-	Failure              *SessionFailurePayload   `json:"failure,omitzero"`
-	ProviderError        *ProviderErrorDiagnostic `json:"provider_error,omitzero"`
-	Timestamp            time.Time                `json:"timestamp"`
-}
-
-// SessionEventsResponse is a daemon API value.
-type SessionEventsResponse struct {
-	Events []SessionEventPayload `json:"events"`
 }

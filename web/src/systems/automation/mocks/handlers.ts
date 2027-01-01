@@ -12,6 +12,16 @@ import {
   primaryAutomationTriggerFixture,
 } from "./fixtures";
 import {
+  automationTriggerTemplateFixtures,
+  checkTestFixture,
+  discardedEventFixtures,
+  lateOrdersJob,
+  newIssueOffTrigger,
+  quietRun,
+  removedPricesTrigger,
+  replayedRun,
+} from "./check-fixtures";
+import {
   automationStoryJobs,
   automationStoryRuns,
   automationStoryTriggers,
@@ -23,14 +33,18 @@ const allTriggerFixtures = [
   ...automationTriggerFixtures,
   ...automationTriggerDetailFixtures,
   ...automationStoryTriggers,
+  removedPricesTrigger,
+  newIssueOffTrigger,
 ];
 const allRunFixtures = [
   ...automationRunFixtures,
   ...automationTriggerDetailRunFixtures,
   ...automationStoryRuns,
+  quietRun,
+  replayedRun,
 ];
 const jobById = new Map(
-  [...automationJobFixtures, ...automationStoryJobs].map(job => [job.id, job])
+  [...automationJobFixtures, ...automationStoryJobs, lateOrdersJob].map(job => [job.id, job])
 );
 
 /** Server-side list filters the daemon applies (`q`, `enabled`, `scope`, `source`, `target`, `loop`). */
@@ -207,6 +221,31 @@ export const handlers: HttpHandler[] = [
     return HttpResponse.json({
       runs: allRunFixtures.filter(run => run.trigger_id === id),
     });
+  }),
+  compozyApiMock.get("/api/automation/trigger-templates", () =>
+    HttpResponse.json({ templates: automationTriggerTemplateFixtures })
+  ),
+  compozyApiMock.post("/api/automation/jobs/{id}/precheck/test", () =>
+    HttpResponse.json(checkTestFixture)
+  ),
+  compozyApiMock.get("/api/automation/jobs/{id}/discarded", ({ params }) =>
+    HttpResponse.json({
+      events: discardedEventFixtures.filter(event => event.job_id === String(params.id)),
+    })
+  ),
+  compozyApiMock.get("/api/automation/triggers/{id}/discarded", ({ params }) =>
+    HttpResponse.json({
+      events: discardedEventFixtures.filter(event => event.trigger_id === String(params.id)),
+    })
+  ),
+  compozyApiMock.post("/api/automation/discarded/{event_id}/run", () =>
+    HttpResponse.json({ run: replayedRun })
+  ),
+  compozyApiMock.get("/api/automation/runs/{id}", ({ params }) => {
+    const run = allRunFixtures.find(item => item.id === String(params.id));
+    return run
+      ? HttpResponse.json({ run })
+      : HttpResponse.json({ error: "Automation run not found" }, { status: 404 });
   }),
   compozyApiMock.get("/api/automation/runs", () => HttpResponse.json({ runs: allRunFixtures })),
   compozyApiMock.get(

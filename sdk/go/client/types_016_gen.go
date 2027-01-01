@@ -7,6 +7,49 @@ import (
 	"time"
 )
 
+// Inventory is a daemon API value.
+type Inventory struct {
+	Runtimes    []Snapshot `json:"runtimes"`
+	GeneratedAt time.Time  `json:"generated_at"`
+}
+
+// InvokeStatus is a daemon API value.
+type InvokeStatus string
+
+// Item is a daemon API value.
+type Item struct {
+	Expects            string     `json:"expects"`
+	AnswerMessageID    string     `json:"answer_message_id,omitempty"`
+	AnswerText         string     `json:"answer_text,omitempty"`
+	AnswerAt           *time.Time `json:"answer_at,omitempty"`
+	AnswerVerdict      string     `json:"answer_verdict,omitempty"`
+	ID                 string     `json:"id"`
+	InstanceID         string     `json:"instance_id"`
+	Origin             string     `json:"origin"`
+	Kind               string     `json:"kind"`
+	Owner              string     `json:"owner"`
+	Title              string     `json:"title"`
+	Quote              string     `json:"quote,omitempty"`
+	DueAt              *time.Time `json:"due_at,omitempty"`
+	DueDateOnly        bool       `json:"due_date_only"`
+	Timezone           string     `json:"timezone,omitempty"`
+	Person             string     `json:"person,omitempty"`
+	Subject            string     `json:"subject,omitempty"`
+	SourceTool         string     `json:"source_tool,omitempty"`
+	SourceAccount      string     `json:"source_account,omitempty"`
+	SourceRef          string     `json:"source_ref,omitempty"`
+	SourceSessionID    string     `json:"source_session_id,omitempty"`
+	SourceTurnID       string     `json:"source_turn_id,omitempty"`
+	State              string     `json:"state"`
+	SnoozedUntil       *time.Time `json:"snoozed_until,omitempty"`
+	DeadlineGeneration int64      `json:"deadline_generation"`
+	NudgedGeneration   int64      `json:"nudged_generation"`
+	LastCheckAt        *time.Time `json:"last_check_at,omitempty"`
+	LastCheckError     string     `json:"last_check_error,omitempty"`
+	ClosedReason       string     `json:"closed_reason,omitempty"`
+	ClosedAt           *time.Time `json:"closed_at,omitempty"`
+}
+
 // JobPayload is a daemon API value.
 type JobPayload struct {
 	Precheck            *Precheck                        `json:"precheck,omitempty"`
@@ -399,51 +442,3 @@ type LoginResult struct {
 
 // LoginRuntime is a daemon API value.
 type LoginRuntime string
-
-// LogsListResponse is a daemon API value.
-type LogsListResponse struct {
-	Events        []LogEventPayload `json:"events"`
-	Truncated     bool              `json:"truncated"`
-	NextBeforeSeq int64             `json:"next_before_seq,omitzero"`
-	NextAfterSeq  int64             `json:"next_after_seq,omitzero"`
-}
-
-// LogsResult is a daemon API value.
-type LogsResult struct {
-	HasMore          bool       `json:"has_more"`
-	TabID            string     `json:"tab_id"`
-	Entries          []LogEntry `json:"entries"`
-	NextAfterSeq     uint64     `json:"next_after_seq"`
-	DroppedBeforeSeq uint64     `json:"dropped_before_seq"`
-}
-
-// LookupState is a daemon API value.
-type LookupState string
-
-// LoopAmendmentValueSummary is a daemon API value.
-type LoopAmendmentValueSummary struct {
-	ByteSize    int    `json:"byte_size"`
-	ContentHash string `json:"content_hash"`
-}
-
-// LoopAnnotationPayload is a daemon API value.
-type LoopAnnotationPayload struct {
-	NodeID string  `json:"node_id"`
-	X      float64 `json:"x"`
-	Y      float64 `json:"y"`
-}
-
-// LoopAnnotationsResponse is a daemon API value.
-type LoopAnnotationsResponse struct {
-	Annotations []LoopAnnotationPayload `json:"annotations"`
-}
-
-// LoopBudget is a daemon API value.
-type LoopBudget struct {
-	Tokens       int                `json:"tokens"`
-	WallClockSec int                `json:"wall_clock_sec"`
-	OnExceeded   LoopBudgetExceeded `json:"on_exceeded,omitempty"`
-}
-
-// LoopBudgetExceeded is a daemon API value.
-type LoopBudgetExceeded string

@@ -10,6 +10,7 @@ import {
 } from "@/storybook/fintech-scenario";
 import type { AutomationEditorSection } from "@/systems/automation";
 import { AutomationEditorDialog } from "@/systems/automation/components/automation-editor-dialog";
+import { filterRuleRow } from "@/systems/automation/lib/automation-filter-rules";
 import {
   automationCondition,
   createAutomationFormDraft,
@@ -69,7 +70,21 @@ function readyLink(): AutomationFormDraft {
   };
 }
 
+function readyFileTrigger(): AutomationFormDraft {
+  return {
+    ...createAutomationFormDraft(ACTIVE_WORKSPACE_ID, { start: "event" }),
+    name: "removed-prices",
+    agent_name: storyAgentNames.product,
+    prompt: "Say which price list was removed: {{ .Data.path }}.",
+    event: "source.changed",
+    template_id: "file.changed",
+    template_config: { path: "prices/*.csv", every: "5m" },
+    rules: [filterRuleRow("change", "equals", "deleted")],
+  };
+}
+
 interface HarnessProps {
+  id?: string;
   initialDraft: () => AutomationFormDraft;
   mode?: "create" | "edit";
   lockedLoop?: string;
@@ -79,6 +94,7 @@ interface HarnessProps {
 }
 
 function AutomationEditorHarness({
+  id,
   initialDraft,
   mode = "create",
   lockedLoop,
@@ -93,6 +109,7 @@ function AutomationEditorHarness({
       agents={agentFixtures}
       activeWorkspaceId={ACTIVE_WORKSPACE_ID}
       editor={{
+        id,
         draft,
         isPending: false,
         lockedLoop,
@@ -119,6 +136,27 @@ export const NewSchedule: Story = {
 export const NewOnEvent: Story = {
   args: {},
   render: () => <AutomationEditorHarness initialDraft={readyEvent} />,
+};
+
+/** US-012: a saved schedule that reads a web address first. Test now is available. */
+export const CheckFirst: Story = {
+  args: {},
+  render: () => (
+    <AutomationEditorHarness
+      id="late-orders"
+      initialDraft={() => ({
+        ...readySchedule(),
+        precheck: { kind: "http", with: { url: "https://status.example.com/orders" } },
+      })}
+      mode="edit"
+    />
+  ),
+};
+
+/** US-013: a ready trigger with a rule that stops the sample event. */
+export const ReadyTrigger: Story = {
+  args: {},
+  render: () => <AutomationEditorHarness initialDraft={readyFileTrigger} />,
 };
 
 /** editor VC-01: a link start, always in User. */

@@ -4,6 +4,28 @@ package client
 
 import "time"
 
+// SessionSpec is a daemon API value.
+type SessionSpec struct {
+	Handle   string `json:"handle,omitempty"`
+	Isolated bool   `json:"isolated,omitzero"`
+	Mode     string `json:"mode,omitempty"`
+}
+
+// SessionStartedBy is a daemon API value.
+type SessionStartedBy struct {
+	Kind         string `json:"kind,omitempty"`
+	Hidden       bool   `json:"hidden,omitempty"`
+	ComputerID   string `json:"computer_id,omitempty"`
+	ComputerName string `json:"computer_name,omitempty"`
+	SessionID    string `json:"session_id,omitempty"`
+	WorkspaceID  string `json:"workspace_id,omitempty"`
+	ProfileID    string `json:"profile_id,omitempty"`
+	Title        string `json:"title,omitempty"`
+}
+
+// SessionState is a daemon API value.
+type SessionState string
+
 // SessionStatusResponse is a daemon API value.
 type SessionStatusResponse struct {
 	Diagnostics         []DiagnosticItem                 `json:"diagnostics,omitempty"`
@@ -426,24 +448,3 @@ type SettingsBrowserRemotePayload struct {
 	MaxQuality int  `json:"max_quality"`
 	MaxWidth   int  `json:"max_width"`
 }
-
-// SettingsBusyInputPayload is a daemon API value.
-type SettingsBusyInputPayload struct {
-	DefaultMode string `json:"default_mode"`
-}
-
-// SettingsCmdPaletteResponse is a daemon API value.
-type SettingsCmdPaletteResponse struct {
-	Section              SettingsSectionName        `json:"section"`
-	Scope                SettingsLayeredScopeKind   `json:"scope"`
-	Revision             string                     `json:"revision,omitempty"`
-	WorkspaceID          string                     `json:"workspace_id,omitempty"`
-	Profile              string                     `json:"profile,omitempty"`
-	AvailableScopes      []SettingsLayeredScopeKind `json:"available_scopes"`
-	FallbackAgentEnabled bool                       `json:"fallback_agent_enabled"`
-	Personalization      bool                       `json:"personalization"`
-	Aliases              map[string]string          `json:"aliases"`
-}
-
-// SettingsCollectionName is a daemon API value.
-type SettingsCollectionName string

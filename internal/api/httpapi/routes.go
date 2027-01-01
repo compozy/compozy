@@ -74,6 +74,7 @@ func registerStatusRoutes(api operatorRouteGroups, handlers *Handlers) {
 
 func registerOnboardingRoutes(api gin.IRouter, handlers *Handlers) {
 	privileged := handlers.privilegedMutationGuard()
+	core.RegisterAgentImportRoutes(api, handlers.BaseHandlers, privileged)
 	core.RegisterFirstTaskRoutes(api, handlers.BaseHandlers, privileged)
 	onboarding := api.Group("/onboarding")
 	onboarding.GET("", handlers.GetOnboardingStatus)

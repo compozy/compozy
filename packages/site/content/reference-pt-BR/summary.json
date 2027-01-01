@@ -1,4 +1,7 @@
 {
+    "List local agents available for import": "Listar agentes locais disponíveis para importação",
+    "Preview an agent import": "Ver a prévia da importação de um agente",
+    "Import selected items with routines paused": "Importar os itens selecionados com as rotinas pausadas",
     "Read desktop app availability": "Consultar a disponibilidade dos apps do computador",
     "List desktop app permissions": "Listar as permissões dos apps do computador",
     "Permit a desktop app for one agent": "Permitir um app do computador para um agente",

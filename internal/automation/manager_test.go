@@ -3874,3 +3874,41 @@ func TestManagerCancelRun(t *testing.T) {
 		})
 	}
 }
+
+// IT-030. The import creates a disabled dynamic definition in its first write.
+func TestImportedRoutine(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep a paused routine out of the scheduler across restart", func(t *testing.T) {
+		t.Parallel()
+		h := newManagerHarness(t)
+		cfg := compozyconfig.AutomationConfig{Enabled: true, Timezone: DefaultTimezone,
+			MaxConcurrentJobs: DefaultMaxConcurrentJobs, DefaultFireLimit: DefaultFireLimitConfig()}
+		job := testJob(AutomationScopeGlobal, "imported", "")
+		job.Enabled = false
+		job.TargetKind = TargetKindAgent
+		for turn := range 2 {
+			manager := h.newManager(t, cfg)
+			if err := manager.Start(h.ctx); err != nil {
+				t.Fatal(err)
+			}
+			if turn == 0 {
+				created, err := manager.CreateJob(h.ctx, job)
+				if err != nil || created.Enabled {
+					t.Fatalf("paused job creation failed: %v", err)
+				}
+			}
+			stored, err := manager.GetJob(h.ctx, job.ID)
+			if err != nil || stored.Enabled {
+				t.Fatalf("unexpected job state on start %d: %v", turn, err)
+			}
+			if state, err := manager.schedulerSnapshot().
+				State(job.ID); !errors.Is(err, ErrScheduledJobNotFound) ||
+				state.Registered {
+				t.Errorf("unexpected registration on start %d: %+v, %v", turn, state, err)
+			}
+			if err := manager.Shutdown(testutil.Context(t)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+}

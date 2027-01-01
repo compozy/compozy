@@ -15,6 +15,9 @@ import {
 import { scheduleDeliveryMode } from "./automation-drafts";
 import { humanizeFireWindow } from "./automation-formatters";
 import { scheduleReadout } from "./automation-form-schedule";
+import { incompleteRuleRows } from "./automation-filter-rules";
+import { checkProblem } from "./automation-precheck";
+import { SOURCE_CHANGED, templateReady } from "./automation-trigger-templates";
 import { localInputToDate } from "./cron-engine";
 import { parseEventSelection } from "./trigger-event-id";
 
@@ -68,6 +71,7 @@ function startValid(
     return ctx.mode === "create" ? hasIds && Boolean(draft.webhook_secret_value?.trim()) : hasIds;
   }
   const event = automationFormEvent(draft);
+  if (event === SOURCE_CHANGED) return templateReady(draft, draft.scope === "workspace");
   const selection = parseEventSelection(event, locale);
   if (selection.catalogId === "" || event !== event.trim()) return false;
   if (selection.family === "hook") {
@@ -97,6 +101,12 @@ export function incompleteConditionRows(
     if (key !== "") seen.add(key);
   });
   return problems;
+}
+
+/** The rules of a ready trigger do not apply to a link, so they cannot block it. */
+function rulesValid(draft: AutomationFormDraft): boolean {
+  if (!draft.rules || (draft.template_id && draft.start !== "event")) return true;
+  return incompleteRuleRows(draft.rules).size === 0;
 }
 
 function requiredReadsValid(draft: AutomationFormDraft): boolean {
@@ -144,7 +154,9 @@ export function automationFormReady(
   locale = getLocale()
 ): boolean {
   const conditionsValid =
-    draft.start === "schedule" || incompleteConditionRows(draft.conditions).size === 0;
+    draft.start === "schedule"
+      ? checkProblem(draft.precheck, draft.scope === "workspace") === null
+      : incompleteConditionRows(draft.conditions).size === 0 && rulesValid(draft);
   return (
     draft.name.trim() !== "" &&
     locationValid(draft) &&

@@ -14,7 +14,7 @@ import {
   getEventDef,
 } from "./trigger-catalog";
 import type { EventDef } from "./trigger-catalog";
-import { composeEventId, parseEventSelection, type EventSelection } from "./trigger-event-id";
+import { composeEventId, type EventSelection } from "./trigger-event-id";
 
 export type EditorEventCardId = "session.created" | "session.stopped" | "hook.completed" | "ext";
 
@@ -61,11 +61,6 @@ export function editorEventIdFor(
     extExt: current.extExt,
     extEvent: current.extEvent,
   });
-}
-
-/** The event definition behind a start: the webhook definition for links. */
-export function editorEventDef(event: string, locale = getLocale()): EventDef | undefined {
-  return getEventDef(parseEventSelection(event, locale).catalogId, locale);
 }
 
 /** `data.stop_reason` → `Stop reason`; envelope keys keep their own name. */

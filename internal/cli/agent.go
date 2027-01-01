@@ -9,10 +9,7 @@ import (
 )
 
 const (
-	toolOperatorToolsValue = "Tools"
-)
-
-const (
+	toolOperatorToolsValue   = "Tools"
 	agentKernelProviderValue = "Provider"
 )
 
@@ -66,6 +63,7 @@ func newAgentCommand(deps commandDeps) *cobra.Command {
 		newAgentActivityCommand(deps),
 		newAgentDeliveriesCommand(deps),
 		newAgentCreateCommand(deps),
+		newAgentImportCommand(deps),
 		newAgentDraftCommand(deps),
 		newAgentUpdateCommand(deps),
 		newAgentDeleteCommand(deps),

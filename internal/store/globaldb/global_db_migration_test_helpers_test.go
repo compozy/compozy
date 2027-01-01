@@ -12,6 +12,7 @@ import (
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/telemetrydb"
 	"github.com/compozy/compozy/internal/testutil"
 )
 
@@ -61,6 +62,14 @@ func openGlobalMigrationPrefixDatabase(
 			return store.Apply(ctx, db, stream)
 		},
 	)
+}
+
+func bindGlobalMigrationFixtureTelemetry(ctx context.Context, db *sql.DB, path string) error {
+	telemetry, err := telemetrydb.Open(ctx, telemetrydb.Path(path))
+	if err != nil {
+		return err
+	}
+	return errors.Join(bindTelemetryDestination(ctx, db, telemetry.DB()), telemetry.Close(ctx))
 }
 
 func defaultTestDaemonUpgradeAuthority(path string) OpenOption {

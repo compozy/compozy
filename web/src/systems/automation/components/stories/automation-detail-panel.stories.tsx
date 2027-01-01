@@ -9,6 +9,15 @@ import {
 } from "../automation-detail/automation-detail-panel";
 import type { AutomationEntity } from "../../lib/automation-entity";
 import { toAutomationView } from "../../lib/automation-view";
+import { automationDiscardedRows } from "../../lib/automation-discarded";
+import {
+  discardedEventFixtures,
+  lateOrdersJob,
+  newIssueOffTrigger,
+  quietRun,
+  removedPricesTrigger,
+  replayedRun,
+} from "../../mocks/check-fixtures";
 import {
   dependencyReviewJob,
   deployWebhookTrigger,
@@ -129,6 +138,55 @@ export const RetiredTaskTarget: Story = {
 /** VC-05 — from config: lockbar, On/Off and Run now only. */
 export const FromConfig: Story = {
   args: detailArgs(releaseChecklistJob),
+};
+
+/** US-012 — a schedule with a check: the last test, and many quiet checks in one line. */
+export const CheckFirst: Story = {
+  args: detailArgs(lateOrdersJob, {
+    check: {
+      outcome: { kind: "start", text: "2 changes. A run would start." },
+      pending: false,
+      run: fn(),
+    },
+    lastRanAt: "2026-10-07T09:00:00Z",
+    runs: [quietRun, ...morningDigestRuns],
+  }),
+};
+
+/** US-012 EC — the address is in a private network, so the check cannot read it. */
+export const CheckRefused: Story = {
+  args: detailArgs(lateOrdersJob, {
+    check: {
+      outcome: {
+        kind: "problem",
+        text: "The address is in a private network",
+        detail: "CompozyOS reads only public addresses. Choose another address or use a script.",
+      },
+      pending: false,
+      run: fn(),
+    },
+  }),
+};
+
+/** US-013 — the events that the filter stopped: one to run anyway, one with its run. */
+export const DiscardedEvents: Story = {
+  args: detailArgs(removedPricesTrigger, {
+    runs: [replayedRun],
+    discarded: {
+      rows: automationDiscardedRows(discardedEventFixtures, removedPricesTrigger, [replayedRun]),
+      isLoading: false,
+      error: null,
+      startingId: null,
+      failure: null,
+      onRetry: fn(),
+      onRun: fn(),
+    },
+  }),
+};
+
+/** US-013 EC-2 — the extension is gone, so the trigger turned itself off and says why. */
+export const TurnedOffByExtension: Story = {
+  args: detailArgs(newIssueOffTrigger),
 };
 
 /** VC-06 — every run status and both skip reasons, one dictionary. */

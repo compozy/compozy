@@ -59,3 +59,29 @@ inside its row.
 QA impact 2026-12-25: not walked. Connect a second computer. A schedule numbers its steps 01 Name,
 02 Where it runs, 03 Starts and 04 Does. An event numbers them 01 Name, 02 Starts, 03 Only if and
 04 Does. No number shows twice. Without a second computer, a schedule has three steps.
+
+### Check first and ready triggers
+
+QA impact 2027-01-01 (always-on parity S27): not walked. A schedule has the step Check first between
+Starts and Does, so it has four steps, or five with a second computer. An event keeps four steps.
+
+1. Create a schedule in a project. In Check first, try Script, Web address, File and MCP tool. Each
+   kind keeps its fields when you choose another kind and come back. Without a project, Script and
+   File are disabled and a line says why.
+2. Enter `http://example.com` as a web address. The field shows an error and the sentence bar says
+   Needs a fix. An `https://` address is accepted. Test now is disabled until you create the
+   automation.
+3. Open Edit. Test now says what the check found. It starts no run and adds no line to Runs. Change
+   the address: the result goes away and Test now asks you to save first.
+4. Save an `https://` address whose name resolves to a private network, then use Test now. The line
+   says that the address is in a private network.
+5. Choose a script of the agent and approve it. Change the file on the disk, then open Edit again.
+   The editor says that the script changed after its approval. Approve it and save. Repeat with a
+   Loop, whose scripts are in `.compozy/automation/prechecks`.
+6. In When something happens, choose File changed. Enter a path and an interval. Add the condition
+   Change is Removed. The sample event says Would not start and marks the line that does not match.
+7. Choose New GitHub issue without the GitHub extension. The editor names the extension and links to
+   the Marketplace, and the automation cannot be created. Install the extension and try again.
+8. Open a saved trigger that has exact conditions only. Its rows stay as they were.
+9. At 390px and in Portuguese, the sentence bar, the kinds, the condition rows and the sample wrap
+   inside the window.
