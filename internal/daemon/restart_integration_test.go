@@ -1966,7 +1966,13 @@ func TestScheduledRestartHandoff(t *testing.T) {
 			}
 		}
 		next := newTestDaemon(t, s.d.homePaths, &s.d.config)
-		next.restartBootID = op.OperationID
+		getenv := next.getenv
+		next.getenv = func(key string) string {
+			if key == RestartOperationEnvKey {
+				return op.OperationID
+			}
+			return getenv(key)
+		}
 		next.pid = func() int { return 9393 }
 		next.processStartedAt = func(int) (time.Time, error) { return time.Now().UTC(), nil }
 		if err := next.boot(testutil.Context(t)); err != nil {

@@ -265,10 +265,26 @@ func printSchedule(cmd *cobra.Command, current *contract.ScheduledRestart) error
 					lines = append(lines, format.label(string(reason.Reason))+"  "+reason.Label)
 				}
 				if current.Failure != "" {
-					lines = append(lines, current.Failure)
+					lines = append(lines, scheduleFailureText(format, current.Failure))
 				}
 				return strings.Join(lines, "\n")
 			},
 		),
 	)
+}
+
+func scheduleFailureText(format OutputFormat, code string) string {
+	if format != OutputHuman {
+		return code
+	}
+	switch code {
+	case "preflight_failed":
+		return humanLabel("The replacement daemon failed its startup check.")
+	case "restart_failed":
+		return humanLabel("The daemon could not restart.")
+	case "update_failed":
+		return humanLabel("The update failed.")
+	default:
+		return humanLabel("The scheduled operation did not complete.")
+	}
 }

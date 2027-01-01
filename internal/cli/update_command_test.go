@@ -488,6 +488,23 @@ func TestRestartProgressLines(t *testing.T) {
 }
 
 func TestUpdateErrorLanguage(t *testing.T) {
+	t.Run("Should translate schedule failures and preserve machine codes", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		for code, want := range map[string]string{
+			"preflight_failed": "verificação de inicialização",
+			"restart_failed":   "reiniciar o daemon",
+			"update_failed":    "atualização falhou",
+			"unknown":          "operação agendada não foi concluída",
+		} {
+			if got := scheduleFailureText(OutputHuman, code); !strings.Contains(got, want) {
+				t.Fatalf("human failure for %q = %q", code, got)
+			}
+			if got := scheduleFailureText(OutputToon, code); got != code {
+				t.Fatalf("machine failure for %q = %q", code, got)
+			}
+		}
+	})
+
 	t.Run("Should explain incompatible update flags before contacting the daemon", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		deps := newTestDeps(t, &stubClient{})

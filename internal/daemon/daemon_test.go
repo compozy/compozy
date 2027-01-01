@@ -2101,6 +2101,24 @@ func TestShutdownTearsDownInRequiredOrder(t *testing.T) {
 
 // TestDaemonShutdownOperation verifies shared teardown, retry ownership and replacement discovery.
 func TestDaemonShutdownOperation(t *testing.T) {
+	t.Run("Should accept the committed restart drain only for internal shutdown", func(t *testing.T) {
+		t.Parallel()
+		d := newTestDaemon(t, testHomePaths(t), nil)
+		lease, err := d.admission.Acquire("schedule")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := lease.Commit(t.Context().Err); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.Drain(t.Context()); !errors.Is(err, admission.ErrCommitted) {
+			t.Fatalf("competing drain = %v", err)
+		}
+		if err := d.Shutdown(t.Context()); err != nil {
+			t.Fatalf("shutdown after commit = %v", err)
+		}
+	})
+
 	t.Run("Should retain one operation while callers wait with independent contexts", func(t *testing.T) {
 		t.Parallel()
 

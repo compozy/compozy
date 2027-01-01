@@ -242,13 +242,9 @@ func (s *restartSchedule) prepareSwap(
 		}
 		return "", err
 	}
-	lease, err := s.d.admission.Acquire(row.ID)
-	if err != nil {
-		return scheduleWaiting, nil
-	}
-	if s.d.admission.HasInFlight() {
-		s.release(ctx, lease)
-		return scheduleWaiting, nil
+	lease := s.acquireDrain(ctx, row.ID)
+	if lease == nil {
+		return scheduleWaiting, ctx.Err()
 	}
 	w.id, w.holder, w.lease, w.revision, w.started, w.result = row.ID, *holder, lease, row.Revision, s.d.now(), ""
 	return swapPreflight, nil

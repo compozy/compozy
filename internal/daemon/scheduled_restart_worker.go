@@ -91,13 +91,9 @@ func (s *restartSchedule) startPlainRestart(ctx context.Context, row *store.Sche
 		}
 		return err
 	}
-	lease, err := s.d.admission.Acquire(row.ID)
-	if err != nil {
-		return nil
-	}
-	if s.d.admission.HasInFlight() {
-		s.release(ctx, lease)
-		return nil
+	lease := s.acquireDrain(ctx, row.ID)
+	if lease == nil {
+		return ctx.Err()
 	}
 	attempt := &restartAttempt{schedule: s, row: row, lease: lease}
 	operation, err := s.d.requestRestart(ctx, attempt)
@@ -143,6 +139,21 @@ func (s *restartSchedule) idle(ctx context.Context, row *store.ScheduledRestart)
 		}
 	}
 	return ctx.Err()
+}
+
+// Bound admission closure if a handoff stalls. The next tick can try again.
+func (s *restartSchedule) acquireDrain(ctx context.Context, id string) *admission.Lease {
+	lease, err := s.d.admission.Acquire(id)
+	if err != nil {
+		return nil
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	if err := lease.Wait(waitCtx); err != nil {
+		s.release(ctx, lease)
+		return nil
+	}
+	return lease
 }
 
 func (s *restartSchedule) release(ctx context.Context, lease *admission.Lease) {

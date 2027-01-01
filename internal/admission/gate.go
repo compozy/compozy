@@ -50,7 +50,7 @@ type bootOwnerKey struct{}
 func (g *Gate) BeginBoot(ctx context.Context) context.Context {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.draining.Store(nil)
+	g.replaceLease(nil)
 	g.booting.Store(true)
 	return context.WithValue(ctx, bootOwnerKey{}, g)
 }
@@ -75,6 +75,48 @@ type Lease struct {
 	owner     string
 	closed    bool
 	committed bool
+	settled   chan struct{}
+}
+
+// All changes of owner wake waiters under the same lock as Commit.
+func (g *Gate) replaceLease(next *Lease) {
+	if current := g.draining.Swap(next); current != nil {
+		current.notifyWaiters()
+	}
+}
+
+func (l *Lease) notifyWaiters() {
+	if l.settled != nil {
+		close(l.settled)
+		l.settled = nil
+	}
+}
+
+// Wait lets admissions that started before the drain finish before preflight.
+// Commit still checks the count again after preflight.
+func (l *Lease) Wait(ctx context.Context) error {
+	g := l.gate
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for g.draining.Load() == l {
+		if !g.HasInFlight() {
+			return ctx.Err()
+		}
+		if l.settled == nil {
+			l.settled = make(chan struct{})
+		}
+		settled := l.settled
+		g.mu.Unlock()
+		select {
+		case <-ctx.Done():
+		case <-settled:
+		}
+		g.mu.Lock()
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
+	return ErrLeaseLost
 }
 
 func (g *Gate) Acquire(owner string) (*Lease, error) {
@@ -90,7 +132,7 @@ func (g *Gate) Acquire(owner string) (*Lease, error) {
 		}
 	}
 	lease := &Lease{gate: g, owner: owner, closed: current == nil}
-	g.draining.Store(lease)
+	g.replaceLease(lease)
 	return lease, nil
 }
 
@@ -119,7 +161,11 @@ func (l *Lease) Release() bool {
 	g := l.gate
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return g.draining.CompareAndSwap(l, nil)
+	if g.draining.Load() != l {
+		return false
+	}
+	g.replaceLease(nil)
+	return true
 }
 
 // DrainGeneration identifies one closed admission interval.
@@ -136,7 +182,15 @@ func Track(checker Checker) func() {
 		gate.mu.Lock()
 		gate.inFlight.Add(1)
 		gate.mu.Unlock()
-		return func() { gate.inFlight.Add(-1) }
+		return func() {
+			if gate.inFlight.Add(-1) == 0 && gate.draining.Load() != nil {
+				gate.mu.Lock()
+				if lease := gate.draining.Load(); lease != nil {
+					lease.notifyWaiters()
+				}
+				gate.mu.Unlock()
+			}
+		}
 	}
 	return func() {}
 }
@@ -162,7 +216,7 @@ func (g *Gate) UndrainFor(owner string) (bool, error) {
 	if drain.committed {
 		return false, ErrCommitted
 	}
-	g.draining.Store(nil)
+	g.replaceLease(nil)
 	return true, nil
 }
 
@@ -288,7 +342,7 @@ func (g *Gate) ChangeOwner(owner string, change func() error) (bool, error) {
 		return false, err
 	}
 	if owned {
-		g.draining.Store(nil)
+		g.replaceLease(nil)
 	}
 	return owned, nil
 }

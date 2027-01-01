@@ -224,42 +224,20 @@ func pendingWorkImpact(
 			return nil, err
 		}
 		for _, item := range work {
-			if item.TurnID != "" {
-				rows = append(
-					rows,
-					restartItem(
-						item.ProfileID,
-						item.WorkspaceID,
-						item.SessionID,
-						"turn",
-						item.TurnID,
-						item.Label,
-						"continues",
-						"continuation",
-					),
-				)
-				continue
+			kind, id, reason := "turn", item.TurnID, "continuation"
+			if id == "" {
+				queue, err := sessions.InputQueueSummary(ctx, item.SessionID)
+				if err != nil {
+					return nil, err
+				}
+				if queue.RunnableInputs() == 0 {
+					continue
+				}
+				kind, id, reason = "input", item.SessionID, "queued_input"
 			}
-			queue, err := sessions.InputQueueSummary(ctx, item.SessionID)
-			if err != nil {
-				return nil, err
-			}
-			if queue.RunnableInputs() == 0 {
-				continue
-			}
-			rows = append(
-				rows,
-				restartItem(
-					item.ProfileID,
-					item.WorkspaceID,
-					item.SessionID,
-					"input",
-					item.SessionID,
-					item.Label,
-					"continues",
-					"queued_input",
-				),
-			)
+			rows = append(rows, restartItem(
+				item.ProfileID, item.WorkspaceID, item.SessionID, kind, id, item.Label, "continues", reason,
+			))
 		}
 	}
 	if source, ok := registry.(interface {

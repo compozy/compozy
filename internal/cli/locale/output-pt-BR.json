@@ -1,4 +1,7 @@
 {
+    "The update failed.": "A atualização falhou.",
+    "The daemon could not restart.": "Não foi possível reiniciar o daemon.",
+    "The replacement daemon failed its startup check.": "O daemon substituto falhou na verificação de inicialização.",
     "cli: --when-idle conflicts with --if-idle, --drain, --check and --cancel": "cli: não combine --when-idle com --if-idle, --drain, --check ou --cancel",
     "cli: --wait requires --when-idle": "cli: --wait exige --when-idle",
     "cli: a schedule ID requires --status": "cli: um ID de agendamento exige --status",
