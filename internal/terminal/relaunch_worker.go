@@ -87,15 +87,16 @@ func (m *Service) reportRelaunch(ctx context.Context, previous Record, boot Rela
 		return
 	}
 	var result RelaunchInfo
-	if current.Relaunch != nil {
+	switch {
+	case current.Relaunch != nil:
 		result = *current.Relaunch
 		if result.State == RelaunchPending || result.State == RelaunchStarting {
 			return
 		}
-	} else if current.State == Live && current.Run > previous.Run && current.Window != nil && current.Window.Attempts > 0 {
+	case current.State == Live && current.Run > previous.Run && current.Window != nil && current.Window.Attempts > 0:
 		// An operator can turn off future starts while this run waits for readiness.
 		result.State = RelaunchUnconfirmed
-	} else if err == nil && !current.Restartable {
+	case err == nil && !current.Restartable:
 		result.Reason = disabledRestartReason
 	}
 	boot.Report(ctx, previous.RunRef, previous.SessionID, result)

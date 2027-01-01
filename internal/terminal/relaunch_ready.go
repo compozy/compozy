@@ -46,15 +46,10 @@ func (m *Service) awaitReadiness(ctx context.Context, item *session) {
 			if r.Ready == nil {
 				state = RelaunchReady
 			}
-			if !item.setReadiness(ctx, state) {
-				item.waitForFailedStart(ctx)
-			}
+			item.finishReadiness(ctx, state)
 			return
 		case <-ticker.C:
-			item.mu.RLock()
-			checking := item.info.Relaunch != nil && item.info.Relaunch.State == RelaunchStarting
-			item.mu.RUnlock()
-			if !checking {
+			if !item.relaunchStarting() {
 				return
 			}
 			if r.Ready == nil {
@@ -69,21 +64,27 @@ func (m *Service) awaitReadiness(ctx context.Context, item *session) {
 				continue
 			}
 			if wait.Err() == nil {
-				if !item.setReadiness(ctx, RelaunchReady) {
-					item.waitForFailedStart(ctx)
-				}
+				item.finishReadiness(ctx, RelaunchReady)
 				return
 			}
 		}
 	}
 }
 
-func (s *session) waitForFailedStart(ctx context.Context) {
-	if s.Info().State == terminalStateExited {
-		select {
-		case <-ctx.Done():
-		case <-s.done:
-		}
+func (s *session) relaunchStarting() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.info.Relaunch != nil && s.info.Relaunch.State == RelaunchStarting
+}
+
+func (s *session) finishReadiness(ctx context.Context, state string) {
+	if s.setReadiness(ctx, state) || s.Info().State != terminalStateExited {
+		return
+	}
+	// Wait for the exit path to persist the failed attempt before the worker reads it.
+	select {
+	case <-ctx.Done():
+	case <-s.done:
 	}
 }
 
