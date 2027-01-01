@@ -416,7 +416,8 @@ func (m *Manager) restoreResumeSnapshot(
 	if err != nil {
 		return store.SessionMeta{}, err
 	}
-	return restored, m.persistSessionCatalogFromMeta(ctx, &restored)
+	err = m.persistSessionCatalogFromMeta(ctx, &restored)
+	return restored, err
 }
 
 func (m *Manager) resumeWithContextReplay(
