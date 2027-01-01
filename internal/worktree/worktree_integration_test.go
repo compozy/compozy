@@ -6453,12 +6453,27 @@ func TestCheckoutBranchInUseIntegration(t *testing.T) {
 	for _, tc := range []struct{ mode, upstream string }{
 		{mode: "true", upstream: "origin/topic"},
 		{mode: "false"},
+		{mode: "bare", upstream: "origin/topic"},
+		{mode: "00"},
+		{mode: "inherit"},
 	} {
 		t.Run("Should respect branch.autoSetupMerge="+tc.mode+" for a matching remote branch", func(t *testing.T) {
 			t.Parallel()
 			f := newCleanWorktreeFixture(t)
 			root := f.workspace.Root
-			f.git(root, "config", "branch.autoSetupMerge", tc.mode)
+			if tc.mode == "bare" {
+				// git config writes an empty value instead of a key without a value.
+				file, err := os.OpenFile(filepath.Join(root, ".git", "config"), os.O_WRONLY|os.O_APPEND, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, writeErr := file.WriteString("\n[branch]\n\tautoSetupMerge\n")
+				if err := errors.Join(writeErr, file.Close()); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				f.git(root, "config", "branch.autoSetupMerge", tc.mode)
+			}
 			f.git(root, "remote", "add", "origin", filepath.Join(t.TempDir(), "origin.git"))
 			f.git(root, "update-ref", "refs/remotes/origin/topic", "main")
 			item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
