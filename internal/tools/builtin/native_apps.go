@@ -23,7 +23,9 @@ const (
 		"direction":{"type":"string","enum":["up","down","left","right"]},
 		"menu":{"type":"array","items":{"type":"string"},"maxItems":12},
 		"amount":{"type":"integer","minimum":1,"maximum":50}
-	},"additionalProperties":false,"required":["app_id","window_id","snapshot_id","action"]}`
+	},"additionalProperties":false,"required":["app_id","window_id","snapshot_id","action"],
+	"if":{"properties":{"action":{"const":"type_text"}}},
+	"then":{"properties":{"text":{"type":"string","minLength":1,"maxLength":1000}},"required":["text"]}}`
 )
 
 var nativeAppSpecs = []struct {

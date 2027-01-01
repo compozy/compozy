@@ -376,7 +376,7 @@ func (r *RuntimeRegistry) invokeDispatchTarget(
 
 func normalizeCallRequest(scope Scope, req CallRequest) (CallRequest, error) {
 	if req.ToolID == ToolIDNativeAppAct {
-		req.SensitiveInputFields = append(req.SensitiveInputFields, "text", "key", "menu")
+		req.SensitiveInputFields = append(req.SensitiveInputFields, "text")
 	}
 	if err := bindCallScopeField(req.ToolID, callScopeFieldProfileID, scope.ProfileID, &req.ProfileID); err != nil {
 		return CallRequest{}, err

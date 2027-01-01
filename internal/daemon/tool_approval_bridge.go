@@ -118,6 +118,7 @@ func (b *toolApprovalBridge) RequestToolApproval(
 	}
 	if handled, err := b.consumeLocalToolApproval(ctx, scope, operationCall); handled {
 		if err == nil {
+			request.PersonApproved = true
 			setToolApprovalLabel(request, toolApprovalApprovedOnceLabel)
 			b.logToolApprovalApplied(ctx, scope, *request, "approval_token")
 		}
@@ -148,6 +149,7 @@ func (b *toolApprovalBridge) RequestToolApproval(
 	}
 	err = b.applyToolApprovalOutcome(ctx, scope, operationCall, toolID, response.Outcome, promptPolicy.remember)
 	if err == nil {
+		request.PersonApproved = true
 		setToolApprovalLabel(request, toolApprovalOutcomeLabel(response.Outcome))
 		b.logToolApprovalApplied(ctx, scope, *request, "permission_response")
 	}
@@ -254,6 +256,12 @@ func (b *toolApprovalBridge) requestSessionToolApproval(
 	inputDigest, err := toolspkg.ApprovalInputDigest(toolspkg.ApprovalOperationInput(descriptor, call.Input), "")
 	if err != nil {
 		return acp.RequestPermissionResponse{}, err
+	}
+	if toolID == toolspkg.ToolIDNativeAppAct {
+		call.Input, err = call.ReviewInput()
+		if err != nil {
+			return acp.RequestPermissionResponse{}, err
+		}
 	}
 	timeout := b.sessionRequestTimeout(sessionID, toolID)
 	clock := b.clock

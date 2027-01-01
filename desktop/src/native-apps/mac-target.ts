@@ -139,6 +139,7 @@ export interface Target {
   handles: Map<string, Element>;
   secure: boolean;
   revision: string;
+  focus: string;
   title: string;
   treeRevision?: number;
 }
@@ -225,6 +226,7 @@ export function project(
 
   let size = Buffer.byteLength(JSON.stringify(snapshot)) + 32;
   const identities: string[] = [];
+  const focus: unknown[] = [];
   for (const [i, row] of [...rows, ...observations].entries()) {
     const index = row.element_index;
     const actionable = i < rows.length;
@@ -233,7 +235,12 @@ export function project(
       (actionable && (typeof index !== "number" || !Number.isSafeInteger(index) || index < 0))
     )
       stale();
-    if (sensitive(row) || hidden.has(row.parent_index) || (secure && !actionable)) {
+    if (
+      sensitive(row) ||
+      hidden.has(index) ||
+      hidden.has(row.parent_index) ||
+      (secure && !actionable)
+    ) {
       if (actionable) hidden.add(index);
       continue;
     }
@@ -241,17 +248,9 @@ export function project(
     const element: Snapshot["elements"][number] = { element_id, role: row.role };
     if (typeof row.label === "string") element.label = row.label;
     if (typeof row.value === "string") element.value = row.value;
-    const key = digest([
-      element_id,
-      row.role,
-      row.subrole,
-      row.automation_id,
-      row.parent_index,
-      row.frame,
-      row.label,
-      row.enabled,
-    ]);
-    identities.push(digest([key, row.value, row.selected, row.focused]));
+    const key = digest([element_id, row.role, row.subrole, row.automation_id, row.parent_index]);
+    identities.push(digest([key, row.frame, row.label, row.enabled, row.value, row.selected]));
+    focus.push(row.focused);
     size += Buffer.byteLength(JSON.stringify(element)) + 1;
     if (size > 64 * 1024 || snapshot.elements.length >= 500) {
       snapshot.truncated = true;
@@ -270,6 +269,7 @@ export function project(
     handles,
     secure,
     title: digest(windowTitle),
+    focus: digest(focus),
     revision: digest([windowTitle, data.window_title, data.window_bounds, identities]),
     ...(typeof data.ui_tree_revision === "number" && Number.isSafeInteger(data.ui_tree_revision)
       ? { treeRevision: data.ui_tree_revision }

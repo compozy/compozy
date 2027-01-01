@@ -20,8 +20,7 @@ import type { App, Command, Result } from "./protocol";
 
 interface Status {
   state: string;
-  permissions?: Awaited<ReturnType<typeof permissions>>;
-  permission?: string;
+  permissions?: { name: string; granted: boolean }[];
   apps: App[];
 }
 
@@ -94,7 +93,9 @@ function verifyTarget(
     before.app_id !== request.app_id ||
     before.window_id !== request.window_id ||
     before.snapshot_id !== request.snapshot_id ||
-    before.epoch !== request.epoch ||
+    before.epoch !== (request.approved_epoch ?? request.epoch) ||
+    after.epoch !== request.epoch ||
+    (first && request.approved_epoch === undefined && prior.focus !== current.focus) ||
     before.pid !== after.pid ||
     before.process_started_at !== after.process_started_at ||
     (first && prior.revision !== current.revision)
@@ -132,7 +133,7 @@ async function act(
     prior.snapshot.snapshot_id !== request.snapshot_id ||
     prior.snapshot.app_id !== request.app_id ||
     prior.snapshot.window_id !== request.window_id ||
-    prior.snapshot.epoch !== request.epoch
+    prior.snapshot.epoch !== (request.approved_epoch ?? request.epoch)
   )
     return stale();
   const identity = await processIdentity(request.app_id);
@@ -140,6 +141,7 @@ async function act(
   let target = await capture(call, read, identity);
   const typing = request.action === "type_text";
   const characters = Array.from(request.text ?? "");
+  if (characters.length > (typing ? 1000 : 65536)) stale();
   do {
     verifyTarget(request, prior, target, progress.sent === 0);
     const text = typing
@@ -206,17 +208,26 @@ export class MacDriver {
     return this.service;
   }
 
-  async status(): Promise<Status> {
+  async status(inputMonitoring: () => boolean): Promise<Status> {
     let service: MacService | undefined;
     try {
       service = await this.connect();
       const { call } = service;
       const grants = await permissions(call);
-      const permission = missingPermission(grants);
       const apps = await installed(call);
-      return permission
-        ? { state: "permission_missing", permission, permissions: grants, apps }
-        : { state: "ready", permissions: grants, apps };
+      const states = [
+        { name: "accessibility", granted: grants.accessibility },
+        { name: "screen_recording", granted: grants.screen_recording },
+        {
+          name: "input_monitoring",
+          granted: inputMonitoring() && grants.input_monitoring !== false,
+        },
+      ];
+      return {
+        state: states.every(row => row.granted) ? "ready" : "permission_missing",
+        permissions: states,
+        apps,
+      };
     } catch {
       if (service && this.service === service) await this.close();
       return { state: "driver_stopped", apps: [] };
@@ -225,6 +236,36 @@ export class MacDriver {
 
   async execute(request: Command, check: () => void): Promise<Result> {
     const progress: Progress = { sent: 0, dispatched: false };
+    const deadline = request.deadline_ms ?? Date.now() + 30000;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const expired = new Promise<Result>(resolve => {
+      timer = setTimeout(
+        () => {
+          // Invalidate the service synchronously. A late OS reply cannot dispatch the next part.
+          void this.close().catch(() => undefined);
+          resolve({
+            error: {
+              code: "action_timeout",
+              characters_sent: progress.sent,
+              effect_may_have_committed: progress.dispatched,
+            },
+          });
+        },
+        Math.max(0, deadline - Date.now())
+      );
+    });
+    const withinDeadline = () => {
+      if (Date.now() >= deadline) throw new Error("action_timeout");
+      check();
+    };
+    try {
+      return await Promise.race([this.perform(request, withinDeadline, progress), expired]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async perform(request: Command, check: () => void, progress: Progress): Promise<Result> {
     const generation = this.generation;
     try {
       const grant = grantFor(request);
@@ -250,7 +291,11 @@ export class MacDriver {
           progress.dispatched = true;
         });
         active();
-        if (data.bundle_id !== request.app_id || data.running !== true)
+        if (
+          (data.effect !== undefined && data.effect !== "confirmed") ||
+          data.bundle_id !== request.app_id ||
+          data.running !== true
+        )
           throw new Error("driver_stopped");
         const identity = await processIdentity(request.app_id);
         if (identity.pid !== data.pid) stale();
@@ -281,6 +326,7 @@ export class MacDriver {
         }
       }
       const code = [
+        "action_timeout",
         "operator_active",
         "stale_target",
         "native_app_not_allowed",
@@ -288,7 +334,7 @@ export class MacDriver {
       ].includes(reason)
         ? reason
         : "native_apps_unavailable";
-      if (code === "native_apps_unavailable") await this.close();
+      if (code === "native_apps_unavailable" && generation === this.generation) await this.close();
       return {
         error: {
           code,

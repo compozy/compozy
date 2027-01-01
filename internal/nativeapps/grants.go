@@ -21,13 +21,16 @@ func Refusal(id string) string {
 				"com.apple.security.keychain-circle-notification"},
 		{"compozy", "com.compozy.os com.compozy.desktop"},
 		{"terminal",
-			"com.apple.terminal com.googlecode.iterm2 com.mitchellh.ghostty dev.warp.warp-stable " +
+			"com.apple.scripteditor2 com.apple.automator com.apple.shortcuts " +
+				"com.apple.terminal com.googlecode.iterm2 com.mitchellh.ghostty dev.warp.warp-stable " +
 				"org.alacritty net.kovidgoyal.kitty com.github.wez.wezterm co.zeit.hyper org.tabby " +
 				"org.contourterminal.contour"},
 		{"browser",
 			"com.apple.safari com.google.chrome org.mozilla.firefox com.microsoft.edgemac " +
 				"com.brave.browser company.thebrowser.browser company.thebrowser.dia " +
-				"com.operasoftware.opera com.vivaldi.vivaldi org.chromium.chromium com.duckduckgo.macos " +
+				"com.kagi.kagimac com.kagi.orion ai.perplexity.comet " +
+				"com.perplexity.comet com.operasoftware com.opera com.vivaldi.vivaldi " +
+				"org.chromium.chromium com.duckduckgo.macos " +
 				"app.zen-browser.zen net.waterfox.waterfox com.openai.atlas"},
 		{"password_manager",
 			"com.apple.passwords com.apple.keychainaccess com.1password com.agilebits " +

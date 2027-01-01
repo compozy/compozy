@@ -69,6 +69,8 @@ func nativeAppRequest(ctx context.Context, svc *nativeapps.Service, sessions cor
 	if err := json.Unmarshal(req.Input, &in); err != nil {
 		return fail(nativeapps.Denied())
 	}
+	actor.RunID = run.RunID
+	in.PersonApproved = req.PersonApproved
 	if err := svc.Authorize(ctx, actor, op, in); err != nil {
 		return fail(err)
 	}

@@ -22793,7 +22793,9 @@ func TestNativeAppPermissions(t *testing.T) {
 		t.Fatal("agent granted itself access")
 	}
 	for _, id := range []string{"com.apple.Terminal", "com.apple.Safari", "com.1password.1password",
-		"com.apple.systempreferences", "COM.COMPOZY.OS", "com.googlecode.iterm2", "com.bitwarden.desktop"} {
+		"com.apple.systempreferences", "COM.COMPOZY.OS", "com.googlecode.iterm2", "com.bitwarden.desktop",
+		"com.apple.ScriptEditor2", "com.apple.Automator", "com.apple.shortcuts", "com.kagi.kagimacOS",
+		"ai.perplexity.comet", "com.operasoftware.OperaGX"} {
 		if err := svc.Change(ctx, operator, nativeapps.App{AppID: id, Access: "read"}, false); err == nil {
 			t.Fatalf("permitted %s", id)
 		}
@@ -22809,6 +22811,28 @@ func TestNativeAppPermissions(t *testing.T) {
 		}, nil
 	}
 	deps := &daemonNativeToolsDeps{NativeApps: svc, Sessions: sessions, Workspaces: nativeTestWorkspaceService(t)}
+	for _, raw := range []string{
+		`{"app_id":"com.apple.TextEdit","element_id":"e","text":"é😀","action":"type_text"}`,
+		`{"app_id":"com.apple.TextEdit","key":"return","action":"press_key"}`,
+		`{"app_id":"com.apple.TextEdit","menu":["File","Save"],"action":"menu"}`,
+	} {
+		call := toolspkg.CallRequest{ToolID: toolspkg.ToolIDNativeAppAct, Input: json.RawMessage(raw)}
+		review, err := call.ReviewInput()
+		if err != nil || bytes.Contains(review, []byte("é😀")) ||
+			!bytes.Contains(review, []byte("com.apple.TextEdit")) ||
+			strings.Contains(raw, "type_text") &&
+				(!bytes.Contains(review, []byte(`"character_count":2`)) || !bytes.Contains(review, []byte(`"element_id":"e"`))) ||
+			strings.Contains(raw, "return") && !bytes.Contains(review, []byte("return")) ||
+			strings.Contains(raw, "Save") && !bytes.Contains(review, []byte("Save")) {
+			t.Fatal("wrong approval payload")
+		}
+		if hook := string(
+			nativeHookInput(call),
+		); strings.Contains(hook, "é😀") || strings.Contains(hook, "return") ||
+			strings.Contains(hook, "Save") {
+			t.Fatal("private hook input")
+		}
+	}
 	registry := newDaemonNativeRegistry(t, deps, nativeApproveAllPolicyInputs())
 	scope := toolspkg.Scope{
 		ProfileID:   agent.ProfileID,
@@ -22862,8 +22886,33 @@ func TestNativeAppPermissions(t *testing.T) {
 	}
 	db = reopened
 	svc = nativeapps.New(db, "darwin", cfg, nil)
+	actor, _, _, err := nativeAppRequest(ctx, svc, sessions, scope, toolspkg.CallRequest{
+		ToolID: toolspkg.ToolIDNativeAppList, SessionID: scope.SessionID, RunID: scope.RunID,
+		Generation: scope.Generation, Input: json.RawMessage(`{}`),
+	})
+	if err != nil || actor.RunID != scope.RunID {
+		t.Fatalf("active run: %v", err)
+	}
 	driver := &nativeAppBlockingDriver{started: make(chan struct{}), stopped: make(chan struct{})}
+	detach := svc.Attach(driver)
+	if err := svc.Authorize(ctx, actor, "windows", nativeapps.Input{AppID: app.AppID}); err != nil {
+		t.Fatal(err)
+	}
+	svc.Stop()
+	if err := svc.Authorize(
+		ctx,
+		actor,
+		"open",
+		nativeapps.Input{AppID: app.AppID},
+	); nativeapps.Failure(
+		err,
+	).Reason != "stopped_by_person" {
+		t.Fatal("Stop did not hold for this run")
+	}
+	detach()
+	driver = &nativeAppBlockingDriver{started: make(chan struct{}), stopped: make(chan struct{})}
 	defer svc.Attach(driver)()
+	agent.RunID = "new-run"
 	done := make(chan error, 1)
 	go func() { _, err := svc.Execute(ctx, agent, "open", nativeapps.Input{AppID: app.AppID}); done <- err }()
 	select {

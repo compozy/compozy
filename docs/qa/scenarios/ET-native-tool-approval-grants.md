@@ -299,3 +299,8 @@ Use two agents in an isolated project, TextEdit, a disposable file and non-sensi
 19. Remove all test permissions. Disable desktop apps and delete the disposable file.
 
 Record the build, platform, permission states, interruption counts and outcomes. Exclude window contents and typed text from evidence.
+
+Check Stop with two sessions. Both must receive `stopped_by_person` until their next run, even after a fresh read.
+Approve a request on this Mac. Check the app, element and character count. Verify key and menu commands in their approvals.
+After the click, verify the quiet interval and one dispatch. Change the window before approval and expect no dispatch.
+Check 1,000 characters in TextEdit. Force a deadline between parts and compare the reported count with the document.

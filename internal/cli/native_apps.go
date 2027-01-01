@@ -93,8 +93,15 @@ func newNativeAppsCommand(deps commandDeps) *cobra.Command {
 				}
 			}
 			var raw json.RawMessage
-			if err := client.doJSONWithWait(cmd.Context(), 2*time.Minute, spec.method, "/api/native-apps/"+spec.path,
-				query, body, &raw); err != nil {
+			if err := client.doJSONWithWait(
+				cmd.Context(),
+				5*time.Minute+10*time.Second,
+				spec.method,
+				"/api/native-apps/"+spec.path,
+				query,
+				body,
+				&raw,
+			); err != nil {
 				if e, ok := errors.AsType[*nativeapps.Error](err); ok {
 					if format, formatErr := resolveOutputFormat(
 						cmd,

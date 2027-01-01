@@ -73,35 +73,32 @@ class DesktopInput {
     const busy = () => performance.now() - this.lastInput < command.quiet_ms;
     if (command.op === "status") {
       if (this.running) return { status: this.cached ?? { state: "ready", apps: [] } };
-      this.current ??= driver.status().finally(() => {
-        this.current = undefined;
-      });
-      const current = await this.current;
+      this.current ??= driver
+        .status(() => this.ready && !this.failed)
+        .finally(() => {
+          if (driver === this.driver) this.current = undefined;
+        });
+      const status = await this.current;
       if (driver !== this.driver) return { status: { state: "driver_stopped", apps: [] } };
-      const status = { ...current };
-      if (current.permissions && (this.ready || this.failed)) {
-        status.permissions = {
-          ...current.permissions,
-          input_monitoring:
-            this.ready && !this.failed && current.permissions.input_monitoring !== false,
-        };
-      }
       this.cached = status;
       if (status.state !== "ready") return { status };
-      if (this.failed)
-        return {
-          status: { ...status, state: "permission_missing", permission: "input_monitoring" },
-        };
-      if (!this.ready) return { status: { ...status, state: "driver_stopped" } };
       return { status: { ...status, state: busy() ? "operator_active" : "ready" } };
     }
-    await this.current;
+    if (!this.current && !this.cached) {
+      this.current = driver
+        .status(() => this.ready && !this.failed)
+        .finally(() => {
+          if (driver === this.driver) this.current = undefined;
+        });
+    }
+    const fresh = await this.current;
+    if (fresh && driver === this.driver) this.cached = fresh;
     const input = command.op === "open" || command.op === "act";
     const check = () => {
       if (generation !== this.generation || (input && (!this.ready || busy())))
         throw new Error("operator_active");
     };
-    if (input && !this.ready) {
+    if (!this.ready) {
       if (this.failed) return { error: { code: "permission_missing" } };
       return { error: { code: "operator_active" } };
     }
@@ -154,6 +151,7 @@ function serve(stream: Duplex) {
         typeof id !== "string" ||
         !command ||
         !["status", "windows", "snapshot", "act", "open"].includes(command.op) ||
+        (command.op !== "status" && !Number.isSafeInteger(command.deadline_ms)) ||
         !Number.isFinite(command.quiet_ms) ||
         command.quiet_ms < 1000 ||
         command.quiet_ms > 60000

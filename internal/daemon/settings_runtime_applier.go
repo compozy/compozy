@@ -123,7 +123,7 @@ func (a daemonSettingsRuntimeApplier) commitActiveConfigSnapshot(
 	changedApps := a.state.nativeApps != nil && a.state.currentConfig().NativeApps != next.NativeApps
 	a.state.activeCfg.Store(next)
 	if changedApps {
-		a.state.nativeApps.Stop()
+		a.state.nativeApps.Reset()
 	}
 	a.daemon.config = *next
 	a.daemon.localComputers.Store(new(next.Computers))

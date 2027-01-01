@@ -5,6 +5,8 @@ export interface App {
   refusal?: string;
 }
 export interface Command {
+  approved_epoch?: number;
+  deadline_ms?: number;
   op: "windows" | "snapshot" | "open" | "act";
   app_id: string;
   window_id?: string;

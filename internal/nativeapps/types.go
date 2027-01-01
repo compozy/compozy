@@ -6,8 +6,8 @@ import (
 )
 
 type Scope struct {
-	ProfileID, WorkspaceID, AgentName, SessionID string
-	Operator, Remote                             bool
+	ProfileID, WorkspaceID, AgentName, SessionID, RunID string
+	Operator, Remote                                    bool
 }
 
 // PermissionRequest excludes display names and refusal reasons supplied by the desktop.
@@ -32,17 +32,18 @@ type Store interface {
 }
 
 type Input struct {
-	AppID        string   `json:"app_id,omitempty"`
-	WindowID     string   `json:"window_id,omitempty"`
-	SnapshotID   string   `json:"snapshot_id,omitempty"`
-	Action       string   `json:"action,omitempty"`
-	ElementID    string   `json:"element_id,omitempty"`
-	Text         string   `json:"text,omitempty"`
-	Key          string   `json:"key,omitempty"`
-	Menu         []string `json:"menu,omitempty"`
-	Direction    string   `json:"direction,omitempty"`
-	Amount       int      `json:"amount,omitzero"`
-	IncludeImage bool     `json:"include_image,omitzero"`
+	PersonApproved bool     `json:"-"`
+	AppID          string   `json:"app_id,omitempty"`
+	WindowID       string   `json:"window_id,omitempty"`
+	SnapshotID     string   `json:"snapshot_id,omitempty"`
+	Action         string   `json:"action,omitempty"`
+	ElementID      string   `json:"element_id,omitempty"`
+	Text           string   `json:"text,omitempty"`
+	Key            string   `json:"key,omitempty"`
+	Menu           []string `json:"menu,omitempty"`
+	Direction      string   `json:"direction,omitempty"`
+	Amount         int      `json:"amount,omitzero"`
+	IncludeImage   bool     `json:"include_image,omitzero"`
 }
 
 type Window struct {
@@ -66,18 +67,16 @@ type Snapshot struct {
 	Image            string    `json:"image,omitempty"`
 	Truncated        bool      `json:"truncated,omitzero"`
 }
-type Permissions struct {
-	Accessibility   bool  `json:"accessibility"`
-	ScreenRecording bool  `json:"screen_recording"`
-	InputMonitoring *bool `json:"input_monitoring,omitzero"`
+type Permission struct {
+	Name    string `json:"name"`
+	Granted bool   `json:"granted"`
 }
 
 type Status struct {
 	State       string       `json:"state"`
 	Enabled     bool         `json:"enabled"`
 	Platform    string       `json:"platform"`
-	Permissions *Permissions `json:"permissions,omitempty"`
-	Permission  string       `json:"permission,omitempty"`
+	Permissions []Permission `json:"permissions,omitempty"`
 	Apps        []App        `json:"apps,omitempty"`
 	Active      *Activity    `json:"active,omitempty"`
 	Refusals    uint64       `json:"refusals,omitzero"`
@@ -96,6 +95,8 @@ type Result struct {
 	Error    *Error    `json:"error,omitempty"`
 }
 type Command struct {
+	ApprovedEpoch *uint64 `json:"approved_epoch,omitzero"`
+	DeadlineMS    int64   `json:"deadline_ms,omitzero"`
 	Input
 	Op        string `json:"op"`
 	Grants    []App  `json:"grants,omitempty"`

@@ -46,7 +46,7 @@ function fixture() {
     securityWindow: false,
     screen: true,
     windows: [{ pid: identity.pid, window_id: 17, title: "Document" }],
-    elements: [{ ...row }],
+    elements: [{ ...row }] as Fields[],
     revision: 0,
     effect: "confirmed",
     fail: false,
@@ -139,10 +139,13 @@ describe("MacDriver", () => {
   it("lists installed apps without process metadata and names missing permissions", async () => {
     const { driver, state } = fixture();
     state.screen = false;
-    expect(await driver.status()).toEqual({
+    expect(await driver.status(() => true)).toEqual({
       state: "permission_missing",
-      permissions: { accessibility: true, screen_recording: false },
-      permission: "screen_recording",
+      permissions: [
+        { name: "accessibility", granted: true },
+        { name: "screen_recording", granted: false },
+        { name: "input_monitoring", granted: true },
+      ],
       apps: [
         { app_id: "org.example.Other", display_name: "Other" },
         { app_id: grant.app_id, display_name: "TextEdit" },
@@ -346,6 +349,59 @@ describe("MacDriver", () => {
     );
     expect(result.error?.code).toBe("stale_target");
     expect(writes).toHaveLength(0);
+  });
+
+  it.each([true, false])(
+    "revalidates the approved content after focus changes, changed=%s",
+    async changed => {
+      const { driver, snapshot, state, writes } = fixture();
+      const command = await snapshot();
+      state.elements = [
+        { ...row, focused: false, ...(changed ? { value: "another document" } : {}) },
+      ];
+      const result = await driver.execute({ ...command, epoch: 4, approved_epoch: 3 }, vi.fn());
+      expect(writes.length).toBe(changed ? 0 : 1);
+      if (changed) expect(result.error?.code).toBe("stale_target");
+      else expect(result.effect).toBe("confirmed");
+    }
+  );
+
+  it("keeps typing when TextEdit grows the same text area", async () => {
+    const { driver, snapshot, state, writes } = fixture();
+    const command = await snapshot();
+    const result = await driver.execute({ ...command, text: "x".repeat(40) }, () => {
+      if (writes.length === 1)
+        state.elements = [{ ...row, frame: [0, 0, 800, 900], label: "new label" }];
+    });
+    expect(result.effect).toBe("confirmed");
+    expect(writes).toHaveLength(2);
+  });
+
+  it("returns the count before the deadline and refuses excessive typing", async () => {
+    const { driver, snapshot, writes } = fixture();
+    const command = await snapshot();
+    expect(
+      (await driver.execute({ ...command, text: "x".repeat(1001) }, vi.fn())).error?.code
+    ).toBe("stale_target");
+    expect(writes).toHaveLength(0);
+    const now = vi.spyOn(Date, "now").mockReturnValue(10000);
+    try {
+      const next = await snapshot();
+      const result = await driver.execute(
+        { ...next, deadline_ms: 20000, text: "x".repeat(70) },
+        () => {
+          if (writes.length === 1) now.mockReturnValue(20001);
+        }
+      );
+      expect(writes).toHaveLength(1);
+      expect(result.error).toEqual({
+        code: "action_timeout",
+        characters_sent: 32,
+        effect_may_have_committed: true,
+      });
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it("stops text when the driver cannot confirm delivery", async () => {

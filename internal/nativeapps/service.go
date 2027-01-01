@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -30,6 +31,7 @@ type Service struct {
 	epoch      uint64
 	lastInput  time.Time
 	active     *Activity
+	runs       map[string]desktopRun
 	latest     *target
 }
 
@@ -47,6 +49,7 @@ func New(store Store, platform string, cfg func() Config, connected func(string,
 		platform:   platform,
 		config:     cfg,
 		connected:  connected,
+		runs:       make(map[string]desktopRun),
 		queue:      make(chan struct{}, 1),
 		generation: make(chan struct{}),
 	}
@@ -78,7 +81,10 @@ func (s *Service) PhysicalInput() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.lastInput = time.Now()
-	s.invalidateLocked()
+	// Keep only the fingerprint for an exact person-approved call. Normal input must match the new epoch.
+	s.epoch++
+	close(s.generation)
+	s.generation = make(chan struct{})
 }
 
 func (s *Service) stopLocked() {
@@ -87,7 +93,7 @@ func (s *Service) stopLocked() {
 		s.driver.Stop()
 	}
 }
-func (s *Service) Stop() {
+func (s *Service) Reset() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.stopLocked()
@@ -141,7 +147,6 @@ func (s *Service) Status(ctx context.Context, a Scope) Status {
 		status.State = "driver_stopped"
 	}
 	status.Permissions = info.Permissions
-	status.Permission = info.Permission
 	if a.Operator {
 		status.Apps = info.Apps
 		for i := range status.Apps {
@@ -168,6 +173,14 @@ func (s *Service) Authorize(ctx context.Context, a Scope, op string, in Input) e
 	return err
 }
 
+func validText(in Input) bool {
+	n := utf8.RuneCountInString(in.Text)
+	if in.Action == "type_text" {
+		return n > 0 && n <= 1000
+	}
+	return n <= 65536
+}
+
 func (s *Service) authorizeLocked(ctx context.Context, a Scope, op string, in Input) ([]App, error) {
 	if a.Remote {
 		return nil, Disabled("remote_session")
@@ -189,6 +202,12 @@ func (s *Service) authorizeLocked(ctx context.Context, a Scope, op string, in In
 	}
 	if a.Operator && op != "windows" && op != "list" {
 		return nil, Denied()
+	}
+	if op == "act" && !validText(in) {
+		return nil, Denied()
+	}
+	if isWrite(op) && s.stoppedLocked(a) {
+		return nil, stopped(nil)
 	}
 	rows, err := s.Grants(ctx, a)
 	if err != nil {
@@ -213,6 +232,9 @@ func (s *Service) authorizeLocked(ctx context.Context, a Scope, op string, in In
 			return nil, Disabled(state)
 		}
 	}
+	if run, used := s.runs[a.SessionID]; op != "list" && !a.Operator && (!used || run.id != a.RunID) {
+		s.runs[a.SessionID] = desktopRun{id: a.RunID}
+	}
 	return apps, nil
 }
 
@@ -228,24 +250,13 @@ func (s *Service) Execute(ctx context.Context, a Scope, op string, in Input) (Re
 		rows, err := s.Grants(ctx, a)
 		return Result{Grants: rows}, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, s.config().ActionTimeout)
-	defer cancel()
-	s.mu.Lock()
-	generation := s.generation
-	_, admissionErr := s.authorizeLocked(ctx, a, op, in)
-	s.mu.Unlock()
-	if admissionErr != nil {
-		s.refusals.Add(1)
-		return Result{}, admissionErr
-	}
-	select {
-	case <-ctx.Done():
-		return Result{}, Disabled("queue_timeout")
-	case <-generation:
-		return Result{}, interrupted(0, false)
-	case s.queue <- struct{}{}:
+	generation, err := s.acquire(ctx, a, op, in)
+	if err != nil {
+		return Result{}, err
 	}
 	defer func() { <-s.queue }()
+	ctx, cancel := context.WithTimeout(ctx, s.config().ActionTimeout)
+	defer cancel()
 	cmd, d, err := s.prepare(ctx, a, op, in, generation)
 	if err != nil {
 		s.refusals.Add(1)
@@ -255,22 +266,12 @@ func (s *Service) Execute(ctx context.Context, a Scope, op string, in Input) (Re
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.active = nil
-	if err != nil {
-		if isWrite(op) {
-			s.stopLocked()
-			return Result{}, unknown()
-		}
-		return Result{}, Disabled("driver_stopped")
+	if err != nil && isWrite(op) {
+		s.stopLocked()
 	}
-	if result.Error != nil {
+	if failure := s.outcomeLocked(a, cmd, &result, err, generation); failure != nil {
 		s.refusals.Add(1)
-		return Result{}, driverError(result.Error)
-	}
-	if generation != s.generation {
-		if isWrite(op) {
-			return Result{}, unknown()
-		}
-		return Result{}, stale()
+		return Result{}, failure
 	}
 	if err := s.acceptSnapshot(a, cmd, &result); err != nil {
 		return Result{}, err
@@ -295,8 +296,14 @@ func (s *Service) prepare(
 	if generation != s.generation || isWrite(op) && time.Since(s.lastInput) < quiet {
 		return Command{}, nil, interrupted(0, false)
 	}
-	if op == "act" && !s.latest.matches(a, in, s.epoch) {
-		return Command{}, nil, stale()
+	var approvedEpoch *uint64
+	if op == "act" {
+		if !s.latest.matches(a, in, s.epoch) {
+			return Command{}, nil, stale()
+		}
+		if in.PersonApproved {
+			approvedEpoch = new(s.latest.epoch)
+		}
 	}
 	if isWrite(op) {
 		s.latest = nil
@@ -307,19 +314,22 @@ func (s *Service) prepare(
 			}
 		}
 	}
+	deadline, _ := ctx.Deadline()
 	return Command{
-		Input:     in,
-		Op:        op,
-		Grants:    apps,
-		QuietMS:   quiet.Milliseconds(),
-		Epoch:     s.epoch,
-		AgentName: a.AgentName,
+		ApprovedEpoch: approvedEpoch,
+		DeadlineMS:    deadline.Add(-500 * time.Millisecond).UnixMilli(),
+		Input:         in,
+		Op:            op,
+		Grants:        apps,
+		QuietMS:       quiet.Milliseconds(),
+		Epoch:         s.epoch,
+		AgentName:     a.AgentName,
 	}, s.driver, nil
 }
 
 func (t *target) matches(a Scope, in Input, epoch uint64) bool {
 	return t != nil && t.scope == a && t.app == in.AppID && t.window == in.WindowID && t.snapshot == in.SnapshotID &&
-		t.pid > 0 && t.start != "" && t.epoch == epoch
+		t.pid > 0 && t.start != "" && (t.epoch == epoch || in.PersonApproved)
 }
 
 func (s *Service) acceptSnapshot(a Scope, cmd Command, r *Result) error {
@@ -359,6 +369,12 @@ func driverError(e *Error) *Error {
 			sent = e.Details.CharactersSent
 		}
 		return interrupted(sent, e.EffectMayHaveCommitted)
+	}
+	if e.Reason == "action_timeout" {
+		failure := Disabled("action_timeout")
+		failure.Details = e.Details
+		failure.EffectMayHaveCommitted = e.EffectMayHaveCommitted
+		return failure
 	}
 	if e.EffectMayHaveCommitted {
 		failure := unknown()

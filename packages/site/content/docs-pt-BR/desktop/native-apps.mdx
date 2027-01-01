@@ -29,6 +29,7 @@ Se o aplicativo estiver fechado ou desatualizado, abra ou atualize o aplicativo 
 ## Interrompa uma ação ou remova o acesso
 
 Mova o mouse ou pressione uma tecla para interromper a ação. Você também pode cancelar a fila pela CLI.
+O comando de parada bloqueia ações até a próxima execução de cada sessão afetada. Um novo snapshot mantém esse bloqueio.
 Remova a permissão para interromper o trabalho e impedir novos acessos.
 
 ```sh
@@ -45,6 +46,8 @@ Uma sessão ativa pode usar `windows`, `snapshot`, `open` e `act` em `compozy na
 O agente lê a janela antes de cada ação. Cada snapshot contém até 500 elementos e 64 KiB.
 O snapshot oculta campos protegidos. As imagens exigem um pedido explícito. A tela bloqueada e os avisos de segurança impedem ações.
 
+Cada chamada de `type_text` aceita até 1.000 caracteres. Cada chamada de `set_value` aceita até 65.536.
+A fila e a ação têm prazos separados. Se o prazo da fila terminar, o app não recebe comandos.
 Depois de `stale_target` ou `operator_active`, espere o intervalo sem atividade e leia a janela novamente.
 Confira `details.characters_sent` e envie apenas o texto que falta. Nunca repita uma ação com resultado desconhecido.
 Para `native_app_not_allowed`, confira a permissão do agente. Para `native_apps_unavailable`, consulte o estado e o motivo.

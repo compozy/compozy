@@ -180,9 +180,12 @@ func TestDesktopInput(t *testing.T) {
 		t.Parallel()
 		svc, a, _ := inputFixture(t, func(context.Context, Command) (Result, error) {
 			return Result{Status: &Status{
-				State:       "permission_missing",
-				Permission:  "screen_recording",
-				Permissions: &Permissions{Accessibility: true, ScreenRecording: false, InputMonitoring: new(true)},
+				State: "permission_missing",
+				Permissions: []Permission{
+					{"accessibility", true},
+					{"screen_recording", false},
+					{"input_monitoring", true},
+				},
 				Apps: []App{
 					{AppID: "com.apple.Terminal", DisplayName: "Terminal"},
 					{AppID: editor, DisplayName: "TextEdit"},
@@ -194,8 +197,8 @@ func TestDesktopInput(t *testing.T) {
 			t.Fatal("the agent saw the app list or another agent")
 		}
 		status := svc.Status(t.Context(), Scope{Operator: true})
-		if status.Permissions == nil || !status.Permissions.Accessibility || status.Permissions.ScreenRecording ||
-			status.Permission != "screen_recording" || len(status.Apps) != 2 || status.Apps[0].Refusal != "terminal" ||
+		if len(status.Permissions) != 3 || !status.Permissions[0].Granted || status.Permissions[1].Granted ||
+			status.Permissions[1].Name != "screen_recording" || len(status.Apps) != 2 || status.Apps[0].Refusal != "terminal" ||
 			status.Apps[1].Refusal != "" || status.Active == nil || status.Active.AgentName != "other" {
 			t.Fatalf("operator status = %+v", status)
 		}
@@ -223,6 +226,118 @@ func TestDesktopInput(t *testing.T) {
 			if err := svc.acceptSnapshot(a, cmd, &r); err == nil {
 				t.Fatal("oversized snapshot accepted")
 			}
+		}
+	})
+}
+
+// UT-025. A human decision is stronger than input activity, even for a call in the queue.
+func TestDesktopStop(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		finish := make(chan struct{})
+		svc, active, in := inputFixture(t, func(context.Context, Command) (Result, error) {
+			<-finish
+			return Result{Error: interrupted(32, true)}, nil
+		})
+		queued := active
+		queued.SessionID = "second"
+		read := active
+		read.SessionID = "previous"
+		if _, err := svc.Execute(t.Context(), read, "snapshot", in); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 2)
+		for _, actor := range []Scope{active, queued} {
+			go func() { _, err := svc.Execute(t.Context(), actor, "open", in); done <- err }()
+			synctest.Wait()
+		}
+		svc.Stop()
+		if e := Failure(<-done); e.Reason != "stopped_by_person" || e.Retryable || e.EffectMayHaveCommitted {
+			t.Fatal(e)
+		}
+		close(finish)
+		if e := Failure(<-done); e.Reason != "stopped_by_person" || e.Retryable || !e.EffectMayHaveCommitted ||
+			e.Details == nil || e.Details.CharactersSent != 32 {
+			t.Fatal(e)
+		}
+		for _, actor := range []Scope{active, queued, read} {
+			if _, err := svc.Execute(t.Context(), actor, "snapshot", in); err != nil {
+				t.Fatal(err)
+			}
+			for _, op := range []string{"open", "act"} {
+				if err := svc.Authorize(t.Context(), actor, op, in); Failure(err).Reason != "stopped_by_person" {
+					t.Fatal(err)
+				}
+			}
+			actor.RunID = "later"
+			if err := svc.Authorize(t.Context(), actor, "open", in); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+}
+
+func TestDesktopApprovedInput(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		var service *Service
+		svc, a, in := inputFixture(t, func(_ context.Context, c Command) (Result, error) {
+			if time.Since(start) < 3*time.Second || c.ApprovedEpoch == nil || *c.ApprovedEpoch >= c.Epoch {
+				t.Fatal("missing quiet interval or prior epoch")
+			}
+			service.PhysicalInput()
+			return Result{Effect: "confirmed"}, nil
+		})
+		service = svc
+		svc.PhysicalInput()
+		in.PersonApproved = true
+		_, err := svc.Execute(t.Context(), a, "act", in)
+		e := Failure(err)
+		if e.Code != Active || e.Retryable || !e.EffectMayHaveCommitted || e.Details == nil ||
+			e.Details.CharactersSent != 64 {
+			t.Fatalf("confirmed input = %+v", e)
+		}
+	})
+}
+
+func TestDesktopDeadlines(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		svc, a, in := inputFixture(t, func(ctx context.Context, c Command) (Result, error) {
+			deadline, ok := ctx.Deadline()
+			if !ok || time.Until(deadline) != 30*time.Second || c.DeadlineMS >= deadline.UnixMilli() ||
+				c.DeadlineMS <= time.Now().UnixMilli() {
+				t.Fatal("queue time consumed action time")
+			}
+			return Result{
+				Error: &Error{
+					Reason:                 "action_timeout",
+					EffectMayHaveCommitted: true,
+					Details:                &Progress{CharactersSent: 32},
+				},
+			}, nil
+		})
+		in.Text = strings.Repeat("😀", 1001)
+		if err := svc.Authorize(t.Context(), a, "act", in); err == nil {
+			t.Fatal("oversized type_text")
+		}
+		in.Action = "set_value"
+		if err := svc.Authorize(t.Context(), a, "act", in); err != nil {
+			t.Fatal(err)
+		}
+		in.Action = "type_text"
+		in.Text = strings.Repeat("😀", 1000)
+		svc.queue <- struct{}{}
+		_, err := svc.Execute(t.Context(), a, "act", in)
+		if e := Failure(err); e.Reason != "queue_timeout" || !e.Retryable || e.EffectMayHaveCommitted {
+			t.Fatal(e)
+		}
+		time.AfterFunc(29*time.Second, func() { <-svc.queue })
+		_, err = svc.Execute(t.Context(), a, "act", in)
+		if e := Failure(err); e.Reason != "action_timeout" || e.Retryable || !e.EffectMayHaveCommitted ||
+			e.Details == nil || e.Details.CharactersSent != 32 {
+			t.Fatal(e)
 		}
 	})
 }
