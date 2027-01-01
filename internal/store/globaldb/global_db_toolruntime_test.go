@@ -266,9 +266,23 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 		db := openTestGlobalDB(t)
 		ws, id := registerHeartbeatWorkspaceAndSession(t, db, "terminal-restart", "sess-terminal")
 		at := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-		rec := monitor.Record{Version: 1, WorkspaceID: ws, ProfileID: store.DefaultProfileID, AwaitingTurn: true,
-			Terminal: monitor.TerminalContext{Command: "make test", CWD: "/project"},
-			Monitor:  monitor.Monitor{ID: "mon-terminal", SessionID: id, Kind: monitor.KindTerminal, Status: monitor.StatusInterrupted, Reason: "owner_disabled", CreatedAt: at, DeadlineAt: at.Add(time.Minute), FiredAt: at}}
+		rec := monitor.Record{
+			Version:      1,
+			WorkspaceID:  ws,
+			ProfileID:    store.DefaultProfileID,
+			AwaitingTurn: true,
+			Terminal:     monitor.TerminalContext{Command: "make test", CWD: "/project"},
+			Monitor: monitor.Monitor{
+				ID:         "mon-terminal",
+				SessionID:  id,
+				Kind:       monitor.KindTerminal,
+				Status:     monitor.StatusInterrupted,
+				Reason:     "owner_disabled",
+				CreatedAt:  at,
+				DeadlineAt: at.Add(time.Minute),
+				FiredAt:    at,
+			},
+		}
 		for _, keep := range []bool{true, false} {
 			rec.AwaitingTurn = keep
 			if err := db.SaveMonitor(t.Context(), rec); err != nil {

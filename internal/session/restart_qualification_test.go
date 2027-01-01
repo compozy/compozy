@@ -153,13 +153,21 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 	t.Run("Should record the monitor refusal once without starting a turn", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
-		target, err := h.manager.Create(t.Context(), &CreateOpts{AgentName: "coder", Name: "session", Workspace: h.workspaceID})
+		target, err := h.manager.Create(
+			t.Context(),
+			&CreateOpts{AgentName: "coder", Name: "session", Workspace: h.workspaceID},
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
 		for range 2 {
-			if err := h.manager.ReportMonitorInterruption(t.Context(), target.ID, "mon-test", "owner_disabled"); err != nil {
+			if err := h.manager.ReportMonitorInterruption(
+				t.Context(),
+				target.ID,
+				"mon-test",
+				"owner_disabled",
+			); err != nil {
 				t.Fatal(err)
 			}
 		}

@@ -971,7 +971,8 @@ func TestServiceRecoversDurableMonitorsAfterRestart(t *testing.T) {
 			after := &recordingWaker{}
 			restartService(t, first, store, owners, nil, after, "sess-r")
 			synctest.Wait()
-			if got := after.notifications(); len(got) != 1 || got[0].Monitor.ID != created.ID || store.status(created.ID) != StatusFired {
+			if got := after.notifications(); len(got) != 1 || got[0].Monitor.ID != created.ID ||
+				store.status(created.ID) != StatusFired {
 				t.Fatal(got)
 			}
 		})
@@ -979,7 +980,9 @@ func TestServiceRecoversDurableMonitorsAfterRestart(t *testing.T) {
 	t.Run("Should retain an interruption through another restart until the owner completes a turn", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			store, owners, waker := newMemoryStore(), &fakeOwners{err: &OwnerIneligibleError{Reason: "disabled"}}, &recordingWaker{}
+			store, owners, waker := newMemoryStore(), &fakeOwners{
+				err: &OwnerIneligibleError{Reason: "disabled"},
+			}, &recordingWaker{}
 			first := newDurableService(t, store, owners, nil, waker)
 			if _, err := first.Create(t.Context(), timerSpec("sess-r")); err != nil {
 				t.Fatal(err)
@@ -1070,7 +1073,12 @@ func TestServiceRecoversDurableMonitorsAfterRestart(t *testing.T) {
 				t.Fatalf("notifications = %+v, want one daemon_restarted wake", got)
 			}
 			for _, msg := range []string{got[0].Message(), got[0].CompactMessage()} {
-				if strings.Contains(msg, "terminal_read") || strings.Contains(msg, "example-secret") || strings.Contains(msg, "sk-proj-") || !strings.Contains(msg, "make test") || !strings.Contains(msg, "/work/") || !strings.Contains(msg, "no exit code") || !strings.Contains(msg, "safe to repeat") {
+				if strings.Contains(msg, "terminal_read") || strings.Contains(msg, "example-secret") ||
+					strings.Contains(msg, "sk-proj-") ||
+					!strings.Contains(msg, "make test") ||
+					!strings.Contains(msg, "/work/") ||
+					!strings.Contains(msg, "no exit code") ||
+					!strings.Contains(msg, "safe to repeat") {
 					t.Fatal(msg)
 				}
 			}
@@ -3560,7 +3568,8 @@ func TestServicePullRequestMonitorRestart(t *testing.T) {
 				t.Fatal(err)
 			}
 			synctest.Wait()
-			if got := waker.notifications(); len(got) != 1 || got[0].Outcome.Reason != ReasonPullRequestMerged || forge.readCount() != reads+1 {
+			if got := waker.notifications(); len(got) != 1 || got[0].Outcome.Reason != ReasonPullRequestMerged ||
+				forge.readCount() != reads+1 {
 				t.Fatal(got)
 			}
 		})

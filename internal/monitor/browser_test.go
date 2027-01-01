@@ -128,7 +128,8 @@ func TestBrowserMonitors(t *testing.T) {
 			synctest.Wait()
 			got := waker.notifications()
 			if len(got) != 1 || got[0].Outcome.Reason != ReasonDaemonRestarted || !strings.Contains(got[0].Message(), "dormant") || !strings.Contains(got[0].Message(), "reopen") || got[0].Monitor.ID != m.ID ||
-				got[0].Monitor.StatusMin != 500 || tabs.pins.Load() != 0 {
+				got[0].Monitor.StatusMin != 500 ||
+				tabs.pins.Load() != 0 {
 				t.Fatalf("restart wake = %+v", got)
 			}
 		})

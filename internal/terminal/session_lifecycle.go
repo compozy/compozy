@@ -141,17 +141,31 @@ func (s *session) close(ctx context.Context, signal Signal, reason string, actor
 	if signal == "" {
 		signal = SignalHUP
 	}
-	return s.closeWith(ctx, reason, actor, func(proc Proc) error { return proc.Kill(terminalSignal(signal)) })
+	return s.closeWith(
+		ctx,
+		reason,
+		actor,
+		func(proc Proc) error { return proc.Kill(terminalSignal(signal)) },
+		func() {},
+	)
 }
 
-func (s *session) closeWith(ctx context.Context, reason string, actor Actor, kill func(Proc) error) (*Exit, error) {
+func (s *session) closeWith(
+	ctx context.Context,
+	reason string,
+	actor Actor,
+	kill func(Proc) error,
+	signaled func(),
+) (*Exit, error) {
 	if err := requestContextError(ctx, "close"); err != nil {
+		signaled()
 		return nil, err
 	}
 	s.mu.Lock()
 	if s.exit != nil {
 		exit := cloneExit(s.exit)
 		s.mu.Unlock()
+		signaled()
 		// Close is idempotent: an already-exited terminal reports its recorded
 		// exit; only a failed journal repair surfaces as an error.
 		if err := s.awaitRemoval(ctx); err != nil {
@@ -165,7 +179,9 @@ func (s *session) closeWith(ctx context.Context, reason string, actor Actor, kil
 	}
 	s.mu.Unlock()
 	s.checkpointInterrupt(ctx, reason)
-	if err := kill(s.proc); err != nil {
+	err := kill(s.proc)
+	signaled()
+	if err != nil {
 		return nil, fmt.Errorf("terminal: close %q: %w", s.info.ID, err)
 	}
 	select {

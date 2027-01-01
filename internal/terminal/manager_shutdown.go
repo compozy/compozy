@@ -15,9 +15,9 @@ func (m *Service) shutdownTerminals(ctx context.Context, targets []terminalLifec
 	for i, target := range targets {
 		group.Go(func() {
 			kill, finish := batch.Member()
-			defer finish()
+
 			actor := Actor{Kind: ActorKindSystem, ID: actorID, ProfileID: target.key.profileID}
-			if _, err := target.item.closeWith(ctx, "shutdown", actor, kill); err != nil {
+			if _, err := target.item.closeWith(ctx, "shutdown", actor, kill, finish); err != nil {
 				failures[i] = err
 				return
 			}

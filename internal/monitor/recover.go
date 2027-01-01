@@ -120,7 +120,8 @@ func (s *Service) entryFromRecord(record Record) (*entry, error) {
 // restoreHistory keeps interrupted and delivered outcomes inspectable until retention ends and
 // reports whether the entry was restored.
 func (s *Service) restoreHistory(item *entry) bool {
-	if item.state.Status == StatusCanceled || (!item.awaitingTurn && s.now().Sub(item.state.FiredAt) > finishedRetention) {
+	if item.state.Status == StatusCanceled ||
+		(!item.awaitingTurn && s.now().Sub(item.state.FiredAt) > finishedRetention) {
 		return false
 	}
 	s.mu.Lock()

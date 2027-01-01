@@ -820,7 +820,15 @@ func TestPipeRunnerContract(t *testing.T) {
 		t.Parallel()
 		var procs []Proc
 		for _, mode := range []Mode{ModePipe, ModePTY, ModePipe, ModePTY} {
-			proc := startTestProc(t, ProcSpec{Argv: []string{"sh", "-c", `trap "" HUP TERM; echo ready; sleep 300 & wait`}, Mode: mode, Cols: 80, Rows: 24})
+			proc := startTestProc(
+				t,
+				ProcSpec{
+					Argv: []string{"sh", "-c", `trap "" HUP TERM; echo ready; sleep 300 & wait`},
+					Mode: mode,
+					Cols: 80,
+					Rows: 24,
+				},
+			)
 			t.Cleanup(func() { stopTestProc(t, proc) })
 			if _, err := readUntilContaining(bufio.NewReader(proc.Reader()), "ready"); err != nil {
 				t.Fatal(err)

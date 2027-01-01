@@ -15,7 +15,10 @@ const maxOutputBytes = 4 << 10
 type TerminalContext struct{ Command, CWD string }
 
 func (s *Spec) SetTerminalContext(command, cwd string) {
-	s.terminal = TerminalContext{Command: diagnostics.RedactAndBound(command, 1024), CWD: diagnostics.RedactAndBound(cwd, 512)}
+	s.terminal = TerminalContext{
+		Command: diagnostics.RedactAndBound(command, 1024),
+		CWD:     diagnostics.RedactAndBound(cwd, 512),
+	}
 }
 
 // Notification is one fired monitor delivered to its owning session.
@@ -147,7 +150,11 @@ func statusLine(mon Monitor, outcome Outcome) string {
 		return "output stream ended before the pattern matched"
 	case ReasonTimerElapsed:
 		if late := mon.FiredAt.Sub(mon.DeadlineAt); !mon.DeadlineAt.IsZero() && late > time.Minute {
-			return fmt.Sprintf("timer elapsed. Planned for %s. Delay %s.", mon.DeadlineAt.UTC().Format(time.RFC3339Nano), late.Round(time.Millisecond))
+			return fmt.Sprintf(
+				"timer elapsed. Planned for %s. Delay %s.",
+				mon.DeadlineAt.UTC().Format(time.RFC3339Nano),
+				late.Round(time.Millisecond),
+			)
 		}
 		return "timer elapsed"
 	case ReasonTerminalFailed:

@@ -68,7 +68,17 @@ func (s *Service) reportInterruption(ctx context.Context, mon Monitor) {
 	ctx, cancel := context.WithTimeout(ctx, storeTimeout)
 	defer cancel()
 	if err := reporter.ReportMonitorInterruption(ctx, mon.SessionID, mon.ID, mon.Reason); err != nil {
-		s.logger.Log(ctx, slog.LevelWarn, "monitor.notice_failed", "monitor_id", mon.ID, "session_id", mon.SessionID, "reason", mon.Reason)
+		s.logger.Log(
+			ctx,
+			slog.LevelWarn,
+			"monitor.notice_failed",
+			"monitor_id",
+			mon.ID,
+			"session_id",
+			mon.SessionID,
+			"reason",
+			mon.Reason,
+		)
 	}
 }
 
