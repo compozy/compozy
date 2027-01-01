@@ -799,6 +799,15 @@ describe("useOsAttention", () => {
         },
         {
           ...item,
+          id: "report-pause",
+          kind: "operator-notice",
+          action: "restart_paused",
+          resource: "rst-7d0e55",
+          detail_source: "warning",
+          detail: "Text of the daemon",
+        },
+        {
+          ...item,
           id: "redacted",
           kind: "operator-notice",
           action: "restart_limit_reached",
@@ -863,6 +872,7 @@ describe("useOsAttention", () => {
         title: "weather parou após várias falhas",
         reason: "Consulte os logs da extensão e ative-a no Marketplace.",
       },
+      { title: "Continuação automática pausada", reason: expect.stringContaining("três vezes") },
       { title: "Continuação automática pausada", reason: expect.stringContaining("três vezes") },
       { title: "Plan", reason: "Private notice" },
     ]);

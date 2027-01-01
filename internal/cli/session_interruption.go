@@ -14,16 +14,25 @@ import (
 )
 
 func newSessionContinueInterruptedCommand(deps commandDeps) *cobra.Command {
-	return &cobra.Command{
-		Use:   "continue-interrupted <session-id>",
+	var restartID string
+	cmd := &cobra.Command{
+		Use:   "continue-interrupted [session-id]",
 		Short: "Continue a turn that a daemon restart interrupted",
-		Args:  exactOneNonBlankArg(),
+		Args: func(cmd *cobra.Command, args []string) error {
+			if cmd.Flags().Changed("restart") {
+				return cobra.NoArgs(cmd, args)
+			}
+			return exactOneNonBlankArg()(cmd, args)
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := clientFromDeps(deps)
 			if err != nil {
 				return err
 			}
 			ctx := withClientAgentCredentials(cmd.Context(), agentCredentialsFromEnv(deps))
+			if cmd.Flags().Changed("restart") {
+				return continueRestartTurns(ctx, cmd, client, restartID)
+			}
 			info, err := client.GetSession(ctx, strings.TrimSpace(args[0]))
 			if err != nil {
 				return err
@@ -40,6 +49,8 @@ func newSessionContinueInterruptedCommand(deps commandDeps) *cobra.Command {
 			}})
 		},
 	}
+	cmd.Flags().StringVar(&restartID, "restart", "", "Continue interrupted turns in the newest restart report")
+	return cmd
 }
 
 func (c *daemonClient) ContinueInterruptedSession(
