@@ -12,9 +12,9 @@ import (
 
 func activeCatalogMatch(row *store.SessionInfo, activeByID map[string]*Info) *Info {
 	if active := activeByID[strings.TrimSpace(row.ID)]; active != nil {
-		copy := *active
-		copy.Restart = restartProjection(active, row.Interruption)
-		return &copy
+		snapshot := *active
+		snapshot.Restart = restartProjection(active, row.Interruption)
+		return &snapshot
 	}
 	return InfoFromCatalog(row)
 }

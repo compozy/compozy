@@ -7,6 +7,12 @@ import (
 
 var ErrStaleInterruption = errors.New("store: the interruption is no longer open")
 
+const (
+	RestartItemPending  = "pending"
+	RestartItemTurn     = "turn"
+	RestartOperatorStop = "operator_stop"
+)
+
 type DaemonRestart struct {
 	ID, Kind, Cause                           string
 	FromVersion, ToVersion                    string
@@ -29,6 +35,16 @@ type RestartCounts struct {
 	NeedsYou   int64 `json:"needs_you"`
 	Pending    int64 `json:"pending"`
 }
+
+const (
+	InterruptionHeld      = "held"
+	InterruptionClaimed   = "claimed"
+	InterruptionClosed    = "closed"
+	InterruptionContinued = "continued"
+	InterruptionNeedsYou  = "needs_you"
+	InterruptionAsking    = "asking"
+	InterruptionUnchecked = "unchecked"
+)
 
 // SessionInterruption is the durable projection of one interrupted turn.
 type SessionInterruption struct {

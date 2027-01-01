@@ -70,7 +70,7 @@ var sessionInfoSelectQuery = `SELECT COALESCE(instance_id, ''), initiator_kind, 
  (SELECT json_object('ID',si.id,'TurnID',si.turn_id,'RestartID',si.restart_id,
  'State',si.state,'Reason',si.reason,'QuestionID',si.question_id,'InputID',si.input_id)
  FROM session_interruptions si WHERE si.session_id = sessions.id AND si.state NOT IN ('continued','closed')),
- ` + stoppedQuotaWaitSQL + `,
+ ` + stoppedQuotaWaitSQL(sessionCatalogPrefix) + `,
 	failure_kind, failure_summary, crash_bundle_path,
 	subprocess_pid, subprocess_started_at, last_update_at, stall_state, stall_reason,
 	activity_json, attached_to, attach_expires_at, transcript_epoch,

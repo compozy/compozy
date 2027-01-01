@@ -36,7 +36,7 @@ func (g *SessionRepo) SessionStatusRows(
  pending_credential_count, pending_permission_count, pending_clarify_count, last_settled_revision, last_seen_revision,
  ended_early_turn_id, failure_seen_at, blocker_revision, blocker_ack_revision,
  COALESCE(stop_reason,''), COALESCE(stop_actor,''), COALESCE(stop_detail,''),
- archived_at IS NOT NULL OR parked_at IS NOT NULL, `+stoppedQuotaWaitSQL+`,
+ archived_at IS NOT NULL OR parked_at IS NOT NULL, `+stoppedQuotaWaitSQL(sessionCatalogPrefix)+`,
  COALESCE((SELECT state FROM session_interruptions si
  WHERE si.session_id=sessions.id AND si.state NOT IN ('continued','closed')), '') FROM sessions`, where), args...)
 	if err != nil {

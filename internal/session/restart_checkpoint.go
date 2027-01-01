@@ -265,7 +265,8 @@ func (m *Manager) restartInterruptionHold(
 		if err != nil {
 			return true, false, err
 		}
-		if row != nil && (row.State == "claimed" || row.State == "closed" && row.Reason == restartSupersededReason) {
+		if row != nil && (row.State == store.InterruptionClaimed ||
+			row.State == store.InterruptionClosed && row.Reason == restartSupersededReason) {
 			return false, false, nil
 		}
 	}
@@ -365,7 +366,7 @@ func ReadShutdownOutcome(ctx context.Context, reader extensionSessionEventReader
 			canceled, err := restartTurnCanceled(ctx, reader, id, latest.TurnID)
 			result.Pending = !canceled
 			if canceled {
-				result.Refusal = "turn_canceled"
+				result.Refusal = restartTurnCanceledReason
 			}
 			return result, err
 		}
@@ -389,7 +390,7 @@ func ReadShutdownOutcome(ctx context.Context, reader extensionSessionEventReader
 	if err != nil {
 		return result, err
 	}
-	if checkpoint.Reason != "turn_completed" {
+	if checkpoint.Reason != restartTurnCompletedReason {
 		result.Refusal = checkpoint.Reason
 	}
 	return result, nil

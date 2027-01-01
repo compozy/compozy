@@ -9,6 +9,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/compozy/compozy/internal/store"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
 // PrepareDaemonShutdown records intent before brokers or subprocesses can settle an interrupted turn.
@@ -138,11 +139,23 @@ func (m *Manager) captureRestartInterruption(ctx context.Context, meta *store.Se
 		if err != nil {
 			return err
 		}
-		if HasBlockingInteraction(interactions) {
-			checkpoint.Reason = "pending_interaction"
+		if restartBlockingQuestion(interactions, checkpoint.TurnID) != "" {
+			checkpoint.Reason = restartPendingInteractionReason
 		}
 	}
 	return m.appendRestartEvent(ctx, meta, restartInterruptedEvent, checkpoint, "Interrupted by CompozyOS restart.")
+}
+
+// A permission belongs to the lost provider turn. Only a blocking question can wait for an answer.
+func restartBlockingQuestion(interactions []store.PendingInteraction, turnID string) string {
+	for i := range interactions {
+		p := &interactions[i]
+		if p.Kind == store.PendingInteractionKindClarify && p.Payload.Mode != toolspkg.ClarifyModeNonblocking &&
+			(p.TurnID == "" || p.TurnID == turnID) {
+			return p.InteractionID
+		}
+	}
+	return ""
 }
 
 // HasPendingRestart reports unsettled restart work without scanning the complete transcript.

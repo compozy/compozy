@@ -132,7 +132,7 @@ func annotatedSessionSummary(info *session.Info) extensioncontract.AnnotatedSess
 	case info.State == session.StateStopped || info.State == session.StateStopping:
 		activity = sessionActivityStopped
 	case info.Prompting:
-		activity = "working"
+		activity = sessionActivityWorking
 	}
 	return extensioncontract.AnnotatedSessionSummary{
 		SessionSummary: hostAPISummary(info),

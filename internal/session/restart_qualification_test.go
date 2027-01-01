@@ -294,6 +294,7 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 		name       string
 		delivery   string
 		mode       string
+		permission bool
 		skipReason string
 		wantResume bool
 		age        time.Duration
@@ -318,6 +319,12 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 			name:       "Should skip a maintenance turn as a maintenance command",
 			delivery:   string(PromptDeliveryMaintenance),
 			skipReason: "maintenance_command",
+		},
+		{
+			name:       "Should continue a turn after its prior permission request expires",
+			delivery:   store.SessionInputDeliveryAfterTurn,
+			permission: true,
+			wantResume: true,
 		},
 		{
 			name:       "Should continue independent work with a nonblocking question",
@@ -366,6 +373,14 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 			stream, err := h.manager.PromptWithOpts(t.Context(), target.ID, PromptOpts{Message: "finish the work"})
 			if err != nil {
 				t.Fatal(err)
+			}
+			if tc.permission {
+				if _, err := h.manager.createPendingInteraction(t.Context(), store.PendingInteractionCreate{
+					SessionID: target.ID, TurnID: target.CurrentTurnID(), InteractionID: "restart-permission",
+					Kind: store.PendingInteractionKindPermission, ProviderRequestID: "lost-provider-request",
+				}); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if tc.mode != "" {
 				now := h.manager.now()
