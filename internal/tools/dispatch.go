@@ -362,6 +362,16 @@ func (r *RuntimeRegistry) invokeDispatchTarget(
 	if patchedReq.ForwardComputer != "" && target.descriptor.ExecutionMetadata().ComputerMode != ComputerModeSource {
 		return r.invokeComputerCall(ctx, scope, target, patchedReq, started)
 	}
+	return r.invokeDispatchHandler(ctx, handlerCtx, scope, patchedReq, target, started)
+}
+
+func (r *RuntimeRegistry) invokeDispatchHandler(
+	ctx, handlerCtx context.Context,
+	scope Scope,
+	patchedReq CallRequest,
+	target *dispatchTarget,
+	started time.Time,
+) (ToolResult, error) {
 	handlerReq := patchedReq
 	handlerReq.operation = nil
 	patchedReq.View, handlerReq.Input = resolveResultView(target.descriptor, patchedReq.Input)
