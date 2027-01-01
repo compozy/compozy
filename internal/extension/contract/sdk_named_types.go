@@ -71,6 +71,10 @@ var namedHookTypes = mergeNamedHookTypes(map[string]NamedType{
 		Name:  sdkAutomationJobPreFirePayloadValue,
 		Value: hooks.AutomationJobPreFirePayload{},
 	},
+	sdkAutomationJobPrecheckedPayloadValue: {
+		Name:  sdkAutomationJobPrecheckedPayloadValue,
+		Value: hooks.AutomationJobPrecheckedPayload{},
+	},
 	sdkAutomationJobPostFirePayloadValue: {
 		Name:  sdkAutomationJobPostFirePayloadValue,
 		Value: hooks.AutomationJobPostFirePayload{},

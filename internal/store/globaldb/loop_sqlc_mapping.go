@@ -17,6 +17,9 @@ func loopRunInsertParams(
 	metadataJSON []byte,
 ) sqlcgen.InsertLoopRunParams {
 	return sqlcgen.InsertLoopRunParams{
+		GoalLinkID:              run.Origin.GoalLinkID,
+		GoalRequestKey:          run.Origin.GoalRequestKey,
+		GoalObjectiveDigest:     run.Origin.GoalObjectiveDigest,
 		GrantCeiling:            run.GrantCeilingSnapshot(),
 		ProfileID:               run.ProfileID,
 		ID:                      string(run.ID),
@@ -70,6 +73,7 @@ func loopRunFromGenerated(row *sqlcgen.LoopRun) (looppkg.Run, error) {
 		completedAt = sql.NullString{String: store.FormatTimestamp(row.CompletedAt.Time), Valid: true}
 	}
 	values := loopRunScanValues{
+		goalLinkID: row.GoalLinkID, goalRequestKey: row.GoalRequestKey, goalObjectiveDigest: row.GoalObjectiveDigest,
 		grantCeiling: row.GrantCeiling,
 		run: looppkg.Run{
 			ProfileID: row.ProfileID,

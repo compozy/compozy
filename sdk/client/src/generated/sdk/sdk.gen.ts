@@ -1264,6 +1264,9 @@ import type {
   ListAgentInstanceFollowUpsData,
   ListAgentInstanceFollowUpsErrors,
   ListAgentInstanceFollowUpsResponses,
+  ListAgentInstanceGoalsData,
+  ListAgentInstanceGoalsErrors,
+  ListAgentInstanceGoalsResponses,
   ListAgentInstanceOperationsData,
   ListAgentInstanceOperationsErrors,
   ListAgentInstanceOperationsResponses,
@@ -1306,6 +1309,9 @@ import type {
   ListAttentionNotificationsData,
   ListAttentionNotificationsErrors,
   ListAttentionNotificationsResponses,
+  ListAutomationJobDiscardedEventsData,
+  ListAutomationJobDiscardedEventsErrors,
+  ListAutomationJobDiscardedEventsResponses,
   ListAutomationJobRunsData,
   ListAutomationJobRunsErrors,
   ListAutomationJobRunsResponses,
@@ -1321,12 +1327,18 @@ import type {
   ListAutomationSuggestionsData,
   ListAutomationSuggestionsErrors,
   ListAutomationSuggestionsResponses,
+  ListAutomationTriggerDiscardedEventsData,
+  ListAutomationTriggerDiscardedEventsErrors,
+  ListAutomationTriggerDiscardedEventsResponses,
   ListAutomationTriggerRunsData,
   ListAutomationTriggerRunsErrors,
   ListAutomationTriggerRunsResponses,
   ListAutomationTriggersData,
   ListAutomationTriggersErrors,
   ListAutomationTriggersResponses,
+  ListAutomationTriggerTemplatesData,
+  ListAutomationTriggerTemplatesErrors,
+  ListAutomationTriggerTemplatesResponses,
   ListAvailableComputersData,
   ListAvailableComputersErrors,
   ListAvailableComputersResponses,
@@ -2020,6 +2032,9 @@ import type {
   ReplaceWindowManagerLayoutData,
   ReplaceWindowManagerLayoutErrors,
   ReplaceWindowManagerLayoutResponses,
+  ReplayAutomationDiscardedEventData,
+  ReplayAutomationDiscardedEventErrors,
+  ReplayAutomationDiscardedEventResponses,
   ReportPeerComputerMoveProgressData,
   ReportPeerComputerMoveProgressErrors,
   ReportPeerComputerMoveProgressResponses,
@@ -2242,6 +2257,9 @@ import type {
   TerminateSessionProcessesData,
   TerminateSessionProcessesErrors,
   TerminateSessionProcessesResponses,
+  TestAutomationPrecheckData,
+  TestAutomationPrecheckErrors,
+  TestAutomationPrecheckResponses,
   TestRemotePushData,
   TestRemotePushErrors,
   TestRemotePushResponses,
@@ -3287,7 +3305,7 @@ export class agents extends HeyApiClient {
   }
 
   /**
-   * Reschedule, snooze, complete or dismiss a follow-up
+   * Change the expected answer, reschedule, snooze, complete or dismiss a follow-up
    */
   public updateAgentInstanceFollowUp<ThrowOnError extends boolean = true>(
     options: Options<UpdateAgentInstanceFollowUpData, ThrowOnError>
@@ -3310,6 +3328,29 @@ export class agents extends HeyApiClient {
         "Content-Type": "application/json",
         ...options.headers,
       },
+    });
+  }
+
+  /**
+   * List Goals from the main chat of an always-on agent
+   */
+  public listAgentInstanceGoals<ThrowOnError extends boolean = true>(
+    options: Options<ListAgentInstanceGoalsData, ThrowOnError>
+  ): RequestResult<
+    ListAgentInstanceGoalsResponses,
+    ListAgentInstanceGoalsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListAgentInstanceGoalsResponses,
+      ListAgentInstanceGoalsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/goals",
+      ...options,
     });
   }
 
@@ -5048,6 +5089,29 @@ export class appTokens extends HeyApiClient {
 
 export class automation extends HeyApiClient {
   /**
+   * Run a saved event once or return its previous run. Only the operator can use this operation.
+   */
+  public replayAutomationDiscardedEvent<ThrowOnError extends boolean = true>(
+    options: Options<ReplayAutomationDiscardedEventData, ThrowOnError>
+  ): RequestResult<
+    ReplayAutomationDiscardedEventResponses,
+    ReplayAutomationDiscardedEventErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ReplayAutomationDiscardedEventResponses,
+      ReplayAutomationDiscardedEventErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/automation/discarded/{event_id}/run",
+      ...options,
+    });
+  }
+
+  /**
    * List automation jobs
    */
   public listAutomationJobs<ThrowOnError extends boolean = true>(
@@ -5142,6 +5206,52 @@ export class automation extends HeyApiClient {
         "Content-Type": "application/json",
         ...options.headers,
       },
+    });
+  }
+
+  /**
+   * List discarded events for a job
+   */
+  public listAutomationJobDiscardedEvents<ThrowOnError extends boolean = true>(
+    options: Options<ListAutomationJobDiscardedEventsData, ThrowOnError>
+  ): RequestResult<
+    ListAutomationJobDiscardedEventsResponses,
+    ListAutomationJobDiscardedEventsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListAutomationJobDiscardedEventsResponses,
+      ListAutomationJobDiscardedEventsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/automation/jobs/{id}/discarded",
+      ...options,
+    });
+  }
+
+  /**
+   * Test a saved precheck without changing its position
+   */
+  public testAutomationPrecheck<ThrowOnError extends boolean = true>(
+    options: Options<TestAutomationPrecheckData, ThrowOnError>
+  ): RequestResult<
+    TestAutomationPrecheckResponses,
+    TestAutomationPrecheckErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      TestAutomationPrecheckResponses,
+      TestAutomationPrecheckErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/automation/jobs/{id}/precheck/test",
+      ...options,
     });
   }
 
@@ -5269,6 +5379,29 @@ export class automation extends HeyApiClient {
   }
 
   /**
+   * List trigger templates and their filter fields
+   */
+  public listAutomationTriggerTemplates<ThrowOnError extends boolean = true>(
+    options?: Options<ListAutomationTriggerTemplatesData, ThrowOnError>
+  ): RequestResult<
+    ListAutomationTriggerTemplatesResponses,
+    ListAutomationTriggerTemplatesErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListAutomationTriggerTemplatesResponses,
+      ListAutomationTriggerTemplatesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/automation/trigger-templates",
+      ...options,
+    });
+  }
+
+  /**
    * List automation triggers
    */
   public listAutomationTriggers<ThrowOnError extends boolean = true>(
@@ -5388,6 +5521,29 @@ export class automation extends HeyApiClient {
         "Content-Type": "application/json",
         ...options.headers,
       },
+    });
+  }
+
+  /**
+   * List discarded events for a trigger
+   */
+  public listAutomationTriggerDiscardedEvents<ThrowOnError extends boolean = true>(
+    options: Options<ListAutomationTriggerDiscardedEventsData, ThrowOnError>
+  ): RequestResult<
+    ListAutomationTriggerDiscardedEventsResponses,
+    ListAutomationTriggerDiscardedEventsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListAutomationTriggerDiscardedEventsResponses,
+      ListAutomationTriggerDiscardedEventsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/automation/triggers/{id}/discarded",
+      ...options,
     });
   }
 

@@ -10,6 +10,7 @@ func newAutomationJobsCommand(deps commandDeps) *cobra.Command {
 	list := newAutomationJobListCommand(deps)
 	list.Use = cliListVerb
 	list.Short = "List automation jobs"
+	cmd.AddCommand(newJobPrecheckCommand(deps), newDiscardedListCommand(deps, automationJobsKey))
 	cmd.AddCommand(list,
 		newAutomationJobsCreateCommand(deps), newAutomationJobsGetCommand(deps),
 		newAutomationJobsUpdateCommand(deps), newAutomationJobsDeleteCommand(deps),
@@ -169,9 +170,15 @@ func newAutomationTriggersCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().IntVar(&limit, "limit", automationpkg.DefaultListLimit, "Maximum triggers per page")
 
 	cmd.AddCommand(
-		newAutomationTriggersCreateCommand(deps), newAutomationTriggersGetCommand(deps),
-		newAutomationTriggersUpdateCommand(deps), newAutomationTriggersDeleteCommand(deps),
-		newAutomationTriggersHistoryCommand(deps),
+		newAutomationTriggersCreateCommand(deps),
+		newAutomationTriggersGetCommand(deps),
+		newAutomationTriggersUpdateCommand(deps),
+		newAutomationTriggersDeleteCommand(deps),
+		newAutomationTriggersHistoryCommand(
+			deps,
+		),
+		newTriggerTemplatesCommand(deps),
+		newDiscardedListCommand(deps, "triggers"),
 	)
 	addAllWorkspacesFlag(cmd)
 	configureProfileReadCommand(cmd, deps)

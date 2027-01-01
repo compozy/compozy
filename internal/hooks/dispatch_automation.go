@@ -26,6 +26,22 @@ func (h *Hooks) DispatchAutomationJobPreFire(
 	)
 }
 
+// DispatchAutomationJobPrechecked runs the automation.job.prechecked hook dispatch.
+func (h *Hooks) DispatchAutomationJobPrechecked(
+	ctx context.Context,
+	payload AutomationJobPrecheckedPayload,
+) (AutomationJobPrecheckedPayload, error) {
+	return h.executeDispatch(
+		ctx,
+		HookAutomationJobPrechecked,
+		payload,
+		dispatchConfig[AutomationJobPrecheckedPayload, AutomationObservationPatch]{
+			match: matchAutomationJobPrechecked,
+			apply: applyNoop[AutomationJobPrecheckedPayload, AutomationObservationPatch],
+		},
+	)
+}
+
 // DispatchAutomationJobPostFire runs the automation.job.post_fire hook dispatch.
 func (h *Hooks) DispatchAutomationJobPostFire(
 	ctx context.Context,

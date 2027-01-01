@@ -451,7 +451,7 @@ func TestDeliveryGapMigration(t *testing.T) {
 	t.Run("Should preserve a pending delivery without a finding", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
-		prefix, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00295_schema.sql"))
+		prefix, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00298_schema.sql"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -477,6 +477,10 @@ func TestDeliveryGapMigration(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { closeGlobalDBForTest(t, db) })
+		assertTableColumns(t, db.DB(), "turn_checks", []string{
+			"origin_session_id", "request_id", "state", "correction_session_id", "correction_message_id",
+			"checked_turn_id", "published_at", "updated_at", "gap", "next_action", "evidence_json",
+		})
 		got, err := db.DeliveryCheck(t.Context(), "main", "request")
 		want := store.DeliveryCheck{
 			OriginSessionID: "main",

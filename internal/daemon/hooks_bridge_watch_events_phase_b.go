@@ -17,6 +17,17 @@ func (n *hooksNotifier) DispatchAutomationJobPreFire(
 	)
 }
 
+func (n *hooksNotifier) DispatchAutomationJobPrechecked(
+	ctx context.Context,
+	payload hookspkg.AutomationJobPrecheckedPayload,
+) (hookspkg.AutomationJobPrecheckedPayload, error) {
+	return n.dispatchRuntime(ctx,
+		hookspkg.HookAutomationJobPrechecked,
+		payload,
+		hookRuntime.DispatchAutomationJobPrechecked,
+	)
+}
+
 func (n *hooksNotifier) DispatchAutomationJobPostFire(
 	ctx context.Context,
 	payload hookspkg.AutomationJobPostFirePayload,

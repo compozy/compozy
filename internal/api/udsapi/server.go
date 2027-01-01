@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/compozy/compozy/internal/firsttask"
 	"log/slog"
 	"net"
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/compozy/compozy/internal/firsttask"
 
 	"github.com/compozy/compozy/internal/credential"
 

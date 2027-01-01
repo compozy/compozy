@@ -21,6 +21,7 @@ var sdkHostControlTypes = []NamedType{
 	{Name: "HostAPIMethod", Value: HostAPIMethod("")},
 	{Name: "HookEvent", Value: hooks.HookEvent("")},
 	{Name: "DescribePayload", Value: DescribePayload{}},
+	{Name: "AutomationTemplateDeclaration", Value: AutomationTemplateDeclaration{}},
 	{Name: "DescribeResources", Value: DescribeResources{}},
 	{Name: "DescribeSubprocess", Value: DescribeSubprocess{}},
 	{Name: "DescribeSDKInfo", Value: DescribeSDKInfo{}},

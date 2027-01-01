@@ -5797,6 +5797,70 @@ func TestInstanceSupersededAdmission(t *testing.T) {
 }
 
 func TestInstanceRotationPublication(t *testing.T) {
+	// IT-014: eligibility and the atomic publication fence must skip exactly the linked subtree.
+	t.Run("Should ignore linked Goal descendants but block another live child", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		ws, main := registerHeartbeatWorkspaceAndSession(t, db, "goal-main", "sess-goal-main")
+		repo := db.Instances()
+		instance, err := repo.Adopt(ctx, agentinstance.Instance{
+			ProfileID: store.DefaultProfileID, WorkspaceID: ws, AgentName: "coder",
+			PermissionCeiling: "{}", CreatedByKind: "human",
+		}, main, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		child := func(name, parent string) string {
+			t.Helper()
+			_, id := registerHeartbeatWorkspaceAndSession(t, db, name, "sess-"+name)
+			if _, err := db.DB().ExecContext(ctx, `UPDATE sessions SET workspace_id=?,parent_session_id=?,
+ lineage_kind='provenance',spend_instance_id=? WHERE id=?`, ws, parent, instance.ID, id); err != nil {
+				t.Fatal(err)
+			}
+			return id
+		}
+		goal := child("linked-goal", main)
+		child("goal-worker", goal)
+		if err := repo.ReserveGoal(ctx, main, InstanceGoal{
+			ID: "ig-rotation", InstanceID: instance.ID, SessionID: goal, RequestKey: "rotation",
+			ObjectiveDigest: "digest", StartJSON: "{}",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		assertReady := func(want bool) {
+			t.Helper()
+			ready, err := repo.RotationPersistenceReady(ctx, main)
+			if err != nil || ready != want {
+				t.Fatalf("persistence ready = %v, %v", ready, err)
+			}
+			reasons, err := repo.RotationBlockers(ctx, main)
+			if err != nil || slices.Contains(reasons, "live_descendant") == want {
+				t.Fatalf("blockers = %v, %v", reasons, err)
+			}
+		}
+		assertReady(true)
+		sibling := child("ordinary-child", main)
+		assertReady(false)
+		if _, err := db.DB().ExecContext(ctx, "UPDATE sessions SET state='stopped' WHERE id=?", sibling); err != nil {
+			t.Fatal(err)
+		}
+		assertReady(true)
+		_, next := registerHeartbeatWorkspaceAndSession(t, db, "goal-next", "sess-goal-next")
+		if _, err := db.DB().ExecContext(ctx, "UPDATE sessions SET workspace_id=? WHERE id=?", ws, next); err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.PublishRotation(ctx, agentinstance.RotationPublication{
+			InstanceID: instance.ID, PredecessorID: main, SuccessorID: next,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		ids, err := repo.SupersededSessions(ctx, instance.ID)
+		if err != nil || !slices.Equal(ids, []string{main}) {
+			t.Fatalf("cleanup targets = %v, %v", ids, err)
+		}
+	})
+
 	// UT-003. A rotation changes the main binding without copying the instance depth into the session.
 	for _, depth := range []int{0, 1} {
 		t.Run(fmt.Sprintf("Should preserve folder intent through rotation at depth %d", depth), func(t *testing.T) {

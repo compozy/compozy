@@ -1,6 +1,9 @@
 package spec
 
-import "github.com/compozy/compozy/internal/api/contract"
+import (
+	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/workspaceaccess"
+)
 
 func listAutomationRunsOperationSpec() OperationSpec {
 	return OperationSpec{
@@ -131,6 +134,53 @@ func cancelAutomationRunOperationSpec() OperationSpec {
 			},
 			{Status: 503, Description: specAutomationManagerIsNotConfiguredDescription, Body: contract.ErrorPayload{}},
 			{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
+		},
+	}
+}
+
+func listAutomationJobsOperationSpec() OperationSpec {
+	return OperationSpec{
+		Method:      httpMethodGet,
+		Path:        specAutomationJobsPath,
+		AppAccess:   AppAccessAllowed,
+		OperationID: "listAutomationJobs",
+		Summary:     "List automation jobs",
+		Tags:        []string{specAutomationKey},
+		Transports:  []Transport{TransportHTTP, TransportUDS},
+		Parameters: withProfileScope(
+			enumQueryParam(
+				specScopeKey,
+				"Filter by automation scope",
+				append(automationScopeValues(), "user", workspaceaccess.UserSelector),
+			),
+			queryParam("workspace_id", "Filter by workspace id", false),
+			boolQueryParam("all_workspaces", "Read every definition"),
+			workspaceIDsQueryParam("Project IDs or @user; requires all_workspaces=true"),
+			enumQueryParam("source", "Filter by job source", automationSourceValues()),
+			automationJobTargetParam(),
+			queryParam("agent_name", "Filter by exact agent name", false),
+			boolQueryParam("enabled", "Filter by enabled state"),
+			queryParam(
+				"q",
+				"Search jobs by name, agent, prompt, scope, source, or schedule",
+				false,
+			),
+			queryParam("cursor", "Continue after this automation job cursor", false),
+			intQueryParam("limit", "Maximum number of records to return"),
+		),
+		Responses: []ResponseSpec{
+			{Status: 200, Description: "OK", Body: contract.JobsResponse{}},
+			{Status: 400, Description: "Invalid automation filter", Body: contract.ErrorPayload{}},
+			{
+				Status:      503,
+				Description: specAutomationManagerIsNotConfiguredDescription,
+				Body:        contract.ErrorPayload{},
+			},
+			{
+				Status:      500,
+				Description: specInternalServerErrorDescription,
+				Body:        contract.ErrorPayload{},
+			},
 		},
 	}
 }

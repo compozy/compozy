@@ -246,7 +246,7 @@ func (s *Service) Archive(ctx context.Context, id string) error {
 	if before.ArchivedAt == nil {
 		s.notifyLifecycle(ctx, hooks.HookAgentInstanceArchived, instance)
 	}
-	return nil
+	return s.reconcileEffects(ctx, id)
 }
 func (s *Service) List(ctx context.Context, q ListQuery) ([]Instance, error) {
 	return s.store.List(ctx, q)

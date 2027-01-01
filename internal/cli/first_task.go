@@ -127,8 +127,15 @@ func (f *firstTaskFlags) run(ctx context.Context, cmd *cobra.Command, deps comma
 		if task.ID != id {
 			continue
 		}
-		if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "%s — %s / %s\n%s\n%s\n",
-			task.Title, catalog.Provider, catalog.Model, strings.Join(task.Reads, ", "), catalog.CreditNotice); err != nil {
+		if _, err := fmt.Fprintf(
+			cmd.ErrOrStderr(),
+			"%s — %s / %s\n%s\n%s\n",
+			task.Title,
+			catalog.Provider,
+			catalog.Model,
+			strings.Join(task.Reads, ", "),
+			catalog.CreditNotice,
+		); err != nil {
 			return err
 		}
 		req := contract.StartFirstTaskRequest{Workspace: catalog.Workspace, TaskID: id, Provider: catalog.Provider,

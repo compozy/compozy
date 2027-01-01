@@ -12,8 +12,14 @@ func (m *Manager) RunFirstTask(
 	ctx context.Context, profile, workspace string, agent *config.ResolvedAgent,
 	reads *acp.FirstTaskScope, prompt string, ready func() error,
 ) (string, error) {
-	launch := BackgroundLaunch{ProfileID: profile, WorkspaceID: workspace, Agent: *agent, SpawnRole: SpawnRoleBackground,
-		firstTaskScope: reads, firstTaskReady: ready}
+	launch := BackgroundLaunch{
+		ProfileID:      profile,
+		WorkspaceID:    workspace,
+		Agent:          *agent,
+		SpawnRole:      SpawnRoleBackground,
+		firstTaskScope: reads,
+		firstTaskReady: ready,
+	}
 	raw, _, err := m.RunBackgroundModel(ctx, &launch, prompt)
 	if err != nil {
 		return "", err

@@ -13,6 +13,11 @@ func registerAutomationRoutes(api gin.IRouter, handlers *Handlers) {
 
 	automationGroup := api.Group("/automation")
 	{
+		automationGroup.POST("/jobs/:id/precheck/test", handlers.TestAutomationPrecheck)
+		automationGroup.GET("/jobs/:id/discarded", handlers.ListAutomationJobDiscardedEvents)
+		automationGroup.GET("/triggers/:id/discarded", handlers.ListAutomationTriggerDiscardedEvents)
+		automationGroup.GET("/trigger-templates", handlers.ListAutomationTriggerTemplates)
+		automationGroup.POST("/discarded/:event_id/run", handlers.ReplayAutomationDiscardedEvent)
 		jobs := automationGroup.Group("/jobs")
 		jobs.GET("", handlers.ListAutomationJobs)
 		jobs.POST("", handlers.CreateAutomationJob)

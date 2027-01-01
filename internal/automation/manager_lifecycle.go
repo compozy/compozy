@@ -67,6 +67,9 @@ func (m *Manager) Start(ctx context.Context) error {
 	m.scheduler = scheduler
 	m.triggers = triggerEngine
 	m.lastSync = syncStats
+	if m.dispatcher.checks != nil {
+		workers.Go(func() { m.runTemplates(runtimeCtx, triggerEngine) })
+	}
 	for _, run := range pending {
 		triggerEngine.events.start(runtimeCtx, run)
 	}

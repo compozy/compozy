@@ -84,6 +84,9 @@ CREATE TABLE loop_run_events (
 		);
 
 CREATE TABLE loop_runs (
+ goal_link_id TEXT NOT NULL DEFAULT '',
+ goal_request_key TEXT NOT NULL DEFAULT '',
+ goal_objective_digest TEXT NOT NULL DEFAULT '',
  grant_ceiling TEXT NOT NULL DEFAULT '',
 			id                   TEXT PRIMARY KEY,
 			profile_id           TEXT NOT NULL REFERENCES profiles(id) ON DELETE RESTRICT,
@@ -249,3 +252,6 @@ CREATE UNIQUE INDEX uq_loop_session_bindings_active
 CREATE INDEX idx_loop_runs_profile_created ON loop_runs(profile_id, created_at DESC, id DESC);
 CREATE INDEX idx_loop_runs_created ON loop_runs(created_at DESC, id DESC);
 CREATE INDEX idx_loop_requests_state_expiry ON loop_requests(state, expires_at, opened_at);
+
+CREATE UNIQUE INDEX uq_loop_runs_goal_request ON loop_runs(goal_link_id, goal_request_key)
+    WHERE goal_link_id <> '' AND goal_request_key <> '';

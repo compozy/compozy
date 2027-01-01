@@ -30,7 +30,7 @@ func ValidateTriggerEvent(event string, path string) error {
 		return fmt.Errorf("%s must not contain surrounding whitespace: %q", field, event)
 	}
 	switch event {
-	case TriggerEventSessionCreated,
+	case SourceChanged, TriggerEventSessionCreated,
 		TriggerEventSessionStopped,
 		TriggerEventWebhook:
 		return nil

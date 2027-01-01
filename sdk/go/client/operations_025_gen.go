@@ -402,21 +402,25 @@ func (c *Client) ListAgentInstanceFollowUps(ctx context.Context, params ListAgen
 	return &out, nil
 }
 
-// ListAgentInstanceOperationsParams carries the path, query, and header parameters.
-type ListAgentInstanceOperationsParams struct {
+// ListAgentInstanceGoalsParams carries the path, query, and header parameters.
+type ListAgentInstanceGoalsParams struct {
 	ID          string  `url:"id"`
-	State       *string `url:"state"`
+	Limit       *int    `url:"limit"`
+	Offset      *int    `url:"offset"`
 	Profile     *string `url:"profile"`
 	AllProfiles *bool   `url:"all_profiles"`
 }
 
-// ListAgentInstanceOperations List external actions for an agent instance
-func (c *Client) ListAgentInstanceOperations(ctx context.Context, params ListAgentInstanceOperationsParams) (*AgentInstanceOperationsResponse, error) {
-	path := "/api/agent-instances/{id}/operations"
+// ListAgentInstanceGoals List Goals from the main chat of an always-on agent
+func (c *Client) ListAgentInstanceGoals(ctx context.Context, params ListAgentInstanceGoalsParams) (*AgentInstanceGoalsResponse, error) {
+	path := "/api/agent-instances/{id}/goals"
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
 	query := url.Values{}
-	if params.State != nil {
-		query.Set("state", *params.State)
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.Offset != nil {
+		query.Set("offset", strconv.Itoa(*params.Offset))
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -427,16 +431,17 @@ func (c *Client) ListAgentInstanceOperations(ctx context.Context, params ListAge
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out AgentInstanceOperationsResponse
+	var out AgentInstanceGoalsResponse
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// ListAgentInstanceProposalKindsParams carries the path, query, and header parameters.
-type ListAgentInstanceProposalKindsParams struct {
+// ListAgentInstanceOperationsParams carries the path, query, and header parameters.
+type ListAgentInstanceOperationsParams struct {
 	ID          string  `url:"id"`
+	State       *string `url:"state"`
 	Profile     *string `url:"profile"`
 	AllProfiles *bool   `url:"all_profiles"`
 }

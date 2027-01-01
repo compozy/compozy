@@ -83,6 +83,12 @@ type AgentFollowUp struct {
 	LastCheckError     string         `json:"last_check_error"`
 	ClosedReason       string         `json:"closed_reason"`
 	ClosedAt           sql.NullInt64  `json:"closed_at"`
+	Expects            string         `json:"expects"`
+	AnswerMessageID    string         `json:"answer_message_id"`
+	AnswerText         string         `json:"answer_text"`
+	AnswerAt           sql.NullInt64  `json:"answer_at"`
+	AnswerVerdict      string         `json:"answer_verdict"`
+	NameRequiredUntil  sql.NullInt64  `json:"name_required_until"`
 }
 
 type AgentHeartbeatRevision struct {
@@ -285,6 +291,24 @@ type AgentInstanceEvent struct {
 	RespectQuietWindow int64          `json:"respect_quiet_window"`
 	RequiredReads      string         `json:"required_reads"`
 	AttemptCount       int64          `json:"attempt_count"`
+}
+
+type AgentInstanceGoal struct {
+	ID              string `json:"id"`
+	InstanceID      string `json:"instance_id"`
+	RequestKey      string `json:"request_key"`
+	SessionID       string `json:"session_id"`
+	RunID           string `json:"run_id"`
+	ObjectiveDigest string `json:"objective_digest"`
+	StartJson       string `json:"start_json"`
+	StartAttempts   int64  `json:"start_attempts"`
+	Cleared         int64  `json:"cleared"`
+	WorktreeID      string `json:"worktree_id"`
+	Branch          string `json:"branch"`
+	State           string `json:"state"`
+	ResultReportID  string `json:"result_report_id"`
+	CreatedAt       string `json:"created_at"`
+	SettledAt       string `json:"settled_at"`
 }
 
 type AgentInstanceJobReadStatus struct {
@@ -826,6 +850,33 @@ type AttentionWorkspaceMute struct {
 	WorkspaceID string `json:"workspace_id"`
 }
 
+type AutomationChangeEffect struct {
+	JobID        string `json:"job_id"`
+	ChangeKey    string `json:"change_key"`
+	EffectDigest string `json:"effect_digest"`
+	RunID        string `json:"run_id"`
+	ToolID       string `json:"tool_id"`
+	Target       string `json:"target"`
+	State        string `json:"state"`
+	ResultJson   string `json:"result_json"`
+	At           string `json:"at"`
+}
+
+type AutomationDiscardedEvent struct {
+	ID            string `json:"id"`
+	TriggerID     string `json:"trigger_id"`
+	JobID         string `json:"job_id"`
+	DeliveryID    string `json:"delivery_id"`
+	RuleIndex     int64  `json:"rule_index"`
+	Title         string `json:"title"`
+	Summary       string `json:"summary"`
+	ContentDigest string `json:"content_digest"`
+	RoutingJson   string `json:"routing_json"`
+	Payload       []byte `json:"payload"`
+	ReplayRunID   string `json:"replay_run_id"`
+	At            string `json:"at"`
+}
+
 type AutomationJob struct {
 	ID                  string         `json:"id"`
 	ProfileID           string         `json:"profile_id"`
@@ -859,6 +910,7 @@ type AutomationJob struct {
 	AuthorLevel         string         `json:"author_level"`
 	AuthorWordsJson     string         `json:"author_words_json"`
 	AuthorInstanceID    string         `json:"author_instance_id"`
+	PrecheckJson        string         `json:"precheck_json"`
 }
 
 type AutomationJobCatalogEntry struct {
@@ -886,6 +938,24 @@ type AutomationJobOverlay struct {
 	JobID           string `json:"job_id"`
 	EnabledOverride bool   `json:"enabled_override"`
 	UpdatedAt       string `json:"updated_at"`
+}
+
+type AutomationPrecheck struct {
+	OwnerKind        string `json:"owner_kind"`
+	OwnerID          string `json:"owner_id"`
+	ChangeKey        string `json:"change_key"`
+	RefDigest        string `json:"ref_digest"`
+	Generation       int64  `json:"generation"`
+	State            string `json:"state"`
+	PendingState     string `json:"pending_state"`
+	PendingItemsJson string `json:"pending_items_json"`
+	PendingRunID     string `json:"pending_run_id"`
+	PendingReceipt   string `json:"pending_receipt"`
+	LastCheckedAt    string `json:"last_checked_at"`
+	LastChangedAt    string `json:"last_changed_at"`
+	FailureStreak    int64  `json:"failure_streak"`
+	LastErrorCode    string `json:"last_error_code"`
+	NextCheckAt      string `json:"next_check_at"`
 }
 
 type AutomationRun struct {
@@ -956,6 +1026,9 @@ type AutomationTrigger struct {
 	Prompt              string         `json:"prompt"`
 	Event               string         `json:"event"`
 	Filter              sql.NullString `json:"filter"`
+	FilterRulesJson     string         `json:"filter_rules_json"`
+	TemplateID          string         `json:"template_id"`
+	TemplateConfigJson  string         `json:"template_config_json"`
 	Enabled             bool           `json:"enabled"`
 	Retry               string         `json:"retry"`
 	FireLimit           string         `json:"fire_limit"`
@@ -2232,6 +2305,9 @@ type LoopRequest struct {
 }
 
 type LoopRun struct {
+	GoalLinkID               string          `json:"goal_link_id"`
+	GoalRequestKey           string          `json:"goal_request_key"`
+	GoalObjectiveDigest      string          `json:"goal_objective_digest"`
 	GrantCeiling             string          `json:"grant_ceiling"`
 	ID                       string          `json:"id"`
 	ProfileID                string          `json:"profile_id"`
@@ -3757,6 +3833,9 @@ type TurnCheck struct {
 	CheckedTurnID       string         `json:"checked_turn_id"`
 	PublishedAt         int64          `json:"published_at"`
 	UpdatedAt           int64          `json:"updated_at"`
+	Gap                 string         `json:"gap"`
+	NextAction          string         `json:"next_action"`
+	EvidenceJson        string         `json:"evidence_json"`
 }
 
 type UsageCostRepairState struct {

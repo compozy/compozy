@@ -4,18 +4,19 @@ import toolspkg "github.com/compozy/compozy/internal/tools"
 
 const followUpTarget = `"agent":{"type":"string"},"workspace":{"type":"string"},"instance_id":{"type":"string"}`
 
-const followUpDate = `"due_at":{"type":"string","format":"date-time"},"due_date_only":{"type":"boolean"},"timezone":{"type":"string"}`
+const followUpFields = `"expects":{"type":"string","enum":["reply","approval","item"]},` +
+	`"due_at":{"type":"string","format":"date-time"},"due_date_only":{"type":"boolean"},"timezone":{"type":"string"}`
 
 const followUpListSchema = `{"type":"object","properties":{` + followUpTarget + `,"state":{"type":"string","enum":["open","snoozed","done","dismissed"]}},"additionalProperties":false}`
 
-const followUpAddSchema = `{"type":"object","required":["title"],"properties":{` + followUpTarget + `,` + followUpDate + `,
+const followUpAddSchema = `{"type":"object","required":["title"],"properties":{` + followUpTarget + `,` + followUpFields + `,
 "title":{"type":"string"},"kind":{"type":"string","enum":["commitment","reply"]},` +
 	`"owner":{"type":"string","enum":["person","agent","third_party"]},
 "person":{"type":"string"},"subject":{"type":"string"},"source_tool":{"type":"string"},` +
 	`"source_account":{"type":"string"},"source_ref":{"type":"string"}
 },"additionalProperties":false}`
 
-const followUpUpdateSchema = `{"type":"object","required":["follow_up_id"],"properties":{` + followUpTarget + `,` + followUpDate + `,
+const followUpUpdateSchema = `{"type":"object","required":["follow_up_id"],"properties":{` + followUpTarget + `,` + followUpFields + `,
 "follow_up_id":{"type":"string"},"state":{"type":"string","enum":["open","snoozed","done","dismissed"]},
 "snoozed_until":{"type":"string","format":"date-time"},"clear_due":{"type":"boolean"},"evidence":{"type":"string"}
 },"additionalProperties":false}`
@@ -38,7 +39,8 @@ func followUpDescriptors() []toolspkg.Descriptor {
 		},
 		{
 			toolspkg.ToolIDFollowUpUpdate, "follow_up_update", "Update a follow-up",
-			"Change the due date, snooze or complete a follow-up with evidence. Only the operator can dismiss it.",
+			"Change the expected answer or due date, snooze, or complete with evidence. " +
+				"Only the operator can dismiss a follow-up, close an approval, or change its type.",
 			followUpUpdateSchema,
 		},
 	} {

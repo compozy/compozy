@@ -11,6 +11,13 @@ func automationFamilyHookEventDescriptors() map[HookEvent]EventDescriptor {
 		PayloadSchema: "AutomationJobPreFirePayload",
 		PatchSchema:   introspectionAutomationFirePatchValue,
 	},
+		HookAutomationJobPrechecked: {
+			Event:         HookAutomationJobPrechecked,
+			Family:        HookEventFamilyAutomation,
+			SyncEligible:  false,
+			PayloadSchema: "AutomationJobPrecheckedPayload",
+			PatchSchema:   introspectionAutomationObservationPatchValue,
+		},
 		HookAutomationJobPostFire: {
 			Event:         HookAutomationJobPostFire,
 			Family:        HookEventFamilyAutomation,

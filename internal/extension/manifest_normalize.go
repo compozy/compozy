@@ -117,19 +117,21 @@ func (m *Manifest) MissingEnv(getenv func(string) string) []string {
 
 func normalizeResourcesConfig(cfg ResourcesConfig) ResourcesConfig {
 	return ResourcesConfig{
-		Skills:        normalizeManifestResourcePaths(cfg.Skills),
-		Loops:         normalizeManifestResourcePaths(cfg.Loops),
-		Agents:        normalizeManifestResourcePaths(cfg.Agents),
-		Automation:    normalizeManifestResourcePaths(cfg.Automation),
-		Layouts:       normalizeManifestResourcePaths(cfg.Layouts),
-		Hooks:         normalizeHooks(cfg.Hooks),
-		Tools:         normalizeTools(cfg.Tools),
-		CommandGroups: normalizeCommandGroups(cfg.CommandGroups),
-		SessionPanels: cloneSessionPanels(cfg.SessionPanels),
-		Transcript:    cloneTranscriptConfig(cfg.Transcript),
-		CmdPalette:    normalizeCmdPaletteConfig(cfg.CmdPalette),
-		MCPServers:    normalizeMCPServers(cfg.MCPServers),
-		Publish:       normalizeResourceGrantRequest(cfg.Publish),
+		Skills:           normalizeManifestResourcePaths(cfg.Skills),
+		Loops:            normalizeManifestResourcePaths(cfg.Loops),
+		Agents:           normalizeManifestResourcePaths(cfg.Agents),
+		Automation:       normalizeManifestResourcePaths(cfg.Automation),
+		Layouts:          normalizeManifestResourcePaths(cfg.Layouts),
+		Hooks:            normalizeHooks(cfg.Hooks),
+		Tools:            normalizeTools(cfg.Tools),
+		CommandGroups:    normalizeCommandGroups(cfg.CommandGroups),
+		PrecheckKinds:    normalizeStrings(cfg.PrecheckKinds),
+		TriggerTemplates: cloneAutomationTemplates(cfg.TriggerTemplates),
+		SessionPanels:    cloneSessionPanels(cfg.SessionPanels),
+		Transcript:       cloneTranscriptConfig(cfg.Transcript),
+		CmdPalette:       normalizeCmdPaletteConfig(cfg.CmdPalette),
+		MCPServers:       normalizeMCPServers(cfg.MCPServers),
+		Publish:          normalizeResourceGrantRequest(cfg.Publish),
 	}
 }
 

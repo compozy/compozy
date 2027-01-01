@@ -1151,6 +1151,9 @@
           "due_date_only": {
             "type": "boolean"
           },
+          "expects": {
+            "type": "string"
+          },
           "kind": {
             "type": "string"
           },
@@ -2185,6 +2188,25 @@
         ],
         "type": "object"
       },
+      "AgentInstanceGoalsResponse": {
+        "properties": {
+          "goals": {
+            "items": {
+              "$ref": "#/components/schemas/GoalSnapshot"
+            },
+            "type": "array"
+          },
+          "next_offset": {
+            "nullable": true,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "goals",
+          "next_offset"
+        ],
+        "type": "object"
+      },
       "AgentInstanceListResponse": {
         "properties": {
           "active_count": {
@@ -2925,13 +2947,25 @@
             },
             "type": "array"
           },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryEvidenceStep"
+            },
+            "type": "array"
+          },
           "expired_by": {
+            "type": "string"
+          },
+          "gap": {
             "type": "string"
           },
           "id": {
             "type": "string"
           },
           "kind": {
+            "type": "string"
+          },
+          "next_action": {
             "type": "string"
           },
           "occurrence_id": {
@@ -6196,10 +6230,68 @@
         ],
         "type": "object"
       },
+      "AutomationDiscardedEvent": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "failed_rule": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "replay_run_id": {
+            "type": "string"
+          },
+          "rule_index": {
+            "type": "integer"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "trigger_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "failed_rule",
+          "id",
+          "rule_index",
+          "summary",
+          "title"
+        ],
+        "type": "object"
+      },
+      "AutomationDiscardedEventsResponse": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/AutomationDiscardedEvent"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "events"
+        ],
+        "type": "object"
+      },
       "AutomationHealthPayload": {
         "properties": {
           "enabled": {
             "type": "boolean"
+          },
+          "failing_prechecks": {
+            "type": "integer"
           },
           "jobs": {
             "$ref": "#/components/schemas/AutomationResourceStatusPayload"
@@ -6208,6 +6300,13 @@
             "format": "date-time",
             "nullable": true,
             "type": "string"
+          },
+          "precheck_results": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "object"
           },
           "scheduled_jobs": {
             "items": {
@@ -6232,6 +6331,9 @@
       },
       "AutomationLastRunPayload": {
         "properties": {
+          "change_count": {
+            "type": "integer"
+          },
           "ended_at": {
             "format": "date-time",
             "nullable": true,
@@ -6245,6 +6347,16 @@
           },
           "paused_job": {
             "type": "boolean"
+          },
+          "precheck_result": {
+            "type": "string"
+          },
+          "quiet_count": {
+            "type": "integer"
+          },
+          "quiet_since": {
+            "format": "date-time",
+            "type": "string"
           },
           "skip_reason": {
             "type": "string"
@@ -6269,6 +6381,25 @@
         "required": [
           "id",
           "status"
+        ],
+        "type": "object"
+      },
+      "AutomationPrecheckResponse": {
+        "properties": {
+          "change_count": {
+            "type": "integer"
+          },
+          "checked": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "change_count",
+          "checked",
+          "result"
         ],
         "type": "object"
       },
@@ -6457,6 +6588,55 @@
         },
         "required": [
           "suggestions"
+        ],
+        "type": "object"
+      },
+      "AutomationTriggerTemplate": {
+        "properties": {
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "needs": {
+            "type": "string"
+          },
+          "operators": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sample": {},
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fields",
+          "id",
+          "needs",
+          "operators",
+          "sample",
+          "source"
+        ],
+        "type": "object"
+      },
+      "AutomationTriggerTemplatesResponse": {
+        "properties": {
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/AutomationTriggerTemplate"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "templates"
         ],
         "type": "object"
       },
@@ -13972,6 +14152,19 @@
           "name": {
             "type": "string"
           },
+          "precheck": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Precheck"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "prompt": {
             "type": "string"
           },
@@ -14170,6 +14363,12 @@
             },
             "type": "object"
           },
+          "filter_rules": {
+            "items": {
+              "$ref": "#/components/schemas/FilterRule"
+            },
+            "type": "array"
+          },
           "fire_limit": {
             "oneOf": [
               {
@@ -14230,6 +14429,10 @@
           "target_kind": {
             "type": "string"
           },
+          "template_config": {},
+          "template_id": {
+            "type": "string"
+          },
           "webhook_id": {
             "type": "string"
           },
@@ -14242,7 +14445,6 @@
         },
         "required": [
           "agent_name",
-          "event",
           "name",
           "scope"
         ],
@@ -15400,6 +15602,21 @@
           "deleted_predecessor_ids",
           "deleted_session_id",
           "deleted_subagent_ids"
+        ],
+        "type": "object"
+      },
+      "DeliveryEvidenceStep": {
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "tool"
         ],
         "type": "object"
       },
@@ -19017,6 +19234,27 @@
         ],
         "type": "object"
       },
+      "FilterRule": {
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "op": {
+            "type": "string"
+          },
+          "value": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "field",
+          "op"
+        ],
+        "type": "object"
+      },
       "FindHighlight": {
         "properties": {
           "height": {
@@ -19717,6 +19955,9 @@
               "goal_runtime_invalid",
               "goal_caller_unauthorized",
               "goal_on_instance_main",
+              "goal_request_conflict",
+              "instance_paused",
+              "instance_budget_exhausted",
               "goal_wait_deferred",
               "goal_wait_timeout",
               "goal_wait_unavailable"
@@ -19928,6 +20169,9 @@
           "bound_session_id": {
             "type": "string"
           },
+          "branch": {
+            "type": "string"
+          },
           "cause": {
             "enum": [
               "goal_not_active",
@@ -19965,6 +20209,9 @@
               "goal_runtime_invalid",
               "goal_caller_unauthorized",
               "goal_on_instance_main",
+              "goal_request_conflict",
+              "instance_paused",
+              "instance_budget_exhausted",
               "goal_wait_deferred",
               "goal_wait_timeout",
               "goal_wait_unavailable"
@@ -19976,6 +20223,12 @@
             "$ref": "#/components/schemas/GoalContextSnapshot"
           },
           "contract_summary": {
+            "type": "string"
+          },
+          "goal_session_id": {
+            "type": "string"
+          },
+          "instance_id": {
             "type": "string"
           },
           "last_verdict": {
@@ -19990,6 +20243,9 @@
                 "nullable": true
               }
             ]
+          },
+          "link_state": {
+            "type": "string"
           },
           "live": {
             "type": "boolean"
@@ -20026,6 +20282,9 @@
             ],
             "type": "string"
           },
+          "shared_folder": {
+            "type": "boolean"
+          },
           "status": {
             "enum": [
               "active",
@@ -20043,6 +20302,9 @@
           },
           "turns_used": {
             "type": "integer"
+          },
+          "worktree_id": {
+            "type": "string"
           }
         },
         "required": [
@@ -20193,6 +20455,9 @@
               "goal_runtime_invalid",
               "goal_caller_unauthorized",
               "goal_on_instance_main",
+              "goal_request_conflict",
+              "instance_paused",
+              "instance_budget_exhausted",
               "goal_wait_deferred",
               "goal_wait_timeout",
               "goal_wait_unavailable"
@@ -23306,6 +23571,20 @@
       },
       "Item": {
         "properties": {
+          "answer_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "answer_message_id": {
+            "type": "string"
+          },
+          "answer_text": {
+            "type": "string"
+          },
+          "answer_verdict": {
+            "type": "string"
+          },
           "closed_at": {
             "format": "date-time",
             "nullable": true,
@@ -23325,6 +23604,9 @@
           },
           "due_date_only": {
             "type": "boolean"
+          },
+          "expects": {
+            "type": "string"
           },
           "id": {
             "type": "string"
@@ -23395,6 +23677,7 @@
         "required": [
           "deadline_generation",
           "due_date_only",
+          "expects",
           "id",
           "instance_id",
           "kind",
@@ -23487,6 +23770,19 @@
             "format": "date-time",
             "nullable": true,
             "type": "string"
+          },
+          "precheck": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Precheck"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "profile_color": {
             "type": "string"
@@ -35453,6 +35749,27 @@
         },
         "type": "object"
       },
+      "Precheck": {
+        "properties": {
+          "filter": {
+            "items": {
+              "$ref": "#/components/schemas/FilterRule"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "run_on_first": {
+            "type": "boolean"
+          },
+          "with": {}
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
       "Predicate": {
         "properties": {
           "key": {
@@ -41115,6 +41432,9 @@
           "attribution": {
             "type": "string"
           },
+          "change_count": {
+            "type": "integer"
+          },
           "delivery_error": {
             "type": "string"
           },
@@ -41147,6 +41467,9 @@
             "additionalProperties": {},
             "type": "object"
           },
+          "precheck_result": {
+            "type": "string"
+          },
           "profile_color": {
             "type": "string"
           },
@@ -41157,6 +41480,13 @@
             "type": "string"
           },
           "profile_name": {
+            "type": "string"
+          },
+          "quiet_count": {
+            "type": "integer"
+          },
+          "quiet_since": {
+            "format": "date-time",
             "type": "string"
           },
           "scheduled_at": {
@@ -45419,6 +45749,9 @@
               "stop",
               "clear"
             ],
+            "type": "string"
+          },
+          "request_id": {
             "type": "string"
           },
           "runtime": {
@@ -52137,6 +52470,7 @@
               "event.pre_record",
               "event.post_record",
               "automation.job.pre_fire",
+              "automation.job.prechecked",
               "automation.job.post_fire",
               "automation.trigger.pre_fire",
               "automation.trigger.post_fire",
@@ -61627,6 +61961,8 @@
               "model_not_found",
               "operation_proof_required",
               "operation_uncertain",
+              "precheck_not_approved",
+              "precheck_private_address",
               "profile_archived",
               "profile_selection_conflict",
               "profile_session_conflict",
@@ -62205,6 +62541,8 @@
               "model_not_found",
               "operation_proof_required",
               "operation_uncertain",
+              "precheck_not_approved",
+              "precheck_private_address",
               "profile_archived",
               "profile_selection_conflict",
               "profile_session_conflict",
@@ -63516,6 +63854,9 @@
             "format": "date-time",
             "type": "string"
           },
+          "disabled_reason": {
+            "type": "string"
+          },
           "enabled": {
             "type": "boolean"
           },
@@ -63530,6 +63871,12 @@
               "type": "string"
             },
             "type": "object"
+          },
+          "filter_rules": {
+            "items": {
+              "$ref": "#/components/schemas/FilterRule"
+            },
+            "type": "array"
           },
           "fire_limit": {
             "$ref": "#/components/schemas/FireLimitConfig"
@@ -63616,6 +63963,10 @@
             "type": "string"
           },
           "target_kind": {
+            "type": "string"
+          },
+          "template_config": {},
+          "template_id": {
             "type": "string"
           },
           "updated_at": {
@@ -64039,6 +64390,9 @@
           "evidence": {
             "type": "string"
           },
+          "expects": {
+            "type": "string"
+          },
           "snoozed_until": {
             "format": "date-time",
             "nullable": true,
@@ -64056,6 +64410,9 @@
       "UpdateJobRequest": {
         "properties": {
           "clear_expires_at": {
+            "type": "boolean"
+          },
+          "clear_precheck": {
             "type": "boolean"
           },
           "delivery_mode": {
@@ -64108,6 +64465,19 @@
           "name": {
             "nullable": true,
             "type": "string"
+          },
+          "precheck": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Precheck"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "prompt": {
             "nullable": true,
@@ -64516,6 +64886,13 @@
             },
             "type": "object"
           },
+          "filter_rules": {
+            "items": {
+              "$ref": "#/components/schemas/FilterRule"
+            },
+            "nullable": true,
+            "type": "array"
+          },
           "fire_limit": {
             "oneOf": [
               {
@@ -64564,6 +64941,11 @@
             ]
           },
           "target_instance_scope": {
+            "nullable": true,
+            "type": "string"
+          },
+          "template_config": {},
+          "template_id": {
             "nullable": true,
             "type": "string"
           },
@@ -74196,7 +74578,158 @@
             "description": "Request failed"
           }
         },
-        "summary": "Reschedule, snooze, complete or dismiss a follow-up",
+        "summary": "Change the expected answer, reschedule, snooze, complete or dismiss a follow-up",
+        "tags": [
+          "agents"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/agent-instances/{id}/goals": {
+      "get": {
+        "operationId": "listAgentInstanceGoals",
+        "parameters": [
+          {
+            "description": "Instance ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size from 1 to 100. The default is 50.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Number of Goals to skip. The default is 0.",
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentInstanceGoalsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid profile selection"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          }
+        },
+        "summary": "List Goals from the main chat of an always-on agent",
         "tags": [
           "agents"
         ],
@@ -83407,6 +83940,121 @@
         "x-stability": "experimental"
       }
     },
+    "/api/automation/discarded/{event_id}/run": {
+      "post": {
+        "operationId": "replayAutomationDiscardedEvent",
+        "parameters": [
+          {
+            "description": "Discarded event ID",
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid automation request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Access denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Automation or event not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Automation conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid precheck"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Automation manager is not configured"
+          }
+        },
+        "summary": "Run a saved event once or return its previous run. Only the operator can use this operation.",
+        "tags": [
+          "automation"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
     "/api/automation/jobs": {
       "get": {
         "operationId": "listAutomationJobs",
@@ -83642,6 +84290,16 @@
               }
             },
             "description": "Invalid automation job request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Precheck needs operator approval"
           },
           "409": {
             "content": {
@@ -83906,6 +84564,16 @@
             },
             "description": "Invalid automation job update"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Precheck needs operator approval"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -83958,6 +84626,244 @@
           }
         },
         "summary": "Update one automation job",
+        "tags": [
+          "automation"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/automation/jobs/{id}/discarded": {
+      "get": {
+        "operationId": "listAutomationJobDiscardedEvents",
+        "parameters": [
+          {
+            "description": "Job ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationDiscardedEventsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid automation request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Access denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Automation or event not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Automation conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid precheck"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Automation manager is not configured"
+          }
+        },
+        "summary": "List discarded events for a job",
+        "tags": [
+          "automation"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/automation/jobs/{id}/precheck/test": {
+      "post": {
+        "operationId": "testAutomationPrecheck",
+        "parameters": [
+          {
+            "description": "Job ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationPrecheckResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid automation request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Access denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Automation or event not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Automation conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid precheck"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Automation manager is not configured"
+          }
+        },
+        "summary": "Test a saved precheck without changing its position",
         "tags": [
           "automation"
         ],
@@ -84663,6 +85569,120 @@
         ]
       }
     },
+    "/api/automation/trigger-templates": {
+      "get": {
+        "operationId": "listAutomationTriggerTemplates",
+        "parameters": [
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationTriggerTemplatesResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid automation request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Access denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Automation or event not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Automation conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid precheck"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Automation manager is not configured"
+          }
+        },
+        "summary": "List trigger templates and their filter fields",
+        "tags": [
+          "automation"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
     "/api/automation/triggers": {
       "get": {
         "operationId": "listAutomationTriggers",
@@ -85222,6 +86242,129 @@
           }
         },
         "summary": "Update one automation trigger",
+        "tags": [
+          "automation"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/automation/triggers/{id}/discarded": {
+      "get": {
+        "operationId": "listAutomationTriggerDiscardedEvents",
+        "parameters": [
+          {
+            "description": "Trigger ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationDiscardedEventsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid automation request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Access denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Automation or event not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Automation conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid precheck"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Automation manager is not configured"
+          }
+        },
+        "summary": "List discarded events for a trigger",
         "tags": [
           "automation"
         ],
@@ -99137,6 +100280,7 @@
                 "event.pre_record",
                 "event.post_record",
                 "automation.job.pre_fire",
+                "automation.job.prechecked",
                 "automation.job.post_fire",
                 "automation.trigger.pre_fire",
                 "automation.trigger.post_fire",
@@ -138173,6 +139317,7 @@
                 "event.pre_record",
                 "event.post_record",
                 "automation.job.pre_fire",
+                "automation.job.prechecked",
                 "automation.job.post_fire",
                 "automation.trigger.pre_fire",
                 "automation.trigger.post_fire",

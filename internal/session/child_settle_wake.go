@@ -23,6 +23,9 @@ func (m *Manager) registerChildSettleWake(ctx context.Context, info *Info) error
 	if !provenanceWakeCandidate(info) {
 		return nil
 	}
+	if linked, err := m.isInstanceGoal(ctx, info); err != nil || linked {
+		return err
+	}
 	parent, err := m.StoredStatus(ctx, info.Lineage.ParentSessionID)
 	if errors.Is(err, ErrSessionNotFound) {
 		return nil

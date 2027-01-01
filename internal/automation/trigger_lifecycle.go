@@ -155,7 +155,7 @@ func (e *TriggerEngine) Fire(ctx context.Context, envelope ActivationEnvelope) (
 	if ctx == nil {
 		return TriggerResult{}, errors.New("automation: trigger fire context is required")
 	}
-	registrations, err := e.matchActivation(envelope)
+	registrations, err := e.matchActivation(ctx, envelope)
 	if err != nil {
 		return TriggerResult{}, err
 	}
@@ -244,6 +244,11 @@ func (e *TriggerEngine) handleWebhook(
 	if err != nil {
 		e.releaseWebhookDelivery(ctx, claim)
 		return TriggerResult{}, err
+	}
+	if !registrationPassesFilter(registration, envelope) {
+		err := e.saveFiltered(ctx, &registration.Trigger, envelope, &request)
+		e.releaseWebhookDelivery(ctx, claim)
+		return TriggerResult{Runs: []Run{}}, err
 	}
 	// Once an attempt records the run, the dispatcher tracks subsequent attempts independently.
 	result, err := e.dispatchMatches(ctx, envelope, []TriggerRegistration{registration}, triggerDispatchOptions{

@@ -12120,6 +12120,7 @@ func (s *recordingHookTelemetrySink) count() int {
 }
 
 type fakeAutomationManager struct {
+	core.AutomationChecks
 	jobs              []automationpkg.Job
 	triggers          []automationpkg.Trigger
 	runs              []automationpkg.Run
@@ -12580,6 +12581,13 @@ func (f *fakeHookRuntime) DispatchAutomationJobPreFire(
 	_ context.Context,
 	payload hookspkg.AutomationJobPreFirePayload,
 ) (hookspkg.AutomationJobPreFirePayload, error) {
+	return payload, nil
+}
+
+func (f *fakeHookRuntime) DispatchAutomationJobPrechecked(
+	_ context.Context,
+	payload hookspkg.AutomationJobPrecheckedPayload,
+) (hookspkg.AutomationJobPrecheckedPayload, error) {
 	return payload, nil
 }
 

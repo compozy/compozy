@@ -323,6 +323,23 @@ func (r *RuntimeRegistry) invokeDispatchTarget(
 			return ToolResult{}, err
 		}
 	}
+	if patchedReq.automationEffects != nil {
+		confirm, cached, err := patchedReq.beginAutomationEffect(ctx, target.descriptor)
+		if err != nil {
+			return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallDenied)
+		}
+		if cached != nil {
+			return *cached, nil
+		}
+		if confirm != nil {
+			defer func() {
+				if callErr == nil {
+					callErr = confirmAutomationEffect(ctx, confirm, result)
+				}
+			}()
+		}
+		patchedReq.automationEffects = nil
+	}
 	if op := patchedReq.operation; op != nil {
 		cached, err := op.begin(ctx, &patchedReq, target.descriptor)
 		if err != nil {

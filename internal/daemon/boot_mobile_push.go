@@ -16,12 +16,14 @@ import (
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/tools"
 )
 
 type mobilePushStore interface {
 	ListSessions(context.Context, store.SessionListQuery) ([]store.SessionInfo, error)
 	RecentAttentionSessionIDs(context.Context, time.Time) ([]string, error)
 	ListSessionInteractionsSince(context.Context, string, time.Time) ([]store.PendingInteraction, error)
+	ListHeldApprovals(context.Context, tools.ApprovalFilter) ([]tools.ApprovalStatus, error)
 }
 
 // mobilePushReader reads the durable session state that phone notifications replay.
@@ -45,6 +47,14 @@ func (r mobilePushReader) Interactions(
 	ctx context.Context, sessionID string, since time.Time,
 ) ([]store.PendingInteraction, error) {
 	return r.store.ListSessionInteractionsSince(ctx, sessionID, since)
+}
+
+// HeldAction reads the default profile only. A phone gets no finished alert of another profile.
+func (r mobilePushReader) HeldAction(ctx context.Context, sessionID string) (bool, error) {
+	held, err := r.store.ListHeldApprovals(
+		tools.WithApprovalProfile(ctx, store.DefaultProfileID), tools.ApprovalFilter{SessionID: sessionID},
+	)
+	return len(held) > 0, err
 }
 
 type mobilePushCatalog interface {

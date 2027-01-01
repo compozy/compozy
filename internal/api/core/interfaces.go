@@ -216,6 +216,7 @@ type ToolApprovalGrantService interface {
 
 // AutomationManager exposes automation state and control surfaces to the API layer.
 type AutomationManager interface {
+	AutomationChecks
 	LatestRunsByOwner(
 		ctx context.Context,
 		owner automationpkg.RunOwnerKind,

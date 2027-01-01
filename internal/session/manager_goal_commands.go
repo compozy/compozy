@@ -101,6 +101,13 @@ func (m *Manager) dispatchGoalCommand(
 	if handler == nil {
 		return GoalDispatchDecision{}, true, errors.New("session: Goal command handler is unavailable")
 	}
+	command.RequestKey = req.idempotencyKey
+	if command.RequestKey == "" {
+		command.RequestKey = req.messageID
+	}
+	if command.RequestKey == "" {
+		command.RequestKey = req.turnID
+	}
 	command.Runtime = cloneRuntimeSelection(req.runtime)
 	decision, err := handler.Handle(ctx, workspaceID, req.target, opts.Caller, command)
 	if err != nil {
@@ -228,4 +235,17 @@ func goalDraftBusyResult() SendPromptResult {
 		Status: managedInputOwnerGoal,
 		Goal:   &GoalCommandResult{Outcome: GoalOutcomeError, ReasonCode: &reason},
 	}
+}
+
+func (m *Manager) isInstanceGoal(ctx context.Context, info *Info) (bool, error) {
+	if info.SpendInstanceID == "" {
+		return false, nil
+	}
+	reader, ok := m.currentGoalCommandHandler().(interface {
+		IsInstanceGoal(context.Context, string) (bool, error)
+	})
+	if !ok {
+		return false, nil
+	}
+	return reader.IsInstanceGoal(ctx, info.ID)
 }

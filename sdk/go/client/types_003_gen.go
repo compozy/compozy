@@ -4,6 +4,42 @@ package client
 
 import "time"
 
+// AgentInstanceReportPayload is a daemon API value.
+type AgentInstanceReportPayload struct {
+	Gap              string                     `json:"gap,omitempty"`
+	NextAction       string                     `json:"next_action,omitempty"`
+	Evidence         []DeliveryEvidenceStep     `json:"evidence,omitempty"`
+	DeliveryState    string                     `json:"delivery_state,omitempty"`
+	RequestID        string                     `json:"request_id,omitempty"`
+	OriginSessionID  string                     `json:"origin_session_id,omitempty"`
+	ReadStatus       string                     `json:"read_status,omitempty"`
+	UnsatisfiedReads []UnsatisfiedRead          `json:"unsatisfied_reads"`
+	ReadEvidence     []ReadEvidence             `json:"read_evidence"`
+	Summary          *CheckSummary              `json:"summary,omitempty"`
+	Dispositions     []ProposalDisposition      `json:"dispositions"`
+	Diagnostics      []string                   `json:"diagnostics,omitempty"`
+	OccurrenceID     string                     `json:"occurrence_id,omitempty"`
+	PicksTracked     bool                       `json:"picks_tracked"`
+	Picks            []Pick                     `json:"picks"`
+	ToolCalls        CheckInToolSummary         `json:"tool_calls"`
+	Source           *AgentInstanceReportSource `json:"source,omitempty"`
+	Action           string                     `json:"action,omitempty"`
+	Resource         string                     `json:"resource,omitempty"`
+	SkillReviewID    string                     `json:"skill_review_id,omitempty"`
+	ID               string                     `json:"id"`
+	Kind             string                     `json:"kind"`
+	State            string                     `json:"state"`
+	Proposals        []AgentInstanceProposal    `json:"proposals,omitempty"`
+	Reason           string                     `json:"reason,omitempty"`
+	Detail           string                     `json:"detail,omitempty"`
+	SessionID        string                     `json:"session_id,omitempty"`
+	Tool             string                     `json:"tool,omitempty"`
+	ExpiredBy        string                     `json:"expired_by,omitempty"`
+	Cause            string                     `json:"cause,omitempty"`
+	Since            string                     `json:"since,omitempty"`
+	CreatedAt        time.Time                  `json:"created_at"`
+}
+
 // AgentInstanceReportSource is a daemon API value.
 type AgentInstanceReportSource struct {
 	SourceID    string `json:"source_id,omitempty"`
@@ -411,38 +447,4 @@ type AgentSkillInstallConflictPayload struct {
 	Keep         string     `json:"keep,omitempty"`
 	RetainedCopy string     `json:"retained_copy,omitempty"`
 	Since        *time.Time `json:"since,omitempty"`
-}
-
-// AgentSkillInstallConflictResolveRequest is a daemon API value.
-type AgentSkillInstallConflictResolveRequest struct {
-	Keep string `json:"keep"`
-}
-
-// AgentSkillInstallConflictResolveResponse is a daemon API value.
-type AgentSkillInstallConflictResolveResponse struct {
-	OpID            string `json:"op_id"`
-	Skill           string `json:"skill"`
-	Keep            string `json:"keep"`
-	KeptCopy        string `json:"kept_copy,omitempty"`
-	RetainedCopy    string `json:"retained_copy,omitempty"`
-	AlreadyResolved bool   `json:"already_resolved,omitempty"`
-}
-
-// AgentSkillInstallConflictsResponse is a daemon API value.
-type AgentSkillInstallConflictsResponse struct {
-	Conflicts []AgentSkillInstallConflictPayload `json:"conflicts"`
-}
-
-// AgentSkillLesson is a daemon API value.
-type AgentSkillLesson struct {
-	Cue        string `json:"cue"`
-	Lesson     string `json:"lesson"`
-	Evidence   string `json:"evidence"`
-	Confidence string `json:"confidence,omitempty"`
-}
-
-// AgentSkillRevertEligibility is a daemon API value.
-type AgentSkillRevertEligibility struct {
-	Allowed bool   `json:"allowed"`
-	Reason  string `json:"reason,omitempty"`
 }

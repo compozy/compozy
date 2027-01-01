@@ -1662,11 +1662,17 @@ func TestAgentInstanceCommands(t *testing.T) {
 	}{
 		{"create", []string{"create", "triage"}, "Triage Lead is always-on in Global\nMain session: sess-main\n"},
 		{"adopt", []string{"adopt", "triage", "--session", "sess-main"}, "Triage Lead is always-on in Global\nMain session: sess-main\n"},
+		{"Should page linked Goals", []string{"goals", "ainst-test", "--limit", "10", "--offset", "20", "--json"},
+			"{\"goals\":[],\"next_offset\":null}\n"},
 		{"operations", []string{"operations", "ainst-test", "--state", "uncertain"}, "No external actions.\n"},
 		{"decisions", []string{"decisions", "ainst-test", "--since", "24h"}, "No action decisions.\n"},
 		{"add rule", []string{"always-ask", "add", "ainst-test", "command:git push"}, "command:git push\n"},
 		{"remove rule", []string{"always-ask", "remove", "ainst-test", "command:git push", "--json"}, "{\"subjects\":[]}\n"},
 		{"follow-ups", []string{"follow-ups", "list", "triage", "--global"}, "ID\tDue\tType\tTitle\tState\nfup_1\t\treply\tContract\topen, last check failed: login\n"},
+		{"add approval", []string{"follow-ups", "add", "ainst-test", "--title", "Budget", "--expects", "approval",
+			"--kind", "reply", "--owner", "third_party", "--person", "Ana", "--subject", "Budget",
+			"--source-account", "work", "--source-tool", "read", "--source-ref", "t"},
+			"ID\tDue\tType\tTitle\tState\nfup_3\t\tapproval\tBudget\topen, Ana wrote \"Recebi\" (unclear)\n"},
 		{"add follow-up", []string{"follow-ups", "add", "ainst-test", "--title", "Call the bank", "--due", "2027-01-05T10:00"}, "ID\tDue\tType\tTitle\tState\nfup_2\t\tcommitment\tCall the bank\topen\n"},
 		{"automatic memory", []string{"auto-memory", "off", "ainst-test"}, "Automatic memory is off for triage.\n"},
 		{"held content", []string{"suspicious-content", "ainst-test"}, "ID\tSource\tRule\tRedacted text\nheld-1\t\"mail\"\t\"override\"\t\"note\\nline\"\n"},
@@ -1760,6 +1766,12 @@ func TestAgentInstanceCommands(t *testing.T) {
 					body = `{"occurrence_id":"occ-test"}`
 				case "/api/agent-instances/ainst-test/occurrences/occ-test":
 					body = `{"state":"finished","result":"reported","reason":"reported","report_id":"report-test"}`
+				case "/api/agent-instances/ainst-test/goals":
+					if r.Method != http.MethodGet || r.URL.Query().Get("limit") != "10" ||
+						r.URL.Query().Get("offset") != "20" {
+						t.Errorf("wrong Goals query: %s", r.URL)
+					}
+					body = `{"goals":[],"next_offset":null}`
 				case "/api/agent-instances/ainst-test/operations":
 					if r.Method != http.MethodGet || r.URL.Query().Get("state") != "uncertain" {
 						t.Errorf("wrong operations query: %s", r.URL)
@@ -1789,6 +1801,19 @@ func TestAgentInstanceCommands(t *testing.T) {
 						body = `{"follow_ups":[{"id":"fup_1","kind":"reply","title":"Contract","state":"open","last_check_error":"login"}]}`
 					case http.MethodPost:
 						var input contract.AddFollowUpRequest
+						if tc.name == "add approval" {
+							if err := json.NewDecoder(r.Body).
+								Decode(&input); err != nil || input.Expects != "approval" ||
+								input.Person != "Ana" || input.Subject != "Budget" || input.Kind != "reply" ||
+								input.Owner != "third_party" || input.SourceAccount != "work" ||
+								input.SourceTool != "read" ||
+								input.SourceRef != "t" {
+								t.Errorf("approval: %+v %v", input, err)
+							}
+							body = `{"follow_up":{"id":"fup_3","kind":"reply","expects":"approval","person":"Ana",` +
+								`"title":"Budget","state":"open","answer_message_id":"m","answer_text":"Recebi","answer_verdict":"unclear"}}`
+							break
+						}
 						if err := json.NewDecoder(r.Body).
 							Decode(&input); err != nil || input.Title != "Call the bank" || input.DueAt == nil ||
 							input.DueAt.Local().Hour() != 10 {
