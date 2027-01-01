@@ -80,6 +80,9 @@ func loadProfileConfigOverlayBytes(contents []byte, source string) (configOverla
 	if err != nil {
 		return configOverlay{}, err
 	}
+	if overlay.NativeApps != nil {
+		return configOverlay{}, profileOverlayPathError([]string{"native_apps"})
+	}
 	if key := overlay.Browser.globalKey(); key != "" {
 		denied := profileOverlayPathError([]string{browserConfigKey, key})
 		return configOverlay{}, fmt.Errorf("profile config %q: %w", source, denied)

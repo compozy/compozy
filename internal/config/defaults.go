@@ -42,6 +42,7 @@ func DefaultWithHome(homePaths HomePaths) Config {
 		HTTP:             HTTPConfig{Host: "localhost", Port: 2123},
 		App:              defaultAppConfig(),
 		WindowManager:    DefaultWindowManagerConfig(),
+		NativeApps:       NativeAppsConfig{OperatorQuiet: 3 * time.Second, ActionTimeout: 30 * time.Second},
 		Browser:          DefaultBrowserConfig(),
 		Terminal:         DefaultTerminalConfig(),
 		CmdPalette:       DefaultCmdPaletteConfig(),
