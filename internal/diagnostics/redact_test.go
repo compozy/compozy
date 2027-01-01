@@ -455,6 +455,28 @@ func TestRedactArgs(t *testing.T) {
 			}
 		})
 	}
+	for name, prefix := range map[string][]string{
+		"env":             {"env", "sh", "-c"},
+		"nested wrappers": {"/usr/bin/timeout", "30", "env", "-i", "LANG=C", "/bin/bash", "-lc"},
+	} {
+		t.Run("Should mask the entire shell word through "+name, func(t *testing.T) {
+			t.Parallel()
+			argv := append(
+				slices.Clone(prefix),
+				`docker login --password "first part"open-sesame registry.example; make test`,
+			)
+			want := append(
+				slices.Clone(prefix),
+				"docker login --password "+redactedValue+" registry.example; make test",
+			)
+			if got := RedactArgs(argv); !slices.Equal(got, want) {
+				t.Fatalf("RedactArgs = %q", got)
+			}
+			if got := RedactCommandArgs(argv[0], argv[1:]); !slices.Equal(got, want[1:]) {
+				t.Fatalf("RedactCommandArgs = %q", got)
+			}
+		})
+	}
 	t.Run("Should treat the curl cookie jar as a filename", func(t *testing.T) {
 		t.Parallel()
 		argv := []string{"curl", "-c", "cookies=)"}

@@ -73,11 +73,36 @@ func commandScriptIndex(argv []string) int {
 }
 
 func shellScriptIndex(command string, args []string) int {
+	if isShell(command) {
+		return scriptArgument(args)
+	}
+	// Wrappers can add options, environment assignments and other wrappers.
+	// Require a shell executable and its command option before parsing any argument.
+	switch filepath.Base(command) {
+	case "env", "sudo", "doas", "timeout", "gtimeout", "nice", "stdbuf",
+		"command", "exec", "nohup", "time", "builtin":
+		for i, arg := range args {
+			if !isShell(arg) {
+				continue
+			}
+			if index := scriptArgument(args[i+1:]); index >= 0 {
+				return i + 1 + index
+			}
+		}
+	}
+	return -1
+}
+
+func isShell(command string) bool {
 	switch filepath.Base(command) {
 	case "sh", "bash", "dash", "zsh", "ksh", "fish":
+		return true
 	default:
-		return -1
+		return false
 	}
+}
+
+func scriptArgument(args []string) int {
 	script := false
 	for i, arg := range args {
 		if script && (arg == "-" || !strings.HasPrefix(arg, "-") || strings.ContainsAny(arg, " \t\n")) {
