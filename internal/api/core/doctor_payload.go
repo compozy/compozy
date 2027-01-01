@@ -116,7 +116,24 @@ func (h *BaseHandlers) registerStatusDoctorProbe(registry *doctor.Registry,
 			if err != nil {
 				return nil, err
 			}
-			return diagnosticItemsFromStatus(&status, false), nil
+			items := diagnosticItemsFromStatus(&status, false)
+			if reader, ok := h.DrainController.(interface {
+				OpenRestartSummary(context.Context) (string, string, error)
+			}); ok {
+				id, state, readErr := reader.OpenRestartSummary(ctx)
+				if readErr != nil {
+					return nil, readErr
+				}
+				for i := range items {
+					if items[i].ID == daemonDiagnosticID && id != "" {
+						if items[i].Evidence == nil {
+							items[i].Evidence = make(map[string]any)
+						}
+						items[i].Evidence["scheduled_restart"] = map[string]string{"id": id, "state": state}
+					}
+				}
+			}
+			return items, nil
 		},
 	})
 }

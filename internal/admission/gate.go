@@ -274,3 +274,21 @@ func CheckRuntime(ctx context.Context, checker Checker) error {
 	}
 	return ctx.Err()
 }
+
+// ChangeOwner serializes a durable answer with Commit. A stale answer leaves admission unchanged.
+func (g *Gate) ChangeOwner(owner string, change func() error) (bool, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	current := g.draining.Load()
+	owned := current != nil && owner != "" && current.owner == owner
+	if owned && current.committed {
+		return false, ErrCommitted
+	}
+	if err := change(); err != nil {
+		return false, err
+	}
+	if owned {
+		g.draining.Store(nil)
+	}
+	return owned, nil
+}

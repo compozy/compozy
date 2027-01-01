@@ -270,6 +270,7 @@ func (d *Daemon) boot(ctx context.Context) (err error) {
 	if err := d.startBackgroundUpdates(ctx, state, cleanup); err != nil {
 		return err
 	}
+	d.startRestartSchedule(ctx, state, cleanup)
 	if err := d.reconcileSupersededRestarts(); err != nil {
 		state.logger.WarnContext(ctx, "daemon: reconcile abandoned restart observations", "error", err)
 	}

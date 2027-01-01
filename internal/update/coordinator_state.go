@@ -32,6 +32,9 @@ func (s *coordinatorState) transition(ctx context.Context, transition Transition
 	s.mu.RLock()
 	operationID := s.operation.ID
 	revision := s.operation.Revision
+	if transition.Kind == TransitionRenewLease && transition.Holder != nil {
+		transition.Holder.ExecutorGeneration = s.generation
+	}
 	s.mu.RUnlock()
 	updated, err := s.store.Transition(
 		ctx,
@@ -45,6 +48,9 @@ func (s *coordinatorState) transition(ctx context.Context, transition Transition
 	}
 	s.mu.Lock()
 	s.operation = cloneOperation(updated)
+	if transition.Kind == transitionRetrySwap {
+		s.generation = updated.Holder.ExecutorGeneration
+	}
 	s.mu.Unlock()
 	return cloneOperation(updated), nil
 }

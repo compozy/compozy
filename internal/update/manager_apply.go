@@ -12,10 +12,11 @@ const downloadProgressStep = 5
 
 // ApplyStep reports the next journal phase immediately before its work begins, and then the download progress.
 type ApplyStep struct {
-	Phase         OperationPhase
-	Percent       int
-	BackupPath    string
-	Compatibility *Compatibility
+	VerifiedBinary string
+	Phase          OperationPhase
+	Percent        int
+	BackupPath     string
+	Compatibility  *Compatibility
 }
 
 // ApplyObserver journals and fences one apply step before the manager performs it.
@@ -100,7 +101,11 @@ func (m *Manager) applyRelease(
 	binaryMode = executableBinaryMode(binaryMode, currentInfo.Mode().Perm())
 	backupPath := siblingBackupPath(m.executablePath, m.now().UTC())
 	if err := notifyApplyObserver(ctx, observer, ApplyStep{
-		Phase: PhaseSwapping, Percent: -1, BackupPath: backupPath, Compatibility: &compatibility,
+		Phase:          PhaseSwapping,
+		VerifiedBinary: binaryPath,
+		Percent:        -1,
+		BackupPath:     backupPath,
+		Compatibility:  &compatibility,
 	}); err != nil {
 		return AppliedBinary{}, err
 	}

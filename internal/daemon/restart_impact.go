@@ -82,7 +82,7 @@ func projectImpact(rows []impactRecord, scope tools.Scope) contract.RestartImpac
 }
 
 func (d *Daemon) RestartImpact(ctx context.Context, scope tools.Scope) (contract.RestartImpact, error) {
-	rows, err := d.restartImpactRows(ctx, time.Time{})
+	rows, err := d.restartImpactRows(ctx, nil)
 	if err != nil {
 		return contract.RestartImpact{}, err
 	}
@@ -108,7 +108,7 @@ func restartItem(profile, ws, sid, kind, id, label, effect, reason string) impac
 	}
 }
 
-func (d *Daemon) restartImpactRows(ctx context.Context, since time.Time) ([]impactRecord, error) {
+func (d *Daemon) restartImpactRows(ctx context.Context, schedule *store.ScheduledRestart) ([]impactRecord, error) {
 	d.mu.Lock()
 	sessions, registry, terms, automations, loops := d.sessions, d.registry, d.terminals, d.automation, d.loops
 	d.mu.Unlock()
@@ -314,25 +314,25 @@ func (d *Daemon) restartImpactRows(ctx context.Context, since time.Time) ([]impa
 			)
 		}
 	}
-	if terms != nil && registry != nil {
-		workspaces, err := registry.ListWorkspaces(ctx)
-		if err != nil {
-			return nil, err
-		}
-		ids := []string{""}
-		for _, ws := range workspaces {
-			ids = append(ids, ws.ID)
-		}
-		for _, ws := range ids {
-			items, err := terms.List(ctx, ws, store.ReadScope{AllProfiles: true})
-			if err != nil {
-				return nil, err
+	if terms != nil {
+		items := terms.LiveTerminals()
+		now := d.now()
+		var last time.Time
+		for _, item := range items {
+			if item.LastOperatorInputAt.After(last) {
+				last = item.LastOperatorInputAt
 			}
-			for _, item := range items {
-				if item.Exit == nil && item.State != "exited" {
-					rows = append(rows, terminalImpact(item))
-				}
+		}
+		wait := now.Before(last.Add(typingGrace))
+		if schedule != nil {
+			wait = d.typing.wait(schedule, now, last)
+		}
+		for _, item := range items {
+			row := terminalImpact(item)
+			if wait && now.Before(item.LastOperatorInputAt.Add(typingGrace)) {
+				row.reason = "terminal_typing"
 			}
+			rows = append(rows, row)
 		}
 	}
 	return rows, nil

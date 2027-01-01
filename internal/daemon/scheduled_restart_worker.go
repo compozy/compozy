@@ -1,0 +1,288 @@
+package daemon
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/compozy/compozy/internal/admission"
+	"github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/update"
+)
+
+var errScheduleBusy = errors.New("daemon: scheduled restart is waiting for idle")
+
+func (d *Daemon) startRestartSchedule(ctx context.Context, state *bootState, cleanup *bootCleanup) {
+	db, ok := state.registry.(scheduleStore)
+	if !ok {
+		return
+	}
+	workerCtx, cancel := context.WithCancel(ctx)
+	s := &restartSchedule{
+		d:       d,
+		db:      db,
+		manager: state.updateManager,
+		worker:  newOwnedWorkerGroup(cancel),
+		wake:    make(chan struct{}, 1),
+	}
+	state.runtimeWorkers.schedule = s
+	cleanup.add(func(stopCtx context.Context) error { return stopOwnedWorker(stopCtx, "scheduled restart", s.worker) })
+	complete, _ := s.worker.Begin()
+	ready := d.readyCh
+	go func() {
+		defer complete()
+		select {
+		case <-ready:
+		case <-workerCtx.Done():
+			return
+		}
+		ticker := time.NewTicker(5 * time.Second)
+		defer ticker.Stop()
+		for {
+			if err := s.tick(
+				workerCtx,
+				state.startedAt,
+			); err != nil && !errors.Is(err, core.ErrScheduleChanged) &&
+				workerCtx.Err() == nil {
+				state.logger.WarnContext(workerCtx, "daemon: evaluate scheduled restart", "error", err)
+			}
+			select {
+			case <-workerCtx.Done():
+				return
+			case <-s.wake:
+			case <-ticker.C:
+			}
+		}
+	}()
+}
+
+func (s *restartSchedule) tick(ctx context.Context, boot time.Time) error {
+	if err := s.watchSwap(ctx); err != nil {
+		return err
+	}
+	row, err := s.db.ReadScheduledRestart(ctx, "")
+	if err != nil || row == nil {
+		return err
+	}
+	if row.State == "applying" {
+		if row.Action == "restart" {
+			return s.followRestart(ctx, row)
+		}
+		return s.followUpdate(ctx, row)
+	}
+	if row.Action == "restart" && row.RequestedAt.Before(boot) {
+		row.State = "superseded"
+		return s.advance(ctx, row)
+	}
+	if err := s.ask(ctx, row, s.d.now().UTC()); err != nil {
+		return err
+	}
+	if row.Action == "update" {
+		return s.startUpdate(ctx, row)
+	}
+	if err := s.idle(ctx, row); err != nil {
+		if errors.Is(err, errScheduleBusy) {
+			return nil
+		}
+		return err
+	}
+	lease, err := s.d.admission.Acquire(row.ID)
+	if err != nil {
+		return nil
+	}
+	if s.d.admission.HasInFlight() {
+		s.release(ctx, lease)
+		return nil
+	}
+	attempt := &restartAttempt{schedule: s, row: row, lease: lease}
+	operation, err := s.d.requestRestart(ctx, attempt)
+	if err != nil {
+		s.release(ctx, lease)
+		if retrySchedule(err) || errors.Is(err, ErrRestartInProgress) || ctx.Err() != nil {
+			return nil
+		}
+		return s.fail(ctx, row, err)
+	}
+	row.OperationID = operation.OperationID
+	return s.advance(ctx, row)
+}
+
+func (s *restartSchedule) ask(ctx context.Context, row *store.ScheduledRestart, now time.Time) error {
+	if row.Immediate || now.Before(row.AskAt) {
+		return nil
+	}
+	row.State = "asking"
+	row.AskAt = now.Add(s.interval())
+	return s.advance(ctx, row)
+}
+
+func (s *restartSchedule) idle(ctx context.Context, row *store.ScheduledRestart) error {
+	if row.Immediate {
+		return ctx.Err()
+	}
+	records, err := s.d.restartImpactRows(ctx, row)
+	if err != nil {
+		return err
+	}
+	for _, record := range records {
+		if record.reason != "" {
+			return errScheduleBusy
+		}
+	}
+	return ctx.Err()
+}
+
+func (s *restartSchedule) release(ctx context.Context, lease *admission.Lease) {
+	if lease != nil && lease.Release() {
+		s.d.resumeAfterDrain(ctx)
+	}
+}
+
+func (s *restartSchedule) fail(ctx context.Context, row *store.ScheduledRestart, cause error) error {
+	row.State = "failed"
+	row.Failure = cause.Error()
+	return s.advance(ctx, row)
+}
+
+func retrySchedule(err error) bool {
+	return errors.Is(err, errScheduleBusy) || errors.Is(err, admission.ErrLeaseLost) ||
+		errors.Is(err, admission.ErrInFlight) ||
+		errors.Is(err, core.ErrScheduleChanged)
+}
+
+type restartAttempt struct {
+	schedule *restartSchedule
+	row      *store.ScheduledRestart
+	lease    *admission.Lease
+}
+
+func (a *restartAttempt) commit(ctx context.Context) error {
+	return a.lease.Commit(func() error {
+		if err := a.schedule.idle(ctx, a.row); err != nil {
+			return err
+		}
+		a.row.State = "applying"
+		return a.schedule.advance(ctx, a.row)
+	})
+}
+
+func (s *restartSchedule) followRestart(ctx context.Context, row *store.ScheduledRestart) error {
+	op, err := newRestartStore(s.d.homePaths, s.d.now).Get(row.ID)
+	if errors.Is(err, ErrRestartOperationNotFound) {
+		row.State = "superseded"
+		return s.advance(ctx, row)
+	}
+	if err != nil {
+		return err
+	}
+	if op.CorrelationID != row.ID {
+		return errors.New("daemon: restart correlation does not match")
+	}
+	if !op.terminal() && row.OperationID == op.OperationID {
+		return nil
+	}
+	row.OperationID = op.OperationID
+	switch op.Status {
+	case RestartStatusReady:
+		row.State = "applied"
+	case RestartStatusFailed:
+		row.State, row.Failure = "failed", op.FailureReason
+	}
+	return s.advance(ctx, row)
+}
+
+func (s *restartSchedule) startUpdate(ctx context.Context, row *store.ScheduledRestart) error {
+	if row.OperationID != "" {
+		return s.followUpdate(ctx, row)
+	}
+	if appOnly(row) {
+		if err := s.idle(ctx, row); err != nil {
+			if errors.Is(err, errScheduleBusy) {
+				return nil
+			}
+			return err
+		}
+	}
+	holder, err := newDaemonUpdateHolder(s.d, update.ActorDaemon)
+	if err != nil {
+		return s.fail(ctx, row, err)
+	}
+	targets := make([]update.Target, len(row.Targets))
+	for i, target := range row.Targets {
+		targets[i] = update.Target(target)
+	}
+	request, err := s.manager.PlanOperation(ctx, update.ActorWeb, targets, holder)
+	if err != nil {
+		return s.fail(ctx, row, err)
+	}
+	request.CorrelationID = row.ID
+	if request.Runtime == nil {
+		if err := s.idle(ctx, row); err != nil {
+			if errors.Is(err, errScheduleBusy) {
+				return nil
+			}
+			return err
+		}
+	}
+	// A crash after acquisition must follow the existing journal, even without OperationID.
+	row.State = "applying"
+	if err := s.advance(ctx, row); err != nil {
+		return err
+	}
+	op, err := s.manager.AcquireOperation(ctx, request)
+	if err != nil {
+		return s.fail(ctx, row, err)
+	}
+	if op.Holder != nil && op.Holder.ExecutorGeneration == holder.ExecutorGeneration {
+		if err := spawnDetachedUpdateCoordinator(context.WithoutCancel(ctx), s.d, op); err != nil {
+			_, failErr := s.manager.OperationStore().
+				Transition(ctx, op.ID, holder.ExecutorGeneration, op.Revision, update.Transition{
+					Kind:      update.TransitionPhase,
+					Actor:     update.ActorDaemon,
+					Target:    op.ActiveTarget,
+					Phase:     update.PhaseFailed,
+					Percent:   -1,
+					LastError: err.Error(),
+					Outcome:   string(update.StatusFailed),
+				})
+			return errors.Join(s.fail(ctx, row, err), failErr)
+		}
+	}
+	return s.recordUpdate(ctx, row, op)
+}
+
+func (s *restartSchedule) followUpdate(ctx context.Context, row *store.ScheduledRestart) error {
+	op, err := s.manager.OperationStore().Correlated(ctx, row.ID)
+	if err != nil {
+		return err
+	}
+	if op == nil {
+		row.State, row.OperationID = "waiting", ""
+		return s.advance(ctx, row)
+	}
+	return s.recordUpdate(ctx, row, op)
+}
+
+func (s *restartSchedule) recordUpdate(ctx context.Context, row *store.ScheduledRestart, op *update.Operation) error {
+	oldState, oldID := row.State, row.OperationID
+	row.OperationID = op.ID
+	switch {
+	case op.Finished():
+		row.State = "applied"
+		if op.Outcome == "canceled" || op.LastError != "" || op.Outcome == "failed" || op.Outcome == "rolled-back" {
+			row.State, row.Failure = "failed", op.LastError
+		}
+	case op.ActiveTarget == update.TargetRuntime && op.Runtime != nil &&
+		(op.Runtime.Phase == update.PhasePending || op.Runtime.Phase == update.PhaseDownloading || op.Runtime.Phase == update.PhaseVerifying):
+		if row.State == "applying" && !s.swap.committed(row.ID) {
+			row.State = "waiting"
+		}
+	default:
+		row.State = "applying"
+	}
+	if oldState == row.State && oldID == row.OperationID {
+		return nil
+	}
+	return s.advance(ctx, row)
+}
