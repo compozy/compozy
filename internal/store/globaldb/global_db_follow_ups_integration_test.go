@@ -212,7 +212,7 @@ func TestFollowUpAnswerMigration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := prior.Close(); err != nil {
+		if err := errors.Join(bindGlobalMigrationFixtureTelemetry(ctx, prior, path), prior.Close()); err != nil {
 			t.Fatal(err)
 		}
 		db, err := openGlobalMigrationUpgrade(t, path)
