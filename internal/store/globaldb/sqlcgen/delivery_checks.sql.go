@@ -87,7 +87,7 @@ func (q *Queries) ExpireDeliveryChecks(ctx context.Context, updatedAt int64) err
 }
 
 const getDeliveryCheck = `-- name: GetDeliveryCheck :one
-SELECT origin_session_id, request_id, state, correction_session_id, correction_message_id, checked_turn_id, published_at, updated_at FROM turn_checks WHERE origin_session_id=? AND request_id=?
+SELECT origin_session_id, request_id, state, correction_session_id, correction_message_id, checked_turn_id, published_at, updated_at, gap, next_action, evidence_json FROM turn_checks WHERE origin_session_id=? AND request_id=?
 `
 
 type GetDeliveryCheckParams struct {
@@ -107,6 +107,9 @@ func (q *Queries) GetDeliveryCheck(ctx context.Context, arg GetDeliveryCheckPara
 		&i.CheckedTurnID,
 		&i.PublishedAt,
 		&i.UpdatedAt,
+		&i.Gap,
+		&i.NextAction,
+		&i.EvidenceJson,
 	)
 	return i, err
 }
@@ -140,7 +143,7 @@ func (q *Queries) MarkDeliveryPublished(ctx context.Context, arg MarkDeliveryPub
 }
 
 const pendingDeliveryChecks = `-- name: PendingDeliveryChecks :many
-SELECT origin_session_id, request_id, state, correction_session_id, correction_message_id, checked_turn_id, published_at, updated_at FROM turn_checks WHERE published_at=0 AND state!='superseded' ORDER BY updated_at
+SELECT origin_session_id, request_id, state, correction_session_id, correction_message_id, checked_turn_id, published_at, updated_at, gap, next_action, evidence_json FROM turn_checks WHERE published_at=0 AND state!='superseded' ORDER BY updated_at
 `
 
 func (q *Queries) PendingDeliveryChecks(ctx context.Context) ([]TurnCheck, error) {
@@ -161,6 +164,9 @@ func (q *Queries) PendingDeliveryChecks(ctx context.Context) ([]TurnCheck, error
 			&i.CheckedTurnID,
 			&i.PublishedAt,
 			&i.UpdatedAt,
+			&i.Gap,
+			&i.NextAction,
+			&i.EvidenceJson,
 		); err != nil {
 			return nil, err
 		}
@@ -192,11 +198,13 @@ func (q *Queries) RecordActDelivery(ctx context.Context, arg RecordActDeliveryPa
 }
 
 const saveDeliveryCheck = `-- name: SaveDeliveryCheck :exec
-INSERT INTO turn_checks(origin_session_id,request_id,state,checked_turn_id,correction_session_id,correction_message_id,updated_at)
-VALUES(?,?,?,?,?,?,?)
+INSERT INTO turn_checks(origin_session_id,request_id,state,checked_turn_id,correction_session_id,correction_message_id,
+ updated_at,gap,next_action,evidence_json)
+VALUES(?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT(origin_session_id,request_id) DO UPDATE SET state=excluded.state,
 checked_turn_id=excluded.checked_turn_id, correction_session_id=excluded.correction_session_id,
-correction_message_id=excluded.correction_message_id, updated_at=excluded.updated_at, published_at=0
+correction_message_id=excluded.correction_message_id, updated_at=excluded.updated_at, published_at=0,
+gap=excluded.gap, next_action=excluded.next_action, evidence_json=excluded.evidence_json
 `
 
 type SaveDeliveryCheckParams struct {
@@ -207,6 +215,9 @@ type SaveDeliveryCheckParams struct {
 	CorrectionSessionID sql.NullString `json:"correction_session_id"`
 	CorrectionMessageID string         `json:"correction_message_id"`
 	UpdatedAt           int64          `json:"updated_at"`
+	Gap                 string         `json:"gap"`
+	NextAction          string         `json:"next_action"`
+	EvidenceJson        string         `json:"evidence_json"`
 }
 
 func (q *Queries) SaveDeliveryCheck(ctx context.Context, arg SaveDeliveryCheckParams) error {
@@ -218,6 +229,9 @@ func (q *Queries) SaveDeliveryCheck(ctx context.Context, arg SaveDeliveryCheckPa
 		arg.CorrectionSessionID,
 		arg.CorrectionMessageID,
 		arg.UpdatedAt,
+		arg.Gap,
+		arg.NextAction,
+		arg.EvidenceJson,
 	)
 	return err
 }

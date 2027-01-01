@@ -445,3 +445,57 @@ func assertLegacyApprovalRecovery(t *testing.T, db *GlobalDB, now time.Time) {
 		}
 	}
 }
+
+func TestDeliveryGapMigration(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve a pending delivery without a finding", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		prefix, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00298_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		workspace := registerPrefixWorkspace(t, prefix, "delivery", t.TempDir())
+		stamp := store.FormatTimestamp(time.Now())
+		insertPrefixRow(t, prefix, "sessions", map[string]any{
+			"id":           "main",
+			"profile_id":   store.DefaultProfileID,
+			"workspace_id": workspace,
+			"agent_name":   "coder",
+			"provider":     "claude",
+			"state":        "active",
+			"created_at":   stamp,
+			"updated_at":   stamp,
+		})
+		insertPrefixRow(t, prefix, "turn_checks", map[string]any{"origin_session_id": "main", "request_id": "request",
+			"checked_turn_id": "turn", "state": "due", "updated_at": 123})
+		if err := prefix.Close(); err != nil {
+			t.Fatal(err)
+		}
+		db, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { closeGlobalDBForTest(t, db) })
+		assertTableColumns(t, db.DB(), "turn_checks", []string{
+			"origin_session_id", "request_id", "state", "correction_session_id", "correction_message_id",
+			"checked_turn_id", "published_at", "updated_at", "gap", "next_action", "evidence_json",
+		})
+		got, err := db.DeliveryCheck(t.Context(), "main", "request")
+		want := store.DeliveryCheck{
+			OriginSessionID: "main",
+			RequestID:       "request",
+			CheckedTurnID:   "turn",
+			State:           "due",
+			UpdatedAt:       123,
+		}
+		if err != nil || got != want {
+			t.Fatalf("migrated delivery=%+v error=%v", got, err)
+		}
+		status, err := store.Status(t.Context(), db.DB(), MigrationStream())
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertCompleteMigrationStream(t, status, MigrationStream())
+	})
+}

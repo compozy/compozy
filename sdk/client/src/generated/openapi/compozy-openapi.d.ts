@@ -12705,9 +12705,12 @@ export interface components {
       detail?: string;
       diagnostics?: string[];
       dispositions: components["schemas"]["AgentInstanceProposalDisposition"][];
+      evidence?: components["schemas"]["DeliveryEvidenceStep"][];
       expired_by?: string;
+      gap?: string;
       id: string;
       kind: string;
+      next_action?: string;
       occurrence_id?: string;
       origin_session_id?: string;
       picks: components["schemas"]["Pick"][];
@@ -15986,6 +15989,10 @@ export interface components {
       deleted_predecessor_ids: string[];
       deleted_session_id: string;
       deleted_subagent_ids: string[];
+    };
+    DeliveryEvidenceStep: {
+      status: string;
+      tool: string;
     };
     DesktopProcessSample: {
       /** Format: double */
@@ -30156,6 +30163,9 @@ export interface components {
       state: string;
     };
     UnsatisfiedRead: {
+      /** Format: int64 */
+      call_seq?: number;
+      observed?: boolean;
       read_id: string;
       reason: string;
     };

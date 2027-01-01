@@ -44,9 +44,6 @@ func (s *CheckService) auditReads(
 		out.ReadStatus = string(WakeResultFailed)
 		return out
 	}
-	if len(target.RequiredReads) == 0 && !target.Preview && target.Scheduled == nil {
-		return out
-	}
 	reader, ok := s.store.(callReader)
 	if !ok {
 		return auditFailure(out)
@@ -56,8 +53,7 @@ func (s *CheckService) auditReads(
 		return auditFailure(out)
 	}
 	if len(target.RequiredReads) == 0 {
-		out.ReadStatus = observedReadStatus(calls)
-		return out
+		return auditObservedReads(calls, out)
 	}
 	out = VerifyRequiredReads(target.RequiredReads, calls, out)
 	if len(out.UnsatisfiedReads) > 0 {
@@ -65,20 +61,6 @@ func (s *CheckService) auditReads(
 			"occurrence_id", occurrence, "unsatisfied_reads", len(out.UnsatisfiedReads), "preview", target.Preview)
 	}
 	return out
-}
-
-func observedReadStatus(calls []agentinstance.CheckInToolCall) string {
-	status := ""
-	for _, call := range calls {
-		if call.Access != "read" || call.Decision != checkInCallAllowed {
-			continue
-		}
-		if call.Outcome != "ok" {
-			return string(WakeResultFailed)
-		}
-		status = "ok"
-	}
-	return status
 }
 
 func auditFailure(out TriageOutcome) TriageOutcome {

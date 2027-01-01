@@ -12,7 +12,7 @@ DELETE FROM heartbeat_authority_approvals WHERE profile_id = ? AND definition_di
 SELECT count(*) AS total, CAST(coalesce(sum(CASE WHEN access='write' AND decision='allowed' THEN 1 ELSE 0 END),0) AS INTEGER) AS writes FROM agent_instance_check_tool_calls WHERE occurrence_id = ?;
 
 -- name: InsertCheckInToolCall :exec
-INSERT INTO agent_instance_check_tool_calls(instance_id,occurrence_id,seq,tool_id,backend,mcp_server,access,decision,deny_reason,outcome,effect,args_preview,matched_read_ids,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?);
+INSERT INTO agent_instance_check_tool_calls(instance_id,occurrence_id,seq,tool_id,backend,mcp_server,access,decision,deny_reason,outcome,effect,args_preview,matched_read_ids,input_digest,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?);
 
 -- name: FinishCheckInToolCall :exec
 UPDATE agent_instance_check_tool_calls SET outcome=?,effect=CASE WHEN access='read' THEN 'none' ELSE ? END,error_code=?,duration_ms=?,updated_at=? WHERE occurrence_id=? AND seq=? AND outcome='running';
@@ -25,7 +25,7 @@ SELECT * FROM agent_instance_check_tool_calls WHERE instance_id=? AND occurrence
 
 -- name: CheckInToolCallSummary :one
 SELECT count(*) AS total,CAST(coalesce(sum(CASE WHEN access='write' AND decision='allowed' AND effect='done' THEN 1 ELSE 0 END),0) AS INTEGER) AS writes_done,CAST(coalesce(sum(CASE WHEN access='write' AND decision='allowed' AND effect='maybe' THEN 1 ELSE 0 END),0) AS INTEGER) AS writes_maybe,CAST(coalesce(sum(CASE WHEN decision='denied' THEN 1 ELSE 0 END),0) AS INTEGER) AS denied,
- count(*) FILTER (WHERE decision='allowed' AND outcome='error') AS errors FROM agent_instance_check_tool_calls WHERE occurrence_id=?;
+ count(*) FILTER (WHERE decision='allowed' AND (outcome='error' OR (access='read' AND outcome IN ('cancelled','unknown','running')))) AS errors FROM agent_instance_check_tool_calls WHERE occurrence_id=?;
 
 -- name: SweepCheckInToolCalls :exec
 DELETE FROM agent_instance_check_tool_calls WHERE created_at < ?;
@@ -63,3 +63,21 @@ UNION ALL
 SELECT p.required_reads FROM agent_instance_check_previews p
 WHERE p.instance_id=sqlc.arg(instance_id) AND p.occurrence_id=CAST(sqlc.arg(occurrence) AS TEXT) AND state='running'
 LIMIT 1;
+
+-- name: PreviousJobReadFailure :one
+SELECT last_occurrence_id FROM agent_instance_job_read_status
+WHERE instance_id=? AND job_id=? AND last_read_status='incomplete_read'
+AND json_extract(unsatisfied_reads,'$[0].observed')=1;
+
+-- name: PreviousInstanceReadFailure :one
+SELECT prior.occurrence_id FROM (
+ SELECT w.occurrence_id, w.read_status, w.unsatisfied_reads
+ FROM agent_heartbeat_wake_events w
+ WHERE w.instance_id=sqlc.arg(instance_id) AND w.result<>'skipped'
+ AND NOT EXISTS (SELECT 1 FROM agent_instance_job_read_status j
+  WHERE j.instance_id=w.instance_id AND j.last_occurrence_id=w.occurrence_id)
+ AND NOT EXISTS (SELECT 1 FROM agent_instance_events e
+  WHERE e.instance_id=w.instance_id AND e.source_kind='job' AND e.occurrence_id=w.occurrence_id)
+ ORDER BY w.created_at DESC,w.id DESC LIMIT 1
+) prior
+WHERE prior.read_status='incomplete_read' AND json_extract(prior.unsatisfied_reads,'$[0].observed')=1;

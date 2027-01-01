@@ -2947,13 +2947,25 @@
             },
             "type": "array"
           },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryEvidenceStep"
+            },
+            "type": "array"
+          },
           "expired_by": {
+            "type": "string"
+          },
+          "gap": {
             "type": "string"
           },
           "id": {
             "type": "string"
           },
           "kind": {
+            "type": "string"
+          },
+          "next_action": {
             "type": "string"
           },
           "occurrence_id": {
@@ -15590,6 +15602,21 @@
           "deleted_predecessor_ids",
           "deleted_session_id",
           "deleted_subagent_ids"
+        ],
+        "type": "object"
+      },
+      "DeliveryEvidenceStep": {
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "tool"
         ],
         "type": "object"
       },
@@ -64215,6 +64242,13 @@
       },
       "UnsatisfiedRead": {
         "properties": {
+          "call_seq": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "observed": {
+            "type": "boolean"
+          },
           "read_id": {
             "type": "string"
           },

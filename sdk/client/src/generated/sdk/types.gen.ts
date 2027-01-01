@@ -787,9 +787,12 @@ export type AgentInstanceReportPayload = {
   detail?: string;
   diagnostics?: Array<string>;
   dispositions: Array<AgentInstanceProposalDisposition>;
+  evidence?: Array<DeliveryEvidenceStep>;
   expired_by?: string;
+  gap?: string;
   id: string;
   kind: string;
+  next_action?: string;
   occurrence_id?: string;
   origin_session_id?: string;
   picks: Array<Pick>;
@@ -4092,6 +4095,11 @@ export type DeleteSideFamilyResponse = {
   deleted_predecessor_ids: Array<string>;
   deleted_session_id: string;
   deleted_subagent_ids: Array<string>;
+};
+
+export type DeliveryEvidenceStep = {
+  status: string;
+  tool: string;
 };
 
 export type DesktopProcessSample = {
@@ -18108,6 +18116,8 @@ export type UnarchiveProfileResponse = {
 };
 
 export type UnsatisfiedRead = {
+  call_seq?: number;
+  observed?: boolean;
   read_id: string;
   reason: string;
 };

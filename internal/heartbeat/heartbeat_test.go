@@ -2619,29 +2619,108 @@ func TestRequiredReadAudit(t *testing.T) {
 			}
 		})
 	}
-	t.Run(
-		"Should require successful allowed reads before verifying a scheduled check without rules",
-		func(t *testing.T) {
+	// UT-003. Older rows have no digest. A later success cannot establish which input it read.
+	for _, tc := range []struct {
+		name, outcome, digest, retryTool, retryDigest, status string
+		preview, scheduled, briefing, proposal, declared      bool
+	}{
+		{name: "leave a check without reads quiet"},
+		{name: "report a timeout", outcome: string(WakeResultCancelled), digest: "a", status: ReasonIncompleteRead},
+		{
+			name:    "resolve a matching retry",
+			outcome: "error", digest: "a", retryTool: call.ToolID, retryDigest: "a", scheduled: true,
+			status: "ok",
+		},
+		{
+			name:    "reject another input",
+			outcome: "error", digest: "a", retryTool: call.ToolID, retryDigest: "b",
+			status: ReasonIncompleteRead,
+		},
+		{
+			name:    "reject another tool",
+			outcome: "error", digest: "a", retryTool: "other", retryDigest: "a",
+			status: ReasonIncompleteRead,
+		},
+		{
+			name:    "reject missing digests",
+			outcome: "error", retryTool: call.ToolID,
+			status: ReasonIncompleteRead, scheduled: true,
+		},
+		{name: "reject a false briefing", outcome: "error", scheduled: true, briefing: true, status: ReasonIncompleteRead},
+		{name: "report an open call", outcome: "running", preview: true, status: ReasonIncompleteRead},
+		{name: "preserve proposals", outcome: "unknown", proposal: true, status: ReasonIncompleteRead},
+		{name: "use declared reads alone", outcome: "error", declared: true, status: "ok"},
+	} {
+		t.Run("Should "+tc.name+" [UT-003]", func(t *testing.T) {
 			t.Parallel()
 			probe := &scheduledCheckProbe{}
-			service := CheckService{store: probe}
-			target := &CheckTarget{Scheduled: &ScheduledEvent{}}
-			for _, tc := range []struct{ decision, outcome, want string }{
-				{"denied", "denied", ""},
-				{"allowed", "ok", "ok"},
-				{"allowed", "error", "failed"},
-				{"allowed", "ok", "failed"},
-			} {
-				probe.calls = append(probe.calls, agentinstance.CheckInToolCall{
-					Access: "read", Decision: tc.decision, Outcome: tc.outcome,
-				})
-				got := service.auditReads(t.Context(), target, "occ", TriageOutcome{Result: "quiet"})
-				if got.ReadStatus != tc.want {
-					t.Fatalf("calls %+v: status %q, want %q", probe.calls, got.ReadStatus, tc.want)
+			target := &CheckTarget{Preview: tc.preview}
+			if tc.scheduled {
+				target.Scheduled = &ScheduledEvent{}
+			}
+			out := TriageOutcome{Result: "quiet"}
+			if tc.briefing {
+				out, _ = briefingReply(triageQuietReply, CheckDigest{})
+			}
+			if tc.declared {
+				target.RequiredReads = []RequiredReadSpec{rule}
+				out.ReadEvidence = []ReadEvidence{{ReadID: rule.ID, ToolID: call.ToolID, CallSeq: 1, Complete: true}}
+				probe.calls = append(probe.calls, call)
+			}
+			if tc.proposal {
+				out.Result = "reported"
+				out.Report = &agentinstance.ReportInput{
+					Kind:    "proposal",
+					Payload: []byte(`{"proposals":[{"title":"Keep","body":"Review"}]}`),
 				}
 			}
-		},
-	)
+			if tc.outcome != "" {
+				failed := call
+				failed.Seq, failed.Outcome, failed.InputDigest = 2, tc.outcome, tc.digest
+				failed.MatchedReadIDs = nil
+				probe.calls = append(probe.calls, failed)
+				if tc.retryTool != "" {
+					retry := call
+					retry.Seq, retry.ToolID, retry.InputDigest = 3, tc.retryTool, tc.retryDigest
+					probe.calls = append(probe.calls, retry)
+				}
+			}
+			probe.calls = append(
+				probe.calls,
+				agentinstance.CheckInToolCall{Access: "read", Decision: "denied", Outcome: "denied"},
+				agentinstance.CheckInToolCall{Access: "write", Decision: "allowed", Outcome: "error"},
+			)
+			got := (&CheckService{store: probe}).auditReads(t.Context(), target, "occ", out)
+			if got.ReadStatus != tc.status {
+				t.Fatalf("status=%q want %q", got.ReadStatus, tc.status)
+			}
+			if tc.status != ReasonIncompleteRead {
+				if got.Result != "quiet" || got.Report != nil || len(got.UnsatisfiedReads) != 0 {
+					t.Fatalf("unexpected failure: %+v", got)
+				}
+				return
+			}
+			if len(got.UnsatisfiedReads) != 1 {
+				t.Fatalf("missing reads=%+v", got.UnsatisfiedReads)
+			}
+			read := got.UnsatisfiedReads[0]
+			reason := "call_incomplete"
+			if tc.outcome == "error" {
+				reason = "tool_error"
+			}
+			if !read.Observed || read.ReadID != call.ToolID || read.CallSeq != 2 || read.Reason != reason {
+				t.Fatalf("read=%+v", read)
+			}
+			if tc.proposal {
+				if got.Result != "reported" || got.Report != out.Report {
+					t.Fatalf("proposal lost: %+v", got)
+				}
+			} else if got.Result != "failed" || got.Reason != ReasonIncompleteRead || got.Report == nil ||
+				got.Report.Kind != "failure" || !strings.Contains(string(got.Report.Payload), call.ToolID) {
+				t.Fatalf("report=%+v", got)
+			}
+		})
+	}
 	t.Run("Should preserve primary diagnostics with missing reads [UT-008]", func(t *testing.T) {
 		t.Parallel()
 		target := &CheckTarget{RequiredReads: []RequiredReadSpec{rule}}

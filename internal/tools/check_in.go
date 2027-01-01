@@ -97,6 +97,7 @@ type CheckInAttempt struct {
 	MCPServer      string
 	Access         Access
 	DenyReason     string
+	InputDigest    string
 	ArgsPreview    string
 }
 type CheckInDecision struct {

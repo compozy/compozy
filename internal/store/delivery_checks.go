@@ -5,6 +5,7 @@ import "time"
 // DeliveryCheck identifies one request across rotations and interrupted turns.
 type DeliveryCheck struct {
 	OriginSessionID, RequestID               string
+	Gap, NextAction, EvidenceJSON            string
 	State, CheckedTurnID                     string
 	CorrectionSessionID, CorrectionMessageID string
 	UpdatedAt, PublishedAt                   int64
