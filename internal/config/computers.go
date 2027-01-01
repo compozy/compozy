@@ -5,6 +5,7 @@ import "slices"
 const DefaultComputerWeight = 50
 
 type ComputersConfig struct {
+	AutomaticLimit           int  `toml:"automatic_limit"`
 	LocalRunAgents           bool `toml:"local_run_agents"`
 	LoadBalancing            bool `toml:"load_balancing"`
 	LocalLoadBalancingWeight int  `toml:"local_load_balancing_weight"`
@@ -19,6 +20,9 @@ func IsComputerWeight(weight int) bool {
 }
 
 func (c ComputersConfig) Validate() error {
+	if c.AutomaticLimit < 0 || c.AutomaticLimit > 100 {
+		return ValidationError{Path: "computers.automatic_limit", Message: "must be between 0 and 100"}
+	}
 	if !IsComputerWeight(c.LocalLoadBalancingWeight) {
 		return ValidationError{
 			Path: "computers.local_load_balancing_weight", Message: "choose a weight of 0, 25, 50, or 100",
@@ -28,12 +32,16 @@ func (c ComputersConfig) Validate() error {
 }
 
 type computersOverlay struct {
+	AutomaticLimit           *int  `toml:"automatic_limit"`
 	LocalRunAgents           *bool `toml:"local_run_agents"`
 	LoadBalancing            *bool `toml:"load_balancing"`
 	LocalLoadBalancingWeight *int  `toml:"local_load_balancing_weight"`
 }
 
 func (o computersOverlay) apply(dst *ComputersConfig) {
+	if o.AutomaticLimit != nil {
+		dst.AutomaticLimit = *o.AutomaticLimit
+	}
 	if o.LocalRunAgents != nil {
 		dst.LocalRunAgents = *o.LocalRunAgents
 	}

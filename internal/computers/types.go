@@ -8,7 +8,7 @@ import (
 
 	"github.com/compozy/compozy/internal/account"
 	"github.com/compozy/compozy/internal/cloudclient"
-	"github.com/compozy/compozy/internal/config"
+
 	"github.com/compozy/compozy/internal/remoteclient"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
@@ -27,9 +27,9 @@ const (
 )
 
 const (
-	DefaultWeight = config.DefaultComputerWeight
-	PlanOK        = "ok"
-	PlanLimited   = "limited"
+	ManualOnlyWeight = 0
+	PlanOK           = "ok"
+	PlanLimited      = "limited"
 )
 
 type RemoveOptions struct {

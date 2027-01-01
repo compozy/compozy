@@ -9,9 +9,10 @@ import (
 )
 
 type LocalSettingsPatch struct {
-	RunAgents     *bool
-	LoadBalancing *bool
-	Weight        *int
+	AutomaticLimit *int
+	RunAgents      *bool
+	LoadBalancing  *bool
+	Weight         *int
 }
 
 func WithLocalDescriptor(read func() remoteproto.Descriptor) Option {

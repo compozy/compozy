@@ -51,7 +51,7 @@ func (r *Registry) AddFromAccount(ctx context.Context, id remoteproto.ComputerID
 	computer := store.Computer{
 		ID: id, AccountID: s.accountID, Name: info.Name, Enabled: true,
 		Platform: info.Platform, Version: info.Version, TLSRootSHA: info.TLSRootSHA256,
-		Weight: DefaultWeight, Routes: routes, AddedAt: r.clock.Now().UTC(),
+		Weight: ManualOnlyWeight, Routes: routes, AddedAt: r.clock.Now().UTC(),
 	}
 	return s.add(ctx, computer, info.Online && len(routes) > 0)
 }
