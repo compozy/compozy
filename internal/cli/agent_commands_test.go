@@ -1794,10 +1794,12 @@ func TestAgentInstanceCommands(t *testing.T) {
 					case http.MethodPost:
 						var input contract.AddFollowUpRequest
 						if tc.name == "add approval" {
-							if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input.Expects != "approval" ||
+							if err := json.NewDecoder(r.Body).
+								Decode(&input); err != nil || input.Expects != "approval" ||
 								input.Person != "Ana" || input.Subject != "Budget" || input.Kind != "reply" ||
 								input.Owner != "third_party" || input.SourceAccount != "work" ||
-								input.SourceTool != "read" || input.SourceRef != "t" {
+								input.SourceTool != "read" ||
+								input.SourceRef != "t" {
 								t.Errorf("approval: %+v %v", input, err)
 							}
 							body = `{"follow_up":{"id":"fup_3","kind":"reply","expects":"approval","person":"Ana",` +

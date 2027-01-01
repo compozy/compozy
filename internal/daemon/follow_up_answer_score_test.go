@@ -27,9 +27,19 @@ func TestFollowUpAnswerScore(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				item := followups.Item{ID: "wait", InstanceID: "agent", State: "open", Kind: "reply", Expects: "approval",
-					Subject: batch.subject, Person: "reviewer", SourceTool: "mail", SourceAccount: "work", SourceRef: "thread",
-					EvidenceAfter: new(at.Add(-time.Hour))}
+				item := followups.Item{
+					ID:            "wait",
+					InstanceID:    "agent",
+					State:         "open",
+					Kind:          "reply",
+					Expects:       "approval",
+					Subject:       batch.subject,
+					Person:        "reviewer",
+					SourceTool:    "mail",
+					SourceAccount: "work",
+					SourceRef:     "thread",
+					EvidenceAfter: new(at.Add(-time.Hour)),
+				}
 				message := followups.Proof{ID: "message", Received: true, Timestamp: at, Text: raw,
 					Person: item.Person, Account: item.SourceAccount, ThreadID: item.SourceRef}
 				got, _ := (followups.Check{Item: item, Messages: []followups.Proof{message}}).Settle(at, nil)

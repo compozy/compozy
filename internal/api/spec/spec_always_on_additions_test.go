@@ -64,7 +64,7 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/SettingsMCPServerItemPayload", []string{"cwd", "home_policy", "launch", "tool_timeout"}},
 	{"#/components/schemas/SettingsMCPServerPayload", []string{"cwd", "home_policy", "tool_timeout"}},
 	{"#/components/schemas/WorktreePayload", []string{"empty_submodules"}},
-	{"#/components/schemas/AutomationSuggestionPayload", []string{"evidence"}},
+	{"#/components/schemas/AutomationSuggestionPayload", []string{"evidence", "person_only"}},
 	// Scheduled jobs, read audits, and heartbeat preferences.
 	{"#/components/schemas/AgentInstancePayload", []string{"triage_remediation"}},
 	{"#/components/schemas/AgentInstanceCheckInPayload", []string{

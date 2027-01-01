@@ -49,6 +49,32 @@ Confirme o registro.
 compozy workspace info current
 ```
 
+### Primeira tarefa opcional
+
+Escolha uma tarefa sem escrever um prompt. Confira o provider, o modelo, a entrada e o uso de créditos antes de confirmar.
+
+```bash
+compozy first-task list --workspace current
+compozy first-task run project-overview --workspace current
+compozy first-task show <run-id> --workspace current
+```
+
+Substitua `<run-id>` pelo ID que o comando `run` retornou. Use `cancel` no lugar de `show` para interromper a execução.
+Cada perfil pode executar uma primeira tarefa por vez. O limite é de três minutos.
+Se o daemon reiniciar, a execução passa para `interrupted`. Inicie outra execução somente se quiser usar créditos novamente.
+
+As tarefas de projeto usam os primeiros 4.096 bytes de cada arquivo listado, até 24 arquivos rastreados pelo Git.
+Na pasta pessoal ou sem arquivos elegíveis, escolha uma tarefa de texto como `text-to-summary`.
+Cole até 20.000 caracteres. Tarefas de texto não podem ler arquivos.
+O CompozyOS salva o resultado, que pode citar a entrada. Ele não salva o texto colado separadamente.
+
+O adapter ACP do Claude precisa confirmar o modelo e o modo de somente leitura. Outros adapters retornam `read_only_unsupported`.
+Use `--provider claude` com `list` e `run` se você configurou o Claude.
+A primeira tarefa não pode executar comandos, buscar conteúdo na web ou alterar arquivos.
+
+Após um resultado bem-sucedido, use `compozy first-task routine <run-id> --workspace current` para criar uma sugestão pendente.
+Revise o horário em Automações. Somente uma pessoa pode aceitar a sugestão e criar o job.
+
 ## 4. Crie sua primeira sessão
 
 Crie uma sessão para o workspace que acabou de registrar.

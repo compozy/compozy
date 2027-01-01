@@ -1,21 +1,54 @@
 -- +goose Up
 -- disable the enforcement of foreign-keys constraints
 PRAGMA foreign_keys = off;
--- create "new_agent_follow_ups" table
-CREATE TABLE `new_agent_follow_ups` (`id` text NOT NULL, `instance_id` text NOT NULL, `origin` text NOT NULL, `kind` text NOT NULL, `owner` text NOT NULL, `title` text NOT NULL, `quote` text NULL, `quote_digest` text NULL, `due_at` integer NULL, `due_date_only` integer NOT NULL DEFAULT 0, `timezone` text NOT NULL DEFAULT '', `person` text NOT NULL DEFAULT '', `subject` text NOT NULL DEFAULT '', `source_tool` text NOT NULL DEFAULT '', `source_account` text NOT NULL DEFAULT '', `source_ref` text NOT NULL DEFAULT '', `source_session_id` text NULL, `source_turn_id` text NULL, `evidence_after` integer NULL, `source_anchor` text NOT NULL DEFAULT '', `state` text NOT NULL DEFAULT 'open', `snoozed_until` integer NULL, `deadline_generation` integer NOT NULL DEFAULT 1, `nudged_generation` integer NOT NULL DEFAULT 0, `last_check_at` integer NULL, `last_check_error` text NOT NULL DEFAULT '', `closed_reason` text NOT NULL DEFAULT '', `closed_at` integer NULL, `expects` text NOT NULL DEFAULT 'reply', `answer_message_id` text NOT NULL DEFAULT '', `answer_text` text NOT NULL DEFAULT '', `answer_at` integer NULL, `answer_verdict` text NOT NULL DEFAULT '', `name_required_until` integer NULL, PRIMARY KEY (`id`), CONSTRAINT `0` FOREIGN KEY (`instance_id`) REFERENCES `agent_instances` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CHECK (origin IN ('conversation', 'manual')), CHECK (kind IN ('commitment', 'reply')), CHECK (owner IN ('agent', 'person', 'third_party')), CHECK (due_date_only IN (0, 1)), CHECK (state IN ('open', 'snoozed', 'done', 'dismissed')), CHECK (expects IN ('reply', 'approval', 'item')), CHECK ((origin = 'manual' AND quote IS NULL AND quote_digest IS NULL)
-        OR (origin = 'conversation' AND quote IS NOT NULL AND quote <> ''
-            AND quote_digest IS NOT NULL AND quote_digest <> ''
-            AND source_session_id IS NOT NULL AND source_session_id <> ''
-            AND source_turn_id IS NOT NULL AND source_turn_id <> '')));
--- copy rows from old table "agent_follow_ups" to new temporary table "new_agent_follow_ups"
-INSERT INTO `new_agent_follow_ups` (`id`, `instance_id`, `origin`, `kind`, `owner`, `title`, `quote`, `quote_digest`, `due_at`, `due_date_only`, `timezone`, `person`, `subject`, `source_tool`, `source_account`, `source_ref`, `source_session_id`, `source_turn_id`, `evidence_after`, `source_anchor`, `state`, `snoozed_until`, `deadline_generation`, `nudged_generation`, `last_check_at`, `last_check_error`, `closed_reason`, `closed_at`) SELECT `id`, `instance_id`, `origin`, `kind`, `owner`, `title`, `quote`, `quote_digest`, `due_at`, `due_date_only`, `timezone`, `person`, `subject`, `source_tool`, `source_account`, `source_ref`, `source_session_id`, `source_turn_id`, `evidence_after`, `source_anchor`, `state`, `snoozed_until`, `deadline_generation`, `nudged_generation`, `last_check_at`, `last_check_error`, `closed_reason`, `closed_at` FROM `agent_follow_ups`;
--- drop "agent_follow_ups" table after copying rows
-DROP TABLE `agent_follow_ups`;
--- rename temporary table "new_agent_follow_ups" to "agent_follow_ups"
-ALTER TABLE `new_agent_follow_ups` RENAME TO `agent_follow_ups`;
--- create index "idx_agent_follow_ups_source" to table: "agent_follow_ups"
-CREATE UNIQUE INDEX `idx_agent_follow_ups_source` ON `agent_follow_ups` (`source_session_id`, `source_turn_id`, `quote_digest`) WHERE origin = 'conversation';
--- create index "idx_agent_follow_ups_due" to table: "agent_follow_ups"
-CREATE INDEX `idx_agent_follow_ups_due` ON `agent_follow_ups` (`instance_id`, `state`, `due_at`);
+-- create "new_automation_suggestions" table
+CREATE TABLE `new_automation_suggestions` (`id` text NULL, `profile_id` text NOT NULL, `workspace_id` text NULL, `source` text NOT NULL, `dedup_key` text NOT NULL, `status` text NOT NULL, `payload` text NOT NULL, `created_at` text NOT NULL, `resolved_at` text NULL, `evidence_json` text NOT NULL DEFAULT '[]', `person_only` integer NOT NULL DEFAULT 0, PRIMARY KEY (`id`), CONSTRAINT `0` FOREIGN KEY (`workspace_id`) REFERENCES `workspaces` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CONSTRAINT `1` FOREIGN KEY (`profile_id`) REFERENCES `profiles` (`id`) ON UPDATE NO ACTION ON DELETE NO ACTION, CHECK (source IN ('catalog', 'usage', 'integration')), CHECK (status IN ('pending', 'accepted', 'dismissed')), CHECK (json_valid(payload) AND json_type(payload) = 'object'), CHECK (json_valid(evidence_json) AND json_type(evidence_json) = 'array'), CHECK (person_only IN (0, 1)), CHECK (
+			(status = 'pending' AND resolved_at IS NULL) OR
+			(status IN ('accepted', 'dismissed') AND resolved_at IS NOT NULL)
+		));
+-- copy rows from old table "automation_suggestions" to new temporary table "new_automation_suggestions"
+INSERT INTO `new_automation_suggestions` (`id`, `profile_id`, `workspace_id`, `source`, `dedup_key`, `status`, `payload`, `created_at`, `resolved_at`, `evidence_json`) SELECT `id`, `profile_id`, `workspace_id`, `source`, `dedup_key`, `status`, `payload`, `created_at`, `resolved_at`, `evidence_json` FROM `automation_suggestions`;
+-- drop trigger "automation_suggestions_profile_owner_active" before applying its declarative change
+DROP TRIGGER IF EXISTS `automation_suggestions_profile_owner_active`;
+-- drop trigger "automation_suggestions_profile_owner_immutable" before applying its declarative change
+DROP TRIGGER IF EXISTS `automation_suggestions_profile_owner_immutable`;
+-- drop "automation_suggestions" table after copying rows
+DROP TABLE `automation_suggestions`;
+-- rename temporary table "new_automation_suggestions" to "automation_suggestions"
+ALTER TABLE `new_automation_suggestions` RENAME TO `automation_suggestions`;
+-- create index "idx_automation_suggestions_profile_workspace_status" to table: "automation_suggestions"
+CREATE INDEX `idx_automation_suggestions_profile_workspace_status` ON `automation_suggestions` (`profile_id`, `workspace_id`, `status`, `created_at`, `id`);
+-- create index "automation_suggestions_profile_workspace_dedup_key" to table: "automation_suggestions"
+CREATE UNIQUE INDEX `automation_suggestions_profile_workspace_dedup_key` ON `automation_suggestions` (`profile_id`, `workspace_id`, `dedup_key`);
+-- create "first_task_runs" table
+CREATE TABLE `first_task_runs` (`id` text NULL, `profile_id` text NOT NULL, `workspace_id` text NOT NULL, `task_id` text NOT NULL, `state` text NOT NULL, `provider` text NOT NULL, `model` text NOT NULL, `reads_json` text NOT NULL DEFAULT '[]', `result` text NOT NULL DEFAULT '', `failure_code` text NOT NULL DEFAULT '', `idempotency_key` text NOT NULL, `created_at` text NOT NULL, `finished_at` text NULL, PRIMARY KEY (`id`), CONSTRAINT `0` FOREIGN KEY (`workspace_id`) REFERENCES `workspaces` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CONSTRAINT `1` FOREIGN KEY (`profile_id`) REFERENCES `profiles` (`id`) ON UPDATE NO ACTION ON DELETE NO ACTION, CHECK (state IN ('running', 'done', 'failed', 'interrupted', 'canceled')), CHECK (json_valid(reads_json) AND json_type(reads_json) = 'array'), CHECK (length(CAST(result AS BLOB)) <= 65536));
+-- create index "first_task_runs_profile_id_idempotency_key" to table: "first_task_runs"
+CREATE UNIQUE INDEX `first_task_runs_profile_id_idempotency_key` ON `first_task_runs` (`profile_id`, `idempotency_key`);
+-- create index "first_task_running_profile" to table: "first_task_runs"
+CREATE UNIQUE INDEX `first_task_running_profile` ON `first_task_runs` (`profile_id`) WHERE state = 'running';
 -- enable back the enforcement of foreign-keys constraints
 PRAGMA foreign_keys = on;
+-- apply declarative trigger "automation_suggestions_profile_owner_active" on table "automation_suggestions"
+-- +goose StatementBegin
+CREATE TRIGGER automation_suggestions_profile_owner_active BEFORE INSERT ON automation_suggestions BEGIN
+	SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM profiles WHERE id = NEW.profile_id AND state = 'active') THEN RAISE(ABORT, 'profile_archived') END;
+	SELECT CASE WHEN EXISTS (SELECT 1 FROM profile_lifecycle_ops WHERE profile_id = NEW.profile_id AND status <> 'done') THEN RAISE(ABORT, 'profile_unavailable') END;
+END;
+-- +goose StatementEnd
+-- apply declarative trigger "automation_suggestions_profile_owner_immutable" on table "automation_suggestions"
+-- +goose StatementBegin
+CREATE TRIGGER automation_suggestions_profile_owner_immutable BEFORE UPDATE OF profile_id ON automation_suggestions
+WHEN NEW.profile_id <> OLD.profile_id BEGIN SELECT RAISE(ABORT, 'profile_owner_immutable'); END;
+-- +goose StatementEnd
+-- apply declarative trigger "first_task_runs_profile_owner_active" on table "first_task_runs"
+-- +goose StatementBegin
+CREATE TRIGGER first_task_runs_profile_owner_active BEFORE INSERT ON first_task_runs BEGIN
+	SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM profiles WHERE id = NEW.profile_id AND state = 'active') THEN RAISE(ABORT, 'profile_archived') END;
+	SELECT CASE WHEN EXISTS (SELECT 1 FROM profile_lifecycle_ops WHERE profile_id = NEW.profile_id AND status <> 'done') THEN RAISE(ABORT, 'profile_unavailable') END;
+END;
+-- +goose StatementEnd
+-- apply declarative trigger "first_task_runs_profile_owner_immutable" on table "first_task_runs"
+-- +goose StatementBegin
+CREATE TRIGGER first_task_runs_profile_owner_immutable BEFORE UPDATE OF profile_id ON first_task_runs
+WHEN NEW.profile_id <> OLD.profile_id BEGIN SELECT RAISE(ABORT, 'profile_owner_immutable'); END;
+-- +goose StatementEnd

@@ -319,7 +319,15 @@ func TestExpectedAnswer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return Proof{ID: id, Timestamp: at, Account: "work", Person: "Ana", ThreadID: "thread", Received: true, Text: raw}
+		return Proof{
+			ID:        id,
+			Timestamp: at,
+			Account:   "work",
+			Person:    "Ana",
+			ThreadID:  "thread",
+			Received:  true,
+			Text:      raw,
+		}
 	}
 	for _, tc := range []struct{ text, verdict string }{
 		{"Got it", unclear}, {"Recebi", unclear}, {"Not approved", refused}, {"Não aprovado", refused},
@@ -349,7 +357,11 @@ func TestExpectedAnswer(t *testing.T) {
 		} {
 			p := proof(t, "x", "Approved")
 			alter(&p)
-			if got, nudge := (Check{Item: item, Messages: []Proof{p}}).Settle(at, nil); got.State != stateOpen || !nudge {
+			if got, nudge := (Check{Item: item, Messages: []Proof{p}}).Settle(
+				at,
+				nil,
+			); got.State != stateOpen ||
+				!nudge {
 				t.Fatal(got)
 			}
 		}

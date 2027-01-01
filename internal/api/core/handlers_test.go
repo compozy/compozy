@@ -43,6 +43,7 @@ import (
 	commandpkg "github.com/compozy/compozy/internal/command"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/events"
+	"github.com/compozy/compozy/internal/firsttask"
 	"github.com/compozy/compozy/internal/followups"
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/observe"
@@ -11230,4 +11231,187 @@ func testInstanceDoctorIsolation(t *testing.T) {
 			t.Fatalf("missing warning for %s in %+v", id, items)
 		}
 	}
+}
+
+type firstTaskStore struct {
+	firsttask.Store
+	finished chan error
+}
+
+func (s *firstTaskStore) Finish(ctx context.Context, run *firsttask.Run) error {
+	err := s.Store.Finish(ctx, run)
+	s.finished <- err
+	return err
+}
+
+type firstTaskRunner struct {
+	release chan struct{}
+	model   chan string
+}
+
+func (r *firstTaskRunner) RunFirstTask(ctx context.Context, _, _ string, agent *compozyconfig.ResolvedAgent,
+	reads *acp.FirstTaskScope, prompt string, ready func() error) (string, error) {
+	if reads.Root != "" || len(reads.Paths) != 0 || !strings.Contains(prompt, "sample input") {
+		return "", errors.New("unexpected input")
+	}
+	if err := ready(); err != nil {
+		return "", err
+	}
+	select {
+	case r.model <- agent.Model:
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+	select {
+	case <-r.release:
+		return "A short summary.", nil
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
+// IT-027. The scoped store admits a single provider call and one routine per task.
+func TestFirstTaskHandlers(t *testing.T) {
+	t.Parallel()
+	t.Run("Should use the preview model once and open the same routine", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, err := globaldb.OpenGlobalDB(ctx, filepath.Join(t.TempDir(), "compozy.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		ws := workspacepkg.Workspace{ID: "ws", Name: "project", RootDir: t.TempDir()}
+		if err := db.InsertWorkspace(ctx, ws); err != nil {
+			t.Fatal(err)
+		}
+		fixture := newHandlerFixture(t, &testutil.StubSessionManager{}, testutil.StubObserver{},
+			testutil.StubWorkspaceService{GetFn: db.GetWorkspace})
+		h := fixture.Handlers
+		h.Config.Defaults.Provider = "claude"
+		h.Config.Defaults.Model = "claude-sonnet-5"
+		h.Config.Automation.Enabled = true
+		runner := &firstTaskRunner{release: make(chan struct{}), model: make(chan string, 1)}
+		repo := &firstTaskStore{Store: db.FirstTasks(), finished: make(chan error, 1)}
+		h.FirstTasks = firsttask.New(repo, runner, db)
+		t.Cleanup(func() {
+			if err := h.FirstTasks.Shutdown(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		core.RegisterFirstTaskRoutes(fixture.Engine.Group("/api"), h)
+		request := func(method, path string, body any, status int, result any) {
+			t.Helper()
+			var data []byte
+			if body != nil {
+				encoded, err := json.Marshal(body)
+				if err != nil {
+					t.Fatal(err)
+				}
+				data = encoded
+			}
+			rec := performRequest(t, fixture.Engine, method, "/api/first-tasks"+path, data)
+			if rec.Code != status {
+				t.Fatalf("%s status=%d body=%s", path, rec.Code, rec.Body)
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), result); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, route := range []string{"GET /api/first-tasks", "POST /api/first-tasks/runs", "GET /api/first-tasks/runs/1",
+			"POST /api/first-tasks/runs/1/routine", "POST /api/first-tasks/runs/1/cancel"} {
+			method, path, _ := strings.Cut(route, " ")
+			r := httptest.NewRequestWithContext(ctx, method, path, nil)
+			r.Header.Set(agentidentity.HeaderShellSession, "sess-agent")
+			rec := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(rec, r)
+			if rec.Code != http.StatusForbidden {
+				t.Fatalf("%s status=%d", route, rec.Code)
+			}
+		}
+		var preview contract.FirstTaskCatalog
+		request("GET", "?workspace=ws&locale=pt-BR", nil, 200, &preview)
+		if !preview.ReadOnlySupported || preview.Model != "claude-sonnet-5" || len(preview.Tasks) != 6 ||
+			preview.Tasks[1].Title != "Resumir texto" {
+			t.Fatalf("preview=%+v", preview)
+		}
+		task := preview.Tasks[1]
+		start := contract.StartFirstTaskRequest{Workspace: ws.ID, TaskID: task.ID,
+			Provider: preview.Provider, Model: preview.Model,
+			PreviewID: task.PreviewID, Locale: "pt-BR", Key: "one", Input: "sample input"}
+		var failure contract.ErrorPayload
+		request("POST", "/runs", map[string]string{"prompt": "client instruction"}, 400, &failure)
+		if failure.Code != "invalid_first_task" {
+			t.Fatal(failure)
+		}
+		var unsupported contract.FirstTaskCatalog
+		request("GET", "?workspace=ws&provider=codex", nil, 200, &unsupported)
+		if unsupported.ReadOnlySupported || !slices.Contains(unsupported.AlternateProviders, "claude") {
+			t.Fatalf("provider options=%+v", unsupported)
+		}
+		unsafe := start
+		unsafe.Provider = "codex"
+		request("POST", "/runs", unsafe, 422, &failure)
+		if failure.Code != "read_only_unsupported" {
+			t.Fatal(failure)
+		}
+		stale := start
+		stale.Model = "other"
+		request("POST", "/runs", stale, 409, &failure)
+		if failure.Code != "first_task_preview_changed" {
+			t.Fatal(failure)
+		}
+		oversized := start
+		oversized.Input = strings.Repeat("á", 20001)
+		request("POST", "/runs", oversized, 400, &failure)
+		if failure.Code != "invalid_first_task" {
+			t.Fatal(failure)
+		}
+		var run, repeated contract.FirstTaskRun
+		request("POST", "/runs", start, 202, &run)
+		if run.ID == "" || run.Model != preview.Model || run.State != "running" {
+			t.Fatalf("run=%+v", run)
+		}
+		if got := <-runner.model; got != preview.Model {
+			t.Fatal(got)
+		}
+		request("POST", "/runs", start, 202, &repeated)
+		if repeated.ID != run.ID {
+			t.Fatal(repeated)
+		}
+		start.Key = "two"
+		request("POST", "/runs", start, 409, &failure)
+		if failure.Details["run_id"] != run.ID {
+			t.Fatal(failure)
+		}
+		path := "/runs/" + run.ID
+		request("POST", path+"/routine?workspace=ws", nil, 400, &failure)
+		if failure.Code != "invalid_first_task" {
+			t.Fatal(failure)
+		}
+		close(runner.release)
+		select {
+		case err := <-repo.finished:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("first task did not finish")
+		}
+		request("GET", path+"?workspace=ws", nil, 200, &run)
+		if run.State != "done" || run.Result != "A short summary." {
+			t.Fatalf("result=%+v", run)
+		}
+		var a, b contract.AutomationSuggestionResponse
+		request("POST", path+"/routine?workspace=ws", nil, 200, &a)
+		request("POST", path+"/routine?workspace=ws", nil, 200, &b)
+		if a.Suggestion.ID == "" || a.Suggestion.ID != b.Suggestion.ID || !a.Suggestion.PersonOnly ||
+			a.Suggestion.DedupKey != "first-task:v1:text-to-summary" || a.Suggestion.Status != "pending" {
+			t.Fatal(a, b)
+		}
+	})
 }

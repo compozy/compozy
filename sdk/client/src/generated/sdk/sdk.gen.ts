@@ -367,6 +367,9 @@ import type {
   CancelCredentialRequestData,
   CancelCredentialRequestErrors,
   CancelCredentialRequestResponses,
+  CancelFirstTaskRunData,
+  CancelFirstTaskRunErrors,
+  CancelFirstTaskRunResponses,
   CancelLoopNodeData,
   CancelLoopNodeErrors,
   CancelLoopNodeResponses,
@@ -871,6 +874,9 @@ import type {
   GetExtensionProvenanceErrors,
   GetExtensionProvenanceResponses,
   GetExtensionResponses,
+  GetFirstTaskRunData,
+  GetFirstTaskRunErrors,
+  GetFirstTaskRunResponses,
   GetGlobalSessionHistoryData,
   GetGlobalSessionHistoryErrors,
   GetGlobalSessionHistoryResponses,
@@ -1381,6 +1387,9 @@ import type {
   ListFileEntriesData,
   ListFileEntriesErrors,
   ListFileEntriesResponses,
+  ListFirstTasksData,
+  ListFirstTasksErrors,
+  ListFirstTasksResponses,
   ListGlobalSessionEventsData,
   ListGlobalSessionEventsErrors,
   ListGlobalSessionEventsResponses,
@@ -2203,6 +2212,9 @@ import type {
   StartComputerUpdateData,
   StartComputerUpdateErrors,
   StartComputerUpdateResponses,
+  StartFirstTaskData,
+  StartFirstTaskErrors,
+  StartFirstTaskResponses,
   StateCaseOutcomeData,
   StateCaseOutcomeErrors,
   StateCaseOutcomeResponses,
@@ -2215,6 +2227,9 @@ import type {
   StopSessionHistoryCleanupErrors,
   StopSessionHistoryCleanupResponses,
   StopSessionResponses,
+  SuggestFirstTaskRoutineData,
+  SuggestFirstTaskRoutineErrors,
+  SuggestFirstTaskRoutineResponses,
   SummarizeFinishedSessionsData,
   SummarizeFinishedSessionsErrors,
   SummarizeFinishedSessionsResponses,
@@ -10459,6 +10474,161 @@ export class extensions extends HeyApiClient {
   }
 }
 
+export class onboarding extends HeyApiClient {
+  /**
+   * Preview tasks, reads, provider and model
+   */
+  public listFirstTasks<ThrowOnError extends boolean = true>(
+    options: Options<ListFirstTasksData, ThrowOnError>
+  ): RequestResult<ListFirstTasksResponses, ListFirstTasksErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      ListFirstTasksResponses,
+      ListFirstTasksErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/first-tasks",
+      ...options,
+    });
+  }
+
+  /**
+   * Run a confirmed first task
+   */
+  public startFirstTask<ThrowOnError extends boolean = true>(
+    options: Options<StartFirstTaskData, ThrowOnError>
+  ): RequestResult<StartFirstTaskResponses, StartFirstTaskErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      StartFirstTaskResponses,
+      StartFirstTaskErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/first-tasks/runs",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Read a first task result
+   */
+  public getFirstTaskRun<ThrowOnError extends boolean = true>(
+    options: Options<GetFirstTaskRunData, ThrowOnError>
+  ): RequestResult<GetFirstTaskRunResponses, GetFirstTaskRunErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetFirstTaskRunResponses,
+      GetFirstTaskRunErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/first-tasks/runs/{id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Cancel a first task
+   */
+  public cancelFirstTaskRun<ThrowOnError extends boolean = true>(
+    options: Options<CancelFirstTaskRunData, ThrowOnError>
+  ): RequestResult<CancelFirstTaskRunResponses, CancelFirstTaskRunErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      CancelFirstTaskRunResponses,
+      CancelFirstTaskRunErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/first-tasks/runs/{id}/cancel",
+      ...options,
+    });
+  }
+
+  /**
+   * Create a pending routine from a completed task
+   */
+  public suggestFirstTaskRoutine<ThrowOnError extends boolean = true>(
+    options: Options<SuggestFirstTaskRoutineData, ThrowOnError>
+  ): RequestResult<
+    SuggestFirstTaskRoutineResponses,
+    SuggestFirstTaskRoutineErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      SuggestFirstTaskRoutineResponses,
+      SuggestFirstTaskRoutineErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/first-tasks/runs/{id}/routine",
+      ...options,
+    });
+  }
+
+  /**
+   * Clear the onboarding completion flag
+   */
+  public resetOnboarding<ThrowOnError extends boolean = true>(
+    options?: Options<ResetOnboardingData, ThrowOnError>
+  ): RequestResult<ResetOnboardingResponses, ResetOnboardingErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).delete<
+      ResetOnboardingResponses,
+      ResetOnboardingErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/onboarding",
+      ...options,
+    });
+  }
+
+  /**
+   * Get the first-run onboarding completion status
+   */
+  public getOnboardingStatus<ThrowOnError extends boolean = true>(
+    options?: Options<GetOnboardingStatusData, ThrowOnError>
+  ): RequestResult<GetOnboardingStatusResponses, GetOnboardingStatusErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetOnboardingStatusResponses,
+      GetOnboardingStatusErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/onboarding",
+      ...options,
+    });
+  }
+
+  /**
+   * Mark first-run onboarding as completed
+   */
+  public completeOnboarding<ThrowOnError extends boolean = true>(
+    options?: Options<CompleteOnboardingData, ThrowOnError>
+  ): RequestResult<CompleteOnboardingResponses, CompleteOnboardingErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).post<
+      CompleteOnboardingResponses,
+      CompleteOnboardingErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/onboarding/complete",
+      ...options,
+    });
+  }
+}
+
 export class filesystem extends HeyApiClient {
   /**
    * List directory entries and filesystem roots for the workspace folder picker
@@ -18278,62 +18448,6 @@ export class observe extends HeyApiClient {
   }
 }
 
-export class onboarding extends HeyApiClient {
-  /**
-   * Clear the onboarding completion flag
-   */
-  public resetOnboarding<ThrowOnError extends boolean = true>(
-    options?: Options<ResetOnboardingData, ThrowOnError>
-  ): RequestResult<ResetOnboardingResponses, ResetOnboardingErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).delete<
-      ResetOnboardingResponses,
-      ResetOnboardingErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/onboarding",
-      ...options,
-    });
-  }
-
-  /**
-   * Get the first-run onboarding completion status
-   */
-  public getOnboardingStatus<ThrowOnError extends boolean = true>(
-    options?: Options<GetOnboardingStatusData, ThrowOnError>
-  ): RequestResult<GetOnboardingStatusResponses, GetOnboardingStatusErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      GetOnboardingStatusResponses,
-      GetOnboardingStatusErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/onboarding",
-      ...options,
-    });
-  }
-
-  /**
-   * Mark first-run onboarding as completed
-   */
-  public completeOnboarding<ThrowOnError extends boolean = true>(
-    options?: Options<CompleteOnboardingData, ThrowOnError>
-  ): RequestResult<CompleteOnboardingResponses, CompleteOnboardingErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).post<
-      CompleteOnboardingResponses,
-      CompleteOnboardingErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/onboarding/complete",
-      ...options,
-    });
-  }
-}
-
 export class openai extends HeyApiClient {
   /**
    * List provider models using the OpenAI-compatible model shape
@@ -20296,6 +20410,11 @@ export class Compozy extends HeyApiClient {
     return (this._extensions ??= new extensions({ client: this.client }));
   }
 
+  private _onboarding?: onboarding;
+  get onboarding(): onboarding {
+    return (this._onboarding ??= new onboarding({ client: this.client }));
+  }
+
   private _filesystem?: filesystem;
   get filesystem(): filesystem {
     return (this._filesystem ??= new filesystem({ client: this.client }));
@@ -20354,11 +20473,6 @@ export class Compozy extends HeyApiClient {
   private _observe?: observe;
   get observe(): observe {
     return (this._observe ??= new observe({ client: this.client }));
-  }
-
-  private _onboarding?: onboarding;
-  get onboarding(): onboarding {
-    return (this._onboarding ??= new onboarding({ client: this.client }));
   }
 
   private _openai?: openai;

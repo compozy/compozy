@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/compozy/compozy/internal/firsttask"
 	"log/slog"
 	"net"
 	"net/http"
@@ -110,6 +111,7 @@ type Server struct {
 	worktrees             core.WorktreeService
 	workspaceAccess       workspaceaccess.Policy
 	onboarding            core.OnboardingStore
+	firstTasks            *firsttask.Service
 	agentCatalog          core.AgentCatalog
 	agentSync             core.AgentDefinitionSync
 	contextWindowResolver core.ContextWindowResolver
@@ -245,6 +247,10 @@ func WithWorkspaceAccessPolicy(policy workspaceaccess.Policy) Option {
 	return func(server *Server) {
 		server.workspaceAccess = policy
 	}
+}
+
+func WithFirstTasks(service *firsttask.Service) Option {
+	return func(server *Server) { server.firstTasks = service }
 }
 
 // WithOnboardingStore injects the first-run onboarding completion store.

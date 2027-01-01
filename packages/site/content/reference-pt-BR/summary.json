@@ -782,7 +782,7 @@
     "Read archived agent memory (experimental)": "Ler a memória arquivada do agente (experimental)",
     "Remove an operator decision rule": "Remover uma regra de decisão do operador",
     "Require an operator decision for a tool or command": "Exigir uma decisão do operador para uma ferramenta ou um comando",
-    "Reschedule, snooze, complete or dismiss a follow-up": "Reagendar, adiar, concluir ou descartar um acompanhamento",
+    "Change the expected answer, reschedule, snooze, complete or dismiss a follow-up": "Alterar a resposta esperada, reagendar, adiar, concluir ou descartar um acompanhamento",
     "Update instance checks, budgets, follow-ups, automatic memory or skill approval": "Atualizar verificações, limites, acompanhamentos, memória automática ou aprovação de skills da instância",
     "List held items. Only the operator receives the redacted text.": "Listar itens retidos. Somente o operador recebe o texto sem dados sensíveis.",
     "Release the stored text once or dismiss the item (operator only)": "Liberar o texto armazenado uma vez ou descartar o item (somente operador)",

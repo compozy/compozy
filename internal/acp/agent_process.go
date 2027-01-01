@@ -24,6 +24,7 @@ type AgentProcess struct {
 	discardedProbe   *agyProbeFiles
 	modeProviderName string
 	executionPolicy  string
+	firstTask        *FirstTaskScope
 	PID              int
 	AgentName        string
 	Command          string

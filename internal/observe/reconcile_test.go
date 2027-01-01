@@ -37,7 +37,7 @@ func TestReconciliationIndexesSessionDirNotInDB(t *testing.T) {
 		metaPath := store.SessionMetaFile(sessionDir)
 		now := h.now.Add(30 * time.Minute)
 		stopReason := store.StopUserCanceled
-		owner, err := h.registry.Instances().AdmitCreate(t.Context(), agentinstance.Instance{
+		owner, _, err := h.registry.Instances().AdmitCreate(t.Context(), agentinstance.Instance{
 			ProfileID: store.DefaultProfileID, AgentName: "writer", WorkspaceID: h.workspaceID,
 			PermissionCeiling: "{}", CreatedByKind: "human",
 		}, 10)

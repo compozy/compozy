@@ -127,10 +127,12 @@ var (
 		`desconsidere|cancelo|suspendo|pare)(?:$|[ ,.!:])`)
 	condition = regexp.MustCompile(`(?:^|[ ,.:])(?:if|unless|provided|except|only|subject to|se|caso|` +
 		`desde que|somente|exceto|apenas)(?:$|[ ,.:])`)
-	approvalSentence = regexp.MustCompile(`^(?:yes,? |sim,? )?(?:(?:it's |it is )?approved(?: by me| on my end| as is)?|` +
-		`(?:i|we) approve(?: it| this)?|you have my approval|i give my approval|go ahead|please proceed|` +
-		`you can proceed|(?:está )?aprovad[oa](?: por mim| sem ressalvas)?|(?:eu )?aprovo(?: isso)?|` +
-		`aprovamos|(?:você )?tem minha aprovação|pode seguir|pode prosseguir|autorizo)$`)
+	approvalSentence = regexp.MustCompile(
+		`^(?:yes,? |sim,? )?(?:(?:it's |it is )?approved(?: by me| on my end| as is)?|` +
+			`(?:i|we) approve(?: it| this)?|you have my approval|i give my approval|go ahead|please proceed|` +
+			`you can proceed|(?:está )?aprovad[oa](?: por mim| sem ressalvas)?|(?:eu )?aprovo(?: isso)?|` +
+			`aprovamos|(?:você )?tem minha aprovação|pode seguir|pode prosseguir|autorizo)$`,
+	)
 )
 
 func originalText(text string) string {

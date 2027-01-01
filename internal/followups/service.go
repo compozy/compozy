@@ -150,7 +150,8 @@ func (s *Service) insert(ctx context.Context, item Item) (Item, error) {
 	if item.Expects == "" {
 		item.Expects = kindReply
 	}
-	if !validExpectation(item.Expects) || item.InstanceID == "" || strings.TrimSpace(item.Title) == "" || utf8.RuneCountInString(item.Title) > 500 ||
+	if !validExpectation(item.Expects) || item.InstanceID == "" || strings.TrimSpace(item.Title) == "" ||
+		utf8.RuneCountInString(item.Title) > 500 ||
 		(item.Kind != kindCommitment && item.Kind != kindReply) ||
 		(item.Owner != "agent" && item.Owner != ownerPerson && item.Owner != "third_party") ||
 		(item.DueDateOnly && item.DueAt == nil) {
