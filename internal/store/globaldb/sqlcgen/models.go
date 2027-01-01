@@ -3833,6 +3833,9 @@ type TurnCheck struct {
 	CheckedTurnID       string         `json:"checked_turn_id"`
 	PublishedAt         int64          `json:"published_at"`
 	UpdatedAt           int64          `json:"updated_at"`
+	Gap                 string         `json:"gap"`
+	NextAction          string         `json:"next_action"`
+	EvidenceJson        string         `json:"evidence_json"`
 }
 
 type UsageCostRepairState struct {

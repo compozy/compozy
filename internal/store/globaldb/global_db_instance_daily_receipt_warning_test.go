@@ -20,6 +20,10 @@ func setupDailyBudgetBellFixture(t *testing.T, db *GlobalDB, now time.Time) {
 		store.DefaultProfileID, stamp, stamp); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.db.ExecContext(ctx,
+		`INSERT INTO agent_instance_wake_state (instance_id) VALUES ('receipt-bell')`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := db.db.ExecContext(ctx, `INSERT INTO sessions (
 		id, profile_id, scope, agent_name, workspace_id, session_type, state,
 		instance_id, created_at, updated_at

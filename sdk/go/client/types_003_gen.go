@@ -6,6 +6,9 @@ import "time"
 
 // AgentInstanceReportPayload is a daemon API value.
 type AgentInstanceReportPayload struct {
+	Gap              string                     `json:"gap,omitempty"`
+	NextAction       string                     `json:"next_action,omitempty"`
+	Evidence         []DeliveryEvidenceStep     `json:"evidence,omitempty"`
 	DeliveryState    string                     `json:"delivery_state,omitempty"`
 	RequestID        string                     `json:"request_id,omitempty"`
 	OriginSessionID  string                     `json:"origin_session_id,omitempty"`
