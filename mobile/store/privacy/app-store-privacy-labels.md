@@ -39,6 +39,26 @@ Answer "not collected" for every other category. The cases that a reviewer can a
 | Precise Location, Contacts, Health, Browsing History, Search History, Sensitive Info, Financial Info | The app does not read or send these.                                                                                                                                                                                                                                                                                                                                |
 | Usage Data, Diagnostics                                                                              | No analytics SDK. No crash reporter that captures screen content. The app keeps the last error of its screens encrypted on the phone, without session content, and never sends it. The user can copy it from Settings and send it to support. If the production build adds a crash reporter, declare Diagnostics → Crash Data for App Functionality before release. |
 
+## Privacy manifest
+
+`ios.privacyManifests` in `mobile/app.config.ts` declares the data types of this page in the
+`PrivacyInfo.xcprivacy` of the app. Change both in the same commit. The manifest also declares the
+required reasons of the code that has no manifest of its own:
+
+| API category   | Reason   | Code that uses it                                                                                               |
+| -------------- | -------- | --------------------------------------------------------------------------------------------------------------- |
+| User defaults  | `CA92.1` | `expo-updates` reads and writes its configuration override, also when updates are off.                          |
+| File timestamp | `C617.1` | `expo-modules-core` reads the size of its log file in the app container.                                        |
+| Boot time      | `35F9.1` | The Go runtime in `Mobilebridge.xcframework` calls `mach_absolute_time` for its timers and for the time limits. |
+
+At `pod install`, React Native adds the reasons of its own code and of each pod that has a
+manifest. `expo-file-system` adds the disk space reasons in this way. The Swift code of
+`mobile/modules` uses no API of these categories.
+
+The **Mobile native** workflow prints the manifest of the compiled app and fails when a declaration
+of this page is missing. After you add a native package, read that output. If the package has no
+manifest and uses one of these APIs, add its reason to `app.config.ts` and to the table.
+
 ## Permissions and usage text
 
 | Permission    | When the app asks                           | Usage text (`Info.plist`)                                                                           |
