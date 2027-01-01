@@ -73,14 +73,26 @@ export function useSessionTerminalActions({
   const agentName = useTerminalAgentName(scope.workspaceId, sessionId);
   const [listOpen, setListOpen] = useState(false);
   const windows = useSessionTerminalWindows({ windowId, scope });
-  const { create, created, runningCreated, stop, stopping, closeIdle } = useSessionTerminalControls(
-    { scope, sessionId, worktreeId, onClosed: windows.close }
-  );
+  const { create, created, runningCreated, stop, stopping, closeIdle, remove, again } =
+    useSessionTerminalControls({
+      scope,
+      sessionId,
+      worktreeId,
+      onClosed: windows.close,
+      onStarted: terminalId => {
+        setListOpen(false);
+        windows.open(
+          terminalId,
+          model.terminals.map(row => row.terminal.id)
+        );
+      },
+    });
 
   const terminalIds = [...new Set([...model.terminals.map(row => row.terminal.id), ...created])];
   const shown = useShownTerminals(terminalIds);
-  const { live, idle, status, unavailable, unknown } = sessionTerminalAvailability(model);
-  const opensList = unknown || live.length > 1 || (live.length === 0 && !canOperate);
+  const { live, idle, status, unavailable, unknown, hasRecords } =
+    sessionTerminalAvailability(model);
+  const opensList = unknown || hasRecords || live.length > 1 || (live.length === 0 && !canOperate);
 
   const open = (terminalId: string) => {
     setListOpen(false);
@@ -101,7 +113,7 @@ export function useSessionTerminalActions({
     }
     const target = sessionTerminalToToggle(live, windows.hiddenId) ?? runningCreated();
     if (target) open(target);
-    else if (unknown) setListOpen(true);
+    else if (unknown || hasRecords) setListOpen(true);
     else createAndOpen();
   };
 
@@ -121,9 +133,11 @@ export function useSessionTerminalActions({
   };
   const operatorActions = {
     onStop: (row: SessionTerminal) => stop.mutate(row),
+    onRunAgain: ({ terminal }: SessionTerminal) => again.runAgain(terminal),
+    onRemove: (row: SessionTerminal) => remove.mutate(row),
     onCreate: createAndOpen,
     onCloseIdle:
-      idle.length > 1 ? () => closeIdle.mutate(idle.map(row => row.terminal.id)) : undefined,
+      idle.length > 1 ? () => closeIdle.mutate(idle.map(row => row.terminal)) : undefined,
   };
   return {
     summary: sessionTerminalSummary(model, unavailable, locale),
@@ -138,6 +152,7 @@ export function useSessionTerminalActions({
         row,
         detail: agentName(row),
         current: shown.has(row.terminal.id),
+        starting: again.isStarting(row.terminal),
       })),
       status,
       stopping,

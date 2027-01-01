@@ -51,5 +51,6 @@ export function terminalAggregateStreamPath(scope: TerminalAggregateScope): stri
   else if (scope.params.profile) query.set("profile", scope.params.profile);
   query.set("include_context", "true");
   query.set("include_cleanup", "true");
+  query.set("include_run", "true");
   return `/api/terminals/catalog-stream?${query.toString()}`;
 }

@@ -39,6 +39,9 @@ async function orGone<Result>(request: Promise<Result>): Promise<Result | typeof
   }
 }
 
+/** One terminal as its row shows it. The run stops a request that is meant for an earlier one. */
+type StopTarget = Pick<TerminalInfo, "id" | "mode" | "run">;
+
 function readActivity({ workspaceId, profile, computerId }: SessionTerminalScope, id: string) {
   const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   return orGone(fetchTerminalActivity(workspaceId, id, { profile }, signal, computerId));
@@ -66,23 +69,26 @@ function mayRunProgram(activity: TerminalActivity): boolean {
 
 async function close(
   { workspaceId, profile, computerId }: SessionTerminalScope,
-  id: string,
+  { id, run }: Pick<TerminalInfo, "id" | "run">,
   termination: "HUP" | { ifIdleRevision: string }
 ): Promise<void> {
   const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-  await orGone(closeTerminal(workspaceId, id, { profile }, termination, signal, computerId));
+  await orGone(closeTerminal(workspaceId, id, { profile, run }, termination, signal, computerId));
 }
 
 /**
  * Closes a terminal only while the daemon verifies that it is idle. The revision makes the daemon
  * refuse the close when a program starts after the check. Returns whether the terminal closed.
  */
-export async function closeIdleTerminal(scope: SessionTerminalScope, id: string): Promise<boolean> {
-  const activity = await readActivity(scope, id);
+export async function closeIdleTerminal(
+  scope: SessionTerminalScope,
+  terminal: Pick<TerminalInfo, "id" | "run">
+): Promise<boolean> {
+  const activity = await readActivity(scope, terminal.id);
   if (activity === GONE) return true;
   if (activity.state !== "idle") return false;
   try {
-    await close(scope, id, { ifIdleRevision: activity.revision });
+    await close(scope, terminal, { ifIdleRevision: activity.revision });
     return true;
   } catch (error) {
     if (error instanceof TerminalApiError && error.status === 409) return false;
@@ -96,7 +102,7 @@ export async function closeIdleTerminal(scope: SessionTerminalScope, id: string)
  */
 async function programEnds(
   scope: SessionTerminalScope,
-  { id, mode }: Pick<TerminalInfo, "id" | "mode">,
+  { id, mode, run }: StopTarget,
   sawProgram: boolean
 ): Promise<boolean> {
   if (mode === "pipe") {
@@ -105,7 +111,7 @@ async function programEnds(
         scope.workspaceId,
         id,
         { until: "exit", timeout_ms: TERMINAL_INTERRUPT_GRACE_MS },
-        { profile: scope.profile },
+        { profile: scope.profile, run },
         AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         scope.computerId
       )
@@ -131,23 +137,23 @@ async function programEnds(
  */
 export async function stopTerminal(
   scope: SessionTerminalScope,
-  terminal: Pick<TerminalInfo, "id" | "mode">
+  terminal: StopTarget
 ): Promise<void> {
-  const { id } = terminal;
+  const { id, run } = terminal;
   const activity = await readKnownActivity(scope, id);
   if (activity === GONE) return;
   if (activity?.state === "idle") {
-    await close(scope, id, { ifIdleRevision: activity.revision });
+    await close(scope, terminal, { ifIdleRevision: activity.revision });
     return;
   }
   if (!activity || mayRunProgram(activity)) {
     const { workspaceId, profile, computerId } = scope;
     const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
     const sent = await orGone(
-      signalTerminal(workspaceId, id, "INT", { profile }, signal, computerId)
+      signalTerminal(workspaceId, id, "INT", { profile, run }, signal, computerId)
     );
     const sawProgram = activity !== null && namesProgram(activity);
     if (sent === GONE || (await programEnds(scope, terminal, sawProgram))) return;
   }
-  await close(scope, id, "HUP");
+  await close(scope, terminal, "HUP");
 }

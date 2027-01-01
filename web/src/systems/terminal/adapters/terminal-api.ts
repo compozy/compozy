@@ -46,6 +46,7 @@ import type {
   TerminalReadResult,
   TerminalReadView,
   TerminalRecording,
+  TerminalRunScopeParams,
   TerminalScopeParams,
   TerminalSignal,
   TerminalViewerIdentity,
@@ -57,13 +58,16 @@ import {
   parseTerminalResponse,
   readTerminalBody,
   terminalContextQuery,
+  terminalInfoQuery,
   terminalResourceURL,
   terminalResponseError,
+  terminalRunField,
   terminalScopeQuery,
   terminalViewerHeaders,
   terminalWorkspaceRoot,
   withTerminalCleanup,
   withTerminalQuery,
+  withTerminalRuns,
 } from "./terminal-api-http";
 
 export { TerminalApiError, TerminalProtocolError, terminalScopeQuery } from "./terminal-api-http";
@@ -75,10 +79,7 @@ export async function fetchTerminals(
   computerId?: ComputerId
 ): Promise<TerminalInfo[]> {
   const payload = await parseTerminalResponse(
-    withTerminalQuery(
-      terminalWorkspaceRoot(workspaceId, computerId),
-      withTerminalCleanup(terminalContextQuery(scope))
-    ),
+    withTerminalQuery(terminalWorkspaceRoot(workspaceId, computerId), terminalInfoQuery(scope)),
     terminalListResponseSchema,
     { method: "GET", signal }
   );
@@ -95,7 +96,7 @@ export async function fetchTerminalsAggregate(
   signal?: AbortSignal,
   computerId?: ComputerId
 ): Promise<TerminalInfo[]> {
-  const query = withTerminalCleanup(terminalContextQuery(scope));
+  const query = terminalInfoQuery(scope);
   query.set("all_workspaces", "true");
   for (const id of workspaceIds) query.append("workspace_ids", id);
   const payload = await parseTerminalResponse(
@@ -115,7 +116,7 @@ export async function fetchTerminal(
 ): Promise<TerminalInfo> {
   const url = terminalResourceURL(workspaceId, terminalId, "", computerId);
   const payload = await parseTerminalResponse(
-    withTerminalQuery(url, withTerminalCleanup(terminalContextQuery({ profile: scope.profile }))),
+    withTerminalQuery(url, terminalInfoQuery({ profile: scope.profile })),
     terminalResponseSchema,
     { method: "GET", signal }
   );
@@ -149,7 +150,7 @@ export async function createTerminal(
   computerId?: ComputerId
 ): Promise<TerminalInfo> {
   const { session_id: sessionId, ...request } = input;
-  const query = withTerminalCleanup(terminalContextQuery({ profile: scope.profile }));
+  const query = terminalInfoQuery({ profile: scope.profile });
   if (sessionId) query.set("session_id", sessionId);
   const payload = await parseTerminalResponse(
     withTerminalQuery(terminalWorkspaceRoot(workspaceId, computerId), query),
@@ -167,17 +168,21 @@ export async function createTerminal(
 export async function closeTerminal(
   workspaceId: string,
   terminalId: string,
-  scope: TerminalProfileScopeParams,
+  scope: TerminalRunScopeParams,
   termination?: TerminalSignal | { ifIdleRevision: string },
   abortSignal?: AbortSignal,
   computerId?: ComputerId
 ): Promise<TerminalExit | null> {
   let request: TerminalCloseRequest | undefined;
   if (typeof termination === "string") {
-    request = { signal: termination };
+    request = { signal: termination, ...terminalRunField(scope) };
   } else if (termination !== undefined) {
     if (!termination.ifIdleRevision?.trim()) throw new TerminalProtocolError(400);
-    request = { signal: "HUP", if_idle_revision: termination.ifIdleRevision };
+    request = {
+      signal: "HUP",
+      if_idle_revision: termination.ifIdleRevision,
+      ...terminalRunField(scope),
+    };
   }
   const url = terminalResourceURL(workspaceId, terminalId, "", computerId);
   const payload = await parseTerminalResponse(
@@ -227,6 +232,8 @@ export interface TerminalReadParams {
   from?: number;
   to?: number;
   grep?: string;
+  /** Reads the saved output of this run instead of the current one. */
+  run?: number;
 }
 
 export async function readTerminal(
@@ -237,8 +244,9 @@ export async function readTerminal(
   signal?: AbortSignal,
   computerId?: ComputerId
 ): Promise<TerminalReadResult> {
-  const query = terminalScopeQuery({ profile: scope.profile });
+  const query = withTerminalRuns(terminalScopeQuery({ profile: scope.profile }));
   query.set("view", params.view);
+  if (params.run !== undefined) query.set("run", String(params.run));
   if (params.includeModes) query.set("include_modes", "true");
   if (params.maxBytes !== undefined) query.set("max_bytes", String(params.maxBytes));
   if (params.sinceSeq !== undefined) query.set("since_seq", String(params.sinceSeq));
@@ -256,7 +264,7 @@ export async function signalTerminal(
   workspaceId: string,
   terminalId: string,
   signal: TerminalSignal,
-  scope: TerminalProfileScopeParams,
+  scope: TerminalRunScopeParams,
   abortSignal?: AbortSignal,
   computerId?: ComputerId
 ): Promise<void> {
@@ -264,7 +272,11 @@ export async function signalTerminal(
   await parseTerminalResponse(
     withTerminalQuery(url, terminalScopeQuery({ profile: scope.profile })),
     terminalSignalResponseSchema,
-    { method: "POST", body: JSON.stringify({ signal }), signal: abortSignal }
+    {
+      method: "POST",
+      body: JSON.stringify({ signal, ...terminalRunField(scope) }),
+      signal: abortSignal,
+    }
   );
 }
 
@@ -272,7 +284,7 @@ export async function waitTerminal(
   workspaceId: string,
   terminalId: string,
   condition: { until: TerminalWaitUntil; pattern?: string; timeout_ms?: number },
-  scope: TerminalProfileScopeParams,
+  scope: TerminalRunScopeParams,
   abortSignal?: AbortSignal,
   computerId?: ComputerId
 ): Promise<TerminalWaitResult> {
@@ -280,7 +292,11 @@ export async function waitTerminal(
   return parseTerminalResponse(
     withTerminalQuery(url, withTerminalCleanup(terminalScopeQuery({ profile: scope.profile }))),
     terminalWaitResponseSchema,
-    { method: "POST", body: JSON.stringify(condition), signal: abortSignal }
+    {
+      method: "POST",
+      body: JSON.stringify({ ...condition, ...terminalRunField(scope) }),
+      signal: abortSignal,
+    }
   );
 }
 

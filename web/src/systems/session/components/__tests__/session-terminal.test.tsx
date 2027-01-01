@@ -1,6 +1,7 @@
 // Suite: the session header's Terminal button
 // Invariant: the button shows, opens, hides, creates and stops the terminals of its own session and
 // its subagents. Hiding never ends a process, and only the daemon decides that a shell is idle.
+// Terminals that ended stay in the list until somebody removes them, and never count as open.
 // Boundary IN: the button, its list, the shortcut target and the stop rules.
 // Boundary OUT: catalog projection (session-terminals.test.ts), window commands (routing coordinator).
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -24,10 +25,16 @@ import {
   waitTerminal,
 } from "@/systems/terminal/adapters/terminal-api";
 import {
+  dismissTerminalRecord,
+  runTerminalAgain,
+} from "@/systems/terminal/adapters/terminal-runs-api";
+import {
   AGENT_IDLE_TERMINAL,
   AGENT_RUNNING_TERMINAL,
   AGENT_SUDO_TERMINAL,
   DETECTED_PASSWORD_REQUEST,
+  endedByRestart,
+  startedAgain,
   TERMINAL_FIXTURE_PROFILE,
   TERMINAL_FIXTURE_SESSION,
   TERMINAL_FIXTURE_SUBAGENT_SESSION,
@@ -55,6 +62,11 @@ vi.mock("@/systems/terminal/adapters/terminal-api", async importOriginal => ({
   fetchTerminals: vi.fn(),
   signalTerminal: vi.fn(),
   waitTerminal: vi.fn(),
+}));
+
+vi.mock("@/systems/terminal/adapters/terminal-runs-api", () => ({
+  dismissTerminalRecord: vi.fn(),
+  runTerminalAgain: vi.fn(),
 }));
 
 const scope = {
@@ -188,7 +200,17 @@ async function findEmptyButton() {
 
 async function openList(user: ReturnType<typeof userEvent.setup>, name: RegExp) {
   await user.click(await screen.findByRole("button", { name }));
-  return screen.findByRole("list", { name: "Session terminals" });
+  return screen.findByRole("dialog", { name: "Session terminals" });
+}
+
+/** Takes one action from the menu of a row. */
+async function chooseOption(
+  user: ReturnType<typeof userEvent.setup>,
+  title: string,
+  action: string
+) {
+  await user.click(await screen.findByRole("button", { name: `Options for ${title}` }));
+  await user.click(await screen.findByRole("menuitem", { name: action }));
 }
 
 beforeEach(() => {
@@ -326,22 +348,116 @@ describe("Session Terminal button", () => {
     expect(second).not.toHaveTextContent("Checkout reviewer");
   });
 
-  it("lists at most three terminals that ended and does not count them", async () => {
-    const ended = ["a", "b", "c", "d"].map(id => endedTerminalFixture(`term-${id}`));
-    const { user } = renderButton({ terminals: [...ended, running, idle] });
-    const list = await openList(user, /^Terminal, 2 open/);
-    expect(within(list).getAllByRole("listitem")).toHaveLength(5);
-    // An ended terminal has nothing left to stop.
-    expect(within(list).getAllByRole("button", { name: /^Stop / })).toHaveLength(2);
+  it("lists the ended terminals under the live ones, last ended first, behind a fold", async () => {
+    const restarted = ["10", "14", "12", "11"].map(hour =>
+      endedByRestart(
+        { at: `2026-08-25T${hour}:00:00Z` },
+        { id: `term-${hour}`, title: `job ${hour}` }
+      )
+    );
+    const exited = endedTerminalFixture("term-exited");
+    const { user } = renderButton({ terminals: [...restarted, exited, running, idle] });
+    // Ended terminals never count as open.
+    await openList(user, /^Terminal, 2 open/);
+    const live = screen.getByRole("list", { name: "Running terminals" });
+    expect(within(live).getAllByRole("listitem")).toHaveLength(2);
+    const ended = screen.getByRole("list", { name: "Ended terminals" });
+    const titles = () =>
+      within(ended)
+        .getAllByRole("listitem")
+        .map(row => /bun install|job \d+/.exec(row.textContent ?? "")?.[0]);
+    expect(titles()).toEqual(["bun install", "job 14", "job 12"]);
+    expect(ended).toHaveTextContent("Ended by a restart");
+
+    const more = screen.getByRole("button", { name: "Show 2 more", expanded: false });
+    await user.click(more);
+    expect(titles()).toEqual(["bun install", "job 14", "job 12", "job 11", "job 10"]);
+    await user.click(screen.getByRole("button", { name: "Show fewer", expanded: true }));
+    expect(titles()).toHaveLength(3);
+  });
+
+  it("shows four ended terminals without a fold", async () => {
+    const terminals = ["a", "b", "c", "d"].map(id => endedByRestart({}, { id: `term-${id}` }));
+    const { user } = renderButton({ terminals });
+    await openList(user, /^Terminal$/);
+    const ended = await screen.findByRole("list", { name: "Ended terminals" });
+    expect(within(ended).getAllByRole("listitem")).toHaveLength(4);
+    expect(screen.queryByRole("button", { name: /^Show/ })).toBeNull();
+  });
+
+  it("runs an ended terminal again and opens it", async () => {
+    const ended = endedByRestart();
+    const next = startedAgain(ended);
+    vi.mocked(runTerminalAgain).mockImplementation(async () => {
+      vi.mocked(fetchTerminals).mockResolvedValue([next]);
+      return next;
+    });
+    const { user, userOpen } = renderButton({ terminals: [ended] });
+    await openList(user, /^Terminal$/);
+    await chooseOption(user, ended.title, "Run again");
+    await waitFor(() =>
+      expect(userOpen).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ instanceKey: ended.id })
+      )
+    );
+    expect(runTerminalAgain).toHaveBeenCalledExactlyOnceWith(
+      scope.workspaceId,
+      ended.id,
+      1,
+      profileScope,
+      undefined,
+      "local"
+    );
+    expect(await screen.findByRole("button", { name: /1 open/ })).toBeVisible();
+  });
+
+  it("says why an ended terminal did not run again", async () => {
+    const notice = vi.spyOn(toast, "error").mockReturnValue("toast");
+    const reason = "The project has 8 open terminals. Close one first.";
+    vi.mocked(runTerminalAgain).mockRejectedValue(
+      new TerminalApiError(reason, 409, "terminal_limit_reached")
+    );
+    const ended = endedByRestart();
+    const { user, userOpen } = renderButton({ terminals: [ended] });
+    await openList(user, /^Terminal$/);
+    await chooseOption(user, ended.title, "Run again");
+    await waitFor(() => expect(notice).toHaveBeenCalledWith(reason));
+    expect(userOpen).not.toHaveBeenCalled();
+  });
+
+  it("removes an ended terminal, and offers no Run again when its command cannot repeat", async () => {
+    const ended = endedByRestart({ can_run_again: false });
+    vi.mocked(dismissTerminalRecord).mockImplementation(async () => {
+      vi.mocked(fetchTerminals).mockResolvedValue([running]);
+    });
+    const { user, userClose } = renderButton(
+      { terminals: [running, ended] },
+      { shown: [ended.id] }
+    );
+    await openList(user, /1 open/);
+    await user.click(screen.getByRole("button", { name: `Options for ${ended.title}` }));
+    expect(await screen.findByRole("menuitem", { name: "Open output" })).toBeVisible();
+    expect(screen.queryByRole("menuitem", { name: "Run again" })).toBeNull();
+    await user.click(screen.getByRole("menuitem", { name: "Remove from the list" }));
+    await waitFor(() => expect(screen.queryByRole("list", { name: "Ended terminals" })).toBeNull());
+    expect(dismissTerminalRecord).toHaveBeenCalledExactlyOnceWith(
+      scope.workspaceId,
+      ended.id,
+      1,
+      profileScope,
+      undefined,
+      "local"
+    );
+    expect(userClose).toHaveBeenCalledExactlyOnceWith(`window:${ended.id}`, true);
   });
 
   it("interrupts the program of a row and keeps its shell", async () => {
     vi.mocked(fetchTerminalActivity).mockResolvedValueOnce(BUSY_ACTIVITY);
     const { user } = renderButton({ terminals: [running, idle] });
     const list = await openList(user, /2 open/);
-    await user.click(within(list).getByRole("button", { name: "Stop vitest" }));
-    expect(await within(list).findByRole("button", { name: "Stopping vitest" })).toBeVisible();
-    expect(await within(list).findByRole("button", { name: "Stop vitest" })).toBeVisible();
+    await chooseOption(user, "vitest", "Stop");
+    expect(await within(list).findByText("Stopping…")).toBeVisible();
+    await waitFor(() => expect(within(list).queryByText("Stopping…")).toBeNull());
     expect(signalTerminal).toHaveBeenCalledExactlyOnceWith(
       scope.workspaceId,
       running.id,
@@ -389,7 +505,9 @@ describe("Session Terminal button", () => {
     );
     const list = await openList(user, /2 open/);
     expect(within(list).getAllByRole("listitem")).toHaveLength(2);
-    expect(screen.queryByRole("button", { name: /^(Stop|New terminal|Close idle)/ })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /^(Options for|New terminal|Close idle)/ })
+    ).toBeNull();
   });
 
   it("shows no button for a read-only session that has no terminals", async () => {

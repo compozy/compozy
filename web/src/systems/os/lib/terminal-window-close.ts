@@ -44,7 +44,14 @@ function targetKey({ computerId, workspaceId, terminal }: CloseTarget): string {
     terminal.profile_id,
     terminal.profile_name,
     terminal.created_at,
+    terminal.run ?? 1,
+    Boolean(terminal.ended),
   ]);
+}
+
+/** An ended terminal has no process, so its record closes without a question. */
+function needsDecision({ terminal, activity }: ObservedTarget): boolean {
+  return !terminal.ended && activity?.state !== "idle";
 }
 
 function remoteArgs(computerId: ComputerId): [ComputerId?] {
@@ -62,6 +69,7 @@ async function observeTarget(
   target: CloseTarget
 ): Promise<ObservedTarget | null> {
   const { computerId, workspaceId, terminal } = target;
+  if (terminal.ended) return { ...target, activity: null };
   try {
     const activity = await api.fetchTerminalActivity(
       workspaceId,
@@ -100,14 +108,36 @@ async function observeTarget(
   }
 }
 
+/** Closing the window of an ended terminal deletes its record and its saved output. */
+async function dismissTarget(api: TerminalApi, target: ObservedTarget): Promise<void> {
+  const { computerId, workspaceId, terminal } = target;
+  try {
+    await api.dismissTerminalRecord(
+      workspaceId,
+      terminal.id,
+      terminal.run ?? 1,
+      { profile: terminal.profile_name },
+      AbortSignal.timeout(15000),
+      ...remoteArgs(computerId)
+    );
+  } catch (error) {
+    if (!(error instanceof api.TerminalApiError)) throw error;
+    if (error.domainCode === "terminal_not_found") return;
+    // Another client started it again, and this window must not hide the new run.
+    if (error.status === 409) throw changedTerminal();
+    throw error;
+  }
+}
+
 async function terminateTarget(api: TerminalApi, target: ObservedTarget): Promise<void> {
   const { computerId, workspaceId, terminal, activity } = target;
+  if (terminal.ended) return dismissTarget(api, target);
   const termination = activity?.state === "idle" ? { ifIdleRevision: activity.revision } : "HUP";
   try {
     const exit = await api.closeTerminal(
       workspaceId,
       terminal.id,
-      { profile: terminal.profile_name },
+      { profile: terminal.profile_name, run: terminal.run },
       termination,
       AbortSignal.timeout(15000),
       ...remoteArgs(computerId)
@@ -158,7 +188,7 @@ export class TerminalWindowClose {
 
   private confirm(observed: readonly ObservedTarget[]): Promise<boolean> {
     const items = observed.flatMap<CloseConfirmation["items"][number]>(target => {
-      if (target.activity?.state === "idle") return [];
+      if (!needsDecision(target)) return [];
       return [
         {
           key: targetKey(target),
@@ -254,7 +284,7 @@ export class TerminalWindowClose {
                 ...remoteArgs(computerId)
               );
               return terminals.flatMap(terminal =>
-                ids.has(terminal.id) && terminal.state === "running"
+                ids.has(terminal.id) && (terminal.state === "running" || terminal.ended)
                   ? [{ computerId, workspaceId: target, terminal }]
                   : []
               );
@@ -263,11 +293,11 @@ export class TerminalWindowClose {
           return groups.flat();
         };
 
-        const running = await readTargets();
+        const open = await readTargets();
         if (!isCurrent()) return false;
-        const observed = (
-          await Promise.all(running.map(target => observeTarget(api, target)))
-        ).filter(target => target !== null);
+        const observed = (await Promise.all(open.map(target => observeTarget(api, target)))).filter(
+          target => target !== null
+        );
         if (!isCurrent()) return false;
         const confirmed = await this.confirm(observed);
         if (!confirmed || !isCurrent()) return false;
@@ -284,10 +314,10 @@ export class TerminalWindowClose {
 
         // A mixed group can spend minutes in the dialog. Recheck every idle
         // member before the batch, then let each DELETE enforce its own revision.
-        if (toClose.length > 1 && observed.some(target => target.activity?.state !== "idle")) {
+        if (toClose.length > 1 && observed.some(needsDecision)) {
           const checked = await Promise.all(
             toClose.map(async target => {
-              if (target.activity?.state !== "idle") return target;
+              if (target.terminal.ended || target.activity?.state !== "idle") return target;
               const latest = await observeTarget(api, target);
               if (!latest) return null;
               if (

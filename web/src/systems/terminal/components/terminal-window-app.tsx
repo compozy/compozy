@@ -12,6 +12,7 @@ import type { ComputerId } from "@/lib/computer-scope";
 import type { TerminalAttachmentSocketFactory } from "../hooks/use-terminal-attachment";
 import { useCompactTerminalWindow } from "../hooks/use-compact-terminal-window";
 import { useTerminalWindowAppState } from "../hooks/use-terminal-window-app-state";
+import { terminalRun } from "../lib/terminal-run";
 import { terminalInstanceKey } from "../lib/terminal-scope-key";
 import type { TerminalInfo, TerminalInputRequest, TerminalResolvedInputRequest } from "../types";
 import { TerminalEmptyState, TerminalNotFoundState } from "./terminal-empty-states";
@@ -241,7 +242,14 @@ function TerminalWindowSurface({
             // Keyed by the full scoped identity: the same terminal id under a
             // different computer or profile is a different terminal, and must not inherit
             // the previous one's in-flight confirmation.
-            key={terminalInstanceKey(workspaceId, activeProfile, active.id, computerId)}
+            key={terminalInstanceKey(
+              workspaceId,
+              activeProfile,
+              active.id,
+              computerId,
+              terminalRun(active)
+            )}
+            onLimitReached={limit === undefined ? undefined : () => setLimitOpen(true)}
             onViewJournal={openJournal}
             pipeOutput={pipeOutput?.[active.id]}
             profile={activeProfile}

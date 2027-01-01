@@ -60,6 +60,9 @@ The shortcut `session.terminal.toggle` does the same as the button. Its default 
 Ctrl+Alt+T on Linux and Windows. If your Linux desktop uses Ctrl+Alt+T, change the shortcut in
 [keyboard shortcuts](/docs/configuration/shortcuts).
 
+After a restart, the list keeps the terminals that ended in a separate section. They do not count as open.
+The menu of each row can run the command again, open its saved output, or remove it from the list.
+
 To give a terminal to a session from the CLI, use `compozy terminal open --session <session-id>`.
 `compozy terminal list` shows the session and the program of each terminal.
 
@@ -124,6 +127,21 @@ Review the preview before pasting multiple lines, a tab, or a large block. Cance
 After a process exits, **Restart shell** opens a fresh shell in the same profile and workspace. You can also press Enter.
 It uses the last known directory inside the project or worktree. Otherwise, it uses the launch directory.
 It does not rerun the command.
+
+## Continue after a restart
+
+A restart of CompozyOS ends each terminal process. The Terminal window stays and shows the saved output as text.
+The bar under it says what ended the terminal and when.
+
+- **Run again** starts the same command in the same folder and in the same window. The earlier output stays above
+  the new output until the new run ends.
+- **New shell here** opens a new shell in the same folder. You see it when the terminal was your own shell.
+- **Close** deletes the record and its saved output.
+
+CompozyOS does not save the output after a crash, or when you turn off saved output. The command and **Run again**
+stay available. A command that had a secret cannot run again, because CompozyOS does not keep the secret.
+If the permissions of the session changed, the bar asks for your approval. **Run again** gives it.
+At the terminal limit of the project, close one terminal and select **Run again**.
 
 ## Choose a path
 

@@ -28,12 +28,26 @@ overlaps: ET-terminal-browser-lifecycle; ET-terminal-redaction-boundaries; ET-te
 4. Ask the agent to open two more terminals, one from a subagent. Expect the count 3 and a list on select. The row of
    the subagent shows its name.
 5. Choose another row. Expect the terminal in the same split, not in a new tab that hides the chat.
-6. Stop a row that runs `sleep 600`. Expect the program to end and the shell to stay. Repeat with a program that
+6. Open the menu of a row that runs `sleep 600` and select Stop. Expect the program to end and the shell to stay. Repeat with a program that
    ignores INT. Expect the terminal to close after about two seconds.
 7. Select Close idle. Expect only verified idle shells to close.
 8. With one live terminal, right-click the button. Expect the list with New terminal.
 9. Repeat steps 1 to 4 in light and dark, in English and Brazilian Portuguese, in an archived session, in All
-   profiles, and on a remote computer. A view that cannot operate terminals offers no Stop or New terminal.
+   profiles, and on a remote computer. A view that cannot operate terminals offers no row menu and no New terminal.
+
+## Terminals that a restart ended
+
+1. Leave a test command, an idle shell and a second command open in one session. Restart CompozyOS from Settings.
+2. Select Terminal in the session header. Expect the list, with a section **Ended** under the live terminals. Each
+   ended row says "Ended by a restart" and shows the time. The count on the button includes only live terminals.
+3. Open the menu of an ended command and select **Run again**. Expect the same terminal beside the chat with its new run.
+4. Open the menu of an ended terminal and select **Remove from the list**. Expect its window and its row to go. Reload
+   and confirm that it does not return.
+5. End more than four terminals with restarts. Expect three ended rows and **Show N more**. Use the keyboard to
+   unfold, to remove a row and to fold. The focus stays in the list.
+6. At the terminal limit of the project, select **Run again**. Expect the reason in a message and no new process.
+7. Repeat steps 2 to 5 in light and dark, at 390 px, in English and Brazilian Portuguese. An archived session offers
+   only Open.
 
 ## Password in the conversation
 

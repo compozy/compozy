@@ -17,6 +17,10 @@ export {
   type TerminalListRowLabelProps,
   type TerminalListRowProps,
 } from "./components/terminal-list-row";
+export { useTerminalRunAgain } from "./hooks/use-terminal-run-again";
+export { dismissTerminalRecord } from "./adapters/terminal-runs-api";
+export { terminalRunAgainRefusalNote, type TerminalRunAgainRefusal } from "./lib/terminal-ended";
+export { terminalRun } from "./lib/terminal-run";
 export { useKnownTerminalTitle } from "./hooks/use-known-terminal-title";
 export {
   isTerminalBroaderDecisionForbidden,
@@ -107,6 +111,7 @@ export {
   sessionTerminalState,
   sessionTerminalTitle,
   terminalBelongsToSession,
+  terminalEndTime,
   terminalFolderName,
   type SessionTerminal,
   type SessionTerminals,

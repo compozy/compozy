@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 
 import type { ComputerId } from "@/lib/computer-scope";
 
+import { terminalRun } from "../lib/terminal-run";
 import { terminalInstanceKey, terminalScopeKey } from "../lib/terminal-scope-key";
 import type { TerminalStore } from "../contexts/terminal-store-handle";
 import type { TerminalInfo } from "../types";
@@ -57,19 +58,24 @@ export function useTerminalScopeCleanup({
 }) {
   const [owner] = useState<TerminalScopeOwner>(() => ({ keys: new Set<string>() }));
   const scopeKey = terminalScopeKey(workspaceId, profile, computerId);
-  const terminalIdSignature = JSON.stringify(
-    terminals.flatMap(terminal => (terminal.profile_name === profile ? [terminal.id] : []))
+  // An ended record has no process, so it keeps no buffer and no connection state.
+  const terminalSignature = JSON.stringify(
+    terminals.flatMap(terminal =>
+      terminal.profile_name === profile && !terminal.ended
+        ? [[terminal.id, terminalRun(terminal)]]
+        : []
+    )
   );
 
   useEffect(() => () => releaseTerminalScope(owner), [owner]);
 
   useEffect(() => {
-    const terminalIds = JSON.parse(terminalIdSignature) as string[];
+    const runs = JSON.parse(terminalSignature) as [string, number][];
     const live = new Set(
-      terminalIds.map(id => terminalInstanceKey(workspaceId, profile, id, computerId))
+      runs.map(([id, run]) => terminalInstanceKey(workspaceId, profile, id, computerId, run))
     );
     store.trigger.scopeBound({ scopeKey });
-    store.trigger.panesReconciled({ scopeKey, terminalIds });
+    store.trigger.panesReconciled({ scopeKey, terminalIds: runs.map(([id]) => id) });
     reconcileTerminalInstances(owner, live);
-  }, [computerId, terminalIdSignature, owner, profile, scopeKey, store, workspaceId]);
+  }, [computerId, terminalSignature, owner, profile, scopeKey, store, workspaceId]);
 }

@@ -190,7 +190,7 @@
     "session_work_terminal_unavailable": "Terminals could not load",
     "session_work_terminal_list": "Session terminals",
     "session_work_terminal_loading": "Loading terminals",
-    "session_work_terminal_empty": "No open terminals",
+    "session_work_terminal_empty": "No terminals",
     "session_work_terminal_new": "New terminal",
     "session_work_terminal_close_idle": "Close idle",
     "session_work_terminal_hide": "Hide",
@@ -203,5 +203,11 @@
     "session_work_binding_discovered": "Worktree discovered",
     "session_work_binding_missing": "Worktree missing",
     "session_work_binding_error": "Worktree unreadable",
-    "session_work_binding_failed": "Worktree creation failed"
+    "session_work_binding_failed": "Worktree creation failed",
+    "session_work_terminal_running_list": "Running terminals",
+    "session_work_terminal_ended": "Ended",
+    "session_work_terminal_ended_list": "Ended terminals",
+    "session_work_terminal_show_more": "Show {count} more",
+    "session_work_terminal_show_fewer": "Show fewer",
+    "session_work_terminal_remove_failed": "Could not remove the terminal"
 }

@@ -100,6 +100,21 @@ Após o encerramento do processo, **Reiniciar shell** abre outro shell no mesmo 
 Ele usa a última pasta conhecida dentro do projeto ou da worktree. Caso contrário, usa a pasta inicial.
 Ele não executa o comando anterior.
 
+## Continue depois de uma reinicialização
+
+Uma reinicialização do CompozyOS encerra o processo de cada terminal. A janela do Terminal permanece e mostra a saída salva como texto.
+A barra abaixo dela informa o que encerrou o terminal e quando.
+
+- **Executar de novo** inicia o mesmo comando na mesma pasta e na mesma janela. A saída anterior fica acima da nova até a nova execução terminar.
+- **Novo shell aqui** abre um novo shell na mesma pasta. Essa opção aparece quando o terminal era o seu próprio shell.
+- **Fechar** apaga o registro e a saída salva.
+
+O CompozyOS não salva a saída depois de uma falha, nem quando você desativa o salvamento. O comando e **Executar de novo** continuam disponíveis. Um comando que tinha um segredo não pode ser executado de novo, porque o CompozyOS não guarda o segredo.
+Se as permissões da sessão mudaram, a barra pede a sua aprovação. **Executar de novo** dá essa aprovação.
+No limite de terminais do projeto, feche um terminal e selecione **Executar de novo**.
+
+Na lista de terminais da sessão, os terminais encerrados ficam em uma seção separada e não contam como abertos. O menu de cada linha executa o comando de novo, abre a saída salva ou remove o terminal da lista.
+
 ## Escolha por onde começar
 
 | Objetivo                                                          | Comece aqui                                                 |

@@ -3,6 +3,7 @@ import * as m from "@compozy/i18n/messages/session_work";
 
 import {
   sessionTerminalTitle,
+  terminalEndTime,
   type SessionTerminal,
   type SessionTerminals,
   type SessionTerminalsResult,
@@ -24,8 +25,6 @@ export interface SessionTerminalSummary {
 const MAX_COUNT = 99;
 /** More names than this read as a number. */
 const MAX_NAMES = 3;
-/** Ended terminals that the list still offers for their output. */
-const MAX_EXITED = 3;
 
 export function sessionTerminalSummary(
   { terminals, liveCount, mark }: SessionTerminals,
@@ -61,6 +60,8 @@ export function sessionTerminalAvailability({
     status,
     live: terminals.filter(row => row.state !== "exited"),
     idle: terminals.filter(row => row.state === "idle"),
+    /** A restart ended a terminal, and its record waits for a decision. */
+    hasRecords: terminals.some(row => row.terminal.ended),
     unavailable,
     unknown: pending || unavailable,
   };
@@ -75,10 +76,15 @@ export function sessionTerminalToToggle(
   return row?.terminal.id;
 }
 
-/** Every live terminal, then the newest few that ended. */
+/** Every live terminal, then the ones that ended, the last to end first. */
 export function listedSessionTerminals(terminals: readonly SessionTerminal[]): SessionTerminal[] {
-  const exited = terminals.filter(row => row.state === "exited").slice(0, MAX_EXITED);
-  return [...terminals.filter(row => row.state !== "exited"), ...exited];
+  const ended = terminals
+    .filter(row => row.state === "exited")
+    .sort(
+      (left, right) =>
+        Date.parse(terminalEndTime(right.terminal)) - Date.parse(terminalEndTime(left.terminal))
+    );
+  return [...terminals.filter(row => row.state !== "exited"), ...ended];
 }
 
 /** The number on the button. No terminals show nothing. */
