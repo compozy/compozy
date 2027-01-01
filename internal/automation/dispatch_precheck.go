@@ -27,7 +27,7 @@ func (d *Dispatcher) checkScheduled(ctx context.Context, r *DispatchRequest) (*R
 		return d.finishRun(ctx, r.ReservedRun, RunCancelled, nil)
 	}
 	if err != nil {
-		result.Result = "check_failed"
+		result.Result = precheckFailed
 	}
 	if r.ReservedRun.Metadata == nil {
 		r.ReservedRun.Metadata = map[string]any{}
@@ -45,9 +45,9 @@ func (d *Dispatcher) checkScheduled(ctx context.Context, r *DispatchRequest) (*R
 			d.logger.WarnContext(ctx, "automation.precheck.hook_failed", "job_id", owner.ID, "error", hookErr)
 		}
 	}
-	if result.Result != "changed" {
+	if result.Result != precheckChanged {
 		run.Metadata[SchedulerSkipReasonMetadataKey] = result.Result
-		if result.Result == "check_failed" {
+		if result.Result == precheckFailed {
 			d.logger.WarnContext(ctx, "automation.precheck.failed", "job_id", owner.ID, "run_id", run.ID)
 		}
 		return d.finishRun(ctx, run, RunCancelled, nil)

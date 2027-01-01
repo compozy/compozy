@@ -7,6 +7,37 @@ import (
 	"time"
 )
 
+// MoveTargetInspection is a daemon API value.
+type MoveTargetInspection struct {
+	ReleasePreview     *ReleasePreview `json:"release_preview,omitempty"`
+	Target             MoveTarget
+	TargetBranch       string
+	BranchState        string
+	ProfileName        string
+	Prerequisites      MovePrerequisites
+	SetupAllowanceMS   int64
+	Runtime            MoveRuntime
+	PolicyDigest       string
+	MissingProject     bool                    `json:"missing_project,omitzero"`
+	PermissionWarnings []MovePermissionWarning `json:"permission_warnings,omitempty"`
+}
+
+// MoveWorkspaceRequest is a daemon API value.
+type MoveWorkspaceRequest struct {
+	WorkspaceID string `json:"workspace_id"`
+	FolderID    string `json:"folder_id,omitempty"`
+}
+
+// MoveWriter is a daemon API value.
+type MoveWriter struct {
+	PID       int       `json:"pid,omitempty"`
+	StartedAt time.Time `json:"started_at,omitzero"`
+	ID        string    `json:"id"`
+	Kind      string    `json:"kind"`
+	Name      string    `json:"name"`
+	Command   string    `json:"command,omitempty"`
+}
+
 // NativeappsSnapshot is a daemon API value.
 type NativeappsSnapshot struct {
 	AppID            string    `json:"app_id"`
@@ -409,41 +440,4 @@ type OverviewFreshnessPayload struct {
 	HasLiveWork      bool      `json:"has_live_work"`
 	Status           string    `json:"status"`
 	Stale            bool      `json:"stale"`
-}
-
-// OverviewLongestSessionPayload is a daemon API value.
-type OverviewLongestSessionPayload struct {
-	SessionID       string `json:"session_id"`
-	AgentName       string `json:"agent_name"`
-	DurationSeconds int64  `json:"duration_seconds"`
-	Date            string `json:"date"`
-}
-
-// OverviewOutcomeDayPayload is a daemon API value.
-type OverviewOutcomeDayPayload struct {
-	Date      string `json:"date"`
-	Completed int    `json:"completed"`
-	Failed    int    `json:"failed"`
-	Canceled  int    `json:"canceled"`
-}
-
-// OverviewOutcomesPayload is a daemon API value.
-type OverviewOutcomesPayload struct {
-	WindowDays int                         `json:"window_days"`
-	Days       []OverviewOutcomeDayPayload `json:"days"`
-	Completed  int                         `json:"completed"`
-	Failed     int                         `json:"failed"`
-	Canceled   int                         `json:"canceled"`
-	SuccessPct float64                     `json:"success_pct"`
-}
-
-// OverviewProfileUsagePayload is a daemon API value.
-type OverviewProfileUsagePayload struct {
-	ProfileID   string `json:"profile_id"`
-	ProfileName string `json:"profile_name"`
-	Color       string `json:"profile_color"`
-	Icon        string `json:"profile_icon,omitempty"`
-	Emoji       string `json:"profile_emoji,omitempty"`
-	Archived    bool   `json:"profile_archived"`
-	Tokens      int64  `json:"tokens"`
 }

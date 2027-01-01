@@ -4,6 +4,43 @@ package client
 
 import "time"
 
+// MediaCommit is a daemon API value.
+type MediaCommit struct {
+	Session       string          `json:"annotation_session_id,omitempty"`
+	Document      uint64          `json:"document_seq,omitempty"`
+	TargetSession string          `json:"session_id"`
+	Comment       string          `json:"comment"`
+	TargetIDs     []string        `json:"target_ids,omitempty"`
+	Elements      []MediaElement  `json:"elements,omitempty"`
+	Region        *AnnotationRect `json:"region,omitempty"`
+	Marks         AnnotationMarks `json:"marks"`
+	Confirm       bool            `json:"confirm_incognito,omitempty"`
+}
+
+// MediaDetail is a daemon API value.
+type MediaDetail struct {
+	Selector      string `json:"selector"`
+	TagName       string `json:"tag_name"`
+	Text          string `json:"text,omitempty"`
+	OuterHTML     string `json:"outer_html,omitempty"`
+	ComponentName string `json:"component_name,omitempty"`
+	Source        string `json:"source,omitempty"`
+}
+
+// MediaElement is a daemon API value.
+type MediaElement struct {
+	TargetID  string `json:"target_id"`
+	Selector  string `json:"selector"`
+	TagName   string `json:"tag_name"`
+	HTML      string `json:"html_preview"`
+	Styles    string `json:"styles"`
+	Role      string `json:"role"`
+	Name      string `json:"name"`
+	Component string `json:"component_name,omitempty"`
+	Source    string `json:"source,omitempty"`
+	Summary   string `json:"summary"`
+}
+
 // MediaPick is a daemon API value.
 type MediaPick struct {
 	Session  string          `json:"annotation_session_id,omitempty"`
@@ -405,35 +442,4 @@ type MoveTarget struct {
 	WorkspaceID   string `json:"workspace_id"`
 	WorkspacePath string `json:"workspace_path"`
 	ProfileID     string `json:"profile_id"`
-}
-
-// MoveTargetInspection is a daemon API value.
-type MoveTargetInspection struct {
-	ReleasePreview     *ReleasePreview `json:"release_preview,omitempty"`
-	Target             MoveTarget
-	TargetBranch       string
-	BranchState        string
-	ProfileName        string
-	Prerequisites      MovePrerequisites
-	SetupAllowanceMS   int64
-	Runtime            MoveRuntime
-	PolicyDigest       string
-	MissingProject     bool                    `json:"missing_project,omitzero"`
-	PermissionWarnings []MovePermissionWarning `json:"permission_warnings,omitempty"`
-}
-
-// MoveWorkspaceRequest is a daemon API value.
-type MoveWorkspaceRequest struct {
-	WorkspaceID string `json:"workspace_id"`
-	FolderID    string `json:"folder_id,omitempty"`
-}
-
-// MoveWriter is a daemon API value.
-type MoveWriter struct {
-	PID       int       `json:"pid,omitempty"`
-	StartedAt time.Time `json:"started_at,omitzero"`
-	ID        string    `json:"id"`
-	Kind      string    `json:"kind"`
-	Name      string    `json:"name"`
-	Command   string    `json:"command,omitempty"`
 }

@@ -10,6 +10,11 @@ import (
 	"github.com/compozy/compozy/internal/automation/model"
 )
 
+const (
+	checkInCallUnknown = "unknown"
+	checkInToolError   = "tool_error"
+)
+
 type readIdentity struct {
 	tool, digest string
 }
@@ -30,7 +35,7 @@ func observedReads(calls []agentinstance.CheckInToolCall) (bool, []agentinstance
 			if key.digest != "" {
 				resolved[key] = true
 			}
-		case "error", "cancelled", "running", "unknown": //nolint:misspell // Persisted enum.
+		case "error", "cancelled", "running", checkInCallUnknown: //nolint:misspell // Persisted enum.
 			seen = true
 			if !resolved[key] {
 				failures = append(failures, call)
@@ -72,7 +77,7 @@ func auditObservedReads(calls []agentinstance.CheckInToolCall, out TriageOutcome
 	for _, call := range failures {
 		reason := "call_incomplete"
 		if call.Outcome == "error" {
-			reason = "tool_error"
+			reason = checkInToolError
 		}
 		key := [2]string{call.ToolID, reason}
 		if !grouped[key] {

@@ -1627,6 +1627,47 @@
         ],
         "type": "object"
       },
+      "AgentDeliveriesResponse": {
+        "properties": {
+          "confirmed": {
+            "type": "integer"
+          },
+          "declared": {
+            "type": "integer"
+          },
+          "files_since": {
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Delivery"
+            },
+            "type": "array"
+          },
+          "labels": {
+            "$ref": "#/components/schemas/DeliveryLabels"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "next_cursor": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "confirmed",
+          "declared",
+          "files_since",
+          "items",
+          "labels",
+          "limit",
+          "total"
+        ],
+        "type": "object"
+      },
       "AgentDiagnosticPayload": {
         "properties": {
           "error_kind": {
@@ -15889,6 +15930,61 @@
         ],
         "type": "object"
       },
+      "Delivery": {
+        "properties": {
+          "file_state": {
+            "type": "string"
+          },
+          "first_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "last_at": {
+            "type": "string"
+          },
+          "observed_at": {
+            "type": "string"
+          },
+          "pr_state": {
+            "type": "string"
+          },
+          "proof": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "session_count": {
+            "type": "integer"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/DeliverySource"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "first_at",
+          "id",
+          "kind",
+          "last_at",
+          "proof",
+          "ref",
+          "session_count",
+          "sources",
+          "title"
+        ],
+        "type": "object"
+      },
       "DeliveryEvidenceStep": {
         "properties": {
           "status": {
@@ -15901,6 +15997,77 @@
         "required": [
           "status",
           "tool"
+        ],
+        "type": "object"
+      },
+      "DeliveryLabels": {
+        "properties": {
+          "declared": {
+            "type": "string"
+          },
+          "proven": {
+            "type": "string"
+          },
+          "unavailable": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "declared",
+          "proven",
+          "unavailable"
+        ],
+        "type": "object"
+      },
+      "DeliverySource": {
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string"
+          },
+          "forge_account": {
+            "type": "string"
+          },
+          "profile_id": {
+            "type": "string"
+          },
+          "proof": {
+            "type": "string"
+          },
+          "session_deleted": {
+            "type": "boolean"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "session_title": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "turn_id": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          },
+          "workspace_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent",
+          "at",
+          "profile_id",
+          "proof",
+          "session_deleted",
+          "session_title",
+          "title",
+          "workspace_id",
+          "workspace_name"
         ],
         "type": "object"
       },
@@ -19714,6 +19881,9 @@
             "type": "string"
           },
           "input": {
+            "type": "string"
+          },
+          "notice": {
             "type": "string"
           },
           "preview_id": {
@@ -80598,6 +80768,196 @@
           }
         },
         "summary": "Read agent activity across authorized workspaces",
+        "tags": [
+          "agents"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/agents/{name}/deliveries": {
+      "get": {
+        "operationId": "listAgentDeliveries",
+        "parameters": [
+          {
+            "description": "Agent name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Project ID or name",
+            "in": "query",
+            "name": "workspace",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Catalog language (en or pt-BR)",
+            "in": "query",
+            "name": "locale",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "File type or pull_request",
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "proven or declared",
+            "in": "query",
+            "name": "proof",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Start time in RFC 3339, 7d, 30d or all",
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exclusive end time in RFC 3339",
+            "in": "query",
+            "name": "until",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Cursor from the previous page",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Number of deliveries per page (1 to 100, default 50)",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentDeliveriesResponse"
+                }
+              }
+            },
+            "description": "Agent deliveries"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid profile selection"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          }
+        },
+        "summary": "List agent deliveries across authorized projects",
         "tags": [
           "agents"
         ],

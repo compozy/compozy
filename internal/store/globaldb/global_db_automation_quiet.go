@@ -22,12 +22,20 @@ func quietPrecheck(run *model.Run) bool {
 	}
 }
 
+func precheckCount(value any) int {
+	if count, ok := value.(float64); ok {
+		return int(count)
+	}
+	return 0
+}
+
 func readPrecheckHistory(run *model.Run) error {
-	run.PrecheckResult, _ = run.Metadata["precheck_result"].(string)
-	count, _ := run.Metadata["change_count"].(float64)
-	run.ChangeCount = int(count)
-	quiet, _ := run.Metadata["quiet_count"].(float64)
-	run.QuietCount = int(quiet)
+	run.PrecheckResult = ""
+	if result, ok := run.Metadata["precheck_result"].(string); ok {
+		run.PrecheckResult = result
+	}
+	run.ChangeCount = precheckCount(run.Metadata["change_count"])
+	run.QuietCount = precheckCount(run.Metadata["quiet_count"])
 	if since, ok := run.Metadata["quiet_since"].(string); ok {
 		at, err := store.ParseTimestamp(since)
 		if err != nil {

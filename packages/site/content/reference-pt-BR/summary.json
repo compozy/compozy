@@ -83,6 +83,7 @@
     "Durably delete one effective authored agent definition": "Excluir de forma persistente uma definição de agente criada pelo usuário em vigor",
     "Get one agent definition by name, optionally resolved for a workspace": "Obter uma definição de agente por nome, com resolução opcional por workspace",
     "Replace one effective AGENT.md definition with digest CAS": "Substituir uma definição AGENT.md em vigor com CAS por digest",
+    "List agent deliveries across authorized projects": "Listar as entregas do agente nos projetos autorizados",
     "Read agent activity across authorized workspaces": "Consultar a atividade dos agentes nos workspaces autorizados",
     "Duplicate one effective authored agent definition server-side": "Duplicar no servidor uma definição de agente criada pelo usuário em vigor",
     "Delete HEARTBEAT.md through managed authoring": "Excluir HEARTBEAT.md pela edição gerenciada",

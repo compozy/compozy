@@ -40,6 +40,7 @@ These rules apply to every family.
 Use the [native tool reference](https://compozy.com/docs/tools/reference) to identify tools by purpose.
 Use the live descriptor for the current request.
 
+- Find files and pull requests with `compozy__agent_deliveries`. See [Agent deliveries](native-tools-always-on.md#agent-deliveries).
 - Inspect activity with `compozy__agent_activity`. Draft instructions with `compozy__agent_draft_instructions`.
 - Read `compozy__agent_instance_reports` and `compozy__agent_instance_check_ins` before you change an instance.
 - Use `compozy__agent_instance_ensure_main` to establish its main session.

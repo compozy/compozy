@@ -37,7 +37,7 @@ func newAutomationTriggersCreateCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return writeCommandOutput(cmd, automationTriggerBundle(created))
+			return writeCommandOutput(cmd, automationTriggerBundle(&created))
 		},
 	}
 	bindAutomationTriggerCreateFlags(cmd, deps, &input)
@@ -74,7 +74,7 @@ func bindAutomationTriggerCreateFlags(
 	cmd.Flags().StringVar(&input.EndpointSlug, "endpoint-slug", "", "Public endpoint slug for webhook events")
 	cmd.Flags().StringVar(&input.WebhookSecretValue, "webhook-secret-value", "", "Write-only webhook secret value")
 	mustMarkFlagRequired(cmd, automationNameKey)
-	input.automationTemplateFlags.bind(cmd, false)
+	input.bind(cmd, false)
 	configureProfileMutationCommand(cmd, deps)
 }
 
@@ -93,7 +93,7 @@ func newAutomationTriggersGetCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return writeCommandOutput(cmd, automationTriggerBundle(trigger))
+			return writeCommandOutput(cmd, automationTriggerBundle(&trigger))
 		},
 	}
 	configureProfileReadCommand(cmd, deps)
@@ -148,7 +148,7 @@ func newAutomationTriggersUpdateCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return writeCommandOutput(cmd, automationTriggerBundle(updated))
+			return writeCommandOutput(cmd, automationTriggerBundle(&updated))
 		},
 	}
 	cmd.Flags().StringVar(&name, automationNameKey, "", "Update the trigger name")
@@ -195,7 +195,7 @@ func newAutomationTriggersDeleteCommand(deps commandDeps) *cobra.Command {
 			if err := client.DeleteAutomationTrigger(cmd.Context(), args[0]); err != nil {
 				return err
 			}
-			return writeCommandOutput(cmd, automationTriggerBundle(current))
+			return writeCommandOutput(cmd, automationTriggerBundle(&current))
 		},
 	}
 	bindConfirmFlag(cmd, &yes)

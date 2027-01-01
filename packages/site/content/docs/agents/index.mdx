@@ -108,3 +108,23 @@ Each item selects its own definition's workspaces. The endpoint accepts 1–100 
 references per item, and at most 5,000 authorized workspace selections overall. Both activity routes
 read one profile, enforce workspace access, and are unavailable to app tokens. The batch read has
 no side effects.
+
+## Find deliveries
+
+Run `compozy agent deliveries assistant --kind pull_request --since 7d`.
+Use `--kind file` or `--kind report` for files. Reports include Markdown, HTML, PDF, DOCX, PPTX, XLSX and CSV files.
+Use `--workspace` to select a project. Use `--since 30d` for the last month or `--since all` for all dates.
+The default page contains up to 50 items. Use `--limit` for up to 100 items and `--cursor` for the next page.
+
+- **Confirmed** (`--proof proven`) means the turn changed a named file or the forge confirmed the pull request. Check the work separately.
+- **Stated by the agent** (`--proof declared`) means the agent reported a file change without a checkpoint or linked an unconfirmed pull request.
+
+CompozyOS lists up to 20 files per turn, starting at `files_since`. The upgrade includes existing numbered pull requests.
+One pull request can have sources in several projects. You see only sources in authorized projects of one profile.
+The root agent receives credit. Each source names the agent that performed the work.
+Files from **All projects** appear only if you have access to that scope.
+A deleted session loses its link. A file can show `changed`, `missing` or `unavailable` after delivery.
+CompozyOS checks size first. For files larger than 64 MiB, equal sizes give `unavailable`. Different sizes give `changed`.
+
+Use `-o json` for sources, totals and the observation time of the current pull request state.
+HTTP and UDS expose `GET /api/agents/{name}/deliveries`. Agents can use `compozy__agent_deliveries` in an authorized project.

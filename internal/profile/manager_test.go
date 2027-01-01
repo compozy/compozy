@@ -78,6 +78,10 @@ func TestManagerProfileLifecycle(t *testing.T) {
 		}
 		for _, id := range []string{created.ID, store.DefaultProfileID} {
 			for _, statement := range []string{
+				`INSERT INTO agent_deliveries(dedupe_key,kind,title,ref,first_at,last_at)
+ VALUES ('file:'||?1,'file','a','a','2026-01-01','2026-01-01')`,
+				`INSERT INTO agent_delivery_sources(delivery_id,profile_id,workspace_id,agent_name,source_agent,session_id,title,proof,at)
+ VALUES ('file:'||?1,?1,'ws-first','helper','helper','session','a','proven','2026-01-01')`,
 				`INSERT INTO first_task_runs(id,profile_id,workspace_id,task_id,state,provider,model,idempotency_key,created_at)
      VALUES ('first-'||?1,?1,'ws-first','draft-reply','done','claude','model','key','2026-01-01')`,
 				`INSERT INTO request_reminders(profile_id, request_kind, request_id, step, due_at)
@@ -102,6 +106,8 @@ func TestManagerProfileLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, query := range []string{
+			`SELECT COUNT(*), MIN(profile_id) FROM agent_delivery_sources`,
+			`SELECT COUNT(*), substr(MIN(dedupe_key),6) FROM agent_deliveries`,
 			`SELECT COUNT(*), MIN(profile_id) FROM first_task_runs`,
 			`SELECT COUNT(*), MIN(profile_id) FROM request_reminders`,
 			`SELECT COUNT(*), MIN(profile_id) FROM monthly_budget_state`,

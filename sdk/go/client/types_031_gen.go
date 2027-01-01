@@ -7,6 +7,27 @@ import (
 	"time"
 )
 
+// SessionFailureHealthPayload is a daemon API value.
+type SessionFailureHealthPayload struct {
+	SessionID       string      `json:"session_id"`
+	AgentName       string      `json:"agent_name,omitempty"`
+	Provider        string      `json:"provider,omitempty"`
+	WorkspaceID     string      `json:"workspace_id,omitempty"`
+	State           string      `json:"state,omitempty"`
+	FailureKind     FailureKind `json:"failure_kind"`
+	Summary         string      `json:"summary,omitempty"`
+	CrashBundlePath string      `json:"crash_bundle_path,omitempty"`
+	UpdatedAt       time.Time   `json:"updated_at"`
+}
+
+// SessionFailurePayload is a daemon API value.
+type SessionFailurePayload struct {
+	Kind            FailureKind       `json:"kind"`
+	ReasonCode      FailureReasonCode `json:"reason_code,omitempty"`
+	Summary         string            `json:"summary,omitempty"`
+	CrashBundlePath string            `json:"crash_bundle_path,omitempty"`
+}
+
 // SessionFileEntryPayload is a daemon API value.
 type SessionFileEntryPayload struct {
 	Path string          `json:"path"`
@@ -425,26 +446,4 @@ type SessionLinkedWorkSummary struct {
 	Total        int                    `json:"total"`
 	NeedsYou     int                    `json:"needs_you"`
 	Lead         *SessionLinkedWorkItem `json:"lead,omitempty"`
-}
-
-// SessionMarkSeenBatchRequest is a daemon API value.
-type SessionMarkSeenBatchRequest struct {
-	SessionIDs          []string `json:"session_ids,omitempty"`
-	RootSessionID       string   `json:"root_session_id,omitempty"`
-	WorkspaceID         string   `json:"workspace_id,omitempty"`
-	AllWorkspaces       bool     `json:"all_workspaces,omitempty"`
-	AcknowledgeBlockers bool     `json:"acknowledge_blockers,omitempty"`
-	DryRun              bool     `json:"dry_run,omitempty"`
-}
-
-// SessionMarkSeenBatchResponse is a daemon API value.
-type SessionMarkSeenBatchResponse struct {
-	DryRun       bool                     `json:"dry_run"`
-	Matched      int                      `json:"matched"`
-	Marked       int                      `json:"marked"`
-	Acknowledged int                      `json:"acknowledged"`
-	Unchanged    int                      `json:"unchanged"`
-	Skipped      int                      `json:"skipped"`
-	SkipCounts   map[string]int           `json:"skip_counts"`
-	Failures     []SessionMarkSeenFailure `json:"failures"`
 }

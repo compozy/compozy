@@ -118,7 +118,9 @@ func (m *Manager) AutomationTemplates(
 	scope source.CatalogScope,
 ) ([]automation.TriggerTemplate, error) {
 	var out []automation.TriggerTemplate
-	for _, info := range m.ListForWorkspace(scope.WorkspaceID) {
+	extensions := m.ListForWorkspace(scope.WorkspaceID)
+	for i := range extensions {
+		info := &extensions[i]
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}

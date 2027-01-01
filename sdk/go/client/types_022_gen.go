@@ -4,6 +4,43 @@ package client
 
 import "encoding/json"
 
+// OverviewLongestSessionPayload is a daemon API value.
+type OverviewLongestSessionPayload struct {
+	SessionID       string `json:"session_id"`
+	AgentName       string `json:"agent_name"`
+	DurationSeconds int64  `json:"duration_seconds"`
+	Date            string `json:"date"`
+}
+
+// OverviewOutcomeDayPayload is a daemon API value.
+type OverviewOutcomeDayPayload struct {
+	Date      string `json:"date"`
+	Completed int    `json:"completed"`
+	Failed    int    `json:"failed"`
+	Canceled  int    `json:"canceled"`
+}
+
+// OverviewOutcomesPayload is a daemon API value.
+type OverviewOutcomesPayload struct {
+	WindowDays int                         `json:"window_days"`
+	Days       []OverviewOutcomeDayPayload `json:"days"`
+	Completed  int                         `json:"completed"`
+	Failed     int                         `json:"failed"`
+	Canceled   int                         `json:"canceled"`
+	SuccessPct float64                     `json:"success_pct"`
+}
+
+// OverviewProfileUsagePayload is a daemon API value.
+type OverviewProfileUsagePayload struct {
+	ProfileID   string `json:"profile_id"`
+	ProfileName string `json:"profile_name"`
+	Color       string `json:"profile_color"`
+	Icon        string `json:"profile_icon,omitempty"`
+	Emoji       string `json:"profile_emoji,omitempty"`
+	Archived    bool   `json:"profile_archived"`
+	Tokens      int64  `json:"tokens"`
+}
+
 // OverviewPulseBucketPayload is a daemon API value.
 type OverviewPulseBucketPayload struct {
 	Weekday int `json:"weekday"`
@@ -405,32 +442,4 @@ type PanelLink struct {
 // PanelListResponse is a daemon API value.
 type PanelListResponse struct {
 	Panels []PanelDescriptor `json:"panels"`
-}
-
-// PanelLogEntry is a daemon API value.
-type PanelLogEntry struct {
-	ID        string   `json:"id"`
-	Action    string   `json:"action"`
-	Actor     string   `json:"actor,omitempty"`
-	Subject   string   `json:"subject,omitempty"`
-	After     string   `json:"after,omitempty"`
-	Quote     string   `json:"quote,omitempty"`
-	At        *int64   `json:"at,omitempty"`
-	TimeLabel string   `json:"time_label,omitempty"`
-	Status    string   `json:"status,omitempty"`
-	Group     string   `json:"group,omitempty"`
-	Thread    string   `json:"thread,omitempty"`
-	Merges    []string `json:"merges,omitempty"`
-	Detail    string   `json:"detail,omitempty"`
-}
-
-// PanelLoop is a daemon API value.
-type PanelLoop struct {
-	ID      string   `json:"id"`
-	From    string   `json:"from"`
-	To      string   `json:"to"`
-	Count   int      `json:"count"`
-	Label   string   `json:"label,omitempty"`
-	Reasons []string `json:"reasons,omitempty"`
-	Failed  bool     `json:"failed,omitzero"`
 }

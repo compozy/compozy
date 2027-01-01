@@ -504,7 +504,7 @@ func TestAppAccessPolicy(t *testing.T) {
 			"unarchiveAgentInstance",
 			"listAgentInstanceGoals",
 			"listAgentInstanceReports",
-			"getAgentActivity",
+			"getAgentActivity", "listAgentDeliveries",
 			"batchAgentActivity",
 			"getAgentInstanceAway",
 			"markAgentInstanceSeen",

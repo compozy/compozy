@@ -10,6 +10,39 @@ import (
 	"strings"
 )
 
+// ListAutomationTriggerDiscardedEvents List discarded events for a trigger
+func (c *Client) ListAutomationTriggerDiscardedEvents(ctx context.Context, params ListAutomationTriggerDiscardedEventsParams) (*AutomationDiscardedEventsResponse, error) {
+	path := "/api/automation/triggers/{id}/discarded"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AutomationDiscardedEventsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListAutomationTriggerRunsParams carries the path, query, and header parameters.
+type ListAutomationTriggerRunsParams struct {
+	ID          string  `url:"id"`
+	Status      *string `url:"status"`
+	Since       *string `url:"since"`
+	Until       *string `url:"until"`
+	Cursor      *string `url:"cursor"`
+	Limit       *int    `url:"limit"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
 // ListAutomationTriggerRuns List run history for one automation trigger
 func (c *Client) ListAutomationTriggerRuns(ctx context.Context, params ListAutomationTriggerRunsParams) (*RunsResponse, error) {
 	path := "/api/automation/triggers/{id}/runs"
@@ -402,38 +435,4 @@ type ListCredentialGrantsParams struct {
 	Limit       *int    `url:"limit"`
 	Profile     *string `url:"profile"`
 	AllProfiles *bool   `url:"all_profiles"`
-}
-
-// ListCredentialGrants List active access
-func (c *Client) ListCredentialGrants(ctx context.Context, params ListCredentialGrantsParams) (*CredentialGrantsResponse, error) {
-	path := "/api/credentials/grants"
-	query := url.Values{}
-	if params.Session != nil {
-		query.Set("session", *params.Session)
-	}
-	if params.Cursor != nil {
-		query.Set("cursor", *params.Cursor)
-	}
-	if params.Limit != nil {
-		query.Set("limit", strconv.Itoa(*params.Limit))
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out CredentialGrantsResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListCredentialItemsParams carries the path, query, and header parameters.
-type ListCredentialItemsParams struct {
-	Profile *string `url:"profile"`
 }

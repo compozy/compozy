@@ -16,6 +16,14 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
+const (
+	instanceGoalSettled        = "settled"
+	instanceGoalFailed         = "failed"
+	goalBranchKey              = "branch"
+	goalFailureKey             = "failure"
+	instanceReportKindActivity = "activity"
+)
+
 type InstanceGoal struct {
 	StartAttempts                             int64
 	Cleared                                   bool
@@ -76,7 +84,8 @@ func (r *InstanceRepo) GoalForRequest(ctx context.Context, instanceID, key strin
 		return InstanceGoal{}, err
 	}
 	link, err := r.GoalForSession(ctx, past.SessionID)
-	link.RunID, link.ObjectiveDigest, link.RequestKey, link.State = past.ID, past.GoalObjectiveDigest, key, "settled"
+	link.RunID, link.ObjectiveDigest = past.ID, past.GoalObjectiveDigest
+	link.RequestKey, link.State = key, instanceGoalSettled
 	return link, err
 }
 
@@ -223,15 +232,15 @@ type GoalResult struct {
 func (result GoalResult) payload(g InstanceGoal) ([]byte, error) {
 	fields := map[string]string{
 		"goal_session_id": g.SessionID, "session_id": g.SessionID, "run_id": g.RunID,
-		"branch": g.Branch, "worktree_id": g.WorktreeID, "reason": "goal_result",
+		goalBranchKey: g.Branch, "worktree_id": g.WorktreeID, "reason": "goal_result",
 		"status":          string(result.Status),
-		"failure":         diagnostics.RedactAndBound(result.Failure, 512),
+		goalFailureKey:    diagnostics.RedactAndBound(result.Failure, 512),
 		"objective":       diagnostics.RedactAndBound(result.Objective, 1024),
 		"outcome":         diagnostics.RedactAndBound(result.Outcome, 128),
 		"blocking_issues": diagnostics.RedactAndBound(result.BlockingIssues, 1024),
 	}
 	parts := []string{fields["status"]}
-	for _, key := range []string{"objective", "outcome", "blocking_issues", "failure", "branch"} {
+	for _, key := range []string{"objective", "outcome", "blocking_issues", goalFailureKey, goalBranchKey} {
 		if fields[key] != "" {
 			parts = append(parts, fields[key])
 		}
@@ -254,9 +263,9 @@ func (r *InstanceRepo) FinishGoal(ctx context.Context, g InstanceGoal, result Go
 	if g.RunID == "" {
 		source = "goal-start:" + g.ID
 	}
-	state, kind := "settled", "activity"
+	state, kind := instanceGoalSettled, instanceReportKindActivity
 	if result.Status == looppkg.StatusFailed {
-		state, kind = "failed", "failure"
+		state, kind = instanceGoalFailed, instanceReportKindFailure
 	}
 	input := agentinstance.ReportInput{SourceKey: source, Kind: kind, Payload: payload}
 	if err := input.Validate(); err != nil {

@@ -1252,6 +1252,9 @@ import type {
   ListAgentCatalogData,
   ListAgentCatalogErrors,
   ListAgentCatalogResponses,
+  ListAgentDeliveriesData,
+  ListAgentDeliveriesErrors,
+  ListAgentDeliveriesResponses,
   ListAgentHeartbeatHistoryData,
   ListAgentHeartbeatHistoryErrors,
   ListAgentHeartbeatHistoryResponses,
@@ -4187,6 +4190,24 @@ export class agents extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/agents/{name}/activity",
+      ...options,
+    });
+  }
+
+  /**
+   * List agent deliveries across authorized projects
+   */
+  public listAgentDeliveries<ThrowOnError extends boolean = true>(
+    options: Options<ListAgentDeliveriesData, ThrowOnError>
+  ): RequestResult<ListAgentDeliveriesResponses, ListAgentDeliveriesErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      ListAgentDeliveriesResponses,
+      ListAgentDeliveriesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agents/{name}/deliveries",
       ...options,
     });
   }

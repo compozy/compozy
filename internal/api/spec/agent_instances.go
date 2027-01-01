@@ -56,6 +56,7 @@ func agentInstanceOperations() []OperationSpec {
 			{Status: 200, Description: "Global monthly budget", Body: contract.GlobalMonthlyBudgetResponse{}},
 		},
 	})
+	operations = append(operations, agentDeliveriesOperation())
 	operations = append(operations, agentInstanceDetailOperations()...)
 	operations = append(operations, agentInstanceQuietOperation())
 	operations = append(operations, agentSkillReviewOperations()...)
@@ -71,23 +72,7 @@ func agentInstanceOperations() []OperationSpec {
 			Body:        contract.ProfileErrorPayload{},
 		})
 		for _, status := range []int{403, 404, 409, 422, 429, 500, 503} {
-			description := "Request failed"
-			if operations[i].OperationID == "releaseAgentInstanceSuspiciousContent" {
-				switch status {
-				case 403:
-					description = "Only the operator can decide (person_only)."
-				case 404:
-					description = "The instance or item does not exist (suspicious_content_not_found)."
-				case 409:
-					description = "The item is no longer on hold (suspicious_content_conflict)."
-				case 422:
-					description = "Specify release or dismiss (invalid_content_decision)."
-				}
-			}
-			if operations[i].OperationID == "unarchiveAgentInstance" && status == 409 {
-				description = "Another live instance occupies the same profile, agent and workspace " +
-					"(agent_instance_conflict), or activation is blocked."
-			}
+			description := agentInstanceErrorDescription(operations[i].OperationID, status)
 			operations[i].Responses = append(
 				operations[i].Responses,
 				ResponseSpec{Status: status, Description: description, Body: contract.ErrorPayload{}},
@@ -95,6 +80,27 @@ func agentInstanceOperations() []OperationSpec {
 		}
 	}
 	return operations
+}
+
+func agentInstanceErrorDescription(operationID string, status int) string {
+	description := "Request failed"
+	if operationID == "releaseAgentInstanceSuspiciousContent" {
+		switch status {
+		case 403:
+			description = "Only the operator can decide (person_only)."
+		case 404:
+			description = "The instance or item does not exist (suspicious_content_not_found)."
+		case 409:
+			description = "The item is no longer on hold (suspicious_content_conflict)."
+		case 422:
+			description = "Specify release or dismiss (invalid_content_decision)."
+		}
+	}
+	if operationID == "unarchiveAgentInstance" && status == 409 {
+		description = "Another live instance occupies the same profile, agent and workspace " +
+			"(agent_instance_conflict), or activation is blocked."
+	}
+	return description
 }
 
 // agentInstanceProfileParameters offers the owner-labeled aggregate on instance reads.
@@ -323,3 +329,34 @@ func agentInstanceDetailOperations() []OperationSpec {
 }
 
 const agentInstanceAwaySuffix = "/away"
+
+func agentDeliveriesOperation() OperationSpec {
+	return OperationSpec{
+		Method:      httpMethodGet,
+		Path:        "/api/agents/{name}/deliveries",
+		OperationID: "listAgentDeliveries",
+		Summary:     "List agent deliveries across authorized projects",
+		Parameters: []ParameterSpec{
+			pathParam("name", "Agent name"),
+			queryParam(specWorkspaceKey, "Project ID or name", false),
+			queryParam(
+				"locale",
+				"Catalog language (en or pt-BR)",
+				false,
+			),
+			queryParam(specKindKey, "File type or pull_request", false),
+			queryParam("proof", "proven or declared", false),
+			queryParam("since", "Start time in RFC 3339, 7d, 30d or all", false),
+			queryParam("until", "Exclusive end time in RFC 3339", false),
+			queryParam(
+				"cursor",
+				"Cursor from the previous page",
+				false,
+			),
+			intQueryParam("limit", "Number of deliveries per page (1 to 100, default 50)"),
+		},
+		Responses: []ResponseSpec{
+			{Status: 200, Description: "Agent deliveries", Body: contract.AgentDeliveriesResponse{}},
+		},
+	}
+}

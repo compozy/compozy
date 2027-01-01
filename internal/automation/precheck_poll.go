@@ -17,6 +17,14 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
+const (
+	jobOwnerKind     = "job"
+	triggerOwnerKind = "trigger"
+	precheckChanged  = "changed"
+	precheckFailed   = "check_failed"
+	nullJSON         = "null"
+)
+
 type PositionStore interface {
 	AutomationPosition(context.Context, string, string) (model.Position, error)
 	SaveAutomationPosition(context.Context, *model.PositionUpdate) error
@@ -41,7 +49,7 @@ var _ Prechecker = (*SourceChecks)(nil)
 
 func jobOwner(j *Job) PrecheckOwner {
 	return PrecheckOwner{
-		Kind:        "job",
+		Kind:        jobOwnerKind,
 		ID:          j.ID,
 		WorkspaceID: j.WorkspaceID,
 		ProfileID:   j.ProfileID,
@@ -98,34 +106,25 @@ func (s *SourceChecks) poll(ctx context.Context, o PrecheckOwner, runID string) 
 	case <-readCtx.Done():
 		return PrecheckResult{}, readCtx.Err()
 	}
-	before, err := s.Store.AutomationPosition(ctx, o.Kind, o.ID)
+	update, err := s.pollPosition(ctx, o)
 	if err != nil {
 		return PrecheckResult{}, err
 	}
-	raw, err := json.Marshal(o.Precheck, json.Deterministic(true))
-	if err != nil {
-		return PrecheckResult{}, err
-	}
-	digest := fmt.Sprintf("%x", sha256.Sum256(raw))
-	update := model.PositionUpdate{Before: before, After: before, ProfileID: o.ProfileID, WorkspaceID: o.WorkspaceID}
 	p := &update.After
-	if p.RefDigest != digest {
-		*p = model.Position{OwnerKind: o.Kind, OwnerID: o.ID, RefDigest: digest, Generation: before.Generation}
-	}
-	if runID != "" && o.Kind == "job" && p.PendingItems != "" {
+	if runID != "" && o.Kind == jobOwnerKind && p.PendingItems != "" {
 		return s.pending(ctx, &update, runID)
 	}
 	now := s.Now().UTC()
 	// Compare scheduled fires on the same clock, independent of admission delay.
 	fire := now
-	if o.Kind == "job" && o.ScheduledAt != nil {
+	if o.Kind == jobOwnerKind && o.ScheduledAt != nil {
 		fire = o.ScheduledAt.UTC()
 	}
 	if runID != "" && p.NextCheckAt != "" && p.NextCheckAt > store.FormatTimestamp(fire) {
 		if p.PendingItems != "" {
-			return PrecheckResult{PrecheckTestResult: PrecheckTestResult{Result: "pending"}}, nil
+			return PrecheckResult{Result: "pending"}, nil
 		}
-		return PrecheckResult{PrecheckTestResult: PrecheckTestResult{Result: "no_change"}}, nil
+		return PrecheckResult{Result: "no_change"}, nil
 	}
 	interval, err := time.ParseDuration(cfg.MinInterval)
 	if err != nil {
@@ -133,13 +132,21 @@ func (s *SourceChecks) poll(ctx context.Context, o PrecheckOwner, runID string) 
 	}
 	interval = max(interval, o.Interval)
 	p.NextCheckAt = store.FormatTimestamp(fire.Add(interval))
-	if runID != "" && o.Kind == "trigger" && p.PendingItems != "" {
+	if runID != "" && o.Kind == triggerOwnerKind && p.PendingItems != "" {
 		// Reserve the retry window before dispatch. A restart must observe it too.
 		if err := s.Store.SaveAutomationPosition(ctx, &update); err != nil {
 			return PrecheckResult{}, err
 		}
 		return s.pending(ctx, &update, runID)
 	}
+	return s.readPosition(ctx, readCtx, o, runID, &update, now, interval, cfg.FailureThreshold)
+}
+
+func (s *SourceChecks) readPosition(
+	ctx, readCtx context.Context, o PrecheckOwner, runID string, update *model.PositionUpdate,
+	now time.Time, interval time.Duration, failureThreshold int,
+) (PrecheckResult, error) {
+	p := &update.After
 	p.LastCheckedAt = store.FormatTimestamp(now)
 	reading, err := s.Read(readCtx, o, jsontext.Value(p.State), runID == "")
 	if e, ok := errors.AsType[*source.Error](err); ok && e.DiagnosticCode() == "source_starting" {
@@ -149,20 +156,38 @@ func (s *SourceChecks) poll(ctx context.Context, o PrecheckOwner, runID string) 
 		return PrecheckResult{}, model.ErrPositionChanged
 	}
 	if err != nil {
-		return s.failure(ctx, &update, runID, cfg.FailureThreshold, err)
+		return s.failure(ctx, update, runID, failureThreshold, err)
 	}
 	p.FailureStreak, p.LastErrorCode = 0, ""
-	result, err := evaluateReading(&update, o, runID, reading, now)
+	result, err := evaluateReading(update, o, runID, reading, now)
 	if err != nil || runID == "" {
 		return result, err
 	}
 	if o.Current != nil && !o.Current() {
 		return PrecheckResult{}, model.ErrPositionChanged
 	}
-	if o.Kind == "trigger" && result.Result == "changed" {
+	if o.Kind == triggerOwnerKind && result.Result == precheckChanged {
 		p.NextCheckAt = store.FormatTimestamp(s.Now().UTC().Add(interval))
 	}
-	return result, s.Store.SaveAutomationPosition(ctx, &update)
+	return result, s.Store.SaveAutomationPosition(ctx, update)
+}
+
+func (s *SourceChecks) pollPosition(ctx context.Context, o PrecheckOwner) (model.PositionUpdate, error) {
+	before, err := s.Store.AutomationPosition(ctx, o.Kind, o.ID)
+	if err != nil {
+		return model.PositionUpdate{}, err
+	}
+	raw, err := json.Marshal(o.Precheck, json.Deterministic(true))
+	if err != nil {
+		return model.PositionUpdate{}, err
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256(raw))
+	update := model.PositionUpdate{Before: before, After: before, ProfileID: o.ProfileID, WorkspaceID: o.WorkspaceID}
+	p := &update.After
+	if p.RefDigest != digest {
+		*p = model.Position{OwnerKind: o.Kind, OwnerID: o.ID, RefDigest: digest, Generation: before.Generation}
+	}
+	return update, nil
 }
 
 func (s *SourceChecks) failure(
@@ -172,13 +197,13 @@ func (s *SourceChecks) failure(
 	threshold int,
 	cause error,
 ) (PrecheckResult, error) {
-	result := PrecheckResult{PrecheckTestResult: PrecheckTestResult{Result: "check_failed"}}
+	result := PrecheckResult{Result: precheckFailed}
 	if id == "" {
 		return result, cause
 	}
 	p := &u.After
 	p.FailureStreak++
-	p.LastErrorCode = "check_failed"
+	p.LastErrorCode = precheckFailed
 	if e, ok := errors.AsType[*source.Error](cause); ok {
 		p.LastErrorCode = e.DiagnosticCode()
 	}
@@ -195,7 +220,7 @@ func (s *SourceChecks) failure(
 func (s *SourceChecks) pending(ctx context.Context, u *model.PositionUpdate, id string) (PrecheckResult, error) {
 	p := &u.After
 	var r PrecheckResult
-	if p.OwnerKind == "job" && p.PendingRunID != id {
+	if p.OwnerKind == jobOwnerKind && p.PendingRunID != id {
 		prior, err := s.Store.GetRun(ctx, p.PendingRunID)
 		if err != nil && !errors.Is(err, ErrRunNotFound) {
 			return r, err
@@ -212,8 +237,8 @@ func (s *SourceChecks) pending(ctx context.Context, u *model.PositionUpdate, id 
 	if err := json.Unmarshal([]byte(p.PendingItems), &r.Items); err != nil {
 		return r, err
 	}
-	r.Result, r.Generation, r.ChangeCount = "changed", p.Generation, len(r.Items)
-	if p.OwnerKind == "job" {
+	r.Result, r.Generation, r.ChangeCount = precheckChanged, p.Generation, len(r.Items)
+	if p.OwnerKind == jobOwnerKind {
 		continuation, err := s.Store.AutomationContinuation(ctx, p.OwnerID, p.ChangeKey)
 		if err != nil {
 			return r, err
@@ -242,7 +267,7 @@ func evaluateReading(
 		next = p.State
 	}
 	if next == "" {
-		next = "null"
+		next = nullJSON
 	}
 	p.Generation++
 	result.Generation = p.Generation
@@ -281,7 +306,7 @@ func evaluateReading(
 	if err != nil {
 		return result, err
 	}
-	result.Result = "changed"
+	result.Result = precheckChanged
 	p.PendingItems, p.PendingState, p.PendingRunID = string(raw), next, id
 	p.ChangeKey = fmt.Sprintf("%s:%d", p.RefDigest, p.Generation)
 	p.LastChangedAt = p.LastCheckedAt
@@ -290,7 +315,7 @@ func evaluateReading(
 
 func itemData(item source.Item) (map[string]any, error) {
 	data := map[string]any{}
-	if len(item.Attributes) > 0 && string(item.Attributes) != "null" {
+	if len(item.Attributes) > 0 && string(item.Attributes) != nullJSON {
 		if err := json.Unmarshal(item.Attributes, &data); err != nil {
 			return nil, err
 		}
@@ -310,7 +335,7 @@ func (s *SourceChecks) Commit(ctx context.Context, o PrecheckOwner, id string) e
 	if err != nil || p.PendingRunID != id {
 		return err
 	}
-	if o.Kind == "job" {
+	if o.Kind == jobOwnerKind {
 		return model.ErrPositionChanged
 	}
 	u := model.PositionUpdate{Before: p, After: p}
