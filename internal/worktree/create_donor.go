@@ -61,7 +61,7 @@ func (s *Service) chooseClone(
 		excludedDevices: make(map[uint64]bool), lastFailure: donorUnavailable,
 	}
 	settings, _ := s.worktreeSettings(workspace)
-	choice := search.selectDonor(selection, settings.CloneChildCheckouts, donor)
+	choice := search.selectDonor(selection, settings.CloneCheckouts, donor)
 	if err := ctx.Err(); err != nil {
 		return cloneChoice{}, err
 	}

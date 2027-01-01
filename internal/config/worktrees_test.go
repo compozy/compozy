@@ -2,6 +2,8 @@ package config
 
 import (
 	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -23,7 +25,7 @@ func TestWorktreesConfig(t *testing.T) {
 		if root := got.ResolveRoot(paths); root != filepath.Join(home, "worktrees") {
 			t.Fatalf("ResolveRoot() = %q, want %q", root, filepath.Join(home, "worktrees"))
 		}
-		if !got.CloneChildCheckouts || got.RunBranchNamespace != "run/" || got.SetupTimeout != 10*time.Minute ||
+		if !got.CloneCheckouts || got.RunBranchNamespace != "run/" || got.SetupTimeout != 10*time.Minute ||
 			got.TeardownCommand != "" || got.TeardownTimeout != 10*time.Minute ||
 			got.DiscoveryCacheTTL != 30*time.Second {
 			t.Fatalf("DefaultWorktreesConfig() = %#v, want run/, 10m, 30s", got)
@@ -100,7 +102,7 @@ func TestWorktreesConfig(t *testing.T) {
 		if err != nil {
 			t.Fatalf("LoadForHome() error = %v", err)
 		}
-		if cfg.Worktrees.CloneChildCheckouts || cfg.Worktrees.Root != globalRoot ||
+		if cfg.Worktrees.CloneCheckouts || cfg.Worktrees.Root != globalRoot ||
 			cfg.Worktrees.SetupCommand != "bun install" ||
 			cfg.Worktrees.DiscoveryCacheTTL != 5*time.Second ||
 			len(cfg.Worktrees.CopyList) != 1 ||
@@ -109,30 +111,81 @@ func TestWorktreesConfig(t *testing.T) {
 		}
 	})
 
-	t.Run("Should overlay false and reject a nonboolean clone setting", func(t *testing.T) {
+	for _, key := range []string{"clone_child_checkouts", "clone_checkouts"} {
+		t.Run("Should overlay false and reject a nonboolean "+key, func(t *testing.T) {
+			t.Parallel()
+			paths, err := ResolveHomePathsFrom(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg := DefaultWithHome(paths)
+			file := filepath.Join(t.TempDir(), "workspace.toml")
+			original := "[worktrees]\n" + key + " = false\n"
+			writeFile(t, file, original)
+			if err := ApplyConfigOverlayFile(file, &cfg); err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Worktrees.CloneCheckouts {
+				t.Fatal("false did not override the default")
+			}
+			if got, err := os.ReadFile(file); err != nil || string(got) != original {
+				t.Fatalf("file after load = %q, error = %v", got, err)
+			}
+			writeFile(t, file, "[worktrees]\n"+key+" = \"yes\"\n")
+			if err := ApplyConfigOverlayFile(file, &cfg); err == nil || !strings.Contains(err.Error(), key) {
+				t.Fatalf("invalid %s: %v", key, err)
+			}
+		})
+	}
+
+	t.Run("Should prefer the new key in one file regardless of order", func(t *testing.T) {
 		t.Parallel()
-		paths, err := ResolveHomePathsFrom(t.TempDir())
+		home, err := ResolveHomePathsFrom(t.TempDir())
 		if err != nil {
 			t.Fatal(err)
 		}
-		cfg := DefaultWithHome(paths)
-		file := filepath.Join(t.TempDir(), "workspace.toml")
-		writeFile(t, file, "[worktrees]\nclone_child_checkouts = false\n")
-		if err := ApplyConfigOverlayFile(file, &cfg); err != nil {
-			t.Fatal(err)
-		}
-		if cfg.Worktrees.CloneChildCheckouts {
-			t.Fatal("false did not override the default")
-		}
-		writeFile(t, file, "[worktrees]\nclone_child_checkouts = \"yes\"\n")
-		if err := ApplyConfigOverlayFile(
-			file,
-			&cfg,
-		); err == nil ||
-			!strings.Contains(err.Error(), "clone_child_checkouts") {
-			t.Fatalf("invalid value: %v", err)
+		for _, keys := range []string{
+			"clone_checkouts = false\nclone_child_checkouts = true",
+			"clone_child_checkouts = true\nclone_checkouts = false",
+		} {
+			original := "[worktrees]\n" + keys + "\n"
+			writeFile(t, home.ConfigFile, original)
+			cfg, err := LoadGlobalConfig(home)
+			if err != nil || cfg.Worktrees.CloneCheckouts {
+				t.Fatalf("%s: clone = %t, error = %v", keys, cfg.Worktrees.CloneCheckouts, err)
+			}
+			if got, err := os.ReadFile(home.ConfigFile); err != nil || string(got) != original {
+				t.Fatalf("file after load = %q, error = %v", got, err)
+			}
 		}
 	})
+
+	for _, first := range []string{"clone_child_checkouts", "clone_checkouts"} {
+		t.Run("Should apply each more specific layer after "+first, func(t *testing.T) {
+			t.Parallel()
+			home, err := ResolveHomePathsFrom(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			root := t.TempDir()
+			layers := []string{home.ConfigFile, profileConfigFile(home, "work"),
+				workspaceConfigFile(root), workspaceProfileConfigFile(root, "work")}
+			key := first
+			for i, file := range layers {
+				want := i%2 != 0
+				writeFile(t, file, fmt.Sprintf("[worktrees]\n%s = %t\n", key, want))
+				cfg, err := LoadForHome(home, WithProfile("work"), WithWorkspaceRoot(root))
+				if err != nil || cfg.Worktrees.CloneCheckouts != want {
+					t.Fatalf("%s: %s = %t, want %t, error = %v", file, key, cfg.Worktrees.CloneCheckouts, want, err)
+				}
+				if key == "clone_child_checkouts" {
+					key = "clone_checkouts"
+				} else {
+					key = "clone_child_checkouts"
+				}
+			}
+		})
+	}
 
 	t.Run("Should name the exact invalid worktree key", func(t *testing.T) {
 		t.Parallel()

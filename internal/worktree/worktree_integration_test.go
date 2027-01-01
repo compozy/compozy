@@ -52,7 +52,7 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newRealGitFixture(t)
-			f.settings.CloneChildCheckouts = false
+			f.settings.CloneCheckouts = false
 			f.service.Reconfigure(f.settings, f.worktreesRoot)
 			const branch = "partial"
 			want := "initial\n"
@@ -5354,7 +5354,7 @@ func createCloneFixture(t *testing.T, f *realGitFixture, name, donor string) *Wo
 func createPlainReference(t *testing.T, f *realGitFixture, logs *lockedLogBuffer, name, base string) *Worktree {
 	t.Helper()
 	settings := f.settings
-	settings.CloneChildCheckouts = false
+	settings.CloneCheckouts = false
 	f.service.Reconfigure(settings, f.worktreesRoot)
 	defer f.service.Reconfigure(f.settings, f.worktreesRoot)
 	item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{ProfileID: testWorktreeProfileID, Name: name, BaseRef: base})
@@ -5615,7 +5615,7 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 		for i, donor := range []string{"", root} {
 			name := fmt.Sprintf("hook-failure-%d", i)
 			settings := f.settings
-			settings.CloneChildCheckouts = donor != ""
+			settings.CloneCheckouts = donor != ""
 			f.service.Reconfigure(settings, f.worktreesRoot)
 			var adds [][]string
 			f.service.runner = &cloneCommandRunner{RealGitRunner: f.runner, before: func(_ context.Context, _ string, args []string) error {

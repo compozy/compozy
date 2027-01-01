@@ -118,6 +118,7 @@ func (n *daemonNativeTools) configGet(
 			toolspkg.ReasonConfigPathNotFound,
 		)
 	}
+	compozyconfig.WarnDeprecatedToolConfigPath(path)
 	entry, ok := compozyconfig.EntryByPath(entries, path)
 	if !ok {
 		return toolspkg.ToolResult{}, toolspkg.NewToolError(

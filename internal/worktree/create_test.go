@@ -403,7 +403,7 @@ func TestServiceCreate(t *testing.T) {
 	t.Run("Should unwind an interrupted locked checkout before deleting its branch", func(t *testing.T) {
 		t.Parallel()
 		settings := config.DefaultWorktreesConfig()
-		settings.CloneChildCheckouts = false
+		settings.CloneCheckouts = false
 		settings.CheckoutTimeout = 42 * time.Minute
 		fixture := newCreateTestFixture(t, settings)
 		fixture.interruptWorktreeAdd.Store(true)
@@ -977,7 +977,7 @@ func TestServiceCreate(t *testing.T) {
 	t.Run("Should create a branch and persist every phase before completing", func(t *testing.T) {
 		t.Parallel()
 		settings := config.DefaultWorktreesConfig()
-		settings.CloneChildCheckouts = false
+		settings.CloneCheckouts = false
 		fixture := newCreateTestFixture(t, settings)
 		events := &recordingEventSink{}
 		fixture.service.events = events
@@ -2424,7 +2424,7 @@ func TestCloneCheckoutChoice(t *testing.T) {
 			}
 			settings := config.DefaultWorktreesConfig()
 			if reason == "disabled" {
-				settings.CloneChildCheckouts = false
+				settings.CloneCheckouts = false
 			}
 			f := newCreateTestFixture(t, settings)
 			if err := os.WriteFile(

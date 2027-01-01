@@ -49,6 +49,8 @@ func (n *daemonNativeTools) configSet(
 		return toolspkg.ToolResult{}, nativeConfigScopeError(req.ToolID, err)
 	}
 	path := strings.Join(policy.Segments, ".")
+	requestedPath := strings.TrimSpace(input.Path)
+	compozyconfig.WarnDeprecatedToolConfigPath(requestedPath)
 	if policy.Kind == compozyconfig.ConfigValueLoopInput {
 		return n.setNativeLoopInputDefault(ctx, scope, req.ToolID, target, workspaceRoot, policy.Segments, value)
 	}
@@ -82,7 +84,7 @@ func (n *daemonNativeTools) configSet(
 		outputValue = compozyconfig.RedactedValue()
 	}
 	payload := map[string]any{
-		nativeConfigHookToolsPathKey:     path,
+		nativeConfigHookToolsPathKey:     requestedPath,
 		nativeConfigHookToolsValueKey:    outputValue,
 		nativeConfigHookToolsScopeKey:    string(target.Scope()),
 		nativeConfigHookToolsTargetKey:   target.Path(),
@@ -91,7 +93,7 @@ func (n *daemonNativeTools) configSet(
 	if err := applyNativeConfigLifecycle(ctx, req.ToolID, applyService, payload, path); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	return structuredResult(payload, path)
+	return structuredResult(payload, requestedPath)
 }
 
 func (n *daemonNativeTools) setNativeLoopInputDefault(
@@ -171,6 +173,8 @@ func (n *daemonNativeTools) configUnset(
 		}
 	}
 	path := strings.Join(policy.Segments, ".")
+	requestedPath := strings.TrimSpace(input.Path)
+	compozyconfig.WarnDeprecatedToolConfigPath(requestedPath)
 	applyService, err := n.nativeConfigApplyService(req.ToolID, target, path)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
@@ -188,7 +192,7 @@ func (n *daemonNativeTools) configUnset(
 		return toolspkg.ToolResult{}, nativeConfigValidationError(req.ToolID, err)
 	}
 	payload := map[string]any{
-		nativeConfigHookToolsPathKey:    path,
+		nativeConfigHookToolsPathKey:    requestedPath,
 		nativeConfigHookToolsDeletedKey: deleted,
 		nativeConfigHookToolsScopeKey:   string(target.Scope()),
 		nativeConfigHookToolsTargetKey:  target.Path(),
@@ -196,7 +200,7 @@ func (n *daemonNativeTools) configUnset(
 	if err := applyNativeConfigLifecycle(ctx, req.ToolID, applyService, payload, path); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	return structuredResult(payload, path)
+	return structuredResult(payload, requestedPath)
 }
 
 func (n *daemonNativeTools) nativeConfigApplyService(

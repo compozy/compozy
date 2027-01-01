@@ -2769,7 +2769,7 @@ func TestConfigSetSupportsWorktreeLifecyclePaths(t *testing.T) {
 		if err != nil {
 			t.Fatalf("LoadForHome() error = %v", err)
 		}
-		if loaded.Worktrees.CloneChildCheckouts || loaded.Worktrees.SetupCommand != "bun install" ||
+		if loaded.Worktrees.CloneCheckouts || loaded.Worktrees.SetupCommand != "bun install" ||
 			loaded.Worktrees.SetupTimeout != 45*time.Second ||
 			loaded.Worktrees.TeardownCommand != "cleanup" ||
 			loaded.Worktrees.TeardownTimeout != 3*time.Second ||
