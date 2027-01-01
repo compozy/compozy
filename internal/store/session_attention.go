@@ -293,6 +293,8 @@ func (r PendingInteractionCreate) Validate() error {
 
 // PendingInteractionTransition moves one pending record to another lifecycle status.
 type PendingInteractionTransition struct {
+	// A shutdown stages the cancellation for the next boot with an empty restart ID.
+	RestartID         string
 	Answer            *PendingClarifyAnswer
 	InteractionID     string
 	Status            string

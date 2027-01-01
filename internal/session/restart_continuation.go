@@ -391,6 +391,9 @@ func (m *Manager) startRestartClaim(
 	}
 	result, err := m.admitRestartContinuation(ctx, active, checkpoint, claim)
 	if err != nil {
+		if claim.Question != nil && !m.daemonShuttingDown() {
+			return false, m.stopUnclaimedQuestion(ctx, claim, err)
+		}
 		if m.daemonShuttingDown() || errors.Is(err, store.ErrStaleInterruption) {
 			return false, err
 		}
@@ -443,8 +446,10 @@ func (m *Manager) skipRestartContinuation(
 func (m *Manager) admitRestartContinuation(
 	ctx context.Context, active *Session, checkpoint store.SessionRestartCheckpoint, claim InterruptionClaim,
 ) (SendPromptResult, error) {
-	if result, owned, err := m.resumeAutomationAct(ctx, active.ID, checkpoint.TurnID); owned || err != nil {
-		return result, err
+	if claim.Question == nil {
+		if result, owned, err := m.resumeAutomationAct(ctx, active.ID, checkpoint.TurnID); owned || err != nil {
+			return result, err
+		}
 	}
 	identity := "interruption:" + claim.InterruptionID
 	opts := SyntheticPromptOpts{

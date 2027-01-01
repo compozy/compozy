@@ -258,6 +258,12 @@ func (m *Manager) storedStatus(ctx context.Context, id string, includeInstance b
 	if err := m.hydrateSessionInfoAttention(ctx, info); err != nil {
 		return nil, err
 	}
+	if info.PendingClarifyCount > 0 || info.PendingPermissionCount > 0 {
+		info.PendingInteractions, err = m.PendingInteractions(ctx, target, nil)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if includeInstance {
 		if err := m.populateInstanceMetadata(ctx, info); err != nil {
 			return nil, err

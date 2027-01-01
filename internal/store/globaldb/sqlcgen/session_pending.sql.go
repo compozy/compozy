@@ -159,3 +159,44 @@ func (q *Queries) ListSessionsWithOpenInteractions(ctx context.Context) ([]strin
 	}
 	return items, nil
 }
+
+const nextRestartQuestion = `-- name: NextRestartQuestion :one
+SELECT interaction_id, session_id, expires_at FROM session_pending_interactions
+WHERE status = 'orphaned' AND kind = 'clarify' AND expires_at IS NOT NULL
+ORDER BY expires_at, interaction_id LIMIT 1
+`
+
+type NextRestartQuestionRow struct {
+	InteractionID string         `json:"interaction_id"`
+	SessionID     string         `json:"session_id"`
+	ExpiresAt     sql.NullString `json:"expires_at"`
+}
+
+func (q *Queries) NextRestartQuestion(ctx context.Context) (NextRestartQuestionRow, error) {
+	row := q.db.QueryRowContext(ctx, nextRestartQuestion)
+	var i NextRestartQuestionRow
+	err := row.Scan(&i.InteractionID, &i.SessionID, &i.ExpiresAt)
+	return i, err
+}
+
+const recordRestartPermissions = `-- name: RecordRestartPermissions :exec
+INSERT INTO daemon_restart_items(restart_id, kind, item_id, session_id, workspace_id, profile_id, outcome, reason, updated_at)
+SELECT r.id, 'permission', p.interaction_id, s.id, s.workspace_id, s.profile_id, 'ended', p.resolution, ?1
+FROM session_restart_notes n JOIN sessions s ON s.id = n.session_id
+JOIN daemon_restarts r ON r.id = n.restart_id
+JOIN json_each(n.items_json, '$.items') j
+JOIN session_pending_interactions p ON p.session_id = n.session_id AND p.interaction_id = json_extract(j.value, '$.id')
+WHERE n.restart_id = ?2 AND json_extract(j.value, '$.kind') = 'permission'
+ AND p.kind = 'permission' AND p.resolution = 'canceled_by_restart'
+ON CONFLICT DO NOTHING
+`
+
+type RecordRestartPermissionsParams struct {
+	Stamp     string `json:"stamp"`
+	RestartID string `json:"restart_id"`
+}
+
+func (q *Queries) RecordRestartPermissions(ctx context.Context, arg RecordRestartPermissionsParams) error {
+	_, err := q.db.ExecContext(ctx, recordRestartPermissions, arg.Stamp, arg.RestartID)
+	return err
+}

@@ -69,6 +69,10 @@ func (m *Manager) commitApplyAttentionAgentEvent(
 		(!event.Timestamp.IsZero() && event.Timestamp.Before(interaction.CreatedAt)) {
 		return store.SessionAttentionCommit{}, false, nil
 	}
+	if event.Decision == string(acp.PermissionDecisionCanceled) && m.daemonShuttingDown() {
+		commit, err := m.commitRestartInteraction(ctx, *interaction)
+		return commit, err == nil, err
+	}
 	resolvedBy := strings.TrimSpace(event.ResolvedByValue())
 	if resolvedBy == "" {
 		resolvedBy = runtimeChangedEvidenceProviderKey

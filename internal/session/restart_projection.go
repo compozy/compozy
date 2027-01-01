@@ -87,17 +87,9 @@ func (m *Manager) projectRestartEvent(
 		}
 		u.QuestionID = row.QuestionID
 	}
-	if cp.Reason == restartPendingInteractionReason && m.attentionStore != nil {
-		pending, err := m.PendingInteractions(
-			ctx,
-			meta.ID,
-			[]string{store.PendingInteractionStatusPending, store.PendingInteractionStatusOrphaned},
-		)
-		if err != nil {
+	if cp.Reason == restartPendingInteractionReason {
+		if err := m.projectRestartQuestion(ctx, &u); err != nil {
 			return err
-		}
-		if questionID := restartBlockingQuestion(pending, cp.TurnID); questionID != "" {
-			u.State, u.QuestionID = store.InterruptionAsking, questionID
 		}
 	}
 	if err := repo.ProjectInterruption(ctx, u); err != nil {
@@ -161,6 +153,10 @@ func (m *Manager) checkUpgradeInterruption(
 	}
 	u = m.interruptionUpdate(&meta, cp)
 	u.UncheckedID = row.ID
+	// Older releases can identify the question by provider request instead of turn.
+	if err := m.projectRestartQuestion(ctx, &u); err != nil {
+		return err
+	}
 	if u.State == store.InterruptionHeld {
 		reason, err := m.restartSkipReason(ctx, &meta, cp)
 		if err != nil {

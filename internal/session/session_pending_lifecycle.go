@@ -52,6 +52,9 @@ func terminalInteractionTransition(
 func (m *Manager) cancelSessionInteractions(ctx context.Context, sessionID, reason string) error {
 	target, active := m.Get(sessionID)
 	if active {
+		if reason == "session-stopped" && m.daemonShuttingDown() && target.activeStopActor() == stopActorDaemon {
+			reason = "failed-by-restart"
+		}
 		target.interactionLifecycleMu.Lock()
 	}
 	commits, err := m.commitCanceledSessionInteractions(ctx, sessionID, reason)
@@ -77,11 +80,25 @@ func (m *Manager) commitCanceledSessionInteractions(
 	}
 	var commits []store.SessionAttentionCommit
 	for _, interaction := range interactions {
-		commit, err := m.commitTransitionPendingInteraction(
-			ctx,
-			interaction.SessionID,
-			terminalInteractionTransition(interaction, m.now().UTC(), reason),
-		)
+		var commit store.SessionAttentionCommit
+		if reason == "failed-by-restart" {
+			// Boot owns expiry after it has classified the interrupted turn.
+			if interaction.Kind == store.PendingInteractionKindClarify {
+				if interaction.Status == store.PendingInteractionStatusOrphaned {
+					continue
+				}
+				commit, err = m.commitTransitionPendingInteraction(ctx, sessionID, store.PendingInteractionTransition{
+					InteractionID: interaction.InteractionID,
+					Status:        store.PendingInteractionStatusOrphaned,
+					At:            m.now(),
+				})
+			} else {
+				commit, err = m.commitRestartInteraction(ctx, interaction)
+			}
+		} else {
+			commit, err = m.commitTransitionPendingInteraction(ctx, interaction.SessionID,
+				terminalInteractionTransition(interaction, m.now().UTC(), reason))
+		}
 		if err != nil {
 			return commits, err
 		}

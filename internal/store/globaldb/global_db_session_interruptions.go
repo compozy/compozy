@@ -153,9 +153,13 @@ func updateInterruptionItem(
 	if err != nil || !retained {
 		return err
 	}
+	kind := store.RestartItemTurn
+	if row.QuestionID != "" {
+		kind = "question"
+	}
 	return q.PutDaemonRestartItem(ctx, sqlcgen.PutDaemonRestartItemParams{
 		RestartID:   row.RestartID,
-		Kind:        store.RestartItemTurn,
+		Kind:        kind,
 		ItemID:      row.TurnID,
 		SessionID:   row.SessionID,
 		WorkspaceID: row.WorkspaceID,
@@ -185,10 +189,24 @@ func claimInterruptionInput(
 		return store.ErrStaleInterruption
 	}
 	if claim.Question != nil {
-		if row.QuestionID == "" || row.QuestionID != claim.Question.InteractionID {
+		if row.State != store.InterruptionAsking || row.QuestionID == "" ||
+			row.QuestionID != claim.Question.InteractionID {
+			return store.ErrStaleInterruption
+		}
+		question, err := getPendingInteraction(ctx, exec, row.QuestionID)
+		if err != nil {
+			return err
+		}
+		if question.SessionID != entry.SessionID || question.Kind != store.PendingInteractionKindClarify ||
+			question.Status != store.PendingInteractionStatusOrphaned ||
+			(question.ExpiresAt != nil && !now.Before(*question.ExpiresAt)) {
 			return store.ErrStaleInterruption
 		}
 		change := claim.Question.Normalize()
+		change.At = now
+		if err := change.Validate(); err != nil {
+			return err
+		}
 		change.ContinuationInput = nil
 		result, err := transitionPendingInteraction(ctx, exec, change)
 		if err != nil {

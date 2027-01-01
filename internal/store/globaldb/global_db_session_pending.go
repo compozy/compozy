@@ -149,6 +149,27 @@ func transitionPendingInteraction(
 	if err := updatePendingInteraction(ctx, exec, interaction, normalized); err != nil {
 		return store.SessionAttentionCommit{}, err
 	}
+	// A crash must not separate the cancellation from the note for the next provider.
+	if interaction.Kind == store.PendingInteractionKindPermission &&
+		normalized.Status == store.PendingInteractionStatusCanceled &&
+		normalized.Resolution == store.RestartPermissionCanceled {
+		item, err := json.Marshal(map[string]string{"kind": interaction.Kind, "id": interaction.InteractionID})
+		if err != nil {
+			return store.SessionAttentionCommit{}, err
+		}
+		if _, err := sqlcgen.New(exec).AddRestartNoteItem(ctx, sqlcgen.AddRestartNoteItemParams{
+			SessionID: interaction.SessionID, RestartID: normalized.RestartID,
+			Item: string(item), Stamp: store.FormatTimestamp(normalized.At),
+		}); err != nil {
+			return store.SessionAttentionCommit{}, err
+		}
+	}
+	if normalized.Status == store.PendingInteractionStatusTimedOut &&
+		interaction.Kind == store.PendingInteractionKindClarify {
+		if err := expireQuestionInterruption(ctx, sqlcgen.New(exec), interaction, normalized.At); err != nil {
+			return store.SessionAttentionCommit{}, err
+		}
+	}
 	if normalized.Status == store.PendingInteractionStatusResolved &&
 		(normalized.ResolvedBy == pickActorOperator || strings.HasPrefix(normalized.ResolvedBy, "operator:") ||
 			strings.HasPrefix(normalized.ResolvedBy, "device:")) {

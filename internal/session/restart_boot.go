@@ -65,6 +65,13 @@ func (m *Manager) StartRestartMaintenance() {
 		if err := repo.MarkRestartReady(ctx, id, m.now()); err != nil {
 			m.logger.WarnContext(ctx, "session: record daemon readiness", "error", err)
 		}
+		// The upgrade can read many old sessions. It must not delay question deadlines.
+		expiryDone := make(chan struct{})
+		go func() {
+			defer close(expiryDone)
+			m.watchRestartQuestions(ctx)
+		}()
+		defer func() { <-expiryDone }()
 		if err := m.RunInterruptionUpgrade(ctx); err != nil && ctx.Err() == nil {
 			m.logger.WarnContext(ctx, "session: check upgraded interruptions", "error", err)
 		}

@@ -116,11 +116,15 @@ func (m *Manager) submitTargetedPrompt(
 			return result, true, err
 		}
 	}
-	if err := m.prepareInterruptionInput(ctx, &preparation.request, preparation.mode); err != nil {
+	questionID, err := m.prepareInterruptionInput(ctx, &preparation.request, preparation.mode)
+	if err != nil {
 		return SendPromptResult{}, true, err
 	}
 	if m.needsPromptAdmission(&preparation.request) {
 		result, err := m.submitAdmittedPromptByTarget(ctx, preparation)
+		if questionID != "" {
+			m.publishReplacedQuestion(ctx, preparation.request.target, questionID)
+		}
 		return result, true, err
 	}
 	return SendPromptResult{}, false, nil

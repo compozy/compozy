@@ -65,6 +65,10 @@ func (g *SessionRepo) enqueueAdmittedSessionInput(
 ) (admittedSessionInputResult, error) {
 	var result admittedSessionInputResult
 	err := g.withImmediateTransaction(ctx, "enqueue admitted session input", func(exec globalSQLExecutor) error {
+		// A question can expire while the continuation waits for the write lock.
+		if claim := admissionReq.Interruption; claim != nil && claim.Question != nil {
+			admissionReq.Now = g.now().UTC()
+		}
 		return enqueueAdmittedSessionInputInTransaction(ctx, exec, admissionReq, queueReq, &result)
 	})
 	return result, err

@@ -708,6 +708,8 @@ func restartLabFixture(t *testing.T, root string) {
 					{Kind: acpmock.StepKindCommand, Command: "cat", LeaveRunning: true},
 					{Kind: acpmock.StepKindAssistant, Text: "Terminal started."},
 				}},
+			{Name: "answer-restart", Match: acpmock.TurnMatch{RawUserTextContains: "The operator answered: BRL"},
+				Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "The refund uses BRL."}}},
 			{Name: "inspect", Match: acpmock.TurnMatch{UserTextContains: "inspect restart changes"},
 				Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "Inspected."}}},
 			{Name: "idle", Match: acpmock.TurnMatch{UserText: "idle restart lab work"},
@@ -1035,6 +1037,25 @@ func TestRestartSessionDaemonProcess(t *testing.T) {
 		continueRestartLabTurn(t, d, root, phase)
 	}
 	report := awaitRestartLabReport(t, d, phase)
+	if mode == "question" {
+		openRestartLabQuestion(t, d, report[0].ID, time.Minute)
+		active, ok := d.sessions.(*session.Manager).Get(report[0].ID)
+		if !ok {
+			t.Fatal("missing active session")
+		}
+		_, err := d.registry.(*globaldb.GlobalDB).CreatePendingInteraction(t.Context(), store.PendingInteractionCreate{
+			SessionID:         active.ID,
+			TurnID:            active.CurrentTurnID(),
+			InteractionID:     "refund-write",
+			ProviderRequestID: "refund-write",
+			Title:             "Write refund",
+			Kind:              store.PendingInteractionKindPermission,
+			CreatedAt:         time.Now(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	verifyRestartLabPublicState(t, d, report)
 	data, err := json.Marshal(report)
 	if err != nil {
@@ -1047,7 +1068,7 @@ func TestRestartSessionDaemonProcess(t *testing.T) {
 	switch mode {
 	case restartAfterDrainTimeout, stopAfterDrainTimeout:
 		stopRestartLabWithPendingWrite(t, d, gate, mode == restartAfterDrainTimeout)
-	case "restart":
+	case "restart", "question":
 		d.startDetached = func(context.Context, detachedStartRequest) (restartProcess, error) {
 			return restartProcessStub{pid: os.Getpid()}, nil
 		}
@@ -1322,7 +1343,8 @@ func continueRestartLabTurn(t *testing.T, d *Daemon, root, phase string) {
 			t.Fatal(err)
 		}
 		restored, err := d.sessions.Status(ctx, id)
-		if err != nil || restored.Restart == nil || !restored.Restart.CanContinue {
+		if err != nil || restored.Restart == nil || !restored.Restart.CanContinue ||
+			restored.Restart.Reason != "" || restored.Restart.MissingPath != "" {
 			t.Fatalf("restored directory = %+v, %v", restored, err)
 		}
 	}
@@ -3564,4 +3586,210 @@ func startRestartNoteListener(t *testing.T, d *Daemon, active *session.Session, 
 		t.Fatal(err)
 	}
 	return p.PID, port
+}
+
+func openRestartLabQuestion(t *testing.T, d *Daemon, id string, timeout time.Duration) store.PendingInteraction {
+	t.Helper()
+	manager := d.sessions.(*session.Manager)
+	active, ok := manager.Get(id)
+	if !ok {
+		t.Fatal("session missing before question")
+	}
+	scope := toolspkg.Scope{
+		SessionID:   id,
+		WorkspaceID: active.WorkspaceID,
+		ProfileID:   active.ProfileID,
+		AgentName:   "restart-lab",
+	}
+	d.clarify.timeout = timeout
+	askClarificationWithContext(t.Context(), d.clarify, scope, toolspkg.ClarifyQuestion{
+		Question: "Which currency?", Mode: toolspkg.ClarifyModeBlocking,
+	})
+	var question store.PendingInteraction
+	testutil.Eventually(t, "persist a blocking question", 5*time.Second, func() bool {
+		rows, err := manager.PendingInteractions(t.Context(), id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) != 1 || rows[0].Kind != store.PendingInteractionKindClarify {
+			return false
+		}
+		question = rows[0]
+		return true
+	})
+	return question
+}
+
+func TestDaemonRestartQuestions(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("requires Unix process signals")
+	}
+	driver := acpmock.RequireDriver(t)
+	for _, mode := range []string{"restart", "SIGKILL"} {
+		t.Run("Should preserve and answer a question after "+mode+" (IT-030)", func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			restartLabFixture(t, root)
+			first, report := startRestartLabDaemon(t, root, driver, "question", "first")
+			id := report[0].ID
+			if mode == "SIGKILL" {
+				if err := first.cmd.Process.Kill(); err != nil {
+					t.Fatal(err)
+				}
+				<-first.done
+			} else {
+				stopRestartLabDaemon(t, first)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+			defer cancel()
+			next := bootRestartLabDaemon(t, root, driver, nil)
+			db := next.registry.(*globaldb.GlobalDB)
+			info, err := next.sessions.Status(ctx, id)
+			if err != nil || info.State != session.StateStopped ||
+				session.BadgeForInfo(info) != session.BadgeWaitingForInput {
+				t.Fatalf("session before answer = %+v, %v", info, err)
+			}
+			rows, err := db.ListPendingInteractions(ctx, id, nil)
+			if err != nil || len(rows) != 1 || rows[0].Status != store.PendingInteractionStatusOrphaned ||
+				rows[0].ExpiresAt == nil {
+				t.Fatalf("open questions = %+v, %v", rows, err)
+			}
+			if len(info.PendingInteractions) != 1 ||
+				info.PendingInteractions[0].InteractionID != rows[0].InteractionID ||
+				info.PendingInteractions[0].ProviderRequestID != rows[0].ProviderRequestID {
+				t.Fatalf("session detail lost the open question: %+v", info.PendingInteractions)
+			}
+			assertRestartQuestionItem(t, db, id, rows[0].TurnID, "needs_you")
+			scope := toolspkg.Scope{
+				Operator:    true,
+				SessionID:   id,
+				WorkspaceID: info.WorkspaceID,
+				ProfileID:   info.ProfileID,
+			}
+			answer, err := next.clarify.Answer(
+				ctx,
+				scope,
+				rows[0].ProviderRequestID,
+				toolspkg.ClarifyAnswerRequest{Text: "BRL"},
+			)
+			if err != nil || answer.ResolvedAnswer != "BRL" {
+				t.Fatalf("answer = %+v, %v", answer, err)
+			}
+			testutil.Eventually(t, "observe the question answer in ACP", 10*time.Second, func() bool {
+				records, err := acpmock.ReadDiagnostics(
+					filepath.Join(root, "runtime", "logs", "acpmock", "restart-lab.jsonl"),
+				)
+				if err != nil {
+					return false
+				}
+				var prompts []string
+				for _, record := range records {
+					if record.TurnName == "answer-restart" {
+						prompts = append(prompts, record.Prompt)
+					}
+				}
+				if len(prompts) == 0 {
+					return false
+				}
+				if len(prompts) != 1 || strings.Count(prompts[0], "[COMPOZY RESTART NOTE - NOT USER INPUT]") != 1 ||
+					!strings.Contains(
+						prompts[0],
+						"You asked: Which currency?",
+					) || !strings.Contains(prompts[0], "The operator answered: BRL") ||
+					!strings.Contains(prompts[0], "Request it again if you still need it.") {
+					t.Fatalf("restart answer prompts = %q", prompts)
+				}
+				return true
+			})
+			if err := next.sessions.(*session.Manager).WaitForPromptDrains(ctx); err != nil {
+				t.Fatal(err)
+			}
+			assertRestartQuestionItem(t, db, id, rows[0].TurnID, "continued")
+		})
+	}
+	t.Run(
+		"Should honor the original deadline across two boots and exclude personal cancellations (IT-032)",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			root := t.TempDir()
+			restartLabFixture(t, root)
+			first := bootRestartLabDaemon(t, root, driver, nil)
+			active := createRestartNoteOwner(t, first, root)
+			startRestartQuestionPrompt(t, first, active.ID)
+			question := openRestartLabQuestion(t, first, active.ID, 12*time.Second)
+			const canceledID = "sess-canceled-question"
+			_, err := first.sessions.Create(
+				ctx,
+				&session.CreateOpts{Workspace: active.WorkspaceID, AgentName: "restart-lab",
+					Type: session.SessionTypeUser, DesiredSessionID: canceledID},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			startRestartQuestionPrompt(t, first, canceledID)
+			openRestartLabQuestion(t, first, canceledID, time.Minute)
+			if err := first.sessions.(*session.Manager).Stop(ctx, canceledID); err != nil {
+				t.Fatal(err)
+			}
+			if err := first.Shutdown(ctx); err != nil {
+				t.Fatal(err)
+			}
+			second := bootRestartLabDaemon(t, root, driver, nil)
+			db := second.registry.(*globaldb.GlobalDB)
+			rows, err := db.ListPendingInteractions(ctx, active.ID, nil)
+			if err != nil || len(rows) != 1 || rows[0].InteractionID != question.InteractionID ||
+				rows[0].ExpiresAt == nil || !rows[0].ExpiresAt.Equal(*question.ExpiresAt) {
+				t.Fatalf("first recovery = %+v, %v", rows, err)
+			}
+			if pending, err := db.ListPendingInteractions(ctx, canceledID, nil); err != nil || len(pending) != 0 {
+				t.Fatalf("canceled session regained a question: %+v, %v", pending, err)
+			}
+			if err := second.Shutdown(ctx); err != nil {
+				t.Fatal(err)
+			}
+			third := bootRestartLabDaemon(t, root, driver, nil)
+			testutil.Eventually(t, "the original question to expire", 18*time.Second, func() bool {
+				info, err := third.sessions.Status(ctx, active.ID)
+				return err == nil && info.Restart != nil && info.Restart.Reason == store.RestartQuestionExpired &&
+					info.Restart.CanContinue
+			})
+			db = third.registry.(*globaldb.GlobalDB)
+			expired, err := db.ListPendingInteractions(ctx, active.ID, []string{store.PendingInteractionStatusTimedOut})
+			if err != nil || len(expired) != 1 || expired[0].InteractionID != question.InteractionID {
+				t.Fatalf("expired question = %+v, %v", expired, err)
+			}
+			assertRestartQuestionItem(t, db, active.ID, question.TurnID, "needs_you")
+		},
+	)
+}
+
+func startRestartQuestionPrompt(t *testing.T, d *Daemon, id string) {
+	t.Helper()
+	stream, err := d.sessions.Prompt(t.Context(), id, "restart lab work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for event := range stream {
+		if event.Type == acp.EventTypeAgentMessage {
+			go func() {
+				for range stream {
+				}
+			}()
+			return
+		}
+	}
+	t.Fatal("prompt ended before the question")
+}
+
+func assertRestartQuestionItem(t *testing.T, db *globaldb.GlobalDB, id, turn, want string) {
+	t.Helper()
+	var count int
+	var kind, outcome string
+	err := db.DB().QueryRowContext(t.Context(), `SELECT count(*),kind,outcome FROM daemon_restart_items
+ WHERE session_id=? AND item_id=? AND kind IN ('turn','question')`, id, turn).Scan(&count, &kind, &outcome)
+	if err != nil || count != 1 || kind != "question" || outcome != want {
+		t.Fatalf("restart item = %d %q %q, %v", count, kind, outcome, err)
+	}
 }
