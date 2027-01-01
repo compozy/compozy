@@ -602,7 +602,7 @@ func TestHostSlotOwnership(t *testing.T) {
 		first.uds(t, http.MethodPost, reserve, request).expect(t, http.StatusCreated, grant.ReservationID)
 		second.uds(t, http.MethodPost, reserve, request).expect(t, http.StatusConflict, "automatic_limit_reached")
 		release := reserve + "/" + grant.ReservationID
-		second.uds(t, http.MethodDelete, release, nil).expect(t, http.StatusForbidden, "computer_placement_denied")
+		second.uds(t, http.MethodDelete, release, nil).expect(t, http.StatusForbidden, "invalid_reservation")
 		create := contract.CreateSessionRequest{
 			Scope:          "user",
 			AgentName:      computerFixtureAgent,
@@ -610,16 +610,16 @@ func TestHostSlotOwnership(t *testing.T) {
 			IdempotencyKey: "placed-once",
 		}
 		sessions := bridgeAPI(id, controllerSessions)
-		second.uds(t, http.MethodPost, sessions, create).expect(t, http.StatusForbidden, "computer_placement_denied")
+		second.uds(t, http.MethodPost, sessions, create).expect(t, http.StatusForbidden, "invalid_reservation")
 		created := first.uds(t, http.MethodPost, sessions, create)
 		created.expect(t, http.StatusCreated, "session")
 		sessionID := authJSON[contract.SessionResponse](t, created).Session.ID
-		second.uds(t, http.MethodPost, sessions, create).expect(t, http.StatusForbidden, "computer_placement_denied")
+		second.uds(t, http.MethodPost, sessions, create).expect(t, http.StatusForbidden, "invalid_reservation")
 		create.ReservationID = ""
 		create.Placed = &contract.SessionPlacementInput{Reason: "all_full", Occupied: 1, Limit: 1}
 		first.uds(t, http.MethodPost, sessions, create).expect(t, http.StatusCreated, sessionID)
 		host.uds(t, http.MethodGet, contract.HostResourcesPath, nil).expect(t, http.StatusOK, `"occupied":1`)
-		first.uds(t, http.MethodDelete, release, nil).expect(t, http.StatusForbidden, "computer_placement_denied")
+		first.uds(t, http.MethodDelete, release, nil).expect(t, http.StatusForbidden, "invalid_reservation")
 		create.IdempotencyKey = "all-full"
 		first.uds(t, http.MethodPost, sessions, create).expect(t, http.StatusCreated, "session")
 		host.uds(t, http.MethodGet, contract.HostResourcesPath, nil).expect(t, http.StatusOK, `"occupied":2`)

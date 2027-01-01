@@ -4,6 +4,23 @@ package client
 
 import "time"
 
+// ComputerRoute is a daemon API value.
+type ComputerRoute struct {
+	ID        string    `json:"id"`
+	Kind      RouteKind `json:"kind"`
+	Address   string    `json:"address"`
+	InUse     bool      `json:"in_use"`
+	Learned   bool      `json:"learned"`
+	LastError *string   `json:"last_error"`
+}
+
+// ComputerRouteInUse is a daemon API value.
+type ComputerRouteInUse struct {
+	ID    string    `json:"id"`
+	Kind  RouteKind `json:"kind"`
+	Label string    `json:"label"`
+}
+
 // ComputerSSHHost is a daemon API value.
 type ComputerSSHHost struct {
 	Alias    string `json:"alias"`
@@ -343,6 +360,7 @@ type CreateSessionFolderRequest struct {
 
 // CreateSessionRequest is a daemon API value.
 type CreateSessionRequest struct {
+	PlacementRuntime  *PlacementRuntime          `json:"placement_runtime,omitzero"`
 	ReservationID     string                     `json:"reservation_id,omitempty"`
 	Placed            *SessionPlacementInput     `json:"placed,omitzero"`
 	Computer          string                     `json:"computer,omitempty"`
@@ -429,22 +447,4 @@ type CredentialApprover struct {
 // CredentialApproverResponse is a daemon API value.
 type CredentialApproverResponse struct {
 	Approver CredentialApprover `json:"approver"`
-}
-
-// CredentialApproversResponse is a daemon API value.
-type CredentialApproversResponse struct {
-	Approvers []CredentialApprover `json:"approvers"`
-}
-
-// CredentialBinding is a daemon API value.
-type CredentialBinding struct {
-	Ref    string `json:"ref"`
-	Env    string `json:"env,omitempty"`
-	Stdin  bool   `json:"stdin,omitzero"`
-	Prompt bool   `json:"prompt,omitzero"`
-}
-
-// CredentialChallengeRequest is a daemon API value.
-type CredentialChallengeRequest struct {
-	Kind string `json:"kind"`
 }

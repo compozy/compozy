@@ -7,6 +7,19 @@ import (
 	"time"
 )
 
+// HostCapacityRequest is a daemon API value.
+type HostCapacityRequest struct {
+	RepositoryKey      string              `json:"repository_key"`
+	Profile            string              `json:"profile,omitempty"`
+	AgentName          string              `json:"agent_name,omitempty"`
+	Provider           string              `json:"provider,omitempty"`
+	Model              string              `json:"model,omitempty"`
+	Skills             []HostRequiredSkill `json:"skills,omitempty"`
+	MCPServers         []string            `json:"mcp_servers,omitempty"`
+	OptionalSkills     []string            `json:"optional_skills,omitempty"`
+	OptionalMCPServers []string            `json:"optional_mcp_servers,omitempty"`
+}
+
 // HostCapacityResponse is a daemon API value.
 type HostCapacityResponse struct {
 	State            string                `json:"state"`
@@ -421,23 +434,4 @@ type LocalComputer struct {
 	RunAgents           bool       `json:"run_agents"`
 	LoadBalancing       bool       `json:"load_balancing"`
 	LoadBalancingWeight int        `json:"load_balancing_weight"`
-}
-
-// LogEntry is a daemon API value.
-type LogEntry struct {
-	Source     string    `json:"source,omitempty"`
-	Line       int       `json:"line,omitempty"`
-	Column     int       `json:"column,omitempty"`
-	Stack      string    `json:"stack,omitempty"`
-	Seq        uint64    `json:"seq"`
-	Timestamp  time.Time `json:"timestamp"`
-	Kind       string    `json:"kind"`
-	Level      string    `json:"level,omitempty"`
-	Text       string    `json:"text,omitempty"`
-	Method     string    `json:"method,omitempty"`
-	URL        string    `json:"url,omitempty"`
-	Status     int       `json:"status,omitempty"`
-	Failed     bool      `json:"failed,omitempty"`
-	ErrorText  string    `json:"error_text,omitempty"`
-	DurationMS int64     `json:"duration_ms,omitempty"`
 }

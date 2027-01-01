@@ -6,6 +6,7 @@ import "time"
 
 // SessionPayload is a daemon API value.
 type SessionPayload struct {
+	Placement                   *SessionPlacement                `json:"placement,omitzero"`
 	StartedBy                   *SessionStartedBy                `json:"started_by,omitempty"`
 	InstanceSummary             *SessionInstanceSummary          `json:"instance_summary,omitempty"`
 	LabelRootID                 string                           `json:"label_root_id,omitempty"`
@@ -109,6 +110,18 @@ type SessionPermissionPolicy struct {
 	WorkspacePaths         []string         `json:"workspace_paths"`
 	MaterializedTools      bool             `json:"materialized_tools,omitempty"`
 	MaterializedMCPServers bool             `json:"materialized_mcp_servers,omitempty"`
+}
+
+// SessionPlacement is a daemon API value.
+type SessionPlacement struct {
+	Reason         string     `json:"reason"`
+	Message        string     `json:"message"`
+	Occupied       int        `json:"occupied"`
+	Limit          int        `json:"limit"`
+	FromComputer   string     `json:"from_computer"`
+	FromComputerID ComputerID `json:"from_computer_id,omitempty"`
+	StartingCommit string     `json:"starting_commit,omitempty"`
+	FetchWarning   string     `json:"fetch_warning,omitempty"`
 }
 
 // SessionPlacementInput is a daemon API value.
@@ -426,21 +439,4 @@ type SessionRewindRestoredFile struct {
 type SessionRowsResponse struct {
 	Sessions []SessionPayload `json:"sessions"`
 	Missing  []string         `json:"missing"`
-}
-
-// SessionRuntimePayload is a daemon API value.
-type SessionRuntimePayload struct {
-	Status            SessionRuntimeStatus           `json:"status"`
-	Transition        SessionRuntimeTransition       `json:"transition,omitempty"`
-	Failure           string                         `json:"failure,omitempty"`
-	Generation        int64                          `json:"generation,omitempty"`
-	Recovery          *SessionRuntimeRecoveryPayload `json:"recovery,omitempty"`
-	Selected          *PromptRuntimeSelectionPayload `json:"selected,omitempty"`
-	SelectionRevision int64                          `json:"selection_revision"`
-	Effective         *RuntimeSelectionPayload       `json:"effective,omitempty"`
-	Requested         *PromptRuntimeSelectionPayload `json:"requested,omitempty"`
-	LastKnown         *RuntimeSelectionPayload       `json:"last_known,omitempty"`
-	ACPSessionID      string                         `json:"acp_session_id,omitempty"`
-	ProviderRoute     string                         `json:"provider_route,omitempty"`
-	ACPCaps           *ACPCapsPayload                `json:"acp_caps,omitempty"`
 }

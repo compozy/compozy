@@ -181,7 +181,7 @@ func (s *agentStartSlot) finishLocked(created *Session) {
 	l := s.manager.agentLimit
 	l.starting--
 	if created != nil {
-		l.started[created.ID] = s.manager.now()
+		l.started[created.ID] = struct{}{}
 	}
 }
 

@@ -14939,13 +14939,29 @@ export interface components {
       /** Format: int64 */
       revision: number;
     };
-    ComputerPlacementRequest: {
-      project_computer_id?: string;
-      workspace: string;
-    };
-    ComputerPlacementResponse: {
+    ComputerPlacementCandidate: {
+      agents: components["schemas"]["PlacementAgents"] | null;
       computer_id: string;
       name: string;
+      preference: number;
+      state: string;
+    };
+    ComputerPlacementRequest: {
+      agent_name?: string;
+      folder_id?: string;
+      new_worktree?: components["schemas"]["NewSessionWorktreeRequest"] | null;
+      parent_session_id?: string;
+      placement_runtime?: components["schemas"]["PlacementRuntime"] | null;
+      project_computer_id?: string;
+      workspace: string;
+      worktree?: string;
+    };
+    ComputerPlacementResponse: {
+      candidates: components["schemas"]["ComputerPlacementCandidate"][];
+      computer_id: string;
+      message: string;
+      name: string;
+      reason: string;
       workspace_id: string;
     };
     ComputerRoute: {
@@ -15496,6 +15512,7 @@ export interface components {
       new_worktree?: components["schemas"]["NewSessionWorktreeRequest"] | null;
       parent_session_id?: string;
       placed?: components["schemas"]["SessionPlacementInput"] | null;
+      placement_runtime?: components["schemas"]["PlacementRuntime"] | null;
       project_computer_id?: string;
       reservation_id?: string;
       scope?: string;
@@ -21565,6 +21582,14 @@ export interface components {
     PickFilesEffect: {
       directories?: boolean;
     };
+    PlacementAgents: {
+      limit: number;
+      occupied: number;
+    };
+    PlacementRuntime: {
+      model: string;
+      provider: string;
+    };
     Predicate: {
       key: string;
       operator?: string;
@@ -24803,6 +24828,7 @@ export interface components {
       permission_mode_degraded: boolean;
       /** Format: date-time */
       pinned_at?: string | null;
+      placement?: components["schemas"]["SessionPlacement"] | null;
       process_summary?: components["schemas"]["SessionProcessSummaryPayload"] | null;
       profile_archived?: boolean;
       profile_color?: string;
@@ -24875,6 +24901,16 @@ export interface components {
       tools_mode?: string;
       workspace_paths: string[];
       workspace_paths_mode?: string;
+    };
+    SessionPlacement: {
+      fetch_warning?: string;
+      from_computer: string;
+      from_computer_id?: string;
+      limit: number;
+      message: string;
+      occupied: number;
+      reason: string;
+      starting_commit?: string;
     };
     SessionPlacementInput: {
       from_computer: string;

@@ -11982,12 +11982,87 @@
         ],
         "type": "object"
       },
+      "ComputerPlacementCandidate": {
+        "properties": {
+          "agents": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlacementAgents"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "computer_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "preference": {
+            "type": "integer"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agents",
+          "computer_id",
+          "name",
+          "preference",
+          "state"
+        ],
+        "type": "object"
+      },
       "ComputerPlacementRequest": {
         "properties": {
+          "agent_name": {
+            "type": "string"
+          },
+          "folder_id": {
+            "type": "string"
+          },
+          "new_worktree": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NewSessionWorktreeRequest"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "parent_session_id": {
+            "type": "string"
+          },
+          "placement_runtime": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlacementRuntime"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "project_computer_id": {
             "type": "string"
           },
           "workspace": {
+            "type": "string"
+          },
+          "worktree": {
             "type": "string"
           }
         },
@@ -11998,10 +12073,22 @@
       },
       "ComputerPlacementResponse": {
         "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/ComputerPlacementCandidate"
+            },
+            "type": "array"
+          },
           "computer_id": {
             "type": "string"
           },
+          "message": {
+            "type": "string"
+          },
           "name": {
+            "type": "string"
+          },
+          "reason": {
             "type": "string"
           },
           "workspace_id": {
@@ -12009,8 +12096,11 @@
           }
         },
         "required": [
+          "candidates",
           "computer_id",
+          "message",
           "name",
+          "reason",
           "workspace_id"
         ],
         "type": "object"
@@ -14112,6 +14202,19 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/SessionPlacementInput"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "placement_runtime": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlacementRuntime"
               },
               {
                 "enum": [
@@ -35575,6 +35678,36 @@
         },
         "type": "object"
       },
+      "PlacementAgents": {
+        "properties": {
+          "limit": {
+            "type": "integer"
+          },
+          "occupied": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "limit",
+          "occupied"
+        ],
+        "type": "object"
+      },
+      "PlacementRuntime": {
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "model",
+          "provider"
+        ],
+        "type": "object"
+      },
       "Predicate": {
         "properties": {
           "key": {
@@ -47693,6 +47826,19 @@
             "nullable": true,
             "type": "string"
           },
+          "placement": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionPlacement"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "process_summary": {
             "oneOf": [
               {
@@ -48027,6 +48173,42 @@
           "skills",
           "tools",
           "workspace_paths"
+        ],
+        "type": "object"
+      },
+      "SessionPlacement": {
+        "properties": {
+          "fetch_warning": {
+            "type": "string"
+          },
+          "from_computer": {
+            "type": "string"
+          },
+          "from_computer_id": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          },
+          "occupied": {
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "starting_commit": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from_computer",
+          "limit",
+          "message",
+          "occupied",
+          "reason"
         ],
         "type": "object"
       },

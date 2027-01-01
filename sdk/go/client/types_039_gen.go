@@ -4,6 +4,34 @@ package client
 
 import "time"
 
+// SuggestionSource is a daemon API value.
+type SuggestionSource string
+
+// SuggestionStatus is a daemon API value.
+type SuggestionStatus string
+
+// Summary is a daemon API value.
+type Summary struct {
+	Days []Day `json:"days"`
+}
+
+// SupervisionState is a daemon API value.
+type SupervisionState struct {
+	WorkSignals  []WorkSignal        `json:"work_signals"`
+	Sources      []SignalSourceState `json:"sources"`
+	QuietWarning *QuietWarning       `json:"quiet_warning"`
+}
+
+// SupportBundleManifestArtifactPayload is a daemon API value.
+type SupportBundleManifestArtifactPayload struct {
+	Path             string `json:"path"`
+	Included         bool   `json:"included"`
+	OmittedReason    string `json:"omitted_reason,omitempty"`
+	Bytes            int64  `json:"bytes"`
+	Truncated        bool   `json:"truncated"`
+	RedactionVersion string `json:"redaction_version,omitempty"`
+}
+
 // SupportBundleManifestPayload is a daemon API value.
 type SupportBundleManifestPayload struct {
 	SchemaVersion        string                                 `json:"schema_version"`
@@ -419,27 +447,4 @@ type TerminalJournalOutputResponse struct {
 type TerminalJournalResponse struct {
 	Entries []TerminalCommandRowPayload `json:"entries"`
 	Next    *string                     `json:"next"`
-}
-
-// TerminalListResponse is a daemon API value.
-type TerminalListResponse struct {
-	Terminals []TerminalInfoPayload `json:"terminals"`
-}
-
-// TerminalMode is a daemon API value.
-type TerminalMode string
-
-// TerminalOutputShape is a daemon API value.
-type TerminalOutputShape struct {
-	MaxBytes int    `json:"max_bytes,omitzero"`
-	Strategy string `json:"strategy,omitempty"`
-	Grep     string `json:"grep,omitempty"`
-}
-
-// TerminalOwnerPayload is a daemon API value.
-type TerminalOwnerPayload struct {
-	Remote        *TerminalRemoteOwnerPayload `json:"remote,omitempty"`
-	SessionID     string                      `json:"session_id"`
-	HomeSessionID string                      `json:"home_session_id"`
-	OpenedBy      TerminalActorKind           `json:"opened_by"`
 }

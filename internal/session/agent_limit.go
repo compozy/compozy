@@ -33,7 +33,7 @@ type agentLimit struct {
 
 	mu       sync.Mutex
 	starting int
-	started  map[string]time.Time
+	started  map[string]struct{}
 	grants   map[string]SlotGrant
 	queued   map[string]bool
 	waiting  map[string]int
@@ -84,7 +84,7 @@ func WithAgentLimit(maxAgents int) Option {
 
 func newAgentLimit(maxAgents int) *agentLimit {
 	return &agentLimit{
-		max: max(0, maxAgents), queue: make(chan struct{}, 1), started: make(map[string]time.Time),
+		max: max(0, maxAgents), queue: make(chan struct{}, 1), started: make(map[string]struct{}),
 		grants: make(map[string]SlotGrant), queued: make(map[string]bool), waiting: make(map[string]int),
 	}
 }
@@ -118,8 +118,8 @@ func (m *Manager) countAgentsLocked(exclude string, automatic bool) int {
 		}
 	}
 	for _, session := range m.activeSessions() {
-		working, hadTurn, starting := session.agentTurnState()
-		startedAt, newSession := limit.started[session.ID]
+		working, hadTurn, starting, startedAt := session.agentTurnState()
+		_, newSession := limit.started[session.ID]
 		if newSession && !starting && (hadTurn || now.Sub(startedAt) >= newAgentSlotGrace) {
 			delete(limit.started, session.ID)
 			newSession = false
@@ -131,7 +131,7 @@ func (m *Manager) countAgentsLocked(exclude string, automatic bool) int {
 			count++
 		}
 	}
-	maps.DeleteFunc(limit.started, func(id string, _ time.Time) bool {
+	maps.DeleteFunc(limit.started, func(id string, _ struct{}) bool {
 		_, live := m.Get(id)
 		return !live
 	})
@@ -139,11 +139,11 @@ func (m *Manager) countAgentsLocked(exclude string, automatic bool) int {
 }
 
 // agentTurnState reports a turn in flight, and whether the session had a turn before or has one now.
-func (s *Session) agentTurnState() (working, hadTurn, starting bool) {
+func (s *Session) agentTurnState() (working, hadTurn, starting bool, activatedAt time.Time) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	working = s.isPromptingLocked()
-	return working, working || s.lastReleasedTurnID != "", s.State == StateStarting
+	return working, working || s.lastReleasedTurnID != "", s.State == StateStarting, s.agentStart.activatedAt
 }
 
 // holdBackgroundAgentSlot makes a start with background context wait for a slot. The wait ends with

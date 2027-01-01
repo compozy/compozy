@@ -290,6 +290,18 @@ type PickFilesEffect struct {
 	Directories bool `json:"directories,omitempty"`
 }
 
+// PlacementAgents is a daemon API value.
+type PlacementAgents struct {
+	Occupied int `json:"occupied"`
+	Limit    int `json:"limit"`
+}
+
+// PlacementRuntime is a daemon API value.
+type PlacementRuntime struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+}
+
 // Predicate is a daemon API value.
 type Predicate struct {
 	Key      ContextKey        `json:"key"`
@@ -433,17 +445,4 @@ type ProgressRequest struct {
 	ControllerID string `json:"controller_computer_id"`
 	Attempt      int64  `json:"attempt"`
 	Step         string `json:"step"`
-}
-
-// ProjectDeclarationApprovalRequest is a daemon API value.
-type ProjectDeclarationApprovalRequest struct {
-	WorkspaceID string `json:"workspace_id"`
-	Profile     string `json:"profile,omitempty"`
-	Digest      string `json:"digest"`
-}
-
-// ProjectDeclarationDetail is a daemon API value.
-type ProjectDeclarationDetail struct {
-	Field string `json:"field"`
-	Value string `json:"value"`
 }

@@ -7,6 +7,17 @@ import (
 	"time"
 )
 
+// SessionHistoryCleanupWorkspace is a daemon API value.
+type SessionHistoryCleanupWorkspace struct {
+	WorkspaceID string `json:"workspace_id"`
+	Total       int    `json:"total"`
+}
+
+// SessionHistoryResponse is a daemon API value.
+type SessionHistoryResponse struct {
+	History []TurnHistoryPayload `json:"history"`
+}
+
 // SessionInputClearResponse is a daemon API value.
 type SessionInputClearResponse struct {
 	Inputs          []SessionInputPayload `json:"inputs"`

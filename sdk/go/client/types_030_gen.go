@@ -7,6 +7,20 @@ import (
 	"time"
 )
 
+// SessionConsumerDegradedPayload is a daemon API value.
+type SessionConsumerDegradedPayload struct {
+	SessionID       string `json:"session_id"`
+	AfterSequence   int64  `json:"after_sequence"`
+	ThroughSequence int64  `json:"through_sequence"`
+	Refresh         bool   `json:"refresh"`
+}
+
+// SessionContextClearedByPayload is a daemon API value.
+type SessionContextClearedByPayload struct {
+	CompactionID string `json:"compaction_id"`
+	Sequence     int64  `json:"sequence"`
+}
+
 // SessionContextInjectedPayload is a daemon API value.
 type SessionContextInjectedPayload struct {
 	Estimate string                     `json:"estimate"`
@@ -431,15 +445,4 @@ type SessionHistoryCleanupSelection struct {
 type SessionHistoryCleanupStartResponse struct {
 	Plan SessionHistoryCleanupPlan `json:"plan"`
 	Run  SessionHistoryCleanupRun  `json:"run"`
-}
-
-// SessionHistoryCleanupWorkspace is a daemon API value.
-type SessionHistoryCleanupWorkspace struct {
-	WorkspaceID string `json:"workspace_id"`
-	Total       int    `json:"total"`
-}
-
-// SessionHistoryResponse is a daemon API value.
-type SessionHistoryResponse struct {
-	History []TurnHistoryPayload `json:"history"`
 }

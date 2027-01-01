@@ -7,6 +7,19 @@ import (
 	"time"
 )
 
+// LoopControlProvenancePayload is a daemon API value.
+type LoopControlProvenancePayload struct {
+	ActorKind   string    `json:"actor_kind"`
+	ActorID     string    `json:"actor_id"`
+	Reason      string    `json:"reason,omitempty"`
+	RuleID      string    `json:"rule_id,omitempty"`
+	RequestedAt time.Time `json:"requested_at"`
+}
+
+// LoopDefinitionDocument is a daemon API value.
+// LoopDefinitionDocument preserves its custom JSON wire representation.
+type LoopDefinitionDocument = json.RawMessage
+
 // LoopDefinitionPayload is a daemon API value.
 type LoopDefinitionPayload struct {
 	Name               string                       `json:"name"`
@@ -430,19 +443,4 @@ type LoopNodeInventoryItem struct {
 	Wait        *LoopNodeWaitPayload    `json:"wait,omitzero"`
 	Control     *LoopNodeControlPayload `json:"control,omitzero"`
 	Output      *LoopGenerationOutput   `json:"output,omitzero"`
-}
-
-// LoopNodeInventoryResponse is a daemon API value.
-type LoopNodeInventoryResponse struct {
-	Items      []LoopNodeInventoryItem `json:"items"`
-	NextCursor string                  `json:"next_cursor,omitempty"`
-}
-
-// LoopNodeInventoryState is a daemon API value.
-type LoopNodeInventoryState string
-
-// LoopNodeMutationRequest is a daemon API value.
-type LoopNodeMutationRequest struct {
-	Reason    string `json:"reason,omitempty"`
-	ItemIndex *int   `json:"item_index,omitzero"`
 }

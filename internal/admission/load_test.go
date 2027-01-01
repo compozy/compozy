@@ -288,3 +288,31 @@ func TestLoadMonitorMemory(t *testing.T) {
 		}
 	})
 }
+
+func TestPowerSample(t *testing.T) {
+	t.Parallel()
+	t.Run("Should share a battery sample until it expires", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			var cache powerSample
+			calls := 0
+			read := func(context.Context) *bool { calls++; return new(calls == 1) }
+			var wg sync.WaitGroup
+			for range 10 {
+				wg.Go(func() {
+					b := cache.read(t.Context(), read)
+					if b == nil || !*b {
+						t.Error("lost the first sample")
+						return
+					}
+					*b = false
+				})
+			}
+			wg.Wait()
+			time.Sleep(6 * time.Second)
+			if b := cache.read(t.Context(), read); b == nil || *b || calls != 2 {
+				t.Fatalf("sample = %v, probes = %d", b, calls)
+			}
+		})
+	})
+}
