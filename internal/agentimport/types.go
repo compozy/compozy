@@ -52,7 +52,7 @@ type Item struct {
 	Entered     bool                `json:"entered"`
 	Selected    bool                `json:"selected"`
 	Selectable  bool                `json:"selectable"`
-	Reason      string              `json:"reason"`
+	Reason      string              `json:"reason"             enum:"included,secret,suspicious,critical,memory_limit,unsupported_schedule,script,chained,bundled,permissions,channels,credentials,history,settings,unsupported,too_large,existing,schedule_changed"`
 	SecretLines int                 `json:"secret_lines"`
 	Text        string              `json:"text,omitempty"`
 	Rule        string              `json:"rule,omitempty"`

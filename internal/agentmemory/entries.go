@@ -79,6 +79,9 @@ func (s *Store) describe(key Key, content string) (Document, error) {
 // prepare runs under the document lock. Both files can contain the same note after interrupted archival.
 func (s *Store) prepare(key Key) (string, error) {
 	dir, err := s.directory(key)
+	if err == nil {
+		err = s.finishImport(key, dir)
+	}
 	if err != nil || s.ledger == nil {
 		return dir, err
 	}
