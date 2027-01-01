@@ -50,6 +50,7 @@ export const settingsGeneralSectionFixture: SettingsGeneralSection = {
     terminal: {
       ...terminalSettingsFixture,
       agent_idle_ttl: "10m0s",
+      save_output: true,
       appearance: terminalAppearanceFixture,
     },
   },

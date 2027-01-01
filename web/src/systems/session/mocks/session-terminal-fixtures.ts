@@ -5,6 +5,7 @@ import {
   AGENT_RUNNING_TERMINAL,
   AGENT_SUDO_TERMINAL,
   DETECTED_PASSWORD_REQUEST,
+  endedByRestart,
   exitedTerminal,
 } from "@/systems/terminal/mocks/terminal-fixtures";
 
@@ -56,7 +57,33 @@ const ENDED = [
   endedTerminalFixture("term-ended-gate", 1),
 ];
 
-export type SessionTerminalsState = "empty" | "one" | "running" | "input" | "many" | "full";
+const RESTARTED = [
+  endedByRestart({ at: ago(300) }, { id: "term-restart-tests" }),
+  endedByRestart({ at: ago(300), command: "" }, { id: "term-restart-shell", title: "zsh" }),
+];
+const DAY = 86_400;
+const OLDER = [
+  ["pnpm build", 2],
+  ["pnpm lint", 2],
+  ["npx playwright test --shard=1/4 --project=chromium", 3],
+  ["python scripts/backfill_orders.py", 3],
+  ["pnpm storybook", 4],
+].map(([title, days], index) =>
+  endedByRestart(
+    { at: ago(Number(days) * DAY), command: String(title) },
+    { id: `term-restart-old-${index}`, title: String(title) }
+  )
+);
+
+export type SessionTerminalsState =
+  | "empty"
+  | "one"
+  | "running"
+  | "input"
+  | "many"
+  | "full"
+  | "restarted"
+  | "restarted_many";
 
 export const SESSION_TERMINAL_STATES: Record<SessionTerminalsState, SessionTerminalsFixture> = {
   empty: { terminals: [], requests: [] },
@@ -64,6 +91,8 @@ export const SESSION_TERMINAL_STATES: Record<SessionTerminalsState, SessionTermi
   running: { terminals: [RUNNING], requests: [] },
   many: { terminals: [RUNNING, ...IDLE, ...ENDED], requests: [] },
   input: { terminals: [RUNNING, SUDO, ...IDLE, ...ENDED], requests: [PASSWORD] },
+  restarted: { terminals: [RUNNING, ...RESTARTED], requests: [] },
+  restarted_many: { terminals: [RUNNING, ...RESTARTED, ...OLDER], requests: [] },
   full: {
     terminals: Array.from({ length: 117 }, (_, index) => idleTerminalFixture(`term-${index}`)),
     requests: [],

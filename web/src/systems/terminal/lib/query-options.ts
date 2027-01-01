@@ -111,10 +111,14 @@ export function terminalActivityQuery(
 }
 
 /** Retained output for pipe terminals and exited interactive terminals. */
-export function terminalRetainedOutputQuery(scope: TerminalProfileQueryScope, terminalId: string) {
+export function terminalRetainedOutputQuery(
+  scope: TerminalProfileQueryScope,
+  terminalId: string,
+  run: number
+) {
   const keys = terminalKeys.forComputer(scope.computerId);
   return queryOptions({
-    queryKey: keys.read(scope.key, terminalId, "tail"),
+    queryKey: keys.read(scope.key, terminalId, "tail", run),
     queryFn: ({ signal }) =>
       readTerminal(
         scope.key.workspaceId,
@@ -124,6 +128,29 @@ export function terminalRetainedOutputQuery(scope: TerminalProfileQueryScope, te
         signal,
         scope.computerId
       ),
+  });
+}
+
+/** The output that the daemon saved for one ended run. It never changes. */
+export function terminalSavedOutputQuery(
+  scope: TerminalProfileQueryScope,
+  terminalId: string,
+  run: number
+) {
+  const keys = terminalKeys.forComputer(scope.computerId);
+  return queryOptions({
+    queryKey: keys.read(scope.key, terminalId, "saved", run),
+    queryFn: ({ signal }) =>
+      readTerminal(
+        scope.key.workspaceId,
+        terminalId,
+        { view: "tail", maxBytes: 1 << 20, run },
+        scope.params,
+        signal,
+        scope.computerId
+      ),
+    retry: false,
+    staleTime: Infinity,
   });
 }
 

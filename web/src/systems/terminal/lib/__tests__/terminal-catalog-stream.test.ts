@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   DEV_SERVER_TERMINAL,
+  endedByRestart,
   PSQL_TERMINAL,
   SSH_STAGING_TERMINAL,
+  startedAgain,
 } from "../../mocks/terminal-fixtures";
 import {
   parseTerminalCatalogEvent,
@@ -82,6 +84,19 @@ describe("parseTerminalCatalogEvent", () => {
     expect(reconcileTerminalCatalog([DEV_SERVER_TERMINAL], closed!)).toStrictEqual([terminal]);
     const snapshot = parseTerminalCatalogEvent("terminal.snapshot", { terminals: [terminal] });
     expect(reconcileTerminalCatalog([], snapshot!)).toStrictEqual([terminal]);
+  });
+
+  it("Should not end a run with the close of the run before it", () => {
+    const second = startedAgain(endedByRestart());
+    const close = (run: number) =>
+      parseTerminalCatalogEvent("terminal.closed", {
+        terminal_id: second.id,
+        exit: null,
+        cause: "daemon_restarted",
+        run,
+      })!;
+    expect(reconcileTerminalCatalog([second], close(1))).toEqual([second]);
+    expect(reconcileTerminalCatalog([second], close(2))[0]?.state).toBe("exited");
   });
 
   it("Should replace the list with an aggregate reset snapshot", () => {
