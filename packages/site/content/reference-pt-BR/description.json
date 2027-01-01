@@ -132,6 +132,8 @@
     "Updated": "Atualização concluída",
     "Gate or dry-run result": "Resultado da autorização ou da simulação",
     "Check or preview admitted": "Verificação ou prévia aceita",
+    "Page size from 1 to 100. The default is 50.": "Tamanho da página de 1 a 100. O padrão é 50.",
+    "Number of Goals to skip. The default is 0.": "Número de metas a ignorar. O padrão é 0.",
     "Page size from 1 to 100; defaults to 50": "Tamanho da página de 1 a 100. O padrão é 50.",
     "Wake events, empty when instance wakes are unavailable": "Eventos de reativação. A lista fica vazia quando as reativações da instância estão indisponíveis",
     "Occurrence ID": "ID da ocorrência",
