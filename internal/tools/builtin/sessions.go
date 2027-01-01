@@ -138,7 +138,8 @@ func sessionCreateDescriptor() toolspkg.Descriptor {
 		"Create an unbound logical user session in the effective profile: the caller session's "+
 			"profile for agent calls, or the operator's resolved profile for operator calls. "+
 			"Select its runtime on the first prompt. Use computer=auto to select a computer with Load balancing. "+
-			"The result includes the placement reason. Repeat the same tool call within 10 minutes to get the same session. "+
+			"The result includes the placement reason. If the computer does not confirm creation, list its sessions first. "+
+			"Only a transport retry with the same tool call ID returns the same session within 10 minutes. "+
 			"A restart on either computer ends this guarantee.",
 		sessionCreateInputSchema,
 		toolspkg.RiskMutating,

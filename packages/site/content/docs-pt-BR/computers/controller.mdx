@@ -178,7 +178,11 @@ Omita `computer` ou use `"local"` para criar a sessão aqui. Use o nome ou o ID 
 
 Consulte `_meta.computer_id` e `session.placement`. O motivo e a ocupação das vagas descrevem a escolha original.
 O campo `from_computer_id` só aparece quando o destino verifica a identidade do computador de origem.
-Por dez minutos, o mesmo remetente e o mesmo ID da chamada retornam a mesma sessão. Reiniciar qualquer um dos daemons encerra essa garantia.
+Se receber `session_create_unconfirmed`, o agente deve primeiro listar as sessões no computador indicado.
+Uma nova chamada do agente recebe outro ID e pode criar uma segunda sessão.
+Por dez minutos, só a camada de transporte pode repetir a chamada e obter a mesma sessão.
+Ela precisa manter o remetente e o ID da chamada.
+Reiniciar qualquer um dos daemons encerra essa garantia.
 
 Se um computador vinculado já tiver o nome exato `auto`, esse nome ainda seleciona o computador até a v0.10.0.
 Use o ID do aviso. Não é possível usar esse nome ao adicionar ou renomear um computador.

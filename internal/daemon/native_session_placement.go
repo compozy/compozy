@@ -2,10 +2,8 @@ package daemon
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json/v2"
 	"errors"
-	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
@@ -79,11 +77,10 @@ func (n *daemonNativeTools) autoSessionCreate(ctx context.Context, scope toolspk
 	}
 	confined := creator.Limits != nil && creator.Limits.PathsMode != store.PermissionInherit
 	input.Workspace = workspace
-	if strings.TrimSpace(req.ToolCallID) == "" {
-		req.ToolCallID = rand.Text()
-	}
 	request := input.placementRequest(req.ToolCallID)
 	send := func(id remoteproto.ComputerID, placed *contract.CreateSessionRequest) (toolspkg.ToolResult, error) {
+		forwarded := req
+		forwarded.ToolCallID = placed.IdempotencyKey
 		target := input
 		target.Workspace = placed.Workspace
 		placement := core.NativeSessionPlacement{Placed: placed.Placed, ReservationID: placed.ReservationID}
@@ -92,7 +89,7 @@ func (n *daemonNativeTools) autoSessionCreate(ctx context.Context, scope toolspk
 			if confined && placement.Placed.Reason == "local_available" {
 				placement.Placed.Reason = "not_permitted"
 			}
-			return n.placedSessionCreate(ctx, scope, req, target, placement)
+			return n.placedSessionCreate(ctx, scope, forwarded, target, placement)
 		}
 		target.Computer = ""
 		body, err := json.Marshal(struct {
@@ -104,7 +101,6 @@ func (n *daemonNativeTools) autoSessionCreate(ctx context.Context, scope toolspk
 		if err != nil {
 			return toolspkg.ToolResult{}, err
 		}
-		forwarded := req
 		forwarded.Input = body
 		return toolspkg.SendSessionCreate(context.WithValue(ctx, delegatedReachCheck{}, true), forwarded, id)
 	}
