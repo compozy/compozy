@@ -83,7 +83,7 @@ UPDATE remote_delegations SET
  revision = sqlc.arg(revision),
  state_json = sqlc.arg(state_json),
  result_json = sqlc.arg(result_json),
- last_seen_at = sqlc.arg(last_seen_at),
+ last_seen_at = max(last_seen_at, CAST(sqlc.arg(last_seen_at) AS TEXT)),
  source_unlinked_at = sqlc.arg(source_unlinked_at),
  updated_at = sqlc.arg(updated_at)
 WHERE delegation_id = sqlc.arg(delegation_id)
@@ -93,3 +93,7 @@ WHERE delegation_id = sqlc.arg(delegation_id)
  AND revision = sqlc.arg(old_revision) AND updated_at = sqlc.arg(old_updated_at)
  AND cancel_requested_at = sqlc.arg(old_cancel)
  AND source_computer_id = sqlc.arg(source_computer_id);
+
+-- name: TouchTargetDelegation :exec
+UPDATE remote_delegations SET last_seen_at = max(last_seen_at, CAST(sqlc.arg(contact) AS TEXT))
+WHERE source_computer_id = sqlc.arg(source_computer_id) AND delegation_id = sqlc.arg(delegation_id) AND phase <> 'closed';

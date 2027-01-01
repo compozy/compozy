@@ -6,6 +6,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -51,30 +52,18 @@ func (t *Target) follow(ctx context.Context, source string, cursors map[string]i
 }
 
 func (t *Target) current(ctx context.Context, source, id string, contact bool) (State, error) {
-	if !contact {
-		row, err := t.DB.TargetDelegation(ctx, source, id)
-		if err != nil {
-			return State{}, err
-		}
-		var state State
-		err = decode(row.StateJson, &state)
-		return state, err
-	}
-	unlock, err := t.locks.acquire(ctx, source+"/"+id)
-	if err != nil {
-		return State{}, err
-	}
-	defer unlock()
-	e, err := t.load(ctx, source, id)
-	if err != nil {
-		return State{}, err
-	}
-	if e.row.Phase != closed {
-		if err := t.save(ctx, e, e.row.Phase, true); err != nil {
+	if contact {
+		if err := t.DB.TouchTargetDelegation(ctx, source, id, timestamp(t.Now())); err != nil {
 			return State{}, err
 		}
 	}
-	return e.state, nil
+	row, err := t.DB.TargetDelegation(ctx, source, id)
+	if err != nil {
+		return State{}, err
+	}
+	var state State
+	err = decode(row.StateJson, &state)
+	return state, err
 }
 
 func (t *Target) tombstone(ctx context.Context, source, id string) (Answer, error) {
@@ -111,8 +100,25 @@ func (t *Target) stop(ctx context.Context, e *entry) (Answer, error) {
 		e.state.Status = store.SubagentStatusCanceled
 		return Answer{State: &e.state}, t.save(ctx, e, closed, false)
 	}
+	if e.row.Phase == starting && !e.progress.Child && !e.progress.Prompt {
+		if _, active := t.materializing.Load(e.row.SourceComputerID + "/" + e.row.DelegationID); active {
+			return Answer{State: &e.state}, nil
+		}
+		if e.progress.Checkout {
+			if err := t.rollback(ctx, e); err != nil {
+				return Answer{}, err
+			}
+		}
+		if err := t.removeParts(ctx, e); err != nil {
+			return Answer{}, err
+		}
+		return Answer{State: &e.state}, t.freeze(ctx, e, Result{Status: store.SubagentStatusCanceled})
+	}
 	if e.progress.Prompt {
 		result, err := t.Children.Observe(ctx, e.row.SessionID)
+		if errors.Is(err, session.ErrSessionNotFound) {
+			return Answer{State: &e.state}, t.childError(ctx, e, err)
+		}
 		if err != nil {
 			return Answer{}, err
 		}

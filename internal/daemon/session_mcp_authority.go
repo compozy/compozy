@@ -24,6 +24,7 @@ func cloneSessionPermissionPolicy(policy store.SessionPermissionPolicy) store.Se
 		ceiling = &cloned
 	}
 	return store.SessionPermissionPolicy{
+		DelegationApprovals:    policy.DelegationApprovals,
 		WorkspacePathsMode:     policy.WorkspacePathsMode,
 		MCPServersMode:         policy.MCPServersMode,
 		ToolsMode:              policy.ToolsMode,

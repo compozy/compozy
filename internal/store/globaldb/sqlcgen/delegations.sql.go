@@ -374,6 +374,22 @@ func (q *Queries) PruneTargetDelegations(ctx context.Context, cutoff string) ([]
 	return items, nil
 }
 
+const touchTargetDelegation = `-- name: TouchTargetDelegation :exec
+UPDATE remote_delegations SET last_seen_at = max(last_seen_at, CAST(?1 AS TEXT))
+WHERE source_computer_id = ?2 AND delegation_id = ?3 AND phase <> 'closed'
+`
+
+type TouchTargetDelegationParams struct {
+	Contact          string `json:"contact"`
+	SourceComputerID string `json:"source_computer_id"`
+	DelegationID     string `json:"delegation_id"`
+}
+
+func (q *Queries) TouchTargetDelegation(ctx context.Context, arg TouchTargetDelegationParams) error {
+	_, err := q.db.ExecContext(ctx, touchTargetDelegation, arg.Contact, arg.SourceComputerID, arg.DelegationID)
+	return err
+}
+
 const updateDelegationReturns = `-- name: UpdateDelegationReturns :execrows
 UPDATE session_subagents SET remote_json = ?1, file_return_json = ?2,
  updated_at = ?3
@@ -497,7 +513,7 @@ UPDATE remote_delegations SET
  revision = ?11,
  state_json = ?12,
  result_json = ?13,
- last_seen_at = ?14,
+ last_seen_at = max(last_seen_at, CAST(?14 AS TEXT)),
  source_unlinked_at = ?15,
  updated_at = ?16
 WHERE delegation_id = ?17

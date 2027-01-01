@@ -46,6 +46,22 @@ func (t *Target) Run(ctx context.Context, logger *slog.Logger) {
 		}
 		for i := range rows {
 			r := &rows[i]
+			key := r.SourceComputerID + "/" + r.DelegationID
+			if _, retry := t.retryRestore.Load(key); retry {
+				if err := t.retryRow(ctx, r); err != nil {
+					logger.WarnContext(
+						ctx,
+						"Cannot restore a delegation",
+						"delegation_id",
+						r.DelegationID,
+						"error",
+						err,
+					)
+				} else {
+					t.retryRestore.Delete(key)
+				}
+				continue
+			}
 			if r.Phase == received || r.Phase == reserved {
 				if err := t.expire(ctx, r); err != nil {
 					logger.WarnContext(ctx, "Cannot expire a delegation", "error", err)
@@ -54,7 +70,6 @@ func (t *Target) Run(ctx context.Context, logger *slog.Logger) {
 			if r.Phase != starting && r.Phase != running {
 				continue
 			}
-			key := r.SourceComputerID + "/" + r.DelegationID
 			if _, busy := t.workers.LoadOrStore(key, true); busy {
 				continue
 			}
@@ -118,7 +133,7 @@ func (t *Target) step(ctx context.Context, source, id string) (bool, error) {
 	}
 	if e.row.Phase == running {
 		if err := t.Children.Resume(ctx, e.row.SessionID); err != nil {
-			return false, err
+			return false, t.childError(ctx, e, err)
 		}
 		return false, t.observe(ctx, e)
 	}
@@ -137,6 +152,8 @@ func (t *Target) advanceStart(ctx context.Context, key string, e *entry, release
 			}
 		}
 		// Setup runs outside the child lock. A stop can commit while the command runs.
+		t.materializing.Store(key, true)
+		defer t.materializing.Delete(key)
 		(*release)()
 		*release = nil
 		return t.materialize(ctx, key, e)
@@ -292,13 +309,16 @@ func (t *Target) fail(ctx context.Context, e *entry, cause error) error {
 	}
 	e.state.Status = store.SubagentStatusFailed
 	e.state.WaitingFor = ""
-	e.state.Error = cause.Error()
+	e.state.Error = refusal(cause).Refusal
+	if e.state.Error == "" {
+		e.state.Error = "delegation_failed"
+	}
 	return t.freeze(ctx, e, Result{Status: e.state.Status, Error: e.state.Error})
 }
 func (t *Target) observe(ctx context.Context, e *entry) error {
 	result, err := t.Children.Observe(ctx, e.row.SessionID)
 	if err != nil {
-		return err
+		return t.childError(ctx, e, err)
 	}
 	if store.IsSubagentStatusTerminal(result.Status) {
 		return t.freeze(ctx, e, result)

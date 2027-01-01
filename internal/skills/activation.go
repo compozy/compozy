@@ -25,6 +25,7 @@ type ActivationTarget struct {
 
 // ActivationContext is the authoritative runtime input used to evaluate activation gates.
 type ActivationContext struct {
+	SkillLimit   *[]string
 	Platform     string
 	Environments []string
 	Tools        []string
@@ -49,7 +50,7 @@ func (r *Registry) projectSkillActivation(
 	}
 	target.NeedsPlatform, target.NeedsEnvironments, target.NeedsTools = activationContextNeeds(skills)
 	if r != nil && r.activationContext != nil &&
-		(target.NeedsPlatform || target.NeedsEnvironments || target.NeedsTools) {
+		(target.SessionID != "" || target.NeedsPlatform || target.NeedsEnvironments || target.NeedsTools) {
 		resolved, err := r.activationContext(ctx, target)
 		if err != nil {
 			return nil, fmt.Errorf("skills: resolve activation context: %w", err)
@@ -59,6 +60,11 @@ func (r *Registry) projectSkillActivation(
 		}
 		activation.Environments = slices.Clone(resolved.Environments)
 		activation.Tools = slices.Clone(resolved.Tools)
+		if resolved.SkillLimit != nil {
+			skills = slices.DeleteFunc(slices.Clone(skills), func(skill *Skill) bool {
+				return skill == nil || !slices.Contains(*resolved.SkillLimit, skill.Meta.Name)
+			})
+		}
 	}
 
 	for _, skill := range skills {

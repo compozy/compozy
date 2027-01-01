@@ -371,3 +371,51 @@ func TestTargetRecovery(t *testing.T) {
 		}
 	})
 }
+
+func TestTargetRecoveryIsolation(t *testing.T) {
+	t.Parallel()
+	target, owner, call := testTarget(t)
+	ctx := t.Context()
+	bad := preparedEntry(t, target, owner, call)
+	broken := bad.row
+	broken.ProgressJson = "{"
+	if err := target.DB.SaveTargetDelegation(ctx, &bad.row, &broken); err != nil {
+		t.Fatal(err)
+	}
+	call.ID = "second"
+	good := preparedEntry(t, target, owner, call)
+	good.progress.Installing = true
+	good.progress.SetupRuns = 2
+	if err := target.save(ctx, good, starting, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := target.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, err := target.load(ctx, "source", call.ID)
+	if err != nil || got.state.Status != store.SubagentStatusFailed {
+		t.Fatalf("lost recovery after corrupt row: %v %v", got, err)
+	}
+	unlock, err := target.locks.acquire(ctx, "source/"+call.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	bounded, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	state, err := target.current(bounded, "source", call.ID, true)
+	if err != nil || state.Revision != got.row.Revision {
+		t.Fatalf("contact blocked by unrelated work: %+v %v", state, err)
+	}
+}
+
+func TestPeerRefusals(t *testing.T) {
+	t.Parallel()
+	if answer := refusal(errors.New("cannot write /private/workspace")); answer.Refusal != "" || answer.Name != "" {
+		t.Fatalf("leaked local error: %+v", answer)
+	}
+	missing := &Refusal{Code: "agent_unavailable", Name: "reviewer"}
+	if answer := refusal(missing); answer.Refusal != missing.Code || answer.Name != missing.Name {
+		t.Fatalf("wrong refusal: %+v", answer)
+	}
+}

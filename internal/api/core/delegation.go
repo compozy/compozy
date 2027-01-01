@@ -2,7 +2,7 @@ package core
 
 import (
 	"context"
-	"fmt"
+
 	"slices"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -35,7 +35,7 @@ func (h *BaseHandlers) CheckDelegation(
 	capacity := h.HostCapacity(ctx, &req)
 	if len(capacity.Missing) > 0 {
 		missing := capacity.Missing[0]
-		return delegation.Check{}, fmt.Errorf("delegation: %s: %s", missing.State, missing.Name)
+		return delegation.Check{}, &delegation.Refusal{Code: missing.State, Name: missing.Name}
 	}
 	scope, err := h.hostProfile(ctx, r.Profile)
 	if err != nil {
@@ -56,7 +56,7 @@ func (h *BaseHandlers) CheckDelegation(
 			return delegation.Check{}, err
 		}
 		if def == nil || h.SkillsRegistry == nil {
-			return delegation.Check{}, fmt.Errorf("delegation: cannot resolve agent %s", req.AgentName)
+			return delegation.Check{}, &delegation.Refusal{Code: hostAgentMissing, Name: req.AgentName}
 		}
 		available, err := h.SkillsRegistry.ForAgentDef(ctx, &ws, *def)
 		if err != nil {
@@ -64,7 +64,7 @@ func (h *BaseHandlers) CheckDelegation(
 		}
 		for _, skill := range req.Skills {
 			if !hostSkillReady(def, available, skill.Name, false) {
-				return delegation.Check{}, fmt.Errorf("delegation: skill %s is unavailable", skill.Name)
+				return delegation.Check{}, &delegation.Refusal{Code: hostSkillMissing, Name: skill.Name}
 			}
 		}
 	}

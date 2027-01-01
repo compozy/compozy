@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"strings"
@@ -47,7 +48,7 @@ var _ http.Handler = (*Peer)(nil)
 func (p *Peer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	principal, ok := remotehost.PrincipalFromContext(r.Context())
 	if !ok || principal.Browser || r.Method != http.MethodPost || r.Header.Get(proofHeader) == "" {
-		respond(w, http.StatusForbidden, &Answer{Refusal: "computer_not_ready"})
+		respond(w, http.StatusForbidden, &Answer{Refusal: notReady})
 		return
 	}
 	op := strings.TrimPrefix(r.URL.Path, PeerPath)
@@ -59,7 +60,7 @@ func (p *Peer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		raw, err = io.ReadAll(io.LimitReader(r.Body, maxControl+1))
 	}
 	if err != nil || len(raw) == 0 || len(raw) > maxControl {
-		respond(w, http.StatusBadRequest, &Answer{Refusal: errInvalid.Error()})
+		respond(w, http.StatusBadRequest, &Answer{Refusal: invalidRequest})
 		return
 	}
 	caller, err := p.Host.VerifyDelegation(
@@ -79,12 +80,12 @@ func (p *Peer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if p.Linked == nil {
-		respond(w, http.StatusForbidden, &Answer{Refusal: "computer_not_ready"})
+		respond(w, http.StatusForbidden, &Answer{Refusal: notReady})
 		return
 	}
 	if err := p.Linked(r.Context(), caller.ComputerID); err != nil {
 		if errors.Is(err, computers.ErrNotFound) {
-			respond(w, http.StatusForbidden, &Answer{Refusal: "computer_not_ready"})
+			respond(w, http.StatusForbidden, &Answer{Refusal: notReady})
 		} else {
 			respond(w, http.StatusServiceUnavailable, &Answer{})
 		}
@@ -92,23 +93,32 @@ func (p *Peer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var call Call
 	if err := json.Unmarshal(raw, &call, json.RejectUnknownMembers(true)); err != nil {
-		respond(w, http.StatusBadRequest, &Answer{Refusal: errInvalid.Error()})
+		respond(w, http.StatusBadRequest, &Answer{Refusal: invalidRequest})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), deadline(op, p.Target.Timeout))
 	defer cancel()
 	answer, err := p.Target.Handle(ctx, caller, op, &call, r.Body)
 	if err != nil {
-		if errors.Is(err, store.ErrDelegationNotFound) {
-			respond(w, http.StatusNotFound, &Answer{Refusal: err.Error()})
-			return
+		answer = refusal(err)
+		switch answer.Refusal {
+		case missingRecord:
+			respond(w, http.StatusNotFound, &answer)
+		case "":
+			slog.WarnContext(
+				ctx,
+				"Cannot process a delegation",
+				"delegation_id",
+				call.ID,
+				"operation",
+				op,
+				"error",
+				err,
+			)
+			respond(w, http.StatusServiceUnavailable, &answer)
+		default:
+			respond(w, http.StatusUnprocessableEntity, &answer)
 		}
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
-			errors.Is(err, store.ErrDelegationConflict) {
-			respond(w, http.StatusServiceUnavailable, &Answer{})
-			return
-		}
-		respond(w, http.StatusUnprocessableEntity, &Answer{Refusal: err.Error()})
 		return
 	}
 	respond(w, http.StatusOK, &answer)
@@ -227,7 +237,7 @@ func (c *Client) send(
 		json.Unmarshal(data, &answer, json.RejectUnknownMembers(true)) != nil {
 		return Answer{}, computers.ErrRequestFailed
 	}
-	if resp.StatusCode == http.StatusNotFound && answer.Refusal == store.ErrDelegationNotFound.Error() {
+	if resp.StatusCode == http.StatusNotFound && answer.Refusal == missingRecord {
 		return Answer{}, store.ErrDelegationNotFound
 	}
 	if resp.StatusCode != http.StatusOK && answer.Refusal == "" {

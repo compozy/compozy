@@ -53,18 +53,20 @@ func (l *locks) acquire(ctx context.Context, key string) (func(), error) {
 }
 
 type Target struct {
-	DB          Journals
-	Trees       *worktree.Service
-	Slots       Slots
-	Children    Children
-	Check       Checker
-	Home        string
-	BundleLimit int64
-	Timeout     time.Duration
-	Now         func() time.Time
-	locks       locks
-	wake        chan struct{}
-	workers     sync.Map
+	DB            Journals
+	Trees         *worktree.Service
+	Slots         Slots
+	Children      Children
+	Check         Checker
+	Home          string
+	BundleLimit   int64
+	Timeout       time.Duration
+	Now           func() time.Time
+	locks         locks
+	wake          chan struct{}
+	workers       sync.Map
+	materializing sync.Map
+	retryRestore  sync.Map
 }
 type progress struct {
 	ComputerName, ProfileID, MessageID, Path       string
@@ -197,8 +199,10 @@ func (t *Target) check(ctx context.Context, a *Admission, path string) (Check, e
 	if err != nil {
 		return Check{}, err
 	}
-	if result.WorkspaceID == "" || result.ProfileID == "" ||
-		result.Setup && a.Grant.Level != config.PermissionModeApproveAll {
+	if result.Setup && a.Grant.Level != config.PermissionModeApproveAll {
+		return Check{}, errDenied
+	}
+	if result.WorkspaceID == "" || result.ProfileID == "" {
 		return Check{}, errDenied
 	}
 	return result, nil

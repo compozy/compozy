@@ -252,3 +252,13 @@ func (g *SessionRepo) PruneDelegations(ctx context.Context, cutoff time.Time) ([
 	})
 	return removed, err
 }
+
+// Contact does not invalidate a concurrent worker's conditional write.
+func (g *SessionRepo) TouchTargetDelegation(ctx context.Context, source, id, at string) error {
+	return g.executeWriteQuery(ctx, "record delegation contact", func(ctx context.Context, q *sqlcgen.Queries) error {
+		return q.TouchTargetDelegation(
+			ctx,
+			sqlcgen.TouchTargetDelegationParams{SourceComputerID: source, DelegationID: id, Contact: at},
+		)
+	})
+}

@@ -19,7 +19,7 @@ const (
 
 // SessionPermissionPolicy captures stored permission intent and concrete atoms.
 type SessionPermissionPolicy struct {
-	DelegationApprovals string           `json:"delegation_approvals,omitempty"`
+	DelegationApprovals string           `json:"-"`
 	WorkspacePathsMode  PermissionIntent `json:"workspace_paths_mode,omitempty"`
 	MCPServersMode      PermissionIntent `json:"mcp_servers_mode,omitempty"`
 	ToolsMode           PermissionIntent `json:"tools_mode,omitempty"`
@@ -267,7 +267,7 @@ func EncodeSessionPermissionPolicy(policy SessionPermissionPolicy) (string, erro
 	if err := validateSessionPermissionPolicy(normalized); err != nil {
 		return "", err
 	}
-	data, err := json.Marshal(normalized)
+	data, err := marshalStoredPolicy(normalized)
 	if err != nil {
 		return "", fmt.Errorf("store: marshal session permission policy: %w", err)
 	}
@@ -288,11 +288,22 @@ func DecodeSessionPermissionPolicy(raw string) (SessionPermissionPolicy, error) 
 }
 
 func parseSessionPermissionPolicy(raw string) (SessionPermissionPolicy, error) {
-	var policy SessionPermissionPolicy
+	var policy storedPolicy
 	if trimmed := strings.TrimSpace(raw); trimmed != "" {
 		if err := json.Unmarshal([]byte(trimmed), &policy); err != nil {
 			return SessionPermissionPolicy{}, fmt.Errorf("store: parse session permission policy json: %w", err)
 		}
 	}
-	return policy, nil
+	policy.SessionPermissionPolicy.DelegationApprovals = policy.Approvals
+	return policy.SessionPermissionPolicy, nil
+}
+
+// Only the catalog stores the remote approval ceiling.
+type storedPolicy struct {
+	SessionPermissionPolicy
+	Approvals string `json:"delegation_approvals,omitempty"`
+}
+
+func marshalStoredPolicy(policy SessionPermissionPolicy) ([]byte, error) {
+	return json.Marshal(storedPolicy{policy, policy.DelegationApprovals})
 }

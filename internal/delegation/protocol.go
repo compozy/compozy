@@ -141,10 +141,10 @@ type State struct {
 	AbsentSkills, AbsentMCPServers                               []string
 }
 type Answer struct {
-	Prepared *worktree.SubagentPreparation
-	State    *State
-	Changes  []State
-	Refusal  string
+	Prepared      *worktree.SubagentPreparation
+	State         *State
+	Changes       []State
+	Refusal, Name string
 }
 type Check struct {
 	WorkspaceID, ProfileID, AccountLabel string
@@ -199,6 +199,7 @@ type Journals interface {
 		func(*store.SessionSubagent) error,
 	) error
 	TargetDelegation(context.Context, string, string) (store.TargetDelegation, error)
+	TouchTargetDelegation(context.Context, string, string, string) error
 	TargetDelegations(context.Context) ([]store.TargetDelegation, error)
 	InsertTargetDelegation(context.Context, *store.TargetDelegation) error
 	SaveTargetDelegation(context.Context, *store.TargetDelegation, *store.TargetDelegation) error
