@@ -4,6 +4,14 @@ package contracts
 
 import "time"
 
+// BrowserProfileSummary keeps the public schema name when generators inspect the Go type.
+type BrowserProfileSummary struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Kind        string `json:"kind"`
+	CookieCount int    `json:"cookie_count"`
+}
+
 type BrowserProfilesListParams struct{}
 
 type BrowserProfilesResult struct {
@@ -216,5 +224,3 @@ type CloseFailure struct {
 	Reason  string    `json:"reason,omitempty"`
 	Message string    `json:"message"`
 }
-
-type CloseReason string

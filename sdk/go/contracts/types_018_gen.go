@@ -4,6 +4,13 @@ package contracts
 
 import "encoding/json"
 
+// PanelCause tells why a member stopped or cannot continue. Until is an RFC 3339 time.
+type PanelCause struct {
+	Code   string `json:"code"`
+	Until  string `json:"until,omitempty"`
+	Detail string `json:"detail,omitempty"`
+}
+
 type PanelCommit struct {
 	ID              string `json:"id"`
 	Title           string `json:"title"`
@@ -248,10 +255,3 @@ type PanelPartError struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
 }
-
-// PanelPresentation selects a host layout for a whole panel tree.
-type PanelPresentation string
-
-const (
-	PanelPresentationTeam PanelPresentation = "team"
-)

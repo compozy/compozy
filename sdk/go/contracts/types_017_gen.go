@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+// ModelSourceOptionKind identifies the value shape of an extension-provided model option.
+type ModelSourceOptionKind string
+
+const (
+	ModelSourceOptionKindSelect  ModelSourceOptionKind = "select"
+	ModelSourceOptionKindBoolean ModelSourceOptionKind = "boolean"
+)
+
 // ModelSourceOptionSelection selects one typed option value for a transport binding.
 type ModelSourceOptionSelection struct {
 	ID        string `json:"id"`
@@ -303,11 +311,4 @@ type PanelBlock struct {
 	Truncated       bool                       `json:"truncated,omitzero"`
 	Part            string                     `json:"part,omitempty"`
 	Next            string                     `json:"next,omitempty"`
-}
-
-// PanelCause tells why a member stopped or cannot continue. Until is an RFC 3339 time.
-type PanelCause struct {
-	Code   string `json:"code"`
-	Until  string `json:"until,omitempty"`
-	Detail string `json:"detail,omitempty"`
 }

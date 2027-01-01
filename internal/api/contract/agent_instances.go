@@ -22,7 +22,16 @@ type TriageRemediation struct {
 	SuggestedProviders []string `json:"suggested_providers"`
 }
 
+type AgentInstanceTeam struct {
+	SwarmID string `json:"swarm_id,omitempty"`
+	Live    int64  `json:"live"`
+	Limit   int    `json:"limit"`
+	State   string `json:"state"`
+	Reason  string `json:"reason,omitempty"`
+}
+
 type AgentInstancePayload struct {
+	Team                *AgentInstanceTeam                `json:"team,omitempty"`
 	MonthlyBudget       *AgentInstanceMonthlyBudget       `json:"monthly_budget,omitempty"`
 	GlobalMonthlyBudget *AgentInstanceMonthlyBudget       `json:"global_monthly_budget,omitempty"`
 	AutoMemoryEnabled   bool                              `json:"auto_memory_enabled"`

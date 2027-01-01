@@ -7,6 +7,92 @@ import (
 	"time"
 )
 
+// PanelMark is a daemon API value.
+type PanelMark struct {
+	Lane     string   `json:"lane"`
+	At       int64    `json:"at"`
+	Ref      string   `json:"ref"`
+	ID       string   `json:"id,omitempty"`
+	Label    string   `json:"label,omitempty"`
+	Tone     string   `json:"tone,omitempty"`
+	To       []string `json:"to,omitempty"`
+	Kind     string   `json:"kind,omitempty"`
+	Headline string   `json:"headline,omitempty"`
+	ReplyTo  int64    `json:"reply_to,omitzero"`
+	Part     string   `json:"part,omitempty"`
+}
+
+// PanelMedia is a daemon API value.
+type PanelMedia struct {
+	Asset   string `json:"asset"`
+	Caption string `json:"caption,omitempty"`
+	Meta    string `json:"meta,omitempty"`
+	Ref     string `json:"ref,omitempty"`
+	Time    string `json:"time,omitempty"`
+}
+
+// PanelMediaSeries is a daemon API value.
+type PanelMediaSeries struct {
+	ID        string       `json:"id"`
+	Title     string       `json:"title"`
+	Items     []PanelMedia `json:"items"`
+	Originals []string     `json:"originals,omitempty"`
+}
+
+// PanelMetric is a daemon API value.
+type PanelMetric struct {
+	Label string          `json:"label"`
+	Value json.RawMessage `json:"value"`
+	Hint  string          `json:"hint,omitempty"`
+	ID    string          `json:"id,omitempty"`
+}
+
+// PanelMilestone is a daemon API value.
+type PanelMilestone struct {
+	ID    string `json:"id"`
+	Lane  string `json:"lane"`
+	At    int64  `json:"at"`
+	Label string `json:"label"`
+	Code  string `json:"code,omitempty"`
+}
+
+// PanelNode is a daemon API value.
+type PanelNode struct {
+	ID         string     `json:"id"`
+	Title      string     `json:"title"`
+	ShortLabel string     `json:"short_label,omitempty"`
+	SessionID  string     `json:"session_id,omitempty"`
+	Subtitle   string     `json:"subtitle,omitempty"`
+	Group      string     `json:"group,omitempty"`
+	Status     string     `json:"status,omitempty"`
+	Owner      string     `json:"owner,omitempty"`
+	Badge      *int       `json:"badge,omitempty"`
+	Critical   bool       `json:"critical,omitzero"`
+	Meta       string     `json:"meta,omitempty"`
+	Detail     string     `json:"detail,omitempty"`
+	Link       *PanelLink `json:"link,omitempty"`
+}
+
+// PanelOpenRequest is a daemon API value.
+type PanelOpenRequest struct {
+	AttachmentToken string   `json:"attachment_token"`
+	HostID          string   `json:"host_id,omitempty"`
+	ProtocolVersion int      `json:"protocol_version,omitzero"`
+	Capabilities    []string `json:"capabilities,omitempty"`
+	Blocks          []string `json:"blocks,omitempty"`
+}
+
+// PanelOpenResponse is a daemon API value.
+type PanelOpenResponse struct {
+	ViewSession  string                `json:"view_session"`
+	StreamToken  string                `json:"stream_token"`
+	LastEventSeq int64                 `json:"last_event_seq,omitempty"`
+	Revision     string                `json:"revision"`
+	FirstFrame   ViewFrame             `json:"first_frame"`
+	Capabilities PanelHostCapabilities `json:"capabilities"`
+	Missing      []string              `json:"missing,omitempty"`
+}
+
 // PanelPart is a daemon API value.
 type PanelPart struct {
 	Ref    string          `json:"ref"`
@@ -277,6 +363,12 @@ type PendingLogin struct {
 // PendingPhase is a daemon API value.
 type PendingPhase string
 
+// Permission is a daemon API value.
+type Permission struct {
+	Name    string `json:"name"`
+	Granted bool   `json:"granted"`
+}
+
 // PermissionDailyRollupPayload is a daemon API value.
 type PermissionDailyRollupPayload struct {
 	Day       string `json:"day"`
@@ -309,6 +401,12 @@ type PermissionIntent string
 // PermissionMode is a daemon API value.
 type PermissionMode string
 
+// PermissionRequest is a daemon API value.
+type PermissionRequest struct {
+	AppID  string `json:"app_id"`
+	Access string `json:"access"`
+}
+
 // PermissionRollupResponse is a daemon API value.
 type PermissionRollupResponse struct {
 	Since   time.Time                      `json:"since"`
@@ -333,12 +431,6 @@ type PickFilesEffect struct {
 	Directories bool `json:"directories,omitempty"`
 }
 
-// PlanAgentImportRequest is a daemon API value.
-type PlanAgentImportRequest struct {
-	SourceID string `json:"source_id"`
-	Name     string `json:"name,omitempty"`
-}
-
 // Precheck is a daemon API value.
 type Precheck struct {
 	Kind       string          `json:"kind"`
@@ -353,93 +445,4 @@ type Predicate struct {
 	Operator PredicateOperator `json:"operator,omitempty"`
 	Value    any               `json:"value"`
 	Reason   string            `json:"reason,omitempty"`
-}
-
-// PredicateOperator is a daemon API value.
-type PredicateOperator string
-
-// PreviewProposal is a daemon API value.
-type PreviewProposal struct {
-	Title    string   `json:"title"`
-	Body     string   `json:"body"`
-	ItemKeys []string `json:"item_keys,omitempty"`
-}
-
-// ProcessesResponse is a daemon API value.
-type ProcessesResponse struct {
-	Supported bool                         `json:"supported"`
-	ScannedAt time.Time                    `json:"scanned_at"`
-	Groups    []SessionProcessGroupPayload `json:"groups"`
-}
-
-// Profile is a daemon API value.
-type Profile struct {
-	ID                     string                         `json:"id"`
-	Name                   string                         `json:"name"`
-	Color                  string                         `json:"color"`
-	Icon                   *string                        `json:"icon"`
-	Emoji                  *string                        `json:"emoji"`
-	State                  string                         `json:"state"`
-	CreatedAt              time.Time                      `json:"created_at"`
-	ArchivedAt             *time.Time                     `json:"archived_at,omitempty"`
-	WorkItems              int                            `json:"work_items,omitzero"`
-	NeedsSetup             bool                           `json:"needs_setup,omitzero"`
-	CredentialRequirements []ProfileCredentialRequirement `json:"credential_requirements,omitempty"`
-}
-
-// ProfileClearResult is a daemon API value.
-type ProfileClearResult struct {
-	ID           string   `json:"id"`
-	Deleted      bool     `json:"deleted"`
-	Cleared      bool     `json:"cleared"`
-	AffectedTabs int      `json:"affected_tabs"`
-	ClosedTabs   int      `json:"closed_tabs"`
-	Blockers     []string `json:"blockers"`
-	Partial      bool     `json:"partial"`
-}
-
-// ProfileCredentialRequirement is a daemon API value.
-type ProfileCredentialRequirement struct {
-	Provider        string `json:"provider"`
-	Slot            string `json:"slot"`
-	SourceExtension string `json:"source_extension"`
-	Missing         bool   `json:"missing"`
-}
-
-// ProfileFolderRef is a daemon API value.
-type ProfileFolderRef struct {
-	WorkspaceID   string `json:"workspace_id"`
-	WorkspaceName string `json:"workspace"`
-	Path          string `json:"path"`
-}
-
-// ProfileLens is a daemon API value.
-type ProfileLens struct {
-	ID   ProfileLensID `json:"profile_lens_id"`
-	Name string        `json:"profile_name"`
-}
-
-// ProfileLensID is a daemon API value.
-type ProfileLensID string
-
-// ProfileOperation is a daemon API value.
-type ProfileOperation struct {
-	ID      string `json:"id"`
-	Kind    string `json:"kind"`
-	Profile string `json:"profile"`
-	Status  string `json:"status"`
-	Step    string `json:"step"`
-	Error   string `json:"error,omitempty"`
-}
-
-// ProfilePlacement is a daemon API value.
-type ProfilePlacement struct {
-	Extension string `json:"extension"`
-	Resource  string `json:"resource"`
-	Profile   string `json:"profile"`
-}
-
-// ProfilePlanRequest is a daemon API value.
-type ProfilePlanRequest struct {
-	PlanRevision string `json:"plan_revision"`
 }

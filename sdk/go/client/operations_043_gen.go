@@ -5,8 +5,336 @@ package client
 import (
 	"context"
 	"net/url"
+	"strconv"
 	"strings"
 )
+
+// ReadSessionPanel Read a session panel as data Experimental: pin the exact SDK version.
+func (c *Client) ReadSessionPanel(ctx context.Context, params ReadSessionPanelParams) (*PanelReadResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{panel}", url.PathEscape(params.Panel))
+	query := url.Values{}
+	if params.Tab != nil {
+		query.Set("tab", *params.Tab)
+	}
+	if params.After != nil {
+		query.Set("after", strconv.FormatInt(*params.After, 10))
+	}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.Part != nil {
+		query.Set("part", *params.Part)
+	}
+	if params.Cursor != nil {
+		query.Set("cursor", *params.Cursor)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out PanelReadResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ReadSessionTranscriptImageParams carries the path, query, and header parameters.
+type ReadSessionTranscriptImageParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Digest      string  `url:"digest"`
+	ToolCallID  string  `url:"tool_call_id"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
+// ReadSessionTranscriptImage Read one image of a tool output that a transcript page references
+func (c *Client) ReadSessionTranscriptImage(ctx context.Context, params ReadSessionTranscriptImageParams) (*[]byte, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/images/{digest}"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{digest}", url.PathEscape(params.Digest))
+	query := url.Values{}
+	query.Set("tool_call_id", params.ToolCallID)
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out []byte
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "*/*"); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ReadSessionTranscriptToolParams carries the path, query, and header parameters.
+type ReadSessionTranscriptToolParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	ToolCallID  string  `url:"tool_call_id"`
+	EntryID     string  `url:"entry_id"`
+	ToolImages  *string `url:"tool_images"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
+// ReadSessionTranscriptTool Read one complete tool call and its transcript revision
+func (c *Client) ReadSessionTranscriptTool(ctx context.Context, params ReadSessionTranscriptToolParams) (*ToolDetail, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/tools/{tool_call_id}"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{tool_call_id}", url.PathEscape(params.ToolCallID))
+	query := url.Values{}
+	query.Set("entry_id", params.EntryID)
+	if params.ToolImages != nil {
+		query.Set("tool_images", *params.ToolImages)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ToolDetail
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ReadTerminalParams carries the path, query, and header parameters.
+type ReadTerminalParams struct {
+	WorkspaceID    string  `url:"workspace_id"`
+	ID             string  `url:"id"`
+	View           *string `url:"view"`
+	MaxBytes       *int    `url:"max_bytes"`
+	Grep           *string `url:"grep"`
+	SinceSeq       *string `url:"since_seq"`
+	From           *int    `url:"from"`
+	To             *int    `url:"to"`
+	IncludeModes   *bool   `url:"include_modes"`
+	IncludeContext *bool   `url:"include_context"`
+	Profile        *string `url:"profile"`
+}
+
+// ReadTerminal Read bounded untrusted terminal output
+func (c *Client) ReadTerminal(ctx context.Context, params ReadTerminalParams) (*TerminalReadResponse, error) {
+	path := "/api/workspaces/{workspace_id}/terminals/{id}/read"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.View != nil {
+		query.Set("view", *params.View)
+	}
+	if params.MaxBytes != nil {
+		query.Set("max_bytes", strconv.Itoa(*params.MaxBytes))
+	}
+	if params.Grep != nil {
+		query.Set("grep", *params.Grep)
+	}
+	if params.SinceSeq != nil {
+		query.Set("since_seq", *params.SinceSeq)
+	}
+	if params.From != nil {
+		query.Set("from", strconv.Itoa(*params.From))
+	}
+	if params.To != nil {
+		query.Set("to", strconv.Itoa(*params.To))
+	}
+	if params.IncludeModes != nil {
+		query.Set("include_modes", strconv.FormatBool(*params.IncludeModes))
+	}
+	if params.IncludeContext != nil {
+		query.Set("include_context", strconv.FormatBool(*params.IncludeContext))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out TerminalReadResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ReadToolArtifactParams carries the path, query, and header parameters.
+type ReadToolArtifactParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	ArtifactID  string  `url:"artifact_id"`
+	Offset      *int64  `url:"offset"`
+	Limit       *int64  `url:"limit"`
+	Profile     *string `url:"profile"`
+}
+
+// ReadToolArtifact Read one retained oversized tool-result page
+func (c *Client) ReadToolArtifact(ctx context.Context, params ReadToolArtifactParams) (*ToolArtifactPageResponse, error) {
+	path := "/api/workspaces/{workspace_id}/tool-artifacts/{artifact_id}"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{artifact_id}", url.PathEscape(params.ArtifactID))
+	query := url.Values{}
+	if params.Offset != nil {
+		query.Set("offset", strconv.FormatInt(*params.Offset, 10))
+	}
+	if params.Limit != nil {
+		query.Set("limit", strconv.FormatInt(*params.Limit, 10))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ToolArtifactPageResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ReadVoiceLocalModelFileParams carries the path, query, and header parameters.
+type ReadVoiceLocalModelFileParams struct {
+	File string `url:"file"`
+}
+
+// ReadVoiceLocalModelFile Serve one verified file of the on-device dictation model
+func (c *Client) ReadVoiceLocalModelFile(ctx context.Context, params ReadVoiceLocalModelFileParams) (*[]byte, error) {
+	path := "/api/voice/local-model/files/{file}"
+	path = strings.ReplaceAll(path, "{file}", url.PathEscape(params.File))
+	var out []byte
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "*/*"); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ReadWorktreeFileBytesParams carries the path, query, and header parameters.
+type ReadWorktreeFileBytesParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	WorktreeID  string  `url:"worktree_id"`
+	Path        string  `url:"path"`
+	Download    *bool   `url:"download"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
+// ReadWorktreeFileBytes Stream worktree file bytes
+func (c *Client) ReadWorktreeFileBytes(ctx context.Context, params ReadWorktreeFileBytesParams) (*[]byte, error) {
+	path := "/api/workspaces/{workspace_id}/worktrees/{worktree_id}/files/raw/{path}"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{worktree_id}", url.PathEscape(params.WorktreeID))
+	path = strings.ReplaceAll(path, "{path}", url.PathEscape(params.Path))
+	query := url.Values{}
+	if params.Download != nil {
+		query.Set("download", strconv.FormatBool(*params.Download))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out []byte
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "*/*"); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// RebuildSessionSearchIndex Delete the text index and build it again from the stored sessions
+func (c *Client) RebuildSessionSearchIndex(ctx context.Context) (*SessionSearchIndexStatus, error) {
+	path := "/api/sessions/search/index/rebuild"
+	var out SessionSearchIndexStatus
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// RecheckProviderProxyAccountParams carries the path, query, and header parameters.
+type RecheckProviderProxyAccountParams struct {
+	AccountID string `url:"account_id"`
+}
+
+// RecheckProviderProxyAccount Recheck one provider proxy account (experimental) Experimental: pin the exact SDK version.
+func (c *Client) RecheckProviderProxyAccount(ctx context.Context, params RecheckProviderProxyAccountParams) (*ProviderProxyStatus, error) {
+	path := "/api/provider-proxy/accounts/{account_id}/recheck"
+	path = strings.ReplaceAll(path, "{account_id}", url.PathEscape(params.AccountID))
+	var out ProviderProxyStatus
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ReconfirmPeerComputerMoveParams carries the path, query, and header parameters.
+type ReconfirmPeerComputerMoveParams struct {
+	MoveID string `url:"move_id"`
+}
+
+// ReconfirmPeerComputerMove Computer move peer operation. Required scopes: sessions:operate, terminal:operate, files:write Experimental: pin the exact SDK version.
+func (c *Client) ReconfirmPeerComputerMove(ctx context.Context, params ReconfirmPeerComputerMoveParams, body ReconfirmRequest) (*Journal, error) {
+	path := "/api/session-moves/peer/{move_id}/reconfirm"
+	path = strings.ReplaceAll(path, "{move_id}", url.PathEscape(params.MoveID))
+	var out Journal
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// RecordClientPerformance Record a local batch of Web timings or desktop process samples
+func (c *Client) RecordClientPerformance(ctx context.Context, body ClientPerformanceRequest) error {
+	path := "/api/client-performance"
+	return c.doContent(ctx, "POST", path, nil, body, nil, "", "")
+}
+
+// RecordCmdPaletteUsageParams carries the path, query, and header parameters.
+type RecordCmdPaletteUsageParams struct {
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
+// RecordCmdPaletteUsage Record command palette usage
+func (c *Client) RecordCmdPaletteUsage(ctx context.Context, params RecordCmdPaletteUsageParams, body CmdPaletteUsageRequest) error {
+	path := "/api/cmd-palette/usage"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	return c.doContent(ctx, "POST", path, nil, body, nil, "", "")
+}
+
+// RecoverCheckoutRewindParams carries the path, query, and header parameters.
+type RecoverCheckoutRewindParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+}
 
 // RecoverCheckoutRewind Acknowledge inspected records with the recovery token and report refs pending cleanup
 func (c *Client) RecoverCheckoutRewind(ctx context.Context, params RecoverCheckoutRewindParams, body CheckoutRewindRecoverRequest) (*CheckoutRewindRecoverResponse, error) {
@@ -116,315 +444,4 @@ func (c *Client) RefreshProviderUsage(ctx context.Context, params RefreshProvide
 type RefreshSessionPullRequestParams struct {
 	SessionID string  `url:"session_id"`
 	Profile   *string `url:"profile"`
-}
-
-// RefreshSessionPullRequest Refresh a session pull request
-func (c *Client) RefreshSessionPullRequest(ctx context.Context, params RefreshSessionPullRequestParams) (*SessionPullRequestResponse, error) {
-	path := "/api/sessions/{session_id}/pull-request/refresh"
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionPullRequestResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// RefreshSessionSoulParams carries the path, query, and header parameters.
-type RefreshSessionSoulParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
-}
-
-// RefreshSessionSoul Refresh an idle session's Soul snapshot through body-level CAS
-func (c *Client) RefreshSessionSoul(ctx context.Context, params RefreshSessionSoulParams, body SessionSoulRefreshRequest) (*AgentSoulPayload, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/soul/refresh"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentSoulPayload
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// RefreshSessionWorkLinkParams carries the path, query, and header parameters.
-type RefreshSessionWorkLinkParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
-}
-
-// RefreshSessionWorkLink Ask the forge again about one linked item
-func (c *Client) RefreshSessionWorkLink(ctx context.Context, params RefreshSessionWorkLinkParams, body SessionWorkLinkRequest) (*SessionLinkedWorkResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/links/refresh"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionLinkedWorkResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// RegisterWindowManagerClientParams carries the path, query, and header parameters.
-type RegisterWindowManagerClientParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	Profile     *string `url:"profile"`
-}
-
-// RegisterWindowManagerClient Register a window-manager client view
-func (c *Client) RegisterWindowManagerClient(ctx context.Context, params RegisterWindowManagerClientParams, body WindowManagerClientRegistration) (*WindowManagerClientView, error) {
-	path := "/api/workspaces/{workspace_id}/window-manager/clients"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out WindowManagerClientView
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// RejectAgentSkillReviewParams carries the path, query, and header parameters.
-type RejectAgentSkillReviewParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// RejectAgentSkillReview Decide a skill review as the operator (experimental)
-func (c *Client) RejectAgentSkillReview(ctx context.Context, params RejectAgentSkillReviewParams, body AgentSkillReviewDecisionRequest) (*AgentSkillReviewResponse, error) {
-	path := "/api/agent-skill-reviews/{id}/reject"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentSkillReviewResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// RejectTerminalInputRequestParams carries the path, query, and header parameters.
-type RejectTerminalInputRequestParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	ID          string  `url:"id"`
-	RequestID   string  `url:"request_id"`
-	Profile     *string `url:"profile"`
-}
-
-// RejectTerminalInputRequest Reject one terminal input request
-func (c *Client) RejectTerminalInputRequest(ctx context.Context, params RejectTerminalInputRequestParams, body TerminalRejectInputRequest) (*TerminalInputRejectResponse, error) {
-	path := "/api/workspaces/{workspace_id}/terminals/{id}/input-requests/{request_id}/reject"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	path = strings.ReplaceAll(path, "{request_id}", url.PathEscape(params.RequestID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TerminalInputRejectResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ReleaseAgentInstanceProposalKindParams carries the path, query, and header parameters.
-type ReleaseAgentInstanceProposalKindParams struct {
-	ID      string  `url:"id"`
-	Kind    string  `url:"kind"`
-	Profile *string `url:"profile"`
-}
-
-// ReleaseAgentInstanceProposalKind End the hold on a proposal kind
-func (c *Client) ReleaseAgentInstanceProposalKind(ctx context.Context, params ReleaseAgentInstanceProposalKindParams) (*AgentInstanceProposalKindsResponse, error) {
-	path := "/api/agent-instances/{id}/proposal-kinds/{kind}/release"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	path = strings.ReplaceAll(path, "{kind}", url.PathEscape(params.Kind))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentInstanceProposalKindsResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ReleaseAgentInstanceSuspiciousContentParams carries the path, query, and header parameters.
-type ReleaseAgentInstanceSuspiciousContentParams struct {
-	ID      string  `url:"id"`
-	ItemID  string  `url:"item_id"`
-	Profile *string `url:"profile"`
-}
-
-// ReleaseAgentInstanceSuspiciousContent Release the stored text once or dismiss the item (operator only)
-func (c *Client) ReleaseAgentInstanceSuspiciousContent(ctx context.Context, params ReleaseAgentInstanceSuspiciousContentParams, body SuspiciousContentReleaseRequest) (*SuspiciousContentReleaseResponse, error) {
-	path := "/api/agent-instances/{id}/suspicious-content/{item_id}/release"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	path = strings.ReplaceAll(path, "{item_id}", url.PathEscape(params.ItemID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SuspiciousContentReleaseResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ReleaseCheckoutParams carries the path, query, and header parameters.
-type ReleaseCheckoutParams struct {
-	SessionID string `url:"session_id"`
-}
-
-// ReleaseCheckout Release a retained worktree after review
-func (c *Client) ReleaseCheckout(ctx context.Context, params ReleaseCheckoutParams, body ReleaseCheckoutRequest) (*ReleaseCheckoutResponse, error) {
-	path := "/api/sessions/{session_id}/release-checkout"
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	var out ReleaseCheckoutResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ReloadDevExtensionParams carries the path, query, and header parameters.
-type ReloadDevExtensionParams struct {
-	Name      string  `url:"name"`
-	Workspace *string `url:"workspace"`
-	Profile   *string `url:"profile"`
-}
-
-// ReloadDevExtension Reload a workspace extension from an immutable generation
-func (c *Client) ReloadDevExtension(ctx context.Context, params ReloadDevExtensionParams, body ReloadExtensionRequest) (*ExtensionResponse, error) {
-	path := "/api/extensions/{name}/reload"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	if params.Workspace != nil {
-		query.Set("workspace", *params.Workspace)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out ExtensionResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ReloadSettings Reconcile config.toml with the daemon active generation
-func (c *Client) ReloadSettings(ctx context.Context) (*SettingsApplyResponse, error) {
-	path := "/api/settings/reload"
-	var out SettingsApplyResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// RemoveAgentInstanceAlwaysAskParams carries the path, query, and header parameters.
-type RemoveAgentInstanceAlwaysAskParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// RemoveAgentInstanceAlwaysAsk Remove an operator decision rule
-func (c *Client) RemoveAgentInstanceAlwaysAsk(ctx context.Context, params RemoveAgentInstanceAlwaysAskParams, body AgentInstanceAlwaysAskRequest) (*AgentInstanceAlwaysAskResponse, error) {
-	path := "/api/agent-instances/{id}/always-ask"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentInstanceAlwaysAskResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// RemoveAgentMemoryParams carries the path, query, and header parameters.
-type RemoveAgentMemoryParams struct {
-	Name      string  `url:"name"`
-	Workspace *string `url:"workspace"`
-	Profile   *string `url:"profile"`
-}
-
-// RemoveAgentMemory Remove matching memory entries (experimental) Experimental: pin the exact SDK version.
-func (c *Client) RemoveAgentMemory(ctx context.Context, params RemoveAgentMemoryParams, body AgentMemoryRemoveRequest) (*AgentMemoryRemoveResponse, error) {
-	path := "/api/agents/{name}/memory/entries"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	if params.Workspace != nil {
-		query.Set("workspace", *params.Workspace)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentMemoryRemoveResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// RemoveComputerParams carries the path, query, and header parameters.
-type RemoveComputerParams struct {
-	ID        string `url:"id"`
-	Unlink    *bool  `url:"unlink"`
-	Uninstall *bool  `url:"uninstall"`
 }

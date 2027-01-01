@@ -7,19 +7,6 @@ import (
 	"time"
 )
 
-// BrowserServersResult is a daemon API value.
-type BrowserServersResult struct {
-	NextCursor string          `json:"next_cursor,omitempty"`
-	Total      int             `json:"total,omitempty"`
-	Servers    []DevServerInfo `json:"servers"`
-}
-
-// BrowserSessionRequest is a daemon API value.
-type BrowserSessionRequest struct {
-	Code         string `json:"code"`
-	CodeVerifier string `json:"code_verifier"`
-}
-
 // BrowserSessionResponse is a daemon API value.
 type BrowserSessionResponse struct {
 	SessionID string  `json:"session_id"`
@@ -112,13 +99,6 @@ type CancelComputerMoveResponse struct {
 // CancelWorktreeExitActionRequest is a daemon API value.
 type CancelWorktreeExitActionRequest struct {
 	OperationID string `json:"op_id"`
-}
-
-// Candidate is a daemon API value.
-type Candidate struct {
-	ID      string `json:"id"`
-	Product string `json:"product"`
-	Name    string `json:"name"`
 }
 
 // Case is a daemon API value.
@@ -444,4 +424,19 @@ type CaseState struct {
 	ID              string `json:"id"`
 	State           string `json:"state"`
 	WorkingSessions int    `json:"working_sessions,omitempty"`
+}
+
+// CaseStated is a daemon API value.
+type CaseStated struct {
+	Kind string `json:"kind"`
+	By   string `json:"by"`
+	At   string `json:"at"`
+	Note string `json:"note,omitempty"`
+}
+
+// CaseStatedResult is a daemon API value.
+type CaseStatedResult struct {
+	Created bool         `json:"created"`
+	Outcome *CaseOutcome `json:"outcome"`
+	Case    CaseState    `json:"case"`
 }

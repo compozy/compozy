@@ -4,19 +4,6 @@ package client
 
 import "time"
 
-// AgentInstanceProposalSource is a daemon API value.
-type AgentInstanceProposalSource struct {
-	SourceID   string `json:"source_id,omitempty"`
-	SourceRef  string `json:"source_ref,omitempty"`
-	ItemKey    string `json:"item_key,omitempty"`
-	URL        string `json:"url,omitempty"`
-	Kind       string `json:"kind"`
-	EventID    string `json:"event_id"`
-	TriggerID  string `json:"trigger_id"`
-	RunID      string `json:"run_id"`
-	ReceivedAt string `json:"received_at"`
-}
-
 // AgentInstanceReportPayload is a daemon API value.
 type AgentInstanceReportPayload struct {
 	Gap              string                     `json:"gap,omitempty"`
@@ -90,6 +77,15 @@ type AgentInstanceSeenResponse struct {
 type AgentInstanceSnoozeRequest struct {
 	Proposal *int   `json:"proposal"`
 	Until    string `json:"until"`
+}
+
+// AgentInstanceTeam is a daemon API value.
+type AgentInstanceTeam struct {
+	SwarmID string `json:"swarm_id,omitempty"`
+	Live    int64  `json:"live"`
+	Limit   int    `json:"limit"`
+	State   string `json:"state"`
+	Reason  string `json:"reason,omitempty"`
 }
 
 // AgentInstanceUnsnoozeResponse is a daemon API value.
@@ -442,4 +438,10 @@ type AgentSkillBaseFile struct {
 type AgentSkillDraftFile struct {
 	Path    string `json:"path"`
 	Content string `json:"content"`
+}
+
+// AgentSkillFileChange is a daemon API value.
+type AgentSkillFileChange struct {
+	Path   string `json:"path"`
+	Change string `json:"change"`
 }

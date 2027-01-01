@@ -19,6 +19,7 @@ type configOverlay struct {
 	Desktop          *desktopOverlay            `toml:"desktop"`
 	Attention        attentionOverlay           `toml:"attention"`
 	WindowManager    windowManagerOverlay       `toml:"window_manager"`
+	NativeApps       *nativeAppsOverlay         `toml:"native_apps"`
 	Browser          browserOverlay             `toml:"browser"`
 	Terminal         terminalOverlay            `toml:"terminal"`
 	CmdPalette       cmdPaletteOverlay          `toml:"cmd_palette"`
@@ -84,6 +85,9 @@ func (o *configOverlay) Apply(dst *Config) error {
 	}
 	o.Attention.Apply(&dst.Attention)
 	o.WindowManager.Apply(&dst.WindowManager)
+	if o.NativeApps != nil {
+		o.NativeApps.apply(&dst.NativeApps)
+	}
 	o.Browser.Apply(&dst.Browser)
 	o.Terminal.Apply(&dst.Terminal)
 	o.CmdPalette.Apply(&dst.CmdPalette)

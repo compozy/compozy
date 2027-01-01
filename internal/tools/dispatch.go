@@ -334,7 +334,7 @@ func (r *RuntimeRegistry) invokeDispatchTarget(
 		if confirm != nil {
 			defer func() {
 				if callErr == nil {
-					callErr = confirmAutomationEffect(ctx, confirm, result)
+					callErr = confirmAutomationEffect(ctx, patchedReq.ToolID, confirm, result)
 				}
 			}()
 		}
@@ -392,6 +392,9 @@ func (r *RuntimeRegistry) invokeDispatchTarget(
 }
 
 func normalizeCallRequest(scope Scope, req CallRequest) (CallRequest, error) {
+	if req.ToolID == ToolIDNativeAppAct {
+		req.SensitiveInputFields = append(req.SensitiveInputFields, "text")
+	}
 	if err := bindCallScopeField(req.ToolID, callScopeFieldProfileID, scope.ProfileID, &req.ProfileID); err != nil {
 		return CallRequest{}, err
 	}

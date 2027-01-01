@@ -236,7 +236,7 @@ func prepareChildRuntime(ctx context.Context, c call, m *addIntent) error {
 		if err != nil {
 			return err
 		}
-		runtime = effectiveSelection(session.Runtime)
+		runtime = memberSelection(&session)
 		if runtime == nil {
 			return invalid(fieldRuntime, "the caller has no resolved runtime; specify a runtime explicitly")
 		}
@@ -261,16 +261,20 @@ func effectiveSelection(selection contracts.SessionRuntimePayload) *contracts.Pr
 func settleChildError(ctx context.Context, c call, m *addIntent, err error) error {
 	code, _ := hostError(err)
 	rpc, isRPC := errors.AsType[*sdk.RPCError](err)
+	refusal := instanceRefusal(code, err)
 	switch {
 	case code == "invocation_not_found" || !isRPC:
 		return err
-	case code == codeRuntimeUnavailable || code == codeParentPolicyRestricted ||
+	case refusal != nil || code == codeRuntimeUnavailable || code == codeParentPolicyRestricted ||
 		code == "workspace_not_git_backed" || rpc.Code == -32602:
 		if code == "" {
 			code = "child_create_failed"
 		}
 		_, cleanupErr := c.db.ExecContext(ctx, `UPDATE members SET state = 'add_failed', last_provider_error = ?
 			WHERE swarm_id = ? AND name = ? AND state = 'adding'`, code, m.actor.swarmID, m.Name)
+		if refusal != nil {
+			return errors.Join(refusal, cleanupErr)
+		}
 		return errors.Join(addFailure(code), cleanupErr)
 	default:
 		return err
@@ -278,6 +282,9 @@ func settleChildError(ctx context.Context, c call, m *addIntent, err error) erro
 }
 
 func addFailure(code string) error {
+	if refusal := instanceRefusal(code, nil); refusal != nil {
+		return refusal
+	}
 	switch code {
 	case codeRuntimeUnavailable:
 		return failure(code, "The requested member runtime is unavailable.", nil)

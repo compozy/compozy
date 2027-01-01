@@ -7,11 +7,6 @@ import (
 	"time"
 )
 
-// CreateSessionFolderRequest is a daemon API value.
-type CreateSessionFolderRequest struct {
-	Name string `json:"name"`
-}
-
 // CreateSessionRequest is a daemon API value.
 type CreateSessionRequest struct {
 	Computer          string                     `json:"computer,omitempty"`

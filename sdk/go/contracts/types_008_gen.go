@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+// ContextCompactionPatch annotates observed compaction.
+type ContextCompactionPatch struct {
+	Labels map[string]string `json:"labels,omitempty"`
+}
+
 // ContextCompactionPayload is shared by context compaction hooks.
 type ContextCompactionPayload struct {
 	Event           HookEvent `json:"event"`
@@ -277,10 +282,4 @@ type DescribeProfileCredential struct {
 type DescribeProfileDefaults struct {
 	Agent    string `json:"agent,omitempty"`
 	Provider string `json:"provider,omitempty"`
-}
-
-// DescribeResourcePath binds one static resource path to every profile or one named profile.
-type DescribeResourcePath struct {
-	Path    string `json:"path"`
-	Profile string `json:"profile,omitempty"`
 }

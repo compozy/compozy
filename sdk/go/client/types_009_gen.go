@@ -4,18 +4,6 @@ package client
 
 import "time"
 
-// ComputerMoveRuntime is a daemon API value.
-type ComputerMoveRuntime struct {
-	Provider string `json:"provider"`
-	Model    string `json:"model"`
-	Fallback bool   `json:"fallback"`
-}
-
-// ComputerMoveSetup is a daemon API value.
-type ComputerMoveSetup struct {
-	State string `json:"state"`
-}
-
 // ComputerMoveSourceInput is a daemon API value.
 type ComputerMoveSourceInput struct {
 	Computer  string `json:"computer"`
@@ -445,5 +433,10 @@ type CreateLoopRequest struct {
 // CreateProfileRequest is a daemon API value.
 type CreateProfileRequest struct {
 	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// CreateSessionFolderRequest is a daemon API value.
+type CreateSessionFolderRequest struct {
 	Name string `json:"name"`
 }

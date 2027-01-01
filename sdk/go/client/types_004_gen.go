@@ -4,12 +4,6 @@ package client
 
 import "time"
 
-// AgentSkillFileChange is a daemon API value.
-type AgentSkillFileChange struct {
-	Path   string `json:"path"`
-	Change string `json:"change"`
-}
-
 // AgentSkillInstallConflictPayload is a daemon API value.
 type AgentSkillInstallConflictPayload struct {
 	OpID         string     `json:"op_id"`
@@ -317,6 +311,14 @@ type AnnotationStroke struct {
 	Segments []QuadraticSegment
 }
 
+// App is a daemon API value.
+type App struct {
+	AppID       string `json:"app_id"`
+	DisplayName string `json:"display_name"`
+	Access      string `json:"access,omitempty"`
+	Refusal     string `json:"refusal,omitempty"`
+}
+
 // AppTokenIssuedResponse is a daemon API value.
 type AppTokenIssuedResponse struct {
 	AppToken AppTokenPayload `json:"app_token"`
@@ -348,12 +350,6 @@ type AppTokenRevokeResponse struct {
 // AppTokensResponse is a daemon API value.
 type AppTokensResponse struct {
 	AppTokens []AppTokenPayload `json:"app_tokens"`
-}
-
-// ApplyAgentImportRequest is a daemon API value.
-type ApplyAgentImportRequest struct {
-	Digest    string   `json:"digest"`
-	Selection []string `json:"selection"`
 }
 
 // Approval is a daemon API value.
@@ -447,3 +443,15 @@ type Argument struct {
 
 // ArgumentType is a daemon API value.
 type ArgumentType string
+
+// ArtifactAvailability is a daemon API value.
+type ArtifactAvailability string
+
+// ArtifactRef is a daemon API value.
+type ArtifactRef struct {
+	URI      string `json:"uri"`
+	Name     string `json:"name,omitempty"`
+	MIMEType string `json:"mime_type,omitempty"`
+	Bytes    int64  `json:"bytes,omitempty"`
+	SHA256   string `json:"sha256,omitempty"`
+}

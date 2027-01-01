@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// State is the lifecycle state of a managed runtime session.
+type State string
+
 type SteerDeliveryMode string
 
 const (
@@ -248,26 +251,4 @@ type TaskRecoveredPayload struct {
 	Reason         string    `json:"reason,omitempty"`
 	Note           string    `json:"note,omitempty"`
 	At             time.Time `json:"at,omitzero"`
-}
-
-// TaskStatusChangedPayload is delivered after a task status transition is committed.
-type TaskStatusChangedPayload struct {
-	Event          HookEvent `json:"event"`
-	Timestamp      time.Time `json:"timestamp"`
-	ProfileID      string    `json:"profile_id,omitempty"`
-	TaskID         string    `json:"task_id,omitempty"`
-	ParentTaskID   string    `json:"parent_task_id,omitempty"`
-	WorkspaceID    string    `json:"workspace_id,omitempty"`
-	WorkflowID     string    `json:"workflow_id,omitempty"`
-	AgentName      string    `json:"agent_name,omitempty"`
-	ActorKind      string    `json:"actor_kind,omitempty"`
-	ActorID        string    `json:"actor_id,omitempty"`
-	OriginKind     string    `json:"origin_kind,omitempty"`
-	OriginRef      string    `json:"origin_ref,omitempty"`
-	TaskStatus     string    `json:"task_status,omitempty"`
-	RunID          string    `json:"run_id,omitempty"`
-	ReleaseReason  string    `json:"release_reason,omitempty"`
-	ClaimTokenHash string    `json:"claim_token_hash,omitempty"`
-	FromStatus     string    `json:"from_status"`
-	ToStatus       string    `json:"to_status"`
 }

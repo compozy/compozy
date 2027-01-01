@@ -4,21 +4,6 @@ package client
 
 import "time"
 
-// CaseStated is a daemon API value.
-type CaseStated struct {
-	Kind string `json:"kind"`
-	By   string `json:"by"`
-	At   string `json:"at"`
-	Note string `json:"note,omitempty"`
-}
-
-// CaseStatedResult is a daemon API value.
-type CaseStatedResult struct {
-	Created bool         `json:"created"`
-	Outcome *CaseOutcome `json:"outcome"`
-	Case    CaseState    `json:"case"`
-}
-
 // CaseStep is a daemon API value.
 type CaseStep struct {
 	ID              string         `json:"id"`
@@ -216,13 +201,13 @@ type CheckInProposalSummary struct {
 
 // CheckInSource is a daemon API value.
 type CheckInSource struct {
-	SourceID      string `json:"source_id"`
-	Polled        bool   `json:"polled"`
-	Result        string `json:"result"`
-	Items         int64  `json:"items"`
-	ItemsMissing  int64  `json:"items_missing"`
-	Error         *Error `json:"error,omitempty"`
-	LastSuccessAt string `json:"last_success_at,omitempty"`
+	SourceID      string       `json:"source_id"`
+	Polled        bool         `json:"polled"`
+	Result        string       `json:"result"`
+	Items         int64        `json:"items"`
+	ItemsMissing  int64        `json:"items_missing"`
+	Error         *SourceError `json:"error,omitempty"`
+	LastSuccessAt string       `json:"last_success_at,omitempty"`
 }
 
 // CheckInToolCall is a daemon API value.
@@ -445,4 +430,12 @@ type CmdPaletteCatalogChangedEvent struct {
 	ProfileLens     ProfileLens `json:"profile_lens"`
 	Workspace       WorkspaceID `json:"workspace"`
 	CatalogRevision string      `json:"catalog_revision"`
+}
+
+// CmdPaletteClient is a daemon API value.
+type CmdPaletteClient struct {
+	ClientID   ClientID    `json:"client_id"`
+	Kind       string      `json:"kind"`
+	Workspace  WorkspaceID `json:"workspace"`
+	AttachedAt time.Time   `json:"attached_at"`
 }

@@ -335,6 +335,7 @@ func New(opts ...Option) (*Server, error) {
 
 	server.ensureEngine()
 	server.handlers = newHandlers(server.handlerConfig())
+	server.handlers.NativeApps = server.nativeApps
 	server.handlers.Browser = server.browser
 	server.handlers.BrowserLogins = server.browserLogins
 	registerRoutes(server.engine, server.handlers)

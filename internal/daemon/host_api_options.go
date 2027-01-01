@@ -11,6 +11,8 @@ import (
 )
 
 type hostAPISessionAnnotationStore interface {
+	CountLiveInstanceChildren(context.Context, string) (int64, error)
+	ChildWorktreeOccupied(context.Context, string, string) (bool, error)
 	ListSessions(context.Context, store.SessionListQuery) ([]store.SessionInfo, error)
 	CompareAndSetSessionAnnotation(context.Context, store.SessionAnnotationUpdate) error
 }
@@ -18,7 +20,8 @@ type hostAPISessionAnnotationStore interface {
 type hostAPIChildSessionManager interface {
 	ListPage(context.Context, session.ListQuery) (session.ListPage, error)
 	ValidateChildRuntime(context.Context, *session.CreateOpts) error
-	HasInstanceCeiling(context.Context, string, string) (bool, error)
+	ChildCeiling(context.Context, string) (*session.InstanceCeiling, error)
+	CheckInstanceBudget(context.Context, string) error
 	PublishSessionCatalogChanged(context.Context, string)
 }
 

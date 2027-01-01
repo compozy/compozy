@@ -4,6 +4,28 @@ package contracts
 
 import "time"
 
+// SessionPostResumePayload is shared by post-create, resume, and stop events.
+type SessionPostResumePayload struct {
+	Event           HookEvent `json:"event"`
+	Timestamp       time.Time `json:"timestamp"`
+	LineageKind     string    `json:"lineage_kind,omitempty"`
+	ParentSessionID string    `json:"parent_session_id,omitempty"`
+	ProfileID       string    `json:"profile_id,omitempty"`
+	SessionID       string    `json:"session_id,omitempty"`
+	SessionName     string    `json:"session_name,omitempty"`
+	SessionType     string    `json:"session_type,omitempty"`
+	AgentName       string    `json:"agent_name,omitempty"`
+	WorkspaceID     string    `json:"workspace_id,omitempty"`
+	Workspace       string    `json:"workspace,omitempty"`
+	WorktreeID      string    `json:"worktree_id,omitempty"`
+	ACPSessionID    string    `json:"acp_session_id,omitempty"`
+	State           string    `json:"state,omitempty"`
+	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string    `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+}
+
 // SessionPostStopPatch mutates or denies session lifecycle operations.
 type SessionPostStopPatch struct {
 	Deny        bool    `json:"deny,omitempty"`
@@ -338,6 +360,3 @@ type SessionRuntimeSetParams struct {
 	Runtime          SessionRuntimeSelectionPayload `json:"runtime"`
 	ExpectedRevision *int64                         `json:"expected_revision"`
 }
-
-// SessionRuntimeStatus is the persisted lifecycle of a logical session's ACP binding.
-type SessionRuntimeStatus string

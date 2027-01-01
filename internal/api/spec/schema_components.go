@@ -16,6 +16,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/cases"
 	"github.com/compozy/compozy/internal/loop/execution"
+	"github.com/compozy/compozy/internal/nativeapps"
 	"github.com/compozy/compozy/internal/providerproxy"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/getkin/kin-openapi/openapi3"
@@ -23,6 +24,7 @@ import (
 
 const schemaTimePackage = "time"
 
+var nativeAppsPackagePath = reflect.TypeFor[nativeapps.Result]().PkgPath()
 var casePackagePath = reflect.TypeFor[cases.Case]().PkgPath()
 
 var operationComponentNames = sync.OnceValues(func() (map[reflect.Type]string, error) {
@@ -54,7 +56,7 @@ func componentNamesForTypes(roots ...reflect.Type) (map[reflect.Type]string, err
 	counts := make(map[string]int)
 	for typeOf := range types {
 		// Case types have fixed names, so they never add a package prefix to a released name.
-		if isComponentType(typeOf) && typeOf.PkgPath() != casePackagePath {
+		if isComponentType(typeOf) && typeOf.PkgPath() != casePackagePath && typeOf.PkgPath() != nativeAppsPackagePath {
 			counts[typeOf.Name()]++
 		}
 	}
@@ -202,6 +204,9 @@ func componentizeSchema(
 }
 
 func fixedSchemaComponentName(typeOf reflect.Type) string {
+	if typeOf.PkgPath() == nativeAppsPackagePath {
+		return "NativeApp" + typeOf.Name()
+	}
 	if typeOf.PkgPath() == reflect.TypeFor[providerproxy.Status]().PkgPath() {
 		return "ProviderProxy" + typeOf.Name()
 	}

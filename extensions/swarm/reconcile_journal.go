@@ -97,8 +97,13 @@ func (p *provider) recoverStart(
 		if row.Archived {
 			return nil
 		}
+		tools, err := memberTools()
+		if err != nil {
+			return err
+		}
 		_, err = c.host.AnnotateSession(ctx, contracts.SessionsAnnotateParams{
 			WorkspaceID: c.workspace, SessionID: s.lead, ExpectKey: s.expectedKey,
+			RequireChildEligible: true, RequiredChildTools: tools,
 			Annotation: &contracts.SessionAnnotationPayload{Namespace: Name, Key: s.id, Kind: roleLead, Name: roleLead},
 		})
 		if isMissingWakeSession(err) {

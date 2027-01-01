@@ -134,6 +134,12 @@ var completionCommandOptOut = map[string]struct{}{
 	"mcp disable":                          {}, // MCP server name
 	"mcp enable":                           {}, // MCP server name
 	"mcp import":                           {}, // runtime/server ref
+	"native-apps allow":                    {}, // local app ID
+	"native-apps revoke":                   {}, // agent-scoped app ID
+	"native-apps windows":                  {}, // agent-scoped app ID
+	"native-apps open":                     {}, // agent-scoped app ID
+	"native-apps snapshot":                 {}, // app and window IDs
+	"native-apps act":                      {}, // app, window, snapshot and action
 	"remote devices approve":               {}, // remote device ID
 	"remote devices deny":                  {}, // remote device ID
 	"remote devices revoke":                {}, // remote device ID

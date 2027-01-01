@@ -4,6 +4,10 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
+	"sync"
+
+	"github.com/compozy/compozy/extensions/swarm"
 
 	"github.com/compozy/compozy/internal/agentinstance"
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -12,7 +16,10 @@ import (
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
+var swarmToolIDs = sync.OnceValues(swarm.MemberToolIDs)
+
 type instanceDefinitions struct {
+	childCount         func(context.Context, string) (int64, error)
 	sourceDeclarations *instanceSourceDeclarations
 	monitors           instanceRotationMonitors
 	workspaces         *workspacepkg.Resolver
@@ -49,7 +56,17 @@ func (r instanceDefinitions) InstanceDefinition(
 	if err != nil {
 		return instanceDefinition{}, err
 	}
-	tools, err := r.sessions.DelegationTools(runtime)
+	var extensions []string
+	for _, pattern := range runtime.Tools {
+		if strings.HasPrefix(pattern, "ext__") && strings.Contains(pattern, "*") {
+			extensions, err = swarmToolIDs()
+			if err != nil {
+				return instanceDefinition{}, err
+			}
+			break
+		}
+	}
+	tools, err := r.sessions.DelegationTools(runtime, extensions)
 	if err != nil {
 		return instanceDefinition{}, err
 	}

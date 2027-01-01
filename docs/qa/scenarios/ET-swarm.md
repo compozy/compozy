@@ -692,3 +692,13 @@ Existing behavior outside this change:
 5. Initialize a submodule in a failed member checkout. Retry creation, then request removal. Verify both operations preserve the checkout.
 6. Commit locally in that submodule. Restore the recorded submodule commit and deinitialize the submodule. Repeat both operations.
 7. Verify recovery preserves the unpublished commit, the member branch and the original reservation.
+
+## Lead from an always-on agent
+
+1. Remove one Swarm tool from the agent ceiling. Verify that start returns `instance_child_tools_denied` without a member.
+2. Permit all Swarm tools. Start from the active main session. Set the agent limit to one.
+3. Request a shared checkout. Verify `instance_child_needs_worktree` and no new session or checkout.
+4. Submit two concurrent adds with separate worktrees. Verify one child and one `instance_child_limit` with `live: 1` and `limit: 1`.
+5. Repeat the accepted request. Verify the same session and checkout. Compare the child's tools and paths with the parent policy.
+6. Request a helper from the member. Verify `instance_child_depth`. Disable child creation and verify `instance_children_disabled` from the lead.
+7. Inspect `team` in the agent and Swarm status. Verify `open_swarm` blocks rotation until the lead finishes the Swarm.

@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/agentimport"
+	"github.com/compozy/compozy/internal/nativeapps"
+
 	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/firsttask"
 
@@ -153,6 +155,7 @@ type BaseHandlerConfig struct {
 // BaseHandlers contains the shared transport-independent API handler logic.
 type BaseHandlers struct {
 	AgentImports                 *agentimport.Service
+	NativeApps                   *nativeapps.Service
 	FirstTasks                   *firsttask.Service
 	Browser                      BrowserService
 	BrowserLogins                BrowserLoginService

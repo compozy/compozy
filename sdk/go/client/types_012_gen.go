@@ -7,6 +7,28 @@ import (
 	"time"
 )
 
+// EventSubscription is a daemon API value.
+type EventSubscription struct {
+	Kind   string `json:"kind"`
+	Filter string `json:"filter,omitempty"`
+}
+
+// ExecutionAttemptSummaryPayload is a daemon API value.
+type ExecutionAttemptSummaryPayload struct {
+	ID            string          `json:"id"`
+	Kind          Kind            `json:"kind"`
+	Status        ExecutionStatus `json:"status"`
+	Attempt       int64           `json:"attempt"`
+	RecoveryCount int64           `json:"recovery_count"`
+	MaxAttempts   int64           `json:"max_attempts,omitempty"`
+	SessionID     string          `json:"session_id,omitempty"`
+	WorktreeID    string          `json:"worktree_id,omitempty"`
+	QueuedAt      time.Time       `json:"queued_at"`
+	StartedAt     *time.Time      `json:"started_at,omitempty"`
+	EndedAt       *time.Time      `json:"ended_at,omitempty"`
+	Error         string          `json:"error,omitempty"`
+}
+
 // ExecutionContextLimitsPayload is a daemon API value.
 type ExecutionContextLimitsPayload struct {
 	MaxRuntimeSeconds int64 `json:"max_runtime_seconds"`
@@ -423,19 +445,4 @@ type ExtensionTrustReportPayload struct {
 	ChecksumVerified bool             `json:"checksum_verified"`
 	AllowUnverified  bool             `json:"allow_unverified"`
 	Warnings         []DiagnosticItem `json:"warnings,omitempty"`
-}
-
-// ExtensionUpdateBatchResponse is a daemon API value.
-type ExtensionUpdateBatchResponse struct {
-	Updates []ManagedExtensionUpdatePayload `json:"updates"`
-}
-
-// ExtensionUpdateResponse is a daemon API value.
-type ExtensionUpdateResponse struct {
-	Update ManagedExtensionUpdatePayload `json:"update"`
-}
-
-// ExtensionsResponse is a daemon API value.
-type ExtensionsResponse struct {
-	Extensions []ExtensionPayload `json:"extensions"`
 }

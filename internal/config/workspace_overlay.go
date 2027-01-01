@@ -129,6 +129,9 @@ func validateWorkspaceGlobalOnlySections(path string, overlay *configOverlay) er
 	if overlay.Shell != nil {
 		return fmt.Errorf("workspace config %q: shell settings are global-only", path)
 	}
+	if overlay.NativeApps != nil {
+		return fmt.Errorf("workspace config %q: native_apps requires global configuration", path)
+	}
 	if key := overlay.Browser.globalKey(); key != "" {
 		return fmt.Errorf("workspace config %q: browser.%s is global-only", path, key)
 	}

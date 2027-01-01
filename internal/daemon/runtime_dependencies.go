@@ -62,6 +62,7 @@ func (d *Daemon) runtimeDeps(
 		Worktrees:           worktrees,
 		WorkspaceAccess:     state.accessPolicy,
 		WindowManagers:      state.windowManagers,
+		NativeApps:          state.nativeApps,
 		Browser:             state.browserService(),
 		BrowserLogins:       state.browserLoginService(),
 		Terminals:           state.terminals,
