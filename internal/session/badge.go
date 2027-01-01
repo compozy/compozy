@@ -71,25 +71,8 @@ func CanonicalBadge(input BadgeInputs) Badge {
 	if terminal && terminalFailureKind(input.Failure) {
 		return seenFailureBadge(input)
 	}
-	if input.Restart != nil && !input.WaitingForQuota {
-		switch input.Restart.phase {
-		case "asking":
-			if !input.SuppressRestartAttention && !input.BlockersAcknowledged {
-				return BadgeWaitingForInput
-			}
-			return BadgeIdle
-		case "unchecked":
-			return BadgeIdle
-		}
-		switch input.Restart.State {
-		case RestartStateContinuing:
-			return BadgeWaiting
-		case RestartStateInterrupted:
-			if !input.BlockersAcknowledged && !input.SuppressRestartAttention {
-				return BadgeNeedsAttention
-			}
-			return BadgeIdle
-		}
+	if badge := interruptionBadge(input); badge != "" {
+		return badge
 	}
 	if badge, ok := pendingBlockerBadge(input); ok {
 		return badge
@@ -279,7 +262,7 @@ func BadgeForHealth(info *Info, health heartbeat.SessionHealth) Badge {
 	unseen := info != nil && info.LastSettledRevision > info.LastSeenRevision
 	return CanonicalBadge(BadgeInputs{
 		Restart:                  restartForInfo(info),
-		SuppressRestartAttention: info != nil && (info.ArchivedAt != nil || info.Later != nil),
+		SuppressRestartAttention: suppressRestartAttention(info),
 		BlockersAcknowledged:     info != nil && info.Acknowledged(),
 		State:                    state,
 		StopVerificationFailed:   info != nil && info.StopVerificationFailed,
@@ -327,4 +310,32 @@ func runningBadgeInput(input BadgeInputs) bool {
 func infoProviderAuthRecovery(info *Info) bool {
 	return info != nil && info.State != StateStopped && info.RuntimeRecovery != nil &&
 		info.RuntimeRecovery.Reason == store.SessionRuntimeRecoveryProviderAuth
+}
+
+func interruptionBadge(input BadgeInputs) Badge {
+	if input.Restart != nil && !input.WaitingForQuota {
+		switch input.Restart.phase {
+		case "asking":
+			if !input.SuppressRestartAttention && !input.BlockersAcknowledged {
+				return BadgeWaitingForInput
+			}
+			return BadgeIdle
+		case "unchecked":
+			return BadgeIdle
+		}
+		switch input.Restart.State {
+		case RestartStateContinuing:
+			return BadgeWaiting
+		case RestartStateInterrupted:
+			if !input.BlockersAcknowledged && !input.SuppressRestartAttention {
+				return BadgeNeedsAttention
+			}
+			return BadgeIdle
+		}
+	}
+	return ""
+}
+
+func suppressRestartAttention(info *Info) bool {
+	return info != nil && (info.ArchivedAt != nil || info.Later != nil)
 }

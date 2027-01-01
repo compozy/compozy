@@ -310,6 +310,8 @@ func (m *Manager) resumeInterruptedSession(ctx context.Context, id, expectedTurn
 	defer releaseMove()
 	ctx, cancel := context.WithTimeout(ctx, m.restartInputHoldLimit())
 	defer cancel()
+	unlock := m.lockPromptKey("continue:" + id)
+	defer unlock()
 	// Without a reservation, qualify before blocking manual input. The claim
 	// still protects the final read against competing recovery attempts.
 	if _, reserved := m.restartInputsHeld.Load(id); !reserved && expectedTurn == "" {
@@ -405,6 +407,10 @@ func (m *Manager) startRestartClaim(
 		})
 	}
 	m.publishRestartChange(&current)
+	if result.MessageID == "interruption:"+claim.InterruptionID {
+		// The sent receipt records the resume. A queued claim can still lose to a human message.
+		return true, nil
+	}
 	settleCtx, finish := detachedPromptStopContext(ctx, m)
 	defer finish()
 	if err := m.appendRestartEvent(

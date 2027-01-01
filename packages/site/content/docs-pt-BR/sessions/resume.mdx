@@ -21,6 +21,16 @@ O CompozyOS retoma automaticamente as sessões elegíveis em andamento após uma
 
 O turno interrompido recebe uma única instrução persistente de continuação. Ela pede ao agente que verifique o estado atual antes de repetir ações. Uma chamada de ferramenta sem resultado registrado é cancelada com resultado desconhecido. A ação pode já ter ocorrido. A recuperação não garante que os efeitos externos ocorram uma única vez. As entradas na fila mantêm a ordem após a continuação. Os avisos de reinicialização aparecem na linha do tempo da sessão e em `compozy session events`. Sessões interrompidas mantêm `stop_reason: "shutdown"` sem registrar uma falha indevida do provider. Falhas confirmadas do provider mantêm a classificação original.
 
+No app web e no celular, uma sessão interrompida mostra um destes estados:
+
+| Estado           | Significado                                                                       |
+| ---------------- | --------------------------------------------------------------------------------- |
+| **Ociosa**       | O último turno terminou antes da reinicialização. A sessão espera uma mensagem.   |
+| **Continuando**       | O daemon colocou a continuação na fila, e o agente executa o turno em seguida.    |
+| **Interrompida**        | O turno não continuou. A sessão mostra o motivo e precisa da sua ação.            |
+
+No app web, a conversa tem uma linha para cada turno interrompido. Se o turno não continuou, a linha informa o motivo. Ela também mostra **Continuar** quando o daemon pode continuar o turno. Sem **Continuar**, siga a orientação do motivo ou envie uma mensagem. Uma mensagem nova substitui o turno interrompido. Para manter a sessão sem mais trabalho, marque-a como vista. A sessão passa a mostrar **Ociosa**, e a conversa mantém **Continuar**.
+
 Durante a recuperação, a sessão mantém os prompts e avisos aceitos na fila após o turno interrompido.
 Se o turno terminar durante o encerramento, as sessões elegíveis reabrem para processar a fila sem repetir o turno.
 Se outro turno começar antes da retomada, o daemon registra `session.restart_skipped` com o motivo `superseded`.

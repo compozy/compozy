@@ -228,6 +228,17 @@ func (q *Queries) LastSupersededInterruption(ctx context.Context, sessionID stri
 	return turn_id, err
 }
 
+const latestRestartHeartbeat = `-- name: LatestRestartHeartbeat :one
+SELECT last_seen_at FROM daemon_restarts ORDER BY rowid DESC LIMIT 1
+`
+
+func (q *Queries) LatestRestartHeartbeat(ctx context.Context) (string, error) {
+	row := q.db.QueryRowContext(ctx, latestRestartHeartbeat)
+	var last_seen_at string
+	err := row.Scan(&last_seen_at)
+	return last_seen_at, err
+}
+
 const listUncheckedInterruptions = `-- name: ListUncheckedInterruptions :many
 SELECT id, session_id, turn_id, restart_id, workspace_id, profile_id, interrupted_at, state, reason, question_id, claimed_by, input_id, retry_at, updated_at FROM session_interruptions WHERE state = 'unchecked' ORDER BY updated_at, session_id LIMIT 50
 `
@@ -456,6 +467,17 @@ func (q *Queries) ResolveUncheckedInterruption(ctx context.Context, arg ResolveU
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const restartRetained = `-- name: RestartRetained :one
+SELECT EXISTS(SELECT 1 FROM daemon_restarts WHERE id = ?)
+`
+
+func (q *Queries) RestartRetained(ctx context.Context, id string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, restartRetained, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const settleDaemonRestart = `-- name: SettleDaemonRestart :execrows

@@ -148,6 +148,11 @@ func updateInterruptionItem(
 	if row.RestartID == "" {
 		return nil
 	}
+	// The interruption can outlive its ledger. Never recreate a pruned restart.
+	retained, err := q.RestartRetained(ctx, row.RestartID)
+	if err != nil || !retained {
+		return err
+	}
 	return q.PutDaemonRestartItem(ctx, sqlcgen.PutDaemonRestartItemParams{
 		RestartID:   row.RestartID,
 		Kind:        "turn",
@@ -290,4 +295,22 @@ func finishInterruptionInput(
 		}
 	}
 	return updateInterruptionItem(ctx, q, row, state, reason, now)
+}
+
+// An Act keeps its job receipt. The replacement input and the open interruption
+// must change in the transaction that binds that receipt.
+func claimActInterruption(ctx context.Context, exec globalSQLExecutor, turn string,
+	entry store.SessionInputQueueEntry, now time.Time,
+) error {
+	row, err := sqlcgen.New(exec).GetOpenSessionInterruption(ctx, entry.SessionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if row.TurnID != turn {
+		return store.ErrStaleInterruption
+	}
+	return claimInterruptionInput(ctx, exec, &store.InterruptionAdmission{ID: row.ID, Actor: "boot"}, entry, now)
 }

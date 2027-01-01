@@ -80,7 +80,7 @@ describe("filterAgentSessionsByStatus", () => {
   });
 
   it("UT-019: Should keep a session that a restart released out of Done", () => {
-    const released = (id: string, badge: string, state: string) =>
+    const released = (id: string, badge: SessionPayload["badge"], state: string) =>
       makeSession({
         id,
         badge,

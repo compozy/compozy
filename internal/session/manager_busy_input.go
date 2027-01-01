@@ -116,36 +116,14 @@ func (m *Manager) submitTargetedPrompt(
 			return result, true, err
 		}
 	}
-	if preparation.request.humanIngress && m.interruptions() != nil {
-		row, err := m.checkedInterruption(ctx, preparation.request.target)
-		if err != nil {
-			return SendPromptResult{}, true, err
-		}
-		if row != nil && !preparation.request.hasPromptAdmissionIdentity() {
-			preparation.request.messageID, preparation.request.idempotencyKey = preparation.request.turnID, preparation.request.turnID
-		}
+	if err := m.prepareInterruptionInput(ctx, &preparation.request); err != nil {
+		return SendPromptResult{}, true, err
 	}
 	if m.needsPromptAdmission(&preparation.request) {
 		result, err := m.submitAdmittedPromptByTarget(ctx, preparation)
 		return result, true, err
 	}
 	return SendPromptResult{}, false, nil
-}
-
-func (m *Manager) resolvePromptRuntimeAtAdmission(
-	ctx context.Context,
-	session *Session,
-	requested *RuntimeSelection,
-) (*RuntimeSelection, error) {
-	selection, err := m.preparePromptRuntimeSelection(ctx, session, requested)
-	if err != nil {
-		return nil, err
-	}
-	meta := session.Meta()
-	if err := m.validateRuntimeModelAtAdmission(ctx, session, *selection, &meta); err != nil {
-		return nil, err
-	}
-	return selection, nil
 }
 
 func (m *Manager) preparePromptRuntimeSelection(
