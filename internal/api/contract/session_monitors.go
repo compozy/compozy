@@ -74,7 +74,7 @@ func SessionMonitorFromDomain(item monitorpkg.Monitor) SessionMonitorPayload {
 		Kind:             string(item.Kind),
 		Description:      item.Description,
 		ComputerID:       item.ComputerID,
-		Run:              item.Run,
+		Run:              int(item.Run),
 		TerminalID:       item.TerminalID,
 		Until:            item.Until,
 		Pattern:          item.Pattern,

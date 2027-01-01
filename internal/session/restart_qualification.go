@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
@@ -61,7 +60,8 @@ func (m *Manager) restartClaimReason(
 	if checkpoint.Reason != "" && !restartOverride(actor, checkpoint.Reason) {
 		return checkpoint.Reason, nil
 	}
-	if restartTooOld(m.restartBoot.at, checkpoint.InterruptedAt) && !restartOverride(actor, "interruption_too_old") {
+	if restartTooOld(m.restartBoot.at, checkpoint.InterruptedAt, m.restartMaxAge) &&
+		!restartOverride(actor, "interruption_too_old") {
 		return "interruption_expired", nil
 	}
 	if restartFailureRequiresOperator(meta.Failure) {
@@ -251,6 +251,6 @@ func sameRestartBinding(checkpoint store.SessionRestartCheckpoint, meta *store.S
 		left.HomePolicy == right.HomePolicy
 }
 
-func restartTooOld(boot, interrupted time.Time) bool {
-	return !interrupted.IsZero() && boot.Sub(interrupted) >= 24*time.Hour
+func restartTooOld(boot, interrupted time.Time, maxAge time.Duration) bool {
+	return !interrupted.IsZero() && boot.Sub(interrupted) >= maxAge
 }

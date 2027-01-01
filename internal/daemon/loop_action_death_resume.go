@@ -114,7 +114,11 @@ func confirmedLoopActionDeathCause(info *session.Info) string {
 
 // recoverInterruptedRuns fences Loop cells before generic boot lease recovery can requeue their old attempts.
 // The Loop store remains the sole owner of continuation identities and its death-streak breaker.
-func (r *loopActionRuntime) recoverInterruptedRuns(ctx context.Context, actor actorpkg.Context) error {
+func (r *loopActionRuntime) recoverInterruptedRuns(
+	ctx context.Context,
+	actor actorpkg.Context,
+	deferLease func(*execution.Execution),
+) error {
 	executions, err := r.store.ListExecutionsByStatus(ctx, []execution.Status{
 		execution.StatusClaimed, execution.StatusStarting, execution.StatusRunning,
 	})
@@ -130,7 +134,7 @@ func (r *loopActionRuntime) recoverInterruptedRuns(ctx context.Context, actor ac
 		if exec.LoopRunID == "" || exec.SessionID == "" {
 			continue
 		}
-		if err := r.recoverInterruptedRun(ctx, exec, actor); err != nil &&
+		if err := r.recoverInterruptedRun(ctx, exec, actor, deferLease); err != nil &&
 			!errors.Is(err, session.ErrSessionNotFound) {
 			errs = append(errs, fmt.Errorf("daemon: recover interrupted Loop execution %q: %w", exec.ID, err))
 		}
@@ -142,12 +146,17 @@ func (r *loopActionRuntime) recoverInterruptedRun(
 	ctx context.Context,
 	exec *execution.Execution,
 	actor actorpkg.Context,
+	deferLease func(*execution.Execution),
 ) error {
 	info, err := r.sessions.Status(ctx, exec.SessionID)
 	if err != nil {
 		return err
 	}
 	if info == nil || info.State != session.StateStopped || info.StopReason != storepkg.StopShutdown {
+		return nil
+	}
+	if deferLease != nil {
+		deferLease(exec)
 		return nil
 	}
 	limit, err := r.actionDeathStreakLimitForRun(ctx, exec)

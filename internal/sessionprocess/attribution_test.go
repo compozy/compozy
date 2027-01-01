@@ -1870,3 +1870,47 @@ func TestBackgroundScanLevels(t *testing.T) {
 		})
 	}
 }
+
+func TestRecordedTerminalDescendant(t *testing.T) {
+	t.Parallel()
+	t.Run("Should retain the run after the leader exits and a child detaches [IT-011]", func(t *testing.T) {
+		t.Parallel()
+		start := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+		owner := Owner{SessionID: "session", ProfileID: "profile", WorkspaceID: "project"}
+		leader := procutil.ScannedProcess{PID: 701, PGID: 701, StartedAt: start, KernelToken: "leader"}
+		child := procutil.ScannedProcess{
+			PID:         702,
+			PPID:        701,
+			PGID:        702,
+			StartedAt:   start.Add(time.Second),
+			KernelToken: "child",
+		}
+		term := Terminal{
+			ID:          "term-000000000abc",
+			Run:         2,
+			Owner:       owner,
+			PID:         leader.PID,
+			StartedAt:   start,
+			KernelToken: leader.KernelToken,
+		}
+		service := &Service{source: attributionSource{}}
+		snapshot := procutil.ProcessSnapshot{
+			Supported: true,
+			Complete:  true,
+			ScannedAt: start.Add(time.Minute),
+			Processes: []procutil.ScannedProcess{leader, child},
+		}
+		observations, _, err := service.reconcile(t.Context(), snapshot, []Owner{owner}, []Terminal{term}, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		service.observations = observations
+		child.PPID = 1
+		snapshot.Processes = []procutil.ScannedProcess{child}
+		observations, _, err = service.reconcile(t.Context(), snapshot, []Owner{owner}, nil, true)
+		got := observations[identity(child)]
+		if err != nil || got.TerminalID != term.ID || got.TerminalRun != term.Run || got.KernelToken != "child" {
+			t.Fatalf("detached child = %+v, %v", got, err)
+		}
+	})
+}

@@ -26,8 +26,17 @@ func ReconcileTerminalWindows(snapshot Snapshot, live func(string) bool) (Snapsh
 	})
 }
 
+// RetainTerminals keeps local windows whose terminal survived a daemon restart.
+func (m *Manager) RetainTerminals(ctx context.Context, workspaceID WorkspaceID, keep map[string]bool) error {
+	return m.reconcileTerminals(ctx, workspaceID, nil, keep)
+}
+
 // RetireTerminals removes matching bindings (all when ids is nil) without reversible close entries.
 func (m *Manager) RetireTerminals(ctx context.Context, workspaceID WorkspaceID, ids map[string]bool) error {
+	return m.reconcileTerminals(ctx, workspaceID, ids, nil)
+}
+
+func (m *Manager) reconcileTerminals(ctx context.Context, workspaceID WorkspaceID, ids, keep map[string]bool) error {
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -35,6 +44,15 @@ func (m *Manager) RetireTerminals(ctx context.Context, workspaceID WorkspaceID, 
 		snapshot, err := m.Snapshot(ctx, workspaceID)
 		if err != nil {
 			return err
+		}
+		if keep != nil {
+			ids = map[string]bool{}
+			ReconcileTerminalWindows(snapshot, func(id string) bool {
+				if !keep[id] {
+					ids[id] = true
+				}
+				return true
+			})
 		}
 		if _, stale := ReconcileTerminalWindows(snapshot, survivingTerminals(ids)); !stale {
 			return nil

@@ -14,7 +14,7 @@ func eventNameForTransition(transition Transition, operation *Operation) (Operat
 		return EventOperationWaiting, nil
 	case TransitionAcquireLease:
 		return EventLeaseAcquired, nil
-	case TransitionRenewLease:
+	case TransitionRenewLease, transitionRetrySwap:
 		return EventLeaseRenewed, nil
 	case TransitionRecover:
 		if operation.Holder != nil {

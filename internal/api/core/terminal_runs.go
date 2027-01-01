@@ -10,6 +10,26 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+func (h *BaseHandlers) canReadEnded(c *gin.Context, info terminalpkg.Info) bool {
+	if !hasAgentCallerIdentityCredentials(agentCallerCredentialsFromRequest(c)) {
+		return true
+	}
+	caller, err := h.resolveAgentCallerForWorkspace(
+		c.Request.Context(),
+		agentCallerCredentialsFromRequest(c),
+		"terminal.read",
+		info.WS,
+	)
+	return err == nil && caller.Session.ProfileID == info.ProfileID &&
+		info.CanReadRecord(
+			terminalpkg.Actor{
+				Kind:      terminalpkg.ActorKindAgent,
+				ProfileID: info.ProfileID,
+				SessionID: caller.Session.ID,
+			},
+		)
+}
+
 func endedTerminalHidden() error {
 	return &terminalpkg.Error{
 		Code:    terminalpkg.ErrorCodeNotFound,

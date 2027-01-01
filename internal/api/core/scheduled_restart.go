@@ -7,7 +7,9 @@ import (
 
 	"github.com/compozy/compozy/internal/admission"
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/update"
 	"github.com/gin-gonic/gin"
 )
 
@@ -157,4 +159,30 @@ func (h *BaseHandlers) respondScheduleError(c *gin.Context, err error) {
 	default:
 		h.respondError(c, http.StatusInternalServerError, err)
 	}
+}
+
+// ScheduledSwap is registered only on the daemon's local Unix socket.
+func (h *BaseHandlers) ScheduledSwap(c *gin.Context) {
+	if _, remote := remotehost.PrincipalFromContext(c.Request.Context()); remote || !projectOperator(c) {
+		c.AbortWithStatus(http.StatusForbidden)
+		return
+	}
+	service, ok := h.DrainController.(interface {
+		ScheduledSwap(context.Context, update.SwapRequest) (update.SwapReply, error)
+	})
+	if !ok {
+		c.AbortWithStatus(http.StatusServiceUnavailable)
+		return
+	}
+	var req update.SwapRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.AbortWithStatus(http.StatusBadRequest)
+		return
+	}
+	reply, err := service.ScheduledSwap(c.Request.Context(), req)
+	if err != nil {
+		h.respondError(c, http.StatusConflict, err)
+		return
+	}
+	c.JSON(http.StatusOK, reply)
 }

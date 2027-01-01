@@ -19,7 +19,7 @@ const monitorResultField = "monitor"
 type nativeMonitorCreateInput struct {
 	Kind           string `json:"kind"`
 	Description    string `json:"description"`
-	Run            int    `json:"run"`
+	Run            uint16 `json:"run"`
 	TerminalID     string `json:"terminal_id"`
 	BrowserTabID   string `json:"tab_id"`
 	StatusMin      int    `json:"status_min"`
@@ -235,7 +235,12 @@ func (n *daemonNativeTools) monitorScope(
 
 func monitorToolError(id toolspkg.ToolID, err error) error {
 	if errors.Is(err, monitorpkg.ErrTerminalRunChanged) {
-		return terminalCodeToolError(id, terminalpkg.ErrorCodeRunChanged, err.Error(), err)
+		return terminalCodeToolError(
+			id,
+			terminalpkg.ErrorCodeRunChanged,
+			"This terminal started again. Read it, then try again.",
+			err,
+		)
 	}
 	if typed, ok := errors.AsType[*terminalpkg.Error](err); ok && typed.Code == terminalpkg.ErrorCodeRunChanged {
 		return terminalToolError(id, err)

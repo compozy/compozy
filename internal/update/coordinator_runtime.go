@@ -51,6 +51,11 @@ func (c *Coordinator) applyRuntime(ctx context.Context, state *coordinatorState)
 					return c.failRuntime(stepCtx, state, compatibilityErr)
 				}
 			}
+			if step.Phase == PhaseSwapping && current.CorrelationID != "" {
+				if waitErr := c.awaitScheduledSwap(stepCtx, state, step.VerifiedBinary); waitErr != nil {
+					return waitErr
+				}
+			}
 			updated, transitionErr := state.transition(stepCtx, Transition{
 				Kind: TransitionPhase, Actor: current.Holder.Surface, Target: TargetRuntime,
 				Phase: step.Phase, Percent: step.Percent, BackupPath: step.BackupPath, Outcome: operationOutcomeStarted,

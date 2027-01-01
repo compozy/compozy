@@ -94,3 +94,12 @@ runtime parity is owned by the PR CI lanes.
 and the operator answers in the conversation. Add the question card, its toast and the system notification to the
 surfaces that must never show the answer. Walk the section Password in the conversation of
 [ET-session-terminals-beside-chat](ET-session-terminals-beside-chat.md).
+
+## Restart records
+
+1. Use synthetic secrets in arguments, environment variables and a title. Print a synthetic secret across the 64 KiB boundary.
+2. Restart the lab daemon and inspect the ended terminal, saved output and logs. Confirm that no synthetic secret appears.
+3. Verify that unsafe arguments and environment variables disable **Run again**.
+4. Repeat with a credential reference. Verify that the new run requests approval under the current policy.
+5. Set `terminal.save_output` to false and restart again. Confirm that output is off.
+6. Simulate a crash in the lab. Confirm that the terminal reports the missing output and starts no process.

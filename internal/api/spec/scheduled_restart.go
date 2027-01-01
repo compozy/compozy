@@ -43,6 +43,7 @@ func scheduledRestartOperations() []OperationSpec {
 	}
 	for i := range operations {
 		op := &operations[i]
+		op.Parameters = withProfileScope(op.Parameters...)
 		op.AppAccess = AppAccessDenied
 		op.Tags = []string{specSettingsKey}
 		op.Transports = []Transport{TransportHTTP, TransportUDS}

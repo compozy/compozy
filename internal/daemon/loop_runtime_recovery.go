@@ -111,7 +111,11 @@ func recoverBootLoopExecutions(
 	}
 	// Step 5: interrupted Loops fence cells before generic lease recovery requeues prior attempts.
 	if state.loops != nil && state.loops.actions != nil {
-		if err := state.loops.actions.recoverInterruptedRuns(ctx, principal); err != nil {
+		var deferLease func(*execution.Execution)
+		if state.restartPaused {
+			deferLease = executions.DeferLeaseRecovery
+		}
+		if err := state.loops.actions.recoverInterruptedRuns(ctx, principal, deferLease); err != nil {
 			return err
 		}
 	}
@@ -267,6 +271,9 @@ func recoverActiveExecutionLeasesOnBoot(
 	stats := executionRecoveryStats{terminalSettled: terminalSettled, requeued: len(expired)}
 	for idx := range active {
 		exec := &active[idx]
+		if executions.LeaseRecoveryDeferred(exec) {
+			continue
+		}
 		req, err := planExecutionRecovery(ctx, sessions, exec)
 		if err != nil {
 			return executionRecoveryStats{}, fmt.Errorf(
