@@ -49,6 +49,11 @@ func (m *Manager) registerLimitWait(
 	return true
 }
 
+// FallbackRoutesChanged rechecks waiting turns after an agent or provider configuration change.
+func (m *Manager) FallbackRoutesChanged() {
+	m.startTrackedPromptTask(m.reselectLimitWaits)
+}
+
 // ProviderPoolChanged can concern any reserve, including one outside the original gate.
 func (m *Manager) reselectLimitWaits() {
 	if m == nil {

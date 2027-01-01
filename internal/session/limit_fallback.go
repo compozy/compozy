@@ -107,11 +107,11 @@ func (l *limitRoutes) acceptsLimit(pool ProviderPoolState, now time.Time, contin
 	if !l.policy.OnLimit || len(l.routes) == 0 || pool.AccountsAvailable > 0 || !pool.ResumeSessions {
 		return false
 	}
-	if pool.Status == ProviderPoolNoAccount {
-		return true
-	}
-	if pool.Status != ProviderPoolWaiting || pool.ReopensAt == nil || pool.ReopensAt.IsZero() {
+	if pool.Status != ProviderPoolWaiting && pool.Status != ProviderPoolNoAccount {
 		return false
+	}
+	if pool.ReopensAt == nil || pool.ReopensAt.IsZero() {
+		return pool.Status == ProviderPoolNoAccount
 	}
 	return continuing || pool.ReopensAt.Sub(now) >= l.policy.MinWait
 }

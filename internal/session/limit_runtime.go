@@ -30,7 +30,7 @@ func (m *Manager) prepareTurnSlot(
 			req.runtime = s.selectedRuntimeSnapshot()
 		case next.Index > 0 && next.Selected != nil:
 			req.runtime = runtimeSelectionFromSessionStore(next.Selected)
-			if current == nil ||
+			if current == nil || current.Selected == nil ||
 				!runtimeSelectionsEqual(*req.runtime, *runtimeSelectionFromSessionStore(current.Selected)) {
 				change = &limitChange{episode: next}
 			}

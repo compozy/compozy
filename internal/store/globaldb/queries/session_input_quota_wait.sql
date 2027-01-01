@@ -90,6 +90,6 @@ WHERE session_id = sqlc.arg(session_id)
 -- name: UpdateQuotaWaitRoute :execrows
 UPDATE session_input_queue
 SET quota_wait_json = sqlc.narg(next_wait)
-WHERE id = sqlc.arg(id) AND session_id = sqlc.arg(session_id)
+WHERE session_input_queue.id = sqlc.arg(id) AND session_input_queue.session_id = sqlc.arg(session_id)
   AND status = 'queued' AND quota_wait_json = sqlc.narg(previous_wait)
   AND session_generation = (SELECT input_generation FROM sessions WHERE sessions.id = sqlc.arg(session_id));

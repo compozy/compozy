@@ -171,7 +171,8 @@ func (m *Manager) silentQuotaTurnMayWait(
 // lookup fails when the process of the turn is bound to another runtime route. An open pool is no proof.
 func (m *Manager) silentQuotaPoolStillWaits(plan *silentQuotaTurnPlan) bool {
 	pool, key, routed := m.quotaPoolForActiveTurn(plan.target, plan.turnID)
-	return routed && key == plan.key && pool.Status == ProviderPoolWaiting && pool.ResumeSessions
+	return routed && key == plan.key && pool.ResumeSessions &&
+		(pool.Status == ProviderPoolWaiting || (pool.Status == ProviderPoolNoAccount && plan.wait.LimitFallback != nil))
 }
 
 func (m *Manager) silentQuotaTurnStillEligible(plan *silentQuotaTurnPlan) bool {
