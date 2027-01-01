@@ -6,6 +6,8 @@ export function terminalKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
   const aggregates = () => [...root, "aggregate"] as const;
   return {
     all: () => root,
+    /** The lists of one project, for every profile lens. */
+    catalogs: (workspaceId: string) => [...root, "catalog", workspaceId] as const,
     catalog: (scope: TerminalScopeKey) =>
       [...root, "catalog", scope.workspaceId, scope.profileKey] as const,
     aggregates,
@@ -16,8 +18,17 @@ export function terminalKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
       [...root, "detail", scope.workspaceId, scope.profileKey, terminalId] as const,
     activity: (scope: TerminalScopeKey, terminalId: string) =>
       [...root, "activity", scope.workspaceId, scope.profileKey, terminalId] as const,
-    read: (scope: TerminalScopeKey, terminalId: string, view: string) =>
-      [...root, "read", scope.workspaceId, scope.profileKey, terminalId, view] as const,
+    /** Each run of a terminal has its own output. */
+    read: (scope: TerminalScopeKey, terminalId: string, view: string, run: number) =>
+      [
+        ...root,
+        "read",
+        scope.workspaceId,
+        scope.profileKey,
+        terminalId,
+        view,
+        String(run),
+      ] as const,
     /** The pending requests of every scope, for a stream that spans projects. */
     allInputRequests: () => [...root, "input-requests"] as const,
     inputRequests: (scope: TerminalScopeKey) =>

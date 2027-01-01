@@ -14,6 +14,7 @@ import { z } from "zod";
 import { computerApiPath, type ComputerId } from "@/lib/api-client";
 
 import type { TerminalInfo } from "../types";
+import { terminalRun } from "./terminal-run";
 import {
   terminalExitSchema,
   terminalInfoSchema,
@@ -56,7 +57,12 @@ export function terminalCatalogStreamPath(
   profile: string,
   computerId?: ComputerId
 ): string {
-  const query = new URLSearchParams({ profile, include_context: "true", include_cleanup: "true" });
+  const query = new URLSearchParams({
+    profile,
+    include_context: "true",
+    include_cleanup: "true",
+    include_run: "true",
+  });
   return computerApiPath(
     computerId,
     `/api/workspaces/${encodeURIComponent(workspaceId)}/terminals/stream?${query.toString()}`
@@ -74,6 +80,8 @@ const ownerFields = { workspace_id: z.string().optional(), profile_id: z.string(
 const closedSchema = z.strictObject({
   terminal_id: z.string(),
   exit: terminalExitSchema.nullable(),
+  cause: z.string().optional(),
+  run: z.number().int().positive().optional(),
   ...ownerFields,
 });
 const deletedSchema = z.strictObject({ terminal_id: z.string(), ...ownerFields });
@@ -83,7 +91,7 @@ export type TerminalCatalogEvent =
   | { name: "terminal.snapshot"; terminals: TerminalInfo[] }
   | { name: "terminal.created"; terminal: TerminalInfo }
   | { name: "terminal.updated"; terminal: TerminalInfo }
-  | { name: "terminal.closed"; terminalId: string; exit: TerminalInfo["exit"] }
+  | { name: "terminal.closed"; terminalId: string; exit: TerminalInfo["exit"]; run?: number }
   | { name: "terminal.deleted"; terminalId: string }
   | { name: "terminal.title_changed"; terminalId: string; title: string }
   | { name: "terminal.mode_changed"; terminalId: string; mode: TerminalInfo["mode"] };
@@ -105,7 +113,8 @@ export function parseTerminalCatalogEvent(name: string, raw: unknown): TerminalC
     }
     case "terminal.closed": {
       const parsed = parseKnownCatalogEvent(closedSchema, raw);
-      return { name, terminalId: parsed.terminal_id, exit: parsed.exit };
+      const closed = { name, terminalId: parsed.terminal_id, exit: parsed.exit } as const;
+      return parsed.run === undefined ? closed : { ...closed, run: parsed.run };
     }
     case "terminal.deleted": {
       const parsed = parseKnownCatalogEvent(deletedSchema, raw);
@@ -161,11 +170,12 @@ export function reconcileTerminalCatalog(
     case "terminal.closed":
       // An ended terminal stays listed and readable through its exit retention;
       // dropping it here would hide a screen the person can still scroll.
-      return patch(terminals, event.terminalId, terminal => ({
-        ...terminal,
-        state: "exited",
-        exit: event.exit ?? terminal.exit ?? null,
-      }));
+      return patch(terminals, event.terminalId, terminal =>
+        // The end of an earlier run can arrive after the answer to Run again.
+        event.run !== undefined && event.run < terminalRun(terminal)
+          ? terminal
+          : { ...terminal, state: "exited", exit: event.exit ?? terminal.exit ?? null }
+      );
     case "terminal.deleted":
       // Past its exit retention: the daemon no longer lists it.
       return terminals.filter(terminal => terminal.id !== event.terminalId);

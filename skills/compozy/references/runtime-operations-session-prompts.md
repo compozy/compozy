@@ -110,6 +110,10 @@ snapshot after the current turn becomes idle. The replacement runs before parked
 Inspect the prompt result's queue ID, queue position, and queue
 generation instead of assuming a busy input ran immediately.
 
+Only an operator can use `mode=queue` to replace an open interruption after a daemon stop.
+This exception excludes messages with `expected_turn_id` and sessions that a person stopped.
+An agent cannot use an explicit mode to reopen a stopped session outside an instance lineage.
+
 Busy sends resolve `session.busy_input.default_mode` (default `steer`), unless an explicit
 `mode=queue`, `mode=interrupt`, or `mode=steer` overrides it. Read `disposition` and `steer_delivery`
 as the authoritative acceptance: `injected` preserves the turn, `pending_injection` waits inside

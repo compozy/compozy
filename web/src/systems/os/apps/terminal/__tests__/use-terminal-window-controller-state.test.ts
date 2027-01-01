@@ -29,7 +29,8 @@ import {
   TerminalProtocolError,
   type TerminalActivity,
 } from "@/systems/terminal";
-import { DEV_SERVER_TERMINAL } from "@/systems/terminal/mocks/terminal-fixtures";
+import { dismissTerminalRecord } from "@/systems/terminal/adapters/terminal-runs-api";
+import { DEV_SERVER_TERMINAL, endedByRestart } from "@/systems/terminal/mocks/terminal-fixtures";
 import {
   TerminalWindowClose,
   terminalAggregateCreateKey,
@@ -66,6 +67,11 @@ vi.mock("@/systems/terminal/adapters/terminal-api", async importOriginal => {
     createTerminal: vi.fn(),
   };
 });
+
+vi.mock("@/systems/terminal/adapters/terminal-runs-api", () => ({
+  runTerminalAgain: vi.fn(),
+  dismissTerminalRecord: vi.fn(),
+}));
 
 vi.mock("../../../adapters/window-manager-api", async importOriginal => {
   const actual = await importOriginal<typeof import("../../../adapters/window-manager-api")>();
@@ -104,6 +110,7 @@ beforeEach(() => {
       reasons: ["foreground_process"],
       revision: "shell.2",
     });
+  vi.mocked(dismissTerminalRecord).mockReset().mockResolvedValue(undefined);
   vi.mocked(closeTerminal).mockReset().mockResolvedValue(terminalExit);
   vi.spyOn(toast, "error")
     .mockClear()
@@ -1031,6 +1038,39 @@ describe("terminal window close lifecycle", () => {
       const { controller, guard } = setup();
       await expect(guard([terminalWindow], () => true)).resolves.toBe(true);
       expect(controller.confirmation.get()).toBeNull();
+      expect(closeTerminal).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([
+    ["deletes the record", undefined, true],
+    [
+      "finds the record already deleted",
+      new TerminalApiError("not found", 404, "terminal_not_found"),
+      true,
+    ],
+    [
+      "finds that another client ran it again",
+      new TerminalApiError("run changed", 409, "terminal_run_changed"),
+      false,
+    ],
+  ])(
+    "Should close the window of a terminal that a restart ended when it %s",
+    async (_case, error, closed) => {
+      const ended = endedByRestart({}, { id: DEV_SERVER_TERMINAL.id, run: 3 });
+      vi.mocked(fetchTerminals).mockResolvedValue([ended]);
+      if (error) vi.mocked(dismissTerminalRecord).mockRejectedValueOnce(error);
+      const { controller, guard } = setup();
+      await expect(guard([terminalWindow], () => true)).resolves.toBe(closed);
+      expect(dismissTerminalRecord).toHaveBeenCalledExactlyOnceWith(
+        "ws-close",
+        ended.id,
+        3,
+        { profile: ended.profile_name },
+        expect.any(AbortSignal)
+      );
+      expect(controller.confirmation.get()).toBeNull();
+      expect(fetchTerminalActivity).not.toHaveBeenCalled();
       expect(closeTerminal).not.toHaveBeenCalled();
     }
   );

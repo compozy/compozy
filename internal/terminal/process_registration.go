@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/compozy/compozy/internal/redact"
+	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/toolruntime"
 )
 
@@ -18,7 +18,7 @@ func (m *Service) processRegistration(
 	}
 	info := item.Info()
 	origin := item.origin
-	argv := redact.Args(spec.Argv)
+	argv := diagnostics.RedactArgs(spec.Argv)
 	handle, err := m.registerProcess(ctx, toolruntime.RegisterConfig{
 		Source: toolruntime.ProcessSourceTerminal,
 		Owner: toolruntime.ProcessOwner{

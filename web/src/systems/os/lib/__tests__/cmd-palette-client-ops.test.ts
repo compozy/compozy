@@ -334,9 +334,14 @@ describe("cmd-palette client-op table — navigation v2", () => {
   it("Should toggle the terminal of the session that has the focus, also from that terminal", () => {
     const first = vi.fn();
     const second = vi.fn();
-    const stopFirst = subscribeSessionTerminalToggle("w-1", { toggle: first, holds: () => false });
+    const stopFirst = subscribeSessionTerminalToggle("w-1", {
+      toggle: first,
+      showList: vi.fn(),
+      holds: () => false,
+    });
     const stopSecond = subscribeSessionTerminalToggle("w-3", {
       toggle: second,
+      showList: vi.fn(),
       holds: windowId => windowId === "w-2",
     });
     try {

@@ -103,6 +103,8 @@ interface SessionThreadProps extends Omit<
   messageTrail?: boolean;
   /** The agent's open move request, docked after the decision asks (`session-machine-handoff` S6). */
   moveDock?: ReactNode;
+  /** What the session left behind, after the last message. */
+  transcriptEnd?: ReactNode;
   /** Opens sessions from the transcript (subagent drill-in, Open parent); host-owned. */
   subagentNavigation?: SubagentNavigation | null;
   /** The parent of a delegated subagent session, for the "Subagent of" divider (S4). */
@@ -258,6 +260,7 @@ export function SessionThread({
   readOnly = false,
   messageTrail = true,
   moveDock,
+  transcriptEnd,
   subagentNavigation = null,
   subagentOrigin = null,
   undeliveredMessage,
@@ -356,6 +359,7 @@ export function SessionThread({
                       {/* End-of-transcript truth about the live view (S4): a stated history reset, or a dead stream with Try again. */}
                       <SessionTransportHistoryResetNotice />
                       <LoadedTransportFailureNotice />
+                      {transcriptEnd}
                       {workspaceId ? (
                         <RelayedWaitingMarker sessionId={sessionId} workspaceId={workspaceId} />
                       ) : null}

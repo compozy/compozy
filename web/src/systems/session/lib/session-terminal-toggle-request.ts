@@ -5,6 +5,8 @@
  */
 export interface SessionTerminalToggleTarget {
   toggle: () => void;
+  /** Opens the list of the session terminals. */
+  showList: () => void;
   /** True when the window shows a terminal of this session. */
   holds: (windowId: string) => boolean;
 }
@@ -15,6 +17,11 @@ export function requestSessionTerminalToggle(windowId: string): void {
   const target =
     targets.get(windowId) ?? [...targets.values()].find(candidate => candidate.holds(windowId));
   target?.toggle();
+}
+
+/** Opens the list in the header of one session window. */
+export function requestSessionTerminalList(windowId: string): void {
+  targets.get(windowId)?.showList();
 }
 
 /** Registers one session window. It returns the function that removes it. */
