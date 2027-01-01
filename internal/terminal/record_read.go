@@ -24,7 +24,9 @@ func (r Record) owner() *Owner {
 
 func (r Record) info() Info {
 	output := r.OutputState
+	clipped := r.OutputClipped
 	if r.OutputRun != r.Run {
+		clipped = false
 		output = "not_saved"
 	}
 	if output == "none" {
@@ -52,7 +54,7 @@ func (r Record) info() Info {
 			At:                r.EndedAt,
 			Command:           r.Command,
 			Output:            output,
-			Clipped:           r.OutputClipped,
+			Clipped:           clipped,
 			CanRunAgain:       reason == "",
 			NotRunnableReason: reason,
 		},

@@ -9,10 +9,12 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/redact"
+	"github.com/compozy/compozy/internal/retry"
 )
 
 type continuity struct {
@@ -248,7 +250,16 @@ func (s *session) reserveOutput(n uint64) bool {
 		return false
 	}
 	limit := r.SeqLimit + SequenceBlock
-	ok, err := s.manager.records.AdvanceTerminalRun(s.ctx, r.RunRef, Live, Live, RunChange{SeqLimit: limit})
+	// Hold this frame while storage recovers. A lost comparison is final for this run.
+	policy := retry.Policy{
+		MaxAttempts: 3,
+		Delay: retry.Exponential(
+			retry.ExponentialConfig{BaseDelay: 10 * time.Millisecond, MaxDelay: 50 * time.Millisecond},
+		),
+	}
+	ok, err := retry.DoValue(s.ctx, policy, nil, func(ctx context.Context) (bool, error) {
+		return s.manager.records.AdvanceTerminalRun(ctx, r.RunRef, Live, Live, RunChange{SeqLimit: limit})
+	})
 	if err != nil || !ok {
 		s.manager.logger.Warn("terminal: cannot reserve output sequence", "terminal_id", r.ID)
 		return false

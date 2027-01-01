@@ -7843,6 +7843,7 @@ func TestTerminalRestartRecords(t *testing.T) {
 			t.Fatal("output crossed an uncommitted limit")
 		}
 		db.allow = true
+		db.failures = 1
 		item.acceptOutput([]byte("abc"))
 		data, cursor := item.ring.Snapshot()
 		if string(data) != "abc" || cursor != SequenceBlock+1 {
@@ -7895,6 +7896,7 @@ func (s *sequenceStore) ReserveTerminalRun(_ context.Context, r Record) error {
 }
 
 type sequenceStore struct {
+	failures int
 	reserved Record
 	RecordStore
 	allow bool
@@ -7903,5 +7905,9 @@ type sequenceStore struct {
 
 func (s *sequenceStore) AdvanceTerminalRun(_ context.Context, _ RunRef, from, to RunState, c RunChange) (bool, error) {
 	s.limit = c.SeqLimit
+	if s.failures > 0 {
+		s.failures--
+		return false, errors.New("storage busy")
+	}
 	return from == Live && to == Live && s.allow, nil
 }

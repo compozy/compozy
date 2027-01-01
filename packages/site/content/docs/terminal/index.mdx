@@ -154,6 +154,7 @@ A clean shutdown saves up to 64 KiB of the most recent output after redaction.
 After a crash, or if storage misses the shutdown deadline, the terminal shows that it could not save the output.
 To disable this feature, set `save_output = false` under `[terminal]`.
 Each project keeps up to 200 ended terminals for seven days. Close the window to delete the record and its output.
+Use `compozy terminal kill <terminal-id>` on an ended terminal to delete its record and output.
 
 Check what the command changed before you repeat it.
 Select **Run again** or use `compozy terminal run-again <terminal-id>`.

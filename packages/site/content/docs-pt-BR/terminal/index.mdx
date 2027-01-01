@@ -128,6 +128,7 @@ No desligamento normal, o daemon remove os segredos detectados e salva até 64 K
 Se o daemon falhar ou o prazo de gravação terminar, o terminal informa que não salvou a saída.
 Para desativar esse recurso, defina `save_output = false` em `[terminal]`.
 Cada projeto mantém até 200 terminais encerrados por sete dias. Feche a janela para excluir o registro e a saída.
+Use `compozy terminal kill <terminal-id>` em um terminal encerrado para excluir o registro e a saída.
 
 Confira o que o comando alterou antes de repetir a execução.
 Selecione **Executar novamente** ou use `compozy terminal run-again <terminal-id>`.
