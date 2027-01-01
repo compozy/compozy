@@ -726,7 +726,7 @@
     "automation_check_address_invalid": "Digite um endereço que começa com https:// e não tem usuário, senha ou parte com #.",
     "automation_check_approve": "Aprovar este script",
     "automation_check_arguments": "Argumentos fixos",
-    "automation_check_arguments_invalid": "Digite um objeto JSON, por exemplo {}.",
+    "automation_check_arguments_invalid": "Digite um objeto JSON, por exemplo {example}.",
     "automation_check_choose_script": "Escolha um script",
     "automation_check_choose_tool": "Escolha uma ferramenta",
     "automation_check_first": "Verificar antes",
