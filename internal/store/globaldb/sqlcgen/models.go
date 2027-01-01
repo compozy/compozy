@@ -293,6 +293,24 @@ type AgentInstanceEvent struct {
 	AttemptCount       int64          `json:"attempt_count"`
 }
 
+type AgentInstanceGoal struct {
+	ID              string `json:"id"`
+	InstanceID      string `json:"instance_id"`
+	RequestKey      string `json:"request_key"`
+	SessionID       string `json:"session_id"`
+	RunID           string `json:"run_id"`
+	ObjectiveDigest string `json:"objective_digest"`
+	StartJson       string `json:"start_json"`
+	StartAttempts   int64  `json:"start_attempts"`
+	Cleared         int64  `json:"cleared"`
+	WorktreeID      string `json:"worktree_id"`
+	Branch          string `json:"branch"`
+	State           string `json:"state"`
+	ResultReportID  string `json:"result_report_id"`
+	CreatedAt       string `json:"created_at"`
+	SettledAt       string `json:"settled_at"`
+}
+
 type AgentInstanceJobReadStatus struct {
 	JobID            string `json:"job_id"`
 	InstanceID       string `json:"instance_id"`
@@ -2238,6 +2256,9 @@ type LoopRequest struct {
 }
 
 type LoopRun struct {
+	GoalLinkID               string          `json:"goal_link_id"`
+	GoalRequestKey           string          `json:"goal_request_key"`
+	GoalObjectiveDigest      string          `json:"goal_objective_digest"`
 	GrantCeiling             string          `json:"grant_ceiling"`
 	ID                       string          `json:"id"`
 	ProfileID                string          `json:"profile_id"`

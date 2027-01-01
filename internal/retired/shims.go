@@ -74,6 +74,9 @@ func publicShims() []Shim {
 
 func publicShimsForV010() []Shim {
 	return []Shim{
+		public("goal_on_instance_main", "v0.10.0", "Use the linked Goal",
+			"internal/api/contract/goals.go",
+			"web/src/systems/session/lib/session-goal-chat-transport.ts"),
 		public("triage-proposal-envelope", "v0.10.0", "Supply kind, fact and next_step for each proposal.",
 			"internal/heartbeat/triage_reply.go"),
 		public("swarm-progress", "v0.10.0", "Use Overview or the member view.",

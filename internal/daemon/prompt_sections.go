@@ -288,7 +288,7 @@ Do not delegate the step your next action depends on. Do disjoint work while a c
 Work spans compactions and rotations. Keep durable facts in memory and files.
 A repeated procedure may be proposed as a skill for operator approval.`
 	if startup.InstanceID != "" && startup.SessionType == session.SessionTypeUser {
-		text += "\nDo not start a Goal on this main session; use another session."
+		text += "\nStart and control one Goal from this chat. The Goal runs in a linked session and reports its result here."
 	}
 	return text + "\n</compozy-always-on-doctrine>", nil
 }

@@ -24,6 +24,8 @@
     "Replace monthly limits. Set the USD limit. Zero or omission removes a limit.": "Substitui os limites mensais. Define o limite em USD. Zero ou omissão remove o limite.",
     "Use with budget resume to resume all agents in the profile": "Use com budget resume para retomar todos os agentes do perfil",
     "Supply the edited job as a JSON object": "Informe a tarefa editada como objeto JSON",
+    "List Goals from the main chat": "Listar metas da conversa principal",
+    "Reuse this ID to retry a Goal from the main chat": "Reutilize este ID para repetir o pedido de meta na conversa principal",
     "List external actions": "Listar ações externas",
     "Filter by operation state": "Filtrar por estado da operação",
     "Record the actual result of an external action": "Registrar o resultado real de uma ação externa",

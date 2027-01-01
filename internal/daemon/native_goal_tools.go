@@ -87,6 +87,7 @@ func (n *daemonNativeTools) goalControl(
 	}
 	decision, err := goalService.Handle(ctx, workspaceID, targetSessionID, caller, session.GoalCommand{
 		Verb:          string(commandRequest.Operation),
+		RequestKey:    strings.TrimSpace(commandRequest.RequestID),
 		Objective:     commandRequest.Objective,
 		ExpectedRunID: commandRequest.ExpectedRunID,
 		Runtime:       contract.PromptRuntimeSelectionFromPayload(commandRequest.Runtime),
@@ -405,6 +406,7 @@ type nativeGoalReportInput struct {
 }
 
 type nativeGoalControlInput struct {
+	RequestID     string                                  `json:"request_id,omitempty"`
 	WorkspaceID   string                                  `json:"workspace,omitempty"`
 	SessionID     string                                  `json:"session_id"`
 	Operation     string                                  `json:"operation"`
@@ -442,6 +444,7 @@ func nativeGoalControlRequest(
 ) (contract.SessionGoalCommandRequest, error) {
 	request := contract.SessionGoalCommandRequest{
 		Operation:     contract.SessionGoalOperation(strings.TrimSpace(input.Operation)),
+		RequestID:     input.RequestID,
 		Objective:     strings.TrimSpace(input.Objective),
 		ExpectedRunID: strings.TrimSpace(input.ExpectedRunID),
 		Runtime:       input.Runtime,
