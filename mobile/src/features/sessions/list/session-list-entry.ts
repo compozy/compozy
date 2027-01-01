@@ -13,7 +13,7 @@ import type { PacedRuns } from "@/lib/paced-runs";
 import { shareEqual } from "../share-equal";
 import { changedRows, type SessionChange } from "./session-changes-store";
 import type { ComputerListAccess, ComputerSessions, SessionsListState } from "./session-list-model";
-import { sessionsOfProfile } from "./session-profiles";
+import { DEFAULT_PROFILE, sessionsOfProfile } from "./session-profiles";
 import { listParentId } from "./session-threads";
 
 /** Rows of one computer in the encrypted cache. */
@@ -50,6 +50,7 @@ export interface ComputerEntry {
   /** Pages on the screen. A complete read asks for all of them, so no row is lost between pages. */
   pages: number;
   nextCursor: string | null;
+  /** The labels of the default profile. A phone cannot read the ones of another profile. */
   labelCatalog: SessionLabelCatalog | null;
   /** Reads of the label catalog that started. Only the last one can change it. */
   labelReads: number;
@@ -252,7 +253,8 @@ export function toComputerSessions(entry: ComputerEntry, profile: string | null)
     computer,
     sessions: sessionsOfProfile(entry.sessions, profile),
     ancestors,
-    labelCatalog,
+    // A phone can read only the labels of the default profile. Another profile has its own.
+    labelCatalog: profile === null || profile === DEFAULT_PROFILE ? labelCatalog : null,
     projects,
     live,
     loaded: savedAt !== null,

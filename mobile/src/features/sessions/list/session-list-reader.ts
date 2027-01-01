@@ -129,7 +129,7 @@ export class SessionListReader {
       if (order.labelSort !== null && (!entry.labelCatalog || entry.failed)) {
         await this.readLabels(entry);
       }
-      const listOrder = listOrderOn(entry.labelCatalog, order);
+      const listOrder = listOrderOn(entry.labelCatalog, order, profile);
       found = await readList(this.api, entry.id, {
         pages: entry.pages,
         order: listOrder,
@@ -176,7 +176,7 @@ export class SessionListReader {
       const page = await this.api.list(entry.id, {
         ...(profile === null ? {} : { profile }),
         cursor: entry.nextCursor,
-        order: listOrderOn(entry.labelCatalog, order),
+        order: listOrderOn(entry.labelCatalog, order, profile),
       });
       if (!this.host.has(entry)) return;
       if (this.host.order() !== order || this.host.profile() !== profile) return;
@@ -278,14 +278,14 @@ export class SessionListReader {
   /** The rows do not wait for this read. */
   private async refreshLabels(entry: ComputerEntry): Promise<void> {
     const former = entry.labelCatalog;
-    const before = listOrderOn(former, this.host.order());
+    const before = listOrderOn(former, this.host.order(), this.host.profile());
     await this.readLabels(entry);
     // An equal catalog changes no row, so the list does not draw again.
     if (!this.host.has(entry) || entry.labelCatalog === former) return;
     this.host.publish();
     this.host.saveCache();
     // The group that sorts the pages came, left, or has another ID.
-    const after = listOrderOn(entry.labelCatalog, this.host.order());
+    const after = listOrderOn(entry.labelCatalog, this.host.order(), this.host.profile());
     if (JSON.stringify(after) !== JSON.stringify(before)) void this.load(entry);
   }
 }

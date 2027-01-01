@@ -117,6 +117,7 @@ Walk (E2E-003, US-012):
     list show the same sessions. Choose the other profile, then **All profiles**. Each row of another
     profile names it. Restart the app. The choice stays. On computers with one profile, no profile
     choice shows.
+    Sort by a label group, then choose each profile again. The rows of every profile still load.
 29. Choose a profile without sessions. The list says so and offers **Show all profiles**. Ask for a
     permission in a session of the other profile. **Needs you** and its count show it. Pause an
     always-on agent while it waits for an answer. Its row and the count still say that it needs you.

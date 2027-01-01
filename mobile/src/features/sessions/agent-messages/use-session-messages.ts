@@ -10,6 +10,7 @@ import { useStableHandler } from "@/lib/use-stable-handler";
 
 import { discardImage } from "../composer/prepare-image";
 import { openSessionStore } from "../details/open-sessions";
+import { useFreshSessionsList } from "../list/use-sessions-list";
 import { SessionStore } from "../session-store";
 import { agentMessagesOf } from "../transcript/agent-messages";
 import type { SessionMessagesProps } from "./session-messages";
@@ -20,6 +21,8 @@ export function useSessionMessages(
 ): { title: string } & Omit<SessionMessagesProps, "target" | "onOpenPeer"> {
   const { sessions, storage } = useDataSource();
   const locale = useLocale();
+  // The name of an agent, and whether it holds its messages, come from the list.
+  useFreshSessionsList();
   // The screen below this one already reads the session. Without it, this screen reads by itself.
   const [store] = useState(
     () =>

@@ -1,6 +1,8 @@
 import type { SessionLabelCatalog } from "@/data/session-actions";
 import { SESSION_SORTS, type SessionListOrder, type SessionSort } from "@/data/sessions";
 
+import { DEFAULT_PROFILE } from "./session-profiles";
+
 /** `status` is the grouping of the phone: Needs you, Working, and Recent. */
 export const SESSION_GROUPINGS = ["none", "project", "profile", "status"] as const;
 export const COMPUTER_LAYOUTS = ["together", "separate"] as const;
@@ -83,13 +85,15 @@ export const labelGroupIdOn = (
 
 /**
  * The order that one computer reads its pages in. A computer without the label group has nothing to
- * sort by it, so its sessions keep the second key of that order: the newest first.
+ * sort by it, so its sessions keep the second key of that order: the newest first. The catalog has
+ * the groups of the default profile, and the computer refuses them for another profile or for all.
  */
 export function listOrderOn(
   catalog: SessionLabelCatalog | null | undefined,
-  { sort, labelSort }: Pick<SessionView, "sort" | "labelSort">
+  { sort, labelSort }: Pick<SessionView, "sort" | "labelSort">,
+  profile: string | null
 ): SessionListOrder {
   if (labelSort === null) return { sort };
-  const labelGroupId = labelGroupIdOn(catalog, labelSort);
+  const labelGroupId = profile === DEFAULT_PROFILE ? labelGroupIdOn(catalog, labelSort) : undefined;
   return labelGroupId ? { labelGroupId } : { sort: "created" };
 }

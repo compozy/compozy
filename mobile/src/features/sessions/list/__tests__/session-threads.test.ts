@@ -965,6 +965,15 @@ describe("session filter", () => {
     expect(reads(paged, matchFilter(urgent, "label:single:priority", "is_not"))).toMatchObject([
       { query: { excludedLabelIds: ["lbl_urgent"] } },
     ]);
+    // The computer refuses labels in a read of every profile, so the phone filters the answers.
+    const everywhere = toggleFilter(urgent, "profile", ALL_PROFILES);
+    const byPriority = { ...DEFAULT_VIEW, labelSort: "single:priority" };
+    expect(searchReads(paged, everywhere, "", byPriority)).toEqual([
+      { computerId: "cmp_studio", profile: null, order: { sort: "created" }, query: {} },
+    ]);
+    expect(searchReads(paged, urgent, "", byPriority)).toMatchObject([
+      { order: { labelGroupId: "grp_priority" }, query: { labelIds: ["lbl_urgent"] } },
+    ]);
   });
 
   it("Should ask a fully loaded computer for the sessions that the list leaves out", () => {

@@ -1009,6 +1009,33 @@ describe("SessionsListStore", () => {
     stop();
   });
 
+  it("Should use the label groups only for the profile that has them", async () => {
+    const { store, stop, orders } = setup();
+    store.setOrder({ ...DEFAULT_VIEW, labelSort: "single:priority" });
+    store.setComputers(ready(online));
+    await advance(0);
+    expect(orders().at(-1)).toEqual({ labelGroupId: "grp_priority" });
+
+    // The computer refuses the group for another profile, and for all of them.
+    for (const profile of ["design", null]) {
+      const before = orders().length;
+      store.setProfile(profile);
+      await advance(0);
+      const next = orders().slice(before);
+      expect(next).toContainEqual({ sort: "created" });
+      expect(next).not.toContainEqual({ labelGroupId: "grp_priority" });
+    }
+    store.setProfile("design");
+    await advance(0);
+    expect(firstOf(store)?.labelCatalog).toBeNull();
+
+    store.setProfile("default");
+    await advance(0);
+    expect(orders().at(-1)).toEqual({ labelGroupId: "grp_priority" });
+    expect(firstOf(store)?.labelCatalog).toEqual(fixtureLabelCatalog);
+    stop();
+  });
+
   it("Should recover when the computer deletes the label group that sorts the list", async () => {
     const { store, stop, list, computer, orders } = setup();
     store.setOrder({ ...DEFAULT_VIEW, labelSort: "single:priority" });
