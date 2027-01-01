@@ -27,6 +27,7 @@ func sessionStartSpecFromMeta(
 		creator:       Creator{StartedBy: meta.StartedBy, Limits: meta.CreatorLimits},
 		initiatorKind: meta.InitiatorKind, initiatorID: meta.InitiatorID,
 		sessionID:                meta.ID,
+		spendInstanceID:          meta.SpendInstanceID,
 		worktreeTransition:       store.CloneSessionWorktreeTransition(meta.WorktreeTransition),
 		profileID:                strings.TrimSpace(meta.ProfileID),
 		sessionName:              meta.Name,

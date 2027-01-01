@@ -492,7 +492,7 @@ INSERT INTO sessions (
   transcript_epoch, soul_snapshot_id, soul_digest, parent_soul_digest,
   annotation_namespace, annotation_key, annotation_kind, annotation_name, annotation_fold,
   annotation_outcome, annotation_left, annotation_intent,
-  created_at, updated_at
+  spend_instance_id, created_at, updated_at
 ) SELECT
  ?1, ?2, ?3, ?4, ?5, ?6, ?7,
  ?8, ?9,
@@ -518,7 +518,7 @@ INSERT INTO sessions (
   ?68, ?69, ?70,
   ?71, ?72,
   ?73, ?74, ?75,
-  ?76, ?77
+  ?76, ?77, ?78
 WHERE ?33 IS NULL
    OR EXISTS (
       SELECT 1
@@ -671,6 +671,7 @@ type UpsertSessionParams struct {
 	AnnotationOutcome        sql.NullString `json:"annotation_outcome"`
 	AnnotationLeft           int64          `json:"annotation_left"`
 	AnnotationIntent         sql.NullString `json:"annotation_intent"`
+	SpendInstanceID          string         `json:"spend_instance_id"`
 	CreatedAt                string         `json:"created_at"`
 	UpdatedAt                string         `json:"updated_at"`
 }
@@ -752,6 +753,7 @@ func (q *Queries) UpsertSession(ctx context.Context, arg UpsertSessionParams) (i
 		arg.AnnotationOutcome,
 		arg.AnnotationLeft,
 		arg.AnnotationIntent,
+		arg.SpendInstanceID,
 		arg.CreatedAt,
 		arg.UpdatedAt,
 	)

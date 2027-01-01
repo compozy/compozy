@@ -31,7 +31,9 @@ import (
 type CreateOpts struct {
 	Creator Creator `json:"-"`
 	// InstanceID is supplied only by the daemon's instance service.
-	InstanceID       string
+	InstanceID string
+	// SpendInstanceID assigns cost without granting instance authority.
+	SpendInstanceID  string `json:"-"`
 	Origin           workspaceaccess.Origin
 	Scope            workspacepkg.ScopeKind
 	DesiredSessionID string
