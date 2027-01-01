@@ -127,7 +127,27 @@ func TestRestartResumePool(t *testing.T) {
 				}
 			}
 			if tc.disabled || tc.stopped || tc.paused {
-				result, err := h.manager.SendPrompt(ctx, target.ID, SendPromptOpts{Message: "manual work"})
+				opts := SendPromptOpts{Message: "manual work"}
+				if tc.stopped {
+					// A message from an agent or one that targets an old turn cannot reopen the session.
+					for _, blocked := range []SendPromptOpts{
+						{Message: "agent work", Caller: PromptCaller{Kind: "agent"}, Mode: BusyInputModeQueue},
+						{Message: "stale work", Caller: PromptCaller{Kind: "human"}, Mode: BusyInputModeQueue, ExpectedTurnID: "old"},
+					} {
+						if _, err := h.manager.SendPrompt(
+							ctx,
+							target.ID,
+							blocked,
+						); !errors.Is(
+							err,
+							ErrSessionNotActive,
+						) {
+							t.Fatalf("explicit queue mode for %+v = %v", blocked.Caller, err)
+						}
+					}
+					opts.Caller, opts.Mode = PromptCaller{Kind: "human"}, BusyInputModeQueue
+				}
+				result, err := h.manager.SendPrompt(ctx, target.ID, opts)
 				if err != nil || result.Events == nil {
 					t.Fatalf("manual input = %+v, %v", result, err)
 				}

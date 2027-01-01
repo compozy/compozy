@@ -32,6 +32,8 @@ overlaps: RT-daemon-drain-admission; RT-subagent-restart
    default and request four planned restarts within five minutes. The per-session limit pauses the fourth attempt.
 7. Explicitly stop a session and then stop the daemon. Start again: neither automatically resumes.
    A turn that finishes during the grace period also receives no continuation.
+   For an open interruption, send an operator message with explicit queue mode. Verify that only the new message runs.
+   Repeat with an agent message or a session that a person stopped. Verify that explicit queue mode cannot reopen it.
 8. Repeat with a `session_spawn` worker and its parent, with a monitor owned by the worker.
    The interrupted worker continues once after its parent, and its monitor remains recoverable.
    Repeat with both worker and parent idle and only the worker owning a monitor: the monitor
