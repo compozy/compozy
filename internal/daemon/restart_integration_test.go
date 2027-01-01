@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -23,6 +24,14 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/compozy/compozy/internal/api/core"
+	apitest "github.com/compozy/compozy/internal/api/testutil"
+	"github.com/compozy/compozy/internal/credential"
+	terminalpkg "github.com/compozy/compozy/internal/terminal"
+	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/windowmanager"
+	"github.com/gin-gonic/gin"
 
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/agentmemory"
@@ -2136,4 +2145,502 @@ func rotateExtractionOwner(t *testing.T, db *globaldb.GlobalDB, owner memoryOwne
 	if _, err := db.ArchiveSessionTree(ctx, "", previous); err != nil {
 		t.Fatal(err)
 	}
+}
+
+type restartTerminalWorkspace struct{ root string }
+
+func (w restartTerminalWorkspace) Resolve(_ context.Context, id string) (workspacepkg.ResolvedWorkspace, error) {
+	return workspacepkg.ResolvedWorkspace{ID: id, WorkspaceID: id, RootDir: w.root}, nil
+}
+
+func (w restartTerminalWorkspace) AuthorizeTerminalExec(
+	_ context.Context,
+	req terminalpkg.ExecRequest,
+	_ terminalpkg.CommandClassification,
+) (string, error) {
+	if req.Worktree != "tree" || req.Cwd != w.root {
+		return "", terminalpkg.ErrPolicyDenied
+	}
+	return "approved_once", nil
+}
+
+func (w restartTerminalWorkspace) manager(
+	t *testing.T,
+	records terminalpkg.RecordStore,
+	options ...terminalpkg.Option,
+) *terminalpkg.Service {
+	t.Helper()
+	base := []terminalpkg.Option{
+		terminalpkg.WithWorkspaceResolver(w), terminalpkg.WithRecordStore(records),
+		terminalpkg.WithJournal(nativeTerminalJournalStub{}), terminalpkg.WithExecAuthorizer(w),
+		terminalpkg.WithWorktreeRootResolver(func(_ context.Context, ws, profile, ref string) (string, func(), error) {
+			if ws != bridgeTestWorkspace || profile != store.DefaultProfileID || ref != "tree" {
+				return "", nil, terminalpkg.ErrWorktreeNotFound
+			}
+			return w.root, func() {}, nil
+		}),
+	}
+	manager, err := terminalpkg.NewManager(append(base, options...)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.RecoverRecords(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := manager.Shutdown(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	return manager
+}
+
+func restartTerminalWindow(t *testing.T, manager *terminalpkg.Service, id terminalpkg.ID) *windowmanager.Manager {
+	t.Helper()
+	windows := newBridgeTestManager(t, windowmanager.NewMemoryRepository())
+	attachRestartWindows(t, manager, windows)
+	snapshot, err := windows.Snapshot(t.Context(), bridgeTestWorkspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = windows.Execute(t.Context(), windowmanager.CommandRequest{
+		WorkspaceID: bridgeTestWorkspace, ExpectedRevision: snapshot.Revision,
+		Actor: windowmanager.Actor{Kind: "system", ID: "test"},
+		Payload: windowmanager.OpenWindowCommand{Window: windowmanager.WindowSpec{
+			App:         "terminal",
+			InstanceKey: new(string(id)),
+			Route: windowmanager.RouteIntent{
+				Pathname: "/terminal/" + string(id),
+				Search:   windowmanager.RouteSearch{},
+			},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return windows
+}
+
+func attachRestartWindows(t *testing.T, m *terminalpkg.Service, windows *windowmanager.Manager) {
+	t.Helper()
+	worker := attachTerminalWindowBridge(
+		t.Context(),
+		m,
+		&staticWindowManagerProvider{manager: windows},
+		discardLogger(),
+	)
+	t.Cleanup(func() {
+		if err := stopOwnedWorker(context.Background(), "restart windows", worker); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+func waitForRestartOutput(t *testing.T, handle terminalpkg.Handle, pattern string) {
+	t.Helper()
+	result, err := handle.Wait(
+		t.Context(),
+		terminalpkg.WaitCondition{Until: "match", Pattern: pattern, TimeoutMs: 5000},
+	)
+	if err != nil || result.Reason != "match" {
+		t.Fatalf("terminal output = %v, %v", result, err)
+	}
+}
+
+func TestTerminalRestartContinuity(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("requires Unix shell jobs")
+	}
+	operator := terminalpkg.Actor{Kind: terminalpkg.ActorKindHuman, ID: "operator", ProfileID: store.DefaultProfileID}
+	t.Run("Should keep PTY and pipe output until dismissal [IT-010, IT-014]", func(t *testing.T) {
+		t.Parallel()
+		ctx, db := t.Context(), openDaemonTestGlobalDB(t)
+		ws := restartTerminalWorkspace{root: t.TempDir()}
+		before := ws.manager(t, db)
+		shell, err := before.Open(ctx, terminalpkg.OpenRequest{WS: bridgeTestWorkspace, Actor: operator, Shell: "sh"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		windows := restartTerminalWindow(t, before, shell.Info().ID)
+		original, err := windows.Snapshot(ctx, bridgeTestWorkspace)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := shell.Write(ctx, operator, []byte("printf 'pty-ready\\n'\r")); err != nil {
+			t.Fatal(err)
+		}
+		waitForRestartOutput(t, shell, "pty-ready")
+		pipe, err := before.OpenPipe(
+			ctx,
+			terminalpkg.PipeRequest{
+				WS:    bridgeTestWorkspace,
+				Actor: operator,
+				Argv:  []string{"sh", "-c", "echo pipe-ready; exec sleep 30"},
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitForRestartOutput(t, pipe, "pipe-ready")
+		before.CaptureRestart(ctx, terminalpkg.DaemonRestarted)
+		if err := before.Shutdown(ctx); err != nil {
+			t.Fatal(err)
+		}
+		after := ws.manager(t, db)
+		attachRestartWindows(t, after, windows)
+		for id, marker := range map[terminalpkg.ID]string{shell.Info().ID: "pty-ready", pipe.Info().ID: "pipe-ready"} {
+			handle, err := after.Handle(ctx, bridgeTestWorkspace, operator.ProfileID, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			info := handle.Info()
+			if info.Ended == nil || info.Ended.Reason != "daemon_restarted" || info.Ended.Output != "saved" {
+				t.Fatalf("ended=%+v", info.Ended)
+			}
+			output, err := handle.Screen(ctx, terminalpkg.ReadOptions{View: "tail"})
+			if err != nil || !output.Ended || !output.Untrusted || !strings.Contains(output.Content, marker) {
+				t.Fatalf("saved output=%v, %v", output, err)
+			}
+		}
+		kept, err := windows.Snapshot(ctx, bridgeTestWorkspace)
+		if err != nil || len(kept.Windows) != 1 || kept.Revision != original.Revision {
+			t.Fatalf("window changed after shutdown: %v", err)
+		}
+		ref := terminalpkg.RunRef{
+			ID:          shell.Info().ID,
+			WorkspaceID: bridgeTestWorkspace,
+			ProfileID:   operator.ProfileID,
+			Run:         1,
+		}
+		if err := after.Dismiss(ctx, ref, operator); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ReadTerminalOutput(ctx, ref); !errors.Is(err, terminalpkg.ErrNotFound) {
+			t.Fatalf("dismissed output: %v", err)
+		}
+		if _, err := after.Handle(
+			ctx,
+			ref.WorkspaceID,
+			ref.ProfileID,
+			ref.ID,
+		); !errors.Is(
+			err,
+			terminalpkg.ErrNotFound,
+		) {
+			t.Fatalf("dismissed handle: %v", err)
+		}
+		snapshot, err := windows.Snapshot(ctx, bridgeTestWorkspace)
+		if err != nil || len(snapshot.Windows) != 0 {
+			t.Fatalf("dismissed window=%v, %v", snapshot.Windows, err)
+		}
+	})
+	t.Run("Should bound slow output writes while processes ignore hangup [IT-013]", func(t *testing.T) {
+		t.Parallel()
+		ctx, db := t.Context(), openDaemonTestGlobalDB(t)
+		slow := slowTerminalTails{RecordStore: db}
+		manager := restartTerminalWorkspace{root: t.TempDir()}.manager(t, slow)
+		for range 10 {
+			h, err := manager.OpenPipe(
+				ctx,
+				terminalpkg.PipeRequest{
+					WS:    bridgeTestWorkspace,
+					Actor: operator,
+					Argv:  []string{"sh", "-c", "trap '' HUP TERM; echo ready; exec sleep 30"},
+				},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			waitForRestartOutput(t, h, "ready")
+		}
+		start := time.Now()
+		manager.CaptureRestart(ctx, terminalpkg.SystemStopped)
+		if time.Since(start) > time.Second {
+			t.Fatal("tail writes exceeded the shared deadline")
+		}
+		stop, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		if err := manager.Shutdown(stop); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := db.ListEndedTerminalRecords(
+			ctx,
+			terminalpkg.RecordScope{WorkspaceID: bridgeTestWorkspace, ProfileID: operator.ProfileID},
+		)
+		if err != nil || len(rows) != 10 {
+			t.Fatalf("records=%d, %v", len(rows), err)
+		}
+		for _, row := range rows {
+			if row.OutputState != "not_saved" {
+				t.Fatalf("late write=%s", row.OutputState)
+			}
+		}
+	})
+}
+
+type slowTerminalTails struct{ terminalpkg.RecordStore }
+
+func (slowTerminalTails) SaveTerminalOutputTail(
+	ctx context.Context,
+	_ terminalpkg.RunRef,
+	_ terminalpkg.OutputTail,
+) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestTerminalCrashBoundaries(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("requires Unix process termination")
+	}
+	const crashEnv = "COMPOZY_TEST_TERMINAL_CRASH_PATH"
+	if path := os.Getenv(crashEnv); path != "" {
+		db, err := openDaemonTestGlobalDBAtPath(t.Context(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		record := terminalpkg.Record{
+			ID:          "term-00000000abcd",
+			Run:         1,
+			WorkspaceID: bridgeTestWorkspace,
+			ProfileID:   store.DefaultProfileID,
+			InstanceID:  "crashing",
+			Mode:        terminalpkg.ModePipe,
+			OwnerKind:   "operator",
+			StartedAt:   time.Now(),
+			SeqLimit:    terminalpkg.SequenceBlock,
+		}
+		if err := db.ReserveTerminalRun(t.Context(), record); err != nil {
+			t.Fatal(err)
+		}
+		stage := os.Getenv("COMPOZY_TEST_TERMINAL_CRASH_STAGE")
+		if stage != "reserved" {
+			cmd := exec.CommandContext(t.Context(), "sh", "-c", "echo started >> starts")
+			cmd.Dir = filepath.Dir(path)
+			cmd.Env = append(os.Environ(), "COMPOZY_TERMINAL_RUN=term-00000000abcd:1")
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			if stage == "live" {
+				ok, err := db.AdvanceTerminalRun(
+					t.Context(),
+					record.RunRef,
+					terminalpkg.Launching,
+					terminalpkg.Live,
+					terminalpkg.RunChange{PID: cmd.Process.Pid, ProcessStartedAt: time.Now()},
+				)
+				if err != nil || !ok {
+					t.Fatalf("activation=%v, %v", ok, err)
+				}
+			}
+			if err := cmd.Wait(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		self, err := os.FindProcess(os.Getpid())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Fatal(self.Kill())
+	}
+	for _, stage := range []string{"reserved", "started", "live"} {
+		t.Run("Should recover one ended record after SIGKILL at "+stage+" [IT-011]", func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			path := filepath.Join(root, store.GlobalDatabaseName)
+			cloneDaemonTestStoreSeed(t, path)
+			binary, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			child := exec.CommandContext(ctx, binary, "-test.run=^TestTerminalCrashBoundaries$")
+			child.Env = append(os.Environ(), crashEnv+"="+path, "COMPOZY_TEST_TERMINAL_CRASH_STAGE="+stage)
+			out, err := child.CombinedOutput()
+			if err == nil || ctx.Err() != nil || child.ProcessState == nil || child.ProcessState.ExitCode() != -1 {
+				t.Fatalf("child exit=%v, %s", err, out)
+			}
+			db, err := openDaemonTestGlobalDBAtPath(ctx, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := db.Close(context.Background()); err != nil {
+					t.Error(err)
+				}
+			})
+			manager := restartTerminalWorkspace{root: root}.manager(t, db)
+			rows, err := manager.List(ctx, bridgeTestWorkspace, store.ReadScope{ProfileID: store.DefaultProfileID})
+			if err != nil || len(rows) != 1 || rows[0].Ended == nil || rows[0].Ended.Output != "not_saved" ||
+				rows[0].Ended.Reason != "daemon_crashed" ||
+				len(manager.LiveTerminals()) != 0 {
+				t.Fatalf("recovery=%+v, %v", rows, err)
+			}
+			starts, err := os.ReadFile(filepath.Join(root, "starts"))
+			if stage == "reserved" {
+				if !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("reservation started a process: %v", err)
+				}
+			} else if err != nil || string(starts) != "started\n" {
+				t.Fatalf("process starts: %q, %v", starts, err)
+			}
+		})
+	}
+}
+
+type restartCredentialApproval struct {
+	terminalpkg.CredentialLeaser
+	requests int
+}
+
+func (a *restartCredentialApproval) ResolveUse(
+	_ context.Context,
+	_ credential.Caller,
+	_ credential.Destination,
+	fields []credential.FieldBinding,
+) (credential.Use, []credential.Field, credential.Prompt, error) {
+	if len(fields) == 1 && fields[0].Env == "API_KEY" {
+		a.requests++
+	}
+	return credential.Use{}, nil, credential.Prompt{}, credential.ErrApprovalRequired
+}
+
+func TestTerminalRunAgain(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("requires Unix shell commands")
+	}
+	t.Run(
+		"Should preserve the worktree through HTTP and native calls and request fresh access [IT-012]",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx, db := t.Context(), openDaemonTestGlobalDB(t)
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			ws := restartTerminalWorkspace{root: root}
+			scope := toolspkg.Scope{
+				WorkspaceID: bridgeTestWorkspace,
+				ProfileID:   store.DefaultProfileID,
+				SessionID:   "session-a",
+				AgentName:   "agent-a",
+				RunID:       "run-a",
+				Generation:  4,
+			}
+			for i := range 3 {
+				r := terminalpkg.Record{
+					ID:            terminalpkg.ID(fmt.Sprintf("term-%012d", i)),
+					WorkspaceID:   bridgeTestWorkspace,
+					ProfileID:     scope.ProfileID,
+					Run:           1,
+					Mode:          terminalpkg.ModePipe,
+					InstanceID:    "before",
+					WorktreeID:    "tree",
+					Cwd:           root,
+					OwnerKind:     "session",
+					SessionID:     scope.SessionID,
+					HomeSessionID: scope.SessionID,
+					OwnerRef:      scope.SessionID,
+					LaunchJSON:    `{"argv":["sh","-c","pwd; exec sleep 30"]}`,
+					StartedAt:     time.Now(),
+					SeqLimit:      terminalpkg.SequenceBlock,
+				}
+				if i == 2 {
+					r.LaunchJSON = `{"argv":["echo"],"credentials":[{"Ref":"op://vault/item/password","Env":"API_KEY"}]}`
+				}
+				if err := db.ReserveTerminalRun(ctx, r); err != nil {
+					t.Fatal(err)
+				}
+			}
+			approval := &restartCredentialApproval{}
+			m := ws.manager(t, db, terminalpkg.WithCredentialLeaser(approval))
+			handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{TransportName: "udsapi", Terminal: m})
+			router := gin.New()
+			router.POST("/api/workspaces/:workspace_id/terminals/:id/run-again", handlers.RunTerminalAgain)
+			response := httptest.NewRecorder()
+			req := httptest.NewRequestWithContext(
+				ctx,
+				http.MethodPost,
+				"/api/workspaces/workspace-a/terminals/term-000000000000/run-again",
+				strings.NewReader(`{"run":1}`),
+			)
+			req.Header.Set("Content-Type", "application/json")
+			router.ServeHTTP(response, req)
+			if response.Code != http.StatusOK {
+				t.Fatalf("run again HTTP %d: %s", response.Code, response.Body)
+			}
+			native := &daemonNativeTools{deps: &daemonNativeToolsDeps{
+				Terminals: func() terminalpkg.Manager { return m },
+				Sessions: &apitest.StubSessionManager{
+					StatusFn: func(context.Context, string) (*session.Info, error) {
+						return &session.Info{ID: scope.SessionID, AgentName: scope.AgentName, RuntimeGeneration: 4}, nil
+					},
+					ActivePromptRunFn: func(context.Context, string) (session.PromptRunIdentity, error) {
+						return session.PromptRunIdentity{
+							WorkspaceID: scope.WorkspaceID,
+							ProfileID:   scope.ProfileID,
+							SessionID:   scope.SessionID,
+							RunID:       scope.RunID,
+							Generation:  4,
+						}, nil
+					},
+				},
+			}}
+			call := func(n int) error {
+				_, err := native.terminalRunAgain(
+					ctx,
+					scope,
+					toolspkg.CallRequest{
+						ToolID:     toolspkg.ToolIDTerminalRunAgain,
+						SessionID:  scope.SessionID,
+						RunID:      scope.RunID,
+						Generation: scope.Generation,
+						AgentName:  scope.AgentName,
+						Input:      []byte(fmt.Sprintf(`{"terminal_id":"term-%012d","run":1}`, n)),
+					},
+				)
+				return err
+			}
+			// UT-013. Both requests name run 1. Only one may start a successor.
+			results := make(chan error, 2)
+			for range 2 {
+				go func() { results <- call(1) }()
+			}
+			left, right := <-results, <-results
+			if left == nil {
+				left, right = right, left
+			}
+			failure, ok := errors.AsType[*toolspkg.ToolError](left)
+			if right != nil || !ok || failure.Code != toolspkg.ErrorCode(terminalpkg.ErrorCodeRunChanged) ||
+				len(m.LiveTerminals()) != 2 {
+				t.Fatalf("concurrent run again: %v, %v", left, right)
+			}
+			for i := range 2 {
+				id := terminalpkg.ID(fmt.Sprintf("term-%012d", i))
+				info, err := m.Get(ctx, scope.WorkspaceID, scope.ProfileID, id)
+				if err != nil || info.ID != id || info.Run != 2 || info.Cwd != root || info.Owner == nil ||
+					info.Owner.SessionID != scope.SessionID {
+					t.Fatalf("run=%+v, %v", info, err)
+				}
+				if _, err := m.Close(
+					ctx,
+					scope.WorkspaceID,
+					id,
+					terminalpkg.Actor{Kind: terminalpkg.ActorKindHuman, ProfileID: scope.ProfileID},
+					terminalpkg.SignalHUP,
+				); err == nil {
+					t.Fatal("old client closed successor")
+				}
+			}
+			if err := call(2); err == nil || approval.requests != 1 {
+				t.Fatalf("credential requests=%d, err=%v", approval.requests, err)
+			}
+		},
+	)
 }

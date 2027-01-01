@@ -33,10 +33,11 @@ type terminalDescriptorSpec struct {
 
 var terminalToolSpecs = []terminalDescriptorSpec{
 	{
-		id:           toolspkg.ToolIDTerminalRunAgain,
-		nativeName:   "terminal_run_again",
-		title:        "Terminal Run Again",
-		description:  "Start the recorded command again in the same terminal. Specify the run from terminal_list. Repeat only a safe command.",
+		id:         toolspkg.ToolIDTerminalRunAgain,
+		nativeName: "terminal_run_again",
+		title:      "Terminal Run Again",
+		description: "Start the recorded command again in the same terminal. " +
+			"Specify the run from terminal_list. Repeat only a safe command.",
 		inputSchema:  terminalRunAgainInputSchema,
 		outputSchema: terminalRunAgainOutputSchema,
 		risk:         toolspkg.RiskDestructive,

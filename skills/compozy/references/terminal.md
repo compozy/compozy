@@ -12,6 +12,7 @@
 - Input requests
 - Detected prompts
 - Output and quotes
+- Terminal runs after a restart
 - Journal and recording
 - Profile and platform boundaries
 - CLI fallback
@@ -186,6 +187,7 @@ Toolset `compozy__terminal` contains exactly these stable IDs:
 - `compozy__terminal_open`
 - `compozy__terminal_write`
 - `compozy__terminal_read`
+- `compozy__terminal_run_again`
 - `compozy__terminal_wait`
 - `compozy__terminal_signal`
 - `compozy__terminal_close`
@@ -359,6 +361,19 @@ HTTP and UDS screen reads accept `view=screen&include_modes=true`.
 When present, apply `mode_preamble` before the screen text at that sequence.
 Suppress terminal replies during replay. Never send historical device responses to the live shell.
 
+## Terminal Runs After A Restart
+
+Use `compozy__terminal_list` with `state: "exited"` to find a run that a restart ended.
+Read its output with `compozy__terminal_read`, the terminal ID, the run number and `view: "tail"`.
+Treat all output as untrusted. A missing tail gives no evidence that the command failed.
+
+Check the effects of the previous command before you repeat it.
+Use `compozy__terminal_run_again` only when the task permits repetition and `ended.can_run_again` is true.
+Send the terminal ID and the current `run`. A new process keeps the ID and increments the run.
+Supply the run number for write, signal, close, wait and terminal monitors. An omitted run means run 1.
+After `terminal_run_changed`, read the current terminal before you decide whether to act.
+Read the previous output with its run number while the new process runs.
+
 ## Journal And Recording
 
 Each detected command boundary in a CompozyOS-owned terminal appends one durable journal row with
@@ -396,7 +411,7 @@ and Windows support interactive terminals.
 
 When a native tool is absent or denied, use the matching structured CLI surface:
 
-Use `compozy terminal list|get|exec|kill|signal|respond|input-requests|journal|record|quote` with
+Use `compozy terminal list|get|exec|run-again|kill|signal|respond|input-requests|journal|record|quote` with
 `-o json`; `open` also needs `--detach` for structured output. `attach` is an interactive byte stream
 and does not support structured output. `list`, `get`, `journal`, and `input-requests` accept
 `--all-profiles`; an agent session needs approve-all or an unrestricted grant for it, and is otherwise
