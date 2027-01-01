@@ -253,7 +253,7 @@ export function CheckToolFields({
         />
         {argsInvalid ? (
           <FieldError id="automation-check-arguments-error">
-            {m.automation_check_arguments_invalid({}, { locale })}
+            {m.automation_check_arguments_invalid({ example: "{}" }, { locale })}
           </FieldError>
         ) : null}
       </Field>
