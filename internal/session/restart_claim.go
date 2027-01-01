@@ -3,6 +3,8 @@ package session
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 
 	"github.com/compozy/compozy/internal/store"
 )
@@ -149,6 +151,9 @@ func (m *Manager) refreshContinueEligibility(ctx context.Context, info *Info) er
 	if err != nil {
 		return err
 	}
+	if s.Reason == "directory_missing" {
+		s.MissingPath = missingRestartDirectory(info.Workspace, &meta)
+	}
 	if meta.RestartBoundary == nil || meta.RestartBoundary.TurnID != s.TurnID {
 		return nil
 	}
@@ -177,4 +182,36 @@ func (m *Manager) prepareInterruptionInput(ctx context.Context, req *promptReque
 		req.messageID, req.idempotencyKey = req.turnID, req.turnID
 	}
 	return nil
+}
+
+// A missing root also makes each child path look absent. Check the root first.
+// A permission or configuration error does not prove that a directory is missing.
+func missingRestartDirectory(root string, meta *store.SessionMeta) string {
+	if root == "" {
+		return ""
+	}
+	if _, err := os.Stat(root); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return root
+		}
+		return ""
+	}
+	cwd := meta.CWDValue()
+	if cwd == "" && meta.CreationProfile != nil {
+		cwd = meta.CreationProfile.CWD
+	}
+	if cwd == "" {
+		return ""
+	}
+	if !filepath.IsAbs(cwd) {
+		cwd = filepath.Join(root, cwd)
+	}
+	relative, err := filepath.Rel(root, cwd)
+	if err != nil || !filepath.IsLocal(relative) {
+		return ""
+	}
+	if _, err := os.Stat(cwd); errors.Is(err, os.ErrNotExist) {
+		return cwd
+	}
+	return ""
 }

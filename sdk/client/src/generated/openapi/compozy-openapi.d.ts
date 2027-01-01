@@ -22961,6 +22961,7 @@ export interface components {
     RestartStatus: {
       can_continue: boolean;
       interruption_id?: string;
+      missing_path?: string;
       reason?: string;
       restart_id?: string;
       state: string;

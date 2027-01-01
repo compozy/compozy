@@ -23,8 +23,14 @@ const SENTENCES: Record<RestartReason, Message> = {
   unknown: m.transcript_restart_why_unknown,
 };
 
-/** Why an interrupted turn did not continue, and what to do about it. */
-export function restartReasonSentence(reason: string | undefined, locale: Locale): string {
+/** Why an interrupted turn did not continue, and what to do about it. An older daemon names no folder. */
+export function restartReasonSentence(
+  reason: string | undefined,
+  locale: Locale,
+  missingFolder?: string
+): string {
+  if (missingFolder && restartReason(reason) === "directory_missing")
+    return m.transcript_restart_why_directory_missing_path({ path: missingFolder }, { locale });
   return SENTENCES[restartReason(reason)]({}, { locale });
 }
 
@@ -48,7 +54,15 @@ export function restartWhen(atMs: number, nowMs: number, locale: Locale): string
 /** A quiet line of history, or the notice of a turn that waits for the operator. */
 export type RestartLineView =
   | { kind: "line"; text: string }
-  | { kind: "notice"; title: string; reason: string; interruptionId: string | null };
+  | {
+      kind: "notice";
+      title: string;
+      /** The reason of the daemon. `restartReasonSentence` gives its text. */
+      reason: string | undefined;
+      /** The absolute path of the folder that the daemon did not find. */
+      missingFolder: string | undefined;
+      interruptionId: string | null;
+    };
 
 interface RestartLineInput {
   record: RestartRecord;
@@ -84,7 +98,8 @@ export function restartLineView({
       return {
         kind: "notice",
         title: noticeTitle(restartReason(restart.reason), when, locale),
-        reason: restartReasonSentence(restart.reason, locale),
+        reason: restart.reason,
+        missingFolder: restart.missing_path,
         interruptionId: (restart.can_continue && restart.interruption_id) || null,
       };
     }

@@ -14,6 +14,7 @@ type RestartStatus struct {
 	phase          string
 	State          RestartState `json:"state"`
 	Reason         string       `json:"reason,omitempty"`
+	MissingPath    string       `json:"missing_path,omitempty"`
 	InterruptionID string       `json:"interruption_id,omitempty"`
 	RestartID      string       `json:"restart_id,omitempty"`
 	TurnID         string       `json:"turn_id,omitempty"`
@@ -139,4 +140,14 @@ func publicRestartReason(reason string) string {
 func restartOverride(actor, reason string) bool {
 	scope := restartReasons[publicRestartReason(reason)].override
 	return actor == "operator" && scope != "" || actor == "agent" && scope == "both"
+}
+
+// WithoutPath keeps compact and extension views that omit workspace_path free of local paths.
+func (s *RestartStatus) WithoutPath() *RestartStatus {
+	if s == nil || s.MissingPath == "" {
+		return s
+	}
+	copy := *s
+	copy.MissingPath = ""
+	return &copy
 }

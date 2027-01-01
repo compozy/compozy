@@ -72,7 +72,7 @@ type compactSessionLineage struct {
 
 func compactSession(p *contract.SessionPayload) compactSessionRecord {
 	result := compactSessionRecord{
-		Restart:                  p.Restart,
+		Restart:                  p.Restart.WithoutPath(),
 		StartedBy:                p.StartedBy,
 		ComputerMove:             p.ComputerMove,
 		ComputerMoveRequest:      p.ComputerMoveRequest,
