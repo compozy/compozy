@@ -19,14 +19,15 @@ const (
 
 // SessionPermissionPolicy captures stored permission intent and concrete atoms.
 type SessionPermissionPolicy struct {
-	WorkspacePathsMode PermissionIntent `json:"workspace_paths_mode,omitempty"`
-	MCPServersMode     PermissionIntent `json:"mcp_servers_mode,omitempty"`
-	ToolsMode          PermissionIntent `json:"tools_mode,omitempty"`
-	AncestorMCPCeiling *[]string        `json:"ancestor_mcp_ceiling,omitzero"`
-	Tools              []string         `json:"tools"`
-	Skills             []string         `json:"skills"`
-	MCPServers         []string         `json:"mcp_servers"`
-	WorkspacePaths     []string         `json:"workspace_paths"`
+	DelegationApprovals string           `json:"delegation_approvals,omitempty"`
+	WorkspacePathsMode  PermissionIntent `json:"workspace_paths_mode,omitempty"`
+	MCPServersMode      PermissionIntent `json:"mcp_servers_mode,omitempty"`
+	ToolsMode           PermissionIntent `json:"tools_mode,omitempty"`
+	AncestorMCPCeiling  *[]string        `json:"ancestor_mcp_ceiling,omitzero"`
+	Tools               []string         `json:"tools"`
+	Skills              []string         `json:"skills"`
+	MCPServers          []string         `json:"mcp_servers"`
+	WorkspacePaths      []string         `json:"workspace_paths"`
 	// Materialized fields distinguish generated delegation budgets from authored ceilings.
 	// They are internal persistence metadata and are omitted by public contract mappers.
 	MaterializedTools      bool `json:"materialized_tools,omitempty"`
@@ -40,6 +41,7 @@ func NormalizeSessionPermissionPolicy(policy SessionPermissionPolicy) SessionPer
 		ceiling = new(normalizePolicyAtoms(*policy.AncestorMCPCeiling))
 	}
 	return SessionPermissionPolicy{
+		DelegationApprovals:    policy.DelegationApprovals,
 		WorkspacePathsMode:     policy.WorkspacePathsMode,
 		MCPServersMode:         policy.MCPServersMode,
 		ToolsMode:              policy.ToolsMode,

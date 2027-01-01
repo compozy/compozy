@@ -184,6 +184,12 @@ func ValidateSessionLineage(sessionID string, lineage *SessionLineage) error {
 	return validateNormalizedSessionLineage(sessionID, NormalizeSessionLineage(sessionID, lineage))
 }
 
+// A peer journal owns this local root. The depth includes the governed ancestors on the source.
+func (l *SessionLineage) RemoteSubagentRoot(id string) bool {
+	return l != nil && id != "" && l.RootSessionID == id && l.ParentSessionID == "" && l.Kind == LineageKindSpawn &&
+		l.SpawnRole == SubagentSpawnRole && !l.AutoStopOnParent && l.SpawnDepth > 0
+}
+
 func validateNormalizedSessionLineage(sessionID string, normalized *SessionLineage) error {
 	if normalized.SpawnDepth < 0 {
 		return fmt.Errorf("store: session lineage spawn depth cannot be negative")
@@ -198,7 +204,7 @@ func validateNormalizedSessionLineage(sessionID string, normalized *SessionLinea
 	sessionID = strings.TrimSpace(sessionID)
 	switch {
 	case normalized.ParentSessionID == "":
-		if normalized.SpawnDepth != 0 {
+		if normalized.SpawnDepth != 0 && !normalized.RemoteSubagentRoot(sessionID) {
 			return fmt.Errorf("store: root session lineage depth must be 0")
 		}
 		if normalized.RootSessionID != "" && sessionID != "" && normalized.RootSessionID != sessionID {

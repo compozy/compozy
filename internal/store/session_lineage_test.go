@@ -12,6 +12,30 @@ import (
 func TestSessionLineageNormalizeAndValidate(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should permit depth only on a remote subagent root", func(t *testing.T) {
+		t.Parallel()
+		good := SessionLineage{
+			RootSessionID: "child",
+			SpawnDepth:    3,
+			SpawnRole:     SubagentSpawnRole,
+			Kind:          LineageKindSpawn,
+		}
+		if err := ValidateSessionLineage("child", &good); err != nil {
+			t.Fatal(err)
+		}
+		for _, change := range []func(*SessionLineage){
+			func(l *SessionLineage) { l.RootSessionID = "other" },
+			func(l *SessionLineage) { l.SpawnRole = "worker" },
+			func(l *SessionLineage) { l.Kind = LineageKindRoot },
+			func(l *SessionLineage) { l.AutoStopOnParent = true },
+		} {
+			bad := good
+			change(&bad)
+			if err := ValidateSessionLineage("child", &bad); err == nil {
+				t.Fatalf("accepted %+v", bad)
+			}
+		}
+	})
 	t.Run("Should normalize root and child lineage metadata", func(t *testing.T) {
 		t.Parallel()
 

@@ -50,6 +50,47 @@ func TestAgentCallProof(t *testing.T) {
 	proof.Kid = kid
 	proof.ExpiresAt = 1030
 
+	t.Run(
+		"Should bind the delegation protocol, operation, target, nonce and exact request (UT-044)",
+		func(t *testing.T) {
+			t.Parallel()
+			p, b := proof, binding
+			p.Protocol = DelegationProtocol
+			nonce, raw := []byte("nonce"), []byte(`{"ID":"first"}`)
+			p.CallDigest = AgentCallDigest("start", nonce, raw)
+			b.CallDigest = p.CallDigest
+			signed, err := SignDelegation(key, p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			parsed, err := ParseDelegation(signed, b, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := parsed.Verify(jwk, now); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := ParseAgentCall(signed, b, now); err == nil {
+				t.Fatal("agent route accepted delegation")
+			}
+			for _, d := range []string{
+				AgentCallDigest("cancel", nonce, raw),
+				AgentCallDigest("start", []byte("changed"), raw),
+				AgentCallDigest("start", nonce, []byte(`{"ID":"second"}`)),
+				AgentCallDigest("start", nonce, append(raw, ' ')),
+			} {
+				bad := b
+				bad.CallDigest = d
+				if _, err := ParseDelegation(signed, bad, now); err == nil {
+					t.Fatal("accepted changed call")
+				}
+			}
+			b.TargetComputerID = "elsewhere"
+			if _, err := ParseDelegation(signed, b, now); err == nil {
+				t.Fatal("accepted changed target")
+			}
+		},
+	)
 	t.Run("Should bind the exact tool, caller and input bytes", func(t *testing.T) {
 		t.Parallel()
 		if digest != hashBase64([]byte(tool+"\x00"+string(caller)+"\x00"+string(input))) {

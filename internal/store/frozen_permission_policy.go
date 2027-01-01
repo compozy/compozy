@@ -36,7 +36,7 @@ func FreezePermissionPolicy(policy SessionPermissionPolicy) *FrozenPermissionPol
 
 // An empty list denies access. Keep it separate from inheritance and from an explicit ancestor ceiling.
 func freezeCanonicalPolicy(policy SessionPermissionPolicy) *FrozenPermissionPolicy {
-	if policy.AncestorMCPCeiling == nil &&
+	if policy.DelegationApprovals == "" && policy.AncestorMCPCeiling == nil &&
 		!policy.MaterializedTools && !policy.MaterializedMCPServers &&
 		len(policy.Tools) == 0 && len(policy.Skills) == 0 &&
 		len(policy.MCPServers) == 0 && len(policy.WorkspacePaths) == 0 {

@@ -1,0 +1,238 @@
+package delegation
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/remotehost"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/worktree"
+)
+
+func testTarget(t *testing.T) (*Target, remotehost.VerifiedCaller, *Call) {
+	t.Helper()
+	home := t.TempDir()
+	db, err := globaldb.OpenGlobalDB(t.Context(), filepath.Join(home, globaldb.GlobalDatabaseName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := db.Close(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	target := &Target{
+		DB:   db,
+		Now:  time.Now,
+		Home: home,
+		Check: func(context.Context, *Admission, string) (Check, error) {
+			return Check{WorkspaceID: "project", ProfileID: "default", Limit: 2}, nil
+		},
+	}
+	caller := remotehost.VerifiedCaller{Kind: remotehost.CallerComputer, ComputerID: "source"}
+	call := &Call{ID: "first", Admission: &Admission{
+		Grant: Grant{
+			SessionID:   "parent",
+			WorkspaceID: "source-project",
+			ProfileID:   "default",
+			Agent:       "coder",
+			Depth:       1,
+			Level:       config.PermissionModeApproveAll,
+			Approvals:   "any",
+			Tools:       Bound{Mode: store.PermissionList},
+			Skills: Bound{
+				Mode: store.PermissionInherit,
+			},
+			MCPServers: Bound{Mode: store.PermissionInherit, Names: []string{"linear"}},
+		},
+		Request: Request{
+			Task:          "Inspect",
+			Choice:        Named,
+			Head:          "head",
+			RepositoryKey: "repository",
+			Pack:          worktree.FilePack{Commit: "head"},
+		},
+	}}
+	return target, caller, call
+}
+
+func preparedEntry(t *testing.T, target *Target, caller remotehost.VerifiedCaller, call *Call) *entry {
+	t.Helper()
+	ctx := t.Context()
+	if _, err := target.Handle(ctx, caller, admit, call, nil); err != nil {
+		t.Fatal(err)
+	}
+	e, err := target.load(ctx, string(caller.ComputerID), call.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.row.PreparedJson = "{}"
+	if err := target.save(ctx, e, reserved, false); err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+func TestTargetProtocol(t *testing.T) {
+	t.Parallel()
+	t.Run("Should refuse a late admission after cancel and isolate the verified owner (UT-046)", func(t *testing.T) {
+		t.Parallel()
+		target, owner, call := testTarget(t)
+		ctx := t.Context()
+		for range 2 {
+			answer, err := target.Handle(ctx, owner, cancelOp, call, nil)
+			if err != nil || answer.State.Phase != closed {
+				t.Fatalf("cancel: %+v %v", answer, err)
+			}
+		}
+		if _, err := target.Handle(ctx, owner, admit, call, nil); !errors.Is(err, errCanceled) {
+			t.Fatalf("late admission: %v", err)
+		}
+		owner.ComputerID = "other"
+		if _, err := target.Handle(ctx, owner, admit, call, nil); err != nil {
+			t.Fatal(err)
+		}
+		owner.Kind = remotehost.CallerDevice
+		if _, err := target.Handle(ctx, owner, admit, call, nil); !errors.Is(err, errDenied) {
+			t.Fatal(err)
+		}
+	})
+	t.Run(
+		"Should refuse setup with reduced access and persist only a narrower grant (UT-022, UT-044)",
+		func(t *testing.T) {
+			t.Parallel()
+			target, owner, call := testTarget(t)
+			preparedEntry(t, target, owner, call)
+			ctx := t.Context()
+			grant := call.Admission.Grant
+			grant.Level = config.PermissionModeDenyAll
+			grant.MCPServers.Names = nil
+			grant.Tools.Names = []string{"additional"}
+			call.Grant = &grant
+			check := target.Check
+			target.Check = func(context.Context, *Admission, string) (Check, error) {
+				return Check{WorkspaceID: "project", ProfileID: "default", Setup: true}, nil
+			}
+			if _, err := target.Handle(ctx, owner, start, call, nil); !errors.Is(err, errDenied) {
+				t.Fatal(err)
+			}
+			target.Check = check
+			for range 2 {
+				if _, err := target.Handle(ctx, owner, start, call, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			e, err := target.load(ctx, "source", call.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			g := e.admission.Grant
+			if e.row.Phase != starting || len(g.Tools.Names) != 0 || g.Level != grant.Level ||
+				len(g.MCPServers.Names) != 0 {
+				t.Fatalf("grant changed: %+v", g)
+			}
+			grant.Tools.Names = []string{"*"}
+			if grant.valid() {
+				t.Fatal("wildcard in a signed bound")
+			}
+		},
+	)
+	t.Run("Should stage a required file once and retain the original preparation (UT-047)", func(t *testing.T) {
+		t.Parallel()
+		target, owner, call := testTarget(t)
+		body := []byte("content")
+		pack := &call.Admission.Request.Pack
+		pack.Listed = []string{"notes"}
+		pack.Files = []worktree.PackedFile{{Path: "notes", Size: int64(len(body)), Digest: digest(body)}}
+		preparedEntry(t, target, owner, call)
+		ctx := t.Context()
+		call.Grant = &call.Admission.Grant
+		if _, err := target.Handle(ctx, owner, start, call, nil); !errors.Is(err, errMissing) {
+			t.Fatal(err)
+		}
+		call.Part = &Part{Kind: filesPart, Digest: digest(body), Size: int64(len(body))}
+		if _, err := target.Handle(ctx, owner, payload, call, io.LimitReader(bytes.NewReader(body), 2)); err == nil {
+			t.Fatal("partial upload")
+		}
+		for range 2 {
+			if _, err := target.Handle(ctx, owner, payload, call, bytes.NewReader(body)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		call.Part.Digest = "changed"
+		if _, err := target.Handle(ctx, owner, payload, call, nil); !errors.Is(err, errInvalid) {
+			t.Fatal(err)
+		}
+		answer, err := target.Handle(ctx, owner, prepare, call, nil)
+		if err != nil || answer.Prepared == nil || answer.Prepared.NeedsBundle {
+			t.Fatalf("prepare: %+v %v", answer, err)
+		}
+		if _, err := target.Handle(ctx, owner, start, call, nil); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("Should compare each cursor independently (UT-045)", func(t *testing.T) {
+		t.Parallel()
+		target, owner, call := testTarget(t)
+		ctx := t.Context()
+		for id, revision := range map[string]int64{"first": 9, "second": 2} {
+			call.ID = id
+			e := preparedEntry(t, target, owner, call)
+			e.state.Revision = revision
+			next := e.row
+			next.Revision = revision
+			raw, err := encode(&e.state)
+			if err != nil {
+				t.Fatal(err)
+			}
+			next.StateJson = raw
+			if err := target.DB.SaveTargetDelegation(ctx, &e.row, &next); err != nil {
+				t.Fatal(err)
+			}
+		}
+		call.Cursors = map[string]int64{"first": 8, "second": 1}
+		answer, err := target.Handle(ctx, owner, follow, call, nil)
+		if err != nil || len(answer.Changes) != 2 {
+			t.Fatalf("follow: %+v %v", answer, err)
+		}
+		revisions := []int64{answer.Changes[0].Revision, answer.Changes[1].Revision}
+		slices.Sort(revisions)
+		if !slices.Equal(revisions, []int64{2, 9}) {
+			t.Fatal(revisions)
+		}
+	})
+	t.Run("Should reject a disabled skill before child creation (UT-057)", func(t *testing.T) {
+		t.Parallel()
+		target, owner, call := testTarget(t)
+		e := preparedEntry(t, target, owner, call)
+		e.progress.Files = true
+		e.progress.Path = "checkout"
+		ctx := t.Context()
+		if err := target.save(ctx, e, starting, false); err != nil {
+			t.Fatal(err)
+		}
+		target.Check = func(_ context.Context, _ *Admission, path string) (Check, error) {
+			if path != "checkout" {
+				t.Fatalf("unexpected path %s", path)
+			}
+			return Check{}, errDenied
+		}
+		if err := target.advance(ctx, "source", call.ID); err != nil {
+			t.Fatal(err)
+		}
+		got, err := target.load(ctx, "source", call.ID)
+		if err != nil || got.state.Status != store.SubagentStatusFailed || got.progress.Child {
+			t.Fatalf("state: %+v %v", got, err)
+		}
+	})
+}

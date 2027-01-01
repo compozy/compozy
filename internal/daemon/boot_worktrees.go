@@ -255,7 +255,12 @@ func (d *Daemon) bootWorktrees(ctx context.Context, state *bootState, cleanup *b
 		worktree.WithClock(d.now),
 	}
 	service := worktree.NewService(registry.WorktreeStore(), runner, append(options, d.worktreeOptions...)...)
-	if err := service.RecoverCreations(ctx); err != nil {
+	owned, err := delegationWorktrees(ctx, state)
+	if err != nil {
+		service.Close()
+		return err
+	}
+	if err := service.RecoverUnownedCreations(ctx, owned); err != nil {
 		if ctx.Err() != nil {
 			return fmt.Errorf("daemon: recover worktree lifecycle: %w", err)
 		}

@@ -326,7 +326,7 @@ func (s *subagentService) removeFiles(ctx context.Context, id string, all bool) 
 	s.logError(ctx, "remove_subagent_files", err)
 }
 
-func (s *subagentService) sweepFiles(ctx context.Context) {
+func (s *subagentService) sweepUnownedFiles(ctx context.Context, owned map[string]bool) {
 	if s.files.root == "" {
 		return
 	}
@@ -345,7 +345,7 @@ func (s *subagentService) sweepFiles(ctx context.Context) {
 	}
 	for _, id := range names {
 		key, err := hex.DecodeString(strings.TrimPrefix(id, "sub-"))
-		if !strings.HasPrefix(id, "sub-") || err != nil || len(key) != 8 || s.inFlight(id) {
+		if owned[id] || !strings.HasPrefix(id, "sub-") || err != nil || len(key) != 8 || s.inFlight(id) {
 			continue
 		}
 		row, err := s.store.GetSubagentByID(ctx, id)

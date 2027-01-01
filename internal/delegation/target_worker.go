@@ -1,0 +1,324 @@
+package delegation
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/worktree"
+)
+
+type Child struct {
+	Source, ComputerName, SessionID, MessageID, WorkspaceID, ProfileID, WorktreeID string
+	Admission                                                                      *Admission
+}
+type Result struct{ Status, Text, Error, WaitingFor string }
+type Children interface {
+	Create(context.Context, *Child) error
+	Prompt(context.Context, *Child) error
+	Observe(context.Context, string) (Result, error)
+	Stop(context.Context, string) error
+	Resume(context.Context, string) error
+}
+
+func (e *entry) child() *Child {
+	return &Child{Source: e.row.SourceComputerID, ComputerName: e.progress.ComputerName, SessionID: e.row.SessionID,
+		MessageID: e.progress.MessageID, WorkspaceID: e.row.WorkspaceID, ProfileID: e.progress.ProfileID,
+		WorktreeID: e.row.WorktreeID, Admission: &e.admission}
+}
+
+func (t *Target) Run(ctx context.Context, logger *slog.Logger) {
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	tick := time.NewTicker(2 * time.Second)
+	defer tick.Stop()
+	for ctx.Err() == nil {
+		rows, err := t.DB.TargetDelegations(ctx)
+		if err != nil {
+			logger.WarnContext(ctx, "Cannot read target delegations", "error", err)
+		}
+		for i := range rows {
+			r := &rows[i]
+			if r.Phase == received || r.Phase == reserved {
+				if err := t.expire(ctx, r); err != nil {
+					logger.WarnContext(ctx, "Cannot expire a delegation", "error", err)
+				}
+			}
+			if r.Phase != starting && r.Phase != running {
+				continue
+			}
+			key := r.SourceComputerID + "/" + r.DelegationID
+			if _, busy := t.workers.LoadOrStore(key, true); busy {
+				continue
+			}
+			wg.Go(func() {
+				defer t.workers.Delete(key)
+				if err := t.advance(ctx, r.SourceComputerID, r.DelegationID); err != nil && ctx.Err() == nil {
+					logger.WarnContext(
+						ctx,
+						"Cannot advance a delegation",
+						"delegation_id",
+						r.DelegationID,
+						"error",
+						err,
+					)
+				}
+			})
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.wake:
+		case <-tick.C:
+		}
+	}
+}
+
+func (t *Target) advance(ctx context.Context, source, id string) error {
+	for {
+		again, err := t.step(ctx, source, id)
+		if err != nil || !again {
+			return err
+		}
+	}
+}
+
+func (t *Target) step(ctx context.Context, source, id string) (bool, error) {
+	key := source + "/" + id
+	unlock, err := t.locks.acquire(ctx, key)
+	if err != nil {
+		return false, err
+	}
+	defer func() {
+		if unlock != nil {
+			unlock()
+		}
+	}()
+	e, err := t.load(ctx, source, id)
+	if err != nil {
+		return false, err
+	}
+	if e.row.Phase != starting && e.row.Phase != running {
+		return false, nil
+	}
+	last, err := store.ParseTimestamp(e.row.LastSeenAt)
+	if err != nil {
+		return false, err
+	}
+	if e.row.CancelRequestedAt != "" || !t.Now().Before(last.Add(24*time.Hour)) {
+		_, err := t.stop(ctx, e)
+		return false, err
+	}
+	if e.row.Phase == running {
+		if err := t.Children.Resume(ctx, e.row.SessionID); err != nil {
+			return false, err
+		}
+		return false, t.observe(ctx, e)
+	}
+	return t.advanceStart(ctx, key, e, &unlock)
+}
+
+func (t *Target) advanceStart(ctx context.Context, key string, e *entry, release *func()) (bool, error) {
+	p := &e.progress
+	switch {
+	case !p.Files:
+		if p.Checkout && !p.Installing {
+			p.Installing = true
+			p.SetupRuns++
+			if err := t.save(ctx, e, starting, false); err != nil {
+				return false, err
+			}
+		}
+		// Setup runs outside the child lock. A stop can commit while the command runs.
+		(*release)()
+		*release = nil
+		return t.materialize(ctx, key, e)
+	case !p.Checked:
+		check, err := t.check(ctx, &e.admission, p.Path)
+		if err != nil {
+			return false, t.fail(ctx, e, err)
+		}
+		if check.ProfileID != p.ProfileID || check.WorkspaceID != e.row.WorkspaceID {
+			return false, t.fail(ctx, e, errDenied)
+		}
+		p.Checked = true
+		p.Limit = check.Limit
+	case !p.Child:
+		if err := t.createChild(ctx, e); err != nil {
+			if errors.Is(err, session.ErrAutomaticLimit) || errors.Is(err, session.ErrSlotReservation) {
+				return false, nil
+			}
+			if _, ok := errors.AsType[*session.AgentLimitError](err); ok {
+				return false, nil
+			}
+			return false, t.fail(ctx, e, err)
+		}
+		p.Child = true
+		e.state.SessionID = e.row.SessionID
+		e.state.WaitingFor = ""
+	case !p.Prompt:
+		if err := t.Children.Prompt(ctx, e.child()); err != nil {
+			return false, t.fail(ctx, e, err)
+		}
+		p.Prompt = true
+		e.state.Status = store.SubagentStatusRunning
+		return false, t.save(ctx, e, running, false)
+	default:
+		return false, errInvalid
+	}
+	return true, t.save(ctx, e, starting, false)
+}
+
+func (t *Target) createChild(ctx context.Context, e *entry) error {
+	p := &e.progress
+	if e.admission.Request.Choice == Automatic {
+		slot, err := t.Slots.ReserveSlot(session.SlotRequest{Owner: "computer:" + e.row.SourceComputerID,
+			RequestID: e.row.DelegationID, Attempt: e.admission.Request.Attempt}, p.Limit)
+		if err != nil {
+			return err
+		}
+		p.Slot = slot
+	}
+	admitted, release, err := t.Slots.BeginSlot(ctx, p.Slot.Owner, p.Slot.ID, p.Limit)
+	if err != nil {
+		return err
+	}
+	defer release()
+	p.Slot = session.SlotGrant{}
+	return t.Children.Create(admitted, e.child())
+}
+
+func (t *Target) materialize(ctx context.Context, key string, e *entry) (bool, error) {
+	p := &e.progress
+	err := t.withRenewal(ctx, e, func() error {
+		switch {
+		case !p.Checkout:
+			return t.checkout(ctx, e)
+		case !p.Setup:
+			if err := t.Trees.RunDelegationSetup(ctx, e.row.WorkspaceID, e.row.WorktreeID,
+				e.admission.Grant.Level == config.PermissionModeApproveAll, &e.admission.Request.Pack); err != nil {
+				return err
+			}
+			p.Setup = true
+		default:
+			pack := e.admission.Request.Pack
+			pack.Path = filepath.Join(t.directory(e), filesPart)
+			if err := t.Trees.InstallFiles(ctx, p.Path, pack); err != nil {
+				return err
+			}
+			p.Files = true
+			p.Installing = false
+		}
+		return nil
+	})
+	unlock, lockErr := t.locks.acquire(ctx, key)
+	if lockErr != nil {
+		return false, lockErr
+	}
+	defer unlock()
+	current, readErr := t.load(ctx, e.row.SourceComputerID, e.row.DelegationID)
+	if readErr != nil {
+		return false, readErr
+	}
+	if current.row.CancelRequestedAt != "" || current.row.Phase != starting {
+		return false, t.rollback(ctx, e)
+	}
+	current.progress = *p
+	if err != nil {
+		return false, t.fail(ctx, current, err)
+	}
+	return true, t.save(ctx, current, starting, false)
+}
+
+func (t *Target) checkout(ctx context.Context, e *entry) error {
+	r, p := &e.row, &e.progress
+	ws, err := t.Trees.DelegationWorkspace(ctx, r.WorkspaceID, p.ProfileID)
+	if err != nil {
+		return err
+	}
+	item, err := t.Trees.Resolve(ctx, r.WorkspaceID, r.WorktreeID)
+	if err == nil && (item.RunID != p.MessageID || item.ID != r.WorktreeID) {
+		return errInvalid
+	}
+	if err == nil && item.PendingPhase != worktree.PhaseCopy {
+		if err := t.rollback(ctx, e); err != nil {
+			return err
+		}
+		err = worktree.ErrNotFound
+	}
+	if errors.Is(err, worktree.ErrNotFound) {
+		item, err = t.Trees.CreateSubagentWorktree(ctx, r.WorkspaceID, e.admission.Request.Head,
+			worktree.CreateOptions{ID: r.WorktreeID, ProfileID: p.ProfileID, Name: p.MessageID,
+				Branch: e.admission.Request.Branch, Origin: worktree.OriginPerRun, RunID: p.MessageID,
+				RunNamespace: ws.Worktrees.RunBranchNamespace})
+	}
+	if err != nil {
+		return err
+	}
+	p.Path = item.Path
+	p.Checkout = true
+	return nil
+}
+func (t *Target) rollback(ctx context.Context, e *entry) error {
+	err := t.Trees.RollbackRunMaterialization(ctx, e.row.WorkspaceID, e.row.WorktreeID, e.progress.MessageID)
+	if errors.Is(err, worktree.ErrNotFound) {
+		return nil
+	}
+	return err
+}
+
+func (t *Target) fail(ctx context.Context, e *entry, cause error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err := t.release(e); err != nil {
+		return err
+	}
+	if e.progress.Child {
+		if err := t.Children.Stop(ctx, e.row.SessionID); err != nil {
+			return err
+		}
+	} else if e.progress.Checkout {
+		if err := t.rollback(ctx, e); err != nil {
+			return errors.Join(cause, err)
+		}
+	}
+	e.state.Status = store.SubagentStatusFailed
+	e.state.WaitingFor = ""
+	e.state.Error = cause.Error()
+	return t.freeze(ctx, e, Result{Status: e.state.Status, Error: e.state.Error})
+}
+func (t *Target) observe(ctx context.Context, e *entry) error {
+	result, err := t.Children.Observe(ctx, e.row.SessionID)
+	if err != nil {
+		return err
+	}
+	if store.IsSubagentStatusTerminal(result.Status) {
+		return t.freeze(ctx, e, result)
+	}
+	if result.WaitingFor == e.state.WaitingFor && result.Status == e.state.Status {
+		return nil
+	}
+	e.state.WaitingFor, e.state.Status = result.WaitingFor, result.Status
+	return t.save(ctx, e, running, false)
+}
+
+func (t *Target) freeze(ctx context.Context, e *entry, result Result) error {
+	if e.row.ResultJson != "" {
+		return nil
+	}
+	raw, err := encode(&result)
+	if err != nil {
+		return fmt.Errorf("delegation: encode result: %w", err)
+	}
+	e.row.ResultJson = raw
+	e.state.Status, e.state.Error, e.state.WaitingFor = result.Status, result.Error, ""
+	return t.save(ctx, e, settled, false)
+}

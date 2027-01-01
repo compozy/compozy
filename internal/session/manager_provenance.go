@@ -16,6 +16,15 @@ func (m *Manager) normalizeCreateOptsLineage(
 	workspaceID string,
 	opts *CreateOpts,
 ) (*store.SessionLineage, error) {
+	if opts.remoteDelegation {
+		by := opts.Creator.StartedBy
+		if sessionType != SessionTypeSpawned || by.Kind != remoteComputerSenderKind || by.ComputerID == "" || by.SessionID == "" ||
+			opts.Creator.Limits == nil ||
+			!opts.Lineage.RemoteSubagentRoot(sessionID) {
+			return nil, ErrValidation
+		}
+		return opts.Lineage, store.ValidateSessionLineage(sessionID, opts.Lineage)
+	}
 	lineage, err := m.normalizeCreateLineage(
 		ctx, sessionID, sessionType, workspaceID, opts.Lineage, opts.ProvenanceParentSessionID,
 	)
@@ -154,6 +163,9 @@ func (m *Manager) prepareSpawnedLineageReferences(
 func (m *Manager) revalidateSpawnedLineageForStart(ctx context.Context, spec *sessionStartSpec) error {
 	if spec.startAction != sessionStartActionCreate || normalizeSessionType(spec.sessionType) != SessionTypeSpawned {
 		return nil
+	}
+	if spec.lineage.RemoteSubagentRoot(spec.sessionID) && spec.creator.StartedBy.ComputerID != "" {
+		return store.ValidateSessionLineage(spec.sessionID, spec.lineage)
 	}
 	lineage, err := m.prepareSpawnedLineageReferences(ctx, spec.lineage)
 	if err != nil {

@@ -49,6 +49,15 @@ func (r *RemoteRoutes) Group(path string, scope remoteproto.Scope, middleware ..
 	return group
 }
 
+// DelegationHandlers resolves capacity with the same catalogs and profile as the peer router.
+func DelegationHandlers(opts ...Option) *core.BaseHandlers {
+	server := &Server{}
+	applyOptions(server, opts)
+	server.applyDefaults()
+	server.configureAddress()
+	return newHandlers(server.handlerConfig(nil)).BaseHandlers
+}
+
 // NewRemoteOperatorHandler uses the same dependencies as the local HTTP API.
 // The remote host authenticates the request and owns its lifetime before dispatch.
 func NewRemoteOperatorHandler(browser bool, opts ...Option) http.Handler {

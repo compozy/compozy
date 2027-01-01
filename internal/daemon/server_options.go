@@ -63,7 +63,6 @@ func httpServerOptions(deps *RuntimeDeps) []httpapi.Option {
 		httpapi.WithComputers(deps.Computers),
 		httpapi.WithSessionCreateRegistry(deps.CreateRegistry),
 		httpapi.WithSessionMoveCoordinator(deps.MoveCoordinator),
-		httpapi.WithDelegationPeer(deps.DelegationPeer),
 		httpapi.WithProviderProxyService(deps.ProviderProxy),
 		httpapi.WithProviderUsageService(deps.ProviderUsage),
 		httpapi.WithProviderAdapterService(deps.ProviderAdapters),
@@ -224,7 +223,7 @@ func udsRuntimeOptions(deps *RuntimeDeps) []udsapi.Option {
 }
 
 func httpRemoteAccessOptions(deps *RuntimeDeps) []httpapi.Option {
-	options := []httpapi.Option{}
+	options := []httpapi.Option{httpapi.WithDelegationPeer(deps.DelegationPeer)}
 	options = append(options, httpapi.WithMigrationNoticeStore(deps.MigrationNotices))
 	if deps.Ingress != nil {
 		options = append(options, httpapi.WithIngressService(deps.Ingress))
