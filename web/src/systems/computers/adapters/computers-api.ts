@@ -23,9 +23,11 @@ import type {
   ComputerSetupStatusPayload,
   ComputerSSHHostsResponse,
   ComputerUpdateStartedPayload,
+  HostLimitsResponse,
   HostResourcesResponse,
   LocalComputerPayload,
   PatchComputerRequest,
+  PatchHostLimitsRequest,
   PatchLocalComputerRequest,
   RemoveComputerResponse,
 } from "../types";
@@ -185,6 +187,50 @@ export async function fetchHostResources(
     data,
     response,
     m.computers_failed_to_read_host_resources({}, { locale: getLocale() })
+  );
+}
+
+export async function fetchHostLimits(
+  computerId?: ComputerId,
+  signal?: AbortSignal
+): Promise<HostLimitsResponse> {
+  const { data, error, response } = await apiClientFor(computerId).GET("/api/host/limits", {
+    signal,
+  });
+  if (apiRequestFailed(response, error)) {
+    throwComputersError(
+      m.computers_failed_to_read_automatic_limit({}, { locale: getLocale() }),
+      response,
+      error
+    );
+  }
+  return requireResponseData(
+    data,
+    response,
+    m.computers_failed_to_read_automatic_limit({}, { locale: getLocale() })
+  );
+}
+
+export async function patchHostLimits(
+  computerId: ComputerId,
+  body: PatchHostLimitsRequest,
+  signal?: AbortSignal
+): Promise<HostLimitsResponse> {
+  const { data, error, response } = await apiClientFor(computerId).PATCH("/api/host/limits", {
+    body,
+    signal,
+  });
+  if (apiRequestFailed(response, error)) {
+    throwComputersError(
+      m.computers_failed_to_update_automatic_limit({}, { locale: getLocale() }),
+      response,
+      error
+    );
+  }
+  return requireResponseData(
+    data,
+    response,
+    m.computers_failed_to_update_automatic_limit({}, { locale: getLocale() })
   );
 }
 

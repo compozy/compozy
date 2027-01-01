@@ -4,6 +4,8 @@ import type {
   AvailableComputersResponse,
   ComputerListResponse,
   ComputerSSHHostsResponse,
+  HostLimitsResponse,
+  PatchHostLimitsRequest,
   RemoteDevicesResponse,
   RemoteStatusPayload,
 } from "../types";
@@ -117,6 +119,21 @@ export const DEFAULT_REMOTE_DEVICES: RemoteDevicesResponse = {
   ],
 };
 
+function hostLimits(configured: number, calculated: number): HostLimitsResponse {
+  return {
+    configured,
+    calculated,
+    max_concurrent_agents: 20,
+    effective: configured || calculated,
+    limit_source: configured > 0 ? "configured" : "calculated",
+  };
+}
+
+async function requestedLimit(request: Request): Promise<number> {
+  const body = (await request.json()) as PatchHostLimitsRequest;
+  return body.automatic_limit ?? 0;
+}
+
 export const computersHandlers = [
   http.get("/api/migration-notices", () => HttpResponse.json({ notices: [] })),
   http.get("/api/computers", () => HttpResponse.json(DEFAULT_COMPUTERS_LIST)),
@@ -175,6 +192,14 @@ export const computersHandlers = [
       mem_available: 42 * 1024 * 1024 * 1024,
       sampled_at: new Date().toISOString(),
     })
+  ),
+  http.get("/api/host/limits", () => HttpResponse.json(hostLimits(0, 4))),
+  http.patch("/api/host/limits", async ({ request }) =>
+    HttpResponse.json(hostLimits(await requestedLimit(request), 4))
+  ),
+  http.get("/c/:computerId/api/host/limits", () => HttpResponse.json(hostLimits(0, 8))),
+  http.patch("/c/:computerId/api/host/limits", async ({ request }) =>
+    HttpResponse.json(hostLimits(await requestedLimit(request), 8))
   ),
   http.get("/api/computers/:id", ({ params }) => {
     const found = DEFAULT_COMPUTERS_LIST.computers.find(c => c.id === params.id);

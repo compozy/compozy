@@ -6,8 +6,8 @@ import type { EntityMode } from "@compozy/ui";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import type {
-  AutoPlacementCandidateView,
   AutoResolutionSummary,
+  PlacementCandidateView,
   RunOnTarget,
 } from "@/systems/computers";
 import type { ComputerFixture, LocalComputerFixture } from "@/systems/computers/types";
@@ -85,9 +85,10 @@ export interface SessionCreateDialogState {
   loadBalancingEnabled: boolean;
   autoResolution: AutoResolutionSummary | null;
   autoLoading: boolean;
-  autoCandidates: readonly AutoPlacementCandidateView[];
+  autoCandidates: readonly PlacementCandidateView[];
   autoNoEligible: boolean;
-  autoNoEligibleReason: string | null;
+  /** Why the daemon could not preview Auto, when it is not `autoNoEligible`. */
+  autoError: string | null;
   computerLocked: boolean;
   submitDisabled: boolean;
   offlineComputer: { id: string; name: string } | null;
@@ -225,16 +226,20 @@ export function useSessionCreateDialogViewModel(
     computers,
     projectComputerId: projectSourceComputerId,
     destination,
+    draft,
+    profile: target.profile,
   });
   const agentList = useSessionCreateAgents({
-    computerId: placement.agentsComputerId,
-    workspaceId: placement.agentsWorkspaceId,
+    computerId: projectSourceComputerId,
+    workspaceId: destination.runtimeWorkspaceId,
     destination,
     target,
     open: flow.open,
     agents,
   });
-  const showEnvironment = destination.scope === "project" && !isAuto;
+  // The worktrees of this computer are an option only while it owns the project.
+  const showEnvironment =
+    destination.scope === "project" && (!isAuto || !isRemoteComputerId(projectSourceComputerId));
   const environment = useSessionEnvironment({
     workspaceId: destination.environmentWorkspaceId,
     target: draft.environment,
@@ -245,13 +250,14 @@ export function useSessionCreateDialogViewModel(
       store.trigger.environmentSelected({ environment: next });
     },
     enabled: flow.open && !remoteState.isRemote && showEnvironment && binding !== null,
+    createdWithSession: isAuto,
   });
 
   const submit = useSessionCreateSubmit({
     agents: agentList,
     binding,
     computerId,
-    projectComputerId: projectSourceComputerId,
+    placementInput: placement.input,
     environment,
     environmentWorkspaceId: destination.environmentWorkspaceId,
     runtimeWorkspaceId: destination.runtimeWorkspaceId,
@@ -288,7 +294,7 @@ export function useSessionCreateDialogViewModel(
     pendingWorkspaceId: pendingOp.pendingWorkspaceId,
     userHomeDir,
     environment: showEnvironment ? environment.field : undefined,
-    environmentListingState: isAuto ? "unsupported" : environment.listingState,
+    environmentListingState: showEnvironment ? environment.listingState : "unsupported",
     environmentListingError: environment.listingError,
     isAwaitingEnvironment: pendingSubmit !== null,
     computerId,
@@ -299,7 +305,7 @@ export function useSessionCreateDialogViewModel(
     autoLoading: placement.autoLoading,
     autoCandidates: placement.autoCandidates,
     autoNoEligible: placement.autoNoEligible,
-    autoNoEligibleReason: placement.autoNoEligibleReason,
+    autoError: placement.autoError,
     computerLocked: flow.fixedComputer || draft.sent || pendingOp.isSubmitting,
     submitDisabled: remoteState.submitDisabled || localExecutionBlocked || placement.submitBlocked,
     offlineComputer: remoteState.offlineComputer,

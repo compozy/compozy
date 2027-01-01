@@ -67,6 +67,14 @@ An SSH computer with a live connection remains eligible when a service warning a
 
 Set `computers.local_run_agents` to `false` once you have added a remote computer. Existing sessions, Loops, and automation history remain readable. New local sessions, Loop runs, and automation runs return `local_execution_disabled`.
 
+### See the limit and the reason in the app
+
+**Settings → Computers → Load balancing** shows a row for this computer and for each linked computer. A connected computer shows its agents and its limit, for example "3 of 8 agents". The row also says when the computer is offline, runs on battery, has little free disk space, or needs an update.
+
+Set **Automatic limit** to a number from 1 to 100. An empty field or 0 uses the calculated limit, which the field shows as its placeholder. When `limits.max_concurrent_agents` is lower, the row shows the lower number. To change the limit of a linked computer, this device needs the `settings:write` permission on that computer. Without it, the limit is read-only.
+
+In **New session**, select **Auto** in **Run on**. The panel shows why Auto selects a computer, then the state of each computer. After the session starts, **Session details → Runs here because** keeps the reason and the starting commit of a new worktree.
+
 ## Move a session to another computer
 
 Use **Continue on another computer** to move a session that already runs, with its conversation and

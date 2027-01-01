@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
 import { Scale } from "@compozy/ui/icons";
@@ -97,12 +97,15 @@ export function RunOnTriggerInner({
 }
 
 function autoDescription(
+  selected: boolean,
   autoLoading: boolean,
   autoResolution: RunOnAutoSummary | null,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string {
+  // The daemon selects a computer only after the operator selects Auto.
+  if (!selected) return m.computers_auto_description({}, { locale });
   if (autoLoading) return m.computers_checking_eligible_computers({}, { locale });
-  if (autoResolution) return m.computers_picks_the_least_busy_computer({}, { locale });
+  if (autoResolution) return autoResolution.reason;
   return m.computers_no_computer_can_run_this_project_9({}, { locale });
 }
 
@@ -121,7 +124,7 @@ function RunOnAutoItem({
 }) {
   const locale = useLocale();
 
-  const healthy = Boolean(autoResolution || autoLoading);
+  const healthy = !selected || Boolean(autoResolution || autoLoading);
   return (
     <CommandItem
       className="items-center gap-2.5 py-1.5"
@@ -153,7 +156,7 @@ function RunOnAutoItem({
             healthy ? "text-muted-foreground" : "text-warning"
           )}
         >
-          {autoDescription(autoLoading, autoResolution, locale)}
+          {autoDescription(selected, autoLoading, autoResolution, locale)}
         </span>
       </span>
     </CommandItem>

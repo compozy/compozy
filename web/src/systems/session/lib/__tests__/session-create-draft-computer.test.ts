@@ -26,6 +26,22 @@ describe("session create draft computer immutability (UT-082)", () => {
     expect(afterAttempt.computerId).toBe("cmp_7f3k2q9x");
   });
 
+  it("keeps the worktree and the folder between this computer and Auto, and clears them for another computer", () => {
+    const draft = {
+      ...EMPTY_SESSION_CREATE_DRAFT,
+      workspaceId: "ws_1",
+      folderId: "sf-releases",
+      environment: { kind: "worktree", worktreeId: "wt_1" } as const,
+    };
+
+    expect(setSessionDraftComputer(draft, "auto")).toEqual({ ...draft, computerId: "auto" });
+    expect(setSessionDraftComputer(draft, "cmp_7f3k2q9x")).toMatchObject({
+      workspaceId: "",
+      folderId: "",
+      environment: { kind: "root" },
+    });
+  });
+
   it("UT-082: Should ignore computerSelected store events once submissionRequested has fired", () => {
     const store = createSessionCreateStore();
     store.trigger.dialogOpened({ agentName: "general", workspaceId: "ws_1" });

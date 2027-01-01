@@ -1,4 +1,6 @@
+import { access, writeFile } from "node:fs/promises";
 import http from "node:http";
+import { join } from "node:path";
 import { humanizeAgentSlug } from "@compozy/client-core/identity";
 import { chromium, type BrowserContext, type Locator, type Page } from "@playwright/test";
 
@@ -706,6 +708,96 @@ test.describe("Map of two computers", () => {
       )
       .toEqual({ status: "resolved", decision: "allow-once" });
     await expect.poll(pendingOnHost, { timeout: 15_000 }).toEqual([]);
+  });
+});
+
+test.describe("Auto with Load balancing", () => {
+  // This lab links two daemons with the same project. Its "hold" turn runs until the test ends it.
+  test.use({ scenario: "session-move", locale: "en-US" });
+
+  test("computer-distribution E2E-001 Auto uses the other computer at the automatic limit and keeps the reason", async ({
+    page,
+    lab,
+  }) => {
+    test.setTimeout(300_000);
+    const host = lab.computers[0];
+    const { barrier_dir: barriers, session_id: busy, workspace_id: workspace } = lab;
+    if (!host?.id || !barriers || !busy || !workspace) {
+      throw new Error("Auto requires the linked project, a local session and its barriers.");
+    }
+    const reason = "This computer is at its automatic limit (1 of 1 agents).";
+
+    // One agent of this computer stays in a turn for the whole case. The prompt returns at its end.
+    const turn = Promise.allSettled([cliSessionPrompt(lab, busy, "hold", { timeout: 280_000 })]);
+    try {
+      await expect
+        .poll(
+          () =>
+            access(join(barriers, "hold-started")).then(
+              () => true,
+              () => false
+            ),
+          { timeout: 30_000 }
+        )
+        .toBe(true);
+
+      const settings = await openSettings(page, "computers");
+      const balancing = settings.getByTestId("computers-load-balancing");
+      await balancing.getByTestId("settings-advanced-toggle").click();
+      await balancing.getByRole("switch", { name: "Enable load balancing" }).click();
+      const preference = balancing.getByTestId(`load-balancing-weight-${host.id}`);
+      await expect(preference).toBeEnabled();
+      await preference.selectOption({ label: "Normal" });
+      await expect(preference).toHaveValue("50");
+
+      const limit = balancing
+        .getByTestId("load-balancing-limit-local")
+        .getByRole("textbox", { name: /^Automatic limit/ });
+      await expect(limit).toHaveValue("");
+      await limit.fill("1");
+      await limit.press("Enter");
+      await expect(balancing.getByTestId("load-balancing-agents-local")).toHaveText(
+        "1 of 1 agents",
+        { timeout: 45_000 }
+      );
+
+      // The open session gives its project to the new one.
+      await page.goto(`/session/${busy}?workspace=${workspace}`, { waitUntil: "domcontentloaded" });
+      await expect(appWindow(page, "session")).toBeVisible();
+      await page.getByRole("menuitem", { name: "Session", exact: true }).click();
+      await page.getByRole("menuitem", { name: /^New session/ }).click();
+      const create = page.getByTestId("session-create-dialog");
+      await create.getByTestId("session-create-mode-advanced").click();
+      await create.getByTestId("session-create-agent-select").click();
+      await page.getByTestId("agent-command-item-ssh-fixture-agent").click();
+      await create.getByTestId("session-create-run-on").click();
+      await page.getByTestId("session-create-run-on-item-auto").click();
+
+      // The preview reads again every 10 seconds, so a short load peak does not decide the case.
+      await expect(create.getByTestId("auto-resolution-reason")).toHaveText(reason, {
+        timeout: 60_000,
+      });
+      const candidates = create.getByTestId("auto-resolution-panel").getByRole("listitem");
+      await expect(candidates.first()).toContainText(host.name);
+      await expect(candidates.first()).toContainText("Chosen");
+      await expect(create.getByTestId("auto-candidate-local")).toContainText(
+        "Full · 1 of 1 agents"
+      );
+      await create.getByTestId("session-create-submit").click();
+
+      const placed = page.locator(
+        `[data-slot="os-window-surface"][data-app="session"][data-instance-key^="${host.id}:"]`
+      );
+      await expect(placed).toBeVisible({ timeout: 45_000 });
+      const details = await sessionWindowSelectors(placed).openSessionDetails();
+      await expect(details.getByTestId(`session-computer-chip-${host.id}`)).toBeVisible();
+      const placement = details.getByTestId("ledger-placement");
+      await expect(placement).toContainText("Runs here because");
+      await expect(placement).toContainText(reason);
+    } finally {
+      await writeFile(join(barriers, "hold-release"), "");
+      await turn;
+    }
   });
 });
 

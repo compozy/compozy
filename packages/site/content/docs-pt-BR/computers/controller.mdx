@@ -63,6 +63,14 @@ Um computador com conexão SSH ativa continua elegível quando o status exibe um
 
 Após adicionar um computador remoto, defina `computers.local_run_agents` como `false`. Você ainda pode ler as sessões, os Loops e o histórico de automações existentes. Novas sessões locais, execuções de Loops e execuções de automações retornam `local_execution_disabled`.
 
+### Veja o limite e o motivo no app
+
+**Configurações → Computadores → Balanceamento de carga** mostra uma linha para este computador e para cada computador vinculado. Um computador conectado mostra seus agentes e seu limite, por exemplo "Agentes: 3 de 8". A linha também informa quando o computador está offline, usa a bateria, tem pouco espaço livre em disco ou precisa de uma atualização.
+
+Defina **Limite automático** com um número de 1 a 100. O campo vazio ou o valor 0 usa o limite calculado, que aparece como texto de exemplo no campo. Quando `limits.max_concurrent_agents` é menor, a linha mostra o número menor. Para mudar o limite de um computador vinculado, este dispositivo precisa da permissão `settings:write` nesse computador. Sem ela, o limite é somente para leitura.
+
+Em **Nova sessão**, selecione **Automático** em **Executar em**. O painel mostra por que o modo automático seleciona um computador e, em seguida, o estado de cada computador. Depois que a sessão começa, **Detalhes da sessão → Executa aqui porque** mantém o motivo e o commit inicial de uma nova worktree.
+
 ## Mova uma sessão para outro computador
 
 Use **Continuar em outro computador** para mover uma sessão em andamento, com a conversa e o código, entre computadores vinculados. O controlador conduz a transferência. Ele pode mover uma sessão deste computador para um computador vinculado, trazê-la de volta ou transferi-la entre dois computadores vinculados. O computador de origem mantém uma cópia somente para leitura que aponta para o novo local.
