@@ -7311,7 +7311,13 @@ func TestLinkedGoalLifecycleIntegration(t *testing.T) {
 		var payload string
 		err = f.db.DB().QueryRowContext(ctx, "SELECT payload FROM agent_instance_reports WHERE id=?",
 			final.ResultReportID).Scan(&payload)
-		if err != nil || !strings.Contains(payload, "temporary fault") || !strings.Contains(payload, "Audit") {
+		if err != nil {
+			t.Fatal(err)
+		}
+		var report map[string]string
+		if err := json.Unmarshal([]byte(payload), &report); err != nil || report["status"] != "failed" ||
+			!strings.Contains(report["failure"], "temporary fault") || report["objective"] != "Audit" ||
+			!strings.Contains(report["detail"], report["failure"]) {
 			t.Fatalf("last failure report = %q, %v", payload, err)
 		}
 	})

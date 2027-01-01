@@ -33,7 +33,11 @@ func (s *daemonLoopAPIService) RemoveSessionGoals(ctx context.Context, info *ses
 	if err != nil || link.ID == "" {
 		return err
 	}
-	return s.finishInstanceGoal(ctx, link, globaldb.GoalResult{Status: "goal_session_removed", Failed: true})
+	return s.finishInstanceGoal(
+		ctx,
+		link,
+		globaldb.GoalResult{Status: looppkg.StatusFailed, Failure: "goal_session_removed"},
+	)
 }
 
 func (s *daemonLoopAPIService) controlStoppedSessionGoals(ctx context.Context, info *session.Info, remove bool) error {

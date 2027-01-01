@@ -66,7 +66,7 @@ func (s *daemonLoopAPIService) continueInstanceGoal(ctx context.Context, instanc
 }
 
 func (s *daemonLoopAPIService) failGoalStart(ctx context.Context, link globaldb.InstanceGoal, reason string) error {
-	result := globaldb.GoalResult{Status: reason, Failed: true}
+	result := globaldb.GoalResult{Status: looppkg.StatusFailed, Failure: reason}
 	if err := s.finishInstanceGoal(ctx, link, result); err != nil {
 		return err
 	}
@@ -220,7 +220,7 @@ func (s *daemonLoopAPIService) settleInstanceGoal(ctx context.Context, link *glo
 	if status == "" {
 		status = looppkg.StatusFailed
 	}
-	result := globaldb.GoalResult{Status: string(status), Failed: failed}
+	result := globaldb.GoalResult{Status: status}
 	if err := s.finishInstanceGoal(ctx, *link, result); err != nil {
 		return err
 	}

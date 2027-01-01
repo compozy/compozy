@@ -215,21 +215,23 @@ func (r *InstanceRepo) GoalVerdict(
 }
 
 type GoalResult struct {
-	Status, Objective, Outcome, BlockingIssues string
-	Failed, Clear                              bool
+	Status                                      looppkg.Status
+	Failure, Objective, Outcome, BlockingIssues string
+	Clear                                       bool
 }
 
 func (result GoalResult) payload(g InstanceGoal) ([]byte, error) {
 	fields := map[string]string{
 		"goal_session_id": g.SessionID, "session_id": g.SessionID, "run_id": g.RunID,
 		"branch": g.Branch, "worktree_id": g.WorktreeID, "reason": "goal_result",
-		"status":          diagnostics.RedactAndBound(result.Status, 512),
+		"status":          string(result.Status),
+		"failure":         diagnostics.RedactAndBound(result.Failure, 512),
 		"objective":       diagnostics.RedactAndBound(result.Objective, 1024),
 		"outcome":         diagnostics.RedactAndBound(result.Outcome, 128),
 		"blocking_issues": diagnostics.RedactAndBound(result.BlockingIssues, 1024),
 	}
 	parts := []string{fields["status"]}
-	for _, key := range []string{"objective", "outcome", "blocking_issues", "branch"} {
+	for _, key := range []string{"objective", "outcome", "blocking_issues", "failure", "branch"} {
 		if fields[key] != "" {
 			parts = append(parts, fields[key])
 		}
@@ -253,7 +255,7 @@ func (r *InstanceRepo) FinishGoal(ctx context.Context, g InstanceGoal, result Go
 		source = "goal-start:" + g.ID
 	}
 	state, kind := "settled", "activity"
-	if result.Failed {
+	if result.Status == looppkg.StatusFailed {
 		state, kind = "failed", "failure"
 	}
 	input := agentinstance.ReportInput{SourceKey: source, Kind: kind, Payload: payload}

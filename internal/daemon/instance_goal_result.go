@@ -26,7 +26,7 @@ func (s *daemonLoopAPIService) cancelGoalReservation(ctx context.Context, instan
 		return goalCommandErrorDecision(session.GoalReasonNotActive, nil), nil
 	}
 	if link.State == goalReserved {
-		result := globaldb.GoalResult{Status: string(looppkg.StatusCanceled), Clear: clearGoal}
+		result := globaldb.GoalResult{Status: looppkg.StatusCanceled, Clear: clearGoal}
 		if err := s.finishInstanceGoal(ctx, link, result); err != nil {
 			return session.GoalDispatchDecision{}, err
 		}
