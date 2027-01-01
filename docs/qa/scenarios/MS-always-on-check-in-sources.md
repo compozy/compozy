@@ -531,6 +531,25 @@ compozy agent instance follow-ups list issue-watch --workspace . --state open -o
 compozy agent instance follow-ups list issue-watch --workspace . --state done -o json
 ```
 
+### Expected answers
+
+SC-002 uses 200 synthetic replies in English and Portuguese.
+The release lab runs `TestFollowUpAnswerScore` in `internal/daemon` with the `integration` and `release_score` tags.
+Set `COMPOZY_SCORE_REPORT` to a new absolute file path.
+Require zero false approvals and at least 85 correct approvals from the 100 positive cases.
+
+1. Add two approvals for the same account, person and thread. Use the subjects Budget and Contract.
+2. Return “Recebi”, “Não aprovado”, “Approved?” and a quoted “Approved” in separate checks. Both approvals must stay open.
+3. Check the message ID, time, redacted text and verdict after each read. Expect a live update without another reminder.
+4. Return “Approved” without a subject. Dismiss Contract, restart the daemon and repeat the read. Budget must stay open.
+5. Return a new “Budget approved” and then “I withdraw my approval” in one read. Expect `refused`.
+6. Return only a snippet for a new approval. Expect `answer_unreadable` and one reminder at the deadline.
+7. As the agent, try completion with evidence and a change to `reply`. Expect `follow_up_needs_person` for each request.
+8. Return a new “Aprovado” for Budget. Verify the stored answer and completion after restart.
+9. Change a reply to an approval during a read. An old “Recebi” must not close the approval.
+10. Request a file with `expects: item`. Supply a different attachment, then the expected file. Only the second closes the request.
+11. Check the answer counter by verdict. A repeated read must not increment the counter.
+
 ## Proposal evidence and visibility
 
 Use fresh item keys for each check. Keep the same source ID for proposals of one kind.

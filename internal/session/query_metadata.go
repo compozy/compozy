@@ -184,6 +184,7 @@ func sessionInfoFromMeta(meta *store.SessionMeta) *Info {
 		EffectiveWorkspaceAccess: meta.EffectiveWorkspaceAccess,
 		EffectiveSessionApproval: meta.EffectiveSessionApproval,
 		PermissionRules:          append([]store.SessionPermissionRule(nil), meta.PermissionRules...),
+		SpendInstanceID:          meta.SpendInstanceID,
 		InitiatorKind:            meta.InitiatorKind, InitiatorID: meta.InitiatorID,
 		EffectivePermissions: reportedPermissionMode(
 			strings.TrimSpace(meta.EffectivePermissionsValue()), meta.PermissionModeDegraded,

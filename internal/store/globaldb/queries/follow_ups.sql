@@ -18,17 +18,25 @@ WHERE instance_id=? AND source_session_id=? AND source_turn_id=? AND source_anch
 -- name: InsertFollowUp :execrows
 INSERT INTO agent_follow_ups (
  id,instance_id,origin,kind,owner,title,quote,quote_digest,due_at,due_date_only,timezone,person,subject,
- source_tool,source_account,source_ref,source_session_id,source_turn_id,evidence_after,source_anchor
-) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+ source_tool,source_account,source_ref,source_session_id,source_turn_id,evidence_after,source_anchor,expects
+) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT(source_session_id,source_turn_id,quote_digest) WHERE origin='conversation' DO NOTHING;
 
 -- name: ChangeFollowUp :execrows
 UPDATE agent_follow_ups SET state=sqlc.arg(state),due_at=sqlc.narg(due_at), due_date_only=sqlc.arg(due_date_only),
  timezone=sqlc.arg(timezone),snoozed_until=sqlc.narg(snoozed_until),deadline_generation=sqlc.arg(deadline_generation),
  nudged_generation=sqlc.arg(nudged_generation),last_check_at=sqlc.narg(last_check_at),last_check_error=sqlc.arg(last_check_error),
+ expects=sqlc.arg(expects),answer_message_id=sqlc.arg(answer_message_id),answer_text=sqlc.arg(answer_text),
+ answer_at=sqlc.narg(answer_at),answer_verdict=sqlc.arg(answer_verdict),
  closed_reason=sqlc.arg(closed_reason),closed_at=sqlc.narg(closed_at)
 WHERE id=sqlc.arg(id) AND instance_id=sqlc.arg(instance_id) AND state=sqlc.arg(previous_state)
+ AND expects=sqlc.arg(previous_expects)
  AND deadline_generation=sqlc.arg(previous_generation) AND nudged_generation=sqlc.arg(previous_nudge);
+
+-- name: RequireFollowUpName :exec
+UPDATE agent_follow_ups SET name_required_until=sqlc.arg(until_ms)
+WHERE instance_id=sqlc.arg(instance_id) AND id=sqlc.arg(id) AND expects='approval'
+AND state IN ('open','snoozed') AND (name_required_until IS NULL OR name_required_until<sqlc.arg(until_ms));
 
 -- name: CountFollowUps :many
 SELECT f.state,count(*) AS count FROM agent_follow_ups f JOIN agent_instances i ON i.id=f.instance_id

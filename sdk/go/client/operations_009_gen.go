@@ -10,6 +10,42 @@ import (
 	"strings"
 )
 
+// CancelSessionQuotaWait Cancel a pending provider quota wait (experimental) Experimental: pin the exact SDK version.
+func (c *Client) CancelSessionQuotaWait(ctx context.Context, params CancelSessionQuotaWaitParams) (*SessionQuotaWaitCancelResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/quota-wait/cancel"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SessionQuotaWaitCancelResponse
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CancelSettingsUpdate Cancel and archive a dormant software update operation
+func (c *Client) CancelSettingsUpdate(ctx context.Context) (*SettingsUpdateCancelResponse, error) {
+	path := "/api/settings/update/cancel"
+	var out SettingsUpdateCancelResponse
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CancelSubagentParams carries the path, query, and header parameters.
+type CancelSubagentParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SubagentID  string  `url:"subagent_id"`
+	Profile     *string `url:"profile"`
+}
+
 // CancelSubagent Cancel a delegated subagent
 func (c *Client) CancelSubagent(ctx context.Context, params CancelSubagentParams, body SubagentCancelRequest) (*SubagentCancelPayload, error) {
 	path := "/api/workspaces/{workspace_id}/subagents/{subagent_id}/cancel"
@@ -407,37 +443,4 @@ func (c *Client) CloseSessionComponentLive(ctx context.Context, params CloseSess
 		return nil, err
 	}
 	return &out, nil
-}
-
-// CompactSessionParams carries the path, query, and header parameters.
-type CompactSessionParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
-}
-
-// CompactSession Request advertised native agent compaction (experimental) Experimental: pin the exact SDK version.
-func (c *Client) CompactSession(ctx context.Context, params CompactSessionParams, body SessionCompactRequest) (*SessionCompactResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/compact"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionCompactResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CompleteMCPAuthCallbackParams carries the path, query, and header parameters.
-type CompleteMCPAuthCallbackParams struct {
-	Code  *string `url:"code"`
-	State string  `url:"state"`
-	Error *string `url:"error"`
 }

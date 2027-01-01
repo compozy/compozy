@@ -72,8 +72,14 @@ func TestManagerProfileLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if _, err := db.DB().ExecContext(ctx, `INSERT INTO workspaces (id,root_dir,name,created_at,updated_at)
+  VALUES ('ws-first','/first','first','2026-01-01','2026-01-01')`); err != nil {
+			t.Fatal(err)
+		}
 		for _, id := range []string{created.ID, store.DefaultProfileID} {
 			for _, statement := range []string{
+				`INSERT INTO first_task_runs(id,profile_id,workspace_id,task_id,state,provider,model,idempotency_key,created_at)
+     VALUES ('first-'||?1,?1,'ws-first','draft-reply','done','claude','model','key','2026-01-01')`,
 				`INSERT INTO request_reminders(profile_id, request_kind, request_id, step, due_at)
 				 VALUES (?1, 'credential', 'request-' || ?1, 1, 100)`,
 				`INSERT INTO monthly_budget_state(profile_id, scope, month, paused_at)
@@ -96,6 +102,7 @@ func TestManagerProfileLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, query := range []string{
+			`SELECT COUNT(*), MIN(profile_id) FROM first_task_runs`,
 			`SELECT COUNT(*), MIN(profile_id) FROM request_reminders`,
 			`SELECT COUNT(*), MIN(profile_id) FROM monthly_budget_state`,
 			`SELECT COUNT(*), MIN(profile_id) FROM agent_memory_origins`,

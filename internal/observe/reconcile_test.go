@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/soul"
 	speedpkg "github.com/compozy/compozy/internal/speed"
@@ -36,23 +37,31 @@ func TestReconciliationIndexesSessionDirNotInDB(t *testing.T) {
 		metaPath := store.SessionMetaFile(sessionDir)
 		now := h.now.Add(30 * time.Minute)
 		stopReason := store.StopUserCanceled
+		owner, _, err := h.registry.Instances().AdmitCreate(t.Context(), agentinstance.Instance{
+			ProfileID: store.DefaultProfileID, AgentName: "writer", WorkspaceID: h.workspaceID,
+			PermissionCeiling: "{}", CreatedByKind: "human",
+		}, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
 
 		if err := store.WriteSessionMeta(metaPath, &store.SessionMeta{
-			ID:            "sess-new",
-			InitiatorKind: "extension",
-			InitiatorID:   "ext-recovered",
-			ProfileID:     store.DefaultProfileID,
-			Name:          "New",
-			AgentName:     "coder",
-			Provider:      "claude",
-			WorkspaceID:   h.workspaceID,
-			State:         "stopped",
-			RuntimeStatus: store.SessionRuntimeUnbound,
-			StopReason:    &stopReason,
-			StopDetail:    "requested by API",
-			StopEscalated: true,
-			CreatedAt:     now,
-			UpdatedAt:     now,
+			ID:              "sess-new",
+			InitiatorKind:   "extension",
+			InitiatorID:     "ext-recovered",
+			SpendInstanceID: owner.ID,
+			ProfileID:       store.DefaultProfileID,
+			Name:            "New",
+			AgentName:       "coder",
+			Provider:        "claude",
+			WorkspaceID:     h.workspaceID,
+			State:           "stopped",
+			RuntimeStatus:   store.SessionRuntimeUnbound,
+			StopReason:      &stopReason,
+			StopDetail:      "requested by API",
+			StopEscalated:   true,
+			CreatedAt:       now,
+			UpdatedAt:       now,
 		}); err != nil {
 			t.Fatalf("WriteSessionMeta() error = %v", err)
 		}
@@ -77,6 +86,13 @@ func TestReconciliationIndexesSessionDirNotInDB(t *testing.T) {
 		}
 		if sessions[0].State != "stopped" {
 			t.Fatalf("sessions[0].State = %q, want stopped", sessions[0].State)
+		}
+		budget, err := h.registry.DailyBudgetSessionOwner(t.Context(), sessions[0].ID)
+		if err != nil || budget.InstanceID != owner.ID || budget.Unresolved {
+			t.Fatalf("recovered budget owner = %+v, %v", budget, err)
+		}
+		if sessions[0].SpendInstanceID != owner.ID {
+			t.Fatalf("recovered spend owner = %q", sessions[0].SpendInstanceID)
 		}
 		if sessions[0].InitiatorKind != "extension" || sessions[0].InitiatorID != "ext-recovered" {
 			t.Fatalf(

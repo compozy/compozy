@@ -40,10 +40,11 @@ func (s *Session) infoLocked() *Info {
 	resolution := s.reportedSpeedResolutionLocked(acpCaps)
 
 	info := &Info{
-		ActiveTurnID:  s.currentTurnID,
-		Prompting:     s.isPromptingLocked(),
-		InstanceID:    s.InstanceID,
-		InitiatorKind: s.InitiatorKind, InitiatorID: s.InitiatorID,
+		ActiveTurnID:    s.currentTurnID,
+		Prompting:       s.isPromptingLocked(),
+		InstanceID:      s.InstanceID,
+		SpendInstanceID: s.spendInstanceID,
+		InitiatorKind:   s.InitiatorKind, InitiatorID: s.InitiatorID,
 		LeaderKernelToken:        leaderKernelToken,
 		runtimeStrategy:          s.runtimeStrategyLocked(),
 		Supervision:              CloneSupervisionState(s.supervisionState),
@@ -251,10 +252,11 @@ func (s *Session) infoSummaryLocked() *Info {
 	leaderKernelToken, pendingPermission := s.runtimeSignalsLocked()
 
 	return &Info{
-		ActiveTurnID:  s.currentTurnID,
-		Prompting:     s.isPromptingLocked(),
-		InstanceID:    s.InstanceID,
-		InitiatorKind: s.InitiatorKind, InitiatorID: s.InitiatorID,
+		ActiveTurnID:    s.currentTurnID,
+		Prompting:       s.isPromptingLocked(),
+		InstanceID:      s.InstanceID,
+		SpendInstanceID: s.spendInstanceID,
+		InitiatorKind:   s.InitiatorKind, InitiatorID: s.InitiatorID,
 		LeaderKernelToken:        leaderKernelToken,
 		runtimeStrategy:          s.runtimeStrategyLocked(),
 		Supervision:              CloneSupervisionState(s.supervisionState),

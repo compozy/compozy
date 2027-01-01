@@ -4,6 +4,40 @@ package client
 
 import "time"
 
+// AgentSkillInstallConflictResolveRequest is a daemon API value.
+type AgentSkillInstallConflictResolveRequest struct {
+	Keep string `json:"keep"`
+}
+
+// AgentSkillInstallConflictResolveResponse is a daemon API value.
+type AgentSkillInstallConflictResolveResponse struct {
+	OpID            string `json:"op_id"`
+	Skill           string `json:"skill"`
+	Keep            string `json:"keep"`
+	KeptCopy        string `json:"kept_copy,omitempty"`
+	RetainedCopy    string `json:"retained_copy,omitempty"`
+	AlreadyResolved bool   `json:"already_resolved,omitempty"`
+}
+
+// AgentSkillInstallConflictsResponse is a daemon API value.
+type AgentSkillInstallConflictsResponse struct {
+	Conflicts []AgentSkillInstallConflictPayload `json:"conflicts"`
+}
+
+// AgentSkillLesson is a daemon API value.
+type AgentSkillLesson struct {
+	Cue        string `json:"cue"`
+	Lesson     string `json:"lesson"`
+	Evidence   string `json:"evidence"`
+	Confidence string `json:"confidence,omitempty"`
+}
+
+// AgentSkillRevertEligibility is a daemon API value.
+type AgentSkillRevertEligibility struct {
+	Allowed bool   `json:"allowed"`
+	Reason  string `json:"reason,omitempty"`
+}
+
 // AgentSkillReviewDecisionRequest is a daemon API value.
 type AgentSkillReviewDecisionRequest struct {
 	Digest string `json:"digest"`
@@ -410,39 +444,3 @@ type AttachSessionRequest struct {
 
 // AttentionClass is a daemon API value.
 type AttentionClass string
-
-// AttentionNotificationPayload is a daemon API value.
-type AttentionNotificationPayload struct {
-	ID               string                `json:"id"`
-	Kind             string                `json:"kind"`
-	SourceID         string                `json:"source_id"`
-	WorkspaceID      string                `json:"workspace_id"`
-	WorkspaceLabel   string                `json:"workspace_label"`
-	Title            string                `json:"title"`
-	Detail           string                `json:"detail"`
-	OccurredAt       time.Time             `json:"occurred_at"`
-	Finished         bool                  `json:"finished"`
-	DetailSource     string                `json:"detail_source,omitempty"`
-	RetiredHookCount int                   `json:"retired_hook_count,omitempty"`
-	FloatingToTabs   int                   `json:"floating_to_tabs,omitempty"`
-	MinimizedToTabs  int                   `json:"minimized_to_tabs,omitempty"`
-	PinsDropped      int                   `json:"pins_dropped,omitempty"`
-	Badge            string                `json:"badge,omitempty"`
-	AgentName        string                `json:"agent_name,omitempty"`
-	RunID            string                `json:"run_id,omitempty"`
-	UnreadFailures   int                   `json:"unread_failures,omitempty"`
-	FailureStreak    int                   `json:"failure_streak,omitempty"`
-	PausedJob        bool                  `json:"paused_job,omitempty"`
-	NodeID           string                `json:"node_id,omitempty"`
-	ItemIndex        int                   `json:"item_index"`
-	Generation       int                   `json:"generation"`
-	LoopName         string                `json:"loop_name,omitempty"`
-	RequestKind      string                `json:"request_kind,omitempty"`
-	TerminalID       string                `json:"terminal_id,omitempty"`
-	Redacted         bool                  `json:"redacted"`
-	SessionType      string                `json:"session_type,omitempty"`
-	InstanceID       string                `json:"instance_id,omitempty"`
-	MCPAuth          *MCPAuthNoticePayload `json:"mcp_auth,omitempty"`
-	Action           string                `json:"action,omitempty"`
-	Resource         string                `json:"resource,omitempty"`
-}

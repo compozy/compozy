@@ -18,6 +18,7 @@ type Turn struct {
 	At          time.Time
 }
 type Candidate struct {
+	Expects       string `json:"expects"`
 	Speaker       string `json:"speaker"`
 	Kind          string `json:"kind"`
 	Owner         string `json:"owner"`
@@ -77,7 +78,11 @@ func accept(instanceID string, t Turn, c Candidate) (Item, error) {
 	if !c.matchesQuote(quote) {
 		return Item{}, ErrInvalid
 	}
+	if !validExpectation(c.Expects) {
+		c.Expects = kindReply
+	}
 	item := Item{
+		Expects:         c.Expects,
 		InstanceID:      instanceID,
 		Origin:          "conversation",
 		EvidenceAfter:   new(t.At),

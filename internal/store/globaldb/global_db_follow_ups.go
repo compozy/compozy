@@ -28,27 +28,33 @@ func followItem(row sqlcgen.AgentFollowUp) followups.Item {
 		return new(time.UnixMilli(v.Int64).UTC())
 	}
 	return followups.Item{
-		ID:              row.ID,
-		InstanceID:      row.InstanceID,
-		Origin:          row.Origin,
-		Kind:            row.Kind,
-		Owner:           row.Owner,
-		Title:           row.Title,
-		Quote:           row.Quote.String,
-		QuoteDigest:     row.QuoteDigest.String,
-		DueAt:           date(row.DueAt),
-		DueDateOnly:     row.DueDateOnly != 0,
-		Timezone:        row.Timezone,
-		Person:          row.Person,
-		Subject:         row.Subject,
-		SourceTool:      row.SourceTool,
-		SourceAccount:   row.SourceAccount,
-		SourceRef:       row.SourceRef,
-		SourceSessionID: row.SourceSessionID.String,
-		SourceTurnID:    row.SourceTurnID.String,
-		SourceAnchor:    row.SourceAnchor,
-		EvidenceAfter:   date(row.EvidenceAfter),
-		State:           row.State,
+		ID:                row.ID,
+		Expects:           row.Expects,
+		AnswerMessageID:   row.AnswerMessageID,
+		AnswerText:        row.AnswerText,
+		AnswerAt:          date(row.AnswerAt),
+		AnswerVerdict:     row.AnswerVerdict,
+		NameRequiredUntil: date(row.NameRequiredUntil),
+		InstanceID:        row.InstanceID,
+		Origin:            row.Origin,
+		Kind:              row.Kind,
+		Owner:             row.Owner,
+		Title:             row.Title,
+		Quote:             row.Quote.String,
+		QuoteDigest:       row.QuoteDigest.String,
+		DueAt:             date(row.DueAt),
+		DueDateOnly:       row.DueDateOnly != 0,
+		Timezone:          row.Timezone,
+		Person:            row.Person,
+		Subject:           row.Subject,
+		SourceTool:        row.SourceTool,
+		SourceAccount:     row.SourceAccount,
+		SourceRef:         row.SourceRef,
+		SourceSessionID:   row.SourceSessionID.String,
+		SourceTurnID:      row.SourceTurnID.String,
+		SourceAnchor:      row.SourceAnchor,
+		EvidenceAfter:     date(row.EvidenceAfter),
+		State:             row.State,
 		SnoozedUntil: date(
 			row.SnoozedUntil,
 		),
@@ -112,6 +118,7 @@ func (r *InstanceRepo) InsertFollowUp(ctx context.Context, item followups.Item) 
 	text := func(s string) sql.NullString { return sql.NullString{Valid: s != "", String: s} }
 	args := sqlcgen.InsertFollowUpParams{
 		ID:         id,
+		Expects:    item.Expects,
 		InstanceID: item.InstanceID,
 		Origin:     item.Origin,
 		Kind:       item.Kind,
@@ -184,21 +191,43 @@ func (r *InstanceRepo) InsertFollowUp(ctx context.Context, item followups.Item) 
 	return followItem(saved), created && err == nil, err
 }
 
-func (r *InstanceRepo) ChangeFollowUp(ctx context.Context, before, item followups.Item) (followups.Item, error) {
+func (r *InstanceRepo) ChangeFollowUp(
+	ctx context.Context, in followups.UpdateInput, now time.Time,
+) (followups.Item, error) {
 	return executeWriteQueryResult(
 		ctx,
 		r.repoBase,
 		"change follow-up",
 		func(ctx context.Context, q *sqlcgen.Queries) (followups.Item, error) {
-			return changeFollowUp(ctx, q, before, item)
+			row, err := q.GetFollowUp(ctx, in.ID)
+			if errors.Is(err, sql.ErrNoRows) || err == nil && row.InstanceID != in.InstanceID {
+				return followups.Item{}, followups.ErrNotFound
+			}
+			if err != nil {
+				return followups.Item{}, err
+			}
+			before := followItem(row)
+			item, err := before.Change(in, now)
+			if err != nil {
+				return followups.Item{}, err
+			}
+			return changeFollowUp(ctx, q, before, item, now)
 		},
 	)
 }
-func changeFollowUp(ctx context.Context, q *sqlcgen.Queries, before, item followups.Item) (followups.Item, error) {
+func changeFollowUp(
+	ctx context.Context, q *sqlcgen.Queries, before, item followups.Item, now time.Time,
+) (followups.Item, error) {
 	n, err := q.ChangeFollowUp(ctx, sqlcgen.ChangeFollowUpParams{
 		InstanceID:         before.InstanceID,
 		ID:                 before.ID,
 		PreviousState:      before.State,
+		PreviousExpects:    before.Expects,
+		Expects:            item.Expects,
+		AnswerMessageID:    item.AnswerMessageID,
+		AnswerAt:           followTime(item.AnswerAt),
+		AnswerText:         item.AnswerText,
+		AnswerVerdict:      item.AnswerVerdict,
 		PreviousGeneration: before.DeadlineGeneration,
 		PreviousNudge:      before.NudgedGeneration,
 		State:              item.State,
@@ -219,6 +248,33 @@ func changeFollowUp(ctx context.Context, q *sqlcgen.Queries, before, item follow
 	if n != 1 {
 		return followups.Item{}, followups.ErrConflict
 	}
+	if before.Expects == followups.Approval && (item.ClosedAt != nil || item.Expects != before.Expects ||
+		item.Person != before.Person || item.SourceRef != before.SourceRef || item.SourceAccount != before.SourceAccount) {
+		if err := protectApprovalPeers(ctx, q, before, now); err != nil {
+			return followups.Item{}, err
+		}
+	}
 	row, err := q.GetFollowUp(ctx, before.ID)
 	return followItem(row), err
+}
+
+// Match people with the same Unicode case folding as the answer rules. SQLite NOCASE only folds ASCII.
+func protectApprovalPeers(ctx context.Context, q *sqlcgen.Queries, before followups.Item, now time.Time) error {
+	rows, err := q.ListFollowUps(ctx, sqlcgen.ListFollowUpsParams{InstanceID: before.InstanceID})
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if !before.ApprovalPeer(followItem(row)) {
+			continue
+		}
+		if err := q.RequireFollowUpName(ctx, sqlcgen.RequireFollowUpNameParams{
+			ID:         row.ID,
+			InstanceID: before.InstanceID,
+			UntilMs:    followTime(&now),
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

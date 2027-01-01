@@ -9,6 +9,7 @@ import (
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
 )
 
 var _ session.GoalSessionStopHandler = (*daemonLoopAPIService)(nil)
@@ -20,7 +21,23 @@ func (s *daemonLoopAPIService) StopSessionGoals(ctx context.Context, info *sessi
 
 // RemoveSessionGoals cancels retained Goals before their origin session is deleted.
 func (s *daemonLoopAPIService) RemoveSessionGoals(ctx context.Context, info *session.Info) error {
-	return s.controlStoppedSessionGoals(ctx, info, true)
+	if err := s.controlStoppedSessionGoals(ctx, info, true); err != nil {
+		return err
+	}
+	provider, ok := s.creationStore.(instanceRepositoryProvider)
+	if !ok || info.SpendInstanceID == "" {
+		return nil
+	}
+	repo := provider.Instances()
+	link, err := repo.GoalForSession(ctx, info.ID)
+	if err != nil || link.ID == "" {
+		return err
+	}
+	return s.finishInstanceGoal(
+		ctx,
+		link,
+		globaldb.GoalResult{Status: looppkg.StatusFailed, Failure: "goal_session_removed"},
+	)
 }
 
 func (s *daemonLoopAPIService) controlStoppedSessionGoals(ctx context.Context, info *session.Info, remove bool) error {

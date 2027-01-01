@@ -10,6 +10,48 @@ import (
 	"strings"
 )
 
+// InvokeSessionPanelActionParams carries the path, query, and header parameters.
+type InvokeSessionPanelActionParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Panel       string  `url:"panel"`
+	Profile     *string `url:"profile"`
+}
+
+// InvokeSessionPanelAction Run a session panel action Experimental: pin the exact SDK version.
+func (c *Client) InvokeSessionPanelAction(ctx context.Context, params InvokeSessionPanelActionParams, body PanelActionRequest) (*PanelActionResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}/actions"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{panel}", url.PathEscape(params.Panel))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out PanelActionResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// InvokeToolParams carries the path, query, and header parameters.
+type InvokeToolParams struct {
+	ID      string  `url:"id"`
+	Profile *string `url:"profile"`
+}
+
+// InvokeToolFrame preserves each response payload; select its variant using the event name or HTTP status.
+type InvokeToolFrame struct {
+	Raw        json.RawMessage
+	StatusCode int `json:"-"`
+}
+
+var _ json.Unmarshaler = (*InvokeToolFrame)(nil)
+
 var _ json.Marshaler = InvokeToolFrame{}
 
 // UnmarshalJSON retains the complete event payload.
@@ -360,73 +402,46 @@ func (c *Client) ListAgentInstanceFollowUps(ctx context.Context, params ListAgen
 	return &out, nil
 }
 
+// ListAgentInstanceGoalsParams carries the path, query, and header parameters.
+type ListAgentInstanceGoalsParams struct {
+	ID          string  `url:"id"`
+	Limit       *int    `url:"limit"`
+	Offset      *int    `url:"offset"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
+// ListAgentInstanceGoals List Goals from the main chat of an always-on agent
+func (c *Client) ListAgentInstanceGoals(ctx context.Context, params ListAgentInstanceGoalsParams) (*AgentInstanceGoalsResponse, error) {
+	path := "/api/agent-instances/{id}/goals"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.Offset != nil {
+		query.Set("offset", strconv.Itoa(*params.Offset))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentInstanceGoalsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListAgentInstanceOperationsParams carries the path, query, and header parameters.
 type ListAgentInstanceOperationsParams struct {
 	ID          string  `url:"id"`
 	State       *string `url:"state"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
-}
-
-// ListAgentInstanceOperations List external actions for an agent instance
-func (c *Client) ListAgentInstanceOperations(ctx context.Context, params ListAgentInstanceOperationsParams) (*AgentInstanceOperationsResponse, error) {
-	path := "/api/agent-instances/{id}/operations"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.State != nil {
-		query.Set("state", *params.State)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentInstanceOperationsResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListAgentInstanceProposalKindsParams carries the path, query, and header parameters.
-type ListAgentInstanceProposalKindsParams struct {
-	ID          string  `url:"id"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
-}
-
-// ListAgentInstanceProposalKinds List pick rates and active holds for each proposal kind
-func (c *Client) ListAgentInstanceProposalKinds(ctx context.Context, params ListAgentInstanceProposalKindsParams) (*AgentInstanceProposalKindsResponse, error) {
-	path := "/api/agent-instances/{id}/proposal-kinds"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentInstanceProposalKindsResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListAgentInstanceQuietCheckInsParams carries the path, query, and header parameters.
-type ListAgentInstanceQuietCheckInsParams struct {
-	Instance    *string `url:"instance"`
-	Workspace   *string `url:"workspace"`
-	Since       *string `url:"since"`
-	Until       *string `url:"until"`
-	Reason      *string `url:"reason"`
 	Profile     *string `url:"profile"`
 	AllProfiles *bool   `url:"all_profiles"`
 }

@@ -4,6 +4,36 @@ package client
 
 import "time"
 
+// ComputerPlacementRequest is a daemon API value.
+type ComputerPlacementRequest struct {
+	Workspace         string     `json:"workspace"`
+	ProjectComputerID ComputerID `json:"project_computer_id,omitempty"`
+}
+
+// ComputerPlacementResponse is a daemon API value.
+type ComputerPlacementResponse struct {
+	ComputerID  ComputerID `json:"computer_id"`
+	Name        string     `json:"name"`
+	WorkspaceID string     `json:"workspace_id"`
+}
+
+// ComputerRoute is a daemon API value.
+type ComputerRoute struct {
+	ID        string    `json:"id"`
+	Kind      RouteKind `json:"kind"`
+	Address   string    `json:"address"`
+	InUse     bool      `json:"in_use"`
+	Learned   bool      `json:"learned"`
+	LastError *string   `json:"last_error"`
+}
+
+// ComputerRouteInUse is a daemon API value.
+type ComputerRouteInUse struct {
+	ID    string    `json:"id"`
+	Kind  RouteKind `json:"kind"`
+	Label string    `json:"label"`
+}
+
 // ComputerSSHHost is a daemon API value.
 type ComputerSSHHost struct {
 	Alias    string `json:"alias"`
@@ -405,44 +435,4 @@ type CreateWorktreeRequest struct {
 	BaseRef        string `json:"base_ref,omitempty"`
 	ExistingBranch string `json:"existing_branch,omitempty"`
 	Path           string `json:"path,omitempty"`
-}
-
-// CredentialApprover is a daemon API value.
-type CredentialApprover struct {
-	KeyID       string     `json:"key_id"`
-	DeviceID    string     `json:"device_id"`
-	Name        string     `json:"name"`
-	Kind        string     `json:"kind"`
-	State       string     `json:"state"`
-	ThisDevice  bool       `json:"this_device"`
-	Code        string     `json:"code,omitempty"`
-	Subject     string     `json:"subject,omitempty"`
-	CreatedAt   time.Time  `json:"created_at"`
-	ExpiresAt   *time.Time `json:"expires_at,omitzero"`
-	ConfirmedAt *time.Time `json:"confirmed_at"`
-	LastUsedAt  *time.Time `json:"last_used_at"`
-	ConfirmedBy string     `json:"confirmed_by,omitempty"`
-}
-
-// CredentialApproverResponse is a daemon API value.
-type CredentialApproverResponse struct {
-	Approver CredentialApprover `json:"approver"`
-}
-
-// CredentialApproversResponse is a daemon API value.
-type CredentialApproversResponse struct {
-	Approvers []CredentialApprover `json:"approvers"`
-}
-
-// CredentialBinding is a daemon API value.
-type CredentialBinding struct {
-	Ref    string `json:"ref"`
-	Env    string `json:"env,omitempty"`
-	Stdin  bool   `json:"stdin,omitzero"`
-	Prompt bool   `json:"prompt,omitzero"`
-}
-
-// CredentialChallengeRequest is a daemon API value.
-type CredentialChallengeRequest struct {
-	Kind string `json:"kind"`
 }

@@ -109,6 +109,7 @@ func (q *Queries) InstanceRotationAdmissionCount(ctx context.Context, sessionID 
 const instanceRotationBlockers = `-- name: InstanceRotationBlockers :many
 WITH RECURSIVE descendants(id,state) AS (
  SELECT root.id,root.state FROM sessions root WHERE root.parent_session_id=?1
+ AND NOT EXISTS (SELECT 1 FROM agent_instance_goals g WHERE g.session_id=root.id)
  UNION SELECT s.id,s.state FROM descendants d CROSS JOIN sessions s INDEXED BY idx_sessions_parent ON s.parent_session_id=d.id
 )
 SELECT 'queued_input' AS reason WHERE EXISTS(SELECT 1 FROM session_input_queue WHERE session_id=?1 AND status IN ('queued','dispatching'))
@@ -151,7 +152,8 @@ func (q *Queries) InstanceRotationBlockers(ctx context.Context, sessionID sql.Nu
 
 const instanceRotationPersistenceReady = `-- name: InstanceRotationPersistenceReady :one
 WITH RECURSIVE descendants(id) AS (
- SELECT id FROM sessions WHERE parent_session_id=?1
+ SELECT root.id FROM sessions root WHERE root.parent_session_id=?1
+ AND NOT EXISTS (SELECT 1 FROM agent_instance_goals g WHERE g.session_id=root.id)
  UNION SELECT s.id FROM descendants d CROSS JOIN sessions s INDEXED BY idx_sessions_parent ON s.parent_session_id=d.id
 )
 SELECT EXISTS(SELECT 1 FROM sessions s WHERE s.id=?1

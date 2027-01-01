@@ -80,6 +80,9 @@ func (d *Driver) launchAgentProcess(ctx context.Context, normalized StartOpts) (
 		terminalScope,
 	)
 	applyPreparedRouteLaunch(process, routeLaunch)
+	if normalized.PermissionPolicy != nil {
+		process.firstTask = normalized.PermissionPolicy.FirstTask
+	}
 	d.configureAgentConnection(process, handle, toolHost)
 	if err := d.registerLaunchedAgent(ctx, process, handle); err != nil {
 		return nil, err
@@ -379,10 +382,10 @@ func (d *Driver) initializeConnection(
 		ProtocolVersion: acpsdk.ProtocolVersionNumber,
 		ClientCapabilities: acpsdk.ClientCapabilities{
 			Fs: acpsdk.FileSystemCapabilities{
-				ReadTextFile:  clientFSEnabled,
-				WriteTextFile: clientFSEnabled,
+				ReadTextFile:  clientFSEnabled && (process.firstTask == nil || len(process.firstTask.Paths) > 0),
+				WriteTextFile: clientFSEnabled && process.firstTask == nil,
 			},
-			Terminal: true,
+			Terminal: process.firstTask == nil,
 			// Form elicitation is the only operator question channel this client
 			// renders; URL elicitation stays unadvertised.
 			Elicitation: &acpsdk.ElicitationCapabilities{

@@ -18,6 +18,10 @@ var alwaysOnHardeningAdditions = []struct {
 	keys       []string
 }{
 	{"#/components/schemas/SettingsRolesConfigPayload", []string{"action_review", "background"}},
+	{"#/components/schemas/SessionGoalCommandRequest", []string{"request_id"}},
+	{"#/components/schemas/GoalSnapshot", []string{
+		"goal_session_id", "instance_id", "worktree_id", "branch", "link_state", "shared_folder",
+	}},
 	{"#/components/schemas/AgentInstanceProposal", []string{
 		"action_text", "confidence", "fact", "group_key", "held_until", "kind", "next_step",
 	}},
@@ -64,7 +68,7 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/SettingsMCPServerItemPayload", []string{"cwd", "home_policy", "launch", "tool_timeout"}},
 	{"#/components/schemas/SettingsMCPServerPayload", []string{"cwd", "home_policy", "tool_timeout"}},
 	{"#/components/schemas/WorktreePayload", []string{"empty_submodules"}},
-	{"#/components/schemas/AutomationSuggestionPayload", []string{"evidence"}},
+	{"#/components/schemas/AutomationSuggestionPayload", []string{"evidence", "person_only"}},
 	// Scheduled jobs, read audits, and heartbeat preferences.
 	{"#/components/schemas/AgentInstancePayload", []string{"triage_remediation"}},
 	{"#/components/schemas/AgentInstanceCheckInPayload", []string{
@@ -178,6 +182,12 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/AgentInstancePayload", []string{"skill_auto_approve"}},
 	{"#/components/schemas/AgentInstancePayload", []string{"follow_ups_enabled", "auto_memory_enabled"}},
 	{"#/components/schemas/AgentInstanceUpdateRequest", []string{"follow_ups_enabled", "auto_memory_enabled"}},
+	// Follow-up requests select an answer. Only responses expose the message and verdict.
+	{"#/components/schemas/AddFollowUpRequest", []string{"expects"}},
+	{"#/components/schemas/UpdateFollowUpRequest", []string{"expects"}},
+	{"#/components/schemas/Item", []string{
+		"expects", "answer_message_id", "answer_at", "answer_text", "answer_verdict",
+	}},
 	{"#/components/schemas/JobPayload", []string{"warning", "authored_by", "author_level"}},
 	{"#/components/schemas/CreateTriggerRequest", []string{"delivery_mode"}},
 	{"#/components/schemas/UpdateTriggerRequest", []string{"delivery_mode"}},
@@ -323,9 +333,15 @@ var alwaysOnHardeningEnumValues = map[string][]string{
 	"#/components/schemas/CreateAgentPayload/properties/permissions":      {"approve-edits", "auto"},
 	"#/components/schemas/DuplicateAgentOverrides/properties/permissions": {"approve-edits", "auto"},
 	"#/components/schemas/SettingsPermissionsPayload/properties/mode":     {"approve-edits", "auto"},
-	"#/components/schemas/GoalCommandResult/properties/reason_code":       {"goal_on_instance_main"},
-	"#/components/schemas/GoalSnapshot/properties/cause":                  {"goal_on_instance_main"},
-	"#/components/schemas/GoalTurn/properties/reason_code":                {"goal_on_instance_main"},
+	"#/components/schemas/GoalCommandResult/properties/reason_code": {
+		"goal_on_instance_main", "goal_request_conflict", "instance_paused", "instance_budget_exhausted",
+	},
+	"#/components/schemas/GoalSnapshot/properties/cause": {
+		"goal_on_instance_main", "goal_request_conflict", "instance_paused", "instance_budget_exhausted",
+	},
+	"#/components/schemas/GoalTurn/properties/reason_code": {
+		"goal_on_instance_main", "goal_request_conflict", "instance_paused", "instance_budget_exhausted",
+	},
 	"#/components/schemas/HeartbeatWakeDecisionPayload/properties/reason": {
 		"source_poll_in_flight",
 		"quiet",

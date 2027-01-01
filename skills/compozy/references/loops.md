@@ -276,6 +276,18 @@ applying the per-run worker runtime. `session goal set|replace|status|pause|resu
 CLI, HTTP, and UDS. Invalid runtime, stale replacement, and unauthorized lineage return stable
 structured reason codes; failed bindings remain in the Goal audit instead of being hidden.
 
+For an always-on agent, target its current main session. The agent can have one open Goal from the main chat.
+The daemon starts a linked session and returns `goal_session_id`, `instance_id` and `link_state`.
+Git projects use a separate `worktree_id` and `branch`. With `shared_folder: true`, both sessions use the same folder.
+Use the current main for status and controls after rotation. A check-in cannot start a Goal.
+
+For `set` or `replace`, supply an optional `request_id` to `compozy__goal_control` or the HTTP or UDS command.
+The CLI flag is `--request-id`. Reuse the ID and objective for a retry, including after a restart.
+A different objective with that ID returns `goal_request_conflict`. An open Goal returns `goal_replace_required` for a new start.
+Wait for the agent to resume after `instance_paused`. Wait for a budget reset after `instance_budget_exhausted`.
+Read history with `GET /api/agent-instances/{id}/goals` or `compozy agent instance goals <id> -o json`.
+Pass `next_offset` as `offset` to read the next page. Stop when `next_offset` is null.
+
 Use the current snapshot `run_id` for replacement. If `goal_replace_stale` returns a newer snapshot,
 review it before constructing another command. Terminal `blocked` is not resumable. Start a new
 `/goal <objective>` directly, or clear the retained Goal snapshot.

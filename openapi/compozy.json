@@ -1151,6 +1151,9 @@
           "due_date_only": {
             "type": "boolean"
           },
+          "expects": {
+            "type": "string"
+          },
           "kind": {
             "type": "string"
           },
@@ -2182,6 +2185,25 @@
         },
         "required": [
           "disposition"
+        ],
+        "type": "object"
+      },
+      "AgentInstanceGoalsResponse": {
+        "properties": {
+          "goals": {
+            "items": {
+              "$ref": "#/components/schemas/GoalSnapshot"
+            },
+            "type": "array"
+          },
+          "next_offset": {
+            "nullable": true,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "goals",
+          "next_offset"
         ],
         "type": "object"
       },
@@ -6401,6 +6423,9 @@
           },
           "payload": {
             "$ref": "#/components/schemas/JobPayload"
+          },
+          "person_only": {
+            "type": "boolean"
           },
           "profile_id": {
             "type": "string"
@@ -19132,6 +19157,137 @@
         ],
         "type": "object"
       },
+      "FirstTaskCatalog": {
+        "properties": {
+          "alternate_providers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "credit_notice": {
+            "type": "string"
+          },
+          "file_bytes": {
+            "type": "integer"
+          },
+          "model": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "read_only_supported": {
+            "type": "boolean"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/FirstTaskOption"
+            },
+            "type": "array"
+          },
+          "workspace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "alternate_providers",
+          "credit_notice",
+          "file_bytes",
+          "model",
+          "provider",
+          "read_only_supported",
+          "tasks",
+          "workspace"
+        ],
+        "type": "object"
+      },
+      "FirstTaskOption": {
+        "properties": {
+          "goal": {
+            "type": "string"
+          },
+          "goal_title": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "input": {
+            "type": "string"
+          },
+          "preview_id": {
+            "type": "string"
+          },
+          "reads": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "goal",
+          "goal_title",
+          "id",
+          "input",
+          "preview_id",
+          "reads",
+          "title"
+        ],
+        "type": "object"
+      },
+      "FirstTaskRun": {
+        "properties": {
+          "failure_code": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "profile_id": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "reads": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "result": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "model",
+          "profile_id",
+          "provider",
+          "reads",
+          "state",
+          "task_id",
+          "workspace_id"
+        ],
+        "type": "object"
+      },
       "FollowUpResponse": {
         "properties": {
           "follow_up": {
@@ -19583,6 +19739,9 @@
               "goal_runtime_invalid",
               "goal_caller_unauthorized",
               "goal_on_instance_main",
+              "goal_request_conflict",
+              "instance_paused",
+              "instance_budget_exhausted",
               "goal_wait_deferred",
               "goal_wait_timeout",
               "goal_wait_unavailable"
@@ -19794,6 +19953,9 @@
           "bound_session_id": {
             "type": "string"
           },
+          "branch": {
+            "type": "string"
+          },
           "cause": {
             "enum": [
               "goal_not_active",
@@ -19831,6 +19993,9 @@
               "goal_runtime_invalid",
               "goal_caller_unauthorized",
               "goal_on_instance_main",
+              "goal_request_conflict",
+              "instance_paused",
+              "instance_budget_exhausted",
               "goal_wait_deferred",
               "goal_wait_timeout",
               "goal_wait_unavailable"
@@ -19842,6 +20007,12 @@
             "$ref": "#/components/schemas/GoalContextSnapshot"
           },
           "contract_summary": {
+            "type": "string"
+          },
+          "goal_session_id": {
+            "type": "string"
+          },
+          "instance_id": {
             "type": "string"
           },
           "last_verdict": {
@@ -19856,6 +20027,9 @@
                 "nullable": true
               }
             ]
+          },
+          "link_state": {
+            "type": "string"
           },
           "live": {
             "type": "boolean"
@@ -19892,6 +20066,9 @@
             ],
             "type": "string"
           },
+          "shared_folder": {
+            "type": "boolean"
+          },
           "status": {
             "enum": [
               "active",
@@ -19909,6 +20086,9 @@
           },
           "turns_used": {
             "type": "integer"
+          },
+          "worktree_id": {
+            "type": "string"
           }
         },
         "required": [
@@ -20059,6 +20239,9 @@
               "goal_runtime_invalid",
               "goal_caller_unauthorized",
               "goal_on_instance_main",
+              "goal_request_conflict",
+              "instance_paused",
+              "instance_budget_exhausted",
               "goal_wait_deferred",
               "goal_wait_timeout",
               "goal_wait_unavailable"
@@ -23172,6 +23355,20 @@
       },
       "Item": {
         "properties": {
+          "answer_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "answer_message_id": {
+            "type": "string"
+          },
+          "answer_text": {
+            "type": "string"
+          },
+          "answer_verdict": {
+            "type": "string"
+          },
           "closed_at": {
             "format": "date-time",
             "nullable": true,
@@ -23191,6 +23388,9 @@
           },
           "due_date_only": {
             "type": "boolean"
+          },
+          "expects": {
+            "type": "string"
           },
           "id": {
             "type": "string"
@@ -23261,6 +23461,7 @@
         "required": [
           "deadline_generation",
           "due_date_only",
+          "expects",
           "id",
           "instance_id",
           "kind",
@@ -45287,6 +45488,9 @@
             ],
             "type": "string"
           },
+          "request_id": {
+            "type": "string"
+          },
           "runtime": {
             "oneOf": [
               {
@@ -57718,6 +57922,43 @@
         ],
         "type": "object"
       },
+      "StartFirstTaskRequest": {
+        "properties": {
+          "idempotency_key": {
+            "type": "string"
+          },
+          "input": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "preview_id": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "workspace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "idempotency_key",
+          "model",
+          "preview_id",
+          "provider",
+          "task_id",
+          "workspace"
+        ],
+        "type": "object"
+      },
       "StatusPayload": {
         "properties": {
           "automation": {
@@ -63866,6 +64107,9 @@
             "type": "boolean"
           },
           "evidence": {
+            "type": "string"
+          },
+          "expects": {
             "type": "string"
           },
           "snoozed_until": {
@@ -74025,7 +74269,158 @@
             "description": "Request failed"
           }
         },
-        "summary": "Reschedule, snooze, complete or dismiss a follow-up",
+        "summary": "Change the expected answer, reschedule, snooze, complete or dismiss a follow-up",
+        "tags": [
+          "agents"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/agent-instances/{id}/goals": {
+      "get": {
+        "operationId": "listAgentInstanceGoals",
+        "parameters": [
+          {
+            "description": "Instance ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size from 1 to 100. The default is 50.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Number of Goals to skip. The default is 0.",
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentInstanceGoalsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid profile selection"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          }
+        },
+        "summary": "List Goals from the main chat of an always-on agent",
         "tags": [
           "agents"
         ],
@@ -98246,6 +98641,584 @@
         "x-compozy-app-access": "denied",
         "x-compozy-transports": [
           "http"
+        ]
+      }
+    },
+    "/api/first-tasks": {
+      "get": {
+        "operationId": "listFirstTasks",
+        "parameters": [
+          {
+            "description": "Project ID or name",
+            "in": "query",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Catalog language (en or pt-BR)",
+            "in": "query",
+            "name": "locale",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Configured provider",
+            "in": "query",
+            "name": "provider",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FirstTaskCatalog"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid task or input"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Only a person can use first tasks"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Unknown project or run"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Active run, changed preview or pending limit"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "The provider cannot enforce read-only access"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "First tasks are unavailable"
+          }
+        },
+        "summary": "Preview tasks, reads, provider and model",
+        "tags": [
+          "onboarding"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/first-tasks/runs": {
+      "post": {
+        "operationId": "startFirstTask",
+        "parameters": [
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartFirstTaskRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FirstTaskRun"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid task or input"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Only a person can use first tasks"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Unknown project or run"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Active run, changed preview or pending limit"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "The provider cannot enforce read-only access"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "First tasks are unavailable"
+          }
+        },
+        "summary": "Run a confirmed first task",
+        "tags": [
+          "onboarding"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/first-tasks/runs/{id}": {
+      "get": {
+        "operationId": "getFirstTaskRun",
+        "parameters": [
+          {
+            "description": "First task run ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Project ID or name",
+            "in": "query",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FirstTaskRun"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid task or input"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Only a person can use first tasks"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Unknown project or run"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Active run, changed preview or pending limit"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "The provider cannot enforce read-only access"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "First tasks are unavailable"
+          }
+        },
+        "summary": "Read a first task result",
+        "tags": [
+          "onboarding"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/first-tasks/runs/{id}/cancel": {
+      "post": {
+        "operationId": "cancelFirstTaskRun",
+        "parameters": [
+          {
+            "description": "First task run ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Project ID or name",
+            "in": "query",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FirstTaskRun"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid task or input"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Only a person can use first tasks"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Unknown project or run"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Active run, changed preview or pending limit"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "The provider cannot enforce read-only access"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "First tasks are unavailable"
+          }
+        },
+        "summary": "Cancel a first task",
+        "tags": [
+          "onboarding"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/first-tasks/runs/{id}/routine": {
+      "post": {
+        "operationId": "suggestFirstTaskRoutine",
+        "parameters": [
+          {
+            "description": "First task run ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Project ID or name",
+            "in": "query",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Catalog language (en or pt-BR)",
+            "in": "query",
+            "name": "locale",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationSuggestionResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid task or input"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Only a person can use first tasks"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Unknown project or run"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Active run, changed preview or pending limit"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "The provider cannot enforce read-only access"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "First tasks are unavailable"
+          }
+        },
+        "summary": "Create a pending routine from a completed task",
+        "tags": [
+          "onboarding"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
         ]
       }
     },

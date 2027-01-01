@@ -62,6 +62,7 @@ func (m *Manager) resolveCreateStartSpec(ctx context.Context, opts *CreateOpts) 
 		creator:       opts.Creator,
 		initiatorKind: initiatorKind, initiatorID: initiatorID,
 		instanceID:               opts.InstanceID,
+		spendInstanceID:          opts.SpendInstanceID,
 		sessionID:                sessionID,
 		origin:                   opts.Origin,
 		profileID:                normalizeCreateProfileID(opts.ProfileID),

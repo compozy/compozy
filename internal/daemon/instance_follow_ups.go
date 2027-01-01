@@ -275,7 +275,7 @@ const extractionSchema = `{"type":"object","required":["items"],"additionalPrope
 	`"properties":{"items":{"type":"array","maxItems":10,"items":{"type":"object","additionalProperties":false,
 "required":["speaker","owner","kind","quote","title"],"properties":{
 "speaker":{"enum":["person","agent"]},"owner":{"enum":["person","agent","third_party"]},` +
-	`"kind":{"enum":["commitment","reply"]},
+	`"kind":{"enum":["commitment","reply"]},"expects":{"type":"string"},
 "title":{"type":"string"},"quote":{"type":"string"},"date_quote":{"type":"string"},` +
 	`"person":{"type":"string"},"subject":{"type":"string"},
 "source_tool":{"type":"string"},"source_account":{"type":"string"},"source_ref":{"type":"string"}}}}}}`
@@ -331,6 +331,8 @@ func extractFollowUps(
 			`Ignore quotes from other people and wishes.
 Copy a continuous quote from its speaker. Include the full literal date and time in quote and date_quote if present.
 Use the speaker as owner for commitments and third_party for replies. Include the exact person and subject.
+Set expects to approval for explicit approvals, item for a file, or reply for other messages.
+Use the file name as subject for an item.
 Use only an identified read tool, account and thread from the conversation or sources. Never invent a source.
 ` + string(
 			data,
