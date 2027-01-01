@@ -72,6 +72,8 @@ const (
 	serviceBootFailureFixture = "fail-next-service-boot"
 	restartAfterDrainTimeout  = "restart with an expired drain"
 	stopAfterDrainTimeout     = "explicit stop with an expired drain"
+	cancelBeforeStop          = "cancel a session before daemon stop"
+	canceledRestartSession    = "sess-restart-lab-canceled"
 )
 
 // The systemd manager must own the ready replacement recorded in the restart journal.
@@ -428,10 +430,23 @@ func TestDaemonRestartClaimRecovery(t *testing.T) {
 			t.Fatalf("recovered continuation = %+v", report)
 		}
 	})
-	t.Run("Should continue one session once after two boots following an operator stop (IT-006)", func(t *testing.T) {
+	t.Run("Should check the wait and the new message before the upgrade batch (IT-005)", func(t *testing.T) {
 		root := t.TempDir()
 		restartLabFixture(t, root)
 		first, _ := startRestartLabDaemon(t, root, driver, "stop", "first")
+		stopRestartLabDaemon(t, first)
+		next, report := startRestartLabDaemon(t, root, driver, "stop", "upgrade")
+		stopRestartLabDaemon(t, next)
+		if len(report) != 5 || report[0].Continuations != 0 || report[0].Restart == nil ||
+			report[0].Restart.Reason != "operator_stop" || report[1].Continuations != 0 ||
+			report[1].FollowUps != 1 || report[1].Restart != nil {
+			t.Fatalf("upgrade before the batch = %+v", report)
+		}
+	})
+	t.Run("Should continue one session once after two boots following an operator stop (IT-006)", func(t *testing.T) {
+		root := t.TempDir()
+		restartLabFixture(t, root)
+		first, _ := startRestartLabDaemon(t, root, driver, cancelBeforeStop, "first")
 		stopRestartLabDaemon(t, first)
 		second, original := startRestartLabDaemon(t, root, driver, "stop", "second")
 		stopRestartLabDaemon(t, second)
@@ -881,6 +896,9 @@ func TestRestartSessionDaemonProcess(t *testing.T) {
 	var err error
 	if phase == "first" {
 		workspace := resolveDaemonWorkspace(t, d.workspaceResolver, filepath.Join(root, "project"))
+		if mode == cancelBeforeStop {
+			cancelRestartLabSession(t, d, workspace.ID)
+		}
 		var ids []string
 		for i := range 5 {
 			var active *session.Session
@@ -949,6 +967,9 @@ func TestRestartSessionDaemonProcess(t *testing.T) {
 	if phase == "continue" || phase == "replace" || phase == "repair" {
 		continueRestartLabTurn(t, d, root, phase)
 	}
+	if phase == "upgrade" {
+		checkRestartLabUpgrade(t, d)
+	}
 	report := awaitRestartLabReport(t, d, phase)
 	verifyRestartLabPublicState(t, d, report)
 	data, err := json.Marshal(report)
@@ -971,7 +992,7 @@ func TestRestartSessionDaemonProcess(t *testing.T) {
 		if _, err := d.RequestRestart(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-	case "stop":
+	case "stop", cancelBeforeStop:
 		release, err := HoldStopIntent(d.homePaths.DaemonInfo, d.info)
 		if err != nil {
 			t.Fatal(err)
@@ -1094,7 +1115,7 @@ func awaitRestartLabReport(t *testing.T, d *Daemon, phase string) []restartLabSe
 			}
 			prompting := d.sessions.(sessionPromptStateReader).IsPrompting(id)
 			settled := item.Finished
-			if phase == "replace" && index == 1 {
+			if (phase == "replace" || phase == "upgrade") && index == 1 {
 				settled = item.FollowUps == 1
 			}
 			if !item.Partial || (index >= 3 && prompting) ||
@@ -1114,10 +1135,90 @@ func awaitRestartLabReport(t *testing.T, d *Daemon, phase string) []restartLabSe
 	}
 }
 
+func cancelRestartLabSession(t *testing.T, d *Daemon, workspace string) {
+	t.Helper()
+	ctx := t.Context()
+	active, err := d.sessions.Create(ctx, &session.CreateOpts{
+		AgentName:        "restart-lab",
+		Workspace:        workspace,
+		Type:             session.SessionTypeUser,
+		DesiredSessionID: canceledRestartSession,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream, err := d.sessions.Prompt(ctx, active.ID, "restart lab work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for event := range stream {
+		if event.Type == acp.EventTypeAgentMessage {
+			if err := d.sessions.(*session.Manager).Stop(ctx, active.ID); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+	}
+	t.Fatal("the session ended before cancellation")
+}
+
+func checkRestartLabUpgrade(t *testing.T, d *Daemon) {
+	t.Helper()
+	const waiting, replaced = "sess-restart-lab-0", "sess-restart-lab-1"
+	ctx := t.Context()
+	db := d.registry.(*globaldb.GlobalDB)
+	// Recreate the two unexamined migration rows after boot so the background pass cannot win the race.
+	result, err := db.DB().ExecContext(ctx, `UPDATE session_interruptions SET
+ id = 'upgrade-' || session_id, turn_id = '', restart_id = '', state = 'unchecked', reason = ''
+ WHERE session_id IN (?, ?) AND state = 'needs_you'`, waiting, replaced)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := result.RowsAffected(); err != nil || n != 2 {
+		t.Fatalf("unchecked migration rows = %d, %v", n, err)
+	}
+	manager := d.sessions.(*session.Manager)
+	wait, err := manager.WaitForBadge(ctx, session.WaitRequest{
+		SessionID: waiting, Until: []session.Badge{session.BadgeIdle}, Timeout: time.Millisecond,
+	})
+	if err != nil || wait.Outcome != session.WaitResultTimeout {
+		t.Fatalf("wait on interrupted session = %+v, %v", wait, err)
+	}
+	row, err := db.SessionInterruption(ctx, waiting, "")
+	if err != nil || row == nil || row.State != "needs_you" || row.Reason != "operator_stop" {
+		t.Fatalf("wait did not classify the interruption: %+v, %v", row, err)
+	}
+	row, err = db.SessionInterruption(ctx, replaced, "")
+	if err != nil || row == nil || row.State != "unchecked" {
+		t.Fatalf("wait checked an unrelated session: %+v, %v", row, err)
+	}
+	receipt, err := manager.SendPrompt(ctx, replaced, session.SendPromptOpts{
+		Caller: session.PromptCaller{Kind: "human"}, Message: "Use the new instructions.",
+		MessageID: "upgrade-message", IdempotencyKey: "upgrade-message", Mode: session.BusyInputModeQueue,
+	})
+	if err != nil || receipt.MessageID != "upgrade-message" {
+		t.Fatalf("new message receipt = %+v, %v", receipt, err)
+	}
+	if receipt.Events != nil {
+		for range receipt.Events {
+		}
+	}
+	if turn, err := db.SupersededTurn(ctx, replaced); err != nil || turn == "" {
+		t.Fatalf("missing superseded turn: %q, %v", turn, err)
+	}
+}
+
 func continueRestartLabTurn(t *testing.T, d *Daemon, root, phase string) {
 	t.Helper()
 	const id = "sess-restart-lab-1"
 	ctx := t.Context()
+	if phase == "continue" {
+		canceled, err := d.sessions.Status(ctx, canceledRestartSession)
+		if err != nil || canceled.State != session.StateStopped || canceled.StopReason != store.StopUserCanceled ||
+			canceled.Restart != nil || session.BadgeForInfo(canceled) != session.BadgeStopped {
+			t.Fatalf("individual cancellation after two boots = %+v, %v", canceled, err)
+		}
+	}
 	info, err := d.sessions.Status(ctx, id)
 	if err != nil || info.Restart == nil {
 		t.Fatalf("read interruption: %+v, %v", info, err)
