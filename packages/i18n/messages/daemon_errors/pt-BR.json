@@ -945,7 +945,7 @@
     "daemon_errors_instance_paused": "Retome o agente antes de iniciar ou retomar uma meta.",
     "daemon_errors_instance_child_depth": "Apenas a sessão principal ativa do agente pode adicionar membros.",
     "daemon_errors_instance_children_disabled": "O operador desativou as sessões filhas de agentes always-on.",
-    "daemon_errors_instance_child_needs_worktree": "Cada membro precisa de um worktree próprio.",
+    "daemon_errors_instance_child_needs_worktree": "Cada membro precisa de uma worktree própria.",
     "daemon_errors_instance_child_limit": "O agente atingiu o limite de membros ativos.",
     "daemon_errors_instance_child_tools_denied": "O agente não permite as ferramentas necessárias para os membros.",
     "daemon_errors_instance_budget_exhausted": "O agente atingiu o limite diário. Aguarde o próximo período de orçamento.",
