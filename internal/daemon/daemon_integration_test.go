@@ -3612,7 +3612,7 @@ func TestBootResumesInstancesAfterServersStart(t *testing.T) {
 		refused := createUnpromptedRestartMain(t, d, manager, refusedWorkspace.ID)
 		writeDaemonFile(t, filepath.Join(refusedWorkspace.RootDir, ".compozy", "config.toml"),
 			"[session.restart]\nauto_continue = false\n")
-		if !d.claimRestart() {
+		if !d.claimRestart("") {
 			t.Fatal("could not enter restart shutdown")
 		}
 		if err := d.Shutdown(t.Context()); err != nil {

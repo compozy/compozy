@@ -51,6 +51,9 @@ func newDaemonCommand(deps commandDeps) *cobra.Command {
 			if err := validateComputerFlag(cmd); err != nil {
 				return err
 			}
+			if cmd.Name() == "restarts" {
+				return nil
+			}
 			return rejectMachineProfileFlag(cmd)
 		},
 	}

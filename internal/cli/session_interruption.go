@@ -31,7 +31,20 @@ func newSessionContinueInterruptedCommand(deps commandDeps) *cobra.Command {
 			}
 			ctx := withClientAgentCredentials(cmd.Context(), agentCredentialsFromEnv(deps))
 			if cmd.Flags().Changed("restart") {
-				return continueRestartTurns(ctx, cmd, client, restartID)
+				if err := prepareProfileReadSelection(
+					cmd,
+					deps,
+					optionalProfileResolutionClient(client),
+					client,
+				); err != nil {
+					return err
+				}
+				return continueRestartTurns(
+					withClientAgentCredentials(cmd.Context(), agentCredentialsFromEnv(deps)),
+					cmd,
+					client,
+					restartID,
+				)
 			}
 			info, err := client.GetSession(ctx, strings.TrimSpace(args[0]))
 			if err != nil {
