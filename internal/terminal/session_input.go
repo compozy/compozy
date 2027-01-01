@@ -123,11 +123,7 @@ func (s *session) deliverInput(
 		return inputDeliveryState{}, err
 	}
 	deliveryErr := writeAllInput(filtered, writer)
-	if actor.Kind == ActorKindHuman && deliveryErr == nil && len(filtered) > 0 {
-		s.mu.Lock()
-		s.info.LastOperatorInputAt = s.manager.now()
-		s.mu.Unlock()
-	}
+	s.noteOperatorInput(actor.Kind, len(filtered), deliveryErr)
 	state, err := s.commitInputDelivery(actor, filtered, contentBytes, auditInput, reservation, deliveryErr)
 	var delivered []byte
 	if !redacted {
@@ -138,6 +134,15 @@ func (s *session) deliverInput(
 		return state, err
 	}
 	return state, deliveryErr
+}
+
+func (s *session) noteOperatorInput(kind ActorKind, n int, err error) {
+	if kind != ActorKindHuman || err != nil || n == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.info.LastOperatorInputAt = s.manager.now()
 }
 
 func (s *session) reserveInputDelivery(info Info, input JournalInput) (JournalInputReservation, error) {

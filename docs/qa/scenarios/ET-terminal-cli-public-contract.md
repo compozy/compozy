@@ -122,3 +122,14 @@ Use an older daemon with the current CLI. Check that one exec request starts one
 8. Check the same cleanup flag in the close result and in `compozy terminal kill <id> -o json`.
 9. Use the process fixture to simulate failed cleanup after a successful command. Check for `background_cleanup_failed: true`.
 10. Repeat wait and close. Check that the command code remains 0 and the failure flag remains true.
+
+## Terminal runs after a restart
+
+1. In a disposable project, open an interactive terminal and start a hidden command that prints its directory and waits.
+2. Restart the lab daemon. Check both records with `compozy terminal list --state exited -o json`.
+3. Request `include_run=true` through HTTP and UDS. Check the output, owner and run number of each record.
+4. Repeat without the flag. Confirm that the old client sees neither record.
+5. Use `compozy terminal run-again <id>`. Check the same ID, window position, directory, worktree and the next run number.
+6. Send a write, signal, close, wait and monitor request for run 1. Expect `terminal_run_changed` and no effect on run 2.
+7. Read the output of run 1. Close run 2 and verify that the previous output is unavailable.
+8. Dismiss the other terminal. Verify that the record and its window disappear from all layouts.

@@ -160,8 +160,8 @@ func (g *SessionMonitorRepo) LoadMonitors(ctx context.Context) ([]monitor.Record
 		return nil, fmt.Errorf("store: load session monitors: %w", err)
 	}
 	records := make([]monitor.Record, 0, len(rows))
-	for _, row := range rows {
-		record, err := sessionMonitorRecord(row)
+	for i := range rows {
+		record, err := sessionMonitorRecord(&rows[i])
 		if err != nil {
 			return nil, err
 		}
@@ -186,7 +186,7 @@ func (g *SessionMonitorRepo) PruneFinishedMonitors(ctx context.Context, cutoff t
 	return nil
 }
 
-func sessionMonitorRecord(row sqlcgen.SessionMonitor) (monitor.Record, error) {
+func sessionMonitorRecord(row *sqlcgen.SessionMonitor) (monitor.Record, error) {
 	created, err := time.Parse(time.RFC3339Nano, row.CreatedAt)
 	if err != nil {
 		return monitor.Record{}, fmt.Errorf("store: parse session monitor %s created_at: %w", row.ID, err)
@@ -246,7 +246,10 @@ func sessionMonitorRecord(row sqlcgen.SessionMonitor) (monitor.Record, error) {
 		LastFiredAt:  lastFired,
 	}
 	if mon.Kind == monitor.KindTerminal {
-		mon.Run = int(row.TerminalRun)
+		if row.TerminalRun < 1 || row.TerminalRun > 65535 {
+			return monitor.Record{}, fmt.Errorf("store: invalid terminal run for monitor %s", row.ID)
+		}
+		mon.Run = uint16(row.TerminalRun)
 	}
 	if err := decodeMonitorTargets(row, &mon); err != nil {
 		return monitor.Record{}, err
@@ -309,7 +312,7 @@ func encodeMonitorTargets(mon monitor.Monitor) (targetSessionIDs, states, target
 	return encoded[0], encoded[1], encoded[2], nil
 }
 
-func decodeMonitorTargets(row sqlcgen.SessionMonitor, mon *monitor.Monitor) error {
+func decodeMonitorTargets(row *sqlcgen.SessionMonitor, mon *monitor.Monitor) error {
 	if mon.Kind == monitor.KindTerminal && mon.ComputerID != "" {
 		if err := decodeTargetScopes([]byte(row.TargetScopes), mon); err != nil {
 			return fmt.Errorf("store: parse terminal monitor %s target_scopes: %w", row.ID, err)

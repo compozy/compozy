@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -89,6 +90,13 @@ func (c *daemonClient) DeleteTerminal(
 	info, err := c.GetTerminal(ctx, workspace, id)
 	if err != nil {
 		return TerminalExitRecord{}, err
+	}
+	if info.Ended != nil {
+		query := url.Values{"run": {strconv.Itoa(info.Run)}}
+		if err := c.doJSON(ctx, http.MethodDelete, path+"/record", query, nil, nil); err != nil {
+			return TerminalExitRecord{}, err
+		}
+		return TerminalExitRecord{Cause: info.Ended.Reason, At: info.Ended.At}, nil
 	}
 	request := contract.TerminalCloseRequest{Run: info.Run, Signal: contract.TerminalSignal(signal)}
 	if err := c.doJSON(ctx, http.MethodDelete, path, terminalCleanupQuery(), request, &response); err != nil {

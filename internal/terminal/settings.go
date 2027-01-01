@@ -3,6 +3,7 @@ package terminal
 import "time"
 
 type Settings struct {
+	SaveOutput bool
 	Inspection [][]string
 	// BrowserOpenHome is the absolute Compozy home when browser.terminal_open is enabled.
 	BrowserOpenHome  string
@@ -22,7 +23,7 @@ type Settings struct {
 
 func DefaultSettings() Settings {
 	return Settings{
-		ShellIntegration:       true,
+		SaveOutput: true, ShellIntegration: true,
 		ScrollbackBytes:        1 << 20,
 		DetachedTTL:            24 * time.Hour,
 		ExitRetention:          15 * time.Minute,
