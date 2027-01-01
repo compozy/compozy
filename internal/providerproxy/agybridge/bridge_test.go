@@ -1186,7 +1186,7 @@ func TestManagedGeminiDirArgsAndEnvScrubbing(t *testing.T) {
 	})
 
 	t.Run(
-		"Should inject --gemini-dir before acp and preserve native agy command classification [UT-033]",
+		"Should inject --gemini-dir after acp and preserve native agy command classification [UT-033]",
 		func(t *testing.T) {
 			t.Parallel()
 			geminiDir := filepath.Join(t.TempDir(), "provider-proxy", "agy")
@@ -1194,7 +1194,7 @@ func TestManagedGeminiDirArgsAndEnvScrubbing(t *testing.T) {
 				[]string{"--gemini-dir", "/old/dir", "--gemini_dir=/other", "acp", "--verbose"},
 				geminiDir,
 			)
-			want := []string{"--gemini-dir", geminiDir, "acp", "--verbose"}
+			want := []string{"acp", "--gemini-dir", geminiDir, "--verbose"}
 			if !slices.Equal(got, want) {
 				t.Fatalf("InjectGeminiDirArg() = %v, want %v", got, want)
 			}

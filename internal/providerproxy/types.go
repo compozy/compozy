@@ -70,6 +70,7 @@ type Account struct {
 	Blocks                      []Block `json:"-" yaml:"-" toml:"-"`
 	AvailableAt                 *time.Time
 	authIndex, upstreamID, name string
+	project                     string
 }
 
 func (a Account) Format(w fmt.State, _ rune) { _, _ = fmt.Fprint(w, a.ID) }

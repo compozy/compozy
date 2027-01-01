@@ -93,8 +93,9 @@ func EnsureManagedGeminiDir(ctx context.Context, homeDir string) (string, error)
 	return geminiDir, nil
 }
 
-// InjectGeminiDirArg inserts --gemini-dir <geminiDir> before the acp subcommand, replacing any
+// InjectGeminiDirArg inserts --gemini-dir <geminiDir> after the acp subcommand, replacing any
 // prior --gemini-dir flag so agy never reads or writes the user's own Antigravity folder.
+// The Antigravity CLI declares the flag on acp and exits when the flag comes before it.
 func InjectGeminiDirArg(args []string, geminiDir string) []string {
 	cleaned := make([]string, 0, len(args)+2)
 	for i := 0; i < len(args); i++ {
@@ -117,9 +118,9 @@ func InjectGeminiDirArg(args []string, geminiDir string) []string {
 		return append(flagArgs, cleaned...)
 	}
 	out := make([]string, 0, len(cleaned)+2)
-	out = append(out, cleaned[:acpIndex]...)
+	out = append(out, cleaned[:acpIndex+1]...)
 	out = append(out, flagArgs...)
-	out = append(out, cleaned[acpIndex:]...)
+	out = append(out, cleaned[acpIndex+1:]...)
 	return out
 }
 

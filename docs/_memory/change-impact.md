@@ -1,3 +1,13 @@
+## Antigravity launch and quota through the provider proxy — 2026-12-31
+
+- **Behavior.** A routed `agy` session starts as `agy acp --gemini-dir <dir>`. The CLI refuses the flag before `acp`.
+  The quota summary request names the Google Cloud project of the login, on the proxy route and on the direct route.
+  The proxy route reads `project_id` from the credential list. A server without it gets the earlier empty request.
+- **Native tools, hooks, config, wire shapes and storage.** No change. `provider_usage_list` can return more windows for `agy`.
+- **Isolation and security.** The project ID stays in the daemon. It does not enter a log, an account DTO or an agent process.
+- **Web, site docs and official skill.** No change. They do not name the argument order or the request body.
+- **QA.** `RT-provider-proxy` B2 and `RT-agy-acp-provider` step 8. The live walk needs an operator account.
+
 ## Provider proxy, new Usage and waiting for quota (spec `provider-proxy`) — 2026-12-30
 
 - **Behavior.** One CLIProxyAPI connection routes the built-in `claude`, `codex` and `agy` through a server of the operator.

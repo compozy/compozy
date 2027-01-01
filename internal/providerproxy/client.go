@@ -432,12 +432,16 @@ func (c *client) usage(ctx context.Context, a Account, models bool) (UpstreamRes
 		}
 	case ProviderAgy:
 		method = "POST"
-		url = "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary"
-		if models {
-			url = "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels"
+		url = "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels"
+		data = "{}"
+		if !models {
+			url = "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary"
+			var err error
+			if data, err = a.agyQuotaBody(); err != nil {
+				return UpstreamResponse{}, err
+			}
 		}
 		header["User-Agent"] = "antigravity compozy-provider-usage"
-		data = "{}"
 		header["Content-Type"] = "application/json"
 	default:
 		return UpstreamResponse{}, ProblemForState(ReasonProviderUnsupported, "")
