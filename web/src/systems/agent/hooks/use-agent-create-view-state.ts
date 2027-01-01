@@ -91,7 +91,7 @@ export function useAgentCreateViewState({
   onOpenCreatedAgent,
 }: AgentCreateViewStateArgs) {
   const { fields } = validation;
-  const [discarding, setDiscarding] = useState(false);
+  const [overlay, setOverlay] = useState<"discard" | "import" | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const issue = agentCreateNameIssue(draft, takenNames);
   const provider = providerOptions.find(option => option.id === draft.provider);
@@ -103,9 +103,10 @@ export function useAgentCreateViewState({
   const dismiss = () => {
     if (isSubmitting) return;
     setAdvancedOpen(false);
+    setOverlay(null);
     onOpenChange(false);
   };
-  const close = () => (dirty ? setDiscarding(true) : dismiss());
+  const close = () => (dirty ? setOverlay("discard") : dismiss());
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (isSubmitting) return;
@@ -114,8 +115,11 @@ export function useAgentCreateViewState({
     else if (validation.canSubmit && issue === null) onSubmit();
   };
   return {
-    discarding,
-    setDiscarding,
+    discarding: overlay === "discard",
+    setDiscarding: (open: boolean) => setOverlay(open ? "discard" : null),
+    /** The import takes the place of the form. What the person entered waits behind it. */
+    importing: overlay === "import",
+    setImporting: (open: boolean) => setOverlay(open ? "import" : null),
     dismiss,
     close,
     handleSubmit,

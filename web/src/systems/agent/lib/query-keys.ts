@@ -83,6 +83,7 @@ export function agentKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
       [...deliveries(name), "list", read] as const,
     deliveryCount: (name: string, read: AgentDeliveriesRead) =>
       [...deliveries(name), "count", read] as const,
+    importSources: (profile: string) => [...all, "import-sources", profile] as const,
     lists,
     list: (workspace?: string | null, profile = "default") =>
       [...lists(), workspace ?? null, profile] as const,

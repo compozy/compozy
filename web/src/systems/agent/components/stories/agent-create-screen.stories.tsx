@@ -129,6 +129,7 @@ function AgentCreateScreenHarness({
       onDraftChange={setDraft}
       onOpenChange={() => undefined}
       onOpenCreatedAgent={fn()}
+      onOpenImportedAgent={fn()}
       onOpenProviderSettings={fn()}
       onRefreshCatalog={fn()}
       onSubmit={fn()}

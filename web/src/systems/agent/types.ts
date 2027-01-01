@@ -245,6 +245,15 @@ export interface AgentDeliveriesRead {
   limit: number;
 }
 
+/** Agents of other apps on the computer of the daemon. */
+export type AgentImportSources = OperationResponse<"listAgentImportSources", 200>;
+export type AgentImportSource = AgentImportSources["sources"][number];
+export type PlanAgentImportParams = OperationRequestBody<"planAgentImport">;
+export type AgentImportPlan = OperationResponse<"planAgentImport", 200>;
+export type AgentImportItem = AgentImportPlan["items"][number];
+export type ApplyAgentImportParams = OperationRequestBody<"applyAgentImport">;
+export type AgentImportResult = OperationResponse<"applyAgentImport", 200>;
+
 export type AgentActivityPayload = OperationResponse<"getAgentActivity", 200>;
 
 export type AgentInstanceReportKind =
