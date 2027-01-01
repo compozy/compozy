@@ -233,6 +233,8 @@ CompozyOS refuses this command for an account that is off or that needs a new si
 
 ## Waiting for quota
 
+The proxy uses a free account first. Otherwise, the agent can [change models temporarily](/docs/agents/providers#wait-for-a-provider-limit-to-reset). The following rules apply when the session waits for the original account.
+
 When every account of a pool is at its limit, the proxy refuses the turn. With
 **Continue sessions when quota returns** on, the session waits. A notice above the conversation shows
 **Waiting for quota** and, when the time is known, about how long the wait is. The session is not failed,
