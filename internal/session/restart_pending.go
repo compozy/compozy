@@ -38,7 +38,7 @@ func (m *Manager) pendingRestartCheckpoint(
 	if err != nil || settled {
 		return checkpoint, false, err
 	}
-	canceled, err := m.restartTurnCanceled(ctx, meta.ID, checkpoint.TurnID)
+	canceled, err := restartTurnCanceled(ctx, m, meta.ID, checkpoint.TurnID)
 	if err != nil {
 		return checkpoint, false, err
 	}

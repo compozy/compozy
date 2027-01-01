@@ -43,7 +43,9 @@ overlaps: RT-daemon-drain-admission; RT-subagent-restart
    With creator notification disabled, a worker that completed during drain or exhausted its
    spawn budget must also leave its idle shutdown-stopped parent unopened during bulk recovery.
 9. With `notify_creator`, stop a child during daemon shutdown after the wake bridge has quiesced.
-   Boot again: the parent receives one stopped notice tied to the durable child stop receipt.
+   Resume the child. Verify that the parent receives no shutdown notice.
+   Repeat with a refusal. Verify one notice with the refusal reason and the durable stop ID.
+   Stop the daemon again before the decision. Verify no early notice and one notice after refusal.
    Repeat recovery: that same notice costs no additional turn and does not reopen an idle parent.
    An idle worker without a continuation, recovered monitor or undelivered notice does not reopen its idle parent.
    Archived or expired children do not replay shutdown notices. One unreadable child receipt logs

@@ -241,9 +241,8 @@ func (m *Manager) prepareCreatorWake(
 	if !ok || deferred {
 		return SpawnWakeEvent{}, false
 	}
-	event, err := m.prepareSpawnWakeEvent(ctx, info, badge, reason, shutdown && !automatic)
+	event, err := m.prepareSpawnWakeEvent(ctx, info, badge, reason, shutdown, automatic, enrollment.shutdownID)
 	if errors.Is(err, errChildStopReceiptMissing) {
-		// An unclean exit left no stop event. The resumed child reports its own result later.
 		return event, false
 	}
 	if err != nil {

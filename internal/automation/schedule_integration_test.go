@@ -474,7 +474,7 @@ func TestSchedulerIntegrationTimezoneReconciliation(t *testing.T) {
 				}
 			}
 			if tc.overdue {
-				clock.Advance(31 * time.Minute)
+				clock.Advance(41 * time.Minute)
 			}
 			zone, err := time.LoadLocation(tc.zone)
 			if err != nil {

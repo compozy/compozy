@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	apicontract "github.com/compozy/compozy/internal/api/contract"
@@ -76,7 +77,7 @@ func (h *HostAPIHandler) listAnnotatedSessions(
 		summary := annotatedSessionSummary(info)
 		summary.CreatedByExtension = summary.CreatedByExtension ||
 			extensionChildReceiptMatches(receipts[info.ID], info.Lineage, info.Annotation.Namespace)
-		if err := h.populateSessionSummaryFacts(ctx, info, &summary.SessionSummary); err != nil {
+		if err := h.populateAnnotatedSessionFacts(ctx, info, &summary); err != nil {
 			return extensioncontract.SessionsAnnotatedListResult{}, err
 		}
 		if summary.Workspace == "" {
@@ -117,14 +118,14 @@ func (h *HostAPIHandler) annotatedChildReceipts(
 }
 
 func annotatedSessionSummary(info *session.Info) extensioncontract.AnnotatedSessionSummary {
-	activity := "idle"
+	activity := sessionActivityIdle
 	var providerError string
 	switch {
 	case info.State == session.StateStopped && (info.StopActor == "human" || info.StopActor == "agent_session" ||
 		strings.HasPrefix(info.StopActor, "extension:")):
 		activity = sessionActivityStopped
 	case info.Failure != nil && info.Failure.Kind != store.FailureCanceled:
-		activity = "failed"
+		activity = sessionActivityFailed
 		providerError = cmp.Or(string(info.Failure.ReasonCode), string(info.Failure.Kind))
 	case info.State == session.StateStopped || info.State == session.StateStopping:
 		activity = sessionActivityStopped
@@ -155,4 +156,18 @@ func annotatedSessionSummary(info *session.Info) extensioncontract.AnnotatedSess
 func isReleasedSession(info *session.Info) bool {
 	return info.State == session.StateActive && info.RuntimeStatus == session.RuntimeStatusUnbound &&
 		info.RuntimeGeneration > 0
+}
+
+func (h *HostAPIHandler) populateAnnotatedSessionFacts(
+	ctx context.Context,
+	info *session.Info,
+	summary *extensioncontract.AnnotatedSessionSummary,
+) error {
+	if err := h.populateSessionSummaryFacts(ctx, info, &summary.SessionSummary); err != nil {
+		return fmt.Errorf("read summary facts for session %q: %w", info.ID, err)
+	}
+	summary.Activity, summary.LastProviderError = shutdownActivity(
+		ctx, h.sessions, info, summary.Activity, summary.LastProviderError,
+	)
+	return ctx.Err()
 }

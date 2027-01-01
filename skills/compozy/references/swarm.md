@@ -131,6 +131,9 @@ open assignments. Swarm repeats it only after a member or the operator posts, or
 If a member ends its turn with an open assignment and no post since the last
 instruction, the lead gets one notice for that instruction.
 
+A member that the daemon stopped with no interrupted turn counts as idle for stall and silent member notices.
+An operator stop does not count as idle. If the daemon refuses to resume a member, the lead receives the reason.
+
 The soft spend limit is unset by default. Usage measures tokens reported since
 each participant joined. The total of a member includes its earlier sessions. When known usage reaches `spend_tokens`, the swarm pauses with cause `spend_limit`.
 Raise the limit above current usage or set it to `null` before resuming. Finished
