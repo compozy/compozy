@@ -198,6 +198,7 @@ type SessionFoldersResponse struct {
 
 // SessionGoalCommandRequest is a daemon API value.
 type SessionGoalCommandRequest struct {
+	RequestID     string                         `json:"request_id,omitempty"`
 	Operation     SessionGoalOperation           `json:"operation"`
 	Objective     string                         `json:"objective,omitempty"`
 	ExpectedRunID string                         `json:"expected_run_id,omitempty"`

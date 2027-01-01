@@ -7,6 +7,18 @@ import (
 	"time"
 )
 
+// FileFindResponse is a daemon API value.
+type FileFindResponse struct {
+	Root           FileRootPayload `json:"root"`
+	Query          string          `json:"query"`
+	Results        []FileFindMatch `json:"results"`
+	IndexedFiles   int             `json:"indexed_files"`
+	IndexTruncated bool            `json:"index_truncated"`
+}
+
+// FileParseKind is a daemon API value.
+type FileParseKind string
+
 // FilePreviewPayload is a daemon API value.
 type FilePreviewPayload struct {
 	URL       string    `json:"url"`
@@ -321,6 +333,12 @@ type GoalReasonCode string
 
 // GoalSnapshot is a daemon API value.
 type GoalSnapshot struct {
+	GoalSessionID   string              `json:"goal_session_id,omitempty"`
+	InstanceID      string              `json:"instance_id,omitempty"`
+	WorktreeID      string              `json:"worktree_id,omitempty"`
+	Branch          string              `json:"branch,omitempty"`
+	LinkState       string              `json:"link_state,omitempty"`
+	SharedFolder    bool                `json:"shared_folder,omitzero"`
 	RunID           string              `json:"run_id"`
 	NodeID          string              `json:"node_id"`
 	Objective       string              `json:"objective"`
@@ -428,22 +446,3 @@ type GridTile struct {
 	Requires map[string]string `json:"requires,omitempty"`
 	Fallback string            `json:"fallback,omitempty"`
 }
-
-// GroupedAgentCatalogItemPayload is a daemon API value.
-type GroupedAgentCatalogItemPayload struct {
-	Name             string       `json:"name"`
-	Label            string       `json:"label"`
-	Kind             string       `json:"kind"`
-	DefinitionDigest string       `json:"definition_digest"`
-	Scopes           []string     `json:"scopes"`
-	Active           int          `json:"active"`
-	Agent            AgentPayload `json:"agent"`
-}
-
-// HarvestSpec is a daemon API value.
-type HarvestSpec struct {
-	Kind string `json:"kind,omitempty"`
-}
-
-// HeartbeatActorKind is a daemon API value.
-type HeartbeatActorKind string
