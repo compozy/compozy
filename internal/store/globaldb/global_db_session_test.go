@@ -80,6 +80,8 @@ func TestScanSessionInfoReadsStopFields(t *testing.T) {
 			0,
 			0,
 			'deadline exceeded',
+			'{"ID":"int-scan","TurnID":"turn-scan","State":"held"}',
+			true,
 			'process_exit',
 			'redacted summary',
 			'/tmp/crash.json',
@@ -139,6 +141,13 @@ func TestScanSessionInfoReadsStopFields(t *testing.T) {
 		}
 		if got, want := info.StopDetail, "deadline exceeded"; got != want {
 			t.Fatalf("info.StopDetail = %q, want %q", got, want)
+		}
+		if got := info.Interruption; got == nil || got.ID != "int-scan" || got.SessionID != "sess-scan" ||
+			got.TurnID != "turn-scan" || got.State != store.InterruptionHeld {
+			t.Fatalf("info.Interruption = %+v, want held interruption for turn-scan", got)
+		}
+		if !info.WaitingForQuota {
+			t.Fatal("info.WaitingForQuota = false, want true")
 		}
 		if info.Failure == nil {
 			t.Fatal("info.Failure = nil, want failure")
@@ -364,6 +373,8 @@ func TestScanSessionInfoHandlesNullStopReason(t *testing.T) {
 			false,
 			NULL,
 			NULL,
+			false,
+			NULL,
 			'',
 			'',
 			0,
@@ -414,6 +425,9 @@ func TestScanSessionInfoHandlesNullStopReason(t *testing.T) {
 		}
 		if info.StopDetail != "" {
 			t.Fatalf("info.StopDetail = %q, want empty", info.StopDetail)
+		}
+		if info.Interruption != nil || info.WaitingForQuota {
+			t.Fatalf("unexpected interruption = %+v, waiting for quota = %t", info.Interruption, info.WaitingForQuota)
 		}
 		if info.Provider != "" {
 			t.Fatalf("info.Provider = %q, want empty", info.Provider)
@@ -498,6 +512,8 @@ func TestScanSessionInfoRejectsStallStateWithoutReason(t *testing.T) {
 			0,
 			0,
 			NULL,
+			NULL,
+			false,
 			NULL,
 			'',
 			'',
