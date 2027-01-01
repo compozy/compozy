@@ -18,8 +18,10 @@ import (
 	"github.com/compozy/compozy/internal/agentidentity"
 	compozycontract "github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -251,13 +253,28 @@ func TestDaemonE2EAttentionTruthJourneys(t *testing.T) {
 		stopCancel()
 		awaitAttentionPromptTermination(t, ctx, prompt)
 
+		// The diagnostics path is part of the provider command that identifies the accepted route.
+		registration, ok := harness.MockAgentRegistration("attention-agent")
+		if !ok {
+			t.Fatal("MockAgentRegistration(attention-agent) = missing")
+		}
 		restartOptions := options
+		restartOptions.MockAgents[0].DiagnosticsPath = registration.DiagnosticsPath
 		restartOptions.BinaryPath = harness.BinaryPath
 		restartOptions.HomePaths = harness.HomePaths
 		restartOptions.Workspace = e2etest.WorkspaceSeedOptions{Root: harness.WorkspaceRoot}
 		restarted := e2etest.StartRuntimeHarness(t, &restartOptions)
 		// The lost turn's settled permission must refuse late answers and clear attention.
 		waitForAttentionInteractionAbsent(t, ctx, restarted, target.ID, interaction.InteractionID)
+		testutil.Eventually(t, "the interrupted permission turn to resume", 10*time.Second, func() bool {
+			history, err := restarted.SessionEvents(ctx, target.ID)
+			if err != nil {
+				t.Fatalf("read permission turn events: %v", err)
+			}
+			return slices.ContainsFunc(history.Events, func(event compozycontract.SessionEventPayload) bool {
+				return event.Type == events.SessionRestartResumed && event.TurnID == interaction.TurnID
+			})
+		})
 		waitForAttentionStatusOutsideNeedsYou(t, ctx, restarted, target.ID)
 		assertAttentionListEmpty(t, ctx, restarted)
 		settled := readAttentionCanceledInteraction(t, ctx, restarted, target.ID, interaction.InteractionID)
