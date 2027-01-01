@@ -7,7 +7,44 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 )
+
+// ListAutomationTriggerRuns List run history for one automation trigger
+func (c *Client) ListAutomationTriggerRuns(ctx context.Context, params ListAutomationTriggerRunsParams) (*RunsResponse, error) {
+	path := "/api/automation/triggers/{id}/runs"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Status != nil {
+		query.Set("status", *params.Status)
+	}
+	if params.Since != nil {
+		query.Set("since", *params.Since)
+	}
+	if params.Until != nil {
+		query.Set("until", *params.Until)
+	}
+	if params.Cursor != nil {
+		query.Set("cursor", *params.Cursor)
+	}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out RunsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
 
 // ListAutomationTriggersParams carries the path, query, and header parameters.
 type ListAutomationTriggersParams struct {
@@ -395,48 +432,6 @@ func (c *Client) ListCredentialItems(ctx context.Context, params ListCredentialI
 // ListCredentialRequestsParams carries the path, query, and header parameters.
 type ListCredentialRequestsParams struct {
 	Status      *string `url:"status"`
-	Session     *string `url:"session"`
-	Cursor      *string `url:"cursor"`
-	Limit       *int    `url:"limit"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
-}
-
-// ListCredentialRequests List credential requests
-func (c *Client) ListCredentialRequests(ctx context.Context, params ListCredentialRequestsParams) (*CredentialRequestsResponse, error) {
-	path := "/api/credentials/requests"
-	query := url.Values{}
-	if params.Status != nil {
-		query.Set("status", *params.Status)
-	}
-	if params.Session != nil {
-		query.Set("session", *params.Session)
-	}
-	if params.Cursor != nil {
-		query.Set("cursor", *params.Cursor)
-	}
-	if params.Limit != nil {
-		query.Set("limit", strconv.Itoa(*params.Limit))
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out CredentialRequestsResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListCredentialUsesParams carries the path, query, and header parameters.
-type ListCredentialUsesParams struct {
-	Since       *string `url:"since"`
 	Session     *string `url:"session"`
 	Cursor      *string `url:"cursor"`
 	Limit       *int    `url:"limit"`

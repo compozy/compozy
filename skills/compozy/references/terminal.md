@@ -176,6 +176,12 @@ worktree IDs rather than guessing them.
 
 ## Native Toolset
 
+Read the restart note on your next turn. It can cover several restarts, oldest first.
+Check each surviving process and its ports before you repeat a command.
+Request a canceled permission again only if you still need the action.
+A terminal monitor can wake you. Once CompozyOS queues that wake, the note omits that terminal.
+The note can return if the turn fails, stops or gets canceled.
+
 Toolset `compozy__terminal` contains exactly these stable IDs:
 
 - `compozy__terminal_exec`

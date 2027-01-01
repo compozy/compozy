@@ -1669,6 +1669,21 @@
     "single_result_reason": "content"
   },
   {
+    "tool_id": "compozy__daemon_restarts",
+    "native_name": "daemon_restarts",
+    "toolsets": [
+      "compozy__observe"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "faee62bf05c73b1e634a7fad13c10bd5bd21a93b0ccf1920cdc8354a10ee4221",
+    "output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+    "result_contract": "single",
+    "single_result_reason": "content"
+  },
+  {
     "tool_id": "compozy__desktop_clients",
     "native_name": "desktop_clients",
     "toolsets": [

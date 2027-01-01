@@ -61,6 +61,11 @@ func (d *Daemon) bootSessionRepair(ctx context.Context, state *bootState) error 
 	if err != nil {
 		return err
 	}
+	if manager, ok := state.sessions.(*session.Manager); ok {
+		if err := manager.RecoverRestartNotes(ctx, state.sessionProcesses); err != nil {
+			return fmt.Errorf("daemon: recover restart notes: %w", err)
+		}
+	}
 	reapBootVerdictSessions(ctx, state.sessions, state.logger, state.withoutHeldSessions(infos))
 	unsettled := bootUnsettledSessions(state.withoutHeldSessions(infos), watermarks)
 	if err := captureBootRestartInterruptions(ctx, state, unsettled, report); err != nil {

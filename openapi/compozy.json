@@ -16108,6 +16108,18 @@
         ],
         "type": "object"
       },
+      "EarlierInterruptions": {
+        "properties": {
+          "needs_you": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "needs_you"
+        ],
+        "type": "object"
+      },
       "EditableField": {
         "properties": {
           "kind": {
@@ -40287,6 +40299,84 @@
         ],
         "type": "object"
       },
+      "RestartContinueResponse": {
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/RestartContinueResult"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "type": "object"
+      },
+      "RestartContinueResult": {
+        "properties": {
+          "interruption_id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "continuing",
+              "refused",
+              "stale"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "interruption_id",
+          "session_id",
+          "status"
+        ],
+        "type": "object"
+      },
+      "RestartCounts": {
+        "properties": {
+          "continued": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "ended": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "needs_you": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "pending": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "relaunched": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reopened": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "continued",
+          "ended",
+          "needs_you",
+          "pending",
+          "relaunched",
+          "reopened"
+        ],
+        "type": "object"
+      },
       "RestartHidden": {
         "properties": {
           "items": {
@@ -40295,6 +40385,20 @@
         },
         "required": [
           "items"
+        ],
+        "type": "object"
+      },
+      "RestartHistory": {
+        "properties": {
+          "restarts": {
+            "items": {
+              "$ref": "#/components/schemas/RestartSummary"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "restarts"
         ],
         "type": "object"
       },
@@ -40428,6 +40532,137 @@
         ],
         "type": "object"
       },
+      "RestartReport": {
+        "properties": {
+          "cause": {
+            "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/RestartCounts"
+          },
+          "earlier": {
+            "$ref": "#/components/schemas/EarlierInterruptions"
+          },
+          "hidden": {
+            "$ref": "#/components/schemas/RestartHidden"
+          },
+          "id": {
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RestartReportItem"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "planned",
+              "system",
+              "crash",
+              "operator_stop"
+            ],
+            "type": "string"
+          },
+          "next_cursor": {
+            "type": "string"
+          },
+          "ready_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "settled_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "stopped_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "cause",
+          "counts",
+          "earlier",
+          "hidden",
+          "id",
+          "items",
+          "kind",
+          "ready_at",
+          "settled_at",
+          "stopped_at"
+        ],
+        "type": "object"
+      },
+      "RestartReportItem": {
+        "properties": {
+          "can_continue": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "interrupted_at": {
+            "type": "string"
+          },
+          "interruption_id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "turn",
+              "terminal",
+              "question",
+              "permission",
+              "monitor",
+              "process"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "continued",
+              "relaunched",
+              "reopened",
+              "ended",
+              "needs_you",
+              "pending"
+            ],
+            "type": "string"
+          },
+          "profile_id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "restart_id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "can_continue",
+          "id",
+          "kind",
+          "label",
+          "outcome",
+          "profile_id",
+          "restart_id"
+        ],
+        "type": "object"
+      },
       "RestartStatus": {
         "properties": {
           "can_continue": {
@@ -40455,6 +40690,57 @@
         "required": [
           "can_continue",
           "state"
+        ],
+        "type": "object"
+      },
+      "RestartSummary": {
+        "properties": {
+          "cause": {
+            "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/RestartCounts"
+          },
+          "hidden": {
+            "$ref": "#/components/schemas/RestartHidden"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "planned",
+              "system",
+              "crash",
+              "operator_stop"
+            ],
+            "type": "string"
+          },
+          "ready_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "settled_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "stopped_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "cause",
+          "counts",
+          "hidden",
+          "id",
+          "kind",
+          "ready_at",
+          "settled_at",
+          "stopped_at"
         ],
         "type": "object"
       },
@@ -96192,6 +96478,348 @@
           }
         },
         "summary": "Show what a daemon restart affects",
+        "tags": [
+          "settings"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/daemon/restarts": {
+      "get": {
+        "operationId": "listDaemonRestarts",
+        "parameters": [
+          {
+            "description": "Limit the selection to one workspace",
+            "in": "query",
+            "name": "workspace_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Return 1 to 50 entries. The default is 20.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestartHistory"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Restart not found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Restart service unavailable"
+          }
+        },
+        "summary": "List daemon restarts, newest first",
+        "tags": [
+          "settings"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/daemon/restarts/{id}": {
+      "get": {
+        "operationId": "getDaemonRestart",
+        "parameters": [
+          {
+            "description": "Restart ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Limit the selection to one workspace",
+            "in": "query",
+            "name": "workspace_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Return 1 to 50 entries. The default is 20.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Use next_cursor from the preceding report page",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestartReport"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Restart not found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Restart service unavailable"
+          }
+        },
+        "summary": "Read one restart report",
+        "tags": [
+          "settings"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/daemon/restarts/{id}/continue": {
+      "post": {
+        "operationId": "continueDaemonRestart",
+        "parameters": [
+          {
+            "description": "Restart ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Limit the selection to one workspace",
+            "in": "query",
+            "name": "workspace_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestartContinueResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Restart not found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Restart service unavailable"
+          }
+        },
+        "summary": "Continue interrupted turns in the newest report",
         "tags": [
           "settings"
         ],
