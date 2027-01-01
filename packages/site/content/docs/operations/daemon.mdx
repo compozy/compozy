@@ -204,6 +204,29 @@ compozy undrain -o json
 `compozy undrain` is also idempotent and returns `{"state":"active"}`; HTTP and UDS expose the matching
 `POST /api/undrain` route.
 
+## Schedule a restart or an update
+
+Preview the affected work before you schedule a restart. The preview groups work by what continues, reopens, returns or ends.
+The counts exclude hidden items. A build in an unmarked terminal ends even if it runs when the daemon becomes idle.
+
+```bash
+compozy daemon restart --dry-run -o json
+compozy daemon restart --when-idle
+compozy daemon restart --status
+compozy daemon restart --keep-waiting
+compozy daemon restart --cancel
+```
+
+New work can start during the wait. Running turns, active subagents, Loop claims, runnable input, automation runs and continuations delay the restart.
+Monitors, timers and open terminals do not delay it. Terminal typing adds two minutes after the last key, up to ten minutes total.
+
+CompozyOS asks every hour by default. Choose Restart now, Keep waiting or Cancel. Without an answer, it continues to wait for idle.
+Use `compozy daemon restart --status ID` to inspect a previous schedule.
+Use `compozy update --when-idle --wait` for an update. The runtime download and verification finish before admission closes.
+An app-only update leaves the daemon running.
+The `--wait` flag follows the same ID across a replacement. It returns 0 for success and 1 for failure, cancellation or supersession.
+If the daemon lacks scheduling support, the command returns `when_idle_unsupported` without a restart.
+
 ## Update after the daemon settles
 
 ```bash
