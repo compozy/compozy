@@ -224,6 +224,9 @@ func instanceText(instance contract.AgentInstancePayload) string {
 		),
 		humanState("approval.", onOffState(instance.SkillAutoApprove)),
 	)
+	if team := instance.Team; team != nil {
+		result += fmt.Sprintf(humanLabel("Team: %s/%s\n"), humanNumber(team.Live), humanNumber(int64(team.Limit)))
+	}
 	result += instanceBudgetText(instance.DailyBudget, instance.DailyBudgetUsage)
 	result += monthlyBudgetText(instance.MonthlyBudget, false)
 	result += monthlyBudgetText(instance.GlobalMonthlyBudget, true)

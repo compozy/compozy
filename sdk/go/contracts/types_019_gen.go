@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+// PanelPresentation selects a host layout for a whole panel tree.
+type PanelPresentation string
+
+const (
+	PanelPresentationTeam PanelPresentation = "team"
+)
+
 type PanelRange struct {
 	From int64 `json:"from"`
 	To   int64 `json:"to"`
@@ -246,13 +253,4 @@ type PermissionOption struct {
 	OptionID string `json:"option_id,omitempty"`
 	Kind     string `json:"kind,omitempty"`
 	Label    string `json:"label,omitempty"`
-}
-
-// PermissionRequestPatch mutates or denies the permission-request surface.
-type PermissionRequestPatch struct {
-	Deny          bool    `json:"deny,omitempty"`
-	DenyReason    string  `json:"deny_reason,omitempty"`
-	Decision      *string `json:"decision,omitempty"`
-	DecisionClass *string `json:"decision_class,omitempty"`
-	Reason        *string `json:"reason,omitempty"`
 }

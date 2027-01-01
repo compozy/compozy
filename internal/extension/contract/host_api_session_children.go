@@ -40,6 +40,7 @@ type SessionChildWorktreeInfo struct {
 }
 
 type SessionsAnnotateParams struct {
+	RequiredChildTools   []string                              `json:"required_child_tools,omitempty"`
 	RequireChildEligible bool                                  `json:"require_child_eligible,omitempty"`
 	InvocationID         string                                `json:"invocation_id"`
 	WorkspaceID          string                                `json:"workspace_id,omitempty"`
@@ -66,6 +67,7 @@ type SessionsAnnotatedListResult struct {
 }
 
 type AnnotatedSessionSummary struct {
+	InstanceTeam *apicontract.AgentInstanceTeam `json:"instance_team,omitempty"`
 	SessionSummary
 	Annotation         apicontract.SessionAnnotationPayload `json:"annotation"`
 	Activity           string                               `json:"activity"`

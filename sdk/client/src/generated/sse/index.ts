@@ -32,6 +32,7 @@ export type {
   AgentInstanceMonthlyBudget,
   AgentInstanceNextWake,
   AgentInstancePayload,
+  AgentInstanceTeam,
   ApprovalResult,
   Block,
   BrowserCatalogPayload,

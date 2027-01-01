@@ -700,6 +700,7 @@ export type AgentInstancePayload = {
   skill_auto_approve: boolean;
   sources: Array<HeartbeatSourceStatus>;
   state: string;
+  team?: AgentInstanceTeam | null;
   triage_remediation?: TriageRemediation | null;
   unattended_turn_limit: number;
   unattended_turns: number;
@@ -845,6 +846,14 @@ export type AgentInstanceSeenResponse = {
 export type AgentInstanceSnoozeRequest = {
   proposal: number | null;
   until: string;
+};
+
+export type AgentInstanceTeam = {
+  limit: number;
+  live: number;
+  reason?: string;
+  state: string;
+  swarm_id?: string;
 };
 
 export type AgentInstanceUnsnoozeResponse = {
@@ -13930,6 +13939,8 @@ export type SettingsAlwaysOnConfigPayload = {
   repeat_limit: number;
   rotation_threshold: number;
   routine_suggestions: boolean;
+  swarm_enabled: boolean;
+  swarm_max_live_members: number;
   triage_timeout: string;
   unattended_turn_limit: number;
 };
@@ -13953,6 +13964,8 @@ export type SettingsAlwaysOnPatch = {
   repeat_limit?: number | null;
   rotation_threshold?: number | null;
   routine_suggestions?: boolean | null;
+  swarm_enabled?: boolean | null;
+  swarm_max_live_members?: number | null;
   triage_timeout?: string | null;
   unattended_turn_limit?: number | null;
 };

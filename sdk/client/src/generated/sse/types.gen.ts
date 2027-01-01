@@ -100,11 +100,20 @@ export type AgentInstancePayload = {
   skill_auto_approve: boolean;
   sources: Array<HeartbeatSourceStatus>;
   state: string;
+  team?: AgentInstanceTeam | null;
   triage_remediation?: TriageRemediation | null;
   unattended_turn_limit: number;
   unattended_turns: number;
   updated_at: string;
   workspace_id: string;
+};
+
+export type AgentInstanceTeam = {
+  limit: number;
+  live: number;
+  reason?: string;
+  state: string;
+  swarm_id?: string;
 };
 
 export type ApprovalResult = {

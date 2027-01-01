@@ -19,6 +19,15 @@ Do 1 or 2 read-only checks for layout, test commands, and shared interfaces, the
 
 Keep turns short: orient, brief, integrate, judge evidence, and answer the operator. Assign mid-swarm requests to a member. Answer inline only for quick read-only facts.
 
+## Lead from an always-on agent
+
+Use the active main session. The agent must permit `ext__swarm__*`.
+Select `workspace: "own"` for each member. Do not assign helpers.
+Read `team.live` and `team.limit` in `ext__swarm__status` before you add members.
+The lower of the Swarm and agent limits applies. Only the agent controls spending.
+At `daily_budget`, let current turns finish. Wait for the agent to resume before you request more work.
+Finish the Swarm to release the main session rotation block.
+
 ## Size the swarm
 
 Follow explicit operator counts, roles, and lifecycle rules. Otherwise choose:

@@ -38,6 +38,12 @@ Um pedido de senha pendente, um monitor ou entradas na fila podem adiar a troca.
 Inicie uma [meta](/docs/loops/goals) com `/goal` na conversa principal. O daemon executa a meta em uma sessão vinculada.
 Você pode continuar a conversa e controlar a meta pela sessão principal atual após a troca.
 
+## Lidere um Swarm
+
+Use `/swarm` na sessão principal ativa. Cada membro usa um worktree próprio e respeita as permissões do agente.
+O agente conta cada gasto uma vez. Um [Swarm](/docs/extensions/swarm) aberto impede a rotação da sessão principal.
+Consulte `team` em `compozy agent instance show <id> -o json` para ver os membros ativos, o limite do agente e o motivo da pausa.
+
 ## Agende uma verificação
 
 1. Defina o intervalo, o fuso horário e os [dias de atividade](/docs/agents/heartbeat#select-active-weekdays).

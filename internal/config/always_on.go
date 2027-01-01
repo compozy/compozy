@@ -2,16 +2,27 @@ package config
 
 import "time"
 
+type AlwaysOnSwarmConfig struct {
+	Enabled        bool `toml:"enabled"`
+	MaxLiveMembers int  `toml:"max_live_members"`
+}
+
+type AlwaysOnSwarmOverlay struct {
+	Enabled        *bool `toml:"enabled"`
+	MaxLiveMembers *int  `toml:"max_live_members"`
+}
+
 type AlwaysOnConfig struct {
-	MonthlyUSDLimit       float64       `toml:"monthly_usd_limit"`
-	MonthlyTokenLimit     int64         `toml:"monthly_token_limit"`
-	DeliveryCheck         bool          `toml:"delivery_check"`
-	RoutineSuggestions    bool          `toml:"routine_suggestions"`
-	AutoAcceptPerDay      int           `toml:"auto_accept_per_day"`
-	CheckInTools          string        `toml:"check_in_tools"`
-	CheckInMaxToolCalls   int           `toml:"check_in_max_tool_calls"`
-	CheckInMaxWriteCalls  int           `toml:"check_in_max_write_calls"`
-	CheckInAuditRetention time.Duration `toml:"check_in_audit_retention"`
+	Swarm                 AlwaysOnSwarmConfig `toml:"swarm"`
+	MonthlyUSDLimit       float64             `toml:"monthly_usd_limit"`
+	MonthlyTokenLimit     int64               `toml:"monthly_token_limit"`
+	DeliveryCheck         bool                `toml:"delivery_check"`
+	RoutineSuggestions    bool                `toml:"routine_suggestions"`
+	AutoAcceptPerDay      int                 `toml:"auto_accept_per_day"`
+	CheckInTools          string              `toml:"check_in_tools"`
+	CheckInMaxToolCalls   int                 `toml:"check_in_max_tool_calls"`
+	CheckInMaxWriteCalls  int                 `toml:"check_in_max_write_calls"`
+	CheckInAuditRetention time.Duration       `toml:"check_in_audit_retention"`
 
 	UnattendedTurnLimit int64         `toml:"unattended_turn_limit"`
 	RotationThreshold   float64       `toml:"rotation_threshold"`
@@ -24,15 +35,16 @@ type AlwaysOnConfig struct {
 }
 
 type AlwaysOnOverlay struct {
-	MonthlyUSDLimit       *float64       `toml:"monthly_usd_limit"`
-	MonthlyTokenLimit     *int64         `toml:"monthly_token_limit"`
-	DeliveryCheck         *bool          `toml:"delivery_check"`
-	RoutineSuggestions    *bool          `toml:"routine_suggestions"`
-	AutoAcceptPerDay      *int           `toml:"auto_accept_per_day"`
-	CheckInTools          *string        `toml:"check_in_tools"`
-	CheckInMaxToolCalls   *int           `toml:"check_in_max_tool_calls"`
-	CheckInMaxWriteCalls  *int           `toml:"check_in_max_write_calls"`
-	CheckInAuditRetention *time.Duration `toml:"check_in_audit_retention"`
+	Swarm                 AlwaysOnSwarmOverlay `toml:"swarm"`
+	MonthlyUSDLimit       *float64             `toml:"monthly_usd_limit"`
+	MonthlyTokenLimit     *int64               `toml:"monthly_token_limit"`
+	DeliveryCheck         *bool                `toml:"delivery_check"`
+	RoutineSuggestions    *bool                `toml:"routine_suggestions"`
+	AutoAcceptPerDay      *int                 `toml:"auto_accept_per_day"`
+	CheckInTools          *string              `toml:"check_in_tools"`
+	CheckInMaxToolCalls   *int                 `toml:"check_in_max_tool_calls"`
+	CheckInMaxWriteCalls  *int                 `toml:"check_in_max_write_calls"`
+	CheckInAuditRetention *time.Duration       `toml:"check_in_audit_retention"`
 
 	UnattendedTurnLimit *int64         `toml:"unattended_turn_limit"`
 	RotationThreshold   *float64       `toml:"rotation_threshold"`
@@ -45,6 +57,12 @@ type AlwaysOnOverlay struct {
 }
 
 func (o AlwaysOnOverlay) Apply(dst *AlwaysOnConfig) {
+	if o.Swarm.Enabled != nil {
+		dst.Swarm.Enabled = *o.Swarm.Enabled
+	}
+	if o.Swarm.MaxLiveMembers != nil {
+		dst.Swarm.MaxLiveMembers = *o.Swarm.MaxLiveMembers
+	}
 	if o.DeliveryCheck != nil {
 		dst.DeliveryCheck = *o.DeliveryCheck
 	}
@@ -101,6 +119,7 @@ func (o AlwaysOnOverlay) Apply(dst *AlwaysOnConfig) {
 
 func DefaultAlwaysOnConfig() AlwaysOnConfig {
 	return AlwaysOnConfig{
+		Swarm:                 AlwaysOnSwarmConfig{Enabled: true, MaxLiveMembers: 4},
 		DeliveryCheck:         true,
 		RoutineSuggestions:    true,
 		AutoAcceptPerDay:      20,

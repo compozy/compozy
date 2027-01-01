@@ -21,6 +21,7 @@ const (
 )
 
 type startInput struct {
+	team              *contracts.AgentInstanceTeam
 	LandingWorktreeID string `json:"landing_worktree_id,omitempty"`
 	Objective         string `json:"objective"`
 	Title             string `json:"title,omitempty"`
@@ -44,6 +45,7 @@ type startResult struct {
 }
 
 type startIntent struct {
+	instanceLed bool
 	startResult
 	expectedKey *string
 }
@@ -63,7 +65,7 @@ func (p *provider) start(ctx context.Context, c call, in startInput) (startResul
 	saved, readErr := existingStart(ctx, c.db, c, in)
 	if readErr == nil {
 		if saved.State != stateStarting {
-			return saved.startResult, nil
+			return saved.replay(ctx, c)
 		}
 		// A retry cannot change the checkout of a reserved start.
 		in.LandingWorktreeID = saved.LandingWorktreeID
@@ -88,6 +90,11 @@ func (p *provider) start(ctx context.Context, c call, in startInput) (startResul
 			return startResult{}, invalid("landing_worktree_id", "select a ready managed worktree in this workspace")
 		}
 	}
+	var lead contracts.SessionStatus
+	if err := c.host.Request(ctx, sdk.HostAPIMethodSessionsStatus, target(c, c.caller.SessionID), &lead); err != nil {
+		return startResult{}, err
+	}
+	in.team = lead.InstanceTeam
 	var intent startIntent
 	err = c.db.write(ctx, func(tx *sql.Tx) error {
 		var err error
@@ -110,11 +117,28 @@ func (p *provider) start(ctx context.Context, c call, in startInput) (startResul
 		return startResult{}, err
 	}
 	intent.State = stateOpen
+	if in.team != nil {
+		intent.Limits.LiveMembers = min(intent.Limits.LiveMembers, in.team.Limit)
+	}
 	// A group must exist before add can reference it. A replay can already have a plan.
 	if !intent.Existing {
 		intent.NextStep = planStep
 	}
 	return intent.startResult, nil
+}
+
+func (s *startIntent) replay(ctx context.Context, c call) (startResult, error) {
+	if !s.instanceLed || s.State == stateFinished {
+		return s.startResult, nil
+	}
+	var lead contracts.SessionStatus
+	if err := c.host.Request(ctx, sdk.HostAPIMethodSessionsStatus, target(c, c.caller.SessionID), &lead); err != nil {
+		return startResult{}, err
+	}
+	if lead.InstanceTeam != nil {
+		s.Limits.LiveMembers = min(s.Limits.LiveMembers, lead.InstanceTeam.Limit)
+	}
+	return s.startResult, nil
 }
 
 const maxObjectiveBytes = 8 * 1024
@@ -137,12 +161,12 @@ func validateStart(in startInput) error {
 
 func existingStart(ctx context.Context, tx rowQuery, c call, in startInput) (startIntent, error) {
 	var result startIntent
-	const selectStart = `SELECT id, state, limit_live_members, limit_spend_tokens,
+	const selectStart = `SELECT id, state, instance_led, limit_live_members, limit_spend_tokens,
 		helpers_enabled, expected_annotation_key, landing_worktree_id FROM swarms WHERE lead_session_id = ? AND `
 	sessionID := c.caller.SessionID
 	query := func(predicate string, args ...any) error {
 		return tx.QueryRowContext(ctx, selectStart+predicate, append([]any{sessionID}, args...)...).Scan(
-			&result.SwarmID, &result.State, &result.Limits.LiveMembers, &result.Limits.SpendTokens,
+			&result.SwarmID, &result.State, &result.instanceLed, &result.Limits.LiveMembers, &result.Limits.SpendTokens,
 			&result.Limits.Helpers, &result.expectedKey, &result.LandingWorktreeID,
 		)
 	}
@@ -183,7 +207,7 @@ func reserveStart(ctx context.Context, tx *sql.Tx, c call, in startInput) (start
 }
 
 func insertStart(ctx context.Context, tx *sql.Tx, c call, in startInput, expected *string) (startIntent, error) {
-	defaults, err := readSettings(ctx, tx)
+	defaults, err := startSettings(ctx, tx, in.team != nil)
 	if err != nil {
 		return startIntent{}, err
 	}
@@ -198,8 +222,8 @@ func insertStart(ctx context.Context, tx *sql.Tx, c call, in startInput, expecte
 			ctx,
 			`INSERT INTO swarms (
 			id, workspace_id, lead_session_id, objective, title, state, request_id, expected_annotation_key,
-			limit_live_members, limit_spend_tokens, helpers_enabled, stall_minutes, landing_worktree_id
-		) VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING RETURNING id`,
+			limit_live_members, limit_spend_tokens, helpers_enabled, stall_minutes, landing_worktree_id, instance_led
+		) VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING RETURNING id`,
 			result.SwarmID,
 			c.workspace,
 			c.caller.SessionID,
@@ -210,7 +234,7 @@ func insertStart(ctx context.Context, tx *sql.Tx, c call, in startInput, expecte
 			defaults.LiveMembers,
 			defaults.SpendTokens,
 			defaults.Helpers,
-			defaults.StallMinutes, in.LandingWorktreeID,
+			defaults.StallMinutes, in.LandingWorktreeID, in.team != nil,
 		).Scan(&inserted)
 		if !errors.Is(err, sql.ErrNoRows) {
 			return result, err
@@ -230,10 +254,15 @@ func defaultTitle(objective string) string {
 }
 
 func annotateLead(ctx context.Context, c call, intent startIntent) error {
-	_, err := c.host.AnnotateSession(ctx, contracts.SessionsAnnotateParams{
+	tools, err := memberTools()
+	if err != nil {
+		return err
+	}
+	_, err = c.host.AnnotateSession(ctx, contracts.SessionsAnnotateParams{
 		InvocationID:         c.invocation,
 		ExpectKey:            intent.expectedKey,
 		RequireChildEligible: true,
+		RequiredChildTools:   tools,
 		Annotation: &contracts.SessionAnnotationPayload{
 			Namespace: Name,
 			Key:       intent.SwarmID,
@@ -259,7 +288,11 @@ func annotateLead(ctx context.Context, c call, intent startIntent) error {
 	case codeParentPolicyRestricted:
 		err = failure(code, "Start the swarm in a session the operator started.", nil)
 	default:
-		return err
+		refusal := instanceRefusal(code, err)
+		if refusal == nil {
+			return err
+		}
+		err = refusal
 	}
 	_, cleanupErr := c.db.ExecContext(ctx, "DELETE FROM swarms WHERE id = ? AND state = 'starting'", intent.SwarmID)
 	return errors.Join(err, cleanupErr)

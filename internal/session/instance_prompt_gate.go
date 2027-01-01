@@ -323,7 +323,7 @@ func (m *Manager) checkInstanceChildRestart(ctx context.Context, id string) erro
 	if instance == nil || instance.Main || instance.ActiveMainID == "" {
 		return &MonitorOwnerIneligibleError{Reason: restartInstanceInactiveReason}
 	}
-	// Provenance children do not inherit spend ownership. Check the main before automatic recovery.
+	// Check the main for all descendants, including children without an explicit spend owner.
 	return m.CheckInstanceBudget(ctx, instance.ActiveMainID)
 }
 

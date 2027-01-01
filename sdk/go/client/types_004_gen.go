@@ -4,6 +4,18 @@ package client
 
 import "time"
 
+// AgentSkillInstallConflictPayload is a daemon API value.
+type AgentSkillInstallConflictPayload struct {
+	OpID         string     `json:"op_id"`
+	Skill        string     `json:"skill"`
+	ReviewID     string     `json:"review_id,omitempty"`
+	Action       string     `json:"action"`
+	State        string     `json:"state"`
+	Keep         string     `json:"keep,omitempty"`
+	RetainedCopy string     `json:"retained_copy,omitempty"`
+	Since        *time.Time `json:"since,omitempty"`
+}
+
 // AgentSkillInstallConflictResolveRequest is a daemon API value.
 type AgentSkillInstallConflictResolveRequest struct {
 	Keep string `json:"keep"`

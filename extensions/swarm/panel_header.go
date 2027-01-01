@@ -285,6 +285,10 @@ func limitsPanelForm(r *statusResult) contracts.PanelBlock {
 		Submit: &contracts.PanelSubmit{Action: action},
 		Fields: fields,
 	}
+	if r.instanceLed {
+		block.Fields = block.Fields[:1]
+		block.Submit.Action.Fields = block.Submit.Action.Fields[:1]
+	}
 	if r.Limits.SpendTokens != nil {
 		block.Fields[1].Default = panelJSON(*r.Limits.SpendTokens)
 		removeLimit := swarmAction(r, "limits", r.locale.text("swarm_remove_spend"))

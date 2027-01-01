@@ -75,3 +75,10 @@ Commit `572c766468` also passed step 8 and the normal restart.
 9. Stop the lab daemon with SIGKILL after the host archived the earlier session and before Swarm records it. A trigger in the
    lab store can refuse step 5 of the restart. Remove it, wait 1 minute and start the daemon. Verify that the panel shows
    the time of the archive as the end of the earlier session. Finish the swarm and verify a correct and complete total.
+
+## Compare an agent-led Swarm with an ordinary Swarm
+
+1. Set `default_spend_tokens` to one. Start a Swarm from the active main session of an always-on agent.
+2. Exceed one token. Verify the panel shows usage and no separate token limit. Attempt to set that limit.
+3. Restart the daemon. Verify reconciliation and the next wake leave the team open below the agent limit.
+4. Start an ordinary Swarm. Verify the same default pauses it when usage reaches one token.

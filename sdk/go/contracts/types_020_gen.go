@@ -7,6 +7,15 @@ import (
 	"time"
 )
 
+// PermissionRequestPatch mutates or denies the permission-request surface.
+type PermissionRequestPatch struct {
+	Deny          bool    `json:"deny,omitempty"`
+	DenyReason    string  `json:"deny_reason,omitempty"`
+	Decision      *string `json:"decision,omitempty"`
+	DecisionClass *string `json:"decision_class,omitempty"`
+	Reason        *string `json:"reason,omitempty"`
+}
+
 // PermissionRequestPayload is delivered before a permission decision resolves.
 type PermissionRequestPayload struct {
 	Event           HookEvent          `json:"event"`
@@ -261,13 +270,3 @@ type PromptRuntimeSelectionPayload struct {
 type PromptWait string
 
 type PromptWhenBusy string
-
-/*
-ProviderModelConfigurationPayload is one public valid runtime-option combination.
-Provider transport identifiers remain daemon-private.
-*/
-type ProviderModelConfigurationPayload struct {
-	ReasoningEffort *Effort `json:"reasoning_effort,omitempty"`
-	Fast            *bool   `json:"fast,omitempty"`
-	Thinking        *bool   `json:"thinking,omitempty"`
-}

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
@@ -396,6 +397,113 @@ func TestAddHelpers(t *testing.T) {
 		}
 		if landedIn != "sess-api" || number(t, c.db, "SELECT COUNT(*) FROM members WHERE state = 'retired'") != 2 {
 			t.Fatalf("helper retirement did not land against its parent: landed_in = %q", landedIn)
+		}
+	})
+}
+
+// UT-013. A caller must be able to distinguish each refusal before it retries an add.
+func TestInstanceChildRefusals(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ code, word string }{
+		{codeChildDepth, "main session"}, {codeChildrenDisabled, "disabled"}, {codeChildWorktree, "worktree"},
+		{codeChildBudget, "spending limit"}, {codeChildLimit, "limit is 4"}, {codeChildTools, "ext__swarm__*"},
+	} {
+		t.Run("Should explain "+tc.code, func(t *testing.T) {
+			t.Parallel()
+			p, c, h := newTestSwarm(t)
+			refusal := sdk.NewRPCError(-32001, "host refusal", details{"code": tc.code, "live": 4, "limit": 4})
+			var err error
+			if tc.code == codeChildTools {
+				h.annotateErr = refusal
+				h.onAnnotate = func(req contracts.SessionsAnnotateParams) {
+					if !req.RequireChildEligible || !slices.Contains(req.RequiredChildTools, "done") {
+						t.Errorf("missing tool check: %+v", req)
+					}
+				}
+				_, err = p.start(t.Context(), c, startInput{Objective: "Review", RequestID: "start"})
+				if number(t, c.db, "SELECT COUNT(*) FROM swarms") != 0 {
+					t.Fatal("refused start retained its reservation")
+				}
+			} else {
+				startTestSwarm(t, p, c)
+				h.childErr = refusal
+				_, err = p.add(t.Context(), c, addTestInput("worker"))
+				if number(t, c.db, "SELECT COUNT(*) FROM members WHERE state='add_failed'") != 1 {
+					t.Fatal("refusal kept the slot")
+				}
+			}
+			wantCode(t, err, tc.code)
+			if !strings.Contains(err.Error(), tc.word) || len(h.children) != 0 {
+				t.Fatalf("refusal: %v, children: %v", err, h.children)
+			}
+		})
+	}
+}
+
+// IT-015. The extension owns the local Swarm database and the restart path.
+func TestInstanceSwarmSpend(t *testing.T) {
+	t.Parallel()
+	t.Run("Should retain agent limits and token totals after a restart", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		p, c, h := newTestSwarm(t)
+		team := contracts.AgentInstanceTeam{State: "active", Limit: 4}
+		usage := leadUsage(new(int64(350)))
+		h.onRequest = func(method sdk.HostAPIMethod, in, out any) (bool, error) {
+			if method == sdk.HostAPIMethodSessionsStatus {
+				status := out.(*contracts.SessionStatus)
+				status.InstanceTeam = &team
+				status.Runtime.Requested = &contracts.PromptRuntimeSelectionPayload{
+					Provider: "codex",
+					Model:    "original",
+				}
+			}
+			return usage(method, in, out)
+		}
+		applySQL(
+			t,
+			c.db,
+			`INSERT INTO settings(key,value) VALUES('defaults',
+ '{"default_live_members":8,"default_spend_tokens":1,"helpers":true}')`,
+		)
+		run := startTestSwarm(t, p, c)
+		if run.Limits.Helpers || run.Limits.SpendTokens != nil || run.Limits.LiveMembers != 4 {
+			t.Fatalf("agent limits: %+v", run.Limits)
+		}
+		_, err := changeLimits(ctx, c, limitsInput{SpendTokens: []byte("2")})
+		wantCode(t, err, "invalid_input")
+		_, err = changeLimits(ctx, c, limitsInput{Helpers: new(true)})
+		wantCode(t, err, codeChildDepth)
+		c.db = reopenStore(t, c.db, c.db.dir)
+		p = freshProvider()
+		p.stores = &stores{opened: map[string]*swarmStore{c.workspace: c.db}}
+		lead := snapshot(run.SwarmID, c.caller.SessionID, roleLead, roleLead, "idle")
+		lead.InstanceTeam = &team
+		setReconcileCatalog(t, h, lead)
+		requireReconciliation(t, p, c, time.Now())
+		got, err := status(ctx, c, statusInput{})
+		if err != nil || got.State != stateOpen || got.Limits.SpendTokens != nil || got.Usage.TotalTokens != 350 {
+			t.Fatalf("recovered status: %+v %v", got, err)
+		}
+		if _, err := p.add(ctx, c, addTestInput("worker")); err != nil {
+			t.Fatal(err)
+		}
+		if len(h.creates) != 1 || h.creates[0].Runtime == nil || h.creates[0].Runtime.Model != "original" {
+			t.Fatalf("route: %+v", h.creates)
+		}
+		held, ok := rejectedWake(hostFailure(codeChildBudget, ""), codeChildBudget)
+		if !ok || held.state != wakeHeld || held.reason != codeChildBudget {
+			t.Fatalf("budget refusal: %+v", held)
+		}
+		team.State, team.Reason, team.Live = statePaused, agentDailyLimit, 1
+		got, err = status(ctx, c, statusInput{})
+		if err != nil || got.State != statePaused || got.PauseCause != agentDailyLimit || got.Team == nil ||
+			got.Team.Live != 1 {
+			t.Fatalf("budget pause: %+v %v", got, err)
+		}
+		source, err := newPanelRefresh().loadSource(ctx, c, run.SwarmID)
+		if err != nil || source.status.currentPause().Text != "swarm_pause_daily_budget" {
+			t.Fatalf("panel pause: %+v %v", source.status.currentPause(), err)
 		}
 	})
 }
