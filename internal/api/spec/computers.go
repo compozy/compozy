@@ -24,6 +24,17 @@ func computerOperations() []OperationSpec {
 		"Resolve Auto placement for a project", contract.ComputerPlacementRequest{},
 		computerSuccess(http.StatusOK, "Selected computer and workspace", contract.ComputerPlacementResponse{}))
 	placement.Parameters = withProfileSelector()
+	project := computerOperation(http.MethodPost, id+"/projects", "addComputerProject",
+		"Add a local project to a linked computer", contract.AddComputerProjectRequest{},
+		computerSuccess(http.StatusOK, "Project on the linked computer", contract.AddComputerProjectResponse{}))
+	project.Responses = append(project.Responses,
+		computerSuccess(http.StatusCreated, "Project cloned and registered", contract.AddComputerProjectResponse{}))
+	for _, status := range []int{http.StatusInternalServerError, http.StatusBadGateway, http.StatusGatewayTimeout} {
+		project.Responses = append(
+			project.Responses,
+			computerSuccess(status, http.StatusText(status), contract.ErrorPayload{}),
+		)
+	}
 	remove := computerOperation(http.MethodDelete, id, "removeComputer", "Remove a computer from this controller",
 		nil, computerSuccess(http.StatusOK, "Computer removed", contract.RemoveComputerResponse{}))
 	remove.Parameters = append(remove.Parameters,
@@ -67,6 +78,7 @@ func computerOperations() []OperationSpec {
 		remove,
 		forget,
 		stream,
+		project,
 		placement,
 	}, append(computerSetupOperations(), hostCapacityOperations()...)...)
 }

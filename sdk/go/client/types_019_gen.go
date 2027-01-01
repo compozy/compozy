@@ -7,6 +7,43 @@ import (
 	"time"
 )
 
+// MCPAuthNoticeTarget is a daemon API value.
+type MCPAuthNoticeTarget struct {
+	Owner      string `json:"owner"`
+	ServerName string `json:"server_name"`
+	Scope      string `json:"scope"`
+	ScopeID    string `json:"scope_id,omitempty"`
+}
+
+// MCPAuthSummary is a daemon API value.
+type MCPAuthSummary struct {
+	Method       string   `json:"method"`
+	Registration string   `json:"registration,omitempty"`
+	IssuerURL    string   `json:"issuer_url,omitempty"`
+	Scopes       []string `json:"scopes,omitempty"`
+}
+
+// MCPReloadRecord is a daemon API value.
+type MCPReloadRecord struct {
+	At      time.Time `json:"at"`
+	Outcome string    `json:"outcome"`
+	Reason  string    `json:"reason"`
+}
+
+// MCPServerApproval is a daemon API value.
+type MCPServerApproval struct {
+	Reason           string `json:"reason,omitempty"`
+	DefinitionDigest string `json:"definition_digest"`
+}
+
+// MCPServerLaunch is a daemon API value.
+type MCPServerLaunch struct {
+	Folder      string `json:"folder,omitempty"`
+	FolderError string `json:"folder_error,omitempty"`
+	Home        string `json:"home"`
+	HomeFolder  string `json:"home_folder,omitempty"`
+}
+
 // MCPServerRow is a daemon API value.
 type MCPServerRow struct {
 	Scope         string             `json:"scope,omitempty"`
@@ -410,39 +447,4 @@ type MigrationStatus struct {
 	Error             *Diagnostic       `json:"error,omitzero"`
 	FailureRevision   Revision          `json:"failure_revision,omitempty"`
 	SupersededBackups int               `json:"superseded_backups,omitempty"`
-}
-
-// MigrationSummary is a daemon API value.
-type MigrationSummary struct {
-	Desktops           int `json:"desktops"`
-	Tabs               int `json:"tabs"`
-	Windows            int `json:"windows"`
-	FloatingToTabs     int `json:"floating_to_tabs"`
-	MinimizedToTabs    int `json:"minimized_to_tabs"`
-	IslandsMerged      int `json:"islands_merged"`
-	PinsDropped        int `json:"pins_dropped"`
-	ZoomDesktopsMerged int `json:"zoom_desktops_merged"`
-}
-
-// MissingPolicy is a daemon API value.
-type MissingPolicy string
-
-// MobileAgentOption is a daemon API value.
-type MobileAgentOption struct {
-	Name            string         `json:"name"`
-	DisplayName     string         `json:"display_name"`
-	Appearance      map[string]any `json:"appearance,omitempty"`
-	Provider        string         `json:"provider,omitempty"`
-	Model           string         `json:"model,omitempty"`
-	ReasoningEffort Effort         `json:"reasoning_effort,omitempty"`
-	Default         bool           `json:"default"`
-}
-
-// MobileRuntimeModelOption is a daemon API value.
-type MobileRuntimeModelOption struct {
-	ID                     string   `json:"id"`
-	DisplayName            string   `json:"display_name"`
-	ReasoningEfforts       []Effort `json:"reasoning_efforts"`
-	DefaultReasoningEffort Effort   `json:"default_reasoning_effort,omitempty"`
-	Speeds                 []Speed  `json:"speeds"`
 }

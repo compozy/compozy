@@ -1,6 +1,7 @@
 import { http, HttpResponse } from "msw";
 
 import type {
+  AddComputerProjectResponse,
   AvailableComputersResponse,
   ComputerListResponse,
   ComputerSSHHostsResponse,
@@ -207,6 +208,24 @@ export const computersHandlers = [
       return HttpResponse.json({ error: "Not found" }, { status: 404 });
     }
     return HttpResponse.json(found);
+  }),
+  http.post("/api/computers/:id/projects", ({ params }) => {
+    const found = DEFAULT_COMPUTERS_LIST.computers.find(c => c.id === params.id);
+    if (!found) {
+      return HttpResponse.json({ error: "Not found" }, { status: 404 });
+    }
+    return HttpResponse.json<AddComputerProjectResponse>(
+      {
+        computer_id: found.id,
+        name: found.name,
+        workspace_id: "ws_devbox",
+        path: "/home/dev/Code/compozy",
+        created: true,
+        preference: found.load_balancing_weight,
+        missing: [],
+      },
+      { status: 201 }
+    );
   }),
   http.patch("/api/computers/:id", async ({ params, request }) => {
     const body = (await request.json()) as Record<string, unknown>;

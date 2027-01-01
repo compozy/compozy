@@ -2633,6 +2633,23 @@ export interface paths {
     patch: operations["patchComputer"];
     trace?: never;
   };
+  "/api/computers/{id}/projects": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Add a local project to a linked computer */
+    post: operations["addComputerProject"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/computers/{id}/routes/{route_id}": {
     parameters: {
       query?: never;
@@ -12113,6 +12130,18 @@ export interface components {
       kind: "human" | "agent_session" | "automation" | "extension" | "daemon";
       ref: string;
     };
+    AddComputerProjectRequest: {
+      workspace_id: string;
+    };
+    AddComputerProjectResponse: {
+      computer_id: string;
+      created: boolean | null;
+      missing: components["schemas"]["ComputerProjectMissing"][] | null;
+      name: string;
+      path: string;
+      preference: number;
+      workspace_id: string;
+    };
     AddComputerRequest: {
       computer_id?: string;
       host?: string;
@@ -14964,6 +14993,10 @@ export interface components {
       name: string;
       reason: string;
       workspace_id: string;
+    };
+    ComputerProjectMissing: {
+      name: string;
+      state: string;
     };
     ComputerRoute: {
       address: string;
@@ -48737,6 +48770,142 @@ export interface operations {
       };
       /** @description Service Unavailable */
       503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  addComputerProject: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Computer ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AddComputerProjectRequest"];
+      };
+    };
+    responses: {
+      /** @description Project on the linked computer */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AddComputerProjectResponse"];
+        };
+      };
+      /** @description Project cloned and registered */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AddComputerProjectResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
         headers: {
           [name: string]: unknown;
         };

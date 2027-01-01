@@ -71,6 +71,13 @@
             "resource": "agents",
             "app_access": "denied"
         },
+        "addComputerProject": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.computers.addComputerProject({ path: { \"id\": \"id\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.AddComputerProject(ctx, client.AddComputerProjectParams{ID: \"id\"}, client.AddComputerProjectRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "computers",
+            "app_access": "denied"
+        },
         "addCredentialApprover": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.credentials.addCredentialApprover({ body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.AddCredentialApprover(ctx, client.AddCredentialApproverRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
