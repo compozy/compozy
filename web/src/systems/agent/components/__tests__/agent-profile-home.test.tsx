@@ -282,6 +282,21 @@ describe("AgentProfileHome", () => {
     expect(within(screen.getByTestId("agent-setup-memory")).getByText("Memory")).toBeVisible();
   });
 
+  it("Should explain Heartbeat beside its setup row without opening the row", async () => {
+    const user = userEvent.setup();
+    const page = pageFixture();
+    render(<AgentProfileHome page={page} />);
+    const help = screen.getByRole("button", { name: "About Heartbeat" });
+    expect(screen.getByTestId("agent-setup-check-ins")).not.toContainElement(help);
+
+    await user.click(help);
+    expect(
+      (await screen.findAllByText(/^A heartbeat, also called a check-in, is one scheduled look/))
+        .length
+    ).toBeGreaterThan(0);
+    expect(page.onOpenEditor).not.toHaveBeenCalled();
+  });
+
   it("Should omit every Always-on section for an on-demand agent", () => {
     render(
       <AgentProfileHome
