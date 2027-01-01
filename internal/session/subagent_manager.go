@@ -144,7 +144,7 @@ func (m *Manager) dispatchSubagentWake(parent *Info) {
 			m.checkNewWorkAdmission(ctx) != nil {
 			return
 		}
-		if err := m.ResumeIdleSessionAfterRestart(ctx, parent.ID); err != nil {
+		if err := m.ResumeIdleSessionAfterRestart(ctx, parent.ID); err != nil && !errors.Is(err, ErrPromptInProgress) {
 			m.logger.WarnContext(ctx, "session: cannot resume parent for subagent wake",
 				"parent_session_id", parent.ID, "error", err)
 		}

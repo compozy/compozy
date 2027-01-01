@@ -421,15 +421,16 @@ func TestResumeInterruptedSession(t *testing.T) {
 		}
 	})
 	for _, tc := range []struct {
-		name                                   string
-		wake                                   string
-		userStop, archived, paused, wantResume bool
+		name                                                     string
+		wake                                                     string
+		userStop, renamedAfterStop, archived, paused, wantResume bool
 	}{
 		{name: "Should reopen an idle parent with an unfinished delegate", wantResume: true},
 		{name: "Should reopen a parent with an open wake before input admission", wake: store.SubagentWakeStateOpen, wantResume: true},
 		{name: "Should reopen a parent with a dispatched wake", wake: store.SubagentWakeStateDispatched, wantResume: true},
 		{name: "Should leave a parent with a settled wake stopped", wake: store.SubagentWakeStateSettled},
 		{name: "Should respect an explicit stop while a delegate runs", userStop: true},
+		{name: "Should keep an idle parent stopped after a rename past the operator stop", renamedAfterStop: true},
 		{name: "Should leave an archived parent stopped while a delegate runs", archived: true},
 		{name: "Should leave a paused parent stopped while a delegate runs", paused: true},
 	} {
@@ -441,6 +442,13 @@ func TestResumeInterruptedSession(t *testing.T) {
 				cause = CauseUserRequested
 			}
 			h, parent, _ := newSubagentRestartParent(t, cause)
+			if tc.renamedAfterStop {
+				cutoff := h.manager.now()
+				if _, err := h.manager.Rename(ctx, h.workspaceID, parent.ID, "Review after restart"); err != nil {
+					t.Fatal(err)
+				}
+				h.manager.SetRestartPolicy(h.manager.now(), cutoff, false)
+			}
 			row := reserveRestartDelegate(t, h, parent.ID)
 			if tc.wake != "" {
 				if _, _, err := h.db.FinalizeSubagent(ctx, store.SubagentFinalize{
