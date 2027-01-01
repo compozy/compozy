@@ -84,7 +84,8 @@ func (r *InstanceRepo) GoalForRequest(ctx context.Context, instanceID, key strin
 		return InstanceGoal{}, err
 	}
 	link, err := r.GoalForSession(ctx, past.SessionID)
-	link.RunID, link.ObjectiveDigest, link.RequestKey, link.State = past.ID, past.GoalObjectiveDigest, key, instanceGoalSettled
+	link.RunID, link.ObjectiveDigest = past.ID, past.GoalObjectiveDigest
+	link.RequestKey, link.State = key, instanceGoalSettled
 	return link, err
 }
 
