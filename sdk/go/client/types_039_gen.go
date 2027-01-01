@@ -4,6 +4,23 @@ package client
 
 import "time"
 
+// SubprocessHealthSessionPayload is a daemon API value.
+type SubprocessHealthSessionPayload struct {
+	SessionID           string     `json:"session_id"`
+	WorkspaceID         string     `json:"workspace_id"`
+	AgentName           string     `json:"agent_name"`
+	ConsecutiveFailures int        `json:"consecutive_failures"`
+	LastCheckedAt       *time.Time `json:"last_checked_at,omitempty"`
+	Reason              string     `json:"reason,omitempty"`
+}
+
+// SuggestionEvidence is a daemon API value.
+type SuggestionEvidence struct {
+	SessionID  string    `json:"session_id"`
+	MessageID  string    `json:"message_id"`
+	OccurredAt time.Time `json:"occurred_at"`
+}
+
 // SuggestionSource is a daemon API value.
 type SuggestionSource string
 
@@ -428,23 +445,4 @@ type TerminalInputRejectResponse struct {
 type TerminalInputRequestsResponse struct {
 	Pending  []TerminalPendingInputRequest  `json:"pending"`
 	Resolved []TerminalResolvedInputRequest `json:"resolved"`
-}
-
-// TerminalInputResolutionOutcome is a daemon API value.
-type TerminalInputResolutionOutcome string
-
-// TerminalInputSource is a daemon API value.
-type TerminalInputSource string
-
-// TerminalJournalOutputResponse is a daemon API value.
-type TerminalJournalOutputResponse struct {
-	CommandID string `json:"command_id"`
-	Content   string `json:"content"`
-	Untrusted bool   `json:"untrusted"`
-}
-
-// TerminalJournalResponse is a daemon API value.
-type TerminalJournalResponse struct {
-	Entries []TerminalCommandRowPayload `json:"entries"`
-	Next    *string                     `json:"next"`
 }

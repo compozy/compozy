@@ -320,9 +320,21 @@ func (c *Client) PrepareWorktreeExitPlan(ctx context.Context, params PrepareWork
 	return &out, nil
 }
 
+// PreviewComputerPlacementParams carries the path, query, and header parameters.
+type PreviewComputerPlacementParams struct {
+	Profile *string `url:"profile"`
+}
+
 // PreviewComputerPlacement Resolve Auto placement for a project
-func (c *Client) PreviewComputerPlacement(ctx context.Context, body ComputerPlacementRequest) (*ComputerPlacementResponse, error) {
+func (c *Client) PreviewComputerPlacement(ctx context.Context, params PreviewComputerPlacementParams, body ComputerPlacementRequest) (*ComputerPlacementResponse, error) {
 	path := "/api/computers/placement"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
 	var out ComputerPlacementResponse
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err

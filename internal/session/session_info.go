@@ -68,6 +68,7 @@ func (s *Session) infoLocked() *Info {
 		RuntimeRecovery:          store.CloneSessionRuntimeRecovery(s.RuntimeRecovery),
 		SelectedRuntime:          cloneRuntimeSelection(s.SelectedRuntime),
 		RuntimeSelectionRevision: s.RuntimeSelectionRevision,
+		ComputerPlacement:        s.computerPlacement,
 		StartedBy:                s.creator.StartedBy,
 		EffectiveWorkspaceAccess: s.EffectiveWorkspaceAccess,
 		EffectiveSessionApproval: s.EffectiveSessionApproval,
@@ -169,6 +170,7 @@ func (s *Session) IdentityInfo() *Info {
 		links.PermissionPolicy = nil
 	}
 	return &Info{
+		ComputerPlacement:        s.computerPlacement,
 		StartedBy:                s.creator.StartedBy,
 		ID:                       s.ID,
 		ProfileID:                s.ProfileID,
@@ -278,6 +280,7 @@ func (s *Session) infoSummaryLocked() *Info {
 		RuntimeRecovery:          store.CloneSessionRuntimeRecovery(s.RuntimeRecovery),
 		SelectedRuntime:          cloneRuntimeSelection(s.SelectedRuntime),
 		RuntimeSelectionRevision: s.RuntimeSelectionRevision,
+		ComputerPlacement:        s.computerPlacement,
 		StartedBy:                s.creator.StartedBy,
 		EffectiveWorkspaceAccess: s.EffectiveWorkspaceAccess,
 		EffectiveSessionApproval: s.EffectiveSessionApproval,

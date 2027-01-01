@@ -723,6 +723,14 @@ func TestGlobalDBNativeSubagentRunIdentityMigration(t *testing.T) {
 	})
 }
 
+func TestGlobalDBSessionPlacementMigration(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve sessions without a placement reason (IT-020)", func(t *testing.T) {
+		t.Parallel()
+		assertPreserveNativeSubagentMigration(t.Context(), t, "00294_schema.sql")
+	})
+}
+
 func TestGlobalDBSubagentFilesMigration(t *testing.T) {
 	t.Parallel()
 	t.Run("Should preserve earlier subagents without a file manifest or return (IT-019)", func(t *testing.T) {
@@ -3846,6 +3854,10 @@ func assertPreserveNativeSubagentMigration(parentCtx context.Context, t *testing
 			t.Error(err)
 		}
 	})
+	parent, err := readWorkspaceSessionInfo(ctx, upgraded.DB(), "usage-ws", "usage-parent")
+	if err != nil || parent.AgentName != "coder" || parent.ComputerPlacement != (store.ComputerPlacement{}) {
+		t.Fatalf("upgraded parent = %+v, err = %v", parent, err)
+	}
 	row, err := upgraded.GetSubagent(ctx, "usage-ws", "usage-row")
 	want := store.SubagentUsage{TotalTokens: 1200, ToolUses: 5}
 	if err != nil || row.Usage == nil || *row.Usage != want || row.Status != store.SubagentStatusCompleted ||

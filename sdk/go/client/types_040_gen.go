@@ -7,6 +7,25 @@ import (
 	"time"
 )
 
+// TerminalInputResolutionOutcome is a daemon API value.
+type TerminalInputResolutionOutcome string
+
+// TerminalInputSource is a daemon API value.
+type TerminalInputSource string
+
+// TerminalJournalOutputResponse is a daemon API value.
+type TerminalJournalOutputResponse struct {
+	CommandID string `json:"command_id"`
+	Content   string `json:"content"`
+	Untrusted bool   `json:"untrusted"`
+}
+
+// TerminalJournalResponse is a daemon API value.
+type TerminalJournalResponse struct {
+	Entries []TerminalCommandRowPayload `json:"entries"`
+	Next    *string                     `json:"next"`
+}
+
 // TerminalListResponse is a daemon API value.
 type TerminalListResponse struct {
 	Terminals []TerminalInfoPayload `json:"terminals"`
@@ -410,32 +429,4 @@ type ToolCallEventPayload struct {
 	RedactedInputFields  []string          `json:"redacted_input_fields,omitempty"`
 	ResultDigest         string            `json:"result_digest,omitempty"`
 	ResultRedactionPaths []string          `json:"result_redaction_paths,omitempty"`
-}
-
-// ToolCardDetails is a daemon API value.
-type ToolCardDetails struct {
-	UpdatedSequence int64          `json:"updated_sequence,omitzero"`
-	Omitted         bool           `json:"omitted"`
-	Bytes           int            `json:"bytes"`
-	Outcome         string         `json:"outcome"`
-	InputShortened  []string       `json:"input_shortened,omitempty"`
-	Additions       *int           `json:"additions,omitempty"`
-	Deletions       *int           `json:"deletions,omitempty"`
-	Files           []ToolCardFile `json:"files,omitempty"`
-	Page            *ToolCardPage  `json:"page,omitempty"`
-	ExitCode        *int           `json:"exit_code,omitempty"`
-	TerminalID      string         `json:"terminal_id,omitempty"`
-	DurationMS      *float64       `json:"duration_ms,omitempty"`
-	Signal          string         `json:"signal,omitempty"`
-	StillRunning    *bool          `json:"still_running,omitempty"`
-	Error           string         `json:"error,omitempty"`
-	Images          []ToolImageRef `json:"images,omitempty"`
-	Expandable      bool           `json:"expandable"`
-}
-
-// ToolCardFile is a daemon API value.
-type ToolCardFile struct {
-	Path      string `json:"path"`
-	Additions int    `json:"additions"`
-	Deletions int    `json:"deletions"`
 }

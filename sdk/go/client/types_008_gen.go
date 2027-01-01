@@ -434,6 +434,7 @@ type ComputerPlacementRequest struct {
 
 // ComputerPlacementResponse is a daemon API value.
 type ComputerPlacementResponse struct {
+	Cause       string                       `json:"cause,omitempty"`
 	Reason      string                       `json:"reason"`
 	Message     string                       `json:"message"`
 	Candidates  []ComputerPlacementCandidate `json:"candidates"`

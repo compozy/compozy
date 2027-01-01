@@ -12079,6 +12079,9 @@
             },
             "type": "array"
           },
+          "cause": {
+            "type": "string"
+          },
           "computer_id": {
             "type": "string"
           },
@@ -48178,6 +48181,9 @@
       },
       "SessionPlacement": {
         "properties": {
+          "cause": {
+            "type": "string"
+          },
           "fetch_warning": {
             "type": "string"
           },
@@ -48214,6 +48220,9 @@
       },
       "SessionPlacementInput": {
         "properties": {
+          "cause": {
+            "type": "string"
+          },
           "from_computer": {
             "type": "string"
           },
@@ -92462,6 +92471,16 @@
     "/api/computers/placement": {
       "post": {
         "operationId": "previewComputerPlacement",
+        "parameters": [
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {

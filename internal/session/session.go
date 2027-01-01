@@ -54,6 +54,7 @@ const (
 
 // Info is the external read model returned by session list/get operations.
 type Info struct {
+	ComputerPlacement        store.ComputerPlacement       `json:"-"`
 	StartedBy                store.SessionStartedBy        `json:"-"`
 	OwnedSubagentCount       int                           `json:"-"`
 	DeleteFamilyRevision     string                        `json:"-"`
@@ -160,12 +161,12 @@ type Info struct {
 	// FailureSeenAt marks a stopped session's failure the operator marked as seen.
 	FailureSeenAt *time.Time
 
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	CreatedAt, UpdatedAt time.Time
 }
 
 // Session is the in-memory runtime representation of one active or stopping session.
 type Session struct {
+	computerPlacement  store.ComputerPlacement
 	creator            Creator
 	currentCheckpoint  *turnCheckpoint
 	consumedQueueIDs   []string // Immutable IDs delivered to the latest turn, even before its sent receipts commit.
@@ -343,38 +344,37 @@ type Session struct {
 	startupManifest        acp.StartupManifest
 	nativeToolsUnavailable bool
 
-	sessionDir                 string
-	metaPath, dbPath           string
-	recorder                   EventRecorder
-	contextHistory             *contextHistory // belongs to recorder
-	process                    *AgentProcess
-	worktreeForkReserved       bool
-	worktreeBindingReserved    bool
-	agentStart                 agentStart // Protected by mu.
-	worktreeBindingAdmissionMu sync.RWMutex
-	worktreeTransition         *store.SessionWorktreeTransition
-	promptSetupCount           int
-	promptSetupDone            chan struct{}
-	repeat                     repeatGuard
-	waitRegistry               *sessionWaitRegistry
-	currentTurnID              string
-	lastReleasedTurnID         string
-	openToolCalls              map[string]bool
-	toolEventsObserved         bool
-	hasBoundarySteer           bool
-	currentTurnSource          TurnSource
-	currentPromptMessage       string
-	currentPromptDelivery      PromptDelivery
-	currentPromptMeta          acp.PromptMeta
-	currentTurnHop             turnHopState
-	currentSkillInvocations    []commandpkg.Invocation
-	currentPromptCancel        context.CancelFunc
-	currentPromptCancelTurn    string
-	promptCancelRequested      bool
-	turnStop                   *turnStopRun
-	turnStopPending            bool
-	currentPromptDone          chan struct{}
-	providerRedactions         []func()
+	sessionDir                        string
+	metaPath, dbPath                  string
+	recorder                          EventRecorder
+	contextHistory                    *contextHistory // belongs to recorder
+	process                           *AgentProcess
+	worktreeForkReserved              bool
+	worktreeBindingReserved           bool
+	agentStart                        agentStart // Protected by mu.
+	worktreeBindingAdmissionMu        sync.RWMutex
+	worktreeTransition                *store.SessionWorktreeTransition
+	promptSetupCount                  int
+	promptSetupDone                   chan struct{}
+	repeat                            repeatGuard
+	waitRegistry                      *sessionWaitRegistry
+	currentTurnID, lastReleasedTurnID string
+	openToolCalls                     map[string]bool
+	toolEventsObserved                bool
+	hasBoundarySteer                  bool
+	currentTurnSource                 TurnSource
+	currentPromptMessage              string
+	currentPromptDelivery             PromptDelivery
+	currentPromptMeta                 acp.PromptMeta
+	currentTurnHop                    turnHopState
+	currentSkillInvocations           []commandpkg.Invocation
+	currentPromptCancel               context.CancelFunc
+	currentPromptCancelTurn           string
+	promptCancelRequested             bool
+	turnStop                          *turnStopRun
+	turnStopPending                   bool
+	currentPromptDone                 chan struct{}
+	providerRedactions                []func()
 	// inputPromotionActive keeps at most one long-turn queue promotion pass running per session.
 	inputPromotionActive atomic.Bool
 	// inputPromotionRerun records a promotion request made while a pass runs, so that pass repeats.

@@ -3181,6 +3181,7 @@ export type ComputerPlacementRequest = {
 
 export type ComputerPlacementResponse = {
   candidates: Array<ComputerPlacementCandidate>;
+  cause?: string;
   computer_id: string;
   message: string;
   name: string;
@@ -13039,6 +13040,7 @@ export type SessionPermissionPolicy = {
 };
 
 export type SessionPlacement = {
+  cause?: string;
   fetch_warning?: string;
   from_computer: string;
   from_computer_id?: string;
@@ -13050,6 +13052,7 @@ export type SessionPlacement = {
 };
 
 export type SessionPlacementInput = {
+  cause?: string;
   from_computer: string;
   limit: number;
   occupied: number;
@@ -30440,7 +30443,12 @@ export type PreviewComputerPlacementData = {
    */
   body: ComputerPlacementRequest;
   path?: never;
-  query?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
   url: "/api/computers/placement";
 };
 

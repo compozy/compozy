@@ -59,8 +59,9 @@ func (m *Manager) resolveCreateStartSpec(ctx context.Context, opts *CreateOpts) 
 		return sessionStartSpec{}, err
 	}
 	return sessionStartSpec{
-		creator:       opts.Creator,
-		initiatorKind: initiatorKind, initiatorID: initiatorID,
+		computerPlacement: opts.ComputerPlacement,
+		creator:           opts.Creator,
+		initiatorKind:     initiatorKind, initiatorID: initiatorID,
 		instanceID:               opts.InstanceID,
 		sessionID:                sessionID,
 		origin:                   opts.Origin,

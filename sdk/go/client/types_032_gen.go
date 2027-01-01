@@ -114,6 +114,7 @@ type SessionPermissionPolicy struct {
 
 // SessionPlacement is a daemon API value.
 type SessionPlacement struct {
+	Cause          string     `json:"cause,omitempty"`
 	Reason         string     `json:"reason"`
 	Message        string     `json:"message"`
 	Occupied       int        `json:"occupied"`
@@ -126,6 +127,7 @@ type SessionPlacement struct {
 
 // SessionPlacementInput is a daemon API value.
 type SessionPlacementInput struct {
+	Cause        string `json:"cause,omitempty"`
 	Reason       string `json:"reason"`
 	Occupied     int    `json:"occupied"`
 	Limit        int    `json:"limit"`
