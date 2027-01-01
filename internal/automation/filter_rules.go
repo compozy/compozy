@@ -11,6 +11,8 @@ import (
 	"github.com/compozy/compozy/internal/automation/model"
 )
 
+const opNotContains = "not_contains"
+
 type Precheck = model.Precheck
 type FilterRule = model.FilterRule
 
@@ -46,7 +48,7 @@ func matchesRule(r FilterRule, e ActivationEnvelope) bool {
 	if !ok || value == nil {
 		return false
 	}
-	negative := r.Op == "not_equals" || r.Op == "not_contains"
+	negative := r.Op == "not_equals" || r.Op == opNotContains
 	match := func(v any) bool {
 		text, valid := stringifyEnvelopeValue(v)
 		return valid && matchOperand(r, text)
@@ -67,7 +69,7 @@ func matchOperand(r FilterRule, got string) bool {
 	switch r.Op {
 	case "equals", "not_equals":
 		return strings.EqualFold(got, want)
-	case "contains", "not_contains":
+	case "contains", opNotContains:
 		return strings.Contains(strings.ToLower(got), strings.ToLower(want))
 	case "starts_with":
 		return strings.HasPrefix(strings.ToLower(got), strings.ToLower(want))

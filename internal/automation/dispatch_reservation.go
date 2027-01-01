@@ -82,6 +82,15 @@ func (d *Dispatcher) dispatchAttempt(ctx context.Context, req DispatchRequest, a
 	if err != nil {
 		return scheduledRun, err
 	}
+	return d.dispatchReservedRun(ctx, req, scheduledRun, attempt)
+}
+
+func (d *Dispatcher) dispatchReservedRun(
+	ctx context.Context,
+	req DispatchRequest,
+	scheduledRun *Run,
+	attempt int,
+) (*Run, error) {
 	if req.onEventAdmitted != nil {
 		req.onEventAdmitted()
 	}
