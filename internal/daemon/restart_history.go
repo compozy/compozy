@@ -82,7 +82,7 @@ func (d *Daemon) recordBoot(ctx context.Context, state *bootState, db *globaldb.
 		}
 	}
 	previous := Info{PID: h.PID, StartedAt: h.StartedAt}
-	if err := h.readOperatorStop(d.homePaths.DaemonInfo, previous); err != nil {
+	if err := h.readOperatorStop(ctx, d.homePaths.DaemonInfo, previous); err != nil {
 		return err
 	}
 
@@ -103,7 +103,7 @@ func (d *Daemon) recordBoot(ctx context.Context, state *bootState, db *globaldb.
 	state.restartBootAt = now
 	wasPaused := h.Paused
 	state.restartPaused = h.begin(now, Info{PID: d.pid(), StartedAt: state.startedAt}, d.bootRestartOperationID() != "")
-	if err := h.save(ctx, db, ""); err != nil {
+	if err := h.saveBoot(ctx, db, now, wasPaused); err != nil {
 		return err
 	}
 	if err := state.openRestartLedger(ctx, db, kind, now); err != nil {
@@ -114,14 +114,22 @@ func (d *Daemon) recordBoot(ctx context.Context, state *bootState, db *globaldb.
 		if err := os.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
 			slog.Warn("daemon: remove retired stop intent", "path", name, "error", err)
 		}
+		if err := RemoveInfo(StopReceiptPath(d.homePaths.DaemonInfo, previous)); err != nil {
+			slog.WarnContext(ctx, "daemon: remove consumed stop receipt", "error", err)
+		}
 	}
-	if err := RemoveInfo(d.homePaths.DaemonInfo + ".stopped"); err != nil {
-		slog.Warn("daemon: remove consumed stop receipt", "error", err)
+	return nil
+}
+
+func (h restartHistory) saveBoot(ctx context.Context, db *globaldb.GlobalDB, now time.Time, wasPaused bool) error {
+	if !h.Paused || wasPaused {
+		return h.save(ctx, db, "")
 	}
-	if !state.restartPaused || wasPaused {
-		return nil
+	raw, err := json.Marshal(h)
+	if err != nil {
+		return fmt.Errorf("daemon: encode restart history: %w", err)
 	}
-	return enqueueRestartPauseNotice(ctx, db, now)
+	return enqueueRestartPauseNotice(ctx, db, now, string(raw))
 }
 
 func (state *bootState) openRestartLedger(
@@ -149,12 +157,12 @@ func (state *bootState) openRestartLedger(
 	return db.AttachRestartInterruptions(ctx, state.restartID, pause)
 }
 
-func enqueueRestartPauseNotice(ctx context.Context, db *globaldb.GlobalDB, now time.Time) error {
+func enqueueRestartPauseNotice(ctx context.Context, db *globaldb.GlobalDB, now time.Time, history string) error {
 	id, err := store.NewID("onot") //nolint:misspell // Existing notice ID prefix.
 	if err != nil {
 		return err
 	}
-	return db.EnqueueOperatorNotice(ctx, notifications.OperatorNotice{
+	return db.SetAppMetadataWithNotice(ctx, restartHistoryKey, history, notifications.OperatorNotice{
 		NotificationID: id,
 		ProfileID:      store.DefaultProfileID,
 		At:             now,
@@ -167,14 +175,17 @@ func enqueueRestartPauseNotice(ctx context.Context, db *globaldb.GlobalDB, now t
 	})
 }
 
-func (h *restartHistory) readOperatorStop(infoPath string, previous Info) error {
+func (h *restartHistory) readOperatorStop(ctx context.Context, infoPath string, previous Info) error {
+	if previous.PID <= 0 {
+		return nil
+	}
 	// Windows and a service timeout can force exit before the daemon handles the signal.
 	// The CLI holds its lease until it publishes the receipt. Check in that order
 	// so an immediate service restart cannot miss both records.
-	if previous.PID > 0 && hasStopIntent(infoPath, previous) {
+	if hasStopIntent(ctx, infoPath, previous) {
 		h.Exit = operatorExit
 	}
-	path := infoPath + ".stopped"
+	path := StopReceiptPath(infoPath, previous)
 	stopped, err := ReadInfo(path)
 	if err == nil && stopped.PID == h.PID && stopped.StartedAt.Equal(h.StartedAt) {
 		h.Exit = operatorExit

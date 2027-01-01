@@ -435,13 +435,19 @@ func TestRedactArgs(t *testing.T) {
 			}
 		})
 	}
-	for name, prefix := range map[string]string{"with assignment": "TOKEN=foo; ", "without assignment": ""} {
+	for name, tc := range map[string]struct{ prefix, flag string }{
+		"with assignment":    {"TOKEN=foo; ", "--password"},
+		"without assignment": {"", "--password"},
+		"with single dash":   {"", "-password"},
+		"with quoted name":   {"", `--pass"word"`},
+		"with dynamic name":  {"", `--pass${suffix}`},
+	} {
 		t.Run("Should mask a complete shell flag value "+name, func(t *testing.T) {
 			t.Parallel()
-			script := prefix + `docker login --password "first part"open-sesame registry.example; make test`
+			script := tc.prefix + "docker login " + tc.flag + ` "first part"open-sesame registry.example; make test`
 			got := RedactArgs([]string{"sh", "-c", script})
-			want := "docker login --password " + redactedValue + " registry.example; make test"
-			if prefix != "" {
+			want := "docker login " + tc.flag + " " + redactedValue + " registry.example; make test"
+			if tc.prefix != "" {
 				want = "TOKEN=" + redactedValue + "; " + want
 			}
 			if !slices.Equal(got, []string{"sh", "-c", want}) {
@@ -449,9 +455,75 @@ func TestRedactArgs(t *testing.T) {
 			}
 		})
 	}
+	for name, prefix := range map[string][]string{
+		"env":             {"env", "sh", "-c"},
+		"nested wrappers": {"/usr/bin/timeout", "30", "env", "-i", "LANG=C", "/bin/bash", "-lc"},
+	} {
+		t.Run("Should mask the entire shell word through "+name, func(t *testing.T) {
+			t.Parallel()
+			argv := append(
+				slices.Clone(prefix),
+				`docker login --password "first part"open-sesame registry.example; make test`,
+			)
+			want := append(
+				slices.Clone(prefix),
+				"docker login --password "+redactedValue+" registry.example; make test",
+			)
+			if got := RedactArgs(argv); !slices.Equal(got, want) {
+				t.Fatalf("RedactArgs = %q", got)
+			}
+			if got := RedactCommandArgs(argv[0], argv[1:]); !slices.Equal(got, want[1:]) {
+				t.Fatalf("RedactCommandArgs = %q", got)
+			}
+		})
+	}
+	for name, opts := range map[string][]string{
+		"cluster":                  {"-euo", "pipefail"},
+		"option":                   {"-o", "pipefail"},
+		"disabled option":          {"+o", "pipefail"},
+		"extended option":          {"-O", "extglob"},
+		"disabled extended option": {"+O", "extglob"},
+		"rcfile":                   {"--rcfile", "custom.rc"},
+		"init file":                {"--init-file", "custom.rc"},
+	} {
+		t.Run("Should find the shell script after "+name, func(t *testing.T) {
+			t.Parallel()
+			argv := append([]string{"bash"}, opts...)
+			argv = append(argv, "-c", `PASSWORD="first part"suffix; echo visible`)
+			idx := len(argv) - 1
+			want := "PASSWORD=" + redactedValue + "; echo visible"
+			stored := RedactArgs(argv)
+			shown, script := RedactReviewArgs(argv)
+			if script != idx || stored[idx] != want || shown[idx] != want {
+				t.Fatalf("script=%d stored=%q review=%q", script, stored, shown)
+			}
+		})
+	}
+	t.Run("Should omit an unparseable script from persisted diagnostics", func(t *testing.T) {
+		t.Parallel()
+		got := RedactArgs([]string{"bash", "-c", "echo visible\n)"})
+		if !slices.Equal(got, []string{"bash", "-c", redactedValue}) {
+			t.Fatal(got)
+		}
+	})
+	t.Run("Should treat the curl cookie jar as a filename", func(t *testing.T) {
+		t.Parallel()
+		argv := []string{"curl", "-c", "cookies=)"}
+		if got := RedactArgs(argv); !slices.Equal(got, argv) {
+			t.Fatal(got)
+		}
+	})
+	t.Run("Should omit the full flag value from stored shell diagnostics", func(t *testing.T) {
+		t.Parallel()
+		got := RedactCommandArgs("/bin/sh", []string{"-lc", `tool --token="private"$(id)private; ./check`})
+		if !slices.Equal(got, []string{"-lc", "tool --token=" + redactedValue + "; ./check"}) {
+			t.Fatal(got)
+		}
+	})
 	t.Run("Should redact flag values without changing argument boundaries", func(t *testing.T) {
 		t.Parallel()
 		args := []string{
+			"-password", "opaque-single-dash",
 			"--token",
 			"opaque-credential",
 			"--label",
@@ -466,6 +538,7 @@ func TestRedactArgs(t *testing.T) {
 			"visible",
 		}
 		want := []string{
+			"-password", redactedValue,
 			"--token",
 			redactedValue,
 			"--label",
@@ -482,7 +555,7 @@ func TestRedactArgs(t *testing.T) {
 		if got := RedactArgs(args); !slices.Equal(got, want) {
 			t.Fatalf("Args = %q, want %q", got, want)
 		}
-		if args[1] != "opaque-credential" {
+		if args[1] != "opaque-single-dash" || args[3] != "opaque-credential" {
 			t.Fatal("input mutated")
 		}
 	})

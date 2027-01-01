@@ -2397,6 +2397,43 @@ func TestDaemonShutdownOperation(t *testing.T) {
 		}
 	})
 
+	// A logger retry after singleton release cannot write exit history to the closed database.
+	for _, exit := range []string{systemExit, plannedExit, operatorExit} {
+		t.Run("Should finish "+exit+" shutdown after logger failure", func(t *testing.T) {
+			t.Parallel()
+			home := testHomePaths(t)
+			d, err := New(WithHomePaths(home), WithLogger(discardLogger()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			lock, err := AcquireLock(home.DaemonLock, os.Getpid())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := lock.Release(); err != nil {
+					t.Error(err)
+				}
+			}()
+			db, err := globaldb.OpenGlobalDB(t.Context(), home.DatabaseFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			d.lock, d.registry = lock, db
+			d.restartHistory = restartHistory{PID: os.Getpid(), StartedAt: time.Now().UTC()}
+			d.restartRequested, d.operatorStop = exit == plannedExit, exit == operatorExit
+			loggerErr := errors.New("logger unavailable")
+			d.closeLogger = func() error { return loggerErr }
+			if err := d.Shutdown(t.Context()); !errors.Is(err, loggerErr) || !lock.released.Load() {
+				t.Fatalf("first shutdown = %v, released = %t", err, lock.released.Load())
+			}
+			d.closeLogger = func() error { return nil }
+			if err := d.Shutdown(t.Context()); err != nil {
+				t.Fatalf("retry after database close = %v", err)
+			}
+		})
+	}
+
 	// Invariant: the old Run must not delete discovery written after singleton
 	// release. Owner: daemon process replacement; canonical shutdown suite.
 	for _, loggerFailure := range []bool{false, true} {

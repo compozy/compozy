@@ -333,7 +333,7 @@ func isSessionMCPOAuthCapable(item *settingspkg.MCPServerItem) bool {
 
 func setSessionMCPPreview(row *session.MCPServerRow, item *settingspkg.MCPServerItem) {
 	row.Command = diagnosticspkg.Redact(item.Command)
-	row.Args = diagnosticspkg.RedactArgs(item.Args)
+	row.Args = diagnosticspkg.RedactCommandArgs(item.Command, item.Args)
 	row.Source.Path = diagnosticspkg.Redact(item.DefinitionSource)
 	if launch := item.Launch; launch != nil {
 		row.Launch = &session.MCPServerLaunch{

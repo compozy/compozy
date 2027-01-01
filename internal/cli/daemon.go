@@ -310,7 +310,7 @@ func stopLocalDaemon(
 	if serviceOnly && manager == nil {
 		return DaemonStatus{}, false, serviceOperationError(service.ErrDaemonConflict)
 	}
-	release, err := compozydaemon.HoldStopIntent(runtime.HomePaths.DaemonInfo, info)
+	release, err := compozydaemon.HoldStopIntent(ctx, runtime.HomePaths.DaemonInfo, info)
 	if err != nil {
 		return DaemonStatus{}, false, wrapCLIError("cli: record daemon stop", err)
 	}
@@ -326,7 +326,7 @@ func stopLocalDaemon(
 	status, err := waitForDaemonStop(ctx, deps, runtime, info)
 	if err == nil && runtime.HomePaths.DaemonInfo != "" {
 		// Forced termination can prevent the daemon from recording the stop itself.
-		err = compozydaemon.WriteInfo(runtime.HomePaths.DaemonInfo+".stopped", info)
+		err = compozydaemon.WriteInfo(compozydaemon.StopReceiptPath(runtime.HomePaths.DaemonInfo, info), info)
 	}
 	return status, startsAtLogin, err
 }
