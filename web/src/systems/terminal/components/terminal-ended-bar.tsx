@@ -4,6 +4,8 @@ import { Button, cn, StateGlyph, type StateGlyphState } from "@compozy/ui";
 import { RotateCw } from "@compozy/ui/icons";
 
 import { TERMINAL_ENTER_CLASS } from "../lib/terminal-motion";
+import { terminalNotConfirmedNote } from "../lib/terminal-relaunch";
+import type { TerminalInfo } from "../types";
 
 export interface TerminalEndedBarProps {
   glyph: StateGlyphState;
@@ -64,5 +66,19 @@ export function TerminalEndedBar({
         </span>
       ) : null}
     </div>
+  );
+}
+
+/** A command came back, and its port or its output did not confirm it. The process stays. */
+export function TerminalNotConfirmedBar({ terminal }: { terminal: TerminalInfo }) {
+  const locale = useLocale();
+  const note = terminalNotConfirmedNote(terminal, locale);
+  if (note === null) return null;
+  return (
+    <TerminalEndedBar
+      glyph="attention"
+      label={m.terminal_running_not_confirmed({}, { locale })}
+      note={note}
+    />
   );
 }

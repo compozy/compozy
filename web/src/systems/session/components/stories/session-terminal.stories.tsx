@@ -63,6 +63,7 @@ function SessionTerminalHeader({
         onHide={shown ? fn() : undefined}
         onOpen={fn()}
         onRemove={readOnly ? undefined : fn()}
+        onRestartableChange={readOnly ? undefined : fn()}
         onRetry={fn()}
         onRunAgain={readOnly ? undefined : fn()}
         onStop={readOnly ? undefined : fn()}
@@ -134,6 +135,14 @@ export const ListAfterRestart: Story = { args: { state: "restarted", listOpen: t
 export const ListStartingAgain: Story = {
   args: { state: "restarted", listOpen: true, startingFirst: true },
 };
+
+/** An agent marked the dev server, so it starts again after a restart. Its menu turns that off. */
+export const ListMarked: Story = { args: { state: "marked", listOpen: true } };
+
+export const ListMarkOff: Story = { args: { state: "mark_off", listOpen: true } };
+
+/** The dev server did not come back, and its row says why. */
+export const ListNotStarted: Story = { args: { state: "not_started", listOpen: true } };
 
 /** More than four ended terminals fold behind one button. */
 export const ListManyEnded: Story = { args: { state: "restarted_many", listOpen: true } };

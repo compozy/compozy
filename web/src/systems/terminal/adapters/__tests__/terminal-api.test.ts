@@ -13,6 +13,7 @@ import {
 import {
   DEV_SERVER_TERMINAL,
   endedByRestart,
+  markedServer,
   JOURNAL_FIXTURES,
   REMOTE_AGENT_TERMINAL,
   SSH_STAGING_TERMINAL,
@@ -41,7 +42,11 @@ import {
   terminalStreamPath,
   waitTerminal,
 } from "../terminal-api";
-import { dismissTerminalRecord, runTerminalAgain } from "../terminal-runs-api";
+import {
+  dismissTerminalRecord,
+  runTerminalAgain,
+  setTerminalRestartable,
+} from "../terminal-runs-api";
 
 const WORKSPACE_ID = "ws/atlas";
 const TERMINAL_ID = "term/one";
@@ -302,6 +307,21 @@ describe("terminal REST requests", () => {
     expect(lastRequest()).toMatchObject({
       url: expect.stringContaining("/term%2Fone/record?profile=work+profile&run=2"),
       init: expect.objectContaining({ method: "DELETE" }),
+    });
+  });
+
+  it("Should set the automatic start for the run that the person saw", async () => {
+    const server = markedServer({ restartable: false, relaunch: { state: "ready", port: 5173 } });
+    respond({ terminal: server });
+    await expect(
+      setTerminalRestartable(WORKSPACE_ID, TERMINAL_ID, { run: 2, restartable: false }, PROFILE)
+    ).resolves.toEqual(server);
+    expect(lastRequest()).toMatchObject({
+      url: expect.stringMatching(/\/term%2Fone\?profile=work\+profile$/),
+      init: expect.objectContaining({
+        method: "PATCH",
+        body: JSON.stringify({ run: 2, restartable: false }),
+      }),
     });
   });
 

@@ -56,6 +56,21 @@ overlaps:
 8. Run the steps against a daemon of an earlier release on a linked computer. Expect the earlier behavior and no error.
 9. Repeat steps 1 to 3 in light and dark, at 390 px, with reduced motion, and in Brazilian Portuguese.
 
+## A marked command starts again
+
+1. Ask an agent to start a dev server with `restartable` and `ready.port`. Expect **Starts again after a restart** in
+   the head of its terminal. At 390 px the head omits it.
+2. Restart CompozyOS. Expect the same window and ID, the earlier output, the divider "Started again after the restart,
+   …" and the server on the same port. Expect no agent turn.
+3. Repeat with each cause and compare the bar: another process on the port, a server that listens late, a server that
+   fails three times, a process from before the restart that may still run, and permissions that now need approval.
+   Expect the port and the process name, "Running, not confirmed ready" without actions, the exit code with "CompozyOS
+   tried 3 times.", and "Needs your approval". **Run again** is available in each ended case.
+4. Turn off **Settings → Terminal → Start commands again after a restart**. Save, reload and restart. Expect "Ended by a
+   restart" with **Run again** and no new process. Turn it on again.
+5. Run `compozy daemon stop`, then start CompozyOS. Expect "Ended by a restart" and no new process.
+6. Repeat steps 1 to 3 in light and dark, at 390 px, and in Brazilian Portuguese. No raw reason code may appear.
+
 ## Close only the observed idle prompt (PR #2394)
 
 1. Keep a second viewer attached. Leave Bash, Zsh, or Fish idle after navigation, a focus change, or Ctrl+L.

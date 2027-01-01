@@ -18,6 +18,7 @@ import { terminalSavedOutputQuery, terminalScope } from "../lib/query-options";
 import { terminalDisplayTitle } from "../lib/terminal-copy";
 import { terminalCommandLine, terminalEndedStatus } from "../lib/terminal-ended";
 import { terminalEndedAt } from "../lib/terminal-moment";
+import { terminalStartsAgainNow } from "../lib/terminal-relaunch";
 import { terminalRun } from "../lib/terminal-run";
 import type { TerminalEnded, TerminalInfo } from "../types";
 import { TerminalEndedBar } from "./terminal-ended-bar";
@@ -70,8 +71,8 @@ export function TerminalEndedPane({
       if (next.kind === "limit") onLimitReached?.();
     },
   });
-  const starting = isStarting(terminal);
-  const status = terminalEndedStatus(ended, refusal, locale);
+  const starting = isStarting(terminal) || terminalStartsAgainNow(terminal);
+  const status = terminalEndedStatus({ ended, relaunch: terminal.relaunch }, refusal, locale);
   const endedAt = useTerminalMoment(ended.at, terminalEndedAt);
   const actionLabel = readOnly ? undefined : status.actionLabel;
 
@@ -135,6 +136,9 @@ function endedFacts(
 ): string | undefined {
   if (facts === "none") return undefined;
   const code = terminal.exit?.code;
+  if (facts === "code") {
+    return code == null ? undefined : m.terminal_error_status({ code: String(code) }, { locale });
+  }
   if (facts === "time" && code == null) return endedAt;
   const exit =
     code == null

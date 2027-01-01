@@ -119,6 +119,27 @@ Uma linha no fim da conversa mostra os terminais da sessão que foram encerrados
 
 O CompozyOS remove os segredos que detecta e salva até 64 KiB da saída mais recente. Para desativar esse recurso, abra **Configurações → Terminal** e desative **Salvar a saída quando uma reinicialização encerrar um terminal**, ou defina `save_output = false` em `[terminal]`. Cada projeto mantém até 200 terminais encerrados por sete dias.
 
+### Deixe um servidor iniciar de novo sozinho
+
+Um agente pode marcar um servidor ou um watcher que é seguro repetir. O CompozyOS inicia de novo um comando marcado depois de uma atualização, de uma falha ou da reinicialização do computador, no mesmo terminal e com o mesmo ID. O cabeçalho do terminal mostra **Inicia de novo após uma reinicialização**.
+
+Você decide o que inicia:
+
+- **Um comando:** abra a lista de terminais no cabeçalho da sessão. No menu da linha, desative **Iniciar de novo após uma reinicialização**.
+- **Todos os comandos:** abra **Configurações → Terminal** e desative **Iniciar comandos de novo após uma reinicialização**, ou defina `relaunch = false` em `[terminal]`.
+
+Nada inicia sozinho depois de `compozy daemon stop`, nem mais de 24 horas depois que o comando foi encerrado. **Executar de novo** continua disponível.
+
+Quando um comando marcado não volta, a janela dele mostra o motivo:
+
+| Mensagem                                            | O que fazer                                                                                     |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| A porta 5173 está em uso por node.                  | Encerre o outro processo e selecione **Executar de novo**.                                      |
+| O processo … ainda pode estar em execução.          | Encerre o processo de antes da reinicialização e selecione **Executar de novo**.                |
+| Precisa da sua aprovação                            | As permissões da sessão mudaram. **Executar de novo** aprova o comando.                         |
+| O CompozyOS tentou 3 vezes.                         | Leia a última saída. Corrija a causa e selecione **Executar de novo**.                          |
+| Em execução, mas sem confirmação de que está pronto | O comando está em execução, mas não ficou pronto em 60 segundos. O CompozyOS mantém o processo. |
+
 ### Use terminais encerrados pela CLI e pela API
 
 - `compozy terminal list --state exited` localiza os terminais que uma reinicialização encerrou. Uma saída normal não cria registro.

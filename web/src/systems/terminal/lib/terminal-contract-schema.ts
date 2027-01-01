@@ -81,6 +81,7 @@ export type GeneratedTerminalErrorCode = Extract<
   | `ticket_${string}`
   | "invalid_cwd"
   | "run_again_unavailable"
+  | `restartable_${string}`
   | "timeout_out_of_range"
   | "generation_fenced"
   | "approval_rejected"
@@ -105,6 +106,8 @@ export const terminalErrorCodeSchema = closedGeneratedEnum<GeneratedTerminalErro
   "terminal_run_changed",
   "terminal_running",
   "run_again_unavailable",
+  "restartable_command_has_secret",
+  "restartable_stdin_credential",
   "terminal_activity_changed",
   "terminal_expired",
   "terminal_interactive_unavailable",
@@ -184,11 +187,21 @@ const terminalEndedSchema = z.strictObject({
   clipped: z.boolean().optional(),
 });
 
+// `state` and `reason` stay open for the same cause as the texts of an ended terminal.
+const terminalRelaunchSchema = z.strictObject({
+  state: z.string(),
+  reason: z.string().optional(),
+  port: z.number().int().optional(),
+  process: z.string().optional(),
+});
+
 export const terminalInfoSchema: z.ZodType<TerminalInfo> = z.strictObject({
   id: z.string(),
   // Absent from a daemon that does not number the runs of a terminal.
   run: terminalRunNumberSchema.optional(),
   restartable: z.boolean().nullable().optional(),
+  // Absent when no automatic start was due.
+  relaunch: terminalRelaunchSchema.nullable().optional(),
   ended: terminalEndedSchema.nullable().optional(),
   workspace_id: z.string(),
   profile_id: z.string(),

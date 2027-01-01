@@ -427,5 +427,7 @@
     "settings_forms_save_output_when_a_restart_ends_a_terminal": "Salvar a saída quando uma reinicialização encerrar um terminal",
     "settings_forms_keeps_the_last_64_kib_for_7_days": "Mantém os últimos 64 KiB por 7 dias.",
     "settings_forms_e_g_10m": "Ex.: 10m",
-    "settings_forms_enter_a_duration_or_zero": "Digite uma duração, como 10m, ou 0s para nunca fechar."
+    "settings_forms_enter_a_duration_or_zero": "Digite uma duração, como 10m, ou 0s para nunca fechar.",
+    "settings_forms_start_marked_commands_again": "Iniciar comandos de novo após uma reinicialização",
+    "settings_forms_only_commands_an_agent_marked": "Só os comandos que um agente marcou como seguros para repetir."
 }

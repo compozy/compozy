@@ -149,6 +149,32 @@ CompozyOS removes the secrets that it finds and saves up to 64 KiB of the most r
 **Settings → Terminal** and turn off **Save output when a restart ends a terminal**, or set `save_output = false`
 under `[terminal]`. Each project keeps up to 200 ended terminals for seven days.
 
+### Let a server start again on its own
+
+An agent can mark a server or a watcher that is safe to repeat. CompozyOS starts a marked command again after an
+update, a crash or a reboot, in the same terminal and with the same ID. The head of the terminal shows
+**Starts again after a restart**.
+
+You decide what starts:
+
+- **One command:** open the list of terminals in the session header. In the menu of the row, turn off
+  **Start again after a restart**.
+- **All commands:** open **Settings → Terminal** and turn off **Start commands again after a restart**, or set
+  `relaunch = false` under `[terminal]`.
+
+Nothing starts on its own after `compozy daemon stop`, or more than 24 hours after the command ended. **Run again**
+stays available.
+
+When a marked command does not come back, its window says why:
+
+| Message                      | What to do                                                                         |
+| ---------------------------- | ---------------------------------------------------------------------------------- |
+| Port 5173 is in use by node. | End the other process, then select **Run again**.                                  |
+| The process … may still run. | End the process from before the restart, then select **Run again**.                |
+| Needs your approval          | The permissions of the session changed. **Run again** approves the command.        |
+| CompozyOS tried 3 times.     | Read the last output. Correct the cause, then select **Run again**.                |
+| Running, not confirmed ready | The command runs, but it was not ready in 60 seconds. CompozyOS keeps the process. |
+
 ### Use ended terminals from the CLI and the API
 
 - `compozy terminal list --state exited` finds the terminals that a restart ended. A normal exit creates no record.

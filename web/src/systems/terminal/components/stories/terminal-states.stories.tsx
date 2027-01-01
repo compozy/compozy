@@ -15,6 +15,8 @@ import {
   DETECTED_PASSWORD_REQUEST,
   DEV_SERVER_TERMINAL,
   endedByRestart,
+  markedServer,
+  serverDidNotStart,
   startedAgain,
   TERMINAL_FIXTURE_PROFILE,
   TERMINAL_FIXTURE_VIEWER,
@@ -42,6 +44,20 @@ const NEW_TEST_RUN = [
   "~/dev/storefront $ go test ./...",
   "ok      storefront/internal/cart        4.102s",
   "ok      storefront/internal/catalog     11.377s",
+  "",
+].join("\r\n");
+
+const NEW_SERVER_RUN = [
+  "~/dev/storefront $ bun dev",
+  "$ vite --port 5173",
+  "  VITE v7.1.4  ready in 388 ms",
+  "  ➜  Local:   http://localhost:5173/",
+  "",
+].join("\r\n");
+const SLOW_SERVER_RUN = [
+  "~/dev/storefront $ bun dev",
+  "$ vite --port 5173",
+  "Re-optimizing dependencies because lockfile has changed",
   "",
 ].join("\r\n");
 
@@ -180,6 +196,8 @@ const SOCKETS = {
   tests: screenSocket(TEST_RUN_SCREEN),
   again: screenSocket(NEW_TEST_RUN, SPLIT_ROWS),
   devServer: screenSocket(DEV_SERVER_SCREEN),
+  serverBack: screenSocket(NEW_SERVER_RUN, SPLIT_ROWS),
+  serverSlow: screenSocket(SLOW_SERVER_RUN, SPLIT_ROWS),
   diff: screenSocket(GIT_DIFF_SCREEN),
   scrollback: screenSocket(Array.from({ length: 6 }, () => TEST_RUN_SCREEN).join("\r\n")),
   editor: screenSocket(editorScreen(COLS, FULL_ROWS), FULL_ROWS),
@@ -328,6 +346,89 @@ export const RunningAgain: Story = {
     owner: OWNER,
     socketFactory: SOCKETS.again,
   },
+};
+
+const SAVED_SERVER = [
+  "$ vite --port 5173",
+  "  VITE v7.1.4  ready in 412 ms",
+  "  ➜  Local:   http://localhost:5173/",
+  "14:59:07 [vite] hmr update /src/cart/summary.tsx",
+].join("\n");
+const SAVED_BROKEN_SERVER = [
+  "$ vite --port 5173",
+  'error when starting dev server: Cannot find module "@vitejs/plugin-react"',
+  'error: script "dev" exited with code 1',
+].join("\n");
+const SERVER_PARAMETERS = endedScreen(SAVED_SERVER);
+
+/** The head says that CompozyOS starts this command again after a restart. */
+export const ServerMarked: Story = {
+  args: { terminal: markedServer(), owner: OWNER, socketFactory: SOCKETS.devServer },
+};
+
+/** CompozyOS started the marked command again, over its earlier output. */
+export const ServerCameBack: Story = {
+  parameters: SERVER_PARAMETERS,
+  args: {
+    terminal: markedServer({ run: 2, relaunch: { state: "ready", port: 5173 } }),
+    owner: OWNER,
+    socketFactory: SOCKETS.serverBack,
+  },
+};
+
+/** It runs, but its port did not answer in time. The process stays. */
+export const ServerNotConfirmed: Story = {
+  parameters: SERVER_PARAMETERS,
+  args: {
+    terminal: markedServer({ run: 2, relaunch: { state: "unconfirmed", port: 5173 } }),
+    owner: OWNER,
+    socketFactory: SOCKETS.serverSlow,
+  },
+};
+
+export const ServerStartingAgain: Story = {
+  parameters: SERVER_PARAMETERS,
+  args: { terminal: serverDidNotStart({ state: "pending" }), owner: OWNER },
+};
+
+export const ServerPortInUse: Story = {
+  parameters: SERVER_PARAMETERS,
+  args: {
+    terminal: serverDidNotStart({ reason: "port_in_use", port: 5173, process: "node" }),
+    owner: OWNER,
+  },
+};
+
+export const ServerPreviousProcess: Story = {
+  parameters: SERVER_PARAMETERS,
+  args: {
+    terminal: serverDidNotStart({ reason: "previous_process_uncertain", port: 5173 }),
+    owner: OWNER,
+  },
+};
+
+/** The window keeps the output of the last try. */
+export const ServerFailedThreeTimes: Story = {
+  parameters: endedScreen(SAVED_BROKEN_SERVER),
+  args: {
+    terminal: serverDidNotStart(
+      { reason: "attempt_limit", port: 5173 },
+      { reason: "did_not_start" },
+      { exit: { cause: "exited", code: 1, signal: null, at: "2026-08-25T13:02:48Z" } }
+    ),
+    owner: OWNER,
+  },
+};
+
+export const ServerNeedsApproval: Story = {
+  parameters: SERVER_PARAMETERS,
+  args: { terminal: serverDidNotStart({ reason: "approval_required", port: 5173 }), owner: OWNER },
+};
+
+/** A reason of a newer daemon shows the general text, never its code. */
+export const ServerUnknownReason: Story = {
+  parameters: SERVER_PARAMETERS,
+  args: { terminal: serverDidNotStart({ reason: "a_later_reason" }), owner: OWNER },
 };
 
 /**
