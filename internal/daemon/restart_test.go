@@ -2551,12 +2551,27 @@ func TestDaemonStopIntent(t *testing.T) {
 		}
 		held := hasStopIntent(path, target)
 		reused := hasStopIntent(path, Info{PID: 42, StartedAt: target.StartedAt.Add(time.Second)})
-		release()
+		if err := release(); err != nil {
+			t.Fatal(err)
+		}
 		if !held || reused || hasStopIntent(path, target) {
 			t.Fatalf("held=%t reused=%t", held, reused)
 		}
-		if err := os.WriteFile(stopIntentPath(path, target), nil, 0o600); err != nil {
+		first, err := os.Stat(stopIntentPath(path, target))
+		if err != nil {
 			t.Fatal(err)
+		}
+		retry, err := HoldStopIntent(path, target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		second, err := os.Stat(stopIntentPath(path, target))
+		visible := hasStopIntent(path, target)
+		if releaseErr := retry(); releaseErr != nil {
+			t.Fatal(releaseErr)
+		}
+		if err != nil || !os.SameFile(first, second) || !visible {
+			t.Fatalf("retry lost the intent lock: visible=%t err=%v", visible, err)
 		}
 		if hasStopIntent(path, target) {
 			t.Fatal("an abandoned lock file requested a final stop")
@@ -2567,6 +2582,38 @@ func TestDaemonStopIntent(t *testing.T) {
 // The boot history belongs to the home. Every simulated process opens the same SQLite database.
 func TestRestartBootHistory(t *testing.T) {
 	t.Parallel()
+	t.Run("Should honor a forced stop before the CLI publishes its receipt", func(t *testing.T) {
+		t.Parallel()
+		paths := testHomePaths(t)
+		cfg := testConfig(t, paths)
+		d := newTestDaemon(t, paths, &cfg)
+		ctx := t.Context()
+		db, err := globaldb.OpenGlobalDB(ctx, paths.DatabaseFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := db.Close(ctx); err != nil {
+				t.Error(err)
+			}
+		}()
+		previous := restartHistory{PID: 42, StartedAt: time.Now().UTC().Add(-time.Minute)}
+		if err := previous.save(ctx, db, ""); err != nil {
+			t.Fatal(err)
+		}
+		release, err := HoldStopIntent(paths.DaemonInfo, Info{PID: previous.PID, StartedAt: previous.StartedAt})
+		if err != nil {
+			t.Fatal(err)
+		}
+		state := &bootState{startedAt: time.Now().UTC()}
+		err = d.recordBoot(ctx, state, db)
+		if releaseErr := release(); releaseErr != nil {
+			t.Fatal(releaseErr)
+		}
+		if err != nil || state.restartHistory.StoppedThrough.IsZero() || len(state.restartHistory.Unclean) != 0 {
+			t.Fatalf("boot before receipt: history=%+v err=%v", state.restartHistory, err)
+		}
+	})
 	t.Run("Should pause only on the third unclean boot and retain one notice", func(t *testing.T) {
 		t.Parallel()
 		paths := testHomePaths(t)

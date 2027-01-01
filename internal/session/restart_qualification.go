@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
@@ -50,7 +49,7 @@ func (m *Manager) restartSkipReason(
 	if checkpoint.Reason != "" {
 		return checkpoint.Reason, nil
 	}
-	if !checkpoint.InterruptedAt.IsZero() && m.restartBoot.at.Sub(checkpoint.InterruptedAt) >= 24*time.Hour {
+	if !checkpoint.InterruptedAt.IsZero() && m.restartBoot.at.Sub(checkpoint.InterruptedAt) >= m.restartMaxAge {
 		return "interruption_expired", nil
 	}
 	if restartFailureRequiresOperator(meta.Failure) {

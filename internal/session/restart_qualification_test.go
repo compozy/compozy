@@ -157,9 +157,13 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 		skipReason string
 		wantResume bool
 		age        time.Duration
+		maxAge     time.Duration
 		pause      bool
 	}{
 		{
+			name: "Should apply the manager interruption limit", age: time.Hour, maxAge: time.Hour,
+			delivery: store.SessionInputDeliveryAfterTurn, skipReason: "interruption_expired",
+		}, {
 			name: "Should skip work interrupted exactly one day before boot", age: 24 * time.Hour,
 			delivery: store.SessionInputDeliveryAfterTurn, skipReason: "interruption_expired",
 		}, {
@@ -192,6 +196,7 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 			admissions := openManagerInputQueueStore(t)
 			h := newHarness(
 				t,
+				WithRestartMaxAge(tc.maxAge),
 				WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: time.Millisecond}),
 				WithDaemonShutdownTurnGrace(daemonShutdownTurnTerminalGrace),
 				WithSessionPromptAdmissionStore(admissions),

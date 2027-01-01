@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"time"
 
@@ -77,12 +78,8 @@ func (d *Daemon) recordBoot(ctx context.Context, state *bootState, db *globaldb.
 			return fmt.Errorf("daemon: decode restart history: %w", err)
 		}
 	}
-	// Windows and a service timeout can force exit before the daemon handles the signal.
-	path := d.homePaths.DaemonInfo + ".stopped"
-	stopped, err := ReadInfo(path)
-	if err == nil && stopped.PID == h.PID && stopped.StartedAt.Equal(h.StartedAt) {
-		h.Exit = operatorExit
-	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+	previous := Info{PID: h.PID, StartedAt: h.StartedAt}
+	if err := h.readOperatorStop(d.homePaths.DaemonInfo, previous); err != nil {
 		return err
 	}
 
@@ -92,7 +89,13 @@ func (d *Daemon) recordBoot(ctx context.Context, state *bootState, db *globaldb.
 	if err := h.save(ctx, db, ""); err != nil {
 		return err
 	}
-	if err := RemoveInfo(path); err != nil {
+	if previous.PID > 0 {
+		name := stopIntentPath(d.homePaths.DaemonInfo, previous)
+		if err := os.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+			slog.Warn("daemon: remove retired stop intent", "path", name, "error", err)
+		}
+	}
+	if err := RemoveInfo(d.homePaths.DaemonInfo + ".stopped"); err != nil {
 		return err
 	}
 	if !state.restartPaused {
@@ -113,4 +116,21 @@ func (d *Daemon) recordBoot(ctx context.Context, state *bootState, db *globaldb.
 		Body: "CompozyOS exited unexpectedly three times in five minutes. " +
 			"You can resume interrupted sessions manually.",
 	})
+}
+
+func (h *restartHistory) readOperatorStop(infoPath string, previous Info) error {
+	// Windows and a service timeout can force exit before the daemon handles the signal.
+	// The CLI holds its lease until it publishes the receipt. Check in that order
+	// so an immediate service restart cannot miss both records.
+	if previous.PID > 0 && hasStopIntent(infoPath, previous) {
+		h.Exit = operatorExit
+	}
+	path := infoPath + ".stopped"
+	stopped, err := ReadInfo(path)
+	if err == nil && stopped.PID == h.PID && stopped.StartedAt.Equal(h.StartedAt) {
+		h.Exit = operatorExit
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }

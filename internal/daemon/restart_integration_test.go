@@ -839,7 +839,11 @@ func TestRestartSessionDaemonProcess(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer release()
+		defer func() {
+			if err := release(); err != nil {
+				t.Error(err)
+			}
+		}()
 		if err := d.Shutdown(t.Context()); err != nil {
 			t.Fatal(err)
 		}
