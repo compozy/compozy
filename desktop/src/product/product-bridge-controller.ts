@@ -7,6 +7,7 @@ import {
   validProductParams,
   type AttentionBadgeParams,
   type GlobalShortcutBinding,
+  type NativeAppPermission,
   type OpenWithParams,
   type OpenInEditorParams,
   type PickDirectoryParams,
@@ -54,6 +55,7 @@ export class ProductBridgeController {
   readonly #files: FileOpener;
   readonly #badge: Pick<AttentionBadge, "report" | "clear">;
   readonly #reveal: () => void;
+  readonly #openPermission: (permission: NativeAppPermission) => Promise<void>;
   readonly #productTarget: () => ProductTarget | null;
 
   constructor(options: {
@@ -66,6 +68,8 @@ export class ProductBridgeController {
     badge: Pick<AttentionBadge, "report" | "clear">;
     /** Restores and raises the product window. */
     reveal: () => void;
+    /** Opens the fixed system settings page of one permission. */
+    openPermission: (permission: NativeAppPermission) => Promise<void>;
     productTarget: () => ProductTarget | null;
   }) {
     this.#ipcMain = options.ipcMain;
@@ -76,6 +80,7 @@ export class ProductBridgeController {
     this.#files = options.files;
     this.#badge = options.badge;
     this.#reveal = options.reveal;
+    this.#openPermission = options.openPermission;
     this.#productTarget = options.productTarget;
   }
 
@@ -114,6 +119,10 @@ export class ProductBridgeController {
       }
       if (method === "attention.reveal") {
         this.#reveal();
+        return null;
+      }
+      if (method === "native_apps.open_permission") {
+        await this.#openPermission((params as { permission: NativeAppPermission }).permission);
         return null;
       }
       if (method === "files.list_open_targets") {

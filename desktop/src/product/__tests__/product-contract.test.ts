@@ -16,6 +16,7 @@ describe("product preload contract", () => {
     expect(PRODUCT_METHODS.has("files.open_in_editor")).toBe(true);
     expect(PRODUCT_METHODS.has("attention.set_badge")).toBe(true);
     expect(PRODUCT_METHODS.has("attention.reveal")).toBe(true);
+    expect(PRODUCT_METHODS.has("native_apps.open_permission")).toBe(true);
     expect(PRODUCT_METHODS.has("shell.execute")).toBe(false);
   });
 
