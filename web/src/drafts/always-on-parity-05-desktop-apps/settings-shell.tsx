@@ -20,7 +20,7 @@ import { SettingsPageFrame } from "@/systems/settings/components/settings-page-f
 import { filterSettingsSections, getSettingsSectionGroups } from "@/systems/settings/lib/sections";
 
 import { DraftShell } from "../always-on-agents-shared/draft-shell";
-import { useDraftCopy } from "../always-on-parity-shared/locale";
+import { useDraftCopy } from "../always-on-parity-shared/hooks/use-draft-copy";
 import { PROJECT } from "../always-on-parity-shared/world";
 import { DESKTOP_APPS_COPY } from "./copy";
 

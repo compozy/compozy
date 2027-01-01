@@ -5,7 +5,7 @@ import { Disclosure, Pill, cn } from "@compozy/ui";
 
 import { COMPANION_COPY } from "./companion-copy";
 import type { DayGroup, DayItem } from "./day";
-import { useDraftCopy } from "./locale";
+import { useDraftCopy } from "./hooks/use-draft-copy";
 
 function Row({ item, fresh = false }: { item: DayItem; fresh?: boolean }) {
   const t = useDraftCopy(COMPANION_COPY);

@@ -1,5 +1,5 @@
 /** The language of a draft: `&lang=pt-BR` shows any state in Portuguese. */
-import { LocaleProvider, useLocale } from "@compozy/i18n/react";
+import { LocaleProvider } from "@compozy/i18n/react";
 import { useSearch } from "@protohq/cli";
 import type { ReactNode } from "react";
 
@@ -21,8 +21,4 @@ export function DraftLanguage({
       </div>
     </LocaleProvider>
   );
-}
-
-export function useDraftCopy<T>(copy: Record<DraftLocale, T>): T {
-  return copy[useLocale() === "pt-BR" ? "pt-BR" : "en"];
 }

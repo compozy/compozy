@@ -5,11 +5,13 @@ import { useState } from "react";
 import { DraftShell } from "../always-on-agents-shared/draft-shell";
 import { DraftLanguage } from "../always-on-parity-shared/locale";
 import { PROJECT } from "../always-on-parity-shared/world";
-import type { CheckResult } from "./check-first";
 import type { CheckKind } from "./copy";
-import { DetailPage, useDetailTopbar, type DetailSubject } from "./detail-page";
+import { DetailPage } from "./detail-page";
 import { JobEditor, TriggerEditor, type EditorFocus } from "./editor";
-import type { ThenRunState } from "./then-run";
+import type { CheckResult } from "./hooks/use-check-first-section";
+import type { DetailSubject } from "./hooks/use-detail-subject";
+import { useDetailTopbar } from "./hooks/use-detail-topbar";
+import type { ThenRunState } from "./then-run-state";
 
 export const meta = definePrototype({
   title: "Automation editor",

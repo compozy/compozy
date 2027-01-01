@@ -23,7 +23,7 @@ import {
   RUN_ROW_RESULT,
 } from "@/systems/automation/components/automation-detail/automation-run-list-classes";
 
-import { useDraftCopy } from "../always-on-parity-shared/locale";
+import { useDraftCopy } from "../always-on-parity-shared/hooks/use-draft-copy";
 import { AUTOMATION_COPY } from "./copy";
 import { rowPhrase } from "./filter-rules";
 import { DISCARDED, type DiscardedEvent, type HistoryRow } from "./history";

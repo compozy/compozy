@@ -13,10 +13,8 @@ import {
   Button,
   PAGE_CONTENT_GUTTER,
   cn,
-  type TopbarSlotValue,
 } from "@compozy/ui";
 
-import { AutomationDetailActions } from "@/systems/automation/components/automation-detail/automation-detail-actions";
 import { AutomationDetailHead } from "@/systems/automation/components/automation-detail/automation-detail-head";
 import { AutomationDetailSection } from "@/systems/automation/components/automation-detail/automation-detail-section";
 import { AutomationNextRuns } from "@/systems/automation/components/automation-detail/automation-next-runs";
@@ -24,54 +22,15 @@ import { AutomationRail } from "@/systems/automation/components/automation-detai
 import { AutomationRuleDoes } from "@/systems/automation/components/automation-detail/automation-rule-does";
 import { RuleRow } from "@/systems/automation/components/automation-detail/automation-rule-row";
 import { describeScheduleStarts } from "@/systems/automation/lib/automation-detail";
-import { toAutomationView } from "@/systems/automation/lib/automation-view";
 
-import { useDraftCopy } from "../always-on-parity-shared/locale";
+import { useDraftCopy } from "../always-on-parity-shared/hooks/use-draft-copy";
 import { AUTOMATION_COPY } from "./copy";
-import { triggerSentence } from "./editor";
 import { rowPhrase, TEMPLATES, type TemplateId } from "./filter-rules";
 import { JOB_RUNS, TRIGGER_RUNS } from "./history";
 import { DiscardedEvents, RunHistory } from "./history-lists";
+import { useDetailSubject, type DetailSubject } from "./hooks/use-detail-subject";
 import { isoAgo } from "./use-draft-form";
-import { CONTEXT, lateOrdersJob, templateTrigger } from "./world";
-
-export type DetailSubject = "job" | TemplateId;
-
-/** The automation of the page, as the production view model gives it. */
-function useSubject(subject: DetailSubject, enabled: boolean) {
-  const t = useDraftCopy(AUTOMATION_COPY);
-  const locale = useLocale();
-  const entity =
-    subject === "job" ? { ...lateOrdersJob(t), enabled } : templateTrigger(t, subject, enabled);
-  const view = toAutomationView(entity, CONTEXT, locale);
-  if (subject === "job") return { entity, view };
-  const agent = CONTEXT.agentLabel?.(entity.agent_name ?? "") ?? "";
-  return { entity, view: { ...view, sentence: triggerSentence(t, subject, agent) } };
-}
-
-export function useDetailTopbar(subject: DetailSubject, onEdit: () => void): TopbarSlotValue {
-  const locale = useLocale();
-  const { view } = useSubject(subject, true);
-  return {
-    onBack: () => undefined,
-    crumbs: [
-      {
-        id: "catalog",
-        label: m.automation_automations({}, { locale }),
-        onSelect: () => undefined,
-      },
-    ],
-    crumb: view.name,
-    actions: (
-      <AutomationDetailActions
-        onEdit={onEdit}
-        onRunNow={() => undefined}
-        runNow={{ disabled: false, pending: false }}
-        view={view}
-      />
-    ),
-  };
-}
+import { CONTEXT, lateOrdersJob } from "./world";
 
 export function DetailPage({
   subject,
@@ -89,7 +48,7 @@ export function DetailPage({
   const locale = useLocale();
   const runs = useDraftCopy(subject === "job" ? JOB_RUNS : TRIGGER_RUNS);
   const [enabled, setEnabled] = useState(!off);
-  const { entity, view } = useSubject(subject, enabled);
+  const { entity, view } = useDetailSubject(subject, enabled);
   const ranAt = isoAgo(35);
 
   return (
