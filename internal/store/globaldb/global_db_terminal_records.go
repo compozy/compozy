@@ -45,7 +45,11 @@ func (g *SessionRepo) ReserveTerminalRun(ctx context.Context, r terminal.Record)
 		}
 		ready = string(data)
 	}
-	state := "none"
+	var window terminal.RelaunchWindow
+	if r.Window != nil {
+		window = *r.Window
+	}
+	state := terminal.RelaunchNone
 	if r.Relaunch != nil {
 		state = r.Relaunch.State
 	}
@@ -55,9 +59,9 @@ func (g *SessionRepo) ReserveTerminalRun(ctx context.Context, r terminal.Record)
 			ReadyJson:         ready,
 			ApprovedDigest:    r.ApprovedDigest,
 			Relaunch:          state,
-			RelaunchAttempts:  int64(r.Attempts),
-			RelaunchFirstAt:   restartTimestamp(r.FirstAttempt),
-			LostAt:            restartTimestamp(r.LostAt),
+			RelaunchAttempts:  int64(window.Attempts),
+			RelaunchFirstAt:   restartTimestamp(window.FirstAttempt),
+			LostAt:            restartTimestamp(window.LostAt),
 			TerminalID:        string(r.ID),
 			Run:               int64(r.Run),
 			WorkspaceID:       r.WorkspaceID,
@@ -299,55 +303,35 @@ func (g *SessionRepo) ListEndedTerminalRecords(
 		return nil, fmt.Errorf("store: list ended terminals: %w", err)
 	}
 	records := make([]terminal.Record, 0, len(rows))
-	for _, r := range rows {
+	for i := range rows {
+		r := &rows[i]
 		started, err := store.ParseTimestamp(r.StartedAt)
 		if err != nil {
 			return nil, err
 		}
-		var ended time.Time
-		if r.EndedAt != "" {
-			ended, err = store.ParseTimestamp(r.EndedAt)
-			if err != nil {
-				return nil, err
-			}
+		ended, err := terminalOptionalTime(r.EndedAt)
+		if err != nil {
+			return nil, err
 		}
-		var process time.Time
-		if r.ProcessStartedAt != "" {
-			process, err = store.ParseTimestamp(r.ProcessStartedAt)
-			if err != nil {
-				return nil, err
-			}
+		process, err := terminalOptionalTime(r.ProcessStartedAt)
+		if err != nil {
+			return nil, err
 		}
 		if r.Cols < 0 || r.Cols > 65535 || r.Rows < 0 || r.Rows > 65535 || r.SeqBase < 0 || r.SeqLimit < 0 ||
 			r.LastSeq < 0 {
 			return nil, errors.New("store: invalid terminal record")
 		}
-		var ready *terminal.ReadyCheck
-		if r.ReadyJson != "" {
-			if err := json.Unmarshal([]byte(r.ReadyJson), &ready); err != nil {
-				return nil, errors.New("store: invalid terminal readiness check")
-			}
+		ready, relaunch, err := terminalReadiness(r)
+		if err != nil {
+			return nil, err
 		}
-		var relaunch *terminal.RelaunchInfo
-		if r.Relaunch != "none" {
-			reason, process, _ := strings.Cut(r.RelaunchReason, ":")
-			relaunch = &terminal.RelaunchInfo{State: r.Relaunch, Reason: reason, Process: process}
-			if ready != nil {
-				relaunch.Port = ready.Port
-			}
+		first, err := terminalOptionalTime(r.RelaunchFirstAt)
+		if err != nil {
+			return nil, err
 		}
-		var first, lost time.Time
-		if r.RelaunchFirstAt != "" {
-			first, err = store.ParseTimestamp(r.RelaunchFirstAt)
-			if err != nil {
-				return nil, err
-			}
-		}
-		if r.LostAt != "" {
-			lost, err = store.ParseTimestamp(r.LostAt)
-			if err != nil {
-				return nil, err
-			}
+		lost, err := terminalOptionalTime(r.LostAt)
+		if err != nil {
+			return nil, err
 		}
 		records = append(records, terminal.Record{
 			ID:                terminal.ID(r.TerminalID),
@@ -382,7 +366,7 @@ func (g *SessionRepo) ListEndedTerminalRecords(
 			OutputRun:         int(r.OutputRun),
 			OutputClipped:     r.OutputClipped != 0,
 			Ready:             ready, ApprovedDigest: r.ApprovedDigest, Relaunch: relaunch,
-			Attempts: int(r.RelaunchAttempts), FirstAttempt: first, LostAt: lost,
+			Window:      &terminal.RelaunchWindow{Attempts: int(r.RelaunchAttempts), FirstAttempt: first, LostAt: lost},
 			Restartable: r.Restartable != 0,
 		})
 	}
@@ -426,4 +410,28 @@ func (g *SessionRepo) UpdateTerminalRelaunch(
 			}))
 		},
 	)
+}
+
+func terminalOptionalTime(value string) (time.Time, error) {
+	if value == "" {
+		return time.Time{}, nil
+	}
+	return store.ParseTimestamp(value)
+}
+func terminalReadiness(r *sqlcgen.ListEndedTerminalRecordsRow) (*terminal.ReadyCheck, *terminal.RelaunchInfo, error) {
+	var ready *terminal.ReadyCheck
+	if r.ReadyJson != "" {
+		if err := json.Unmarshal([]byte(r.ReadyJson), &ready); err != nil {
+			return nil, nil, errors.New("store: invalid terminal readiness check")
+		}
+	}
+	var relaunch *terminal.RelaunchInfo
+	if r.Relaunch != terminal.RelaunchNone {
+		reason, process, _ := strings.Cut(r.RelaunchReason, ":")
+		relaunch = &terminal.RelaunchInfo{State: r.Relaunch, Reason: reason, Process: process}
+		if ready != nil {
+			relaunch.Port = ready.Port
+		}
+	}
+	return ready, relaunch, nil
 }

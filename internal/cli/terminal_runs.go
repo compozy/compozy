@@ -92,7 +92,8 @@ func newTerminalRestartableCommand(deps commandDeps) *cobra.Command {
 	var workspace string
 	var on, off bool
 	command := &cobra.Command{Use: "restartable <terminal-id>", Short: "Set automatic restart for a terminal command",
-		Args: terminalArgs(cobra.ExactArgs(1)),
+		Example: "# Output example\ncompozy terminal restartable <terminal-id> --off",
+		Args:    terminalArgs(cobra.ExactArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if on == off {
 				return terminalInvalidRequest("specify --on or --off", nil)

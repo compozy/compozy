@@ -18,12 +18,17 @@ import (
 	"github.com/compozy/compozy/internal/retry"
 )
 
+const secretLaunchReason = "secret"
+
 type continuity struct {
-	records     RecordStore
-	instance    string
-	stopping    atomic.Bool
-	captureOnce sync.Once
-	scan        func(context.Context) (procutil.ProcessSnapshot, error)
+	relaunchPolicy RelaunchPolicy
+	cancelRelaunch context.CancelFunc
+	relaunchDone   chan struct{}
+	records        RecordStore
+	instance       string
+	stopping       atomic.Bool
+	captureOnce    sync.Once
+	scan           func(context.Context) (procutil.ProcessSnapshot, error)
 }
 
 func WithRecordStore(store RecordStore) Option {
@@ -71,12 +76,12 @@ func (r *Record) setLaunch(req launchRequest, declared map[string]string) {
 		redact.String(r.WorktreeID) != r.WorktreeID {
 		r.Cwd = redact.String(r.Cwd)
 		r.WorktreeID = redact.String(r.WorktreeID)
-		r.NotRunnableReason = "secret"
+		r.NotRunnableReason = secretLaunchReason
 		return
 	}
 	encoded, err := json.Marshal(req)
 	if err != nil || redact.ContainsRegisteredSecret(string(encoded)) {
-		r.NotRunnableReason = "secret"
+		r.NotRunnableReason = secretLaunchReason
 		return
 	}
 	r.LaunchJSON = string(encoded)
@@ -133,15 +138,7 @@ func (m *Service) reserveRecord(
 		State:      Launching,
 		StartedAt:  info.CreatedAt,
 	}
-	if o := info.Owner; o != nil {
-		r.SessionID, r.HomeSessionID = o.SessionID, o.HomeSessionID
-		switch o.OpenedBy {
-		case ActorKindRemoteAgent:
-			r.OwnerKind, r.OwnerRef = "remote", o.senderKey
-		case ActorKindAgent:
-			r.OwnerKind, r.OwnerRef = "session", o.SessionID
-		}
-	}
+	r.setOwner(info.Owner)
 	r.setLaunch(req, spec.Env)
 	if req.restartable && r.NotRunnableReason != "" {
 		return nil, restartSecret()
@@ -153,16 +150,8 @@ func (m *Service) reserveRecord(
 	if req.Shell {
 		r.Command = ""
 	}
-	if previous != nil {
-		if r.NotRunnableReason != "" {
-			return nil, unavailableRun(r.NotRunnableReason)
-		}
-		if previous.Cwd != r.Cwd || previous.WorkspaceID != info.WS || previous.ProfileID != info.ProfileID ||
-			previous.WorktreeID != r.WorktreeID {
-			return nil, unavailableRun("scope_changed")
-		}
-		info.Run = previous.Run + 1
-		r.SeqBase = previous.SeqLimit
+	if err := r.nextRun(info, previous); err != nil {
+		return nil, err
 	}
 	r.RunRef = info.ref()
 	r.SeqLimit = r.SeqBase + SequenceBlock
@@ -295,13 +284,54 @@ func (s *session) reserveOutput(n uint64) bool {
 }
 
 func (r *Record) startAttempt(previous Record) {
-	r.LostAt = previous.LostAt
-	r.Attempts, r.FirstAttempt = previous.Attempts+1, previous.FirstAttempt
-	if r.FirstAttempt.IsZero() || r.StartedAt.Sub(r.FirstAttempt) >= 10*time.Minute {
-		r.Attempts, r.FirstAttempt = 1, r.StartedAt
+	r.Window = &RelaunchWindow{LostAt: previous.Window.LostAt}
+	r.Window.Attempts, r.Window.FirstAttempt = previous.Window.Attempts+1, previous.Window.FirstAttempt
+	if r.Window.FirstAttempt.IsZero() || r.StartedAt.Sub(r.Window.FirstAttempt) >= 10*time.Minute {
+		r.Window.Attempts, r.Window.FirstAttempt = 1, r.StartedAt
 	}
 	r.Relaunch = &RelaunchInfo{State: RelaunchStarting}
 	if r.Ready != nil {
 		r.Relaunch.Port = r.Ready.Port
 	}
+}
+
+func (s *session) saveAttempt(info Info) Info {
+	ctx, cancel := boundedCleanupContext(s.ctx, processCleanupTimeout)
+	defer cancel()
+	if tail, ok := s.outputTail(ctx); ok {
+		if err := s.manager.records.SaveTerminalOutputTail(ctx, s.record.RunRef, tail); err != nil {
+			s.manager.logger.WarnContext(ctx, "terminal: cannot save failed start output", "terminal_id", info.ID)
+		}
+	}
+	if row, err := s.manager.lookupRecord(ctx, s.record.RunRef, false); err == nil && row.Run == info.Run {
+		return row.info()
+	}
+	return info
+}
+
+func (r *Record) setOwner(o *Owner) {
+	if o != nil {
+		r.SessionID, r.HomeSessionID = o.SessionID, o.HomeSessionID
+		switch o.OpenedBy {
+		case ActorKindRemoteAgent:
+			r.OwnerKind, r.OwnerRef = remoteOwnerKind, o.senderKey
+		case ActorKindAgent:
+			r.OwnerKind, r.OwnerRef = sessionOwnerKind, o.SessionID
+		}
+	}
+}
+
+func (r *Record) nextRun(info *Info, previous *Record) error {
+	if previous != nil {
+		if r.NotRunnableReason != "" {
+			return unavailableRun(r.NotRunnableReason)
+		}
+		if previous.Cwd != r.Cwd || previous.WorkspaceID != info.WS || previous.ProfileID != info.ProfileID ||
+			previous.WorktreeID != r.WorktreeID {
+			return unavailableRun("scope_changed")
+		}
+		info.Run = previous.Run + 1
+		r.SeqBase = previous.SeqLimit
+	}
+	return nil
 }

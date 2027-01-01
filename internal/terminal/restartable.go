@@ -56,7 +56,7 @@ func restartSecret() error {
 }
 
 func (m *Service) checkRestartable(ctx context.Context, r Record) error {
-	if r.NotRunnableReason == "secret" {
+	if r.NotRunnableReason == secretLaunchReason {
 		return restartSecret()
 	}
 	if r.NotRunnableReason != "" {

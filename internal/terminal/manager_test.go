@@ -29,6 +29,7 @@ import (
 	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/redact"
+	"github.com/compozy/compozy/internal/sessionprocess"
 	"github.com/compozy/compozy/internal/store"
 	terminalpty "github.com/compozy/compozy/internal/terminal/pty"
 	terminalwire "github.com/compozy/compozy/internal/terminal/wire"
@@ -7954,6 +7955,10 @@ type sequenceStore struct {
 	limit uint64
 }
 
+func (*sequenceStore) EndTerminalRuns(context.Context, string, EndReason, time.Time) ([]RunRef, error) {
+	return nil, nil
+}
+
 func (s *sequenceStore) ReserveTerminalRun(_ context.Context, r Record) error {
 	s.reserved = r
 	return nil
@@ -7966,4 +7971,236 @@ func (s *sequenceStore) AdvanceTerminalRun(_ context.Context, _ RunRef, from, to
 		return false, errors.New("storage busy")
 	}
 	return from == Live && to == Live && s.allow, nil
+}
+
+type relaunchTestStore struct {
+	RecordStore
+	row Record
+}
+
+func (*relaunchTestStore) LoadProcessObservations(context.Context) ([]sessionprocess.Observation, error) {
+	return nil, nil
+}
+
+func (db *relaunchTestStore) ListEndedTerminalRecords(context.Context, RecordScope) ([]Record, error) {
+	return []Record{db.row}, nil
+}
+func (db *relaunchTestStore) MarkTerminalRestartable(_ context.Context, ref RunRef, on bool) error {
+	if db.row.RunRef != ref {
+		return ErrNotFound
+	}
+	db.row.Restartable = on
+	if !on {
+		db.row.Relaunch = nil
+	}
+	return nil
+}
+func (db *relaunchTestStore) UpdateTerminalRelaunch(_ context.Context, ref RunRef, info RelaunchInfo) error {
+	if db.row.RunRef != ref {
+		return ErrNotFound
+	}
+	db.row.Relaunch = &info
+	return nil
+}
+func (db *relaunchTestStore) GetTerminalLaunch(context.Context, RunRef) (string, error) {
+	return db.row.LaunchJSON, nil
+}
+func (db *relaunchTestStore) EndTerminalRuns(context.Context, string, EndReason, time.Time) ([]RunRef, error) {
+	return nil, nil
+}
+
+func pendingTerminal(now time.Time) Record {
+	return Record{
+		ID: "term-012345abcdef", ProfileID: "profile-a", WorkspaceID: "workspace-a", Run: 1,
+		OwnerKind:   "operator",
+		State:       EndedState,
+		Restartable: true,
+		Relaunch:    &RelaunchInfo{State: RelaunchPending},
+		Window:      &RelaunchWindow{LostAt: now},
+		LaunchJSON:  `{"argv":["serve"]}`,
+		SeqLimit:    SequenceBlock,
+	}
+}
+
+func TestTerminalAutomaticRestart(t *testing.T) {
+	t.Parallel()
+	t.Run("Should refuse an unsafe switch and stale or agent requests [UT-060, UT-062]", func(t *testing.T) {
+		t.Parallel()
+		db := &relaunchTestStore{row: pendingTerminal(time.Now())}
+		m, starter, _ := newTestManager(t, DefaultSettings(), WithRecordStore(db))
+		ref := db.row.RunRef
+		actor := Actor{Kind: ActorKindHuman, ProfileID: ref.ProfileID}
+		if _, err := m.SetRestartable(
+			t.Context(),
+			ref,
+			actor,
+			false,
+		); err != nil || db.row.pending() ||
+			db.row.Restartable {
+			t.Fatalf("disable = %v", err)
+		}
+		db.row.NotRunnableReason = "secret"
+		if _, err := m.SetRestartable(t.Context(), ref, actor, true); err == nil {
+			t.Fatal("marked an unsafe command")
+		}
+		db.row.NotRunnableReason = ""
+		agent := Actor{Kind: ActorKindAgent, ProfileID: ref.ProfileID}
+		if _, err := m.SetRestartable(t.Context(), ref, agent, true); !errors.Is(err, ErrPolicyDenied) {
+			t.Fatalf("agent switch = %v", err)
+		}
+		ref.Run++
+		if _, err := m.SetRestartable(t.Context(), ref, actor, true); err == nil {
+			t.Fatal("accepted stale run")
+		}
+		m.resumeCommands(t.Context(), RelaunchBoot{})
+		if db.row.Restartable || starter.starts.Load() != 0 {
+			t.Fatal("operator opt-out was lost")
+		}
+	})
+	t.Run("Should stop blocked commands across boots [UT-061, UT-062]", func(t *testing.T) {
+		t.Parallel()
+		now := time.Now().UTC()
+		for _, tc := range []struct {
+			reason string
+			boot   RelaunchBoot
+			age    time.Duration
+		}{
+			{"operator_stop", RelaunchBoot{StoppedThrough: now}, 0}, {"crash_loop", RelaunchBoot{Paused: true}, 0},
+			{"expired", RelaunchBoot{}, 24*time.Hour + time.Minute}, {"disabled", RelaunchBoot{}, 0}, {"session_unavailable", RelaunchBoot{}, 0},
+		} {
+			db := &relaunchTestStore{row: pendingTerminal(now.Add(-tc.age))}
+			settings := DefaultSettings()
+			settings.Relaunch = tc.reason != "disabled"
+			if tc.reason == "session_unavailable" {
+				db.row.OwnerKind, db.row.SessionID = "session", "archived"
+			}
+			m, starter, root := newTestManager(
+				t,
+				settings,
+				WithRecordStore(db),
+				WithRelaunchPolicy(func(context.Context, RunRef, string) (RelaunchAuthority, error) {
+					return RelaunchAuthority{}, ErrSessionScope
+				}),
+			)
+			db.row.Cwd = root
+			m.resumeCommands(t.Context(), tc.boot)
+			m.resumeCommands(t.Context(), RelaunchBoot{})
+			if starter.starts.Load() != 0 || db.row.Relaunch.State != RelaunchStopped ||
+				db.row.Relaunch.Reason != tc.reason {
+				t.Fatalf("%s: %+v", tc.reason, db.row.Relaunch)
+			}
+		}
+	})
+	t.Run("Should reuse only an equal command and policy without a prompt [UT-066]", func(t *testing.T) {
+		t.Parallel()
+		policy := "ask"
+		m, starter, root := newTestManager(
+			t,
+			DefaultSettings(),
+			WithRelaunchPolicy(func(context.Context, RunRef, string) (RelaunchAuthority, error) {
+				return RelaunchAuthority{Agent: "worker", Policy: policy}, nil
+			}),
+		)
+		row := pendingTerminal(time.Now())
+		row.OwnerKind, row.SessionID = "session", "session"
+		req := ExecRequest{
+			Actor:       Actor{Kind: ActorKindAgent, SessionID: "session", ProfileID: row.ProfileID, ID: "worker"},
+			WS:          row.WorkspaceID,
+			Cwd:         root,
+			Restartable: true,
+			Command:     "serve",
+		}
+		check := func() error { return m.authorizeRelaunch(t.Context(), &req, DefaultSettings(), []string{root}) }
+		if err := check(); err != nil {
+			t.Fatal(err)
+		}
+		row.ApprovedDigest = req.approvedDigest
+		req.automatic, req.previous = true, &row
+		if err := check(); err != nil || req.Approval != "approved_once" {
+			t.Fatalf("same policy = %v", err)
+		}
+		req.Args = []string{"changed"}
+		if err := check(); !errors.Is(err, ErrApprovalRequired) {
+			t.Fatalf("changed arguments = %v", err)
+		}
+		req.Args = nil
+		policy = "updated"
+		if err := check(); !errors.Is(err, ErrApprovalRequired) || starter.starts.Load() != 0 {
+			t.Fatalf("changed policy = %v", err)
+		}
+	})
+	t.Run("Should charge a start once and delay only retries inside the window [UT-063]", func(t *testing.T) {
+		t.Parallel()
+		now := time.Now()
+		row := pendingTerminal(now)
+		for i, delay := range []time.Duration{5 * time.Second, 30 * time.Second, 0} {
+			next := Record{StartedAt: now.Add(time.Duration(i) * time.Minute)}
+			next.startAttempt(row)
+			next.EndedAt = next.StartedAt.Add(time.Second)
+			if next.Window.Attempts != i+1 || !next.Window.LostAt.Equal(now) || !next.Window.FirstAttempt.Equal(now) {
+				t.Fatalf("attempt %d: %+v", i+1, next.Window)
+			}
+			if delay > 0 && next.retryAt().Sub(next.EndedAt) != delay ||
+				delay == 0 && next.blockedBy(RelaunchBoot{}, next.EndedAt) != "attempt_limit" {
+				t.Fatalf("unexpected retry at %v", next.retryAt())
+			}
+			row = next
+		}
+		next := Record{StartedAt: now.Add(10 * time.Minute)}
+		next.startAttempt(row)
+		if next.Window.Attempts != 1 || !next.Window.FirstAttempt.Equal(next.StartedAt) ||
+			!next.Window.LostAt.Equal(now) {
+			t.Fatalf("renewed window: %+v", next.Window)
+		}
+	})
+	t.Run("Should refuse three incomplete scans with or without a port [IT-064]", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS == "windows" {
+			t.Skip("uses a kill-on-close job")
+		}
+		for _, port := range []int{0, 5173} {
+			db := &relaunchTestStore{row: pendingTerminal(time.Now())}
+			m, starter, root := newTestManager(t, DefaultSettings(), WithRecordStore(db))
+			db.row.Cwd = root
+			if port != 0 {
+				db.row.Ready = &ReadyCheck{Port: port}
+			}
+			scans := 0
+			m.scan = func(ctx context.Context) (procutil.ProcessSnapshot, error) {
+				scans++
+				interrupted, cancel := context.WithCancel(ctx)
+				cancel()
+				return procutil.ScanProcessesForExit(interrupted)
+			}
+			m.resumeCommands(t.Context(), RelaunchBoot{})
+			if scans != 3 || starter.starts.Load() != 0 || db.row.Relaunch.State != RelaunchStopped ||
+				db.row.Relaunch.Reason != previousUncertain ||
+				db.row.Relaunch.Port != port {
+				t.Fatalf("scans=%d starts=%d state=%+v", scans, starter.starts.Load(), db.row.Relaunch)
+			}
+		}
+	})
+	t.Run("Should keep a live command when the pattern times out [UT-064]", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			db := &relaunchTestStore{row: pendingTerminal(time.Now())}
+			db.row.Ready = &ReadyCheck{Pattern: "ready"}
+			m := &Service{events: NewNotifier(slog.Default()), now: time.Now}
+			m.records = db
+			item := &session{
+				manager: m,
+				record:  &db.row,
+				done:    make(chan struct{}),
+				ring:    NewRing(1024),
+				info:    db.row.info(),
+			}
+			item.info.State = terminalStateRunning
+			before := time.Now()
+			m.awaitReadiness(t.Context(), item)
+			if time.Since(before) != time.Minute || item.Info().State != terminalStateRunning ||
+				db.row.Relaunch.State != RelaunchUnconfirmed {
+				t.Fatalf("timeout=%v state=%+v", time.Since(before), item.Info())
+			}
+		})
+	})
 }

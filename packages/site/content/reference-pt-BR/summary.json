@@ -401,6 +401,7 @@
     "Create a support bundle": "Criar um pacote de suporte",
     "Get support bundle operation status": "Consultar o estado de uma operação de pacote de suporte",
     "Download a completed support bundle archive": "Baixar um pacote de suporte concluído",
+    "Set automatic restart for a terminal command": "Configurar a reinicialização automática de um comando do terminal",
     "Start the recorded command in the same terminal": "Iniciar o comando salvo no mesmo terminal",
     "Delete the ended terminal and its saved output": "Excluir o terminal encerrado e a saída salva",
     "List workspace terminals": "Listar terminais do workspace",

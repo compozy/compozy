@@ -63,6 +63,7 @@ type RemoteOwner struct {
 }
 
 type Actor struct {
+	relaunch       bool
 	RemoteVerified bool         `json:"-"`
 	TerminalRun    int          `json:"-"`
 	Source         *ActorSource `json:"-"`
@@ -124,6 +125,7 @@ type OutputShape struct {
 }
 
 type ExecResult struct {
+	started *session
 	// A fast command can exit before the caller looks up the published run.
 	relaunched                 *Info
 	BackgroundCleanupFailed    bool      `json:"background_cleanup_failed,omitzero"`

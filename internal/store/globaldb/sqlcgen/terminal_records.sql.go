@@ -69,6 +69,8 @@ UPDATE terminal_records SET state = 'ended', end_reason = ?1, ended_at = ?2,
     output_run = CASE WHEN relaunch = 'starting' THEN output_run ELSE run END,
     output_tail = CASE WHEN relaunch = 'starting' THEN output_tail ELSE NULL END,
     output_clipped = CASE WHEN relaunch = 'starting' THEN output_clipped ELSE 0 END,
+    relaunch_attempts = CASE WHEN relaunch = 'starting' THEN relaunch_attempts ELSE 0 END,
+    relaunch_first_at = CASE WHEN relaunch = 'starting' THEN relaunch_first_at ELSE '' END,
     lost_at = CASE WHEN relaunch = 'starting' THEN lost_at WHEN restartable THEN ?2 ELSE '' END,
     relaunch = CASE WHEN relaunch = 'starting' AND relaunch_attempts >= 3 THEN 'stopped'
         WHEN restartable THEN 'pending' ELSE 'none' END,
