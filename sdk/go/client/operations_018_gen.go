@@ -132,6 +132,16 @@ func (c *Client) GetHookRuns(ctx context.Context, params GetHookRunsParams) (*Ho
 	return &out, nil
 }
 
+// GetHostLimits Read the agent limits on this computer
+func (c *Client) GetHostLimits(ctx context.Context) (*HostLimitsResponse, error) {
+	path := "/api/host/limits"
+	var out HostLimitsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetHostResources Get the latest host resource sample
 func (c *Client) GetHostResources(ctx context.Context) (*HostResourcesResponse, error) {
 	path := "/api/host/resources"

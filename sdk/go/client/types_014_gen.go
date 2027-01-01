@@ -419,27 +419,22 @@ type HookRunsResponse struct {
 	Runs []HookRunPayload `json:"runs"`
 }
 
-// HostResourcesResponse is a daemon API value.
-type HostResourcesResponse struct {
-	CPUCount     int       `json:"cpu_count"`
-	CPUUtil      *float64  `json:"cpu_util"`
-	MemTotal     *uint64   `json:"mem_total"`
-	MemAvailable *uint64   `json:"mem_available"`
-	SampledAt    time.Time `json:"sampled_at"`
+// HostAgentSlots is a daemon API value.
+type HostAgentSlots struct {
+	Occupied    int    `json:"occupied"`
+	Limit       int    `json:"limit"`
+	LimitSource string `json:"limit_source"`
 }
 
-// HostedPeer is a daemon API value.
-type HostedPeer struct {
-	ComputerID ComputerID `json:"computer_id"`
-	Name       string     `json:"name"`
-	HostedURL  string     `json:"hosted_url"`
-}
-
-// HostedStatus is a daemon API value.
-type HostedStatus struct {
-	Enabled       bool    `json:"enabled"`
-	State         string  `json:"state"`
-	Hostname      *string `json:"hostname"`
-	Diagnosis     string  `json:"diagnosis,omitempty"`
-	DiagnosisCode string  `json:"diagnosis_code,omitempty"`
+// HostCapacityRequest is a daemon API value.
+type HostCapacityRequest struct {
+	RepositoryKey      string              `json:"repository_key"`
+	Profile            string              `json:"profile,omitempty"`
+	AgentName          string              `json:"agent_name,omitempty"`
+	Provider           string              `json:"provider,omitempty"`
+	Model              string              `json:"model,omitempty"`
+	Skills             []HostRequiredSkill `json:"skills,omitempty"`
+	MCPServers         []string            `json:"mcp_servers,omitempty"`
+	OptionalSkills     []string            `json:"optional_skills,omitempty"`
+	OptionalMCPServers []string            `json:"optional_mcp_servers,omitempty"`
 }

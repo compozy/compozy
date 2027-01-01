@@ -90,6 +90,11 @@ func registerSignedOutRoutes(api gin.IRouter, handlers *Handlers) {
 
 func registerDiagnosticRoutes(api gin.IRouter, handlers *Handlers) {
 	api.GET("/host/resources", handlers.GetHostResources)
+	api.GET("/host/limits", handlers.GetHostLimits)
+	api.PATCH("/host/limits", handlers.PatchHostLimits)
+	api.POST("/host/capacity", handlers.ReadHostCapacity)
+	api.POST("/host/reservations", handlers.ReserveHostSlot)
+	api.DELETE("/host/reservations/:id", handlers.ReleaseHostSlot)
 	api.GET("/doctor", handlers.GetDoctor)
 	api.GET("/drain", handlers.GetDrainStatus)
 	api.POST("/drain", handlers.DrainDaemon)

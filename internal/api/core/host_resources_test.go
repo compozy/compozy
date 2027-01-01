@@ -1,10 +1,20 @@
 package core
 
 import (
+	"context"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/compozy/compozy/internal/admission"
+	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/config"
+	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
+	"github.com/compozy/compozy/internal/modelcatalog"
+	"github.com/compozy/compozy/internal/providerusage"
+	"github.com/compozy/compozy/internal/settings"
+	"github.com/compozy/compozy/internal/skills"
+	"github.com/compozy/compozy/internal/workspace"
 )
 
 func TestHostResources(t *testing.T) {
@@ -28,4 +38,207 @@ func TestHostResources(t *testing.T) {
 			t.Fatalf("unsupported host resources = %+v, want nullable utilization and memory", resources)
 		}
 	})
+}
+
+func TestHostAgentLimits(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name string
+		cpus int
+		gib  uint64
+		want int
+	}{
+		{"Should cap 30 CPUs and 96 GiB at 12 (UT-001)", 30, 96, 12},
+		{"Should give 16 CPUs and 64 GiB eight slots (UT-001)", 16, 64, 8},
+		{"Should limit eight CPUs with eight GiB to two slots (UT-001)", 8, 8, 2},
+		{"Should keep one slot with four GiB (UT-001)", 2, 4, 1},
+		{"Should rely on CPUs with unknown memory (UT-001)", 16, 0, 8},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			result := hostLimits(tt.cpus, tt.gib<<30, 0, 0)
+			if result.Calculated != tt.want || result.Effective != tt.want || result.LimitSource != "calculated" {
+				t.Fatal(result)
+			}
+		})
+	}
+	t.Run("Should apply the hard limit after an override (UT-002)", func(t *testing.T) {
+		t.Parallel()
+		got := hostLimits(16, 64<<30, 12, 5)
+		if got.Configured != 12 || got.Calculated != 8 || got.MaxConcurrentAgents != 5 || got.Effective != 5 ||
+			got.LimitSource != "max_concurrent_agents" {
+			t.Fatal(got)
+		}
+	})
+}
+
+func TestHostCapacity(t *testing.T) {
+	t.Parallel()
+	t.Run("Should check only requested names and allow a provisional project skill (UT-037)", func(t *testing.T) {
+		t.Parallel()
+		ready := &settings.MCPServerRuntimeStatus{State: settings.MCPServerRuntimeStateReady}
+		servers := []settings.MCPServerItem{
+			{Name: "ok", CallableInSessions: true, RuntimeStatus: ready},
+			{Name: "disabled", Disabled: true, CallableInSessions: true, RuntimeStatus: ready},
+			{
+				Name:          "waiting",
+				Approval:      settings.MCPApprovalState{Required: true, State: "waiting"},
+				RuntimeStatus: ready,
+			},
+			{
+				Name:               "login",
+				CallableInSessions: true,
+				RuntimeStatus:      ready,
+				AuthStatus:         &mcpauth.Status{Status: mcpauth.StatusNeedsLogin},
+			},
+			{Name: "unknown", CallableInSessions: true},
+			{Name: "other", Disabled: true},
+		}
+		agent := &config.AgentDef{Skills: config.AgentSkillsConfig{Disabled: []string{"blocked"}}}
+		req := contract.HostCapacityRequest{
+			Skills: []contract.HostRequiredSkill{
+				{Name: "project", InCommit: true},
+				{Name: "source"},
+				{Name: "blocked", InCommit: true},
+				{Name: "inactive"},
+			},
+			MCPServers: []string{"ok", "disabled", "waiting", "login", "unknown", "absent"},
+		}
+		var result contract.HostCapacityResponse
+		hostToolAvailability(&req, agent, []*skills.Skill{{Meta: skills.SkillMeta{Name: "inactive"}}}, servers, &result)
+		want := []contract.HostMissingItem{
+			{
+				State: hostSkillMissing,
+				Name:  "source",
+			},
+			{State: hostSkillMissing, Name: "blocked"},
+			{State: hostSkillMissing, Name: "inactive"},
+			{
+				State: hostMCPMissing,
+				Name:  "disabled",
+			},
+			{State: hostMCPMissing, Name: "waiting"},
+			{State: hostMCPMissing, Name: "login"},
+			{State: hostMCPMissing, Name: "unknown"},
+			{State: hostMCPMissing, Name: "absent"},
+		}
+		if !slices.Equal(result.Missing, want) {
+			t.Fatalf("missing = %v, want %v", result.Missing, want)
+		}
+		result = contract.HostCapacityResponse{}
+		req = contract.HostCapacityRequest{
+			OptionalSkills:     []string{"project"},
+			OptionalMCPServers: []string{"login", "ok"},
+		}
+		hostToolAvailability(&req, agent, nil, servers, &result)
+		if len(result.Missing) != 0 || !slices.Equal(result.AbsentSkills, []string{"project"}) ||
+			!slices.Equal(result.AbsentMCPServers, []string{"login"}) {
+			t.Fatal(result)
+		}
+	})
+
+	t.Run("Should reject fallback models and omit uncertain accounts (UT-037)", func(t *testing.T) {
+		t.Parallel()
+		h := BaseHandlers{
+			ModelCatalog: &modelCatalogServiceSpy{
+				listModelsFn: func(_ context.Context, opts modelcatalog.ListOptions) ([]modelcatalog.Model, error) {
+					if opts.Refresh || !opts.SkipRefreshIfEmpty || opts.ExecutionContext.ProfileID != "pf" ||
+						opts.ExecutionContext.WorkspaceID != "ws" {
+						t.Fatal(opts)
+					}
+					return []modelcatalog.Model{
+						{ProviderID: "requested", ModelID: "fallback"},
+						{ProviderID: "other", ModelID: "model"},
+					}, nil
+				},
+			},
+			ProviderUsage: &providerUsageStubService{
+				envelope: providerusage.Envelope{
+					Enabled:   true,
+					ProfileID: "pf",
+					Targets: []providerusage.Snapshot{
+						{
+							ProviderID: "requested",
+							Status:     providerusage.StatusStale,
+							Account:    &providerusage.Account{Label: "private"},
+						},
+					},
+				},
+			},
+		}
+		if h.hostModelReady(t.Context(), "pf", "ws", "requested", "model") ||
+			!h.hostModelReady(t.Context(), "pf", "ws", "requested", "fallback") {
+			t.Fatal("model selection did not match the exact runtime")
+		}
+		if label := h.hostAccountLabel(t.Context(), "pf", "requested"); label != "" {
+			t.Fatal("stale account label")
+		}
+	})
+	t.Run("Should use the workspace profile and agent without a runtime probe (UT-037)", func(t *testing.T) {
+		t.Parallel()
+		cache := &hostCapacityCache{}
+		h := BaseHandlers{Settings: cache}
+		ws := &workspace.ResolvedWorkspace{
+			Workspace: workspace.Workspace{ID: "ws"},
+			Agents: []config.AgentDef{
+				{Name: "review", MCPServers: []config.MCPServer{{Name: "linear", Disabled: new(true)}}},
+			},
+		}
+		req := contract.HostCapacityRequest{AgentName: "review", MCPServers: []string{"linear"}}
+		result := contract.HostCapacityResponse{WorkspaceID: "ws"}
+		h.hostRuntime(t.Context(), &req, resolvedProfileReadScope{ProfileName: "work"}, ws, &result)
+		if !cache.request.CachedRuntimeStatus || cache.request.RefreshRuntimeStatus ||
+			cache.request.ProfileName != "work" ||
+			cache.request.WorkspaceID != "ws" ||
+			!slices.Contains(result.Missing, contract.HostMissingItem{State: hostMCPMissing, Name: "linear"}) {
+			t.Fatal(cache.request, result)
+		}
+	})
+	t.Run("Should distinguish unknown and pressured resources", func(t *testing.T) {
+		t.Parallel()
+		r := contract.HostResourcesResponse{Agents: contract.HostAgentSlots{Limit: 1}}
+		if hostResourceState(&r) != hostAvailable {
+			t.Fatal(r)
+		}
+		r.OnBattery = new(true)
+		if hostResourceState(&r) != "on_battery" {
+			t.Fatal(r)
+		}
+		r.OnBattery = nil
+		r.DiskAvailable = new(uint64(9_999_999_999))
+		if hostResourceState(&r) != "low_disk" {
+			t.Fatal(r)
+		}
+		r.DiskAvailable = new(uint64(10_000_000_000))
+		r.CPUUtil = new(0.95)
+		if hostResourceState(&r) != "cpu_busy" {
+			t.Fatal(r)
+		}
+		r.CPUUtil = nil
+		r.MemAvailable, r.MemTotal = new(uint64(5)), new(uint64(100))
+		if hostResourceState(&r) != "memory_busy" {
+			t.Fatal(r)
+		}
+	})
+}
+
+type hostCapacityCache struct {
+	SettingsService
+	request settings.CollectionRequest
+}
+
+func (s *hostCapacityCache) ListCollection(
+	_ context.Context,
+	req settings.CollectionRequest,
+) (settings.CollectionEnvelope, error) {
+	s.request = req
+	return settings.CollectionEnvelope{
+		MCPServers: []settings.MCPServerItem{
+			{
+				Name:               "linear",
+				CallableInSessions: true,
+				RuntimeStatus:      &settings.MCPServerRuntimeStatus{State: settings.MCPServerRuntimeStateReady},
+			},
+		},
+	}, nil
 }

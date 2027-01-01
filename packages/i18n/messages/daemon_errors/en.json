@@ -798,6 +798,7 @@
     "daemon_errors_preview_forbidden": "The preview cannot load this file.",
     "daemon_errors_remote_scope_required": "This device does not have the required access.",
     "daemon_errors_agent_has_instances": "This agent still has instances.",
+    "daemon_errors_automatic_limit_reached": "This computer has no free automatic slot. Select another computer or try again later.",
     "daemon_errors_computers_unavailable": "Computers are unavailable.",
     "daemon_errors_extension_unavailable": "The extension is unavailable.",
     "daemon_errors_extension_unavailable_detail_service": "session panel service is unavailable",

@@ -2094,6 +2094,13 @@
             "resource": "hooks",
             "app_access": "denied"
         },
+        "getHostLimits": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.computers.getHostLimits();",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.GetHostLimits(ctx)\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "computers",
+            "app_access": "denied"
+        },
         "getHostResources": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.diagnostics.getHostResources();",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.GetHostResources(ctx)\nif err != nil { return err }\nfmt.Println(result)",
@@ -3907,6 +3914,13 @@
             "resource": "computers",
             "app_access": "denied"
         },
+        "patchHostLimits": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.computers.patchHostLimits({ body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.PatchHostLimits(ctx, client.PatchHostLimitsRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "computers",
+            "app_access": "denied"
+        },
         "patchLocalComputer": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.computers.patchLocalComputer({ body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.PatchLocalComputer(ctx, client.PatchLocalComputerRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
@@ -4285,6 +4299,13 @@
             "resource": "sessions",
             "app_access": "allowed"
         },
+        "readHostCapacity": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.computers.readHostCapacity({ body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ReadHostCapacity(ctx, client.HostCapacityRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "computers",
+            "app_access": "denied"
+        },
         "readLoopExecutionResult": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.loops.readLoopExecutionResult({ path: { \"workspace_id\": \"workspace_id\", \"run_id\": \"run_id\", \"execution_id\": \"execution_id\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ReadLoopExecutionResult(ctx, client.ReadLoopExecutionResultParams{WorkspaceID: \"workspace_id\", RunID: \"run_id\", ExecutionID: \"execution_id\"})\nif err != nil { return err }\nfmt.Println(result)",
@@ -4500,6 +4521,13 @@
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ReleaseCheckout(ctx, client.ReleaseCheckoutParams{SessionID: \"session_id\"}, client.ReleaseCheckoutRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "sessions",
+            "app_access": "denied"
+        },
+        "releaseHostSlot": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.computers.releaseHostSlot({ path: { \"id\": \"id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nerr = c.ReleaseHostSlot(ctx, client.ReleaseHostSlotParams{ID: \"id\"})\nif err != nil { return err }",
+            "kind": "json",
+            "resource": "computers",
             "app_access": "denied"
         },
         "reloadDevExtension": {
@@ -4718,6 +4746,13 @@
             "kind": "json",
             "resource": "loops",
             "app_access": "allowed"
+        },
+        "reserveHostSlot": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.computers.reserveHostSlot({ body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ReserveHostSlot(ctx, client.HostReservationRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "computers",
+            "app_access": "denied"
         },
         "resetCmdPalettePersonalization": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.cmdPalette.resetCmdPalettePersonalization({ query: { \"workspace\": \"workspace\" } });",

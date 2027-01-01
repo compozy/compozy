@@ -343,6 +343,8 @@ type CreateSessionFolderRequest struct {
 
 // CreateSessionRequest is a daemon API value.
 type CreateSessionRequest struct {
+	ReservationID     string                     `json:"reservation_id,omitempty"`
+	Placed            *SessionPlacementInput     `json:"placed,omitzero"`
 	Computer          string                     `json:"computer,omitempty"`
 	ProjectComputerID ComputerID                 `json:"project_computer_id,omitempty"`
 	Scope             string                     `json:"scope,omitempty"`

@@ -155,6 +155,9 @@ describe("SessionCreateDialog Auto placement & local execution off (US-014, US-0
     });
     vi.spyOn(computersApi, "fetchHostResources").mockResolvedValue({
       cpu_count: 12,
+      agents: { occupied: 0, limit: 6, limit_source: "calculated" },
+      on_battery: null,
+      disk_available: null,
       cpu_util: 0.2,
       mem_total: 32_000_000_000,
       mem_available: 20_000_000_000,
@@ -230,6 +233,9 @@ describe("SessionCreateDialog Auto placement & local execution off (US-014, US-0
     });
     vi.spyOn(computersApi, "fetchHostResources").mockResolvedValue({
       cpu_count: 12,
+      agents: { occupied: 0, limit: 6, limit_source: "calculated" },
+      on_battery: null,
+      disk_available: null,
       cpu_util: 0.2,
       mem_total: 32_000_000_000,
       mem_available: 20_000_000_000,

@@ -648,6 +648,7 @@ func TestAppAccessPolicy(t *testing.T) {
 			"getHookEvents",
 			"getHookRuns",
 			"getHostResources",
+			"getHostLimits", "patchHostLimits", "readHostCapacity", "reserveHostSlot", "releaseHostSlot",
 			"getMarketplaceCatalogEntry",
 			"getObserveOverview",
 			"getOnboardingStatus",

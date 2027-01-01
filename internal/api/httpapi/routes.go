@@ -63,7 +63,13 @@ func RegisterRoutes(router gin.IRouter, handlers *Handlers) {
 }
 
 func registerStatusRoutes(api operatorRouteGroups, handlers *Handlers) {
-	api.group("/host", remoteproto.ScopeSessions).GET("/resources", handlers.GetHostResources)
+	host := api.group("/host", remoteproto.ScopeSessions)
+	host.GET("/resources", handlers.GetHostResources)
+	host.GET("/limits", handlers.GetHostLimits)
+	host.POST("/capacity", handlers.ReadHostCapacity)
+	host.POST("/reservations", handlers.ReserveHostSlot)
+	host.DELETE("/reservations/:id", handlers.ReleaseHostSlot)
+	api.group("/host", remoteproto.ScopeSettings).PATCH("/limits", handlers.privilegedMutationGuard(), handlers.PatchHostLimits)
 	diagnostics := api.group("", remoteproto.ScopeSettings)
 	diagnostics.GET("/doctor", handlers.GetDoctor)
 	privileged := handlers.privilegedMutationGuard()

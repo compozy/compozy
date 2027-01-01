@@ -67,7 +67,7 @@ func computerOperations() []OperationSpec {
 		forget,
 		stream,
 		placement,
-	}, computerSetupOperations()...)
+	}, append(computerSetupOperations(), hostCapacityOperations()...)...)
 }
 
 func computerSetupOperations() []OperationSpec {

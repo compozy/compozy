@@ -130,12 +130,12 @@ func (h *BaseHandlers) samplePlacementCandidate(
 		return
 	}
 	if c.ComputerID == computers.LocalID {
-		c.Resources = computers.ResourceSample(h.hostResourceSample())
+		c.Resources = placementResourceSample(h.hostResourceSample(ctx))
 		return
 	}
 	var sample contract.HostResourcesResponse
 	if err := h.readPlacementComputer(ctx, c.ComputerID, contract.HostResourcesPath, &sample); err == nil {
-		c.Resources = computers.ResourceSample(sample)
+		c.Resources = placementResourceSample(sample)
 	}
 }
 
@@ -189,4 +189,14 @@ func (h *BaseHandlers) readPlacementComputer(
 		return fmt.Errorf("computer placement probe: HTTP %d", response.StatusCode)
 	}
 	return json.UnmarshalRead(http.MaxBytesReader(nil, response.Body, maxComputerResponseBytes), out)
+}
+
+func placementResourceSample(sample contract.HostResourcesResponse) computers.ResourceSample {
+	return computers.ResourceSample{
+		CPUCount:     sample.CPUCount,
+		CPUUtil:      sample.CPUUtil,
+		MemTotal:     sample.MemTotal,
+		MemAvailable: sample.MemAvailable,
+		SampledAt:    sample.SampledAt,
+	}
 }

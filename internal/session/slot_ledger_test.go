@@ -44,7 +44,10 @@ func TestSlotLedger(t *testing.T) {
 							results <- fmt.Errorf("start count = %d", got)
 							return
 						}
-						_, err = m.Create(admission.WithBackgroundWork(ctx), &CreateOpts{AgentName: "coder", Workspace: h.workspaceID})
+						_, err = m.Create(
+							admission.WithBackgroundWork(ctx),
+							&CreateOpts{AgentName: "coder", Workspace: h.workspaceID},
+						)
 					}
 					results <- err
 				}()
@@ -139,25 +142,28 @@ func TestSlotLedger(t *testing.T) {
 		}
 	})
 
-	t.Run("Should exclude waiting parents only from automatic admission and allow all_full (UT-051)", func(t *testing.T) {
-		t.Parallel()
-		m := &Manager{now: time.Now, agentLimit: newAgentLimit(2), sessions: map[string]*Session{
-			"parent": {ID: "parent", State: StateActive, currentTurnID: "turn"},
-		}}
-		end := m.TrackSlotWait("parent")
-		if m.OccupiedSlots() != 0 || m.workingAgents("") != 1 {
-			t.Fatal("incorrect wait count")
-		}
-		end()
-		for _, owner := range []string{"local", "device:controller"} {
-			_, release, err := m.BeginSlot(t.Context(), owner, "", 1)
-			if err != nil {
-				t.Fatal(err)
+	t.Run(
+		"Should exclude waiting parents only from automatic admission and allow all_full (UT-051)",
+		func(t *testing.T) {
+			t.Parallel()
+			m := &Manager{now: time.Now, agentLimit: newAgentLimit(2), sessions: map[string]*Session{
+				"parent": {ID: "parent", State: StateActive, currentTurnID: "turn"},
+			}}
+			end := m.TrackSlotWait("parent")
+			if m.OccupiedSlots() != 0 || m.workingAgents("") != 1 {
+				t.Fatal("incorrect wait count")
 			}
-			if m.OccupiedSlots() != 2 || m.AgentSlotAvailable() {
-				t.Fatal("all_full bypassed the hard count")
+			end()
+			for _, owner := range []string{"local", "device:controller"} {
+				_, release, err := m.BeginSlot(t.Context(), owner, "", 1)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if m.OccupiedSlots() != 2 || m.AgentSlotAvailable() {
+					t.Fatal("all_full bypassed the hard count")
+				}
+				release()
 			}
-			release()
-		}
-	})
+		},
+	)
 }

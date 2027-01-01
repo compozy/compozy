@@ -545,3 +545,70 @@ func cliComputerStatus(t *testing.T, home string) contract.Computer {
 	}
 	return status
 }
+
+func TestHostSlotOwnership(t *testing.T) {
+	t.Parallel()
+	t.Run("Should apply host limits and bind a reservation to the verified controller (IT-022)", func(t *testing.T) {
+		t.Parallel()
+		f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
+		root := t.TempDir()
+		host, _ := startSessionComputer(t, f, filepath.Join(root, "host"), true)
+		id := linkSessionComputer(t, host)
+		first, _ := startComputerController(t, f, filepath.Join(root, "first"), registryTestEmail, nil)
+		addAccountComputer(t, first, id)
+		waitComputerRoute(t, first, id, remoteproto.RouteDirect)
+		limits := bridgeAPI(id, contract.HostLimitsPath)
+		patch := contract.PatchHostLimitsRequest{AutomaticLimit: new(1)}
+		first.uds(t, http.MethodPatch, limits, patch).expect(t, http.StatusOK, `"effective":1`)
+		host.uds(t, http.MethodGet, contract.HostLimitsPath, nil).expect(t, http.StatusOK, `"configured":1`)
+		paths, err := config.ResolveHomePathsFrom(host.home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var saved config.Config
+		if err := config.ApplyConfigOverlayFile(
+			paths.ConfigFile,
+			&saved,
+		); err != nil ||
+			saved.Computers.AutomaticLimit != 1 {
+			t.Fatalf("saved automatic limit = %d, error = %v", saved.Computers.AutomaticLimit, err)
+		}
+		first.uds(t, http.MethodGet, bridgeAPI(id, contract.ComputersPath), nil).
+			expect(t, http.StatusNotFound, "route_not_remote")
+		second, _ := startConfiguredDaemonAccount(t, f, filepath.Join(root, "second"), daemonAccountBoot{})
+		progress := second.stream(t, contract.AccountSignInEventsPath, "")
+		device := signInAccountDevice(t, f, second, progress, registryTestEmail).Device.ID
+		progress.cancel()
+		grantLiveComponentScope(t, host, id, remoteproto.DeviceID(device))
+		addAccountComputer(t, second, id)
+		waitComputerRoute(t, second, id, remoteproto.RouteDirect)
+		expectSettingsScopeDenied(
+			t,
+			second.uds(t, http.MethodPatch, limits, contract.PatchHostLimitsRequest{AutomaticLimit: new(2)}),
+		)
+		second.uds(t, http.MethodGet, limits, nil).expect(t, http.StatusOK, `"effective":1`)
+		capacity := bridgeAPI(id, contract.HostCapacityPath)
+		second.uds(t, http.MethodPost, capacity, contract.HostCapacityRequest{RepositoryKey: "missing"}).
+			expect(t, http.StatusOK, "project_not_found")
+		reserve := bridgeAPI(id, contract.HostReservationsPath)
+		request := contract.HostReservationRequest{RequestID: "one"}
+		reply := first.uds(t, http.MethodPost, reserve, request)
+		reply.expect(t, http.StatusCreated, "reservation_id")
+		grant := authJSON[contract.HostReservationResponse](t, reply)
+		first.uds(t, http.MethodPost, reserve, request).expect(t, http.StatusCreated, grant.ReservationID)
+		second.uds(t, http.MethodPost, reserve, request).expect(t, http.StatusConflict, "automatic_limit_reached")
+		release := reserve + "/" + grant.ReservationID
+		second.uds(t, http.MethodDelete, release, nil).expect(t, http.StatusForbidden, "computer_placement_denied")
+		create := contract.CreateSessionRequest{
+			Scope:          "user",
+			AgentName:      computerFixtureAgent,
+			ReservationID:  grant.ReservationID,
+			IdempotencyKey: "placed-once",
+		}
+		sessions := bridgeAPI(id, controllerSessions)
+		second.uds(t, http.MethodPost, sessions, create).expect(t, http.StatusForbidden, "computer_placement_denied")
+		first.uds(t, http.MethodPost, sessions, create).expect(t, http.StatusCreated, "session")
+		host.uds(t, http.MethodGet, contract.HostResourcesPath, nil).expect(t, http.StatusOK, `"occupied":1`)
+		first.uds(t, http.MethodDelete, release, nil).expect(t, http.StatusForbidden, "computer_placement_denied")
+	})
+}

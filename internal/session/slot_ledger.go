@@ -73,7 +73,8 @@ func (m *Manager) RestoreSlot(grant SlotGrant) error {
 	l := m.agentLimit
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if grant.ID == "" || grant.Owner == "" || grant.RequestID == "" || grant.Attempt < 0 || !m.now().Before(grant.ExpiresAt) {
+	if grant.ID == "" || grant.Owner == "" || grant.RequestID == "" || grant.Attempt < 0 ||
+		!m.now().Before(grant.ExpiresAt) {
 		return ErrSlotReservation
 	}
 	for _, current := range l.grants {
@@ -118,7 +119,11 @@ func (m *Manager) BeginSlot(ctx context.Context, owner, id string, limit int) (c
 		return nil, nil, err
 	}
 	if id == "" {
-		admitted, release, err := m.holdAgentSlot(ctx, spawnAgentLimitWait, func() error { return m.checkSessionCreationAdmission(ctx) })
+		admitted, release, err := m.holdAgentSlot(
+			ctx,
+			spawnAgentLimitWait,
+			func() error { return m.checkSessionCreationAdmission(ctx) },
+		)
 		if err != nil {
 			return nil, nil, err
 		}

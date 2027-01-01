@@ -144,6 +144,9 @@ export const computersHandlers = [
   http.get("/api/host/resources", () =>
     HttpResponse.json({
       cpu_count: 8,
+      agents: { occupied: 0, limit: 4, limit_source: "calculated" },
+      on_battery: null,
+      disk_available: null,
       cpu_util: 0.22,
       mem_total: 32 * 1024 * 1024 * 1024,
       mem_available: 18 * 1024 * 1024 * 1024,
@@ -153,6 +156,9 @@ export const computersHandlers = [
   http.get("/c/:computerId/api/host/resources", () =>
     HttpResponse.json({
       cpu_count: 16,
+      agents: { occupied: 0, limit: 8, limit_source: "calculated" },
+      on_battery: null,
+      disk_available: null,
       cpu_util: 0.18,
       mem_total: 64 * 1024 * 1024 * 1024,
       mem_available: 42 * 1024 * 1024 * 1024,

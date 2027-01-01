@@ -798,6 +798,7 @@
     "daemon_errors_preview_forbidden": "A prévia não pode carregar este arquivo.",
     "daemon_errors_remote_scope_required": "Este dispositivo não tem a permissão necessária.",
     "daemon_errors_agent_has_instances": "Este agente ainda tem instâncias.",
+    "daemon_errors_automatic_limit_reached": "Este computador não tem vagas para seleção automática. Selecione outro computador ou tente novamente mais tarde.",
     "daemon_errors_computers_unavailable": "Os computadores estão indisponíveis.",
     "daemon_errors_extension_unavailable": "A extensão está indisponível.",
     "daemon_errors_extension_unavailable_detail_service": "O serviço de painéis da sessão está indisponível.",

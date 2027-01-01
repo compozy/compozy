@@ -135,6 +135,9 @@ describe("LoadBalancingSection (US-015)", () => {
     const fresh = toHostLoadView(
       {
         cpu_count: 8,
+        agents: { occupied: 0, limit: 4, limit_source: "calculated" },
+        on_battery: null,
+        disk_available: null,
         cpu_util: 0.25,
         mem_total: 16_000_000_000,
         mem_available: 8_000_000_000,
@@ -152,6 +155,9 @@ describe("LoadBalancingSection (US-015)", () => {
     const stale = toHostLoadView(
       {
         cpu_count: 8,
+        agents: { occupied: 0, limit: 4, limit_source: "calculated" },
+        on_battery: null,
+        disk_available: null,
         cpu_util: 0.25,
         mem_total: 16_000_000_000,
         mem_available: 8_000_000_000,
@@ -165,6 +171,9 @@ describe("LoadBalancingSection (US-015)", () => {
       toHostLoadView(
         {
           cpu_count: 8,
+          agents: { occupied: 0, limit: 4, limit_source: "calculated" },
+          on_battery: null,
+          disk_available: null,
           cpu_util: null,
           mem_total: 16_000_000_000,
           mem_available: 8_000_000_000,
