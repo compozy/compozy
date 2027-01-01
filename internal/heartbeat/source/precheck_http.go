@@ -20,7 +20,7 @@ type responseState struct {
 
 func (r *PrecheckReader) readHTTP(ctx context.Context, req Request, p httpParams) (Result, error) {
 	if r.Get == nil {
-		return Result{}, Failure("source_kind_unavailable", "the HTTP reader is unavailable")
+		return Result{}, Failure(precheckUnavailable, "the HTTP reader is unavailable")
 	}
 	var last responseState
 	if err := readState(req.State, &last); err != nil {
@@ -28,7 +28,7 @@ func (r *PrecheckReader) readHTTP(ctx context.Context, req Request, p httpParams
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, p.URL, nil)
 	if err != nil {
-		return Result{}, Failure("source_params_invalid", "invalid precheck URL")
+		return Result{}, Failure(precheckInvalidParams, "invalid precheck URL")
 	}
 	if last.ETag != "" {
 		request.Header.Set("If-None-Match", last.ETag)
@@ -85,7 +85,8 @@ func responseResult(title string, body []byte, last, next responseState) (Result
 		if utf8.Valid(body) {
 			item.Summary = SanitizeText(string(body), 1024)
 		}
-		if len(body) <= 2048 && jsontext.Value(body).Kind() == jsontext.KindBeginObject && jsontext.Value(body).IsValid() {
+		if len(body) <= 2048 && jsontext.Value(body).Kind() == jsontext.KindBeginObject &&
+			jsontext.Value(body).IsValid() {
 			item.Attributes = bytes.Clone(body)
 		}
 		result.Items = append(result.Items, item)
