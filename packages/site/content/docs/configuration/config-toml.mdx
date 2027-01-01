@@ -919,6 +919,10 @@ It releases the request 15 seconds after the last turn. The `always` mode keeps 
 The display can turn off. Closing a laptop lid or forcing sleep can still suspend the computer.
 Check `compozy daemon status -o json` for `keep_awake_active`. Linux needs `systemd-inhibit` and permission from the host.
 
+Set `daemon.restart.ask_after` in the home configuration to change how often CompozyOS asks about a pending restart or update.
+The default is `"1h"`. Use a duration from `"5m"` through `"24h"`. Restart the daemon to apply the change.
+The interval controls the question only. A missing answer never forces a restart.
+
 `shutdown_grace` defaults to `"30s"` and accepts durations from `"0s"` through `"5m"`.
 On a requested restart it gives admitted turns time to finish before CompozyOS records interruptions
 and stops provider processes concurrently. That wait is the smaller of `shutdown_grace` and 5 seconds,
