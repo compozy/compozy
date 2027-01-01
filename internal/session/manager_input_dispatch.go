@@ -202,6 +202,7 @@ func (m *Manager) dispatchQueuedInput(
 		m.handleQueuedInputDispatchError(session, target, entry, req, err)
 		return
 	}
+
 	if service := m.ReplyWatches(); service != nil {
 		service.OnSteerResolved(m.fallbackLifecycleContext(), target, entry.originalMessageID())
 		for index := range entry.batch {
@@ -349,6 +350,10 @@ func (m *Manager) handleQueuedInputDispatchError(
 	if err := m.inputQueue.MarkFailed(ctx, target, entry.id, summary); err != nil {
 		m.sessionLogger(session).Warn("session: mark queued input failed", "entry_id", entry.id, "error", err)
 	}
+	if req.meta.Synthetic != nil && req.meta.Synthetic.Kind == restartContinuationKind {
+		meta := session.Meta()
+		m.publishRestartChange(&meta)
+	}
 	if service := m.ReplyWatches(); service != nil {
 		service.OnSteerResolved(ctx, target, entry.originalMessageID())
 		for index := range entry.batch {
@@ -411,6 +416,10 @@ func (m *Manager) acceptQueuedInputEntry(
 }
 
 func (m *Manager) emitQueuedInputAccepted(session *Session, entry queuedInput, turnID string) {
+	if strings.HasPrefix(entry.messageID, "interruption:") {
+		meta := session.Meta()
+		m.publishRestartChange(&meta)
+	}
 	if entry.quotaWait != nil {
 		// The first output can arrive before the sent receipt, and its refresh still reads a pending wait.
 		m.refreshQuotaWaitSession(m.fallbackLifecycleContext(), session)

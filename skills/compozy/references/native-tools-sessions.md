@@ -20,6 +20,15 @@ Session tools: `compozy__session_list`, `compozy__session_create`, `compozy__ses
 `compozy__session_search` reads one session that you know. `compozy__session_search_all` finds the session.
 Read **Find a past conversation** in `references/runtime-operations-session-history.md` for the query language and the limits.
 
+## Interrupted turns
+
+Read `restart` on the session before you request a continuation. A daemon stop can leave the session idle.
+When `restart.state` is `continuing`, wait for the queued turn. When it is `interrupted`, check `reason`.
+Use `compozy__session_continue_interrupted` with `session_id` and the current `interruption_id`.
+An agent can override only `interruption_too_old` and `attempt_limit`. The session access rules still apply.
+If the call returns `stale_interruption`, read the session again. Do not substitute a newer ID without checking the turn.
+An operator message supersedes the queued continuation. Check previous tool results before you repeat an action.
+
 ## Paged Session Reads
 
 Session reads are paged. `compozy__session_events` returns the newest 50 events and

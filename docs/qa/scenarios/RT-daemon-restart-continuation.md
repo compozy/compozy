@@ -335,6 +335,17 @@ these rules.
 4. On Linux, restart the documented system unit through the CLI. Verify that systemd owns the replacement PID.
 5. Stop that unit with systemctl. Verify that the daemon stays stopped.
 
+## Session status and Continue
+
+1. In the isolated home, stop the daemon during a turn. Start the daemon twice.
+2. Compare the session on HTTP, UDS and the native session tool. Verify `operator_stop` and the same interruption ID.
+3. Check a released idle session, an unseen result and a manually canceled session. Expect idle, done and stopped.
+4. Request Continue twice with the same interruption ID. Verify one queued continuation and one provider turn.
+5. Repeat with new operator input before dispatch. Verify that only the operator message runs and includes the interruption notice.
+6. Remove the project directory in the lab. Check `directory_missing`. Restore the directory and verify that Continue becomes available.
+7. Verify that an agent cannot override an operator stop. Verify that a stale ID leaves the current interruption unchanged.
+8. Check that a wait stays open during recovery. Confirm that a released target satisfies idle after its runnable queue drains.
+
 ## Restart impact and idle scheduling
 
 1. Start a turn, a build in an unmarked terminal and a timer. Run `compozy daemon restart --dry-run -o json`.

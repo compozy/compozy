@@ -292,3 +292,26 @@ const STATE_BADGE_FALLBACK: Record<SessionState, SessionBadgeToken> = {
 export function sessionBadgeOf(session: Pick<SessionPayload, "badge" | "state">): string {
   return session.badge || STATE_BADGE_FALLBACK[session.state];
 }
+
+type SignalSource = Pick<SessionPayload, "badge" | "state"> &
+  Partial<Pick<SessionPayload, "waiting_on" | "restart">>;
+
+/** True when a restart stopped the turn of this session and nothing continued it yet. */
+export function isInterruptedByRestart(
+  session: Partial<Pick<SessionPayload, "badge" | "restart">>
+): boolean {
+  return session.badge === "needs-attention" && session.restart?.state === "interrupted";
+}
+
+/** The signal of a session. After a restart, its word says what the restart did to the turn. */
+export function sessionSignal(
+  session: SignalSource,
+  locale: Locale = getLocale()
+): SessionBadgeSignal {
+  const signal = sessionBadgeSignal(sessionBadgeOf(session), session.waiting_on, locale);
+  if (isInterruptedByRestart(session))
+    return { ...signal, displayLabel: m.session_status_interrupted({}, { locale }) };
+  if (signal.label === "waiting" && session.restart?.state === "continuing")
+    return { ...signal, displayLabel: m.session_status_restart_continuing({}, { locale }) };
+  return signal;
+}

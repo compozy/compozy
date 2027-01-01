@@ -87,9 +87,35 @@ func (d *Daemon) recordBoot(ctx context.Context, state *bootState, db *globaldb.
 	}
 
 	now := d.currentTime().UTC()
+	kind := "system"
+	switch {
+	case h.Exit == operatorExit:
+		kind = "operator_stop"
+	case h.Exit == plannedExit || d.bootRestartOperationID() != "":
+		kind = "planned"
+	case h.PID != 0 && h.Exit == "":
+		kind = "crash"
+	}
 	state.restartBootAt = now
 	state.restartPaused = h.begin(now, Info{PID: d.pid(), StartedAt: state.startedAt}, d.bootRestartOperationID() != "")
 	if err := h.save(ctx, db, ""); err != nil {
+		return err
+	}
+	state.restartID, err = store.NewID("rst")
+	if err != nil {
+		return err
+	}
+	if err := db.OpenRestart(ctx, store.DaemonRestart{ID: state.restartID, Kind: kind, LastSeenAt: now}); err != nil {
+		return err
+	}
+	pause := ""
+	if state.restartPaused {
+		pause = "crash_loop"
+	}
+	if kind == "operator_stop" {
+		pause = "operator_stop"
+	}
+	if err := db.AttachRestartInterruptions(ctx, state.restartID, pause); err != nil {
 		return err
 	}
 	if err := RemoveInfo(path); err != nil {

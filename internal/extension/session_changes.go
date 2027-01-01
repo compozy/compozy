@@ -3,7 +3,7 @@ package extensionpkg
 import (
 	"cmp"
 	"context"
-	"log/slog"
+
 	"maps"
 	"slices"
 
@@ -129,9 +129,7 @@ func (m *Manager) deliverSessionChange(ctx context.Context, reader SessionChange
 		if err != nil {
 			m.logger.DebugContext(ctx, "extension: read latest session turn", "session_id", info.ID, "error", err)
 		}
-		frame.Activity, frame.LastProviderError = shutdownActivity(
-			ctx, reader, info, frame.Activity, frame.LastProviderError,
-		)
+
 	}
 	if err := sender.Notify(ctx, string(method), frame); err != nil {
 		m.logger.DebugContext(ctx, "extension: send session notice", "session_id", info.ID, "error", err)
@@ -141,6 +139,7 @@ func (m *Manager) deliverSessionChange(ctx context.Context, reader SessionChange
 func sessionChangeSnapshot(info *session.Info, revision int64, deleted bool) contract.SessionChangedNotification {
 	frame := contract.SessionChangedNotification{
 		SessionID:   info.ID,
+		Restart:     info.Restart,
 		WorkspaceID: info.WorkspaceID,
 		Revision:    revision,
 		Activity:    sessionActivityIdle,
@@ -161,6 +160,8 @@ func sessionChangeSnapshot(info *session.Info, revision int64, deleted bool) con
 	case info.Failure != nil && info.Failure.Kind != store.FailureCanceled:
 		frame.Activity = sessionActivityFailed
 		frame.LastProviderError = cmp.Or(string(info.Failure.ReasonCode), string(info.Failure.Kind))
+	case info.Restart != nil:
+		frame.Activity, frame.LastProviderError = restartActivity(info.Restart)
 	case info.State == session.StateStopped || info.State == session.StateStopping:
 		frame.Activity = sessionActivityStopped
 	case info.Prompting:
@@ -169,28 +170,13 @@ func sessionChangeSnapshot(info *session.Info, revision int64, deleted bool) con
 	return frame
 }
 
-type sessionEventReader interface {
-	Events(context.Context, string, store.EventQuery) ([]store.SessionEvent, error)
-}
-
-func shutdownActivity(
-	ctx context.Context, reader sessionEventReader, info *session.Info, activity, providerError string,
-) (string, string) {
-	if info.State != session.StateStopped || info.StopReason != store.StopShutdown || info.StopActor != "daemon" {
-		return activity, providerError
-	}
-	outcome, err := session.ReadShutdownOutcome(ctx, reader, info.ID)
-	if err != nil {
-		if ctx.Err() == nil {
-			slog.WarnContext(ctx, "extension: read shutdown outcome", "session_id", info.ID, "error", err)
-		}
-		return activity, providerError
-	}
-	if outcome.Refusal != "" {
-		return sessionActivityFailed, "restart_refused:" + outcome.Refusal
-	}
-	if !outcome.Pending && !outcome.Continued && activity == sessionActivityStopped {
+func restartActivity(status *session.RestartStatus) (string, string) {
+	switch status.State {
+	case session.RestartStateInterrupted:
+		return sessionActivityFailed, status.Reason
+	case session.RestartStateContinuing:
+		return "working", ""
+	default:
 		return sessionActivityIdle, ""
 	}
-	return activity, providerError
 }

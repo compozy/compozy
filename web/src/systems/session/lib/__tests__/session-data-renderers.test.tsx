@@ -1,30 +1,140 @@
 import type { AgentEventPayload, CompozyPermissionData } from "@compozy/client-core";
 import { expiredInteractionsByRequest } from "../session-pending-interactions";
-import { render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { type ComponentProps } from "react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
-import type { SessionInteractionRecord } from "../../types";
+import { toast } from "@compozy/ui";
+
+import { continueInterruptedSession } from "../../adapters/session-restart-api";
+import type { SessionInteractionRecord, SessionPayload } from "../../types";
 import { CompozyEventDataRenderer, CompozyPermissionDataRenderer } from "../session-data-renderers";
 import { SessionRuntimeRenderProvider } from "../session-runtime-render-context";
 
 const WORKSPACE_ID = "ws_alpha";
 const SESSION_ID = "sess-001";
 
+vi.mock("../../adapters/session-restart-api", () => ({ continueInterruptedSession: vi.fn() }));
+
+afterEach(() => vi.clearAllMocks());
+
+const INTERRUPTED_AT = "2026-07-07T18:21:00Z";
+
 // The transcript renderer owns restart status visibility; internal checkpoints stay hidden.
 describe("restart lifecycle events", () => {
+  const interruption: AgentEventPayload = {
+    type: "session.restart_interrupted",
+    turn_id: "turn-1",
+    text: "Text of the daemon.",
+    raw: { interrupted_at: INTERRUPTED_AT },
+  };
+
+  function renderRestart(
+    restart: SessionPayload["restart"],
+    event: AgentEventPayload = interruption
+  ) {
+    const queryClient = new QueryClient();
+    const reread = vi.spyOn(queryClient, "invalidateQueries");
+    const tree = (current: SessionPayload["restart"]) => (
+      <QueryClientProvider client={queryClient}>
+        <SessionRuntimeRenderProvider
+          sessionId={SESSION_ID}
+          sessionProfileName="default"
+          sessionRestart={current}
+          workspaceId={WORKSPACE_ID}
+        >
+          <EventRenderer data={event} />
+        </SessionRuntimeRenderProvider>
+      </QueryClientProvider>
+    );
+    const view = render(tree(restart));
+    return {
+      reread,
+      show: (next: SessionPayload["restart"]) => view.rerender(tree(next)),
+    };
+  }
+
+  const interrupted = (reason: string, canContinue: boolean) => ({
+    state: "interrupted",
+    reason,
+    can_continue: canContinue,
+    interruption_id: "int-1",
+    turn_id: "turn-1",
+  });
+
   it.each([
     ["session.restart_interrupted", "Interrupted by CompozyOS restart."],
     ["session.restart_resumed", "Resumed after CompozyOS restart."],
-    ["session.restart_skipped", "Automatic continuation paused. Review the pending approval."],
+    ["session.restart_skipped", "Automatic continuation paused. Review this session."],
   ])("renders %s as a status, without a failure alert", (type, text) => {
-    renderWithContext({ type, text });
+    renderWithContext({ type, text: "Text of the daemon." });
     expect(screen.getByRole("status")).toHaveTextContent(text);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
-  it.each([undefined, "", "   "])("provides a status label for missing restart text %s", text => {
-    renderWithContext({ type: "session.restart_interrupted", text });
-    expect(screen.getByRole("status")).toHaveTextContent("Interrupted by CompozyOS restart.");
+
+  it("keeps the checkpoint of an attempt hidden", () => {
+    renderWithContext({ type: "session.restart_attempt", text: "Attempt 1" });
+    expect(screen.queryByTestId("session-restart")).not.toBeInTheDocument();
+  });
+
+  it("says why the turn waits, without Continue when the daemon does not permit it", () => {
+    renderRestart(interrupted("directory_missing", false));
+    const notice = screen.getByRole("region", { name: /^Interrupted by a restart on July 7 at / });
+    expect(notice).toHaveTextContent("The project folder is missing.");
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("leaves a quiet line for a turn that is not the one that waits", () => {
+    renderRestart({ ...interrupted("disabled", true), turn_id: "turn-9" });
+    expect(screen.getByRole("status")).toHaveTextContent("Interrupted by a restart on July 7");
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("continues one time, stays busy until the reread ends, and keeps the focus in the row", async () => {
+    let answer: () => void = () => undefined;
+    vi.mocked(continueInterruptedSession).mockReturnValue(
+      new Promise(resolve => {
+        answer = () => resolve({ status: "continuing" });
+      })
+    );
+    const user = userEvent.setup();
+    const { reread, show } = renderRestart(interrupted("disabled", true));
+
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    const busy = await screen.findByRole("button", { name: "Continuing…" });
+    await user.click(busy);
+    expect(continueInterruptedSession).toHaveBeenCalledExactlyOnceWith(
+      SESSION_ID,
+      "int-1",
+      "default",
+      expect.anything()
+    );
+    answer();
+    await waitFor(() => expect(reread).toHaveBeenCalled());
+
+    show({ ...interrupted("disabled", false), state: "continuing" });
+    expect(screen.getByRole("status")).toHaveTextContent("The agent is continuing.");
+    expect(screen.getByTestId("session-restart")).toHaveFocus();
+  });
+
+  it.each([
+    { answer: { status: "settled" } as const, message: null },
+    {
+      answer: { status: "refused", reason: "worktree_missing" } as const,
+      message: "The worktree of this session is missing. Put it back, and you can continue here.",
+    },
+  ])("reads the session again after the answer $answer.status", async ({ answer, message }) => {
+    const report = vi.spyOn(toast, "error");
+    onTestFinished(() => report.mockRestore());
+    vi.mocked(continueInterruptedSession).mockResolvedValue(answer);
+    const { reread } = renderRestart(interrupted("disabled", true));
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(reread).toHaveBeenCalled());
+    if (message === null) expect(report).not.toHaveBeenCalled();
+    else expect(report).toHaveBeenCalledExactlyOnceWith(message);
   });
 });
 

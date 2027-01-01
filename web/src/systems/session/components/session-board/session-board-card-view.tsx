@@ -176,7 +176,7 @@ function buildSessionBoardCardViewModel(
   const title = getSessionDisplayTitle(session, () => (agent.known ? agent.label : null), locale);
   const untitled = title === getUntitledSessionTitle({}, { locale });
   const status = sessionBoardCardStatus(session, undefined, locale);
-  const attention = namesTurnEnd(session.attention)
+  const attention = namesTurnEnd(session)
     ? sessionAttentionReason(session, session.badge, locale)
     : null;
   const meta = sessionBoardCardMeta(session, workspaceName);

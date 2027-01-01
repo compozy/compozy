@@ -11,6 +11,17 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	if m == nil {
 		return nil
 	}
+	m.mu.Lock()
+	cancel, done := m.restartMaintenanceCancel, m.restartMaintenanceDone
+	m.mu.Unlock()
+	if cancel != nil {
+		cancel()
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	m.releaseBootReservations()
 	m.cancelCheckoutWriterRetries()
 	defer m.bindMessageReceipts(nil)

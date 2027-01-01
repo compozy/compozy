@@ -12,6 +12,7 @@ import {
 } from "@compozy/client-core";
 import {
   isQuotaMarkerKind,
+  isRestartEvent,
   MCP_RELOADED_EVENT_TYPE,
   sessionMessageOrigin,
   type SteerProvenance,
@@ -71,6 +72,8 @@ export function markerClusterKey(
   const data = part.data;
   if (!isAgentEventPayload(data)) return null;
   if (data.type === CLARIFY_EVENT_TYPE || data.type === MCP_RELOADED_EVENT_TYPE) return null;
+  // One restart writes more than one event about a turn. They make one line.
+  if (isRestartEvent(data)) return `restart:${data.turn_id ?? ""}`;
   if (data.goal) return null;
   const kind = data.marker?.kind ?? data.failure?.kind ?? "";
   // Each quota wait has its own duration, and each stopped message its own text.

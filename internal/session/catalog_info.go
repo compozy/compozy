@@ -12,7 +12,9 @@ import (
 
 func activeCatalogMatch(row *store.SessionInfo, activeByID map[string]*Info) *Info {
 	if active := activeByID[strings.TrimSpace(row.ID)]; active != nil {
-		return active
+		copy := *active
+		copy.Restart = restartProjection(active, row.Interruption)
+		return &copy
 	}
 	return InfoFromCatalog(row)
 }
@@ -84,6 +86,7 @@ func InfoFromCatalog(info *store.SessionInfo) *Info {
 		CreatedAt:                info.CreatedAt,
 		UpdatedAt:                info.UpdatedAt,
 	}
+	result.Restart = restartProjection(result, info.Interruption)
 	result.BoardColumn = catalogInstanceColumn(result)
 	return result
 }

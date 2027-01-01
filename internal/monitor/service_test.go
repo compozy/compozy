@@ -5305,3 +5305,37 @@ func TestServiceRemoteMonitors(t *testing.T) {
 		},
 	)
 }
+
+func TestRestartTargetConditions(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		state          string
+		any, all, next bool
+	}{
+		{TargetStateIdle, true, true, true}, {"waiting", false, false, false}, {TargetStateInterrupted, false, true, false}, {TargetStateStopped, true, true, true},
+	} {
+		t.Run("Should evaluate any, all and next-idle for "+tc.state+" (UT-007)", func(t *testing.T) {
+			t.Parallel()
+			for _, condition := range []struct {
+				until, state string
+				want         bool
+			}{
+				{UntilAny, TargetStateIdle, tc.any}, {UntilAll, TargetStateIdle, tc.all}, {UntilAny, TargetStateNextIdle, tc.next},
+			} {
+				spec := Spec{
+					Targets:      []string{"target"},
+					Until:        condition.until,
+					States:       []string{condition.state},
+					TargetScopes: []TargetScope{{SessionID: "target", SettledRevision: 2}},
+				}
+				_, matched := EvaluateTargets(
+					spec,
+					[]TargetStatus{{SessionID: "target", State: tc.state, SettledRevision: 3}},
+				)
+				if matched != condition.want {
+					t.Errorf("%s %s = %v, want %v", condition.until, condition.state, matched, condition.want)
+				}
+			}
+		})
+	}
+}

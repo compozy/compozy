@@ -27,19 +27,21 @@ const (
 
 // BadgeInputs are the runtime-truth fields used to compute a session badge.
 type BadgeInputs struct {
-	BlockersAcknowledged   bool
-	State                  State
-	StopVerificationFailed bool
-	SupervisionAttention   bool
-	HealthState            heartbeat.SessionHealthState
-	Health                 heartbeat.SessionHealthStatus
-	Failure                *store.SessionFailure
-	PendingAuth            bool
-	PendingCredential      bool
-	PendingClarify         bool
-	ActivePrompt           bool
-	Stalled                bool
-	Waiting                bool
+	Restart                  *RestartStatus
+	SuppressRestartAttention bool
+	BlockersAcknowledged     bool
+	State                    State
+	StopVerificationFailed   bool
+	SupervisionAttention     bool
+	HealthState              heartbeat.SessionHealthState
+	Health                   heartbeat.SessionHealthStatus
+	Failure                  *store.SessionFailure
+	PendingAuth              bool
+	PendingCredential        bool
+	PendingClarify           bool
+	ActivePrompt             bool
+	Stalled                  bool
+	Waiting                  bool
 	// WaitingForQuota marks a provider quota wait, the only wait that outlives the stop of its session.
 	WaitingForQuota bool
 	// EndedEarly marks a settled turn that failed, or that stopped without delivering or open work.
@@ -68,6 +70,26 @@ func CanonicalBadge(input BadgeInputs) Badge {
 		(input.State == "" && input.HealthState == heartbeat.SessionHealthStateStopped)
 	if terminal && terminalFailureKind(input.Failure) {
 		return seenFailureBadge(input)
+	}
+	if input.Restart != nil && !input.WaitingForQuota {
+		switch input.Restart.phase {
+		case "asking":
+			if !input.SuppressRestartAttention && !input.BlockersAcknowledged {
+				return BadgeWaitingForInput
+			}
+			return BadgeIdle
+		case "unchecked":
+			return BadgeIdle
+		}
+		switch input.Restart.State {
+		case RestartStateContinuing:
+			return BadgeWaiting
+		case RestartStateInterrupted:
+			if !input.BlockersAcknowledged && !input.SuppressRestartAttention {
+				return BadgeNeedsAttention
+			}
+			return BadgeIdle
+		}
 	}
 	if badge, ok := pendingBlockerBadge(input); ok {
 		return badge
@@ -104,6 +126,11 @@ func stoppedBadge(input BadgeInputs) Badge {
 		return BadgeNeedsAttention
 	case input.WaitingForQuota:
 		return BadgeWaiting
+	case input.Restart != nil:
+		if input.Unseen {
+			return BadgeDone
+		}
+		return BadgeIdle
 	default:
 		return BadgeStopped
 	}
@@ -178,12 +205,14 @@ func badgeForInfo(info *Info, promptInFlight bool) Badge {
 		return catalogInstanceBadge(info)
 	}
 	return CanonicalBadge(BadgeInputs{
-		BlockersAcknowledged:   info.Acknowledged(),
-		State:                  info.State,
-		StopVerificationFailed: info.StopVerificationFailed,
-		SupervisionAttention:   unseenSupervision(info.Supervision),
-		Failure:                info.Failure,
-		PendingCredential:      info.PendingCredentialCount > 0,
+		Restart:                  restartForInfo(info),
+		SuppressRestartAttention: info.ArchivedAt != nil || info.Later != nil,
+		BlockersAcknowledged:     info.Acknowledged(),
+		State:                    info.State,
+		StopVerificationFailed:   info.StopVerificationFailed,
+		SupervisionAttention:     unseenSupervision(info.Supervision),
+		Failure:                  info.Failure,
+		PendingCredential:        info.PendingCredentialCount > 0,
 		PendingAuth: info.PendingPermission || info.PendingPermissionCount > 0 ||
 			infoFailureNeedsAuth(info.Failure) || infoProviderAuthRecovery(info),
 		PendingClarify:    info.PendingClarifyCount > 0,
@@ -249,14 +278,16 @@ func BadgeForHealth(info *Info, health heartbeat.SessionHealth) Badge {
 	pendingClarify := info != nil && info.PendingClarifyCount > 0
 	unseen := info != nil && info.LastSettledRevision > info.LastSeenRevision
 	return CanonicalBadge(BadgeInputs{
-		BlockersAcknowledged:   info != nil && info.Acknowledged(),
-		State:                  state,
-		StopVerificationFailed: info != nil && info.StopVerificationFailed,
-		SupervisionAttention:   info != nil && unseenSupervision(info.Supervision),
-		HealthState:            health.State,
-		Health:                 health.Health,
-		Failure:                failure,
-		PendingCredential:      info != nil && info.PendingCredentialCount > 0,
+		Restart:                  restartForInfo(info),
+		SuppressRestartAttention: info != nil && (info.ArchivedAt != nil || info.Later != nil),
+		BlockersAcknowledged:     info != nil && info.Acknowledged(),
+		State:                    state,
+		StopVerificationFailed:   info != nil && info.StopVerificationFailed,
+		SupervisionAttention:     info != nil && unseenSupervision(info.Supervision),
+		HealthState:              health.State,
+		Health:                   health.Health,
+		Failure:                  failure,
+		PendingCredential:        info != nil && info.PendingCredentialCount > 0,
 		PendingAuth: pendingPermission || pendingPermissionCount || infoFailureNeedsAuth(failure) ||
 			infoProviderAuthRecovery(info),
 		PendingClarify:      pendingClarify,

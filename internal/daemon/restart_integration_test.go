@@ -48,6 +48,7 @@ import (
 )
 
 type restartLabSession struct {
+	Restart                      *session.RestartStatus
 	ID, ACPID, State, StopReason string
 	Detail, Transition           string
 	Failure                      *store.SessionFailure
@@ -304,6 +305,11 @@ func TestDaemonRestartContinuesSessions(t *testing.T) {
 						continue
 					}
 					if explicitStop {
+						if got.Restart == nil || got.Restart.State != session.RestartStateInterrupted ||
+							got.Restart.Reason != "operator_stop" ||
+							!got.Restart.CanContinue {
+							t.Fatalf("IT-006: explicit daemon stop lost interruption after %s: %+v", phase, got.Restart)
+						}
 						if got.Continuations != 0 || got.Finished || got.StopReason != string(store.StopUserCanceled) {
 							t.Fatalf("explicit stop resumed: %#v", got)
 						}
@@ -343,6 +349,68 @@ func TestDaemonRestartContinuesSessions(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Stop the disposable process after SQLite commits the claim and before the selector can dispatch it.
+type restartClaimGate struct {
+	*globaldb.GlobalDB
+	ready string
+}
+
+func (g *restartClaimGate) EnqueueAdmittedSessionInput(
+	ctx context.Context,
+	req store.SessionPromptAdmissionRequest,
+	input store.SessionInputQueueInsert,
+) (store.SessionPromptAdmission, store.SessionInputQueueEntry, int, bool, error) {
+	admission, entry, position, created, err := g.GlobalDB.EnqueueAdmittedSessionInput(ctx, req, input)
+	if err == nil && created && req.Interruption != nil && req.SessionID == "sess-restart-lab-1" {
+		if err := os.WriteFile(g.ready, []byte("[]"), 0o600); err != nil {
+			return admission, entry, position, created, err
+		}
+		<-ctx.Done()
+		return admission, entry, position, created, ctx.Err()
+	}
+	return admission, entry, position, created, err
+}
+
+func TestDaemonRestartClaimRecovery(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the isolated daemon requires Unix signals")
+	}
+	driver := acpmock.RequireDriver(t)
+	t.Run("Should run the committed queue entry exactly once after SIGKILL (IT-004)", func(t *testing.T) {
+		root := t.TempDir()
+		restartLabFixture(t, root)
+		first, _ := startRestartLabDaemon(t, root, driver, "restart", "first")
+		stopRestartLabDaemon(t, first)
+		claimed, _ := startRestartLabDaemon(t, root, driver, "crash", "claim")
+		if err := claimed.cmd.Process.Kill(); err != nil {
+			t.Fatal(err)
+		}
+		<-claimed.done
+		next, report := startRestartLabDaemon(t, root, driver, "stop", "recovered")
+		stopRestartLabDaemon(t, next)
+		if len(report) != 5 || !report[1].Finished || report[1].Continuations != 1 {
+			t.Fatalf("recovered continuation = %+v", report)
+		}
+	})
+	t.Run("Should continue one session once after two boots following an operator stop (IT-006)", func(t *testing.T) {
+		root := t.TempDir()
+		restartLabFixture(t, root)
+		first, _ := startRestartLabDaemon(t, root, driver, "stop", "first")
+		stopRestartLabDaemon(t, first)
+		second, original := startRestartLabDaemon(t, root, driver, "stop", "second")
+		stopRestartLabDaemon(t, second)
+		if len(original) != 5 || original[1].Continuations != 0 || original[1].Restart == nil ||
+			original[1].Restart.Reason != "operator_stop" {
+			t.Fatalf("stop was lost: %+v", original)
+		}
+		third, report := startRestartLabDaemon(t, root, driver, "stop", "continue")
+		stopRestartLabDaemon(t, third)
+		if len(report) != 5 || !report[1].Finished || report[1].Continuations != 1 || report[0].Continuations != 0 {
+			t.Fatalf("manual continuation = %+v", report)
+		}
+	})
 }
 
 func TestDaemonRestartReapsOrphanedACPProcesses(t *testing.T) {
@@ -711,6 +779,17 @@ func bootRestartLabDaemon(t *testing.T, root, driver string, gate *restartLabTer
 	if err != nil {
 		t.Fatal(err)
 	}
+	if os.Getenv("COMPOZY_RESTART_PHASE") == "claim" {
+		factory := d.newSessionManager
+		d.newSessionManager = func(ctx context.Context, deps SessionManagerDeps) (SessionManager, error) {
+			db, ok := deps.SessionInputQueue.(*globaldb.GlobalDB)
+			if !ok {
+				return nil, fmt.Errorf("unexpected queue store %T", deps.SessionInputQueue)
+			}
+			deps.SessionInputQueue = &restartClaimGate{GlobalDB: db, ready: filepath.Join(root, "claim.json")}
+			return factory(ctx, deps)
+		}
+	}
 	if gate != nil {
 		factory := d.newSessionManager
 		d.newSessionManager = func(ctx context.Context, deps SessionManagerDeps) (SessionManager, error) {
@@ -810,6 +889,23 @@ func TestRestartSessionDaemonProcess(t *testing.T) {
 		}
 		if err := os.WriteFile(filepath.Join(root, "session-ids.json"), data, 0o600); err != nil {
 			t.Fatal(err)
+		}
+	}
+	if phase == "continue" {
+		const id = "sess-restart-lab-1"
+		info, err := d.sessions.Status(t.Context(), id)
+		if err != nil || info.Restart == nil {
+			t.Fatalf("read interruption: %+v, %v", info, err)
+		}
+		claim := session.InterruptionClaim{
+			SessionID:      id,
+			Actor:          "operator",
+			InterruptionID: info.Restart.InterruptionID,
+		}
+		for range 2 {
+			if _, err := d.sessions.(*session.Manager).ClaimInterruption(t.Context(), claim); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	report := awaitRestartLabReport(t, d, phase)
@@ -1006,6 +1102,12 @@ func verifyRestartLabPublicState(t *testing.T, d *Daemon, report []restartLabSes
 				t.Fatal(err)
 			}
 			got := detail.Session
+			native := compactSession(&got)
+			if (got.Restart == nil) != (info.Restart == nil) ||
+				(info.Restart != nil && (native.Restart == nil || native.Restart.State != info.Restart.State || native.Restart.Reason != info.Restart.Reason || native.Restart.InterruptionID != info.Restart.InterruptionID)) {
+				t.Fatalf("IT-003: restart status differs for %s: %+v vs %+v", item.ID, got.Restart, info.Restart)
+			}
+			item.Restart = got.Restart
 			if got.ID != item.ID || string(got.State) != item.State ||
 				string(got.StopReason) != item.StopReason || got.Badge == session.BadgeFailed {
 				t.Fatalf("public state differs: got=%+v internal=%+v", got, item)

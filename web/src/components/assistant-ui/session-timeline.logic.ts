@@ -1,6 +1,7 @@
 import { CLARIFY_EVENT_TYPE, isAgentEventPayload } from "@compozy/client-core";
 import {
   isInterruptedState,
+  isRestartEvent,
   isRuntimeActivityEvent,
   isSessionErrorEvent,
   isSilentTranscriptMarker,
@@ -406,7 +407,7 @@ function isProgressTick(part: SessionTimelineDataPart): boolean {
   if (!isAgentEventPayload(data)) return false;
   if (data.type === "runtime_progress") return true;
   if (data.type === CLARIFY_EVENT_TYPE) return false;
-  if (data.type === MCP_RELOADED_EVENT_TYPE) return false;
+  if (data.type === MCP_RELOADED_EVENT_TYPE || isRestartEvent(data)) return false;
   if (isTranscriptMarkerEvent(data)) return isSilentTranscriptMarker(data);
   if (isSessionErrorEvent(data)) return false;
   if (isRuntimeActivityEvent(data)) return false;

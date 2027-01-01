@@ -392,6 +392,8 @@ type Manager struct {
 	deriveConfig                 compozyconfig.SessionDeriveConfig
 	spawnMaxChildren             int
 	sessionHealthStaleAfter      time.Duration
+	restartMaintenanceCancel     context.CancelFunc
+	restartMaintenanceDone       chan struct{}
 	lifecycleCtx                 context.Context
 	now                          func() time.Time
 	newSessionID                 IDGenerator

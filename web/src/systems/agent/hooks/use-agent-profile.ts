@@ -47,7 +47,7 @@ import {
   agentInstanceReportsOptions,
   agentTeamOptions,
 } from "../lib/query-options";
-import { isAgentSessionFailure } from "../lib/session-status";
+import { agentWorkStatus } from "../lib/session-status";
 import type { AgentPayload } from "../types";
 import type { AgentWorkItem } from "../components/agent-profile/agent-profile-work";
 import type { AgentHeroIdentity } from "../components/agent-profile/agent-profile-hero";
@@ -73,17 +73,11 @@ function workItem(
   now: number,
   locale: Locale = getLocale()
 ): AgentWorkItem {
-  const failed = isAgentSessionFailure(session);
   return {
     id: session.id,
     title: getSessionDisplayTitle(session, () => agentLabel),
-    detail: failed
-      ? m.agent_didnt_finish({}, { locale })
-      : session.state === "active"
-        ? m.agent_still_going({}, { locale })
-        : m.agent_finished({}, { locale }),
+    ...agentWorkStatus(session, locale),
     when: formatRelativeClock(session.updated_at, now, locale) ?? "",
-    tone: failed ? "destructive" : session.state === "active" ? "neutral" : "success",
   };
 }
 

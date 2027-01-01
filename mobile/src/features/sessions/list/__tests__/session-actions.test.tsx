@@ -227,6 +227,12 @@ describe("useSessionActions", () => {
       attention_dismissible: true,
       board_column: "needs_you",
     });
+    const interrupted = session({
+      badge: "needs-attention",
+      attention_dismissible: true,
+      board_column: "needs_you",
+      restart: { state: "interrupted", can_continue: true, reason: "disabled" },
+    });
     const parked = session({ later: { parked_at: minutesAgo(1), pending_messages: 0 } });
     const archived = session({ archived_at: minutesAgo(1) });
     const verbs = [
@@ -236,6 +242,8 @@ describe("useSessionActions", () => {
         row: waiting,
         shown: { badge: "idle", attention_dismissible: false, board_column: "done" },
       },
+      // The restart closed the session, and the user did not stop it.
+      { verb: "mark-seen", row: interrupted, shown: { badge: "idle", board_column: "done" } },
       { verb: "resume", row: parked, shown: { later: undefined } },
       { verb: "unarchive", row: archived, shown: { archived_at: null } },
     ] as const;
@@ -249,9 +257,9 @@ describe("useSessionActions", () => {
     // The computer brings the parked child back with its parent.
     const parkedChild = { ...child, later: parked.later };
     jest.spyOn(list, "descendantsOf").mockReturnValue([parkedChild]);
-    const targets = verbs.map(({ verb, row }) => ({
-      ref: { ...ref, sessionId: `ses_${verb}` },
-      session: { ...row, id: `ses_${verb}` },
+    const targets = verbs.map(({ verb, row }, index) => ({
+      ref: { ...ref, sessionId: `ses_${verb}_${index}` },
+      session: { ...row, id: `ses_${verb}_${index}` },
     }));
     const done = verbs.map(({ verb }, index) => run(verb, targets[index]!));
     await act(async () => undefined);
@@ -263,9 +271,9 @@ describe("useSessionActions", () => {
       expect.objectContaining({ later: undefined }),
     ]);
     // A child can keep its archived parent on the screen. The parent comes back to the list.
-    expect(drawn(changes(), [], [targets[3]!.session])).toHaveLength(1);
+    expect(drawn(changes(), [], [targets[4]!.session])).toHaveLength(1);
     answerRead();
-    await expect(Promise.all(done)).resolves.toEqual([true, true, true, true]);
+    await expect(Promise.all(done)).resolves.toEqual([true, true, true, true, true]);
     expect(changes().size).toBe(0);
   });
 

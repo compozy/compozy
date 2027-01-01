@@ -586,3 +586,29 @@ func (healthLinkedWorkReader) UnlinkSessionWork(context.Context, string, string,
 func (healthLinkedWorkReader) RefreshSessionWorkLink(context.Context, string, string, string) error {
 	return nil
 }
+
+// UT-007. The adapter must not infer an interruption from a shutdown reason.
+func TestRestartMonitorTarget(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		restart *session.RestartStatus
+		stop    store.StopReason
+		want    string
+	}{
+		{"released", &session.RestartStatus{State: session.RestartStateIdle}, store.StopShutdown, "idle"},
+		{"held", &session.RestartStatus{State: session.RestartStateContinuing}, store.StopShutdown, "waiting"},
+		{"refused", &session.RestartStatus{State: session.RestartStateInterrupted}, store.StopShutdown, "interrupted"},
+		{"stopped", nil, store.StopUserCanceled, "stopped"},
+	} {
+		t.Run("Should report a "+tc.name+" target (UT-007)", func(t *testing.T) {
+			t.Parallel()
+			state, failed := monitorTargetState(
+				&session.Info{State: session.StateStopped, StopReason: tc.stop, Restart: tc.restart},
+			)
+			if failed || state != tc.want {
+				t.Fatalf("target = %s, failed = %v, want %s", state, failed, tc.want)
+			}
+		})
+	}
+}

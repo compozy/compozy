@@ -235,6 +235,9 @@ func claimSessionPromptAdmission(
 	}
 	if req.HumanIngress && req.Operation == store.SessionPromptOperationPrompt && !store.PromptControlOnly(ctx) &&
 		(req.DirectDispatch || req.Mode != store.SessionInputQueueModeSteer) {
+		if err := supersedeInterruption(ctx, exec, req.SessionID, req.Now); err != nil {
+			return store.SessionPromptAdmission{}, false, err
+		}
 		if err := queries.ReservePromptReports(
 			ctx,
 			sqlcgen.ReservePromptReportsParams{

@@ -149,6 +149,11 @@ func (g *SessionRepo) updateSessionInputTerminal(
 		if affected != 1 {
 			return fmt.Errorf("%w: %s", store.ErrSessionInputQueueEntryNotFound, entryID)
 		}
+		if entry.OwnerKind == store.SessionInputOwnerSynthetic {
+			if err := finishInterruptionInput(ctx, exec, target, entryID, status, nowRaw); err != nil {
+				return err
+			}
+		}
 		if status == store.SessionInputQueueStatusFailed {
 			return markQueuedPromptAdmissionIndeterminate(ctx, exec, &entry, strings.TrimSpace(detail), nowRaw)
 		}

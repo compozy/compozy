@@ -76,7 +76,9 @@ function seenRow(row: SessionPayload): SessionPayload {
   };
   if (row.board_column !== "needs_you") return seen;
   if (row.instance_summary) return restingInstanceRow(seen, row.instance_summary);
-  if (row.state === "stopped") return { ...seen, badge: "stopped", board_column: "done" };
+  // A session that a restart released keeps its work, so it rests as Idle and not as Stopped.
+  if (row.state === "stopped" && !row.restart)
+    return { ...seen, badge: "stopped", board_column: "done" };
   // A silenced request stays open, so its session still works.
   return open
     ? { ...seen, badge: "running", board_column: "working" }

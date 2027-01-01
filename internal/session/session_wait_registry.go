@@ -7,10 +7,11 @@ import (
 )
 
 type waitEdge struct {
-	badge    Badge
-	epoch    int64
-	revision int64
-	gone     bool
+	restartPending bool
+	badge          Badge
+	epoch          int64
+	revision       int64
+	gone           bool
 	// turnFailed marks a needs-attention badge that only a failed turn causes.
 	turnFailed bool
 }

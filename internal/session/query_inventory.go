@@ -118,6 +118,7 @@ func (m *Manager) inventorySessionInfo(
 	}
 	info := sessionInfoFromMeta(&meta)
 	if row, ok := rows[id]; ok {
+		info.Restart = restartProjection(info, row.Interruption)
 		info.InstanceID = row.InstanceID
 		info.TranscriptEpoch = row.TranscriptEpoch
 		// The archive time and the annotation live only in the catalog.

@@ -84,6 +84,9 @@ func (m *Manager) appendRestartEvent(
 	checkpoint store.SessionRestartCheckpoint,
 	text string,
 ) error {
+	if eventType == restartInterruptedEvent && checkpoint.InterruptedAt.IsZero() {
+		checkpoint.InterruptedAt = m.now().UTC()
+	}
 	id := restartEventID(checkpoint.TurnID, eventType)
 	if eventType == restartAttemptEvent {
 		var err error
@@ -93,6 +96,9 @@ func (m *Manager) appendRestartEvent(
 		}
 	} else {
 		exists, err := m.restartEventExists(ctx, meta.ID, checkpoint.TurnID, eventType)
+		if err == nil && exists && eventType == restartInterruptedEvent {
+			return m.projectRestartEvent(ctx, meta, eventType, checkpoint)
+		}
 		if err != nil || exists {
 			return err
 		}
@@ -113,6 +119,9 @@ func (m *Manager) appendRestartEvent(
 	})
 	if err != nil {
 		return fmt.Errorf("session: persist restart checkpoint: %w", err)
+	}
+	if err := m.projectRestartEvent(ctx, meta, eventType, checkpoint); err != nil {
+		return err
 	}
 	if inserted {
 		if eventType == restartSkippedEvent && checkpoint.Reason == restartSupersededReason {
@@ -248,6 +257,15 @@ func (m *Manager) restartInterruptionHold(
 		return false, false, nil
 	}
 	turnID := meta.RestartBoundary.TurnID
+	if repo := m.interruptions(); repo != nil {
+		row, err := repo.SessionInterruption(ctx, meta.ID, interruptionID(meta.ID, turnID))
+		if err != nil {
+			return true, false, err
+		}
+		if row != nil && (row.State == "claimed" || row.State == "closed" && row.Reason == restartSupersededReason) {
+			return false, false, nil
+		}
+	}
 	interrupted, err := m.restartEventExists(ctx, meta.ID, turnID, restartInterruptedEvent)
 	if err != nil || !interrupted {
 		return false, false, err

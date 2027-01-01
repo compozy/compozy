@@ -300,6 +300,9 @@ func waitBadgeVocabularyText() string {
 // waitEdgeMatches also releases a wait for idle or failed after a failed turn, because that session makes
 // no progress without a new prompt. The reported state stays the badge.
 func waitEdgeMatches(until map[Badge]struct{}, edge waitEdge) bool {
+	if edge.restartPending && (edge.badge == BadgeIdle || edge.badge == BadgeWaiting) {
+		return false
+	}
 	if _, ok := until[edge.badge]; ok {
 		return true
 	}
@@ -314,7 +317,8 @@ func waitEdgeMatches(until map[Badge]struct{}, edge waitEdge) bool {
 func waitEdgeForBadge(info *Info, badge Badge) waitEdge {
 	return waitEdge{
 		badge: badge, epoch: info.TranscriptEpoch, revision: info.AttentionRevision,
-		turnFailed: TurnFailedAttention(info, badge),
+		restartPending: info.RestartPending(),
+		turnFailed:     TurnFailedAttention(info, badge),
 	}
 }
 

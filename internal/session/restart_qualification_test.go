@@ -494,3 +494,34 @@ func TestCaptureRestartInterruptionsReportsEachFailure(t *testing.T) {
 		}
 	})
 }
+
+func TestRestartClaimQualification(t *testing.T) {
+	t.Parallel()
+	t.Run("Should use the boot instant for the age limit (UT-003)", func(t *testing.T) {
+		t.Parallel()
+		boot := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+		for _, age := range []time.Duration{24*time.Hour - time.Minute, 24 * time.Hour, 24*time.Hour + time.Minute} {
+			if restartTooOld(boot, boot.Add(-age)) != (age >= 24*time.Hour) {
+				t.Fatalf("unexpected age decision for %s", age)
+			}
+		}
+	})
+	t.Run("Should apply actor limits separately for each refusal (UT-004)", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			reason          string
+			operator, agent bool
+		}{
+			{"interruption_expired", true, true}, {"interruption_too_old", true, true}, {"restart_limit", true, true}, {"attempt_limit", true, true},
+			{"operator_stop", true, false}, {"daemon_stopped_by_user", true, false}, {"disabled", true, false}, {"crash_loop", true, false}, {"question_expired", true, false},
+			{"archived", false, false}, {"permissions_changed", false, false}, {"provider_unavailable", false, false}, {"directory_missing", false, false}, {"worktree_missing", false, false},
+			{"turn_completed", false, false}, {"turn_canceled", false, false}, {"superseded", false, false}, {"unknown", false, false},
+		} {
+			if restartOverride("operator", tc.reason) != tc.operator ||
+				restartOverride("agent", tc.reason) != tc.agent ||
+				restartOverride("boot", tc.reason) {
+				t.Errorf("unexpected override for %s", tc.reason)
+			}
+		}
+	})
+}
