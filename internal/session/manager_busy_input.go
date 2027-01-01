@@ -200,7 +200,7 @@ func (m *Manager) prepareSendPrompt(
 	req.messageID = strings.TrimSpace(opts.MessageID)
 	req.idempotencyKey = strings.TrimSpace(opts.IdempotencyKey)
 	req.expectedTurnID = strings.TrimSpace(opts.ExpectedTurnID)
-	req.runtime = cloneRuntimeSelection(opts.Runtime)
+	req.setPromptRuntime(opts.Runtime, opts.RuntimeSnapshot)
 	req.resumeStopped = strings.TrimSpace(string(opts.Mode)) == "" || req.meta.Origin.IsComponent()
 	if opts.AllowCommands && !opts.ForceAgentCommand {
 		if err := m.preparePromptSkillInvocations(ctx, &req); err != nil {

@@ -69,9 +69,9 @@ func (r *statusResult) applyTeam(team *contracts.AgentInstanceTeam) {
 	r.Team = &projected
 }
 
-// The main session owns the route. An ordinary Swarm follows the effective provider selection.
+// A temporary provider limit must not change the route of a new member.
 func memberSelection(lead *contracts.SessionStatus) *contracts.PromptRuntimeSelectionPayload {
-	if lead.InstanceTeam != nil && lead.Runtime.Requested != nil {
+	if (lead.InstanceTeam != nil || lead.LimitFallback != nil) && lead.Runtime.Requested != nil {
 		return lead.Runtime.Requested
 	}
 	return effectiveSelection(lead.Runtime)

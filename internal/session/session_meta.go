@@ -50,6 +50,7 @@ func (s *Session) metaLocked() store.SessionMeta {
 		Liveness:               store.CloneSessionLivenessMeta(s.Liveness),
 		RestartBoundary:        store.CloneSessionRestartCheckpoint(s.restartBoundary),
 		EarlyStopRetry:         s.earlyStopRetry.Clone(),
+		LimitFallback:          s.limitFallback.Clone(),
 		QuotaWaitTTL:           store.CloneSessionQuotaWaitTTL(s.quotaWaitTTL),
 		SidePromotion:          s.sidePromotion.Clone(),
 		Derivation:             store.CloneSessionDerivation(s.derivation),

@@ -4,7 +4,7 @@ area: RT
 title: Move a work session to the next configured seat before ACP acceptance
 persona: Rafa
 journey: J-route-background-work
-expected: When an agent declares fallback_chain and its first route is refused before ACP acceptance, the first prompt of a logical session (and a session-owned eager start) binds on the next accepting route, writes one session.fallback.used event before each fallback attempt carrying provider_command_fingerprint and never the raw command, leaves one provider_failure marker per refused route (next_action use_fallback for rate_limited/not_authenticated with a route remaining), never advances after acceptance, and resumes on the accepted route or restarts with context replay (accepted_route_missing) when that route is no longer configured.
+expected: When an agent declares fallback_chain and its first route is refused before ACP acceptance, the first prompt of a logical session (and a session-owned eager start) binds on the next accepting route, writes one session.fallback.used event before each fallback attempt carrying provider_command_fingerprint and never the raw command, leaves one provider_failure marker per refused route (next_action use_fallback for rate_limited/not_authenticated with a route remaining), ends startup selection at acceptance, and resumes on the accepted route or restarts with context replay (accepted_route_missing) when that route is no longer configured.
 entry_points: AGENT.md fallback_chain (or compozy agent create|update --fallback-route 'provider=…,model=…,command=…'); compozy agent info <name> -o json; compozy session new --agent <name>; compozy session prompt <id> "…"; compozy logs --session <id> --type session.fallback.used -o json; GET /api/logs?type=session.fallback.used&session_id=<id>; GET /api/sessions/{id} (runtime.effective); compozy session stop|resume <id>
 qa_status: pass
 bug_ids: BUG-20260928-route-command-env-prefix-not-launched
@@ -15,6 +15,16 @@ evidence: docs/qa/evidence/2026-09-28-session-continue-fork-b1/seat-info.json; d
 last_report: docs/qa/reports/2026-09-28-session-continue-fork-exec-b1.md
 overlaps: MS-background-role-fallback
 ---
+
+## Temporary model during a provider limit (IT-016, pending)
+
+1. Configure two routes and the default 15-minute threshold. Start a session without a personal model.
+2. Refuse the first route for 30 minutes after a tool call. Confirm one continuation and one completed tool call.
+3. Read session and instance status. Compare `limit_fallback.from` with `runtime.requested` and `to` with `runtime.effective`.
+4. Confirm that rotation and new Swarm members use the original route. Check the worktree, permissions and cumulative cost.
+5. Send a new prompt after reset. Confirm one change marker and one return marker, each with a reason and time.
+6. Repeat without tool calls. Confirm one replay and one user message. Repeat with a personal model and confirm no switch.
+7. Change the model during the episode. Verify that the timer cannot replace the new choice.
 
 Planning 2026-09-28 (fallback-account task_02): new behavior. Walk with a seat that refuses
 `session/new` (rate limit, missing login, or a missing CLI):
@@ -30,7 +40,7 @@ Planning 2026-09-28 (fallback-account task_02): new behavior. Walk with a seat t
 4. The transcript shows one `provider_failure` marker for seat one ("Provider refused route 1 · trying the
    next configured route (…)", `next_action: use_fallback`); no agent error or stop event is recorded.
 5. `compozy session show <id> -o json` `.session.runtime.effective` is the accepted route.
-6. A later rate limit during a turn keeps today's behavior (`retry`, session available) and writes no
+6. With `session.provider_fallback.on_limit=false`, a later rate limit keeps the current behavior (`retry`, session available) and writes no
    `session.fallback.used` event.
 7. Stop and resume the session. Confirm that it loads the native ACP session on seat two.
    Remove the route and stop the session.

@@ -11135,3 +11135,32 @@ func quotaContinueTestMetadata(t *testing.T) json.RawMessage {
 	}
 	return metadata
 }
+
+// UT-015. The submitted prompt must preserve completed tool work across a route change.
+func TestQuotaWaitLimitContinuation(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	cleanupTestManager(t, h.manager)
+	s := createSession(t, h)
+	ctx := testutil.Context(t)
+	turn := &promptTurnDispatchState{session: s, turnID: "limit-turn"}
+	const original = "apply the patch once"
+	wait := &store.SessionInputQuotaWait{SourceTurnID: turn.turnID, Mode: quotaWaitModeForTurn(turn),
+		Provider: "codex", LimitFallback: &store.SessionLimitFallback{Index: 1}}
+	replay, err := h.manager.buildQuotaWaitInsert(s.ID, 1, nil, original, TurnSourceUser, wait)
+	if err != nil || replay.Text != original || wait.Mode != store.SessionInputQuotaWaitModeReplay {
+		t.Fatalf("unstarted work = (%+v, %v)", replay, err)
+	}
+	h.manager.observeQuotaTurnEvent(ctx, s, turn, &acp.AgentEvent{Type: acp.EventTypeToolCall, ToolCallID: "patch"})
+	wait.Mode = quotaWaitModeForTurn(turn)
+	next, err := h.manager.buildQuotaWaitInsert(s.ID, 1, nil, original, TurnSourceUser, wait)
+	if err != nil || next.SyntheticPrompt == nil || wait.Mode != store.SessionInputQuotaWaitModeContinue {
+		t.Fatalf("started work = (%+v, %v)", next, err)
+	}
+	req := promptRequest{message: original}
+	h.manager.prepareQueuedQuotaWaitDispatch(ctx, s.ID, &queuedInput{quotaWait: next.QuotaWait}, &req)
+	if !strings.HasPrefix(req.message, quotaSwitchHeader) || strings.Contains(req.message, original) ||
+		strings.Contains(req.message, "available again") || req.message != req.authoredMessage {
+		t.Fatalf("continuation = %q", req.message)
+	}
+}

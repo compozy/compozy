@@ -77,6 +77,7 @@ export type AgentInstancePayload = {
   id: string;
   label: string;
   last_wake_at: string;
+  limit_fallback?: LimitFallbackPayload | null;
   main_session_id: string;
   monthly_budget?: AgentInstanceMonthlyBudget | null;
   needs_attention: boolean;
@@ -491,6 +492,18 @@ export type Image = {
   emoji?: string;
   token?: string;
   url?: string;
+};
+
+export type LimitFallbackPayload = {
+  from: LimitFallbackRoute;
+  reason: string;
+  to: LimitFallbackRoute;
+  until?: string | null;
+};
+
+export type LimitFallbackRoute = {
+  model: string;
+  provider: string;
 };
 
 export type LogEventPayload = {
