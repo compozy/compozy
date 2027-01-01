@@ -12,20 +12,18 @@ import { useAutomationTimeZone } from "./use-automation-time-zone";
 import {
   automationFormDoes,
   automationFormScope,
-  automationFormEvent,
+  automationFormEventDef,
   automationFormSentenceDraft,
   setAutomationFormComputer,
   setAutomationFormDoes,
   setAutomationFormEvent,
+  patchAutomationFormTemplate,
   setAutomationFormStart,
+  setAutomationFormTemplate,
   type AutomationCondition,
   type AutomationFormDraft,
 } from "../lib/automation-form-draft";
-import {
-  editorEventDef,
-  editorEventIdFor,
-  type EditorEventCardId,
-} from "../lib/automation-form-events";
+import { editorEventIdFor, type EditorEventCardId } from "../lib/automation-form-events";
 import {
   automationFormReady,
   automationOptionsSummary,
@@ -45,6 +43,8 @@ import {
   setScheduleTime,
   toggleScheduleDay,
 } from "../lib/automation-form-schedule";
+import { incompleteRuleRows, type FilterRuleRow } from "../lib/automation-filter-rules";
+import { readyTriggerOf, type ReadyTriggerId } from "../lib/automation-trigger-templates";
 import {
   automationSentenceIsIncomplete,
   describeAutomation,
@@ -57,6 +57,7 @@ import type { WorkspaceOption } from "../lib/trigger-preview";
 import type {
   AutomationCatchUpPolicy,
   AutomationFireLimit,
+  AutomationPrecheck,
   AutomationRetry,
   AutomationScheduleMode,
   CreateAutomationJobRequest,
@@ -161,6 +162,8 @@ export function useAutomationForm({
   const [agentTouched, setAgentTouched] = useState(false);
   // An edit may keep a schedule that the form would refuse, such as a one-time run in the past.
   const [savedSchedule] = useState(() => savedScheduleOf(draft, mode));
+  // Test now runs the saved check, so the form must know when the draft differs from it.
+  const [savedCheck] = useState(() => (mode === "edit" ? (draft.precheck ?? null) : null));
   const clock = useScheduleClock(draft);
   const now = clock.now;
 
@@ -208,7 +211,7 @@ export function useAutomationForm({
     draft.start === "schedule"
       ? scheduleReadout(draft.schedule, now, { daysCleared, timeZone: effectiveTimeZone }, locale)
       : null;
-  const eventDef = editorEventDef(automationFormEvent(draft), locale);
+  const eventDef = automationFormEventDef(draft, locale);
   const selection = parseEventSelection(draft.event, locale);
 
   const patch = (next: Partial<AutomationFormDraft>) => onChange({ ...draft, ...next });
@@ -287,6 +290,10 @@ export function useAutomationForm({
     retry,
     optionsSummary: automationOptionsSummary(draft, locale),
     conditionProblems: incompleteConditionRows(draft.conditions),
+    ruleProblems: incompleteRuleRows(draft.rules ?? []),
+    savedCheck,
+    /** The ready trigger that the draft uses. */
+    readyTrigger: draft.start === "event" ? readyTriggerOf(draft) : null,
     agentMissing: agentTouched && draft.agent_name.trim() === "",
     optionsDefaultOpen: optionsOpenByDefault(draft, mode, retry.strategy),
 
@@ -323,6 +330,12 @@ export function useAutomationForm({
     onWebhookId: (webhook_id: string) => patch({ webhook_id }),
     onWebhookSecret: (webhook_secret_value: string) => patch({ webhook_secret_value }),
     onConditionsChange: (conditions: AutomationCondition[]) => patch({ conditions }),
+    onReadyTrigger: (id: ReadyTriggerId) => onChange(setAutomationFormTemplate(draft, id, locale)),
+    onTemplateConfig: (config: Readonly<Record<string, unknown>>) =>
+      onChange(patchAutomationFormTemplate(draft, config)),
+    onRulesChange: (rules: FilterRuleRow[]) => patch({ rules }),
+    /** `null` removes the check. A new automation then sends no check. */
+    onCheckChange: (precheck: AutomationPrecheck | null) => patch({ precheck }),
 
     onAgentChange: (agent_name: string) => {
       setAgentTouched(true);

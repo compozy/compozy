@@ -4,6 +4,35 @@ package client
 
 import "time"
 
+// SettingsWindowManagerResponse is a daemon API value.
+type SettingsWindowManagerResponse struct {
+	Section            SettingsSectionName                      `json:"section"`
+	Scope              SettingsWorkspaceScopeKind               `json:"scope"`
+	Revision           string                                   `json:"revision,omitempty"`
+	WorkspaceID        string                                   `json:"workspace_id,omitempty"`
+	AvailableScopes    []SettingsWorkspaceScopeKind             `json:"available_scopes"`
+	Config             SettingsWindowManagerConfigPayload       `json:"config"`
+	Defaults           map[string][]string                      `json:"defaults"`
+	EffectiveShortcuts map[string][]string                      `json:"effective_shortcuts"`
+	Aliases            map[string]string                        `json:"aliases"`
+	Commands           []SettingsWindowManagerCommandPayload    `json:"commands"`
+	ExtensionDefaults  []SettingsWindowManagerDefaultPayload    `json:"extension_defaults"`
+	Diagnostics        []SettingsWindowManagerDiagnosticPayload `json:"diagnostics"`
+	GlobalShortcuts    []SettingsGlobalShortcutPayload          `json:"global_shortcuts"`
+}
+
+// SettingsWindowNewPolicy is a daemon API value.
+type SettingsWindowNewPolicy string
+
+// SettingsWindowSmallViewportPolicy is a daemon API value.
+type SettingsWindowSmallViewportPolicy string
+
+// SettingsWorkspaceScopeKind is a daemon API value.
+type SettingsWorkspaceScopeKind string
+
+// SettingsWriteTargetKind is a daemon API value.
+type SettingsWriteTargetKind string
+
 // SetupState is a daemon API value.
 type SetupState string
 
@@ -413,33 +442,3 @@ const (
 	SteerDeliveryModeAfterTurn         SteerDeliveryMode = "after_turn"
 	SteerDeliveryModeInterruptFallback SteerDeliveryMode = "interrupt_fallback"
 )
-
-// SteerPromptRequest is a daemon API value.
-type SteerPromptRequest struct {
-	BrowserAnnotations []PromptBrowserAnnotation `json:"browser_annotations,omitempty"`
-	Attachments        []PromptAttachmentRef     `json:"attachments,omitempty"`
-	Text               string                    `json:"text"`
-	MessageID          string                    `json:"message_id"`
-	IdempotencyKey     string                    `json:"idempotency_key"`
-	ExpectedTurnID     string                    `json:"expected_turn_id,omitempty"`
-}
-
-// StepProgress is a daemon API value.
-type StepProgress struct {
-	Round      int `json:"round"`
-	StepsDone  int `json:"steps_done"`
-	StepsTotal int `json:"steps_total"`
-}
-
-// StopPhase is a daemon API value.
-type StopPhase string
-
-// StopReason is a daemon API value.
-type StopReason string
-
-// StopSessionRequest is a daemon API value.
-type StopSessionRequest struct {
-	IncludeChildren bool                 `json:"include_children,omitempty"`
-	Processes       SessionProcessPolicy `json:"processes,omitempty"`
-	Wait            *bool                `json:"wait"`
-}

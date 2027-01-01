@@ -7,6 +7,36 @@ import (
 	"time"
 )
 
+// SteerPromptRequest is a daemon API value.
+type SteerPromptRequest struct {
+	BrowserAnnotations []PromptBrowserAnnotation `json:"browser_annotations,omitempty"`
+	Attachments        []PromptAttachmentRef     `json:"attachments,omitempty"`
+	Text               string                    `json:"text"`
+	MessageID          string                    `json:"message_id"`
+	IdempotencyKey     string                    `json:"idempotency_key"`
+	ExpectedTurnID     string                    `json:"expected_turn_id,omitempty"`
+}
+
+// StepProgress is a daemon API value.
+type StepProgress struct {
+	Round      int `json:"round"`
+	StepsDone  int `json:"steps_done"`
+	StepsTotal int `json:"steps_total"`
+}
+
+// StopPhase is a daemon API value.
+type StopPhase string
+
+// StopReason is a daemon API value.
+type StopReason string
+
+// StopSessionRequest is a daemon API value.
+type StopSessionRequest struct {
+	IncludeChildren bool                 `json:"include_children,omitempty"`
+	Processes       SessionProcessPolicy `json:"processes,omitempty"`
+	Wait            *bool                `json:"wait"`
+}
+
 // StopWhenSpec is a daemon API value.
 // StopWhenSpec preserves its custom JSON wire representation.
 type StopWhenSpec = json.RawMessage
@@ -417,33 +447,3 @@ type TerminalActivityPayload struct {
 	Cwd      string                   `json:"cwd,omitempty"`
 	Command  string                   `json:"command,omitempty"`
 }
-
-// TerminalActivityReason is a daemon API value.
-type TerminalActivityReason string
-
-// TerminalActivityResponse is a daemon API value.
-type TerminalActivityResponse struct {
-	Activity TerminalActivityPayload `json:"activity"`
-}
-
-// TerminalActivityState is a daemon API value.
-type TerminalActivityState string
-
-// TerminalActorKind is a daemon API value.
-type TerminalActorKind string
-
-// TerminalAnswerInputRequest is a daemon API value.
-type TerminalAnswerInputRequest struct {
-	Credential *CredentialRef `json:"credential,omitzero"`
-	Input      *string        `json:"input,omitzero"`
-}
-
-// TerminalApprovalCountPayload is a daemon API value.
-type TerminalApprovalCountPayload struct {
-	WorkspaceID string `json:"workspace_id"`
-	ProfileID   string `json:"profile_id"`
-	Count       int    `json:"count"`
-}
-
-// TerminalAttachMode is a daemon API value.
-type TerminalAttachMode string

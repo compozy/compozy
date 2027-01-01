@@ -8584,7 +8584,7 @@ func TestAgentDeliveryUpgrade(t *testing.T) {
     VALUES ('s','00000000000000000000000000','coder','p','stopped','2026-01-01','2026-01-01');
     INSERT INTO session_work_links(session_id,workspace_id,repo_key,branch,pr_number,provenance)
     VALUES ('s','p','github.com/example/repo','one',42,'user'),('s','p','github.com/example/repo','two',NULL,'user')`)
-		if err = errors.Join(err, prefix.Close()); err != nil {
+		if err = errors.Join(err, bindGlobalMigrationFixtureTelemetry(ctx, prefix, path), prefix.Close()); err != nil {
 			t.Fatal(err)
 		}
 		db, err := openGlobalMigrationUpgrade(t, path)

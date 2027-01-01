@@ -2,7 +2,63 @@
 
 package client
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
+
+// CaseSender is a daemon API value.
+type CaseSender struct {
+	Session *CaseSessionRef `json:"session"`
+	Title   string          `json:"title"`
+}
+
+// CaseSessionRef is a daemon API value.
+type CaseSessionRef struct {
+	Accessible  bool   `json:"accessible"`
+	SessionID   string `json:"session_id,omitempty"`
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	Title       string `json:"title,omitempty"`
+	AgentName   string `json:"agent_name,omitempty"`
+}
+
+// CaseSignal is a daemon API value.
+type CaseSignal struct {
+	Untrusted     bool            `json:"untrusted"`
+	Truncated     bool            `json:"truncated,omitempty"`
+	Key           string          `json:"key"`
+	Title         string          `json:"title"`
+	Summary       string          `json:"summary,omitempty"`
+	URL           string          `json:"url,omitempty"`
+	Attributes    json.RawMessage `json:"attributes,omitempty"`
+	FirstSeenAt   string          `json:"first_seen_at"`
+	LastSeenAt    string          `json:"last_seen_at"`
+	State         string          `json:"state,omitempty"`
+	StateEvidence string          `json:"state_evidence,omitempty"`
+	Outcome       *CaseOutcome    `json:"outcome,omitempty"`
+}
+
+// CaseState is a daemon API value.
+type CaseState struct {
+	ID              string `json:"id"`
+	State           string `json:"state"`
+	WorkingSessions int    `json:"working_sessions,omitempty"`
+}
+
+// CaseStated is a daemon API value.
+type CaseStated struct {
+	Kind string `json:"kind"`
+	By   string `json:"by"`
+	At   string `json:"at"`
+	Note string `json:"note,omitempty"`
+}
+
+// CaseStatedResult is a daemon API value.
+type CaseStatedResult struct {
+	Created bool         `json:"created"`
+	Outcome *CaseOutcome `json:"outcome"`
+	Case    CaseState    `json:"case"`
+}
 
 // CaseStep is a daemon API value.
 type CaseStep struct {
@@ -384,58 +440,4 @@ type ClientKind string
 type ClientPerformanceRequest struct {
 	Timings   []ClientTimingSample   `json:"timings,omitempty"`
 	Processes []DesktopProcessSample `json:"processes,omitempty"`
-}
-
-// ClientTimingSample is a daemon API value.
-type ClientTimingSample struct {
-	Kind       string `json:"kind"`
-	Route      string `json:"route"`
-	Source     string `json:"source"`
-	DurationMS int    `json:"duration_ms"`
-	ScriptMS   *int   `json:"script_ms"`
-	LayoutMS   *int   `json:"layout_ms"`
-}
-
-// CloseFailure is a daemon API value.
-type CloseFailure struct {
-	TabID   string    `json:"tab_id"`
-	Code    ErrorCode `json:"code"`
-	Reason  string    `json:"reason,omitempty"`
-	Message string    `json:"message"`
-}
-
-// CloseReason is a daemon API value.
-type CloseReason string
-
-// CloseResult is a daemon API value.
-type CloseResult struct {
-	Tab    *TabSnapshot `json:"tab,omitempty"`
-	TabID  string       `json:"tab_id"`
-	Closed bool         `json:"closed"`
-}
-
-// CloseSessionComponentLiveResponse is a daemon API value.
-type CloseSessionComponentLiveResponse struct {
-	Closed bool `json:"closed"`
-}
-
-// ClosedWatch is a daemon API value.
-type ClosedWatch struct {
-	WatchID string `json:"watch_id"`
-	Reason  string `json:"reason"`
-}
-
-// CmdPaletteCatalogChangedEvent is a daemon API value.
-type CmdPaletteCatalogChangedEvent struct {
-	ProfileLens     ProfileLens `json:"profile_lens"`
-	Workspace       WorkspaceID `json:"workspace"`
-	CatalogRevision string      `json:"catalog_revision"`
-}
-
-// CmdPaletteClient is a daemon API value.
-type CmdPaletteClient struct {
-	ClientID   ClientID    `json:"client_id"`
-	Kind       string      `json:"kind"`
-	Workspace  WorkspaceID `json:"workspace"`
-	AttachedAt time.Time   `json:"attached_at"`
 }

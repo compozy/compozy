@@ -15,6 +15,14 @@ import {
   formatRunDuration,
   humanizeFireWindow,
 } from "../automation-formatters";
+import { AutomationApiError } from "../../adapters/automation-api-error";
+import { newIssueOffTrigger } from "../../mocks/check-fixtures";
+import {
+  checkTestFailure,
+  checkTestOutcome,
+  describeQuietChecks,
+  triggerOffReason,
+} from "../automation-check-results";
 
 describe("automation formatter helpers", () => {
   beforeEach(() => {
@@ -131,6 +139,83 @@ describe("automation formatter helpers", () => {
     );
     expect(automationSkipReasonLabel(reason, "en")).toBe(en);
     expect(automationSkipReasonLabel(reason, "pt-BR")).toBe(pt);
+  });
+
+  it.each([
+    ["no_change", "No change", "Sem mudança"],
+    ["baseline", "First check", "Primeira verificação"],
+    ["filtered", "No match", "Sem correspondência"],
+    ["check_failed", "Check failed", "A verificação falhou"],
+    ["pending", "Skipped", "Ignorada"],
+    ["a_later_result", "Skipped", "Ignorada"],
+  ] as const)("UT-034 names a run that the check stopped (%s)", (result, en, pt) => {
+    const reason = automationRunSkipReason({
+      status: "canceled",
+      metadata: {},
+      precheck_result: result,
+    } as never);
+    expect(reason).not.toBeNull();
+    expect(automationSkipReasonLabel(reason!, "en")).toBe(en);
+    expect(automationSkipReasonLabel(reason!, "pt-BR")).toBe(pt);
+  });
+
+  it.each([
+    ["changed", 1, "start", "1 change. A run would start."],
+    ["changed", 2, "start", "2 changes. A run would start."],
+    ["changed", 0, "start", "Something changed. A run would start."],
+    ["no_change", 0, "quiet", "No change. Nothing would start."],
+    ["baseline", 0, "quiet", "This is the first check. It would only save how things are now."],
+    ["filtered", 1, "quiet", "The change does not match the conditions. Nothing would start."],
+    ["pending", 1, "quiet", "An earlier change still waits for its run."],
+    ["check_failed", 0, "problem", "Couldn’t do the check."],
+    ["a_later_result", 0, "quiet", "The check is complete."],
+  ] as const)("UT-034 says what a test found (%s, %i)", (result, change_count, kind, text) => {
+    expect(checkTestOutcome({ result, change_count } as never, "en")).toEqual({ kind, text });
+  });
+
+  it("UT-034 says why a test failed and shows the message of an unknown code", () => {
+    expect(
+      checkTestFailure(new AutomationApiError("refused", 400, "precheck_private_address"), "en")
+    ).toEqual({
+      kind: "problem",
+      text: "The address is in a private network",
+      detail: "CompozyOS reads only public addresses. Choose another address or use a script.",
+    });
+    expect(
+      checkTestFailure(new AutomationApiError("refused", 403, "precheck_not_approved"), "en").text
+    ).toBe("This script changed after its approval");
+    expect(
+      checkTestFailure(new AutomationApiError("The source is slow.", 502, "later_code"), "en")
+    ).toEqual({
+      kind: "problem",
+      text: "Couldn’t do the check.",
+      detail: "The source is slow.",
+    });
+  });
+
+  it("UT-034 counts quiet checks in one line with their start", () => {
+    expect(describeQuietChecks({ count: 1, since: null }, "en")).toBe("Checked 1 time");
+    expect(describeQuietChecks({ count: 47, since: null }, "pt-BR")).toBe("Verificado 47 vezes");
+    expect(describeQuietChecks({ count: 47, since: "2026-04-10T15:30:00Z" }, "en")).toMatch(
+      /^Checked 47 times since Apr \d+, 2026/
+    );
+  });
+
+  it("UT-034 says why a trigger turned itself off, also for an unknown reason", () => {
+    expect(triggerOffReason(newIssueOffTrigger, "en")).toEqual({
+      text: "The GitHub extension is not available, so nothing reads the issues. Add it again, and then turn this on.",
+      needsExtension: true,
+    });
+    expect(
+      triggerOffReason({ ...newIssueOffTrigger, disabled_reason: "later_reason" } as never, "en")
+    ).toEqual({
+      text: "CompozyOS turned it off because it could not start. Check its settings, and then turn it on.",
+      needsExtension: false,
+    });
+    expect(triggerOffReason({ ...newIssueOffTrigger, enabled: true }, "en")).toBeNull();
+    expect(
+      triggerOffReason({ ...newIssueOffTrigger, disabled_reason: undefined }, "en")
+    ).toBeNull();
   });
 
   it("labels a last run's durable skip before its status", () => {

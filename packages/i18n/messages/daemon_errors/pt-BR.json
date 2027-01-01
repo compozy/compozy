@@ -1,4 +1,6 @@
 {
+    "daemon_errors_import_changed": "A origem mudou. Revise o novo plano de importação.",
+    "daemon_errors_agent_import_conflict": "Este nome já está em uso. Escolha outro nome para o agente.",
     "daemon_errors_native_apps_unavailable": "Os apps do computador estão indisponíveis. Consulte o estado dos apps.",
     "daemon_errors_native_app_not_allowed": "O operador precisa permitir este app para este agente.",
     "daemon_errors_stale_target": "A janela mudou. Leia a janela novamente.",

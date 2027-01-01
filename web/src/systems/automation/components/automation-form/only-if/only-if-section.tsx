@@ -6,18 +6,90 @@ import { useId } from "react";
 import { Button, FieldDescription } from "@compozy/ui";
 
 import type { AutomationFormModel } from "../../../hooks/use-automation-form";
+import {
+  filterRulesRequest,
+  type FilterRuleRow,
+  type SampleFields,
+} from "../../../lib/automation-filter-rules";
 import { automationCondition, type AutomationCondition } from "../../../lib/automation-form-draft";
 import { conditionFieldLabel, conditionFieldOptions } from "../../../lib/automation-form-events";
 import { AutomationFormSection } from "../automation-form-section";
 import { ConditionRow } from "./condition-row";
+import { FilterRuleRows } from "./filter-rule-rows";
+import { FilterSample } from "./filter-sample";
 
 interface OnlyIfSectionProps {
   conditions: readonly AutomationCondition[];
+  rules: readonly FilterRuleRow[];
   form: AutomationFormModel;
+  number: number;
+  /** The draft starts from a source, so its rows have an operator. */
+  template: boolean;
+  /** The example that CompozyOS gives for this source. */
+  sample?: SampleFields;
 }
 
-/** 03 Only if (events and links): optional exact-match conditions, all of which must match. */
-export function OnlyIfSection({ conditions, form }: OnlyIfSectionProps) {
+/** Only if (events and links): optional conditions, all of which must match. */
+export function OnlyIfSection({
+  conditions,
+  rules,
+  form,
+  number,
+  template,
+  sample,
+}: OnlyIfSectionProps) {
+  const locale = useLocale();
+  // A saved automation can have both kinds. Each kind shows when it applies or has rows.
+  const showRules = template || rules.length > 0;
+  const showConditions = !template || conditions.length > 0;
+  return (
+    <AutomationFormSection
+      data-testid="automation-form-only-if"
+      description={m.automation_optional_every_condition_must_match({}, { locale })}
+      number={number}
+      title={m.automation_only_if({}, { locale })}
+    >
+      {showConditions ? <ExactConditions conditions={conditions} form={form} /> : null}
+      {showRules ? <TypedRules form={form} rules={rules} sample={sample} /> : null}
+      <FieldDescription>
+        {m.automation_with_no_conditions_every_event_of_this_kind({}, { locale })}
+      </FieldDescription>
+    </AutomationFormSection>
+  );
+}
+
+function TypedRules({
+  rules,
+  form,
+  sample,
+}: Pick<OnlyIfSectionProps, "rules" | "form" | "sample">) {
+  const def = form.eventDef;
+  const example = sample ?? def?.sample.data;
+  const fields = example
+    ? Object.keys(example)
+    : conditionFieldOptions(def).map(field => field.replace(/^data\./, ""));
+  return (
+    <>
+      <FilterRuleRows
+        fields={fields}
+        onRows={form.onRulesChange}
+        problems={form.ruleProblems}
+        rows={rules}
+      />
+      {example ? (
+        <FilterSample
+          envelope={def ? { kind: def.sample.kind, source: def.sample.source } : undefined}
+          rules={filterRulesRequest(rules.filter(rule => !form.ruleProblems.has(rule.id)))}
+          sample={example}
+          trigger={form.readyTrigger}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** Conditions that compare one field with one exact value. */
+function ExactConditions({ conditions, form }: Pick<OnlyIfSectionProps, "conditions" | "form">) {
   const locale = useLocale();
 
   const datalistId = useId();
@@ -40,12 +112,7 @@ export function OnlyIfSection({ conditions, form }: OnlyIfSectionProps) {
   };
 
   return (
-    <AutomationFormSection
-      data-testid="automation-form-only-if"
-      description={m.automation_optional_every_condition_must_match({}, { locale })}
-      number={3}
-      title={m.automation_only_if({}, { locale })}
-    >
+    <>
       {openPayload ? (
         <datalist id={datalistId}>
           {fieldOptions.map(option => (
@@ -76,21 +143,17 @@ export function OnlyIfSection({ conditions, form }: OnlyIfSectionProps) {
           ))}
         </div>
       ) : null}
-      <div className="flex flex-col items-start gap-1.5">
-        <Button
-          data-testid="automation-condition-add"
-          onClick={handleAdd}
-          size="xs"
-          type="button"
-          variant="ghost"
-        >
-          <Plus aria-hidden="true" />
-          {m.automation_add_condition({}, { locale })}
-        </Button>
-        <FieldDescription>
-          {m.automation_with_no_conditions_every_event_of_this_kind({}, { locale })}
-        </FieldDescription>
-      </div>
-    </AutomationFormSection>
+      <Button
+        className="self-start"
+        data-testid="automation-condition-add"
+        onClick={handleAdd}
+        size="xs"
+        type="button"
+        variant="ghost"
+      >
+        <Plus aria-hidden="true" />
+        {m.automation_add_condition({}, { locale })}
+      </Button>
+    </>
   );
 }

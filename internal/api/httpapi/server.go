@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentimport"
 	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/firsttask"
 
@@ -95,6 +96,7 @@ type Server struct {
 	worktrees             core.WorktreeService
 	workspaceAccess       workspaceaccess.Policy
 	onboarding            core.OnboardingStore
+	agentImports          *agentimport.Service
 	firstTasks            *firsttask.Service
 	agentCatalog          core.AgentCatalog
 	agentSync             core.AgentDefinitionSync
@@ -217,6 +219,9 @@ func WithWorkspaceAccessPolicy(policy workspaceaccess.Policy) Option {
 	}
 }
 
+func WithAgentImports(service *agentimport.Service) Option {
+	return func(server *Server) { server.agentImports = service }
+}
 func WithFirstTasks(service *firsttask.Service) Option {
 	return func(server *Server) { server.firstTasks = service }
 }

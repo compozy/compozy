@@ -9,6 +9,14 @@ import (
 	"strings"
 )
 
+// ListAgentInstanceFollowUpsParams carries the path, query, and header parameters.
+type ListAgentInstanceFollowUpsParams struct {
+	ID          string  `url:"id"`
+	State       *string `url:"state"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
 // ListAgentInstanceFollowUps List commitments and expected replies
 func (c *Client) ListAgentInstanceFollowUps(ctx context.Context, params ListAgentInstanceFollowUpsParams) (*FollowUpsResponse, error) {
 	path := "/api/agent-instances/{id}/follow-ups"
@@ -435,10 +443,4 @@ func (c *Client) ListAgentSoulHistory(ctx context.Context, params ListAgentSoulH
 		return nil, err
 	}
 	return &out, nil
-}
-
-// ListAgentsParams carries the path, query, and header parameters.
-type ListAgentsParams struct {
-	Workspace *string `url:"workspace"`
-	Profile   *string `url:"profile"`
 }

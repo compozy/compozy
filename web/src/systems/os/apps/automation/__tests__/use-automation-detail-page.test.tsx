@@ -14,6 +14,7 @@ import {
   validateAutomationDetailSearch,
 } from "@/systems/automation";
 import { LoopsApiError } from "@/systems/loops";
+import { lateOrdersJob } from "@/systems/automation/mocks/check-fixtures";
 import {
   dependencyReviewJob,
   makeDetailJob,
@@ -46,6 +47,8 @@ const state = vi.hoisted(() => ({
   remove: vi.fn(),
   runNow: vi.fn(),
   openEdit: vi.fn(),
+  checkTest: vi.fn(),
+  discarded: vi.fn(),
 }));
 
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => state.navigate }));
@@ -100,6 +103,11 @@ vi.mock("@/systems/automation", async importOriginal => {
       return runsQuery();
     },
     useAutomationTriggerRuns: runsQuery,
+    useAutomationCheckTest: (...args: unknown[]) => {
+      state.checkTest(...args);
+      return { outcome: null, pending: false, run: vi.fn() };
+    },
+    useAutomationDiscarded: (...args: unknown[]) => state.discarded(...args),
     useAutomationEditor: () => ({ editorDialogProps: {}, openEdit: state.openEdit }),
     useUpdateAutomationJob: () => mutation(state.update),
     useUpdateAutomationTrigger: () => mutation(state.update),
@@ -139,6 +147,22 @@ describe("useAutomationDetailPage", () => {
       canRunNow: true,
       nextRunAt: "2026-10-08T09:00:00Z",
       workspaceName: "checkout-api",
+    });
+  });
+
+  it("Should test the saved check in the automation's own profile (US-012)", () => {
+    state.job = {
+      data: { ...lateOrdersJob, profile_name: "marketing" },
+      error: null,
+      isLoading: false,
+      isPending: false,
+    };
+    renderHook(() => useAutomationDetailPage("job", "late-orders"));
+
+    expect(state.checkTest).toHaveBeenCalledWith({
+      id: "late-orders",
+      profile: "marketing",
+      check: lateOrdersJob.precheck,
     });
   });
 

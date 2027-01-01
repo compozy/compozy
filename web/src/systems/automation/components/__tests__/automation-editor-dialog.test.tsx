@@ -15,7 +15,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState, type ReactElement } from "react";
+import { useState, type ReactElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/systems/loops/hooks/use-loops", async () => {
@@ -41,6 +41,26 @@ vi.mock("@/systems/agent/adapters/agent-instance-api", async importOriginal => (
   fetchAgentInstances: async () => ({ instances: await alwaysOnInstances.read(), capacity: {} }),
 }));
 
+const checkScripts = vi.hoisted(() => ({
+  value: [] as Array<{ name: string; sha256: string }>,
+}));
+vi.mock("@/systems/agent/adapters/agent-heartbeat-api", async importOriginal => ({
+  ...(await importOriginal<object>()),
+  fetchAgentHeartbeatSources: async () => ({ scripts: checkScripts.value }),
+}));
+
+const extensions = vi.hoisted(() => ({
+  value: { isSuccess: false, data: [] as unknown[] },
+}));
+vi.mock("@/systems/extensions/hooks/use-extensions", async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useExtensionInventory: () => extensions.value,
+}));
+vi.mock("@tanstack/react-router", async importOriginal => ({
+  ...(await importOriginal<object>()),
+  Link: ({ children }: { children?: ReactNode }) => <a href="/marketplace">{children}</a>,
+}));
+
 const aggregateDestination = vi.hoisted(() => ({ value: null as string | null }));
 const automationTimeZone = vi.hoisted(() => ({ value: undefined as string | undefined }));
 vi.mock("@/systems/settings/hooks/use-settings-sections", async importOriginal => ({
@@ -54,10 +74,14 @@ vi.mock("@/systems/profiles", async importOriginal => ({
   useAggregateDestination: () => aggregateDestination.value,
 }));
 
+import { AutomationApiError } from "../../adapters/automation-api-error";
+import * as checksApi from "../../adapters/automation-checks-api";
+import { checkTestFixture, removedPricesTrigger } from "../../mocks/check-fixtures";
 import * as computersApi from "@/systems/computers/adapters/computers-api";
 import { AutomationEditorDialog } from "../automation-editor-dialog";
 import {
   automationCondition,
+  automationTriggerToFormDraft,
   createAutomationFormDraft,
   type AutomationEditorSection,
   type AutomationFormDraft,
@@ -81,6 +105,7 @@ function render(ui: ReactElement) {
 }
 
 interface HarnessProps {
+  id?: string;
   draft?: AutomationFormDraft;
   mode?: "create" | "edit";
   lockedLoop?: string;
@@ -94,6 +119,7 @@ interface HarnessProps {
 }
 
 function EditorHarness({
+  id,
   draft: initial,
   mode = "create",
   lockedLoop,
@@ -114,6 +140,7 @@ function EditorHarness({
       agents={agents}
       agentsLoading={agentsLoading}
       editor={{
+        id,
         draft,
         isPending,
         lockedLoop,
@@ -173,7 +200,7 @@ afterEach(() => {
 });
 
 describe("AutomationEditorDialog", () => {
-  it("UT-090 shows Name, Starts, Does and Options, and an event start inserts Only if before Does", () => {
+  it("UT-090 shows Name, Starts, Check first, Does and Options, and an event start has Only if instead", () => {
     render(<EditorHarness />);
 
     const header = screen
@@ -184,7 +211,7 @@ describe("AutomationEditorDialog", () => {
     expect(header).toHaveTextContent(
       "Choose when it starts and what it does. You can turn it off any time."
     );
-    expect(sectionTitles()).toEqual(["01Name", "02Starts", "03Does"]);
+    expect(sectionTitles()).toEqual(["01Name", "02Starts", "03Check first", "04Does"]);
     expect(screen.getByTestId("automation-form-options")).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("automation-start-event"));
@@ -220,7 +247,13 @@ describe("AutomationEditorDialog", () => {
       render(<EditorHarness />);
       await screen.findByTestId("automation-run-on-picker");
 
-      expect(sectionTitles()).toEqual(["01Name", "02Where it runs", "03Starts", "04Does"]);
+      expect(sectionTitles()).toEqual([
+        "01Name",
+        "02Where it runs",
+        "03Starts",
+        "04Check first",
+        "05Does",
+      ]);
 
       fireEvent.click(screen.getByTestId("automation-start-event"));
 
@@ -891,6 +924,180 @@ describe("AutomationEditorDialog", () => {
     render(<AutomationEditorDialog editor={null} />);
 
     expect(screen.queryByTestId("automation-editor-dialog")).not.toBeInTheDocument();
+  });
+
+  describe("Check first (US-012)", () => {
+    const http = (url: string) => ({ kind: "http", with: { url } });
+
+    it("Should need a complete public address, and come back to it from another kind", () => {
+      render(<EditorHarness draft={readyDraft()} />);
+      expect(status()).toHaveTextContent("Ready");
+
+      fireEvent.click(screen.getByTestId("automation-check-http"));
+      expect(status()).toHaveTextContent("Needs a fix");
+
+      const address = screen.getByLabelText("Address");
+      fireEvent.change(address, { target: { value: "http://status.example.com" } });
+      expect(address).toHaveAttribute("aria-invalid", "true");
+      expect(status()).toHaveTextContent("Needs a fix");
+
+      fireEvent.change(address, { target: { value: "https://status.example.com/orders" } });
+      expect(status()).toHaveTextContent("Ready");
+      expect(screen.getByTestId("automation-check-test")).toBeDisabled();
+      expect(screen.getByTestId("automation-check-test-result")).toHaveTextContent(
+        "You can test the check after you create the automation."
+      );
+
+      fireEvent.click(screen.getByTestId("automation-check-none"));
+      fireEvent.click(screen.getByTestId("automation-check-http"));
+      expect(screen.getByLabelText("Address")).toHaveValue("https://status.example.com/orders");
+    });
+
+    it("Should test only the saved check and drop the result when a person changes it", async () => {
+      const test = vi
+        .spyOn(checksApi, "testAutomationPrecheck")
+        .mockResolvedValue(checkTestFixture);
+      const url = "https://status.example.com/orders";
+      try {
+        render(
+          <EditorHarness draft={readyDraft({ precheck: http(url) })} id="late-orders" mode="edit" />
+        );
+        fireEvent.click(screen.getByTestId("automation-check-test"));
+        expect(await screen.findByText("2 changes. A run would start.")).toBeInTheDocument();
+        expect(test.mock.calls.map(([tested]) => tested)).toEqual(["late-orders"]);
+
+        fireEvent.change(screen.getByLabelText("Address"), { target: { value: `${url}/late` } });
+        expect(screen.getByTestId("automation-check-test-result")).toHaveTextContent(
+          "Save the change to test this check."
+        );
+        expect(screen.getByTestId("automation-check-test")).toBeDisabled();
+      } finally {
+        test.mockRestore();
+      }
+    });
+
+    it("Should ask for a new approval when the script changed after it", async () => {
+      const now = `sha256:${"b".repeat(64)}`;
+      checkScripts.value = [{ name: "orders.sh", sha256: now }];
+      const onSubmit = vi.fn();
+      const precheck = {
+        kind: "script",
+        with: { script: "orders.sh", approved_digest: `sha256:${"a".repeat(64)}` },
+      };
+      try {
+        render(
+          <EditorHarness
+            draft={readyDraft({ precheck })}
+            id="orders"
+            mode="edit"
+            onSubmit={onSubmit}
+          />
+        );
+        expect(
+          await screen.findByText("This script changed after its approval")
+        ).toBeInTheDocument();
+
+        fireEvent.click(screen.getByTestId("automation-check-script-approve"));
+
+        expect(screen.queryByTestId("automation-check-script-approval")).not.toBeInTheDocument();
+        fireEvent.click(submit());
+        expect(onSubmit).toHaveBeenCalledWith(
+          expect.objectContaining({
+            precheck: { kind: "script", with: { script: "orders.sh", approved_digest: now } },
+          })
+        );
+      } finally {
+        checkScripts.value = [];
+      }
+    });
+
+    it("Should confirm a script and a file only in a project", () => {
+      render(<EditorHarness draft={readyDraft({ scope: "global", workspace_id: undefined })} />);
+      expect(screen.getByTestId("automation-check-script")).toBeDisabled();
+      expect(screen.getByTestId("automation-check-file")).toBeDisabled();
+      expect(screen.getByTestId("automation-check-http")).toBeEnabled();
+    });
+
+    it("Should keep the editor of before for an older CompozyOS", async () => {
+      const templates = vi
+        .spyOn(checksApi, "listAutomationTriggerTemplates")
+        .mockRejectedValue(new AutomationApiError("not found", 404));
+      try {
+        render(<EditorHarness draft={readyDraft()} />);
+        await vi.waitFor(() => expect(sectionTitles()).toEqual(["01Name", "02Starts", "03Does"]));
+        fireEvent.click(screen.getByTestId("automation-start-event"));
+        expect(
+          screen.queryByTestId("automation-ready-trigger-file.changed")
+        ).not.toBeInTheDocument();
+      } finally {
+        templates.mockRestore();
+      }
+    });
+  });
+
+  describe("Ready triggers and their rules (US-013)", () => {
+    it("Should start on a changed file, and show when a rule stops the sample", () => {
+      const onSubmit = vi.fn();
+      render(<EditorHarness draft={readyDraft()} onSubmit={onSubmit} />);
+      fireEvent.click(screen.getByTestId("automation-start-event"));
+      fireEvent.click(screen.getByTestId("automation-ready-trigger-file.changed"));
+      expect(status()).toHaveTextContent("Needs a fix");
+
+      fireEvent.change(screen.getByLabelText("Files"), { target: { value: "prices/*.csv" } });
+      expect(status()).toHaveTextContent("Ready");
+      expect(sentence()).toHaveTextContent("When a file changes");
+      const result = screen.getByTestId("automation-filter-sample-result");
+      expect(result).toHaveTextContent("Would start");
+
+      fireEvent.click(screen.getByTestId("automation-rule-add"));
+      fireEvent.change(screen.getByTestId("automation-rule-field-0"), {
+        target: { value: "change" },
+      });
+      fireEvent.change(screen.getByTestId("automation-rule-operator-0"), {
+        target: { value: "equals" },
+      });
+      expect(status()).toHaveTextContent("Needs a fix");
+      fireEvent.change(screen.getByTestId("automation-rule-value-0"), {
+        target: { value: "deleted" },
+      });
+
+      expect(result).toHaveTextContent("Would not start");
+      fireEvent.click(submit());
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: "source.changed",
+          template_id: "file.changed",
+          template_config: { path: "prices/*.csv", every: "1m" },
+          rules: [expect.objectContaining({ field: "change", op: "equals", text: "deleted" })],
+        })
+      );
+    });
+
+    it("Should open a saved trigger with its source, interval and rules", () => {
+      render(
+        <EditorHarness draft={automationTriggerToFormDraft(removedPricesTrigger)} mode="edit" />
+      );
+      expect(screen.getByLabelText("Files")).toHaveValue("prices/*.csv");
+      expect(screen.getByLabelText("Look every")).toHaveDisplayValue("5 minutes");
+      expect(screen.getByTestId("automation-rule-value-0")).toHaveDisplayValue("Removed");
+      expect(screen.queryByTestId("automation-condition-add")).not.toBeInTheDocument();
+    });
+
+    it("Should say that the issue trigger needs its extension", async () => {
+      extensions.value = { isSuccess: true, data: [] };
+      try {
+        render(<EditorHarness draft={readyDraft()} />);
+        fireEvent.click(screen.getByTestId("automation-start-event"));
+        fireEvent.click(screen.getByTestId("automation-ready-trigger-github.issue_opened"));
+        expect(screen.getByTestId("automation-github-missing")).toHaveTextContent(
+          "Needs the GitHub extension"
+        );
+        expect(screen.queryByLabelText("Repository")).not.toBeInTheDocument();
+        expect(submit()).toBeDisabled();
+      } finally {
+        extensions.value = { isSuccess: false, data: [] };
+      }
+    });
   });
 
   describe("Tell an always-on agent (UT-061)", () => {

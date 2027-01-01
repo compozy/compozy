@@ -4,11 +4,19 @@
 // Boundary OUT: transport and daemon validation, owned by API suites.
 import { describe, expect, it } from "vitest";
 
+import { makeDetailJob } from "../../mocks/detail-fixtures";
+import { removedPricesTrigger } from "../../mocks/check-fixtures";
 import {
+  automationJobToDraft,
   createAutomationJobDraft,
   createAutomationTriggerDraft,
   setJobTargetMode,
 } from "../automation-drafts";
+import {
+  automationTriggerToFormDraft,
+  buildAutomationFormRequest,
+  setAutomationFormEvent,
+} from "../automation-form-draft";
 import {
   buildAutomationJobRequest,
   buildAutomationJobUpdateRequest,
@@ -29,6 +37,44 @@ function loopJobDraft() {
     },
   };
 }
+
+describe("check and source of an automation", () => {
+  it("Should keep each parameter of a saved check and send its removal only when a person removes it", () => {
+    const saved = makeDetailJob({
+      precheck: {
+        kind: "http",
+        with: { url: "https://status.example.com/orders", pointer: "/orders" },
+        filter: [{ field: "title", op: "contains", value: ["late"] }],
+      },
+    });
+    const draft = automationJobToDraft(saved);
+    expect(buildAutomationJobUpdateRequest(draft).precheck).toEqual(saved.precheck);
+
+    const removed = buildAutomationJobUpdateRequest({ ...draft, precheck: null });
+    expect(removed).toMatchObject({ clear_precheck: true });
+    expect(removed).not.toHaveProperty("precheck");
+
+    const older = buildAutomationJobUpdateRequest(automationJobToDraft(makeDetailJob()));
+    expect(older).not.toHaveProperty("precheck");
+    expect(older).not.toHaveProperty("clear_precheck");
+  });
+
+  it("Should send the source and the rules of a ready trigger, and drop them for another event", () => {
+    const draft = automationTriggerToFormDraft(removedPricesTrigger);
+    expect(buildAutomationFormRequest(draft)).toMatchObject({
+      entity: "trigger",
+      create: {
+        event: "source.changed",
+        template_id: "file.changed",
+        template_config: { path: "prices/*.csv", every: "5m" },
+        filter_rules: [{ field: "change", op: "equals", value: ["deleted"] }],
+      },
+    });
+
+    const other = buildAutomationFormRequest(setAutomationFormEvent(draft, "session.stopped"));
+    expect(JSON.stringify(other)).not.toMatch(/template_id|filter_rules/);
+  });
+});
 
 describe("automation request normalization", () => {
   it("Should default only a new always-on job to Act", () => {

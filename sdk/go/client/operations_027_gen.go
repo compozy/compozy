@@ -9,6 +9,12 @@ import (
 	"strings"
 )
 
+// ListAgentsParams carries the path, query, and header parameters.
+type ListAgentsParams struct {
+	Workspace *string `url:"workspace"`
+	Profile   *string `url:"profile"`
+}
+
 // ListAgents List all readable agent definitions, optionally resolved for a workspace
 func (c *Client) ListAgents(ctx context.Context, params ListAgentsParams) (*AgentsResponse, error) {
 	path := "/api/agents"
