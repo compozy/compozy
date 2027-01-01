@@ -27,8 +27,10 @@ func (m *Manager) restartNotes() restartNoteStore {
 	if repo, ok := m.inputQueueStore.(restartNoteStore); ok {
 		return repo
 	}
-	repo, _ := m.sessionCatalog.(restartNoteStore)
-	return repo
+	if repo, ok := m.sessionCatalog.(restartNoteStore); ok {
+		return repo
+	}
+	return nil
 }
 
 // During shutdown the next boot has no ID yet. Only that boot can expose these notes.

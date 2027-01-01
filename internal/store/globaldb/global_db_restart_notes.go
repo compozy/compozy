@@ -10,6 +10,11 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
+const (
+	restartNotePending   = "pending"
+	restartNoteDelivered = "delivered"
+)
+
 func (g *SessionRepo) PromoteRestartNotes(ctx context.Context, id string, at time.Time) error {
 	return g.executeWriteQuery(
 		ctx,
@@ -80,9 +85,9 @@ func (g *SessionRepo) AttachRestartNotes(ctx context.Context, turn store.Restart
 }
 
 func (g *SessionRepo) SettleRestartNotes(ctx context.Context, turn store.RestartNoteTurn, completed bool) error {
-	state := "pending"
+	state := restartNotePending
 	if completed {
-		state = "delivered"
+		state = restartNoteDelivered
 	}
 	return g.executeWriteQuery(ctx, "globaldb.SettleRestartNotes", func(ctx context.Context, q *sqlcgen.Queries) error {
 		return q.SettleRestartNotes(ctx, sqlcgen.SettleRestartNotesParams{

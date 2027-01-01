@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -86,12 +85,15 @@ func restartProcessLine(id *sessionprocess.Survivor, p *sessionprocess.Process) 
 	if command == "" {
 		command = restartNoteField(p.KernelName)
 	}
-	line := fmt.Sprintf("Process %d is still alive", id.PID)
+	var line strings.Builder
+	fmt.Fprintf(&line, "Process %d is still alive", id.PID)
 	if command != "" {
-		line += ": " + command
+		line.WriteString(": ")
+		line.WriteString(command)
 	}
 	for _, port := range p.Ports {
-		line += ", port " + strconv.Itoa(port)
+		fmt.Fprintf(&line, ", port %d", port)
 	}
-	return line + "."
+	line.WriteByte('.')
+	return line.String()
 }

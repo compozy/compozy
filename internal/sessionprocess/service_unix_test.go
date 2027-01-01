@@ -558,9 +558,9 @@ func TestRestartSurvivorIdentity(t *testing.T) {
 		t.Parallel()
 		at := time.Unix(1_800_000_000, 0)
 		ref := sessionprocess.Survivor{PID: 4356, StartedAt: at, KernelToken: "token", TerminalRun: "term-a:1"}
-		p := sessionprocess.Process{ScannedProcess: procutil.ScannedProcess{
+		p := sessionprocess.Process{
 			PID: ref.PID, StartedAt: at, KernelToken: ref.KernelToken, TerminalRun: ref.TerminalRun,
-		}}
+		}
 		if !ref.Matches(&p) {
 			t.Fatal("the original process did not match")
 		}
