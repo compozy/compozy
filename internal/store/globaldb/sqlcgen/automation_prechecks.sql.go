@@ -95,6 +95,17 @@ func (q *Queries) ConfirmAutomationEffect(ctx context.Context, arg ConfirmAutoma
 	return result.RowsAffected()
 }
 
+const countFailingAutomationPrechecks = `-- name: CountFailingAutomationPrechecks :one
+SELECT COUNT(*) FROM automation_prechecks WHERE failure_streak > 0
+`
+
+func (q *Queries) CountFailingAutomationPrechecks(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countFailingAutomationPrechecks)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const expireAutomationDiscards = `-- name: ExpireAutomationDiscards :exec
 DELETE FROM automation_discarded_events WHERE at < ?
 `
@@ -287,46 +298,6 @@ func (q *Queries) ListAutomationEffects(ctx context.Context, arg ListAutomationE
 	return items, nil
 }
 
-const listFailingAutomationPrechecks = `-- name: ListFailingAutomationPrechecks :many
-SELECT owner_kind,owner_id,last_error_code,failure_streak FROM automation_prechecks
-WHERE failure_streak>0 ORDER BY failure_streak DESC,owner_id LIMIT 50
-`
-
-type ListFailingAutomationPrechecksRow struct {
-	OwnerKind     string `json:"owner_kind"`
-	OwnerID       string `json:"owner_id"`
-	LastErrorCode string `json:"last_error_code"`
-	FailureStreak int64  `json:"failure_streak"`
-}
-
-func (q *Queries) ListFailingAutomationPrechecks(ctx context.Context) ([]ListFailingAutomationPrechecksRow, error) {
-	rows, err := q.db.QueryContext(ctx, listFailingAutomationPrechecks)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListFailingAutomationPrechecksRow{}
-	for rows.Next() {
-		var i ListFailingAutomationPrechecksRow
-		if err := rows.Scan(
-			&i.OwnerKind,
-			&i.OwnerID,
-			&i.LastErrorCode,
-			&i.FailureStreak,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const previousAutomationFire = `-- name: PreviousAutomationFire :one
 SELECT id,status,metadata_json,scheduled_at FROM automation_runs
 WHERE job_id=?1 AND id<>?2 AND
@@ -361,7 +332,7 @@ func (q *Queries) PreviousAutomationFire(ctx context.Context, arg PreviousAutoma
 
 const recoverAutomationHandover = `-- name: RecoverAutomationHandover :execrows
 UPDATE automation_runs SET status = CASE WHEN loop_run_id IS NOT NULL THEN 'delegated' ELSE 'completed' END,
- ended_at = CASE WHEN loop_run_id IS NOT NULL THEN ended_at ELSE ?1 END
+ ended_at = ?1
 WHERE id = ?2 AND status IN ('scheduled','running')
  AND (loop_run_id IS NOT NULL OR json_extract(metadata_json,'$.instance_event_id') <> '')
 `

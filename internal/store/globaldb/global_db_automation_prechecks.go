@@ -153,6 +153,6 @@ func saveDiscards(ctx context.Context, q *sqlcgen.Queries, events []model.Discar
 }
 
 func (g *AutomationRepo) FailingPrechecks(ctx context.Context) (int, error) {
-	rows, err := g.readQueries.ListFailingAutomationPrechecks(ctx)
-	return len(rows), err
+	count, err := g.readQueries.CountFailingAutomationPrechecks(ctx)
+	return int(count), err
 }

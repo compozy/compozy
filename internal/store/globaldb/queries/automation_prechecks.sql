@@ -15,7 +15,7 @@ ON CONFLICT(owner_kind,owner_id) DO UPDATE SET
 
 -- name: RecoverAutomationHandover :execrows
 UPDATE automation_runs SET status = CASE WHEN loop_run_id IS NOT NULL THEN 'delegated' ELSE 'completed' END,
- ended_at = CASE WHEN loop_run_id IS NOT NULL THEN ended_at ELSE sqlc.arg(now) END
+ ended_at = sqlc.arg(now)
 WHERE id = sqlc.arg(id) AND status IN ('scheduled','running')
  AND (loop_run_id IS NOT NULL OR json_extract(metadata_json,'$.instance_event_id') <> '');
 
@@ -75,6 +75,5 @@ ORDER BY COALESCE(scheduled_at,started_at) DESC, rowid DESC LIMIT 1;
 -- name: RemoveQuietAutomationFire :exec
 DELETE FROM automation_runs WHERE id=? AND status='canceled';
 
--- name: ListFailingAutomationPrechecks :many
-SELECT owner_kind,owner_id,last_error_code,failure_streak FROM automation_prechecks
-WHERE failure_streak>0 ORDER BY failure_streak DESC,owner_id LIMIT 50;
+-- name: CountFailingAutomationPrechecks :one
+SELECT COUNT(*) FROM automation_prechecks WHERE failure_streak > 0;
