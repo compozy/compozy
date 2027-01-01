@@ -92,6 +92,9 @@ func (s *Session) transition(next State, now time.Time) error {
 		return fmt.Errorf("%w: %s -> %s", ErrInvalidStateTransition, s.State, next)
 	}
 
+	if s.State == StateStarting {
+		s.agentStart.activatedAt = now
+	}
 	s.State = next
 	if next == StateStopped {
 		s.recordStopLocked(s.pendingStopActor)

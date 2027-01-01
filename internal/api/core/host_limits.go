@@ -205,6 +205,6 @@ func (h *BaseHandlers) ReleaseHostSlot(c *gin.Context) {
 func invalidHostReservation(c *gin.Context) {
 	c.AbortWithStatusJSON(
 		http.StatusForbidden,
-		contract.ErrorPayload{Code: "computer_placement_denied", Error: "This device cannot use this reservation."},
+		contract.ErrorPayload{Code: "invalid_reservation", Error: "This device cannot use this reservation."},
 	)
 }

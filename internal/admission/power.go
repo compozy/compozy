@@ -7,11 +7,42 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
 
+type powerSample struct {
+	mu      sync.Mutex
+	expires time.Time
+	battery *bool
+}
+
+var hostPower powerSample
+
+func (p *powerSample) read(ctx context.Context, sample func(context.Context) *bool) *bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !time.Now().Before(p.expires) {
+		if ctx.Err() != nil {
+			return nil
+		}
+		p.battery = sample(ctx)
+		if ctx.Err() == nil {
+			p.expires = time.Now().Add(5 * time.Second)
+		}
+	}
+	if p.battery == nil {
+		return nil
+	}
+	return new(*p.battery)
+}
+
 // OnBattery returns nil when the host does not report a power source.
 func OnBattery(ctx context.Context) *bool {
+	return hostPower.read(ctx, samplePower)
+}
+
+func samplePower(ctx context.Context) *bool {
 	switch runtime.GOOS {
 	case "darwin":
 		probe, cancel := context.WithTimeout(ctx, 500*time.Millisecond)

@@ -12,6 +12,32 @@ import (
 func TestSlotLedger(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should keep both slot counts until one grace period after a slow start", func(t *testing.T) {
+		t.Parallel()
+		now := time.Unix(1000, 0)
+		s := &Session{ID: "slow", State: StateStarting}
+		m := &Manager{agentLimit: newAgentLimit(1), now: func() time.Time { return now }, sessions: map[string]*Session{s.ID: s}}
+		_, held := m.tryAgentSlot(1)
+		if !held {
+			t.Fatal("initial slot unavailable")
+		}
+		(&agentStartSlot{manager: m}).release(s)
+		now = now.Add(2 * newAgentSlotGrace)
+		if m.OccupiedSlots() != 1 || m.AgentSlotAvailable() {
+			t.Fatal("lost the slot while starting")
+		}
+		if err := s.activate(now, false); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(newAgentSlotGrace - time.Second)
+		if m.OccupiedSlots() != 1 || m.AgentSlotAvailable() {
+			t.Fatal("lost the slot during grace")
+		}
+		now = now.Add(time.Second)
+		if m.OccupiedSlots() != 0 || !m.AgentSlotAvailable() {
+			t.Fatal("kept the idle slot after grace")
+		}
+	})
 	for _, tt := range []struct {
 		name                string
 		controllers, starts int
