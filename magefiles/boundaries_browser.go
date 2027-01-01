@@ -29,7 +29,8 @@ func appendRuntimeDomainImportBoundaries(forbidden []directImportBoundary) []dir
 		"internal/daemon", "internal/session", "internal/api/contract", "internal/api/core",
 		"internal/api/httpapi", "internal/api/udsapi", "internal/cli", "internal/store/globaldb",
 	} {
-		forbidden = append(forbidden, directImportBoundary{"internal/firsttask", target})
+		forbidden = append(forbidden, directImportBoundary{"internal/firsttask", target},
+			directImportBoundary{"internal/agentimport", target})
 	}
 	return forbidden
 }
