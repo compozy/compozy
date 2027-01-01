@@ -22,7 +22,16 @@ type TriageRemediation struct {
 	SuggestedProviders []string `json:"suggested_providers"`
 }
 
+type AgentInstanceTeam struct {
+	SwarmID string `json:"swarm_id,omitempty"`
+	Live    int64  `json:"live"`
+	Limit   int    `json:"limit"`
+	State   string `json:"state"`
+	Reason  string `json:"reason,omitempty"`
+}
+
 type AgentInstancePayload struct {
+	Team                *AgentInstanceTeam                `json:"team,omitempty"`
 	MonthlyBudget       *AgentInstanceMonthlyBudget       `json:"monthly_budget,omitempty"`
 	GlobalMonthlyBudget *AgentInstanceMonthlyBudget       `json:"global_monthly_budget,omitempty"`
 	AutoMemoryEnabled   bool                              `json:"auto_memory_enabled"`
@@ -109,9 +118,12 @@ type AgentInstanceAdoptRequest struct {
 	SessionID string `json:"session_id"`
 }
 type AgentInstanceReportPayload struct {
-	DeliveryState   string `json:"delivery_state,omitempty"`
-	RequestID       string `json:"request_id,omitempty"`
-	OriginSessionID string `json:"origin_session_id,omitempty"`
+	Gap             string                               `json:"gap,omitempty"`
+	NextAction      string                               `json:"next_action,omitempty"`
+	Evidence        []agentinstance.DeliveryEvidenceStep `json:"evidence,omitempty"`
+	DeliveryState   string                               `json:"delivery_state,omitempty"`
+	RequestID       string                               `json:"request_id,omitempty"`
+	OriginSessionID string                               `json:"origin_session_id,omitempty"`
 	agentinstance.ReadAudit
 	Summary       *agentinstance.CheckSummary         `json:"summary,omitempty"`
 	Dispositions  []agentinstance.ProposalDisposition `json:"dispositions"`

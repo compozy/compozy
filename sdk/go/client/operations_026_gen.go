@@ -9,6 +9,74 @@ import (
 	"strings"
 )
 
+// ListAgentInstanceFollowUps List commitments and expected replies
+func (c *Client) ListAgentInstanceFollowUps(ctx context.Context, params ListAgentInstanceFollowUpsParams) (*FollowUpsResponse, error) {
+	path := "/api/agent-instances/{id}/follow-ups"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.State != nil {
+		query.Set("state", *params.State)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out FollowUpsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListAgentInstanceGoalsParams carries the path, query, and header parameters.
+type ListAgentInstanceGoalsParams struct {
+	ID          string  `url:"id"`
+	Limit       *int    `url:"limit"`
+	Offset      *int    `url:"offset"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
+// ListAgentInstanceGoals List Goals from the main chat of an always-on agent
+func (c *Client) ListAgentInstanceGoals(ctx context.Context, params ListAgentInstanceGoalsParams) (*AgentInstanceGoalsResponse, error) {
+	path := "/api/agent-instances/{id}/goals"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.Offset != nil {
+		query.Set("offset", strconv.Itoa(*params.Offset))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentInstanceGoalsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListAgentInstanceOperationsParams carries the path, query, and header parameters.
+type ListAgentInstanceOperationsParams struct {
+	ID          string  `url:"id"`
+	State       *string `url:"state"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
 // ListAgentInstanceOperations List external actions for an agent instance
 func (c *Client) ListAgentInstanceOperations(ctx context.Context, params ListAgentInstanceOperationsParams) (*AgentInstanceOperationsResponse, error) {
 	path := "/api/agent-instances/{id}/operations"
@@ -373,38 +441,4 @@ func (c *Client) ListAgentSoulHistory(ctx context.Context, params ListAgentSoulH
 type ListAgentsParams struct {
 	Workspace *string `url:"workspace"`
 	Profile   *string `url:"profile"`
-}
-
-// ListAgents List all readable agent definitions, optionally resolved for a workspace
-func (c *Client) ListAgents(ctx context.Context, params ListAgentsParams) (*AgentsResponse, error) {
-	path := "/api/agents"
-	query := url.Values{}
-	if params.Workspace != nil {
-		query.Set("workspace", *params.Workspace)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentsResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListAgentsAggregateParams carries the path, query, and header parameters.
-type ListAgentsAggregateParams struct {
-	AllWorkspaces *bool     `url:"all_workspaces"`
-	WorkspaceIds  *[]string `url:"workspace_ids"`
-	Group         *string   `url:"group"`
-	Name          *string   `url:"name"`
-	Q             *string   `url:"q"`
-	Category      *string   `url:"category"`
-	Status        *string   `url:"status"`
-	Cursor        *string   `url:"cursor"`
-	Limit         *int      `url:"limit"`
-	Profile       *string   `url:"profile"`
 }

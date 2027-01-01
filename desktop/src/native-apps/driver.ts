@@ -63,6 +63,7 @@ export function packagedDriver(directory: string, socket: string, manifest: stri
     ],
     env: {
       ...env,
+      CUA_DRIVER_CAPABILITY_MANIFEST_APPROVED: "1",
       CUA_DRIVER_RS_TELEMETRY_ENABLED: "false",
       CUA_DRIVER_RS_UPDATE_CHECK: "false",
       CUA_TELEMETRY: "0",

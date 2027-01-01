@@ -64,6 +64,7 @@ func newAgentCommand(deps commandDeps) *cobra.Command {
 		newAgentInstanceCommand(deps),
 		newAgentSkillCommand(deps),
 		newAgentActivityCommand(deps),
+		newAgentDeliveriesCommand(deps),
 		newAgentCreateCommand(deps),
 		newAgentDraftCommand(deps),
 		newAgentUpdateCommand(deps),

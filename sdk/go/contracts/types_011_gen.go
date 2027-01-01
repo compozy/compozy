@@ -4,6 +4,11 @@ package contracts
 
 import "time"
 
+type ForgePRReadRequest struct {
+	RemoteURLs []string `json:"remote_urls"`
+	Number     int      `json:"number"`
+}
+
 /*
 ForgePRSearchRequest is an optional paged discovery operation. Providers scope
 every result to the repository selected by RemoteURLs.
@@ -209,10 +214,4 @@ type HeartbeatHistoryRequest struct {
 	AgentName   string `json:"agent_name"`
 	Limit       int    `json:"limit,omitempty"`
 	Cursor      string `json:"cursor,omitempty"`
-}
-
-// HeartbeatHistoryResponse returns bounded HEARTBEAT.md authoring history.
-type HeartbeatHistoryResponse struct {
-	Revisions  []HeartbeatRevisionPayload `json:"revisions"`
-	NextCursor string                     `json:"next_cursor,omitempty"`
 }

@@ -411,6 +411,10 @@ monthly_usd_limit = 0
 monthly_token_limit = 0
 routine_suggestions = true
 
+[agents.always_on.swarm]
+enabled = true
+max_live_members = 4
+
 [agents.heartbeat]
 # Disabling pauses wake decisions but keeps managed authoring available for repair.
 enabled = true
@@ -2784,7 +2788,12 @@ Defina `remote.push.enabled` no arquivo global. Consulte a [matriz de ciclo de v
 ```sh
 compozy config get agents.always_on.hold_timeout
 compozy config set agents.always_on.repeat_limit 4
+compozy config set agents.always_on.swarm.max_live_members 4
 ```
+
+As opções de `[agents.always_on.swarm]` entram em vigor imediatamente.
+`enabled` permite sessões filhas de extensões por padrão. `max_live_members` aceita de 1 a 16 membros por agente. O padrão é 4.
+Em `/api/settings/always-on`, use `swarm_enabled` e `swarm_max_live_members`.
 
 ### Limites de verificação
 

@@ -114,6 +114,7 @@ var completionCommandTable = map[string]completionCommandSpec{
 
 	// Agent commands
 	"agent info":                        singleArgSpec(kindAgent),
+	"agent deliveries":                  singleArgSpec(kindAgent),
 	"agent activity":                    singleArgSpec(kindAgent),
 	"agent update":                      singleArgSpec(kindAgent),
 	"agent delete":                      singleArgSpec(kindAgent),

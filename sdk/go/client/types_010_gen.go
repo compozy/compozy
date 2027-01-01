@@ -413,15 +413,31 @@ type DeleteSideFamilyResponse struct {
 	DeletedPredecessorIDs []string `json:"deleted_predecessor_ids"`
 }
 
-// DesktopID is a daemon API value.
-type DesktopID string
-
-// DesktopProcessSample is a daemon API value.
-type DesktopProcessSample struct {
-	ProcessType string   `json:"process_type"`
-	CPUPercent  *float64 `json:"cpu_percent"`
-	MemoryBytes *int64   `json:"memory_bytes"`
+// Delivery is a daemon API value.
+type Delivery struct {
+	ID           string           `json:"id"`
+	Kind         string           `json:"kind"`
+	Title        string           `json:"title"`
+	Ref          string           `json:"ref"`
+	Proof        string           `json:"proof"`
+	FirstAt      string           `json:"first_at"`
+	LastAt       string           `json:"last_at"`
+	FileState    string           `json:"file_state,omitempty"`
+	PRState      string           `json:"pr_state,omitempty"`
+	ObservedAt   string           `json:"observed_at,omitempty"`
+	SessionCount int              `json:"session_count"`
+	Sources      []DeliverySource `json:"sources"`
 }
 
-// DesktopTransition is a daemon API value.
-type DesktopTransition string
+// DeliveryEvidenceStep is a daemon API value.
+type DeliveryEvidenceStep struct {
+	Tool   string `json:"tool"`
+	Status string `json:"status"`
+}
+
+// DeliveryLabels is a daemon API value.
+type DeliveryLabels struct {
+	Proven      string `json:"proven"`
+	Declared    string `json:"declared"`
+	Unavailable string `json:"unavailable"`
+}

@@ -7,6 +7,147 @@ import (
 	"time"
 )
 
+// SessionFailureHealthPayload is a daemon API value.
+type SessionFailureHealthPayload struct {
+	SessionID       string      `json:"session_id"`
+	AgentName       string      `json:"agent_name,omitempty"`
+	Provider        string      `json:"provider,omitempty"`
+	WorkspaceID     string      `json:"workspace_id,omitempty"`
+	State           string      `json:"state,omitempty"`
+	FailureKind     FailureKind `json:"failure_kind"`
+	Summary         string      `json:"summary,omitempty"`
+	CrashBundlePath string      `json:"crash_bundle_path,omitempty"`
+	UpdatedAt       time.Time   `json:"updated_at"`
+}
+
+// SessionFailurePayload is a daemon API value.
+type SessionFailurePayload struct {
+	Kind            FailureKind       `json:"kind"`
+	ReasonCode      FailureReasonCode `json:"reason_code,omitempty"`
+	Summary         string            `json:"summary,omitempty"`
+	CrashBundlePath string            `json:"crash_bundle_path,omitempty"`
+}
+
+// SessionFileEntryPayload is a daemon API value.
+type SessionFileEntryPayload struct {
+	Path string          `json:"path"`
+	Name string          `json:"name"`
+	Kind SessionFileKind `json:"kind"`
+}
+
+// SessionFileKind is a daemon API value.
+type SessionFileKind string
+
+// SessionFilesResponse is a daemon API value.
+type SessionFilesResponse struct {
+	Entries   []SessionFileEntryPayload `json:"entries"`
+	Truncated bool                      `json:"truncated"`
+}
+
+// SessionFirstMessagePayload is a daemon API value.
+type SessionFirstMessagePayload struct {
+	Text        string                `json:"text,omitempty"`
+	Attachments []PromptAttachmentRef `json:"attachments,omitempty"`
+}
+
+// SessionFolderPayload is a daemon API value.
+type SessionFolderPayload struct {
+	ID           string    `json:"id"`
+	WorkspaceID  string    `json:"workspace_id"`
+	ProfileID    string    `json:"profile_id"`
+	Name         string    `json:"name"`
+	Position     int       `json:"position"`
+	SessionCount int       `json:"session_count"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+// SessionFolderResponse is a daemon API value.
+type SessionFolderResponse struct {
+	Folder SessionFolderPayload `json:"folder"`
+}
+
+// SessionFoldersResponse is a daemon API value.
+type SessionFoldersResponse struct {
+	Folders []SessionFolderPayload `json:"folders"`
+}
+
+// SessionGoalCommandRequest is a daemon API value.
+type SessionGoalCommandRequest struct {
+	RequestID     string                         `json:"request_id,omitempty"`
+	Operation     SessionGoalOperation           `json:"operation"`
+	Objective     string                         `json:"objective,omitempty"`
+	ExpectedRunID string                         `json:"expected_run_id,omitempty"`
+	Runtime       *PromptRuntimeSelectionPayload `json:"runtime,omitzero"`
+}
+
+// SessionGoalOperation is a daemon API value.
+type SessionGoalOperation string
+
+// SessionGoalResponse is a daemon API value.
+type SessionGoalResponse struct {
+	Goal *GoalSnapshot `json:"goal"`
+}
+
+// SessionHealthIneligibilityReason is a daemon API value.
+type SessionHealthIneligibilityReason string
+
+// SessionHealthPayload is a daemon API value.
+type SessionHealthPayload struct {
+	LifecycleState      SessionState                     `json:"lifecycle_state,omitempty"`
+	Verified            *bool                            `json:"verified,omitempty"`
+	Escalated           *bool                            `json:"escalated,omitempty"`
+	Attention           string                           `json:"attention,omitempty"`
+	SessionID           string                           `json:"session_id"`
+	WorkspaceID         string                           `json:"workspace_id"`
+	AgentName           string                           `json:"agent_name"`
+	State               SessionHealthState               `json:"state"`
+	Health              SessionHealthStatus              `json:"health"`
+	ActivePrompt        bool                             `json:"active_prompt"`
+	Attachable          bool                             `json:"attachable"`
+	EligibleForWake     bool                             `json:"eligible_for_wake"`
+	IneligibilityReason SessionHealthIneligibilityReason `json:"ineligibility_reason,omitempty"`
+	LastActivityAt      *time.Time                       `json:"last_activity_at,omitempty"`
+	LastPresenceAt      *time.Time                       `json:"last_presence_at,omitempty"`
+	LastError           string                           `json:"last_error,omitempty"`
+	UpdatedAt           time.Time                        `json:"updated_at"`
+}
+
+// SessionHealthResponse is a daemon API value.
+type SessionHealthResponse struct {
+	Health SessionHealthPayload `json:"health"`
+}
+
+// SessionHealthState is a daemon API value.
+type SessionHealthState string
+
+// SessionHealthStatus is a daemon API value.
+type SessionHealthStatus string
+
+// SessionHistoryCleanupChoices is a daemon API value.
+type SessionHistoryCleanupChoices struct {
+	Everything int `json:"everything"`
+	Children   int `json:"children"`
+	Subagents  int `json:"subagents"`
+}
+
+// SessionHistoryCleanupCounts is a daemon API value.
+type SessionHistoryCleanupCounts struct {
+	Sessions  int `json:"sessions"`
+	Children  int `json:"children"`
+	Subagents int `json:"subagents"`
+	Total     int `json:"total"`
+}
+
+// SessionHistoryCleanupFailure is a daemon API value.
+type SessionHistoryCleanupFailure struct {
+	SessionID   string `json:"session_id"`
+	WorkspaceID string `json:"workspace_id"`
+	Title       string `json:"title"`
+	Code        string `json:"code"`
+	Message     string `json:"message"`
+}
+
 // SessionHistoryCleanupPlan is a daemon API value.
 type SessionHistoryCleanupPlan struct {
 	ArchivedBefore *time.Time                       `json:"archived_before,omitempty"`
@@ -305,121 +446,4 @@ type SessionLinkedWorkSummary struct {
 	Total        int                    `json:"total"`
 	NeedsYou     int                    `json:"needs_you"`
 	Lead         *SessionLinkedWorkItem `json:"lead,omitempty"`
-}
-
-// SessionMarkSeenBatchRequest is a daemon API value.
-type SessionMarkSeenBatchRequest struct {
-	SessionIDs          []string `json:"session_ids,omitempty"`
-	RootSessionID       string   `json:"root_session_id,omitempty"`
-	WorkspaceID         string   `json:"workspace_id,omitempty"`
-	AllWorkspaces       bool     `json:"all_workspaces,omitempty"`
-	AcknowledgeBlockers bool     `json:"acknowledge_blockers,omitempty"`
-	DryRun              bool     `json:"dry_run,omitempty"`
-}
-
-// SessionMarkSeenBatchResponse is a daemon API value.
-type SessionMarkSeenBatchResponse struct {
-	DryRun       bool                     `json:"dry_run"`
-	Matched      int                      `json:"matched"`
-	Marked       int                      `json:"marked"`
-	Acknowledged int                      `json:"acknowledged"`
-	Unchanged    int                      `json:"unchanged"`
-	Skipped      int                      `json:"skipped"`
-	SkipCounts   map[string]int           `json:"skip_counts"`
-	Failures     []SessionMarkSeenFailure `json:"failures"`
-}
-
-// SessionMarkSeenFailure is a daemon API value.
-type SessionMarkSeenFailure struct {
-	SessionID string `json:"session_id"`
-	Code      string `json:"code"`
-	Error     string `json:"error"`
-}
-
-// SessionMarkSeenRequest is a daemon API value.
-type SessionMarkSeenRequest struct {
-	AcknowledgeBlockers bool `json:"acknowledge_blockers,omitempty"`
-}
-
-// SessionMentionKind is a daemon API value.
-type SessionMentionKind string
-
-// SessionMessagePayload is a daemon API value.
-type SessionMessagePayload struct {
-	ID        string                 `json:"id"`
-	Kind      string                 `json:"kind"`
-	CreatedAt time.Time              `json:"created_at"`
-	From      SessionMessageSender   `json:"from"`
-	To        SessionMessageReceiver `json:"to"`
-}
-
-// SessionMessageReceiver is a daemon API value.
-type SessionMessageReceiver struct {
-	SessionID   string `json:"session_id"`
-	WorkspaceID string `json:"workspace_id"`
-}
-
-// SessionMessageSender is a daemon API value.
-type SessionMessageSender struct {
-	Hidden       bool   `json:"hidden,omitempty"`
-	Kind         string `json:"kind,omitempty"`
-	ComputerID   string `json:"computer_id,omitempty"`
-	ComputerName string `json:"computer_name,omitempty"`
-	SessionID    string `json:"session_id,omitempty"`
-	WorkspaceID  string `json:"workspace_id,omitempty"`
-	Title        string `json:"title,omitempty"`
-	AgentName    string `json:"agent_name,omitempty"`
-}
-
-// SessionMessagesResponse is a daemon API value.
-type SessionMessagesResponse struct {
-	Messages   []SessionMessagePayload `json:"messages"`
-	NextCursor string                  `json:"next_cursor"`
-}
-
-// SessionMonitorPayload is a daemon API value.
-type SessionMonitorPayload struct {
-	ComputerID       string                        `json:"computer_id,omitempty"`
-	MonitorID        string                        `json:"monitor_id"`
-	SessionID        string                        `json:"session_id"`
-	Kind             string                        `json:"kind"`
-	Description      string                        `json:"description"`
-	TerminalID       string                        `json:"terminal_id,omitempty"`
-	Until            string                        `json:"until,omitempty"`
-	Pattern          string                        `json:"pattern,omitempty"`
-	Branch           string                        `json:"branch,omitempty"`
-	Status           string                        `json:"status"`
-	CreatedAt        time.Time                     `json:"created_at"`
-	DeadlineAt       time.Time                     `json:"deadline_at"`
-	FiredAt          *time.Time                    `json:"fired_at,omitempty"`
-	Reason           string                        `json:"reason,omitempty"`
-	ExitCode         *int                          `json:"exit_code,omitempty"`
-	FireCount        int                           `json:"fire_count,omitempty"`
-	LastFiredAt      *time.Time                    `json:"last_fired_at,omitempty"`
-	TargetSessionIDs []string                      `json:"target_session_ids,omitempty"`
-	States           []string                      `json:"states,omitempty"`
-	Targets          []SessionMonitorTargetPayload `json:"targets,omitempty"`
-}
-
-// SessionMonitorResponse is a daemon API value.
-type SessionMonitorResponse struct {
-	Monitor SessionMonitorPayload `json:"monitor"`
-}
-
-// SessionMonitorSummaryPayload is a daemon API value.
-type SessionMonitorSummaryPayload struct {
-	Active int `json:"active"`
-}
-
-// SessionMonitorTargetPayload is a daemon API value.
-type SessionMonitorTargetPayload struct {
-	SessionID string `json:"session_id"`
-	Name      string `json:"name,omitempty"`
-	State     string `json:"state"`
-	Matched   bool   `json:"matched"`
-}
-
-// SessionMonitorsResponse is a daemon API value.
-type SessionMonitorsResponse struct {
-	Monitors []SessionMonitorPayload `json:"monitors"`
 }

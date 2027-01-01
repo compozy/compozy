@@ -5,6 +5,7 @@
         "activity",
         "create",
         "delete",
+        "deliveries",
         "draft",
         "duplicate",
         "info",

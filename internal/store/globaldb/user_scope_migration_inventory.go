@@ -18,6 +18,7 @@ var userScopeMigrationInventory = []string{
 	"agent_heartbeat_snapshots",
 	"agent_heartbeat_wake_events",
 	"agent_heartbeat_wake_state",
+	"native_app_grants",
 	"agent_instances",
 	"agent_skill_reviews",
 	"agent_soul_revisions",
@@ -28,6 +29,7 @@ var userScopeMigrationInventory = []string{
 	"forge_pull_requests",
 	"worktree_exit_ops",
 	"session_work_links",
+	"agent_delivery_sources",
 	"session_health",
 	// Checkout rewind recovery is created after the User-scope migration and keeps its workspace reference.
 	"checkout_rewind_recovery",

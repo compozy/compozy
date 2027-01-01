@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/compozy/compozy/internal/nativeapps"
 	"github.com/compozy/compozy/internal/tools"
 )
 
@@ -104,6 +105,9 @@ var alwaysOnHardeningAdditions = []struct {
 	}},
 	{"#/components/schemas/AgentInstanceReportPayload", []string{
 		"delivery_state",
+		"gap",
+		"next_action",
+		"evidence",
 		"dispositions",
 		"origin_session_id",
 		"request_id",
@@ -115,6 +119,7 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/CheckInProposalSummary", []string{"dispositions"}},
 	{"#/components/schemas/CheckInToolCall", []string{"approval_id", "matched_read_ids"}},
 	{"#/components/schemas/CheckInToolSummary", []string{"errors"}},
+	{"#/components/schemas/UnsatisfiedRead", []string{"observed", "call_seq"}},
 	{"#/components/schemas/HeartbeatPreferencesPayload", []string{"active_days", "timezone"}},
 	{"#/components/schemas/HeartbeatFrontmatterPreferencesPayload", []string{"active_days", "timezone"}},
 	{"#/components/schemas/HeartbeatTimeWindowPayload", []string{"days"}},
@@ -188,8 +193,11 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/", []string{"unattended_turns", "unattended_turn_limit", "held_wakes", "next_wake"}},
 	// #1849: opt-in instance budgets expose their configured ceilings and daily usage.
 	{"#/components/schemas/AgentInstancePayload", []string{"daily_budget", "daily_budget_usage"}},
+	{"#/components/schemas/AgentInstancePayload", []string{"team"}},
 	{"#/components/schemas/AgentInstancePayload", []string{"monthly_budget", "global_monthly_budget"}},
 	{"#/components/schemas/AgentInstanceUpdateRequest", []string{"monthly_budget"}},
+	{"#/components/schemas/SettingsAlwaysOnConfigPayload", []string{"swarm_enabled", "swarm_max_live_members"}},
+	{"#/components/schemas/SettingsAlwaysOnPatch", []string{"swarm_enabled", "swarm_max_live_members"}},
 	{"#/components/schemas/SettingsAlwaysOnConfigPayload", []string{"monthly_token_limit", "monthly_usd_limit"}},
 	{"#/components/schemas/SettingsAlwaysOnPatch", []string{"monthly_token_limit", "monthly_usd_limit"}},
 	{"#/components/schemas/AgentInstanceUpdateRequest", []string{"daily_budget"}},
@@ -241,8 +249,8 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/SessionPayload", []string{"replaced_by_session_id", "supports_source_replacement"}},
 	{"#/components/schemas/WorkspaceDetailPayload", []string{"profile_providers", "profile_providers_unavailable"}},
 	// General settings preserve omitted voice and browser blocks.
-	{"#/paths/~1api~1settings~1general", []string{"voice", "browser"}},
-	{"#/components/schemas/SettingsGeneralConfigPayload", []string{"voice", "browser"}},
+	{"#/paths/~1api~1settings~1general", []string{"voice", "browser", "native_apps_enabled"}},
+	{"#/components/schemas/SettingsGeneralConfigPayload", []string{"voice", "browser", "native_apps_enabled"}},
 	// Session catalog stream notifications carry the permission request they announce.
 	{"#/paths/~1api~1sessions~1catalog-stream", []string{"action", "kind", "resource"}},
 	// #2141: the attention bell can carry the repair target of an ended MCP OAuth grant.
@@ -278,6 +286,7 @@ func addAlwaysOnHardeningSchemas(t *testing.T, baseline map[string]any) {
 		tools.ErrorCodeAgentInstanceNotFound,
 		tools.ErrorCodeAgentInstanceStarting,
 		tools.ErrorCodeOperationUncertain,
+		nativeapps.Unavailable, nativeapps.NotAllowed, nativeapps.Active, nativeapps.Stale,
 		tools.ErrorCodeOperationProofRequired,
 		tools.ErrorCodePrecheckPrivateAddress,
 		tools.ErrorCodePrecheckNotApproved,

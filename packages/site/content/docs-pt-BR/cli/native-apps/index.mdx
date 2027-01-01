@@ -1,0 +1,48 @@
+---
+title: "compozy native-apps"
+description: "Gerenciar o acesso aos apps do computador"
+---
+
+## compozy native-apps
+
+Gerenciar o acesso aos apps do computador
+
+### Opções
+
+```
+  -h, --help   ajuda para native-apps
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                        | Descrição                                        |
+| -------------------------------------------------------------- | ------------------------------------------------ |
+| [compozy native-apps act](/docs/cli/native-apps/act)           | Agir em uma janela permitida                     |
+| [compozy native-apps allow](/docs/cli/native-apps/allow)       | Permitir um app do computador                    |
+| [compozy native-apps list](/docs/cli/native-apps/list)         | Listar as permissões dos apps do computador      |
+| [compozy native-apps open](/docs/cli/native-apps/open)         | Abrir um app permitido                           |
+| [compozy native-apps revoke](/docs/cli/native-apps/revoke)     | Remover a permissão de um app do computador      |
+| [compozy native-apps snapshot](/docs/cli/native-apps/snapshot) | Ler uma janela permitida                         |
+| [compozy native-apps status](/docs/cli/native-apps/status)     | Mostrar a disponibilidade dos apps do computador |
+| [compozy native-apps stop](/docs/cli/native-apps/stop)         | Interromper as ações no computador               |
+| [compozy native-apps windows](/docs/cli/native-apps/windows)   | Listar janelas de um app permitido               |

@@ -357,6 +357,7 @@ type CallRequest struct {
 	Input                json.RawMessage `json:"input"`
 	SensitiveInputFields []string        `json:"sensitive_input_fields,omitempty"`
 	ApprovalToken        string          `json:"approval_token,omitempty"`
+	PersonApproved       bool            `json:"-"` // Exact person approval for this request.
 	ApprovalGranted      bool            `json:"-"`
 	ApprovalLabel        string          `json:"-"`
 	TrustedWorkspaceRoot string          `json:"-"`

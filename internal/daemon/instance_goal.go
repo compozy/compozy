@@ -17,6 +17,8 @@ import (
 )
 
 const (
+	goalSettled                                = "settled"
+	goalFailed                                 = "failed"
 	goalReserved                               = "reserved"
 	goalActive                                 = "active"
 	goalInstancePaused  session.GoalReasonCode = "instance_paused"
@@ -47,26 +49,24 @@ func (s *daemonLoopAPIService) routeInstanceGoal(
 	}
 	cmd.Verb = strings.TrimSpace(cmd.Verb)
 	starting := cmd.Verb == session.GoalCommandVerbSet || cmd.Verb == session.GoalCommandVerbReplace
-	if starting && actor.Actor.Kind == actorpkg.KindAgentSession && s.sessionStatus != nil {
-		info, err := storedSessionStatus(ctx, s.sessionStatus, caller.ID)
+	if starting {
+		allowed, err := s.allowGoalStart(ctx, caller.ID, actor.Actor.Kind == actorpkg.KindAgentSession)
 		if err != nil {
 			return session.GoalDispatchDecision{}, err
 		}
-		if info == nil || info.Type == session.SessionTypeTriage {
+		if !allowed {
 			return goalCommandErrorDecision(session.GoalReasonCallerUnauthorized, nil), nil
 		}
 	}
 	if instance.ID == "" {
 		if starting {
-			if provider, ok := s.creationStore.(instanceRepositoryProvider); ok {
-				link, err := provider.Instances().GoalForSession(ctx, id)
-				if err != nil {
-					return session.GoalDispatchDecision{}, err
-				}
-				if link.ID != "" {
-					// Only the current main can authorize a new run on this link.
-					return goalCommandErrorDecision(session.GoalReasonCallerUnauthorized, nil), nil
-				}
+			linked, err := s.IsInstanceGoal(ctx, id)
+			if err != nil {
+				return session.GoalDispatchDecision{}, err
+			}
+			if linked {
+				// Only the current main can authorize a new run on this link.
+				return goalCommandErrorDecision(session.GoalReasonCallerUnauthorized, nil), nil
 			}
 		}
 		return s.dispatchSessionGoalControl(ctx, ws, id, cmd, runtime, actor)
@@ -95,6 +95,17 @@ func (s *daemonLoopAPIService) routeInstanceGoal(
 		return s.startInstanceGoal(ctx, instance, caller, cmd, runtime, actor, link)
 	}
 	return s.controlInstanceGoal(ctx, instance, link, cmd, runtime, actor)
+}
+
+func (s *daemonLoopAPIService) allowGoalStart(ctx context.Context, callerID string, agentCaller bool) (bool, error) {
+	if !agentCaller || s.sessionStatus == nil {
+		return true, nil
+	}
+	info, err := storedSessionStatus(ctx, s.sessionStatus, callerID)
+	if err != nil {
+		return false, err
+	}
+	return info != nil && info.Type != session.SessionTypeTriage, nil
 }
 
 func (s *daemonLoopAPIService) controlInstanceGoal(ctx context.Context, instance agentinstance.Instance,
@@ -172,21 +183,16 @@ func (s *daemonLoopAPIService) startInstanceGoal(ctx context.Context, instance a
 			return session.GoalDispatchDecision{}, err
 		}
 	}
-	previous, err := s.instanceGoals().GoalForRequest(ctx, instance.ID, key)
+	repo, err := s.instanceGoals()
+	if err != nil {
+		return session.GoalDispatchDecision{}, err
+	}
+	previous, err := repo.GoalForRequest(ctx, instance.ID, key)
 	if err != nil {
 		return session.GoalDispatchDecision{}, err
 	}
 	if previous.ID != "" {
-		decision, err := s.replayInstanceGoal(ctx, ws, previous, digest)
-		if cmd.Verb == session.GoalCommandVerbReplace && decision.Result != nil &&
-			decision.Result.Outcome == session.GoalOutcomeStarted && cmd.ExpectedRunID != previous.RunID {
-			return goalCommandSuccessDecision(
-				session.GoalOutcomeReplaced,
-				decision.Result.Snapshot,
-				&cmd.ExpectedRunID,
-			), nil
-		}
-		return decision, err
+		return s.replayRequestedGoal(ctx, ws, previous, digest, cmd)
 	}
 	if reason, err := s.checkGoalAdmission(ctx, instance); err != nil || reason != "" {
 		return goalCommandErrorDecision(reason, nil), err
@@ -219,6 +225,18 @@ func (s *daemonLoopAPIService) startInstanceGoal(ctx context.Context, instance a
 	if link.State == goalReserved || link.State == goalActive {
 		return s.instanceGoalConflict(ctx, ws, instance.MainSessionID, session.GoalReasonReplaceRequired)
 	}
+	return s.reserveNewInstanceGoal(ctx, repo, instance, caller, runtime, objective, key, digest)
+}
+
+func (s *daemonLoopAPIService) reserveNewInstanceGoal(
+	ctx context.Context,
+	repo *globaldb.InstanceRepo,
+	instance agentinstance.Instance,
+	caller session.PromptCaller,
+	runtime *looppkg.RuntimeSpec,
+	objective, key, digest string,
+) (session.GoalDispatchDecision, error) {
+	ws := instance.WorkspaceID
 	parent, err := s.sessionStatus.Status(ctx, instance.MainSessionID)
 	if err != nil {
 		return session.GoalDispatchDecision{}, err
@@ -233,8 +251,8 @@ func (s *daemonLoopAPIService) startInstanceGoal(ctx context.Context, instance a
 	if err != nil {
 		return session.GoalDispatchDecision{}, err
 	}
-	if err = s.instanceGoals().ReserveGoal(ctx, parent.ID, reserved); errors.Is(err, agentinstance.ErrConflict) {
-		winner, readErr := s.instanceGoals().GoalForRequest(ctx, instance.ID, key)
+	if err = repo.ReserveGoal(ctx, parent.ID, reserved); errors.Is(err, agentinstance.ErrConflict) {
+		winner, readErr := repo.GoalForRequest(ctx, instance.ID, key)
 		if readErr != nil {
 			return session.GoalDispatchDecision{}, readErr
 		}
@@ -246,6 +264,20 @@ func (s *daemonLoopAPIService) startInstanceGoal(ctx context.Context, instance a
 		return session.GoalDispatchDecision{}, err
 	}
 	return s.continueInstanceGoal(ctx, instance, reserved)
+}
+
+func (s *daemonLoopAPIService) replayRequestedGoal(ctx context.Context, ws string, previous globaldb.InstanceGoal,
+	digest string, cmd session.GoalCommand) (session.GoalDispatchDecision, error) {
+	decision, err := s.replayInstanceGoal(ctx, ws, previous, digest)
+	if cmd.Verb == session.GoalCommandVerbReplace && decision.Result != nil &&
+		decision.Result.Outcome == session.GoalOutcomeStarted && cmd.ExpectedRunID != previous.RunID {
+		return goalCommandSuccessDecision(
+			session.GoalOutcomeReplaced,
+			decision.Result.Snapshot,
+			&cmd.ExpectedRunID,
+		), nil
+	}
+	return decision, err
 }
 
 func newGoalReservation(id, key, digest string, data instanceGoalStart) (globaldb.InstanceGoal, error) {
@@ -274,10 +306,10 @@ func (s *daemonLoopAPIService) replayInstanceGoal(ctx context.Context, ws string
 	if err != nil {
 		return session.GoalDispatchDecision{}, err
 	}
-	if link.RunID == "" && link.State == "settled" {
+	if link.RunID == "" && link.State == goalSettled {
 		return goalCommandSuccessDecision(session.GoalOutcomeStopped, snapshot, nil), nil
 	}
-	if link.State == "failed" && link.RunID == "" {
+	if link.State == goalFailed && link.RunID == "" {
 		return goalCommandErrorDecision(session.GoalReasonCode(looppkg.ReasonCodeGoalOriginInvalid), nil), nil
 	}
 	return goalCommandSuccessDecision(session.GoalOutcomeStarted, snapshot, nil), nil

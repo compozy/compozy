@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentoutput"
 	"github.com/compozy/compozy/internal/session"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
@@ -105,6 +106,11 @@ func configureSessionObservers(state *bootState, sessions SessionManager) {
 		state.harnessRecorder.SetProfileResolver(
 			daemonSessionProfileResolver(sessions, "daemon: harness session profile is unavailable"),
 		)
+	}
+	if manager, ok := sessions.(*session.Manager); ok {
+		if index, ok := state.registry.(agentoutput.Index); ok {
+			manager.EnableAgentOutput(index)
+		}
 	}
 }
 

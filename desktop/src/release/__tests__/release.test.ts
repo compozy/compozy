@@ -1,13 +1,17 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 import type { SignOptions } from "@electron/osx-sign";
 import { parse as parseYAML } from "yaml";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import packageMetadata from "../../../package.json";
+import { driverArchive } from "../../native-apps/archives";
+import { driverPath, packagedDriver } from "../../native-apps/driver";
+import { verifyMacPackage } from "../../native-apps/mac-package";
 import {
   assertMacProvisioningProfile,
   keychainEntitlements,
@@ -33,6 +37,54 @@ import { resolveDesktopBuildChannel } from "../build-channel";
 // Invariant: release policy emits only the signed, architecture-complete beta inventory.
 // Owner: desktop release policy. Canonical suite: release.test.ts.
 describe("desktop release policy", () => {
+  it("UT-027 requires a pinned and signed Mac driver with notices and no optional tools", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "mac-driver-"));
+    try {
+      const pin = driverArchive("darwin", "arm64");
+      expect(pin.sha256).toBe("d4883304525f52c88004ff75c900b687dd32fea55a570285c52da6aba5d9c53e");
+      expect(driverArchive("darwin", "x64").sha256).toBe(
+        "887fa9c1f1866f2818e52838d18e544b82eaad59723c12532689e3dc5ceba17f"
+      );
+      const executable = driverPath(dir, "darwin");
+      await mkdir(join(dir, "CuaDriver.app", "Contents", "MacOS"), { recursive: true });
+      await writeFile(executable, "driver");
+      await writeFile(join(dir, "input-detector"), "detector");
+      await writeFile(join(dir, "LICENSE"), "license");
+      const notices = join(dir, "THIRD_PARTY_NOTICES.md");
+      await writeFile(notices, "notices");
+      const receipt = {
+        archive: pin.url,
+        archive_sha256: pin.sha256,
+        extracted_sha256: createHash("sha256").update("driver").digest("hex"),
+      };
+      await writeFile(join(dir, "driver.json"), JSON.stringify(receipt));
+      const verify = vi.fn().mockRejectedValueOnce(new Error("invalid_signature"));
+      const inspect = () => verifyMacPackage(dir, "arm64", verify);
+      await expect(inspect()).rejects.toThrow("invalid_signature");
+      expect(verify).toHaveBeenCalledWith(
+        "/usr/bin/codesign",
+        ["--verify", "--deep", "--strict", join(dir, "CuaDriver.app")],
+        expect.any(Object)
+      );
+      await inspect();
+      await writeFile(executable, "changed");
+      await expect(inspect()).rejects.toThrow("invalid_driver_receipt");
+      await writeFile(notices, "");
+      await expect(inspect()).rejects.toThrow("missing_driver_notices");
+      await writeFile(join(dir, "cua-perception"), "extension");
+      await expect(inspect()).rejects.toThrow("invalid_driver_inventory");
+      const launch = packagedDriver(dir, "private", "manifest");
+      expect(launch.args[0]).toBe("serve");
+      expect(launch.env).toMatchObject({
+        CUA_DRIVER_RS_TELEMETRY_ENABLED: "false",
+        CUA_DRIVER_RS_UPDATE_CHECK: "false",
+        CUA_DRIVER_CAPABILITY_MANIFEST_APPROVED: "1",
+      });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("Should bind packaged builds to the explicit release channel", () => {
     expect(resolveDesktopBuildChannel("stable")).toBe("stable");
     expect(resolveDesktopBuildChannel("beta")).toBe("beta");

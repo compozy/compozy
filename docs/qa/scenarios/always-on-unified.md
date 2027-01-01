@@ -58,6 +58,11 @@ overlaps: MS-web-stays-on-placement, ET-web-session-list-pinned, MS-web-stays-on
    - Remove the read rules. Compare a successful read, a failed allowed read, and a check without reads.
    - Only success advances `verified_at`. A failed read shows a tool error. A check without reads has no verification badge.
    - Verify a run with incomplete or errored required reads fails closed to `incomplete_read`, surfaces an honest `@compozy/ui` `<Alert>` and per-job `last_read_status`, and never emits a false "nothing new" claim.
+   - Without rules, let a read time out. Check the tool name, `observed`, `call_seq` and `call_incomplete` in the occurrence.
+   - Repeat with different input, then identical input. Only the successful identical retry clears the failure.
+   - Repeat a failed briefing three times. Expect one failure report, no pause and no unattended turns.
+   - Verify that a new proposal remains visible with `incomplete_read` and settles its event once.
+   - Verify that a possible write stops retries. A different job must show its own failure.
    - Verify a `report_always` job delivers an informational `scheduled_briefing` card in chat with evidence disclosure and no action-proposal buttons.
 
 5. **Proposal Triage (`Pick`, `Snooze`, `Dismiss`, `Unsnooze`) & Retention (`US-003`, `US-005`, `US-011`, `US-012`):**
@@ -126,7 +131,11 @@ its name saves.
 ## Delivery checks on the main session
 
 1. Enable `delivery_check` in the global always-on settings. Ask the agent to change a file.
-2. Return a completion claim without evidence. Verify one correction and one final delivery state.
+2. Claim completion without the requested test. Verify that the single correction names the missing test.
+   Return another incomplete answer. Verify one `blocked` report and no third turn.
+   Compare `gap`, `next_action` and `evidence` in `compozy agent instance reports` and `compozy__agent_instance_reports`.
+   Check that each evidence item contains only the tool and status. Verify that the hook excludes all three fields.
+   Repeat with a test token in both text fields. Verify that the correction and report omit the token.
 3. Restart with the correction in the queue. Restart again after delivery. Verify one correction in the transcript.
 4. Repeat the message ID in another main session. Verify that each session has its own delivery result.
 5. Send a new operator message during the background check. Verify that the late result adds no correction.

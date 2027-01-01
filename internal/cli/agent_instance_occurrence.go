@@ -12,6 +12,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
+const instanceCallAllowed = "allowed"
+
 type agentInstanceOccurrenceClient interface {
 	AgentInstanceOccurrence(context.Context, string, string) (contract.AgentInstanceOccurrenceResponse, error)
 }
@@ -99,6 +101,11 @@ func newAgentInstanceOccurrenceCommand(deps commandDeps) *cobra.Command {
 				for _, instance := range page.Instances {
 					result, err := reader.AgentInstanceOccurrence(cmd.Context(), instance.ID, args[0])
 					if err == nil {
+						if observedReadFailure(result) {
+							return writeInstanceResult(cmd, result, func() string {
+								return observedOccurrenceText(result, instance.NextWakeAt, deps.now())
+							})
+						}
 						return writeInstanceOutput(
 							cmd,
 							result,
@@ -152,12 +159,16 @@ func instanceOccurrenceText(
 		}
 		return text.String(), nil
 	}
+	var audit string
+	if observedReadFailure(result) {
+		audit = readAuditText(result.ReadAudit, result.ToolCalls)
+	}
 	if result.Result != "reported" || result.ReportID == "" {
 		return fmt.Sprintf(
 			humanLabel("Check finished: %s (%s)\n"),
 			humanCheckResult(result.Result),
 			humanCheckReason(result.Reason),
-		), nil
+		) + audit, nil
 	}
 	reports, ok := client.(agentInstancesClient)
 	if !ok {
@@ -183,7 +194,7 @@ func instanceOccurrenceText(
 				OutputHuman.count(len(report.Proposals)),
 				humanLabel(noun),
 				humanLabel(report.State),
-			), nil
+			) + audit, nil
 		}
 		if page.NextCursor == "" {
 			return "", cliErrorf("cli: completed check report not found")
@@ -203,4 +214,46 @@ func humanCheckReason(reason string) string {
 		}
 	}
 	return reason
+}
+
+func observedReadFailure(result contract.AgentInstanceOccurrenceResponse) bool {
+	return len(result.UnsatisfiedReads) > 0 && result.UnsatisfiedReads[0].Observed
+}
+
+func observedOccurrenceText(result contract.AgentInstanceOccurrenceResponse, next string, now time.Time) string {
+	var b strings.Builder
+	reason := humanLabel("A read failed and was not repeated.")
+	if result.Result == "reported" || result.Result == "proposal" {
+		reason = humanLabel("A read failed. The proposals are available.")
+	}
+	fmt.Fprintf(&b, "%s\t%s\n%s\t%s\n", humanLabel("Result"), humanLabel("incomplete"), humanLabel("Reason"), reason)
+	label := humanLabel("Reads")
+	for _, c := range result.ToolCalls {
+		if c.Access != "read" || c.Decision != instanceCallAllowed {
+			continue
+		}
+		if c.Outcome == "ok" {
+			fmt.Fprintf(&b, "%s\t%s\t%s\n", label, humanCheckResult(c.Outcome), c.ToolID)
+		} else {
+			code := c.ErrorCode
+			if code == "tool_timed_out" {
+				code = humanLabel("timeout")
+			}
+			if code == "" {
+				code = humanCheckResult(c.Outcome)
+			}
+			fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t%s\n", label, humanLabel("failed"), c.ToolID, code,
+				fmt.Sprintf(humanLabel("call %s"), humanNumber(c.Seq)))
+		}
+		label = ""
+	}
+	if due, err := time.Parse(time.RFC3339Nano, next); !result.Preview && err == nil && due.After(now) {
+		minutes := int64((due.Sub(now) + time.Minute - 1) / time.Minute)
+		wait := humanLabel("In 1 minute")
+		if minutes > 1 {
+			wait = fmt.Sprintf(humanLabel("In %s minutes"), humanNumber(minutes))
+		}
+		fmt.Fprintf(&b, "%s\t%s\n", humanLabel("Next"), wait)
+	}
+	return b.String()
 }

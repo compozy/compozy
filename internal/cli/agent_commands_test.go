@@ -2291,6 +2291,38 @@ func TestAgentInstanceCommands(t *testing.T) {
 }
 
 func TestAgentInstanceOccurrenceLanguage(t *testing.T) {
+	for _, tc := range []struct{ lang, reason, call, next string }{
+		{"en", "A read failed and was not repeated.", "timeout\tcall 4", "In 30 minutes"},
+		{cliPortuguese, "Uma leitura falhou e não foi repetida.", "tempo esgotado\tchamada 4", "Em 30 minutos"},
+	} {
+		t.Run("Should explain an observed timeout in "+tc.lang, func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", tc.lang)
+			now := time.Date(2030, 5, 1, 9, 0, 0, 0, time.UTC)
+			result := contract.AgentInstanceOccurrenceResponse{
+				Result: "failed", ReadStatus: "incomplete_read", UnsatisfiedReads: []model.UnsatisfiedRead{
+					{ReadID: "inbox", Observed: true, CallSeq: 4, Reason: "call_incomplete"},
+				},
+				ToolCalls: []agentinstance.CheckInToolCall{
+					{Seq: 1, ToolID: "calendar", Decision: "allowed", Access: "read", Outcome: "ok"},
+					{
+						Seq:       4,
+						ToolID:    "inbox",
+						Decision:  "allowed",
+						Access:    "read",
+						Outcome:   "cancelled", //nolint:misspell // Persisted enum.
+						ErrorCode: "tool_timed_out",
+					},
+				},
+			}
+			got := observedOccurrenceText(result, now.Add(30*time.Minute).Format(time.RFC3339), now)
+			for _, want := range []string{tc.reason, tc.call, tc.next, "calendar", "inbox"} {
+				if !strings.Contains(got, want) {
+					t.Fatalf("missing %q in %q", want, got)
+				}
+			}
+		})
+	}
+
 	t.Run("Should localize preview results and keep read evidence and tool identifiers", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		result := contract.AgentInstanceOccurrenceResponse{
@@ -2340,6 +2372,30 @@ func TestAgentInstanceOccurrenceLanguage(t *testing.T) {
 }
 
 func TestAgentProposalReportLanguage(t *testing.T) {
+	t.Run("Should translate delivery labels and preserve the finding and tool status", func(t *testing.T) {
+		page := contract.AgentInstanceReportsResponse{Reports: []contract.AgentInstanceReportPayload{{
+			Kind: "activity", State: "delivered", Gap: "No test", NextAction: "Run TestBilling",
+			Evidence: []agentinstance.DeliveryEvidenceStep{{Tool: "edit", Status: "ok"}},
+		}}}
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		if got := instanceReportsText(
+			page,
+		); !strings.Contains(
+			got,
+			"  Falta: No test\n  Próximo passo: Run TestBilling\n  Evidência: edit (ok)\n",
+		) {
+			t.Fatalf("Portuguese report = %q", got)
+		}
+		t.Setenv("COMPOZY_LANG", "en")
+		if got := instanceReportsText(
+			page,
+		); !strings.Contains(
+			got,
+			"  Missing: No test\n  Next: Run TestBilling\n  Evidence: edit (ok)\n",
+		) {
+			t.Fatalf("English report = %q", got)
+		}
+	})
 	t.Run("Should localize proposal reports and preserve user titles and IDs", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		report := contract.AgentInstanceReportPayload{
@@ -2480,6 +2536,14 @@ func TestAgentReadCommands(t *testing.T) {
 		{"Should page check-ins", "GET", "/api/agent-instances/ainst-test/check-ins", `{"check_ins":[],"next_cursor":""}`, []string{"agent", "instance", "check-ins", "ainst-test", "--global", "--limit", "10", "-o", "json"}},
 		{"Should read quiet groups as JSON", "GET", "/api/agent-instances/quiet-check-ins", `{"groups":[],"source_failures":[],"agents":[],"history_from":"","recorded_total":0,"called_model_total":0,"unknown_total":0}`, []string{"agent", "instance", "quiet", "--since", "24h", "--until", "1h", "--reason", "nothing_found", "-o", "json"}},
 		{"Should forward check-in evidence filters", "GET", "/api/agent-instances/ainst-test/check-ins", `{"check_ins":[],"next_cursor":""}`, []string{"agent", "instance", "check-ins", "ainst-test", "--global", "--limit", "10", "--quiet-reason", "source_failed", "--evidence", "recorded", "--failed-source", "alarms", "--since", "2026-11-01T00:00:00Z", "--until", "2h", "-o", "json"}},
+		{
+			"Should forward the delivery filters", "GET", "/api/agents/coder/deliveries",
+			`{"labels":{"proven":"Confirmed","declared":"Stated by the agent",` +
+				`"unavailable":"Could not verify the file."},"items":[],"total":0,` +
+				`"confirmed":0,"declared":0,"files_since":"2027-01-01T00:00:00Z","limit":5}`,
+			[]string{"agent", "deliveries", "coder", "--kind", "report", "--proof", "declared", "--since", "7d",
+				"--until", "2027-01-10T00:00:00Z", "--workspace", "demo", "--cursor", "next", "--limit", "5", "-o", "json"},
+		},
 		{"Should read agent activity", "GET", "/api/agents/coder/activity", `{"reports_by_day":[],"cost_by_project":[],"busy_by_hour":[]}`, []string{"agent", "activity", "coder", "--days", "7", "-o", "json"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -2500,6 +2564,16 @@ func TestAgentReadCommands(t *testing.T) {
 				if tc.name == "Should forward check-in evidence filters" &&
 					(r.URL.Query().Get("quiet_reason") != "source_failed" || r.URL.Query().Get("evidence") != "recorded" || r.URL.Query().Get("failed_source") != "alarms") {
 					t.Error("missing evidence filters")
+				}
+				if strings.HasSuffix(tc.path, "/deliveries") {
+					for name, value := range map[string]string{
+						"workspace": "demo", "cursor": "next", "limit": "5", "kind": "report",
+						"proof": "declared", "since": "7d", "until": "2027-01-10T00:00:00Z",
+					} {
+						if r.URL.Query().Get(name) != value {
+							t.Errorf("unexpected %s in %s", name, r.URL.RawQuery)
+						}
+					}
 				}
 				if strings.HasSuffix(tc.path, "activity") && r.URL.Query().Get("days") != "7" {
 					t.Error("missing time window")

@@ -7,6 +7,25 @@ import (
 	"time"
 )
 
+// LoopExecutionLeaseExtendedPayload is delivered after a Loop execution lease heartbeat commits.
+type LoopExecutionLeaseExtendedPayload struct {
+	Event       HookEvent `json:"event"`
+	Timestamp   time.Time `json:"timestamp"`
+	ProfileID   string    `json:"profile_id"`
+	WorkspaceID string    `json:"workspace_id"`
+	ExecutionID string    `json:"execution_id"`
+	LoopRunID   string    `json:"loop_run_id"`
+	LoopName    string    `json:"loop_name"`
+	NodeID      string    `json:"node_id"`
+	Kind        string    `json:"kind"`
+	Attempt     int64     `json:"attempt"`
+	SessionID   string    `json:"session_id"`
+	AgentName   string    `json:"agent_name,omitempty"`
+	Status      string    `json:"status"`
+	LeaseUntil  time.Time `json:"lease_until"`
+	TokensUsed  int64     `json:"tokens_used"`
+}
+
 // LoopExecutionLeaseRecoveredPayload is delivered after expired Loop execution lease recovery commits.
 type LoopExecutionLeaseRecoveredPayload struct {
 	Event              HookEvent `json:"event"`
@@ -444,9 +463,4 @@ type LoopNodeTerminalPayload struct {
 	Target          string          `json:"target,omitempty"`
 	Error           string          `json:"error,omitempty"`
 	Details         json.RawMessage `json:"details,omitempty"`
-}
-
-// LoopObservationPatch captures optional labels for committed autonomy lifecycle events.
-type LoopObservationPatch struct {
-	Labels map[string]string `json:"labels,omitempty"`
 }

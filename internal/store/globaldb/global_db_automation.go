@@ -29,7 +29,7 @@ func (g *AutomationRepo) GetTriggerByWebhookID(ctx context.Context, webhookID st
 		}
 		return automation.Trigger{}, err
 	}
-	return automationTriggerFromGenerated(row)
+	return automationTriggerFromGenerated(&row)
 }
 
 // CreateRun stores a new automation run history row.

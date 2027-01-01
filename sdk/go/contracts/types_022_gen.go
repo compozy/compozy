@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// ResourceScopeKind identifies the desired-state visibility scope.
+type ResourceScopeKind string
+
 // ResourceSnapshotRecord carries one snapshot-authored resource definition.
 type ResourceSnapshotRecord struct {
 	Kind  ResourceKind    `json:"kind"`
@@ -181,6 +184,3 @@ type SchedulerPauseHealth struct {
 
 // SchedulerSkipReason identifies why a scheduled fire advanced without dispatch.
 type SchedulerSkipReason string
-
-// Scope identifies the visibility boundary of an automation resource.
-type Scope string

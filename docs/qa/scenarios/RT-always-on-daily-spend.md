@@ -141,3 +141,11 @@ The automated journey boots the actual daemon and ACP test provider. It uses
 HTTP to configure the limit, read the pause and resume. On systems with Unix
 socket support, it also checks the status payload over UDS. Run the remaining
 CLI, native-tool and visual checks before updating the scenario verdict.
+
+## Reach the daily limit during a Swarm
+
+1. Start two members from the main session. Reach the daily limit while both members have active turns.
+2. Let both turns finish. Replay a usage receipt. Compare the agent total with the sum of distinct turns.
+3. Verify that no new member turn starts. Check the panel and `team.reason` for the daily pause.
+4. Request another member. Verify `instance_budget_exhausted` and no new session or worktree.
+5. Resume the eligible agent. Verify each held wake starts at most once. Check that profile B remains independent.

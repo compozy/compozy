@@ -41,7 +41,7 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 		return err
 	}
 	repo := provider.Instances()
-	manager.SetInstanceCeilingReader(instanceCeilingReader(repo))
+	manager.SetInstanceCeilingReader(liveInstanceCeilingReader(repo, state))
 	definitions := d.bootInstanceDefinitions(state, manager)
 	prepare := backgroundModelPreparation(state, definitions, provider)
 	state.backgroundModel = backgroundmodel.New(prepare)
@@ -147,7 +147,12 @@ func (d *Daemon) bootInstanceDefinitions(state *bootState, manager *session.Mana
 	catalog := agentCatalogDependency(state.agentCatalog, agentSidecarCatalogs{
 		soul: state.soulCatalog, heartbeat: state.heartbeatCatalog,
 	})
+	var count func(context.Context, string) (int64, error)
+	if repo, ok := state.registry.(hostAPISessionAnnotationStore); ok {
+		count = repo.CountLiveInstanceChildren
+	}
 	return instanceDefinitions{
+		childCount:         count,
 		sourceDeclarations: &instanceSourceDeclarations{},
 		monitors:           state.sessionMonitors,
 		workspaces:         state.workspaceResolver,

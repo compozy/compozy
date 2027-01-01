@@ -46,36 +46,20 @@ func scanAutomationTrigger(scanner rowScanner) (automation.Trigger, error) {
 		updatedAt        string
 	)
 	if err := scanner.Scan(
-		&trigger.ProfileID, &trigger.GrantCeiling,
-		&trigger.ID,
-		&scope,
-		&trigger.Name,
-		&trigger.AgentName,
-		&workspaceID,
-		&trigger.Prompt,
-		&trigger.Event,
+		&trigger.ProfileID, &trigger.GrantCeiling, &trigger.ID, &scope, &trigger.Name,
+		&trigger.AgentName, &workspaceID, &trigger.Prompt, &trigger.Event,
 		&filterRaw, &rules, &trigger.TemplateID, &params,
-		&trigger.Enabled,
-		&retryRaw,
-		&fireLimitRaw,
-		&source,
-		&webhookID,
-		&endpointSlug,
-		&webhookSecretRef,
-		&targetKind,
-		&trigger.TargetInstanceScope,
-		&loopTarget.workspaceID,
-		&loopTarget.loopName,
-		&loopTarget.inputsRaw,
-		&loopTarget.inputMappingRaw,
-		&loopTarget.inputCommand,
-		&createdAt,
-		&updatedAt,
+		&trigger.Enabled, &retryRaw, &fireLimitRaw, &source,
+		&webhookID, &endpointSlug, &webhookSecretRef,
+		&targetKind, &trigger.TargetInstanceScope,
+		&loopTarget.workspaceID, &loopTarget.loopName, &loopTarget.inputsRaw,
+		&loopTarget.inputMappingRaw, &loopTarget.inputCommand,
+		&createdAt, &updatedAt,
 	); err != nil {
 		return automation.Trigger{}, fmt.Errorf("store: scan automation trigger: %w", err)
 	}
 
-	trigger.TemplateConfig = []byte(params)
+	trigger.TemplateConfig = storedTemplateConfig(params)
 	if err := decodeAutomationJSON(rules, &trigger.FilterRules, "trigger.filter_rules"); err != nil {
 		return automation.Trigger{}, err
 	}

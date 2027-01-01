@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// HeartbeatHistoryResponse returns bounded HEARTBEAT.md authoring history.
+type HeartbeatHistoryResponse struct {
+	Revisions  []HeartbeatRevisionPayload `json:"revisions"`
+	NextCursor string                     `json:"next_cursor,omitempty"`
+}
+
 // HeartbeatMutationResponse returns the post-mutation read model and audit row.
 type HeartbeatMutationResponse struct {
 	Heartbeat HeartbeatPolicyPayload   `json:"heartbeat"`
@@ -238,6 +244,3 @@ type HeartbeatWakeRequest struct {
 type HeartbeatWakeResponse struct {
 	Decision HeartbeatWakeDecisionPayload `json:"decision"`
 }
-
-// HeartbeatWakeResult classifies the outcome of an advisory Heartbeat wake attempt.
-type HeartbeatWakeResult string

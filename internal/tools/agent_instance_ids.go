@@ -14,6 +14,7 @@ const (
 	ToolIDAgentInstanceSkillAutoApprove ToolID = "compozy__agent_instance_skill_auto_approve"
 	ToolIDAgentInstanceOccurrence       ToolID = "compozy__agent_instance_occurrence"
 	ToolIDAgentActivity                 ToolID = "compozy__agent_activity"
+	ToolIDAgentDeliveries               ToolID = "compozy__agent_deliveries"
 	ToolIDAgentInstanceGet              ToolID = "compozy__agent_instance_get"
 	ToolIDAgentInstanceAway             ToolID = "compozy__agent_instance_away"
 	ToolIDAgentInstanceSeen             ToolID = "compozy__agent_instance_mark_seen"

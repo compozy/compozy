@@ -170,6 +170,20 @@ func instanceReportsText(result contract.AgentInstanceReportsResponse) string {
 	for i := range result.Reports {
 		report := &result.Reports[i]
 		fmt.Fprintf(&text, "%s\t%s\t%s\n", report.ID, humanLabel(report.Kind), humanLabel(report.State))
+		if report.Gap != "" {
+			fmt.Fprintf(&text, humanLabel("  Missing: %s\n"), singleLineText(report.Gap))
+		}
+		if report.NextAction != "" {
+			fmt.Fprintf(&text, humanLabel("  Next: %s\n"), singleLineText(report.NextAction))
+		}
+		for _, step := range report.Evidence {
+			fmt.Fprintf(
+				&text,
+				humanLabel("  Evidence: %s (%s)\n"),
+				singleLineText(step.Tool),
+				singleLineText(step.Status),
+			)
+		}
 		for index, proposal := range report.Proposals {
 			state := humanLabel("waiting")
 			for _, d := range report.Dispositions {

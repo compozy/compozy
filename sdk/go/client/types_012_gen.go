@@ -7,6 +7,59 @@ import (
 	"time"
 )
 
+// ErrorPolicy is a daemon API value.
+type ErrorPolicy struct {
+	Route     NodeID       `json:"route,omitempty"`
+	AllowFail bool         `json:"allow_fail,omitzero"`
+	Effects   []EffectSpec `json:"effects,omitempty"`
+}
+
+// EvalErrorPolicy is a daemon API value.
+type EvalErrorPolicy string
+
+// EvaluateRequest is a daemon API value.
+type EvaluateRequest struct {
+	Expression   string `json:"expression"`
+	AwaitPromise bool   `json:"await_promise"`
+	TimeoutMS    int    `json:"timeout_ms"`
+}
+
+// EvaluateResult is a daemon API value.
+type EvaluateResult struct {
+	TabID     string          `json:"tab_id"`
+	Value     json.RawMessage `json:"value"`
+	LoadError *TabLoadError   `json:"load_error,omitempty"`
+}
+
+// Event is a daemon API value.
+type Event struct {
+	ID    string `json:"id"`
+	Event string `json:"event"`
+	Data  Change `json:"data"`
+}
+
+// EventSubscription is a daemon API value.
+type EventSubscription struct {
+	Kind   string `json:"kind"`
+	Filter string `json:"filter,omitempty"`
+}
+
+// ExecutionAttemptSummaryPayload is a daemon API value.
+type ExecutionAttemptSummaryPayload struct {
+	ID            string          `json:"id"`
+	Kind          Kind            `json:"kind"`
+	Status        ExecutionStatus `json:"status"`
+	Attempt       int64           `json:"attempt"`
+	RecoveryCount int64           `json:"recovery_count"`
+	MaxAttempts   int64           `json:"max_attempts,omitempty"`
+	SessionID     string          `json:"session_id,omitempty"`
+	WorktreeID    string          `json:"worktree_id,omitempty"`
+	QueuedAt      time.Time       `json:"queued_at"`
+	StartedAt     *time.Time      `json:"started_at,omitempty"`
+	EndedAt       *time.Time      `json:"ended_at,omitempty"`
+	Error         string          `json:"error,omitempty"`
+}
+
 // ExecutionContextLimitsPayload is a daemon API value.
 type ExecutionContextLimitsPayload struct {
 	MaxRuntimeSeconds int64 `json:"max_runtime_seconds"`
@@ -390,52 +443,4 @@ type ExtensionRestorePayload struct {
 	Version string `json:"version"`
 	Enabled bool   `json:"enabled"`
 	Path    string `json:"path"`
-}
-
-// ExtensionSecretBindingInput is a daemon API value.
-type ExtensionSecretBindingInput struct {
-	EnvName    string  `json:"env_name"`
-	Value      *string `json:"value,omitzero"`
-	VaultRef   *string `json:"vault_ref,omitzero"`
-	MCPServer  string  `json:"mcp_server,omitempty"`
-	HeaderName string  `json:"header_name,omitempty"`
-}
-
-// ExtensionSecretBindingPayload is a daemon API value.
-type ExtensionSecretBindingPayload struct {
-	EnvName    string `json:"env_name"`
-	Stale      bool   `json:"stale"`
-	MCPServer  string `json:"mcp_server,omitempty"`
-	HeaderName string `json:"header_name,omitempty"`
-}
-
-// ExtensionSecretsPayload is a daemon API value.
-type ExtensionSecretsPayload struct {
-	DeclaredEnv  []string                        `json:"declared_env"`
-	BoundEnvKeys []string                        `json:"bound_env_keys"`
-	Bindings     []ExtensionSecretBindingPayload `json:"bindings"`
-}
-
-// ExtensionTrustReportPayload is a daemon API value.
-type ExtensionTrustReportPayload struct {
-	Decision         string           `json:"decision"`
-	RegistryTier     string           `json:"registry_tier"`
-	ChecksumVerified bool             `json:"checksum_verified"`
-	AllowUnverified  bool             `json:"allow_unverified"`
-	Warnings         []DiagnosticItem `json:"warnings,omitempty"`
-}
-
-// ExtensionUpdateBatchResponse is a daemon API value.
-type ExtensionUpdateBatchResponse struct {
-	Updates []ManagedExtensionUpdatePayload `json:"updates"`
-}
-
-// ExtensionUpdateResponse is a daemon API value.
-type ExtensionUpdateResponse struct {
-	Update ManagedExtensionUpdatePayload `json:"update"`
-}
-
-// ExtensionsResponse is a daemon API value.
-type ExtensionsResponse struct {
-	Extensions []ExtensionPayload `json:"extensions"`
 }

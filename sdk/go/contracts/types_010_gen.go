@@ -7,6 +7,18 @@ import (
 	"time"
 )
 
+type ExtensionComponentListItem struct {
+	Extension   string                   `json:"extension"`
+	ID          string                   `json:"id"`
+	OpenUIName  string                   `json:"openui_name"`
+	Live        bool                     `json:"live"`
+	Status      ExtensionComponentStatus `json:"status"`
+	Title       string                   `json:"title"`
+	Description string                   `json:"description"`
+	Tools       []string                 `json:"tools"`
+	Args        []string                 `json:"args"`
+}
+
 type ExtensionComponentStatus string
 
 // ExtensionManifestSummary is the stable authoring-facing subset of a validated manifest.
@@ -195,9 +207,4 @@ type ForgePRCreateResponse struct {
 	Number int    `json:"number,omitempty"`
 	URL    string `json:"url,omitempty"`
 	Cause  string `json:"cause,omitempty"`
-}
-
-type ForgePRReadRequest struct {
-	RemoteURLs []string `json:"remote_urls"`
-	Number     int      `json:"number"`
 }

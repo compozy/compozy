@@ -26,7 +26,7 @@ func (r *PrecheckReader) readHTTP(ctx context.Context, req Request, p httpParams
 	if err := readState(req.State, &last); err != nil {
 		return Result{}, err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, p.URL, nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, p.URL, http.NoBody)
 	if err != nil {
 		return Result{}, Failure(precheckInvalidParams, "invalid precheck URL")
 	}
@@ -39,9 +39,16 @@ func (r *PrecheckReader) readHTTP(ctx context.Context, req Request, p httpParams
 	if err != nil {
 		return Result{}, err
 	}
-	body, err := responseBody(response.Body, req.Limits.MaxOutputBytes)
-	if err != nil {
-		return Result{}, err
+	limit := req.Limits.MaxOutputBytes
+	body, readErr := io.ReadAll(io.LimitReader(response.Body, int64(limit)+1))
+	// Bound the drain too. A server can continue to send data until the deadline.
+	_, drainErr := io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+	closeErr := response.Body.Close()
+	if len(body) > limit {
+		return Result{}, outputLimit()
+	}
+	if errors.Join(readErr, drainErr, closeErr) != nil {
+		return Result{}, Failure("source_http_failed", "cannot read the HTTP response")
 	}
 	// A URL query can contain credentials. Only show the configured origin and path.
 	checked := SanitizeText(request.URL.Scheme+"://"+request.URL.Host+request.URL.EscapedPath(), 512) +
@@ -62,20 +69,6 @@ func (r *PrecheckReader) readHTTP(ctx context.Context, req Request, p httpParams
 	result, err := responseResult("HTTP response", body, last, next)
 	result.Checked = checked
 	return result, err
-}
-
-func responseBody(body io.ReadCloser, limit int) ([]byte, error) {
-	data, err := io.ReadAll(io.LimitReader(body, int64(limit)+1))
-	// Bound the drain too. A server can continue to send data until the deadline.
-	_, drainErr := io.Copy(io.Discard, io.LimitReader(body, 4096))
-	closeErr := body.Close()
-	if len(data) > limit {
-		return nil, outputLimit()
-	}
-	if errors.Join(err, drainErr, closeErr) != nil {
-		return nil, Failure("source_http_failed", "cannot read the HTTP response")
-	}
-	return data, nil
 }
 
 func responseResult(title string, body []byte, last, next responseState) (Result, error) {

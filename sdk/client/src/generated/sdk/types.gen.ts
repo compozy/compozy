@@ -445,6 +445,17 @@ export type AgentDefinitionShadowPayload = {
   path: string;
 };
 
+export type AgentDeliveriesResponse = {
+  confirmed: number;
+  declared: number;
+  files_since: string;
+  items: Array<Delivery>;
+  labels: DeliveryLabels;
+  limit: number;
+  next_cursor?: string;
+  total: number;
+};
+
 export type AgentDiagnosticPayload = {
   error_kind: string;
   message: string;
@@ -700,6 +711,7 @@ export type AgentInstancePayload = {
   skill_auto_approve: boolean;
   sources: Array<HeartbeatSourceStatus>;
   state: string;
+  team?: AgentInstanceTeam | null;
   triage_remediation?: TriageRemediation | null;
   unattended_turn_limit: number;
   unattended_turns: number;
@@ -787,9 +799,12 @@ export type AgentInstanceReportPayload = {
   detail?: string;
   diagnostics?: Array<string>;
   dispositions: Array<AgentInstanceProposalDisposition>;
+  evidence?: Array<DeliveryEvidenceStep>;
   expired_by?: string;
+  gap?: string;
   id: string;
   kind: string;
+  next_action?: string;
   occurrence_id?: string;
   origin_session_id?: string;
   picks: Array<Pick>;
@@ -842,6 +857,14 @@ export type AgentInstanceSeenResponse = {
 export type AgentInstanceSnoozeRequest = {
   proposal: number | null;
   until: string;
+};
+
+export type AgentInstanceTeam = {
+  limit: number;
+  live: number;
+  reason?: string;
+  state: string;
+  swarm_id?: string;
 };
 
 export type AgentInstanceUnsnoozeResponse = {
@@ -4094,6 +4117,47 @@ export type DeleteSideFamilyResponse = {
   deleted_subagent_ids: Array<string>;
 };
 
+export type Delivery = {
+  file_state?: string;
+  first_at: string;
+  id: string;
+  kind: string;
+  last_at: string;
+  observed_at?: string;
+  pr_state?: string;
+  proof: string;
+  ref: string;
+  session_count: number;
+  sources: Array<DeliverySource>;
+  title: string;
+};
+
+export type DeliveryEvidenceStep = {
+  status: string;
+  tool: string;
+};
+
+export type DeliveryLabels = {
+  declared: string;
+  proven: string;
+  unavailable: string;
+};
+
+export type DeliverySource = {
+  agent: string;
+  at: string;
+  forge_account?: string;
+  profile_id: string;
+  proof: string;
+  session_deleted: boolean;
+  session_id?: string;
+  session_title: string;
+  title: string;
+  turn_id?: string;
+  workspace_id: string;
+  workspace_name: string;
+};
+
 export type DesktopProcessSample = {
   cpu_percent: number;
   memory_bytes: number;
@@ -5088,6 +5152,7 @@ export type FirstTaskOption = {
   goal_title: string;
   id: string;
   input: string;
+  notice?: string;
   preview_id: string;
   reads: Array<string>;
   title: string;
@@ -8669,6 +8734,116 @@ export type MoveWriter = {
   name: string;
   pid?: number;
   started_at?: string;
+};
+
+export type NativeAppActivity = {
+  agent_name: string;
+  app_id: string;
+  display_name: string;
+};
+
+export type NativeAppApp = {
+  access?: string;
+  app_id: string;
+  display_name: string;
+  refusal?: string;
+};
+
+export type NativeAppElement = {
+  element_id: string;
+  label?: string;
+  role: string;
+  value?: string;
+};
+
+export type NativeAppError = {
+  code: string;
+  details?: NativeAppProgress | null;
+  effect_may_have_committed: boolean;
+  message: string;
+  reason?: string;
+  retryable: boolean;
+};
+
+export type NativeAppGrant = {
+  access?: string;
+  app_id: string;
+  created_at: number;
+  display_name: string;
+  refusal?: string;
+};
+
+export type NativeAppInput = {
+  action?: string;
+  amount?: number;
+  app_id?: string;
+  direction?: string;
+  element_id?: string;
+  include_image?: boolean;
+  key?: string;
+  menu?: Array<string>;
+  snapshot_id?: string;
+  text?: string;
+  window_id?: string;
+};
+
+export type NativeAppPermission = {
+  granted: boolean;
+  name: string;
+};
+
+export type NativeAppPermissionRequest = {
+  access: string;
+  app_id: string;
+};
+
+export type NativeAppProgress = {
+  characters_sent: number;
+};
+
+export type NativeAppRelayClient = {
+  desktop_client_id: string;
+  product_wc_id: number;
+};
+
+export type NativeAppResult = {
+  effect?: string;
+  error?: NativeAppError | null;
+  grants?: Array<NativeAppGrant>;
+  snapshot?: NativeAppSnapshot | null;
+  status?: NativeAppStatus | null;
+  windows?: Array<NativeAppWindow>;
+};
+
+export type NativeAppSnapshot = {
+  app_id: string;
+  elements: Array<NativeAppElement>;
+  epoch: number;
+  image?: string;
+  pid: number;
+  process_started_at: string;
+  snapshot_id: string;
+  truncated?: boolean;
+  window_id: string;
+};
+
+export type NativeAppStatus = {
+  active?: NativeAppActivity | null;
+  apps?: Array<NativeAppApp>;
+  enabled: boolean;
+  permissions?: Array<NativeAppPermission>;
+  platform: string;
+  refusals?: number;
+  state: string;
+};
+
+export type NativeAppTicket = {
+  ticket: string;
+};
+
+export type NativeAppWindow = {
+  title: string;
+  window_id: string;
 };
 
 export type NavigateRequest = {
@@ -13812,6 +13987,8 @@ export type SettingsAlwaysOnConfigPayload = {
   repeat_limit: number;
   rotation_threshold: number;
   routine_suggestions: boolean;
+  swarm_enabled: boolean;
+  swarm_max_live_members: number;
   triage_timeout: string;
   unattended_turn_limit: number;
 };
@@ -13835,6 +14012,8 @@ export type SettingsAlwaysOnPatch = {
   repeat_limit?: number | null;
   rotation_threshold?: number | null;
   routine_suggestions?: boolean | null;
+  swarm_enabled?: boolean | null;
+  swarm_max_live_members?: number | null;
   triage_timeout?: string | null;
   unattended_turn_limit?: number | null;
 };
@@ -14166,6 +14345,7 @@ export type SettingsGeneralConfigPayload = {
    */
   idle_release_after?: string;
   limits: SettingsLimitsPayload;
+  native_apps_enabled?: boolean | null;
   permissions: SettingsPermissionsPayload;
   redact: SettingsRedactPayload;
   /**
@@ -17101,8 +17281,11 @@ export type ToolCallEventPayload = {
     | "message_hop_limit"
     | "message_rate_limited"
     | "model_not_found"
+    | "native_app_not_allowed"
+    | "native_apps_unavailable"
     | "operation_proof_required"
     | "operation_uncertain"
+    | "operator_active"
     | "precheck_not_approved"
     | "precheck_private_address"
     | "profile_archived"
@@ -17122,6 +17305,7 @@ export type ToolCallEventPayload = {
     | "session_later_stop_failed"
     | "session_worktree_conflict"
     | "slow_consumer"
+    | "stale_target"
     | "subagent_later_follows_parent"
     | "subscriber_limit_reached"
     | "terminal_activity_changed"
@@ -17373,8 +17557,11 @@ export type ToolErrorPayload = {
     | "message_hop_limit"
     | "message_rate_limited"
     | "model_not_found"
+    | "native_app_not_allowed"
+    | "native_apps_unavailable"
     | "operation_proof_required"
     | "operation_uncertain"
+    | "operator_active"
     | "precheck_not_approved"
     | "precheck_private_address"
     | "profile_archived"
@@ -17394,6 +17581,7 @@ export type ToolErrorPayload = {
     | "session_later_stop_failed"
     | "session_worktree_conflict"
     | "slow_consumer"
+    | "stale_target"
     | "subagent_later_follows_parent"
     | "subscriber_limit_reached"
     | "terminal_activity_changed"
@@ -18108,6 +18296,8 @@ export type UnarchiveProfileResponse = {
 };
 
 export type UnsatisfiedRead = {
+  call_seq?: number;
+  observed?: boolean;
   read_id: string;
   reason: string;
 };
@@ -24099,6 +24289,102 @@ export type GetAgentActivityResponses = {
 };
 
 export type GetAgentActivityResponse = GetAgentActivityResponses[keyof GetAgentActivityResponses];
+
+export type ListAgentDeliveriesData = {
+  body?: never;
+  path: {
+    /**
+     * Agent name
+     */
+    name: string;
+  };
+  query?: {
+    /**
+     * Project ID or name
+     */
+    workspace?: string;
+    /**
+     * Catalog language (en or pt-BR)
+     */
+    locale?: string;
+    /**
+     * File type or pull_request
+     */
+    kind?: string;
+    /**
+     * proven or declared
+     */
+    proof?: string;
+    /**
+     * Start time in RFC 3339, 7d, 30d or all
+     */
+    since?: string;
+    /**
+     * Exclusive end time in RFC 3339
+     */
+    until?: string;
+    /**
+     * Cursor from the previous page
+     */
+    cursor?: string;
+    /**
+     * Number of deliveries per page (1 to 100, default 50)
+     */
+    limit?: number;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agents/{name}/deliveries";
+};
+
+export type ListAgentDeliveriesErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type ListAgentDeliveriesError = ListAgentDeliveriesErrors[keyof ListAgentDeliveriesErrors];
+
+export type ListAgentDeliveriesResponses = {
+  /**
+   * Agent deliveries
+   */
+  200: AgentDeliveriesResponse;
+};
+
+export type ListAgentDeliveriesResponse =
+  ListAgentDeliveriesResponses[keyof ListAgentDeliveriesResponses];
 
 export type DuplicateAgentData = {
   /**
@@ -36461,6 +36747,521 @@ export type GetProviderModelStatusResponses = {
 
 export type GetProviderModelStatusResponse =
   GetProviderModelStatusResponses[keyof GetProviderModelStatusResponses];
+
+export type NativeAppActData = {
+  /**
+   * JSON request body
+   */
+  body: NativeAppInput;
+  headers: {
+    /**
+     * Daemon-issued active session id
+     */
+    "X-Compozy-Session-ID": string;
+    /**
+     * Daemon-issued session agent name
+     */
+    "X-Compozy-Agent": string;
+  };
+  path?: never;
+  query?: {
+    /**
+     * Project ID or @user
+     */
+    workspace_id?: string;
+    /**
+     * Agent name
+     */
+    agent_name?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/native-apps/act";
+};
+
+export type NativeAppActErrors = {
+  /**
+   * Permission required
+   */
+  403: NativeAppResult;
+  /**
+   * Input interrupted
+   */
+  409: NativeAppResult;
+  /**
+   * Desktop app unavailable
+   */
+  503: NativeAppResult;
+};
+
+export type NativeAppActError = NativeAppActErrors[keyof NativeAppActErrors];
+
+export type NativeAppActResponses = {
+  /**
+   * Desktop app result
+   */
+  200: NativeAppResult;
+};
+
+export type NativeAppActResponse = NativeAppActResponses[keyof NativeAppActResponses];
+
+export type NativeAppRelayTicketData = {
+  /**
+   * JSON request body
+   */
+  body: NativeAppRelayClient;
+  path?: never;
+  query?: never;
+  url: "/api/native-apps/desktop-relay/ticket";
+};
+
+export type NativeAppRelayTicketResponses = {
+  /**
+   * Local desktop relay
+   */
+  201: NativeAppTicket;
+};
+
+export type NativeAppRelayTicketResponse =
+  NativeAppRelayTicketResponses[keyof NativeAppRelayTicketResponses];
+
+export type NativeAppRevokeData = {
+  body?: never;
+  path?: never;
+  query: {
+    /**
+     * Project ID or @user
+     */
+    workspace_id?: string;
+    /**
+     * Agent name
+     */
+    agent_name?: string;
+    /**
+     * App bundle ID
+     */
+    app_id: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/native-apps/grants";
+};
+
+export type NativeAppRevokeErrors = {
+  /**
+   * Permission required
+   */
+  403: NativeAppResult;
+  /**
+   * Input interrupted
+   */
+  409: NativeAppResult;
+  /**
+   * Desktop app unavailable
+   */
+  503: NativeAppResult;
+};
+
+export type NativeAppRevokeError = NativeAppRevokeErrors[keyof NativeAppRevokeErrors];
+
+export type NativeAppRevokeResponses = {
+  /**
+   * Desktop app result
+   */
+  200: NativeAppResult;
+};
+
+export type NativeAppRevokeResponse = NativeAppRevokeResponses[keyof NativeAppRevokeResponses];
+
+export type NativeAppGrantsData = {
+  body?: never;
+  headers?: {
+    /**
+     * Daemon-issued active session id
+     */
+    "X-Compozy-Session-ID"?: string;
+    /**
+     * Daemon-issued session agent name
+     */
+    "X-Compozy-Agent"?: string;
+  };
+  path?: never;
+  query?: {
+    /**
+     * Project ID or @user
+     */
+    workspace_id?: string;
+    /**
+     * Agent name
+     */
+    agent_name?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/native-apps/grants";
+};
+
+export type NativeAppGrantsErrors = {
+  /**
+   * Permission required
+   */
+  403: NativeAppResult;
+  /**
+   * Input interrupted
+   */
+  409: NativeAppResult;
+  /**
+   * Desktop app unavailable
+   */
+  503: NativeAppResult;
+};
+
+export type NativeAppGrantsError = NativeAppGrantsErrors[keyof NativeAppGrantsErrors];
+
+export type NativeAppGrantsResponses = {
+  /**
+   * Desktop app result
+   */
+  200: NativeAppResult;
+};
+
+export type NativeAppGrantsResponse = NativeAppGrantsResponses[keyof NativeAppGrantsResponses];
+
+export type NativeAppAllowData = {
+  /**
+   * JSON request body
+   */
+  body: NativeAppPermissionRequest;
+  path?: never;
+  query?: {
+    /**
+     * Project ID or @user
+     */
+    workspace_id?: string;
+    /**
+     * Agent name
+     */
+    agent_name?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/native-apps/grants";
+};
+
+export type NativeAppAllowErrors = {
+  /**
+   * Permission required
+   */
+  403: NativeAppResult;
+  /**
+   * Input interrupted
+   */
+  409: NativeAppResult;
+  /**
+   * Desktop app unavailable
+   */
+  503: NativeAppResult;
+};
+
+export type NativeAppAllowError = NativeAppAllowErrors[keyof NativeAppAllowErrors];
+
+export type NativeAppAllowResponses = {
+  /**
+   * Desktop app result
+   */
+  200: NativeAppResult;
+};
+
+export type NativeAppAllowResponse = NativeAppAllowResponses[keyof NativeAppAllowResponses];
+
+export type NativeAppOpenData = {
+  /**
+   * JSON request body
+   */
+  body: NativeAppInput;
+  headers: {
+    /**
+     * Daemon-issued active session id
+     */
+    "X-Compozy-Session-ID": string;
+    /**
+     * Daemon-issued session agent name
+     */
+    "X-Compozy-Agent": string;
+  };
+  path?: never;
+  query?: {
+    /**
+     * Project ID or @user
+     */
+    workspace_id?: string;
+    /**
+     * Agent name
+     */
+    agent_name?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/native-apps/open";
+};
+
+export type NativeAppOpenErrors = {
+  /**
+   * Permission required
+   */
+  403: NativeAppResult;
+  /**
+   * Input interrupted
+   */
+  409: NativeAppResult;
+  /**
+   * Desktop app unavailable
+   */
+  503: NativeAppResult;
+};
+
+export type NativeAppOpenError = NativeAppOpenErrors[keyof NativeAppOpenErrors];
+
+export type NativeAppOpenResponses = {
+  /**
+   * Desktop app result
+   */
+  200: NativeAppResult;
+};
+
+export type NativeAppOpenResponse = NativeAppOpenResponses[keyof NativeAppOpenResponses];
+
+export type NativeAppSnapshotData = {
+  /**
+   * JSON request body
+   */
+  body: NativeAppInput;
+  headers: {
+    /**
+     * Daemon-issued active session id
+     */
+    "X-Compozy-Session-ID": string;
+    /**
+     * Daemon-issued session agent name
+     */
+    "X-Compozy-Agent": string;
+  };
+  path?: never;
+  query?: {
+    /**
+     * Project ID or @user
+     */
+    workspace_id?: string;
+    /**
+     * Agent name
+     */
+    agent_name?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/native-apps/snapshot";
+};
+
+export type NativeAppSnapshotErrors = {
+  /**
+   * Permission required
+   */
+  403: NativeAppResult;
+  /**
+   * Input interrupted
+   */
+  409: NativeAppResult;
+  /**
+   * Desktop app unavailable
+   */
+  503: NativeAppResult;
+};
+
+export type NativeAppSnapshotError = NativeAppSnapshotErrors[keyof NativeAppSnapshotErrors];
+
+export type NativeAppSnapshotResponses = {
+  /**
+   * Desktop app result
+   */
+  200: NativeAppResult;
+};
+
+export type NativeAppSnapshotResponse =
+  NativeAppSnapshotResponses[keyof NativeAppSnapshotResponses];
+
+export type NativeAppStatusData = {
+  body?: never;
+  headers?: {
+    /**
+     * Daemon-issued active session id
+     */
+    "X-Compozy-Session-ID"?: string;
+    /**
+     * Daemon-issued session agent name
+     */
+    "X-Compozy-Agent"?: string;
+  };
+  path?: never;
+  query?: {
+    /**
+     * Project ID or @user
+     */
+    workspace_id?: string;
+    /**
+     * Agent name
+     */
+    agent_name?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/native-apps/status";
+};
+
+export type NativeAppStatusErrors = {
+  /**
+   * Permission required
+   */
+  403: NativeAppResult;
+  /**
+   * Input interrupted
+   */
+  409: NativeAppResult;
+  /**
+   * Desktop app unavailable
+   */
+  503: NativeAppResult;
+};
+
+export type NativeAppStatusError = NativeAppStatusErrors[keyof NativeAppStatusErrors];
+
+export type NativeAppStatusResponses = {
+  /**
+   * Each status.permissions item has a name and a granted flag. macOS reports accessibility, screen_recording and input_monitoring.
+   */
+  200: NativeAppResult;
+};
+
+export type NativeAppStatusResponse = NativeAppStatusResponses[keyof NativeAppStatusResponses];
+
+export type NativeAppStopData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Project ID or @user
+     */
+    workspace_id?: string;
+    /**
+     * Agent name
+     */
+    agent_name?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/native-apps/stop";
+};
+
+export type NativeAppStopErrors = {
+  /**
+   * Permission required
+   */
+  403: NativeAppResult;
+  /**
+   * Input interrupted
+   */
+  409: NativeAppResult;
+  /**
+   * Desktop app unavailable
+   */
+  503: NativeAppResult;
+};
+
+export type NativeAppStopError = NativeAppStopErrors[keyof NativeAppStopErrors];
+
+export type NativeAppStopResponses = {
+  /**
+   * Desktop app result
+   */
+  200: NativeAppResult;
+};
+
+export type NativeAppStopResponse = NativeAppStopResponses[keyof NativeAppStopResponses];
+
+export type NativeAppWindowsData = {
+  body?: never;
+  headers?: {
+    /**
+     * Daemon-issued active session id
+     */
+    "X-Compozy-Session-ID"?: string;
+    /**
+     * Daemon-issued session agent name
+     */
+    "X-Compozy-Agent"?: string;
+  };
+  path?: never;
+  query: {
+    /**
+     * Project ID or @user
+     */
+    workspace_id?: string;
+    /**
+     * Agent name
+     */
+    agent_name?: string;
+    /**
+     * App bundle ID
+     */
+    app_id: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/native-apps/windows";
+};
+
+export type NativeAppWindowsErrors = {
+  /**
+   * Permission required
+   */
+  403: NativeAppResult;
+  /**
+   * Input interrupted
+   */
+  409: NativeAppResult;
+  /**
+   * Desktop app unavailable
+   */
+  503: NativeAppResult;
+};
+
+export type NativeAppWindowsError = NativeAppWindowsErrors[keyof NativeAppWindowsErrors];
+
+export type NativeAppWindowsResponses = {
+  /**
+   * Desktop app result
+   */
+  200: NativeAppResult;
+};
+
+export type NativeAppWindowsResponse = NativeAppWindowsResponses[keyof NativeAppWindowsResponses];
 
 export type ListAttentionNotificationsData = {
   body?: never;

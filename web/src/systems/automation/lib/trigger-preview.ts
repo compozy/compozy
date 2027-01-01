@@ -122,7 +122,7 @@ function buildEnvelope(
 ): TriggerEnvelope {
   if (!def) {
     return {
-      kind: draft.event.trim() || "event",
+      kind: draft.event?.trim() || "event",
       scope: envelopeScope(draft.scope),
       workspace_id: draft.scope === "workspace" ? (draft.workspace_id ?? "") : "",
       source: "observer",
@@ -298,7 +298,7 @@ export function buildTriggerPreview(
   const request = projectAutomationTriggerRequest(draft, context.mode ?? "create");
   const normalizedDraft = buildAutomationTriggerRequest(draft);
   const target = projectAutomationTarget(normalizedDraft);
-  const selection = parseEventSelection(normalizedDraft.event, locale);
+  const selection = parseEventSelection(normalizedDraft.event ?? "", locale);
   const def = triggerEventDef(normalizedDraft, locale);
   const env = buildEnvelope(normalizedDraft, def, selection);
   const filter = getFilter(normalizedDraft);

@@ -13,6 +13,8 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
+const automationNoticeKind = "automation"
+
 func automationPosition(ctx context.Context, q *sqlcgen.Queries, kind, id string) (model.Position, error) {
 	p, err := q.GetAutomationPosition(ctx, sqlcgen.GetAutomationPositionParams{OwnerKind: kind, OwnerID: id})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -66,7 +68,7 @@ func (g *AutomationRepo) SaveAutomationPosition(ctx context.Context, u *model.Po
 		if u.NoticeID != "" {
 			if err := q.InsertOperatorNotice(ctx, sqlcgen.InsertOperatorNoticeParams{
 				ID: u.NoticeID, ProfileID: u.ProfileID, WorkspaceID: nullableAutomationString(u.WorkspaceID),
-				Kind: "automation", Action: "precheck_failed", Resource: p.OwnerID,
+				Kind: automationNoticeKind, Action: "precheck_failed", Resource: p.OwnerID,
 				Title: "Automation precheck failed", Body: p.LastErrorCode, CreatedAt: p.LastCheckedAt,
 			}); err != nil {
 				return err

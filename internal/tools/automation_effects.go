@@ -51,11 +51,16 @@ func (r *CallRequest) beginAutomationEffect(ctx context.Context, descriptor Desc
 
 func confirmAutomationEffect(
 	ctx context.Context,
+	id ToolID,
 	confirm func(context.Context, []byte) error,
 	result ToolResult,
 ) error {
 	if bytes.Equal(result.Metadata["is_error"], []byte("true")) {
 		return nil
+	}
+	if isDesktopAppTool(id) {
+		// The automation can reuse the confirmation, but a window snapshot belongs only to the live call.
+		result = ToolResult{Structured: json.RawMessage(`{"effect":"confirmed"}`)}
 	}
 	raw, err := json.Marshal(result)
 	if err != nil {

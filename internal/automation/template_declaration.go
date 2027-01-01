@@ -21,7 +21,7 @@ func WithTemplateScope(ctx context.Context, profileID, workspaceID string) conte
 }
 
 func templateOperators() []string {
-	return []string{"equals", "not_equals", "contains", "not_contains", "starts_with", "in", "exists", "gt", "lt"}
+	return []string{"equals", "not_equals", "contains", opNotContains, "starts_with", "in", "exists", "gt", "lt"}
 }
 
 func (t TriggerTemplate) Validate() error {

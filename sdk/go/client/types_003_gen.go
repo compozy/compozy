@@ -6,6 +6,9 @@ import "time"
 
 // AgentInstanceReportPayload is a daemon API value.
 type AgentInstanceReportPayload struct {
+	Gap              string                     `json:"gap,omitempty"`
+	NextAction       string                     `json:"next_action,omitempty"`
+	Evidence         []DeliveryEvidenceStep     `json:"evidence,omitempty"`
 	DeliveryState    string                     `json:"delivery_state,omitempty"`
 	RequestID        string                     `json:"request_id,omitempty"`
 	OriginSessionID  string                     `json:"origin_session_id,omitempty"`
@@ -74,6 +77,15 @@ type AgentInstanceSeenResponse struct {
 type AgentInstanceSnoozeRequest struct {
 	Proposal *int   `json:"proposal"`
 	Until    string `json:"until"`
+}
+
+// AgentInstanceTeam is a daemon API value.
+type AgentInstanceTeam struct {
+	SwarmID string `json:"swarm_id,omitempty"`
+	Live    int64  `json:"live"`
+	Limit   int    `json:"limit"`
+	State   string `json:"state"`
+	Reason  string `json:"reason,omitempty"`
 }
 
 // AgentInstanceUnsnoozeResponse is a daemon API value.
@@ -432,16 +444,4 @@ type AgentSkillDraftFile struct {
 type AgentSkillFileChange struct {
 	Path   string `json:"path"`
 	Change string `json:"change"`
-}
-
-// AgentSkillInstallConflictPayload is a daemon API value.
-type AgentSkillInstallConflictPayload struct {
-	OpID         string     `json:"op_id"`
-	Skill        string     `json:"skill"`
-	ReviewID     string     `json:"review_id,omitempty"`
-	Action       string     `json:"action"`
-	State        string     `json:"state"`
-	Keep         string     `json:"keep,omitempty"`
-	RetainedCopy string     `json:"retained_copy,omitempty"`
-	Since        *time.Time `json:"since,omitempty"`
 }

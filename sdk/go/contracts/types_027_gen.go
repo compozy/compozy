@@ -4,6 +4,18 @@ package contracts
 
 import "time"
 
+// SessionsVerdictParams runs one isolated verdict turn.
+type SessionsVerdictParams struct {
+	Workspace    string                         `json:"workspace,omitempty"`
+	Agent        string                         `json:"agent"`
+	Prompt       string                         `json:"prompt"`
+	Contract     string                         `json:"contract,omitempty"`
+	Runtime      *PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
+	TimeoutMS    int64                          `json:"timeout_ms,omitempty"`
+	MaxTokens    int64                          `json:"max_tokens,omitempty"`
+	InvocationID string                         `json:"invocation_id,omitempty"`
+}
+
 // SessionsVerdictResult is the completed verdict turn.
 type SessionsVerdictResult struct {
 	SessionID      string `json:"session_id"`
@@ -311,6 +323,3 @@ type SpawnTTLExpiredPayload struct {
 
 // Speed identifies one provider-neutral runtime speed.
 type Speed string
-
-// State is the lifecycle state of a managed runtime session.
-type State string

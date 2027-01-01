@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"sync"
@@ -164,41 +165,49 @@ func (c *deliveryChecks) evaluate(
 			return err
 		}
 	}
-	state := deliveryBlocked
+	next := current
+	next.State = deliveryBlocked
 	if !blocked {
 		e.operator = r.operator
-		state = c.outcome(ctx, main.InstanceID, e, current.CorrectionMessageID, r.correction)
+		verdict := c.outcome(ctx, main.InstanceID, e, current, r.correction)
 		// A budget hold precedes execution. Resume or restart retries the saved check.
-		if state == deliveryChecking {
+		if verdict.State == deliveryChecking {
 			return nil
 		}
+		next.State = verdict.State
+		next.Gap, next.NextAction, next.EvidenceJSON = verdict.Gap, verdict.NextAction, verdict.EvidenceJSON
 	}
-	next := current
-	next.State, next.UpdatedAt = state, m.now().UnixMilli()
+	next.UpdatedAt = m.now().UnixMilli()
 	saved, err := c.repo.TransitionDelivery(ctx, store.DeliveryTransition{Before: current, After: next, Since: r.since})
 	if err != nil || !saved {
 		return err
 	}
-	if state == receiptDue {
+	if next.State == receiptDue {
 		return c.reconcile(ctx, next)
 	}
 	return c.publishVerdict(ctx, main, id, next)
 }
 
 func (c *deliveryChecks) outcome(
-	ctx context.Context, instanceID string, e deliveryEvidence, correctionMessageID string, correction bool,
-) string {
-	state := c.judge(ctx, instanceID, e)
+	ctx context.Context, instanceID string, e deliveryEvidence, current store.DeliveryCheck, correction bool,
+) deliveryVerdict {
+	e.PreviousGap = current.Gap
+	verdict := c.judge(ctx, instanceID, e)
 	if !c.Enabled() {
-		return deliveryUnchecked
+		return deliveryVerdict{State: deliveryUnchecked}
 	}
-	if state != "continue" {
-		return state
+	if verdict.State == "continue" {
+		verdict.State = receiptDue
+		if current.CorrectionMessageID != "" || correction {
+			verdict.State = deliveryBlocked
+		}
 	}
-	if correctionMessageID != "" || correction {
-		return deliveryBlocked
+	if verdict.Gap == "" && current.Gap != "" && verdict.State != deliveryDone && verdict.State != deliveryUnchecked {
+		verdict.Gap = current.Gap
+		verdict.NextAction = cmp.Or(verdict.NextAction, current.NextAction)
+		verdict.EvidenceJSON = cmp.Or(verdict.EvidenceJSON, current.EvidenceJSON)
 	}
-	return receiptDue
+	return verdict
 }
 
 func (m *Manager) RecoverDeliveryChecks() {

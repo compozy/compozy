@@ -70,10 +70,20 @@ func changeLimits(ctx context.Context, c call, in limitsInput) (limitsResult, er
 }
 
 func applyLimits(ctx context.Context, tx *sql.Tx, id string, in limitsInput, result *limits) error {
-	err := tx.QueryRowContext(ctx, `SELECT limit_live_members, limit_spend_tokens, helpers_enabled FROM swarms
-		WHERE id = ?`, id).Scan(&result.LiveMembers, &result.SpendTokens, &result.Helpers)
+	var instance bool
+	err := tx.QueryRowContext(ctx, `SELECT limit_live_members, limit_spend_tokens, helpers_enabled,instance_led FROM swarms
+		WHERE id = ?`, id).
+		Scan(&result.LiveMembers, &result.SpendTokens, &result.Helpers, &instance)
 	if err != nil {
 		return err
+	}
+	if instance {
+		if in.Helpers != nil && *in.Helpers {
+			return instanceRefusal(codeChildDepth, nil)
+		}
+		if len(in.SpendTokens) != 0 && string(in.SpendTokens) != "null" {
+			return invalidLimit("Spend limit", fieldSpendTokens, "the limits of the agent apply to this Swarm")
+		}
 	}
 	previous := *result
 	if in.LiveMembers != nil {
