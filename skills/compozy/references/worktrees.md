@@ -104,21 +104,41 @@ Do not unlock or force removal.
 
 After restart, cancellation uses the same checks. Only successful cancellation of a clean checkout releases its ID.
 
-A child checkout with base `caller_head`, such as an `own` Swarm member, can share the disk blocks of
-unchanged files with the caller's checkout. This works on macOS with APFS, and on Linux with btrfs or
-XFS with reflink (not measured on Linux). Other systems, other bases and all other worktrees use plain
-Git. The content always equals the commit: uncommitted changes and untracked files of the caller are
-not shared. On macOS, a shared file keeps the modification time and extended attributes of the caller's
-file, and the `post-checkout` hook receives `GIT_DIR`, as after `git checkout` in a linked worktree.
-`du` counts the full size because it does not detect shared blocks.
+Every worktree that CompozyOS creates can share the disk blocks of unchanged files with an existing
+checkout of the repository. This includes the CLI, Web, native tools, sessions, forks, runs, isolated
+subagents, child sessions and moved sessions. Adoption writes no files. Both checkouts must be on one volume.
+Sharing works on macOS with APFS, and on Linux with btrfs or XFS with reflink (not measured on Linux).
+Paths, content and modes equal a plain Git checkout. Uncommitted changes and untracked files of the
+other checkout are not shared. Each worktree keeps its files when the other checkout is removed.
 
-Each such creation logs `worktree child checkout ready` at INFO. `method` is `clone` (with
-`cloned_files` and `git_files`) or `git` (with `reason`): `disabled`, `unsupported_platform`,
-`unsupported_filesystem`, `donor_unavailable`, `sparse_checkout`, `object_format`, `line_endings`,
-`index_version`, `path_collision` (two paths differ only in case or Unicode form) or
-`clone_failed`. A reason is not a failure: Git completed the checkout. Turn sharing off with
-`worktrees.clone_child_checkouts = false` in the user or workspace scope. Creation does not read a
-value from a profile scope.
+CompozyOS selects the checkout with the fewest changed files among at most 8 commits with the nearest
+dates. The search has a limit of 5 seconds. A child with base `caller_head`, such as an `own` Swarm member,
+uses the caller's checkout without a search. `du` and Finder count the full size of each worktree. Compare
+the free space of the volume to measure the real use.
+
+With sharing on, a Git `post-checkout` hook can receive `GIT_DIR`. A hook that runs Git in another
+repository must unset it first.
+
+Each creation logs `worktree checkout ready` at INFO in `$COMPOZY_HOME/logs/compozy.log`, with
+`worktree_id`, `duration_ms` and `method`:
+
+- `method: clone` adds `donor` (`nearest` or `caller`), `cloned_files` and `git_files`. With `nearest`, it
+  also adds `donor_changed_files`, the paths that differ between the two commits.
+- `method: git` adds `reason`. Git wrote every file, and the checkout is complete. A reason is not a failure.
+
+| Reason                                                              | Cause                                                              |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `disabled`                                                          | `worktrees.clone_checkouts` is `false`                             |
+| `donor_distant`                                                     | Each remaining checkout differs in more than half of the files     |
+| `donor_unavailable`                                                 | No checkout can be used, or the search failed or reached its limit |
+| `branch_moved`                                                      | The branch of the new worktree moved after the search              |
+| `unsupported_platform`, `unsupported_filesystem`                    | The system or the two paths cannot share blocks                    |
+| `sparse_checkout`, `object_format`, `line_endings`, `index_version` | The repository or index format is not supported                    |
+| `path_collision`                                                    | Two paths differ only in case or Unicode form                      |
+| `clone_failed`                                                      | No file was shared                                                 |
+
+To turn sharing off, set `worktrees.clone_checkouts` to `false`. Read `references/configuration.md` for
+scopes, the older key name and the downgrade steps.
 
 ## Exit Plan And Actions
 
@@ -310,7 +330,7 @@ escape-like sequences and Unicode in configured directory names are preserved.
 `[worktrees]` controls new managed placement, per-run branch namespace, bootstrap copy/setup, and
 discovery freshness. Defaults are empty `root` (resolved under `$COMPOZY_HOME/worktrees`), `run/`,
 empty `copy_list`, `setup_command` and `teardown_command`, `10m` setup and teardown timeouts,
-`30s` discovery TTL and `clone_child_checkouts = true`. All apply live to
+`30s` discovery TTL and `clone_checkouts = true`. All apply live to
 later operations; existing paths and accepted decisions do not move. Read
 `references/configuration.md` in full before changing them. Loop and orchestration policies remain in
 `references/loops.md` and `references/tasks-and-orchestration.md`.

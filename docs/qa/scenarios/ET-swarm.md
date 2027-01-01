@@ -608,6 +608,10 @@ before the Swarm check. The Swarm store kept schema 24 and its 167 messages.
 
 ## Share unchanged files with member working copies
 
+QA impact 2027-01-01 (`worktree-cow-checkouts`, QA-001): the key and the log event have new names, the event has more
+fields, and shared files no longer keep the time of the caller's file. **The walk of the changed steps 1, 3 and 6 is
+pending.** `MS-worktree-config-bootstrap` has the walk for the other origins.
+
 QA impact 2026-12-21 (`swarm-cow-checkouts`, QA-001): steps 1 to 7 passed on 2026-12-21. Step 8 is **not walked**.
 The front matter stays `untested`, because step 8 and the other sections of this file have no new result.
 
@@ -615,19 +619,21 @@ Use macOS with APFS, an isolated lab and a Git repository with at least 25,000 t
 repository and the worktrees root on the same volume. Do not use `du` to measure sharing, because it
 does not detect shared blocks.
 
-1. Leave `worktrees.clone_child_checkouts` unset. In the lead's checkout, edit one tracked file and create one
+1. Leave `worktrees.clone_checkouts` unset. In the lead's checkout, edit one tracked file and create one
    untracked file. Do not commit them.
 2. Record the volume's free space. Start a swarm and add four `own` members. Let one member add an `own` helper.
    Record each add time and the free space after the last add.
-3. Expect one `worktree child checkout ready` event per checkout with `method=clone`. Expect a much smaller drop in
-   free space than five full checkouts. Expect no `.compozy-clone-probe-*` directory next to the checkouts.
+3. Expect one `worktree checkout ready` event per checkout with `method=clone`, `donor=caller` and no
+   `donor_changed_files`. Expect a much smaller drop in free space than five full checkouts.
+   Expect one modification time for all shared files of a checkout, not earlier than the start of the add.
+   Expect no `.compozy-clone-probe-*` directory next to the checkouts.
 4. In each checkout, expect an empty `git status --porcelain` and the committed content of the edited file.
    Expect the untracked file to be absent. Verify that `uncommitted_in_caller` reports the lead's changes.
    Verify that the lead's edit and untracked file are unchanged.
 5. Edit and commit one file in one member. Verify that the file does not change in the lead or in another member.
    Merge the branch into the lead's checkout and retire the member. Expect the working copy to be removed.
-6. Set the key to `false` in the workspace. Repeat steps 2 to 4 with a new swarm. Expect `method=git` and
-   `reason=disabled`, the same content, and a drop in free space close to five full checkouts.
+6. Set `worktrees.clone_checkouts` to `false` in the workspace. Repeat steps 2 to 4 with a new swarm.
+   Expect `method=git` and `reason=disabled`, the same content, and a drop in free space close to five full checkouts.
    Record the times next to the first set, with the machine load. Unset the key.
 7. Follow the interrupted add in `RT-worktree-reconcile-branch-safety`. Then add the member with a new name and a new
    `request_id`. Expect a complete checkout.
@@ -638,6 +644,8 @@ does not detect shared blocks.
    Expect the same names, bytes and status as a plain `git worktree add` of that commit.
 
 ### Result 2026-12-21
+
+This result is for `swarm-cow-checkouts`, with the earlier key and event names.
 
 The full walk ran at head `2be88ee4d`. One short check ran at head `efafb2ffd`, which adds the check for
 colliding index paths. Setup: macOS 27.2.1, Git 2.56.1, one APFS volume and an isolated lab. The sessions used a

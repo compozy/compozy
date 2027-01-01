@@ -4,8 +4,8 @@ area: MS
 title: Configure future worktree creation without moving existing checkouts
 persona: Dora
 journey: J-worktree-management
-expected: Worktree defaults, parent-workspace overlays, personal-profile and workspace-profile destination layers, copy and setup bootstrap, timeouts, discovery caching, and the default task mode apply live only to future operations; invalid values name the exact config key, adoption skips bootstrap, setup failure leaves a truthful ready-but-flagged worktree, and existing paths never move after a live config edit.
-entry_points: config.toml [worktrees].root|run_branch_namespace|copy_list|setup_command|setup_timeout|teardown_command|teardown_timeout|checkout_timeout|clone_child_checkouts|discovery_cache_ttl; [task.orchestration.profile].default_worktree_mode; active `--profile <name>` config context; compozy config show|list|get; compozy config set|unset --scope user|profile|workspace -o json; workspace named-profile config layer
+expected: Worktree defaults, parent-workspace overlays, personal-profile and workspace-profile destination layers, copy and setup bootstrap, timeouts, discovery caching, and the default task mode apply live only to future operations; invalid values name the exact config key, adoption skips bootstrap, setup failure leaves a truthful ready-but-flagged worktree, and existing paths never move after a live config edit. A new worktree shares unchanged files with an existing checkout where the filesystem supports it, and its content equals a plain Git checkout.
+entry_points: config.toml [worktrees].root|run_branch_namespace|copy_list|setup_command|setup_timeout|teardown_command|teardown_timeout|checkout_timeout|clone_checkouts|discovery_cache_ttl; [task.orchestration.profile].default_worktree_mode; active `--profile <name>` config context; compozy config show|list|get; compozy config set|unset --scope user|profile|workspace -o json; workspace named-profile config layer
 qa_status: untested
 bug_ids: BUG-20260813-default-home-global-config-reclassified; BUG-20260813-worktree-config-paths-not-mutable
 fix_status: fixed
@@ -80,24 +80,69 @@ QA impact 2026-12-24: the copy of ignored files reads the complete Git list and 
 5. Register a project on an external disk, make its folder unreadable, and create a worktree in another project.
    Expect a ready worktree.
 
-## Shared child checkout key
+## Shared files in new worktrees
 
-QA impact 2026-12-21 (`swarm-cow-checkouts`, QA-001): steps 1 to 8 passed on 2026-12-21.
-The front matter stays `untested`, because the deferred matrix above remains outstanding.
+QA impact 2027-01-01 (`worktree-cow-checkouts`, QA-001): every new worktree can share files, and
+`worktrees.clone_checkouts` replaces `worktrees.clone_child_checkouts`. **This walk is pending.** No step below has a
+result. `RT-worktree-reconcile-branch-safety` has the interrupted creation, and `ET-swarm` has the member checkouts.
 
-1. With no config entry, run `compozy config get worktrees.clone_child_checkouts`. Expect `true`.
-2. Add an `own` Swarm member. Expect the log event `worktree child checkout ready` with `method=clone` on APFS.
-3. Run `compozy config set worktrees.clone_child_checkouts false --scope workspace`. Expect a `live` apply record and no
-   restart. Verify that the existing member checkout does not change.
-4. Add another `own` member. Expect `method=git` with `reason=disabled` and a complete checkout.
-5. Repeat the read and write with `compozy__config_get`, `compozy__config_set` and `compozy__config_unset`.
-   Expect the same value and scope as the CLI.
-6. Set the value to `"yes"` in the config file. Expect a rejection that names `clone_child_checkouts`. Correct the file.
-7. Create a worktree with `compozy worktree create`, with the key on and then off. Expect no child checkout event.
-8. Unset the key in every scope. Verify that no config file contains it. With an isolated copy of the home,
-   start the previous release and expect it to load the config. Add the key and expect that release to reject the file.
+Use macOS with APFS, an isolated lab and a clone of a repository with at least 25,000 tracked files. Keep the
+repository and the worktrees root on one volume. Read the events in `$COMPOZY_HOME/logs/compozy.log` and match each
+one by `worktree_id`. Do not use `du` to measure sharing, because it does not detect shared blocks.
+
+### Disk use and method
+
+1. With no config entry, run `compozy config get worktrees.clone_checkouts`. Expect `true`.
+2. Run `compozy config set worktrees.clone_checkouts false --scope workspace`. Expect a `live` apply record and no
+   restart. Record the free space of the volume.
+3. Create three worktrees with `compozy worktree create`. Record each time and the change in free space.
+   Expect one `worktree checkout ready` event for each ID, with `method=git` and `reason=disabled`.
+4. Set the key to `true`. Create three more worktrees and record the same values. Expect `method=clone`,
+   `donor=nearest` and `donor_changed_files` in each event. Compare the two changes in free space.
+5. In each worktree, expect an empty `git status --porcelain`. Compare the paths, bytes and modes of one worktree of
+   each set at the same commit. Expect no difference.
+6. Edit one file in a worktree with shared files. Expect no change in the other checkouts.
+
+### Every origin
+
+1. Leave the key at `true`. Create one worktree from each of these: the CLI, the Web UI, a new session, a run and an
+   isolated subagent.
+2. Expect one event for each ID, with `method=clone`. Expect each worktree to reach `ready`.
+
+### Build output and the Git hook
+
+1. In the workspace root, prepare build output that Git ignores. Add it to `worktrees.copy_list`.
+2. Change one source file in the target commit, so that the output is out of date. Give that source file an older
+   modification time than the output in the checkout that CompozyOS selects.
+3. Create one worktree with the key at `false` and one with the key at `true`. Build in both.
+   Expect both builds to rebuild the changed source file.
+4. Add a Git `post-checkout` hook that appends one line to a file outside the repository. Create a worktree with
+   the key at `true`. Expect exactly one new line.
+
+### Older key name
+
+1. Run `compozy config set worktrees.clone_child_checkouts false --scope workspace`. Do not restart. Expect a warning on
+   stderr that names `worktrees.clone_checkouts` and v0.10.0. Expect only `clone_checkouts` in the file.
+2. Create a worktree. Expect `method=git` and `reason=disabled`.
+3. Run `compozy config get` with each name. Expect `false` for both.
+4. Repeat the read, the write and the unset with `compozy__config_get`, `compozy__config_set` and
+   `compozy__config_unset`. Expect the same values and scope as the CLI.
+5. Write only `clone_child_checkouts = false` into the file in an editor. Restart the daemon and create a worktree.
+   Expect `reason=disabled`, one `config.deprecated_key` warning in the daemon log and no change in the file.
+6. Set the value to `"yes"` in the file. Expect a rejection that names the key. Correct the file.
+7. Set `worktrees.clone_checkouts` to `true`. Create a worktree and expect `method=clone`.
+
+### Downgrade
+
+1. Unset the key in the user, workspace and named profile files with the commands of the Worktree configuration page.
+   Remove it from the profile file inside the workspace in an editor. Verify that no file contains it.
+2. Start the previous release on a copy of the home. Resolve one workspace and one named profile. Expect no config error.
+3. Add `clone_checkouts` to the copy. Expect the previous release to reject the file and name the key.
 
 ### Result 2026-12-21
+
+This result is for `swarm-cow-checkouts`. The step numbers refer to the steps of that date, which this file no
+longer contains. It proves nothing about the steps above.
 
 The full walk ran at head `2be88ee4d`. One short check ran at head `efafb2ffd`, which adds the check for
 colliding index paths. Setup: macOS 27.2.1, Git 2.56.1, one APFS volume and an isolated lab. The sessions used a
