@@ -104,6 +104,7 @@ export function automationJobToDraft(job: AutomationJob): CreateAutomationJobReq
           delivery_mode: job.delivery_mode || "check",
           respect_quiet_window: job.respect_quiet_window ?? true,
           required_reads: job.required_reads ? [...job.required_reads] : [],
+          ...(job.action_id ? { action_id: job.action_id } : {}),
         }
       : {}),
   };

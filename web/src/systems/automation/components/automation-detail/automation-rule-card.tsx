@@ -16,6 +16,7 @@ import type { ComponentProps } from "react";
 import { cn } from "@compozy/ui";
 
 import type { AutomationCheckTest } from "../../hooks/use-automation-checks";
+import type { LinkedActions } from "../../hooks/use-linked-actions";
 
 import { describeScheduleStarts } from "../../lib/automation-detail";
 import { isAutomationTrigger, type AutomationEntity } from "../../lib/automation-entity";
@@ -32,6 +33,7 @@ import { AutomationNextRuns } from "./automation-next-runs";
 import { AutomationRuleCheck } from "./automation-rule-check";
 import { RuleRow } from "./automation-rule-row";
 import { AutomationRuleDoes } from "./automation-rule-does";
+import { AutomationRuleThenRun } from "./automation-rule-then-run";
 import { RuleCode, RuleHeadline, RuleSubLine, type RuleIcon } from "./automation-rule-text";
 import { AutomationValueBadge } from "./automation-value-badge";
 import { AutomationWebhookEndpoint } from "./automation-webhook-endpoint";
@@ -153,13 +155,15 @@ interface AutomationRuleCardProps extends Omit<ComponentProps<"div">, "children"
   loopMissing: boolean;
   /** Test now for the saved check. */
   check?: AutomationCheckTest;
+  /** The action that the schedule runs when it finds something. */
+  linkedAction?: LinkedActions | null;
 }
 
 /**
  * "How it works": Starts / Only if / Does, top to bottom, in the operator's
  * language, with the runtime's own strings kept as faint sub-lines. Only the
  * Starts row changes with the start kind; Only if appears only with conditions,
- * and Check first only on a schedule with a check.
+ * Check first only on a schedule with a check, and Then run only with a linked action.
  */
 export function AutomationRuleCard({
   entity,
@@ -168,6 +172,7 @@ export function AutomationRuleCard({
   loopWorkspaceName,
   loopMissing,
   check,
+  linkedAction,
   className,
   ...props
 }: AutomationRuleCardProps) {
@@ -199,6 +204,9 @@ export function AutomationRuleCard({
           view={view}
         />
       </RuleRow>
+      {linkedAction && !isAutomationTrigger(entity) ? (
+        <AutomationRuleThenRun action={linkedAction} job={entity} />
+      ) : null}
     </div>
   );
 }

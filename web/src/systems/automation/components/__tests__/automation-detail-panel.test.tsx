@@ -70,6 +70,7 @@ import {
   rerunDeliveryTrigger,
   summarizeFailuresTrigger,
 } from "../../mocks/detail-fixtures";
+import { linkedActionJob } from "../../mocks/linked-action-fixtures";
 
 beforeEach(() => {
   vi.spyOn(toast, "error").mockReturnValue("toast");
@@ -968,6 +969,38 @@ describe("AutomationDetailPanel", () => {
       expect(line).toHaveTextContent("No change");
       expect(within(line).queryByRole("link")).not.toBeInTheDocument();
       expect(within(line).queryByRole("button")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("linked action (US-011)", () => {
+    const action = {
+      options: [],
+      title: "Draft replies",
+      block: null,
+      isLoading: false,
+      isError: false,
+      onRetry: vi.fn(),
+    };
+
+    it("Should name the action after Does and say what stops it", () => {
+      const { rerenderPanel } = renderPanel(linkedActionJob, { linkedAction: action });
+      const row = () => screen.getByTestId("automation-rule-then-run");
+      expect(row()).toHaveTextContent("Then run");
+      expect(row()).toHaveTextContent("Draft replies");
+      expect(row()).toHaveTextContent("Runs without a question");
+      expect(within(row()).queryByTestId("automation-open-heartbeat")).not.toBeInTheDocument();
+
+      rerenderPanel(linkedActionJob, { linkedAction: { ...action, block: "consent" } });
+      expect(row()).toHaveTextContent("The schedule only reports until you allow this action");
+      expect(within(row()).getByTestId("automation-open-heartbeat")).toBeInTheDocument();
+
+      rerenderPanel(linkedActionJob, { linkedAction: { ...action, block: "missing" } });
+      expect(row()).toHaveTextContent("Action not found.");
+    });
+
+    it("Should have no Then run row for a schedule without an action", () => {
+      renderPanel(morningDigestJob, { linkedAction: null });
+      expect(screen.queryByTestId("automation-rule-then-run")).not.toBeInTheDocument();
     });
   });
 

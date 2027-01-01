@@ -85,3 +85,21 @@ Starts and Does, so it has four steps, or five with a second computer. An event 
 8. Open a saved trigger that has exact conditions only. Its rows stay as they were.
 9. At 390px and in Portuguese, the sentence bar, the kinds, the condition rows and the sample wrap
    inside the window.
+
+### Then run
+
+QA impact 2027-01-01 (always-on parity S27): not walked. A schedule that tells an always-on agent shows
+Then run only in Check quietly.
+
+1. Write two actions in the HEARTBEAT.md of the agent and approve them. In Then run, choose one. The
+   sentence bar says Ready. Save, open Edit again, and the action is still chosen.
+2. Choose Do the work or Always send a report and save. Then run goes away and the schedule has no
+   `action_id`. Choose Check quietly again: Then run starts with No action.
+3. Let an agent create the schedule with an action that has no automatic approval. Open Edit. The action
+   says Needs permission and the sentence bar says Only reports. Open HEARTBEAT.md, turn on automatic
+   approval and approve it. The editor then says Ready.
+4. Change HEARTBEAT.md and do not approve it. Each action says Needs permission.
+5. Rename the action in HEARTBEAT.md. The editor shows the old ID with Not found and says Needs a fix.
+   Choose another action or No action, then save.
+6. Use an agent without actions. Then run explains what an action is and opens HEARTBEAT.md.
+7. At 390px and in Portuguese, the action cards, their pills and the notices wrap inside the window.

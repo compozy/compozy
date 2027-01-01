@@ -36,6 +36,7 @@ import {
   type AutomationEditorMode,
   type AutomationRequestProjection,
 } from "./automation-requests";
+import { linkedActionRequest, unconfirmedActionOf } from "./automation-linked-action";
 import { filterRuleRows, filterRulesRequest, type FilterRuleRow } from "./automation-filter-rules";
 import type { AutomationDraft, AutomationFormDoes, AutomationStart } from "./automation-sentence";
 import {
@@ -88,6 +89,8 @@ export type AutomationFormDraft = CreateAutomationJobRequest &
     conditions: AutomationCondition[];
     /** Typed rules. Absent until a ready trigger or a saved trigger has them. */
     rules?: FilterRuleRow[];
+    /** The saved action, when an agent, a package or a file linked it. A person gave no consent. */
+    unconfirmedAction?: string;
     /** Target computer that owns and runs a scheduled job (`_uiux.md` U4, UT-094). */
     computerId?: ComputerId;
   };
@@ -142,6 +145,7 @@ export function setAutomationFormComputer(
     computerId: nextComputerId,
     scope: "global",
     workspace_id: undefined,
+    action_id: undefined,
   };
 }
 
@@ -152,6 +156,7 @@ export function automationJobToFormDraft(
 ): AutomationFormDraft {
   return {
     ...automationJobToDraft(job),
+    unconfirmedAction: unconfirmedActionOf(job),
     start: "schedule",
     event: DEFAULT_EVENT,
     conditions: [],
@@ -330,6 +335,7 @@ export function automationFormJobDraft(draft: AutomationFormDraft): CreateAutoma
           delivery_mode: scheduleDeliveryMode(draft.delivery_mode),
           respect_quiet_window: draft.respect_quiet_window ?? true,
           required_reads: draft.required_reads,
+          ...linkedActionRequest(draft),
         }
       : {}),
   };
