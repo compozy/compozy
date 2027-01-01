@@ -1,8 +1,23 @@
 package config
 
-import "time"
+import (
+	"cmp"
+	"log/slog"
+	"sync"
+	"time"
+)
+
+const (
+	releasedWorktreeCloneKey  = "clone_child_checkouts"
+	releasedWorktreeClonePath = worktreesConfigKey + "." + releasedWorktreeCloneKey
+)
+
+var warnReleasedWorktreeCloneKey = sync.OnceFunc(func() {
+	slog.Warn("config.deprecated_key", "key", releasedWorktreeClonePath, "replacement", worktreeCloneCheckoutsPath)
+})
 
 type worktreesOverlay struct {
+	CloneCheckouts      *bool          `toml:"clone_checkouts"`
 	CloneChildCheckouts *bool          `toml:"clone_child_checkouts"`
 	Root                *string        `toml:"root"`
 	RunBranchNamespace  *string        `toml:"run_branch_namespace"`
@@ -17,7 +32,10 @@ type worktreesOverlay struct {
 
 func (o worktreesOverlay) Apply(dst *WorktreesConfig) {
 	if o.CloneChildCheckouts != nil {
-		dst.CloneChildCheckouts = *o.CloneChildCheckouts
+		warnReleasedWorktreeCloneKey()
+	}
+	if clone := cmp.Or(o.CloneCheckouts, o.CloneChildCheckouts); clone != nil {
+		dst.CloneCheckouts = *clone
 	}
 	if o.Root != nil {
 		dst.Root = *o.Root
