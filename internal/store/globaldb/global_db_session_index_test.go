@@ -446,7 +446,19 @@ func TestPageSessionsVisibilityExclusion(t *testing.T) {
 		if err := db.RegisterSession(ctx, &(user)); err != nil {
 			t.Fatal(err)
 		}
-		const visible = 13
+		seed("visible-quota-parent", "", "", globalDBSessionStateStopped, "")
+		run("visible-quota-parent", "completed", "")
+		seed("visible-quota-child", "visible-quota-parent", "spawn", globalDBSessionStateStopped, "")
+		if _, created, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+			ID: "inq-quota-child", SessionID: "visible-quota-child", Text: "Resume work", Now: base,
+			QuotaWait: &store.SessionInputQuotaWait{
+				Mode: store.SessionInputQuotaWaitModeReplay, Provider: "claude", SourceTurnID: "child-turn",
+				WaitStartedAt: base, RefusedAt: base, Attempt: 1,
+			},
+		}); err != nil || !created {
+			t.Fatalf("child quota wait = %t, %v", created, err)
+		}
+		const visible = 15
 
 		query := store.SessionCatalogPageQuery{
 			ReadScope:                 store.ReadScope{ProfileID: store.DefaultProfileID},

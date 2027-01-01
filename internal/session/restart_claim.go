@@ -12,7 +12,7 @@ import (
 func (m *Manager) ClaimInterruption(ctx context.Context, claim InterruptionClaim) (ClaimResult, error) {
 	repo := m.interruptions()
 	if repo == nil || claim.InterruptionID == "" {
-		return ClaimResult{}, &InterruptionError{Code: "nothing_interrupted"}
+		return ClaimResult{}, &InterruptionError{Code: NothingInterruptedCode}
 	}
 	if err := m.checkNewWorkAdmission(ctx); err != nil {
 		return ClaimResult{}, err
@@ -33,17 +33,17 @@ func (m *Manager) ClaimInterruption(ctx context.Context, claim InterruptionClaim
 		if err != nil {
 			return ClaimResult{}, err
 		}
-		if old != nil && old.State == "continued" {
+		if old != nil && old.State == store.InterruptionContinued {
 			return ClaimResult{Status: "already_continuing", InputID: old.InputID}, nil
 		}
 		if old == nil {
-			return ClaimResult{}, &InterruptionError{Code: "nothing_interrupted"}
+			return ClaimResult{}, &InterruptionError{Code: NothingInterruptedCode}
 		}
 	}
 	if row == nil || row.ID != claim.InterruptionID {
-		return ClaimResult{}, &InterruptionError{Code: "stale_interruption"}
+		return ClaimResult{}, &InterruptionError{Code: StaleInterruptionCode}
 	}
-	if row.State == "claimed" {
+	if row.State == store.InterruptionClaimed {
 		return ClaimResult{Status: "already_continuing", InputID: row.InputID}, nil
 	}
 	return m.claimOpenInterruption(ctx, repo, row, claim)
@@ -74,18 +74,18 @@ func (m *Manager) claimOpenInterruption(
 		return ClaimResult{}, err
 	}
 	if !eligible || !isDaemonShutdownStop(sessionMetaStopReason(&meta), meta.StopActor, meta.StopDetail) {
-		return ClaimResult{}, &InterruptionError{Code: "stale_interruption"}
+		return ClaimResult{}, &InterruptionError{Code: StaleInterruptionCode}
 	}
 	reason, err := m.evaluateInterruption(ctx, &meta, row, cp, claim)
 	if err != nil {
 		return ClaimResult{}, err
 	}
 	if reason != "" {
-		return ClaimResult{}, &InterruptionError{Code: "continue_refused", Reason: publicRestartReason(reason)}
+		return ClaimResult{}, &InterruptionError{Code: ContinueRefusedCode, Reason: publicRestartReason(reason)}
 	}
 	started, err = m.startRestartClaim(ctx, &meta, cp, claim)
 	if errors.Is(err, store.ErrStaleInterruption) {
-		return ClaimResult{}, &InterruptionError{Code: "stale_interruption"}
+		return ClaimResult{}, &InterruptionError{Code: StaleInterruptionCode}
 	}
 	if err != nil {
 		return ClaimResult{}, err
@@ -105,30 +105,33 @@ func (m *Manager) evaluateInterruption(
 	cp store.SessionRestartCheckpoint,
 	claim InterruptionClaim,
 ) (string, error) {
-	if claim.Actor != "agent" && claim.Actor != "operator" {
-		return "permissions_changed", nil
+	if claim.Actor != restartAgent && claim.Actor != restartOperator {
+		return restartPermissionsChangedReason, nil
 	}
-	if row.State == "asking" {
+	if row.State == store.InterruptionAsking {
 		if claim.Question == nil || claim.Question.InteractionID != row.QuestionID {
-			return "pending_interaction", nil
+			return restartPendingInteractionReason, nil
 		}
 		cp.Reason = ""
 	}
 	if row.Reason == "question_expired" && restartOverride(claim.Actor, row.Reason) {
 		cp.Reason = ""
 	}
-	if m.restartBoot.paused && !restartOverride(claim.Actor, "crash_loop") {
-		return "crash_loop", nil
+	if m.restartBoot.paused && !restartOverride(claim.Actor, restartCrashLoopReason) {
+		return restartCrashLoopReason, nil
 	}
-	if m.restartBoot.stopped(cp.InterruptedAt) && !restartOverride(claim.Actor, "operator_stop") {
-		return "operator_stop", nil
+	if m.restartBoot.stopped(cp.InterruptedAt) && !restartOverride(claim.Actor, store.RestartOperatorStop) {
+		return store.RestartOperatorStop, nil
 	}
 	switch row.Reason {
-	case "directory_missing", "worktree_missing", "provider_unavailable", "continuation_failed":
+	case restartDirectoryMissingReason,
+		restartWorktreeMissingReason,
+		restartProviderUnavailableReason,
+		"continuation_failed":
 		if publicRestartReason(cp.Reason) == row.Reason {
 			cp.Reason = ""
 		}
-	case "", "pending_interaction":
+	case "", restartPendingInteractionReason:
 	default:
 		if !restartOverride(claim.Actor, row.Reason) {
 			return row.Reason, nil
@@ -143,7 +146,7 @@ func (m *Manager) refreshContinueEligibility(ctx context.Context, info *Info) er
 		return nil
 	}
 	switch s.Reason {
-	case "directory_missing", "worktree_missing", "provider_unavailable":
+	case restartDirectoryMissingReason, restartWorktreeMissingReason, restartProviderUnavailableReason:
 	default:
 		return nil
 	}
@@ -151,7 +154,7 @@ func (m *Manager) refreshContinueEligibility(ctx context.Context, info *Info) er
 	if err != nil {
 		return err
 	}
-	if s.Reason == "directory_missing" {
+	if s.Reason == restartDirectoryMissingReason {
 		s.MissingPath = missingRestartDirectory(info.Workspace, &meta)
 	}
 	if meta.RestartBoundary == nil || meta.RestartBoundary.TurnID != s.TurnID {
@@ -162,7 +165,7 @@ func (m *Manager) refreshContinueEligibility(ctx context.Context, info *Info) er
 		&meta,
 		&store.SessionInterruption{Reason: s.Reason},
 		*meta.RestartBoundary,
-		InterruptionClaim{Actor: "operator"},
+		InterruptionClaim{Actor: restartOperator},
 	)
 	s.CanContinue = err == nil && reason == ""
 	return err

@@ -106,7 +106,7 @@ func (g *SessionRepo) EnqueueAutomationActInput(
 			return errors.New("store: Act run does not own the destination session")
 		}
 		if interruptedTurn != "" {
-			return claimActInterruption(ctx, exec, interruptedTurn, entry, req.Now)
+			return claimActInterruption(ctx, exec, interruptedTurn, &entry, req.Now)
 		}
 		return nil
 	})

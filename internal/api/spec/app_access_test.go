@@ -90,6 +90,7 @@ func TestAppAccessPolicy(t *testing.T) {
 			"clearSessionParent",
 			"clearSessionRuntime",
 			"compactSession",
+			"continueInterruptedSession",
 			"continueSession",
 			"createAutomationJob",
 			"createAutomationTrigger",
