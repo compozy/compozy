@@ -52,6 +52,7 @@ func (s *subagentService) Recover(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	s.sweepFiles(ctx)
 	for _, child := range orphans {
 		s.recoveryResult(ctx, child, "orphan_stopped", s.runtime.Stop(ctx, child))
 	}

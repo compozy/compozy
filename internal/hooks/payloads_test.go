@@ -728,6 +728,10 @@ func TestSubagentHookPayloads(t *testing.T) {
 			t.Fatalf("payload = %s", raw)
 		}
 		settled := SubagentSettledPayload{
+			FileReturn: &SubagentFileReturnPayload{
+				State: "returned", Files: []string{"report"}, FilesTotal: 1, Bytes: 4,
+				Skipped: []SubagentSkippedFilePayload{{Path: ".env", Reason: "credential"}},
+			},
 			Event:           HookSubagentSettled,
 			WorkspaceID:     "ws",
 			SubagentID:      "sub",
@@ -799,6 +803,8 @@ func TestSubagentHookPayloads(t *testing.T) {
 			t.Fatalf("decode old payload: %v", err)
 		}
 		cloned := settled.cloneForAsync()
+		cloned.FileReturn.Files[0] = "changed"
+		cloned.FileReturn.Skipped[0].Reason = "link"
 		cloned.Worktree.ID = "changed"
 		*cloned.Worktree.CommitsAhead = 99
 		*cloned.Worktree.DirtyFiles = 99

@@ -7,6 +7,16 @@ import (
 	"time"
 )
 
+type SubagentFileReturnPayload struct {
+	State      string                       `json:"state"`
+	Path       string                       `json:"path,omitempty"`
+	Files      []string                     `json:"files,omitempty"`
+	FilesTotal int                          `json:"files_total"`
+	Bytes      int64                        `json:"bytes"`
+	Skipped    []SubagentSkippedFilePayload `json:"skipped,omitempty"`
+	ExpiresAt  *time.Time                   `json:"expires_at,omitempty"`
+}
+
 // SubagentObservationPatch captures optional labels for committed autonomy lifecycle events.
 type SubagentObservationPatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
@@ -24,25 +34,31 @@ type SubagentRuntimePayload struct {
 }
 
 type SubagentSettledPayload struct {
-	Event           HookEvent                `json:"event"`
-	Timestamp       time.Time                `json:"timestamp"`
-	Isolation       string                   `json:"isolation"`
-	Worktree        *SubagentWorktreePayload `json:"worktree,omitempty"`
-	ProfileID       string                   `json:"profile_id,omitempty"`
-	WorkspaceID     string                   `json:"workspace_id"`
-	SubagentID      string                   `json:"subagent_id"`
-	ParentSessionID string                   `json:"parent_session_id"`
-	ChildSessionID  *string                  `json:"child_session_id"`
-	Origin          string                   `json:"origin"`
-	Status          string                   `json:"status"`
-	Runtime         SubagentRuntimePayload   `json:"runtime"`
-	DurationMS      int64                    `json:"duration_ms"`
-	Role            string                   `json:"role"`
-	Depth           int                      `json:"depth"`
-	TaskChars       int                      `json:"task_chars"`
-	ResultTruncated bool                     `json:"result_truncated"`
-	Usage           *SubagentUsagePayload    `json:"usage,omitempty"`
-	Labels          map[string]string        `json:"labels,omitempty"`
+	FileReturn      *SubagentFileReturnPayload `json:"file_return,omitempty"`
+	Event           HookEvent                  `json:"event"`
+	Timestamp       time.Time                  `json:"timestamp"`
+	Isolation       string                     `json:"isolation"`
+	Worktree        *SubagentWorktreePayload   `json:"worktree,omitempty"`
+	ProfileID       string                     `json:"profile_id,omitempty"`
+	WorkspaceID     string                     `json:"workspace_id"`
+	SubagentID      string                     `json:"subagent_id"`
+	ParentSessionID string                     `json:"parent_session_id"`
+	ChildSessionID  *string                    `json:"child_session_id"`
+	Origin          string                     `json:"origin"`
+	Status          string                     `json:"status"`
+	Runtime         SubagentRuntimePayload     `json:"runtime"`
+	DurationMS      int64                      `json:"duration_ms"`
+	Role            string                     `json:"role"`
+	Depth           int                        `json:"depth"`
+	TaskChars       int                        `json:"task_chars"`
+	ResultTruncated bool                       `json:"result_truncated"`
+	Usage           *SubagentUsagePayload      `json:"usage,omitempty"`
+	Labels          map[string]string          `json:"labels,omitempty"`
+}
+
+type SubagentSkippedFilePayload struct {
+	Path   string `json:"path"`
+	Reason string `json:"reason"`
 }
 
 type SubagentSpawnPayload struct {
@@ -269,43 +285,4 @@ type TerminalClosedPayload struct {
 	At          time.Time    `json:"at"`
 	Exit        TerminalExit `json:"exit"`
 	Reason      string       `json:"reason"`
-}
-
-type TerminalCommandFinishedPayload struct {
-	Event       HookEvent `json:"event"`
-	Timestamp   time.Time `json:"timestamp"`
-	WorkspaceID string    `json:"workspace_id"`
-	ProfileID   string    `json:"profile_id"`
-	TerminalID  string    `json:"terminal_id,omitempty"`
-	ActorKind   string    `json:"actor_kind"`
-	ActorID     string    `json:"actor_id"`
-	SessionID   string    `json:"session_id,omitempty"`
-	RunID       string    `json:"run_id,omitempty"`
-	Generation  int64     `json:"generation,omitempty"`
-	At          time.Time `json:"at"`
-	CommandID   string    `json:"command_id"`
-	ExitCode    *int      `json:"exit_code,omitempty"`
-	Signal      *string   `json:"signal,omitempty"`
-	ExitCause   string    `json:"exit_cause"`
-	DurationMS  int64     `json:"duration_ms"`
-	DetectedBy  string    `json:"detected_by"`
-	Approval    string    `json:"approval"`
-}
-
-type TerminalCommandStartedPayload struct {
-	Event       HookEvent `json:"event"`
-	Timestamp   time.Time `json:"timestamp"`
-	WorkspaceID string    `json:"workspace_id"`
-	ProfileID   string    `json:"profile_id"`
-	TerminalID  string    `json:"terminal_id,omitempty"`
-	ActorKind   string    `json:"actor_kind"`
-	ActorID     string    `json:"actor_id"`
-	SessionID   string    `json:"session_id,omitempty"`
-	RunID       string    `json:"run_id,omitempty"`
-	Generation  int64     `json:"generation,omitempty"`
-	At          time.Time `json:"at"`
-	CommandID   string    `json:"command_id"`
-	Command     string    `json:"command"`
-	Cwd         string    `json:"cwd"`
-	DetectedBy  string    `json:"detected_by"`
 }

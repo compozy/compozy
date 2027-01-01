@@ -27,6 +27,13 @@ func normalizeIsolation(req *SubagentRequest) error {
 	if req.Isolation != subagentIsolationShared && req.Isolation != SubagentIsolationWorktree {
 		return invalidSubagent("isolation must be shared or worktree.")
 	}
+	if req.Isolation != SubagentIsolationWorktree && (req.Files != nil || req.ReturnFiles != nil) {
+		return &SubagentError{
+			Code:    "files_require_worktree",
+			Message: `files and return_files need their own worktree. Set isolation to "worktree".`,
+			Err:     ErrSubagentInvalidRequest,
+		}
+	}
 	req.BaseRef = strings.TrimSpace(req.BaseRef)
 	if req.BaseRef != "" && req.Isolation != SubagentIsolationWorktree {
 		return invalidSubagent(`base_ref requires isolation "worktree".`)
@@ -307,6 +314,9 @@ func presentSubagent(row *store.SessionSubagent) Subagent {
 	}
 	if view.ResultTruncated {
 		result.Hint = "Read the full answer with compozy__session_history on child_session_id, type=agent_message, limit=1."
+	}
+	if result.Hint == "" {
+		result.Hint = SubagentFileHint(row)
 	}
 	return result
 }

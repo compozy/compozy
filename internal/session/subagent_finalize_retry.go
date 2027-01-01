@@ -32,6 +32,9 @@ func (s *subagentService) finalizeSubagentWithRetry(
 		settled, changed, writeErr = s.store.FinalizeSubagent(ctx, in)
 		return writeErr
 	})
+	if changed && err == nil && settled.FilesJSON != "" {
+		s.removeFiles(ctx, in.ID, false)
+	}
 	return settled, changed, err
 }
 

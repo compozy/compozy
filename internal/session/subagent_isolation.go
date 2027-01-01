@@ -23,9 +23,17 @@ func (s *subagentService) provisionIsolation(
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	pack, err := readFilePack(row)
+	if err != nil {
+		return err
+	}
+	if pack != nil && pack.Requested {
+		req.BaseRef = pack.Commit
+	}
 	wt, err := s.worktrees.Provision(
 		ctx,
 		SubagentWorktreeRequest{
+			FilePack:         pack,
 			WorkspaceID:      row.WorkspaceID,
 			ProfileID:        parent.ProfileID,
 			SubagentID:       row.ID,
@@ -42,6 +50,9 @@ func (s *subagentService) provisionIsolation(
 		if associateErr := s.store.AssociateSubagentWorktree(persist, row); associateErr != nil {
 			return errors.Join(err, associateErr)
 		}
+	}
+	if err == nil && pack != nil && len(pack.Files) > 0 {
+		err = s.installFiles(ctx, row.ID, wt, pack)
 	}
 	// The checkout can commit as cancellation reaches the provisioner.
 	// Preserve its identity for rollback and never proceed to spawn.
@@ -230,6 +241,9 @@ func (s *subagentService) failIsolatedDelegation(
 	if !queuedStart(ctx, row) && cleanupRow.WorktreeState().ID == "" && cleanupRow.ChildSessionID == nil &&
 		cleanupErr == nil {
 		cleanupErr = s.store.DeleteReserved(cleanup, cleanupRow.ID)
+		if cleanupErr == nil && row.FilesJSON != "" {
+			s.removeFiles(cleanup, row.ID, true)
+		}
 	} else {
 		summary := cause.Error()
 		if retained {
@@ -283,7 +297,7 @@ func (s *subagentService) failIsolatedDelegation(
 		"workspace_id",
 		row.WorkspaceID,
 		"error",
-		public,
+		subagentLogCause(public),
 	)
 	return Subagent{}, errors.Join(public, cleanupErr)
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 type SubagentWorktrees interface {
@@ -16,6 +17,7 @@ type SubagentWorktrees interface {
 }
 
 type SubagentWorktreeRequest struct {
+	FilePack                                  *worktree.FilePack
 	WorkspaceID, ProfileID, SubagentID, Title string
 	BaseRef                                   string
 	// CallerPath is the already-authorized checkout, used only to resolve an omitted base.
@@ -51,6 +53,7 @@ func associateSubagentWorktree(row *store.SessionSubagent, wt SubagentWorktree) 
 
 func subagentFirstPrompt(row *store.SessionSubagent, task string) string {
 	text := subagentPrompt(row.Role, task)
+	text = fileInstructions(row) + text
 	if row.Isolation != SubagentIsolationWorktree {
 		return text
 	}

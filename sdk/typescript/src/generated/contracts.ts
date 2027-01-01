@@ -6703,6 +6703,21 @@ export interface SubagentObservationPatch {
   labels?: Record<string, string>;
 }
 
+export interface SubagentSkippedFilePayload {
+  path: string;
+  reason: string;
+}
+
+export interface SubagentFileReturnPayload {
+  state: string;
+  path?: string;
+  files?: string[];
+  files_total: number;
+  bytes: number;
+  skipped?: SubagentSkippedFilePayload[];
+  expires_at?: ISODateTime;
+}
+
 export interface SubagentPullRequestPayload {
   url: string;
   number: number;
@@ -6735,6 +6750,7 @@ export interface SubagentUsagePayload {
 }
 
 export interface SubagentSettledPayload {
+  file_return?: SubagentFileReturnPayload;
   event: HookEvent;
   timestamp: ISODateTime;
   isolation: string;

@@ -16,6 +16,8 @@ const subagentDelegateDescription = "Delegate a self-contained task to a new age
 	"prior_subagent_id from the same parent session and workspace and handoff with objections, findings, and files. " +
 	"With isolation=\"worktree\" and no base_ref, a linked prior worktree branch supplies the starting commit. " +
 	"Use isolation=\"worktree\" for a separate branch and checkout. It is retained when the child finishes. " +
+	"Use files to send ignored paths and return_files to collect reports in a worktree. Changed inputs return automatically. " +
+	"handoff.files sends names only. Check file_return for the folder and skipped paths. " +
 	"Commit any changes the new worktree should include. A subagent waiting for approval does not wake you. " +
 	"The operator approves it, or you call compozy__session_approve on child_session_id after " +
 	"compozy__subagent_status reports status \"waiting\"."

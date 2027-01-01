@@ -61,10 +61,10 @@ func (a daemonSubagentWorktrees) Provision(
 		ctx,
 		req.WorkspaceID,
 		worktree.RunWorktreeRequest{
-			ProfileID: req.ProfileID,
-			TaskSlug:  req.Title,
-			RunID:     req.SubagentID,
-			BaseRef:   base,
+			ProfileID: req.ProfileID, FilePack: req.FilePack,
+			TaskSlug: req.Title,
+			RunID:    req.SubagentID,
+			BaseRef:  base,
 		},
 	)
 	if err != nil {

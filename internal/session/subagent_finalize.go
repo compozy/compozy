@@ -282,6 +282,7 @@ func (s *subagentService) finalizeAvailable(
 		store.SubagentFinalize{
 			ID:              row.ID,
 			WorktreeFacts:   subagentFinalFacts(row),
+			FileReturnJSON:  s.collectFiles(ctx, row),
 			Status:          status,
 			WorkState:       store.SubagentWorkStateResultAvailable,
 			ChildActivity:   activity,

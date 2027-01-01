@@ -23,6 +23,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
 	protocol "github.com/compozy/compozy/internal/extensionprotocol"
+	"github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/sessionpanel"
 	"github.com/compozy/compozy/internal/store"
@@ -6939,6 +6940,22 @@ func TestWaitSessionCompaction(t *testing.T) {
 
 // UT-046/UT-047: session subagent commands preserve documented output and errors.
 func TestSubagentLanguage(t *testing.T) {
+	t.Run("Should translate file return details and preserve the folder UT-036", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		row := subagentCLIRecord()
+		row.FileReturn = &hooks.SubagentFileReturnPayload{
+			State:      "returned",
+			Path:       "/home/returned",
+			FilesTotal: 1,
+			Bytes:      5,
+		}
+		got := subagentDetails(row, fixedTestNow)
+		for _, want := range []string{"Arquivos", "recebidos", "1 arquivo", "/home/returned"} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("details = %q, missing %q", got, want)
+			}
+		}
+	})
 	t.Run("Should translate the child activity and preserve titles, branches and result text", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		row := subagentCLIRecord()

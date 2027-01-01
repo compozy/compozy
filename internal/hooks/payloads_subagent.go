@@ -3,6 +3,7 @@ package hooks
 import (
 	"context"
 	"maps"
+	"slices"
 	"time"
 )
 
@@ -24,7 +25,21 @@ type SubagentUsagePayload struct {
 	ToolUses    *int64 `json:"tool_uses,omitempty"`
 }
 
+type SubagentSkippedFilePayload struct {
+	Path   string `json:"path"`
+	Reason string `json:"reason"`
+}
+type SubagentFileReturnPayload struct {
+	State      string                       `json:"state"`
+	Path       string                       `json:"path,omitempty"`
+	Files      []string                     `json:"files,omitempty"`
+	FilesTotal int                          `json:"files_total"`
+	Bytes      int64                        `json:"bytes"`
+	Skipped    []SubagentSkippedFilePayload `json:"skipped,omitempty"`
+	ExpiresAt  *time.Time                   `json:"expires_at,omitempty"`
+}
 type SubagentSettledPayload struct {
+	FileReturn *SubagentFileReturnPayload `json:"file_return,omitempty"`
 	PayloadBase
 	Isolation       string                   `json:"isolation"`
 	Worktree        *SubagentWorktreePayload `json:"worktree,omitempty"`
@@ -133,6 +148,15 @@ func (p SubagentSettledPayload) cloneForAsync() SubagentSettledPayload {
 			usage.ToolUses = new(*usage.ToolUses)
 		}
 		p.Usage = &usage
+	}
+	if p.FileReturn != nil {
+		ret := *p.FileReturn
+		ret.Files = slices.Clone(ret.Files)
+		ret.Skipped = slices.Clone(ret.Skipped)
+		if ret.ExpiresAt != nil {
+			ret.ExpiresAt = new(*ret.ExpiresAt)
+		}
+		p.FileReturn = &ret
 	}
 	if p.Labels != nil {
 		p.Labels = maps.Clone(p.Labels)

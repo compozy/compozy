@@ -168,6 +168,7 @@ func (g *SessionRepo) FinalizeSubagent(
 		n, e := q.FinalizeSubagent(
 			ctx,
 			sqlcgen.FinalizeSubagentParams{
+				FileReturnJson:  in.FileReturnJSON,
 				ID:              in.ID,
 				Status:          in.Status,
 				WorkState:       in.WorkState,

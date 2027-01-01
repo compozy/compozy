@@ -134,8 +134,16 @@ func subagentPayload(s *session.Subagent) map[string]any {
 	if len(full.Labels) > 0 {
 		p["labels"] = full.Labels
 	}
-	if s.ResultTruncated {
-		p["hint"] = "Read the full answer with compozy__session_history on child_session_id, type=agent_message, limit=1."
+	if full.FileReturn != nil {
+		p["file_return"] = full.FileReturn
+	}
+	if s.ResultTruncated && s.Hint == "" {
+		full.Hint = "Read the full answer with compozy__session_history on child_session_id, type=agent_message, limit=1."
+		full.Hints[0] = full.Hint
+	}
+	if full.Hint != "" {
+		p["hint"] = full.Hint
+		p["hints"] = full.Hints
 	}
 	if s.WaitingForQuota {
 		p["waiting_for_quota"] = true

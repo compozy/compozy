@@ -279,6 +279,14 @@ O worktree isolado permanece após conclusão, cancelamento, parada da sessão p
 
 Campos de conclusão, inclusive `pull_request_status`, ficam ausentes durante a execução da filha. Ao final, o status de PR `unknown` indica consulta indisponível ou falha no serviço de hospedagem. Um PR ainda pode existir.
 
+## Envie arquivos ignorados
+
+Com `isolation: "worktree"`, use `files` para entradas ignoradas e `return_files` para saídas relativas à nova worktree.
+O campo `handoff.files` envia apenas nomes. O CompozyOS também devolve as entradas alteradas.
+Consulte `file_return` em `compozy__subagent_status`, na API ou no hook `subagent.settled`.
+Use `compozy session subagents show <subagent-id> --json` para ver os mesmos detalhes.
+Veja [o exemplo de arquivos](/docs/sessions/isolated-subagents#send-a-spec-and-receive-a-report).
+
 ## Rodadas de correção e passagem de contexto
 
 Se o resultado do subagente não passar na verificação ou precisar de outra rodada, delegue uma nova `task` com `prior_subagent_id` e `handoff`. Use o ID de um subagente anterior da mesma sessão pai e do mesmo workspace.

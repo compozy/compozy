@@ -362,6 +362,29 @@ func subagentDetails(row contract.SubagentPayload, now time.Time) string {
 	)
 	output += humanLabel("Isolation     ") + humanLabel(row.Isolation) + "\n"
 	output += subagentWorktreeDetails(row.Worktree)
+	if files := row.FileReturn; files != nil {
+		count := humanLabel("1 file")
+		if files.FilesTotal != 1 {
+			count = fmt.Sprintf(humanLabel("%s files"), humanNumber(int64(files.FilesTotal)))
+		}
+		output += fmt.Sprintf(
+			humanLabel("Files         %s · %s · %s\n"),
+			humanState("subagent_files.", files.State), count, humanBytes(files.Bytes),
+		)
+		if files.Path != "" {
+			output += humanLabel("Folder        ") + files.Path + "\n"
+		}
+		for _, skip := range files.Skipped {
+			output += fmt.Sprintf(
+				humanLabel("Skipped       %s (%s)\n"),
+				skip.Path,
+				humanState("subagent_files.", skip.Reason),
+			)
+		}
+		if files.ExpiresAt != nil {
+			output += humanLabel("Retry until   ") + files.ExpiresAt.Local().Format(humanLabel(time.DateTime)) + "\n"
+		}
+	}
 	output += humanLabel("Started       ") + started + "\n"
 	if row.Result != nil {
 		output += humanLabel("\nResult\n") + *row.Result + "\n"
@@ -437,6 +460,13 @@ func subagentToon(value any) string {
 		result := ""
 		if row.Result != nil {
 			result = *row.Result
+		}
+		if row.FileReturn != nil {
+			return renderToonObject(
+				"subagent",
+				[]string{subagentIDKey, cliOutputTitleKey, automationStatusKey, "result", "file_return", "path"},
+				[]string{row.SubagentID, row.Title, row.Status, result, row.FileReturn.State, row.FileReturn.Path},
+			)
 		}
 		return renderToonObject(
 			"subagent",
