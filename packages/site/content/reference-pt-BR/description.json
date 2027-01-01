@@ -1,4 +1,10 @@
 {
+    "Include run numbers and terminals that a restart ended": "Incluir números de execução e terminais encerrados por uma reinicialização",
+    "Read the saved output of this run": "Ler a saída salva desta execução",
+    "Run number of the ended terminal": "Número da execução do terminal encerrado",
+    "Started terminal": "Terminal iniciado",
+    "Invalid launch request": "Solicitação de início inválida",
+    "Deleted terminal record": "Registro do terminal excluído",
     "Project declaration ID": "ID da declaração do projeto",
     "Invalid declaration request": "Solicitação de declaração inválida",
     "Project or declaration not found": "Projeto ou declaração não encontrado",

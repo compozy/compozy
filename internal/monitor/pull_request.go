@@ -275,7 +275,8 @@ func (e *entry) sameWatch(candidate *entry) bool {
 		return false
 	}
 	return e.state.Run == candidate.state.Run && e.terminalKey == candidate.terminalKey && e.sessionKey == candidate.sessionKey &&
-		e.state.Until == candidate.state.Until && e.state.Pattern == candidate.state.Pattern &&
+		e.state.Until == candidate.state.Until &&
+		e.state.Pattern == candidate.state.Pattern &&
 		e.timeout == candidate.timeout &&
 		e.state.Description == candidate.state.Description
 }

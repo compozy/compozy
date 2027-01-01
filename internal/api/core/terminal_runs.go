@@ -48,7 +48,7 @@ func (h *BaseHandlers) terminalRunTarget(
 func (h *BaseHandlers) RunTerminalAgain(c *gin.Context) {
 	var request contract.TerminalRunAgainRequest
 	if err := decodeStrictJSONBody(c, &request); err != nil || request.Run < 1 {
-		h.respondTerminalError(c, terminalRequestError(errors.New("Specify a positive terminal run.")))
+		h.respondTerminalError(c, terminalRequestError(errors.New("specify a positive terminal run")))
 		return
 	}
 	runs, ref, actor, ok := h.terminalRunTarget(c, request.Run, "terminal.exec")
@@ -74,7 +74,7 @@ func (h *BaseHandlers) RunTerminalAgain(c *gin.Context) {
 func (h *BaseHandlers) DismissTerminalRecord(c *gin.Context) {
 	run, err := ParseOptionalInt(c.Query("run"))
 	if err != nil || run < 1 {
-		h.respondTerminalError(c, terminalRequestError(errors.New("Specify a positive terminal run.")))
+		h.respondTerminalError(c, terminalRequestError(errors.New("specify a positive terminal run")))
 		return
 	}
 	runs, ref, actor, ok := h.terminalRunTarget(c, run, "terminal.close")
