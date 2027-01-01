@@ -57,7 +57,7 @@ func isSensitiveFlag(arg string) bool {
 	return ok && !strings.ContainsAny(flag, "= \t\r\n") && redact.IsSensitiveKey(strings.TrimPrefix(flag, "-"))
 }
 
-var shellScriptFlag = regexp.MustCompile(`^-[abefhiklmnprstuvx]*c[abefhiklmnprstuvx]*$`)
+var shellShortOptions = regexp.MustCompile(`^[-+][a-zA-Z]+$`)
 
 func commandScriptIndex(argv []string) int {
 	for i, command := range argv {
@@ -103,15 +103,32 @@ func isShell(command string) bool {
 }
 
 func scriptArgument(args []string) int {
-	script := false
+	script, operand := false, false
 	for i, arg := range args {
-		if script && (arg == "-" || !strings.HasPrefix(arg, "-") || strings.ContainsAny(arg, " \t\n")) {
+		if operand {
+			operand = false
+			continue
+		}
+		switch {
+		case arg == "--":
+			if script && i+1 < len(args) {
+				return i + 1
+			}
+			return -1
+		case arg == "--rcfile" || arg == "--init-file":
+			operand = true
+		case arg == "--command":
+			script = true
+		case shellShortOptions.MatchString(arg):
+			script = script || strings.HasPrefix(arg, "-") && strings.Contains(arg, "c")
+			operand = strings.HasSuffix(arg, "o") || strings.HasSuffix(arg, "O")
+		case strings.HasPrefix(arg, "--") && !strings.ContainsAny(arg, " \t\n"):
+			continue
+		case script:
 			return i
+		default:
+			return -1
 		}
-		if !strings.HasPrefix(arg, "-") {
-			break
-		}
-		script = script || shellScriptFlag.MatchString(arg)
 	}
 	return -1
 }
@@ -119,11 +136,19 @@ func scriptArgument(args []string) int {
 // Shell words can join escaped, quoted and literal fragments in one value.
 // Parse the source without expanding it, then keep the following commands intact.
 func maskShellSecrets(script string, review bool) string {
-	file, err := syntax.NewParser().Parse(strings.NewReader(script), "")
-	if err != nil {
-		return redactedValue
+	var file syntax.File
+	for stmt, err := range syntax.NewParser().StmtsSeq(strings.NewReader(script)) {
+		if err != nil {
+			if !review {
+				return redactedValue
+			}
+			// A shell can run earlier statements before a syntax error. Mask their
+			// complete words and leave the unparsed suffix to the preview's text redactors.
+			break
+		}
+		file.Stmts = append(file.Stmts, stmt)
 	}
-	return maskShellNode(script, file, 0, len(script), review)
+	return maskShellNode(script, &file, 0, len(script), review)
 }
 
 func maskShellNode(script string, root syntax.Node, from, to int, review bool) string {

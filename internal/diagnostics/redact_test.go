@@ -477,6 +477,35 @@ func TestRedactArgs(t *testing.T) {
 			}
 		})
 	}
+	for name, opts := range map[string][]string{
+		"cluster":                  {"-euo", "pipefail"},
+		"option":                   {"-o", "pipefail"},
+		"disabled option":          {"+o", "pipefail"},
+		"extended option":          {"-O", "extglob"},
+		"disabled extended option": {"+O", "extglob"},
+		"rcfile":                   {"--rcfile", "custom.rc"},
+		"init file":                {"--init-file", "custom.rc"},
+	} {
+		t.Run("Should find the shell script after "+name, func(t *testing.T) {
+			t.Parallel()
+			argv := append([]string{"bash"}, opts...)
+			argv = append(argv, "-c", `PASSWORD="first part"suffix; echo visible`)
+			idx := len(argv) - 1
+			want := "PASSWORD=" + redactedValue + "; echo visible"
+			stored := RedactArgs(argv)
+			shown, script := RedactReviewArgs(argv)
+			if script != idx || stored[idx] != want || shown[idx] != want {
+				t.Fatalf("script=%d stored=%q review=%q", script, stored, shown)
+			}
+		})
+	}
+	t.Run("Should omit an unparseable script from persisted diagnostics", func(t *testing.T) {
+		t.Parallel()
+		got := RedactArgs([]string{"bash", "-c", "echo visible\n)"})
+		if !slices.Equal(got, []string{"bash", "-c", redactedValue}) {
+			t.Fatal(got)
+		}
+	})
 	t.Run("Should treat the curl cookie jar as a filename", func(t *testing.T) {
 		t.Parallel()
 		argv := []string{"curl", "-c", "cookies=)"}
