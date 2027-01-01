@@ -55,9 +55,10 @@ export function useComputersHostResources(
     const map = new Map<ComputerId, HostResourcesResponse>();
     for (let index = 0; index < targetIds.length; index += 1) {
       const id = targetIds[index];
-      const sample = queries[index]?.data;
-      if (id && sample) {
-        map.set(id, sample);
+      const query = queries[index];
+      // A failed read keeps the last sample in the cache. That sample is not the current load.
+      if (id && query?.data && !query.isError) {
+        map.set(id, query.data);
       }
     }
     return map;

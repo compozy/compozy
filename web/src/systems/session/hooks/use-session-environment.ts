@@ -19,6 +19,8 @@ interface UseSessionEnvironmentParams {
   target: SessionEnvironmentTarget;
   onTargetChange: (next: SessionEnvironmentTarget) => void;
   enabled?: boolean;
+  /** The create makes the new worktree, on the computer that it selects. Nothing is made before. */
+  createdWithSession?: boolean;
 }
 
 /** What a submit can do with the chosen environment right now. */
@@ -58,6 +60,7 @@ export function useSessionEnvironment({
   target,
   onTargetChange,
   enabled = true,
+  createdWithSession = false,
 }: UseSessionEnvironmentParams): SessionEnvironmentModel {
   const locale = useLocale();
 
@@ -140,7 +143,7 @@ export function useSessionEnvironment({
 
   const ensureReady = (): SessionEnvironmentReadiness => {
     if (isEnvironmentTargetMissing(target, listing.worktrees)) return "blocked";
-    if (target.kind !== "new") return "ready";
+    if (target.kind !== "new" || createdWithSession) return "ready";
     if (materialization.status === "ready") return "ready";
     if (materialization.status === "creating" || materialization.status === "pending") {
       return "materializing";

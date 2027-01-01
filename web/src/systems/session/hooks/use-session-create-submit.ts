@@ -1,7 +1,7 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { sessionWindowInstanceKey } from "@/systems/os/lib/session-window-identity";
-import { use, useEffect } from "react";
+import { use, useEffect, useRef, type RefObject } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useSelector } from "@xstate/store-react";
 import { toast } from "@compozy/ui";
@@ -13,8 +13,10 @@ import {
   normalizeComputerId,
   type ComputerId,
 } from "@/lib/computer-scope";
+import { createClientId } from "@/lib/client-id";
 import { useWorktreeScopeId } from "@/hooks/use-window-scope";
 import type { AgentPayload } from "@/systems/agent";
+import { computerPlacementRequest, type ComputerPlacementInput } from "@/systems/computers";
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
 import type { TerminalQuote } from "@/systems/terminal/parts";
 import { ownerDataScope, windowBindingValue, type DestinationKind } from "@/systems/workspace";
@@ -42,8 +44,8 @@ interface UseSessionCreateSubmitOptions {
   agents: readonly AgentPayload[];
   binding: ReturnType<typeof sessionCreateBinding>;
   computerId?: ComputerId;
-  /** Source computer owning the draft workspace when `computerId === "auto"`. */
-  projectComputerId?: ComputerId;
+  /** What the Auto preview asked. The create sends the same fields. */
+  placementInput: ComputerPlacementInput;
   environment: SessionEnvironmentModel;
   environmentWorkspaceId: string;
   runtimeWorkspaceId: string | null;
@@ -82,7 +84,7 @@ export function useSessionCreateSubmit({
   agents,
   binding,
   computerId = LOCAL_COMPUTER_ID,
-  projectComputerId = LOCAL_COMPUTER_ID,
+  placementInput,
   environment,
   environmentWorkspaceId,
   runtimeWorkspaceId,
@@ -96,7 +98,6 @@ export function useSessionCreateSubmit({
   const fallbackScopeId = useWorktreeScopeId();
   const createSession = useCreateSession();
   const scopedComputerId = normalizeComputerId(computerId);
-  const scopedProjectComputerId = normalizeComputerId(projectComputerId);
   const isAuto = isAutoComputerId(scopedComputerId);
   const isRemote = isRemoteComputerId(scopedComputerId);
   const flow = useSelector(store, snapshot => snapshot.context);
@@ -105,6 +106,7 @@ export function useSessionCreateSubmit({
   const createSessionAsync = createSession.mutateAsync;
   const profile =
     target.profileAxis || (isRemote && target.profile.trim() !== "") ? target.profile : undefined;
+  const autoCreateKey = useRef<{ request: string; key: string } | null>(null);
   const allProjectsTarget = target.projectAxis ? target.projectValue : null;
 
   useEffect(() => {
@@ -170,7 +172,8 @@ export function useSessionCreateSubmit({
       store.trigger.validationFailed({ message: validated.message });
       return;
     }
-    if (scope === "project" && !isRemote && !isAuto) {
+    const ownsProject = !isRemoteComputerId(placementInput.projectComputerId);
+    if (scope === "project" && !isRemote && (!isAuto || ownsProject)) {
       const readiness = environment.ensureReady();
       if (readiness === "blocked") {
         store.trigger.validationFailed({
@@ -194,15 +197,9 @@ export function useSessionCreateSubmit({
     }
     const terminalQuote = claimPendingTerminalQuoteForCreate();
     const windowScope = landingWindowScope(shell, fallbackScopeId);
-    const requestPayload: CreateSessionParams = isAuto
-      ? {
-          ...stripLocalOnlyAutoFields(validated.request),
-          computer: AUTO_COMPUTER_ID,
-          ...(isRemoteComputerId(scopedProjectComputerId)
-            ? { project_computer_id: scopedProjectComputerId }
-            : {}),
-        }
-      : validated.request;
+    const requestPayload = isAuto
+      ? autoCreateRequest(validated.request, placementInput, autoCreateKey)
+      : { ...validated.request, ...(profile ? { profile } : {}) };
     const destinationWorktreeId = isRemote
       ? flow.fixedComputer && runtimeWorkspaceId === flow.target.project
         ? flow.target.remoteWorktreeId
@@ -219,14 +216,14 @@ export function useSessionCreateSubmit({
             ...(scope === "project" && !isAuto && destinationWorktreeId
               ? { worktree: destinationWorktreeId }
               : {}),
-            ...(profile ? { profile } : {}),
           }),
           validated.pendingPrompt,
           terminalQuote,
           scopedComputerId
         ),
-      navigate: session =>
-        openCreatedSession(
+      navigate: session => {
+        autoCreateKey.current = null;
+        return openCreatedSession(
           session,
           {
             computerId: isAuto ? LOCAL_COMPUTER_ID : scopedComputerId,
@@ -237,9 +234,35 @@ export function useSessionCreateSubmit({
           },
           navigate,
           shell
-        ),
+        );
+      },
     });
   };
+}
+
+/**
+ * The create of an Auto session: the fields of the preview, and a key. The daemon returns the same
+ * session for the same key, so a repeat after a lost answer does not start a second one. A changed
+ * request gets a new key.
+ */
+function autoCreateRequest(
+  request: CreateSessionParams,
+  placementInput: ComputerPlacementInput,
+  lastCreate: RefObject<{ request: string; key: string } | null>
+): CreateSessionParams & { profile?: string } {
+  const body = {
+    ...request,
+    // The placement fields own the folder. A folder of this computer does not go with a remote project.
+    folder_id: undefined,
+    ...computerPlacementRequest(placementInput),
+    computer: AUTO_COMPUTER_ID,
+    ...(placementInput.profile ? { profile: placementInput.profile } : {}),
+  };
+  const serialized = JSON.stringify(body);
+  if (lastCreate.current?.request !== serialized) {
+    lastCreate.current = { request: serialized, key: createClientId() };
+  }
+  return { ...body, idempotency_key: lastCreate.current.key };
 }
 
 function landingWindowScope(
@@ -254,14 +277,6 @@ function landingWindowScope(
     onShowInList: () =>
       sessionSidebarStore.trigger.computerScopeChanged({ scopeId, computerScope: "all" }),
   };
-}
-
-function stripLocalOnlyAutoFields(request: CreateSessionParams): CreateSessionParams {
-  const next: CreateSessionParams = { ...request };
-  delete next.folder_id;
-  delete next.worktree;
-  delete next.parent_session_id;
-  return next;
 }
 
 function validateSessionCreate(

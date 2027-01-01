@@ -8,9 +8,11 @@ export {
   fetchComputers,
   fetchComputerSetupStatus,
   fetchComputerSSHHosts,
+  fetchHostLimits,
   fetchHostResources,
   openComputersStream,
   patchComputer,
+  patchHostLimits,
   patchLocalComputer,
   previewComputerPlacement,
   removeComputer,
@@ -171,16 +173,19 @@ export {
   toHostedPeerViews,
 } from "./lib/hosted-browser-view";
 export {
-  buildAutoPlacementCandidates,
-  describeNoEligibleComputerReason,
-  loadBalancingWeightLabel,
   MAX_RESOURCE_SAMPLE_AGE_MS,
   normalizeLoadBalancingWeight,
   resolveEffectiveRunOnTarget,
   toHostLoadView,
   UNSAMPLED_LOCAL_LOAD,
-  type AutoPlacementCandidateView,
 } from "./lib/placement-view";
+export {
+  placementCandidateViews,
+  placementExclusionViews,
+  type PlacementCandidateView,
+} from "./lib/placement-candidates";
+export { placementReasonText } from "./lib/placement-reason";
+export { computerPlacementRequest, type ComputerPlacementInput } from "./lib/placement-input";
 export {
   computerCanOperateSessions,
   computerReadDetail,
@@ -227,6 +232,7 @@ export {
   migrationNoticesOptions,
   computerSSHHostsOptions,
   hostedBrowserPeersOptions,
+  hostLimitsOptions,
   hostResourcesOptions,
   remoteDevicesOptions,
   remoteStatusOptions,
@@ -262,9 +268,11 @@ export type {
   ComputerSSHHostPayload,
   ComputerSSHHostsResponse,
   ComputerUpdateStartedPayload,
+  HostLimitsResponse,
   HostResourcesResponse,
   LocalComputerPayload,
   PatchComputerRequest,
+  PatchHostLimitsRequest,
   PatchLocalComputerRequest,
   RemoteApprovalPayload,
   RemoteDevicePatchRequest,
