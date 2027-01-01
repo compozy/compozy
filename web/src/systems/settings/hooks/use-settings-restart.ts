@@ -1,10 +1,9 @@
 import { useWindowQuery } from "@/hooks/use-window-query";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutationState, useQueryClient, type Mutation } from "@tanstack/react-query";
 import { useEffect } from "react";
 
 import { statusOptions, type StatusPayload } from "@/systems/status";
 
-import { triggerSettingsRestart } from "../adapters/settings-api";
 import { settingsKeys } from "../lib/query-keys";
 import {
   isRestartStatusUnreachable,
@@ -15,7 +14,10 @@ import {
 import { isTerminalRestartStatus } from "../lib/restart-status";
 import { useSettingsRestartState } from "../stores/use-settings-restart-store";
 import { settingsRestartStore } from "../stores/settings-restart-store";
+import type { SettingsRestartResponse } from "../types";
 import { invalidateSettingsApplyRecords } from "./settings-mutation-helpers";
+
+type TriggerMutation = Mutation<SettingsRestartResponse, Error, void>;
 
 const RESTART_OUTAGE_GUIDANCE_MS = 30_000;
 
@@ -40,18 +42,11 @@ export function useSettingsRestart(options: UseSettingsRestartOptions = {}) {
     state => state.snoozedMutationGeneration
   );
   const snoozedApplyRecordId = useSettingsRestartState(state => state.snoozedApplyRecordId);
-  const triggerMutation = useMutation({
-    mutationFn: () => triggerSettingsRestart(),
-    onSuccess: response => {
-      settingsRestartStore.trigger.restartOperationStarted({
-        operationId: response.operation_id,
-        startedAt: Date.now(),
-      });
-      void queryClient.invalidateQueries({
-        queryKey: settingsKeys.restartStatus(response.operation_id),
-      });
-    },
-  });
+  // The restart dialog starts the request, and each notice shows how it goes.
+  const latestTrigger = useMutationState({
+    filters: { mutationKey: settingsKeys.restartTrigger(), exact: true },
+    select: (mutation: TriggerMutation) => mutation.state,
+  }).at(-1);
 
   const statusQuery = useWindowQuery(
     settingsRestartStatusOptions(operationId, true, options.pollIntervalMs)
@@ -70,7 +65,7 @@ export function useSettingsRestart(options: UseSettingsRestartOptions = {}) {
     outageSince > 0 &&
     statusQuery.errorUpdatedAt - outageSince >= RESTART_OUTAGE_GUIDANCE_MS;
   const triggerStatus =
-    triggerMutation.data?.operation_id === operationId ? triggerMutation.data : null;
+    latestTrigger?.data?.operation_id === operationId ? latestTrigger.data : null;
   const status = statusQuery.data?.status ?? triggerStatus?.status ?? null;
   const activeSessionCount =
     daemonStatusQuery.data?.activeSessionCount ??
@@ -100,15 +95,11 @@ export function useSettingsRestart(options: UseSettingsRestartOptions = {}) {
     operationId: resolvedOperationId,
     status,
     activeSessionCount,
-    /** False until the runtime has reported its live sessions, so the count above can be a guess. */
-    isActiveSessionCountKnown: daemonStatusQuery.data !== undefined,
     failureReason,
     lastMutation,
-    trigger: triggerMutation.mutate,
-    triggerAsync: triggerMutation.mutateAsync,
-    isTriggerPending: triggerMutation.isPending,
+    isTriggerPending: latestTrigger?.status === "pending",
     isOutageProlonged,
-    triggerError: triggerMutation.error,
+    triggerError: latestTrigger?.error ?? null,
     isRestartRequired,
     isNoticeSnoozed,
     dismiss: () =>
