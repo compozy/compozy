@@ -135,6 +135,7 @@ Use o mesmo `profile`, `workspace`, `project_computer_id`, `agent_name` e `place
 O campo `placement_runtime` informa o provider e o modelo para a escolha. O primeiro prompt configura a sessão.
 Se a resposta se perder, repita a mesma chamada com a mesma `idempotency_key` em até dez minutos.
 O controlador mantém o destino mesmo se a carga mudar. Se o destino não responder, a API retorna `503 session_create_unconfirmed`.
+Uma falha confirmada antes da criação libera a chave. Se a reserva terminou e a sessão não existe, o modo automático seleciona de novo.
 Reiniciar um dos daemons encerra essa garantia. Sem chave, consulte as sessões existentes antes de tentar novamente.
 Uma reserva inválida para o dispositivo retorna `403 invalid_reservation`.
 

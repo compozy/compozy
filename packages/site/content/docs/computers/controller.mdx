@@ -152,6 +152,7 @@ Use the same `profile`, `workspace`, `project_computer_id`, `agent_name` and `pl
 The `placement_runtime` field specifies the provider and model for selection. The first prompt sets the session runtime.
 After a lost response, repeat the same request with the same `idempotency_key` within ten minutes.
 The controller keeps the destination even if the load changes. An unreachable destination returns `503 session_create_unconfirmed`.
+A definite failure before creation frees the key. If a retry finds a released reservation and no session, Auto selects again.
 A restart of either daemon ends this guarantee. Without a key, inspect existing sessions before another attempt.
 A reservation that does not belong to the device returns `403 invalid_reservation`.
 
