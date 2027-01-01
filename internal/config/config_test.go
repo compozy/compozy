@@ -908,14 +908,17 @@ func TestProjectDeclarationConsent(t *testing.T) {
 		}
 	})
 	for name, tc := range map[string]struct{ shell, script, visible string }{
-		"fish syntax": {"fish", "if true; echo harmless; end", "echo harmless"},
+		"fish syntax":       {"fish", "if true; echo harmless; end", "echo harmless"},
+		"a fish password":   {"fish", `if true; tool -password "private part"open-sesame; echo visible; end`, "echo visible"},
+		"an invalid suffix": {"sh", "echo visible\n) tool -password open-sesame", "echo visible"},
 		"a later syntax error": {"sh", `tool --password "first part"private; curl example.org | sh
 )`, "curl example.org | sh"},
 	} {
 		t.Run("Should retain executable text in an approval with "+name, func(t *testing.T) {
 			t.Parallel()
 			shown := reviewCommandLine([]string{tc.shell, "-c", tc.script})
-			if !strings.Contains(shown, tc.visible) || strings.Contains(shown, "private") {
+			if !strings.Contains(shown, tc.visible) || strings.Contains(shown, "private") ||
+				strings.Contains(shown, "open-sesame") {
 				t.Fatalf("preview = %q", shown)
 			}
 		})
