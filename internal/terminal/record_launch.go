@@ -242,20 +242,37 @@ func (s *session) reserveOutput(n uint64) bool {
 		return false
 	}
 	limit := r.SeqLimit + SequenceBlock
-	// Hold this frame while storage recovers. A lost comparison is final for this run.
-	policy := retry.Policy{
-		MaxAttempts: 3,
-		Delay: retry.Exponential(
-			retry.ExponentialConfig{BaseDelay: 10 * time.Millisecond, MaxDelay: 50 * time.Millisecond},
-		),
+	// Keep this frame until the store commits the block. A stale run cannot publish it.
+	backoff := retry.Exponential(
+		retry.ExponentialConfig{BaseDelay: 10 * time.Millisecond, MaxDelay: 200 * time.Millisecond},
+	)
+	var delay time.Duration
+	for !s.drainExpired.Load() && !s.manager.stopping.Load() {
+		ok, err := s.manager.records.AdvanceTerminalRun(s.ctx, r.RunRef, Live, Live, RunChange{SeqLimit: limit})
+		if err == nil {
+			if !ok {
+				s.manager.logger.Warn("terminal: output sequence no longer matches the live run",
+					"terminal_id", r.ID, "run", r.Run, "limit", r.SeqLimit)
+				return false
+			}
+			r.SeqLimit = limit
+			return true
+		}
+		if delay == 0 {
+			s.manager.logger.Warn(
+				"terminal: cannot reserve output sequence",
+				"terminal_id",
+				r.ID,
+				"run",
+				r.Run,
+				"error",
+				err,
+			)
+		}
+		delay = backoff(retry.DelayInput{Previous: delay, Err: err})
+		if retry.Wait(s.ctx, delay) != nil {
+			return false
+		}
 	}
-	ok, err := retry.DoValue(s.ctx, policy, nil, func(ctx context.Context) (bool, error) {
-		return s.manager.records.AdvanceTerminalRun(ctx, r.RunRef, Live, Live, RunChange{SeqLimit: limit})
-	})
-	if err != nil || !ok {
-		s.manager.logger.Warn("terminal: cannot reserve output sequence", "terminal_id", r.ID)
-		return false
-	}
-	r.SeqLimit = limit
-	return true
+	return false
 }

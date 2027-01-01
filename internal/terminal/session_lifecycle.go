@@ -24,6 +24,7 @@ func (s *session) waitProcess(outputDone <-chan struct{}) {
 	select {
 	case <-outputDone:
 	case <-time.After(outputDrainGrace):
+		s.drainExpired.Store(true)
 		if err := s.proc.Close(); err != nil {
 			s.manager.logger.Debug("terminal: close output after wait", "terminal_id", s.info.ID, "error", err)
 		}

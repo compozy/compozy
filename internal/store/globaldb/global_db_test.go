@@ -4982,6 +4982,54 @@ func TestTerminalRecordTransitions(t *testing.T) {
 			t.Fatal("catalog loaded launch material")
 		}
 	})
+	t.Run("Should persist the next sequence block and the last output cursor together [UT-015]", func(t *testing.T) {
+		t.Parallel()
+		ctx, db := t.Context(), openTestGlobalDB(t)
+		first := record(1)
+		first.Cwd = "/work"
+		if err := db.ReserveTerminalRun(ctx, first); err != nil {
+			t.Fatal(err)
+		}
+		start := terminal.RunChange{PID: 123, ProcessStartedAt: first.StartedAt}
+		if ok, err := db.AdvanceTerminalRun(
+			ctx,
+			first.RunRef,
+			terminal.Launching,
+			terminal.Live,
+			start,
+		); err != nil ||
+			!ok {
+			t.Fatalf("activate = %t, %v", ok, err)
+		}
+		grow := terminal.RunChange{SeqLimit: 2 * terminal.SequenceBlock}
+		for _, want := range []bool{true, false} {
+			ok, err := db.AdvanceTerminalRun(ctx, first.RunRef, terminal.Live, terminal.Live, grow)
+			if err != nil || ok != want {
+				t.Fatalf("grow = %t, %v, want %t", ok, err, want)
+			}
+		}
+		if _, err := db.EndTerminalRuns(ctx, first.InstanceID, terminal.DaemonRestarted, now); err != nil {
+			t.Fatal(err)
+		}
+		tail := terminal.OutputTail{
+			Bytes:   []byte("last"),
+			Seq:     terminal.SequenceBlock + 4,
+			Clipped: true,
+			Cwd:     "/work/src",
+		}
+		if err := db.SaveTerminalOutputTail(ctx, first.RunRef, tail); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := db.ListEndedTerminalRecords(ctx, scope)
+		if err != nil || len(rows) != 1 || rows[0].SeqLimit != grow.SeqLimit || rows[0].Cwd != tail.Cwd ||
+			rows[0].OutputState != "saved" || rows[0].OutputRun != first.Run {
+			t.Fatalf("ended run = %+v, %v", rows, err)
+		}
+		got, err := db.ReadTerminalOutput(ctx, first.RunRef)
+		if err != nil || got.Seq != tail.Seq || !got.Clipped || string(got.Bytes) != "last" {
+			t.Fatalf("saved output = %+v, %v", got, err)
+		}
+	})
 	t.Run("Should retire the oldest and expired records within each workspace [UT-014]", func(t *testing.T) {
 		t.Parallel()
 		ctx, db := t.Context(), openTestGlobalDB(t)
