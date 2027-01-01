@@ -500,6 +500,8 @@ O comando padrão retorna o recurso da sessão atualizado. Com `--wait`, ele ret
 
 Se uma versão anterior deixou uma sessão em parada depois de liberar o runtime, repita Parar ou Arquivar após a atualização. A recuperação reconhece o runtime desvinculado com os dois campos de identidade do processo vazios e conclui a parada sem sinalizar outro processo. Identidades parciais ainda exigem confirmação da saída. Causas repetidas de verificação aparecem uma única vez na mensagem de erro.
 
+Se o daemon falhar enquanto vincula um agente, a sessão pode ficar sem a identidade do processo registrada. No Linux e no macOS, a recuperação procura no host processos com o `COMPOZY_SESSION_ID` da sessão. Quando duas verificações consecutivas não encontram nenhum e nenhum processo termina durante elas, a sessão passa para `stopped`, e Parar, Arquivar e Remover voltam a funcionar. Se algum processo ainda tiver esse marcador, a sessão continua em `stopping` e o log do daemon informa o PID. A recuperação não envia sinais a esse processo, porque terminais e tarefas em segundo plano usam o mesmo marcador. Encerre o processo e repita Parar.
+
 HTTP e UDS usam a mesma operação.
 
 ```bash
