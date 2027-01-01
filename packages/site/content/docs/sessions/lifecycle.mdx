@@ -291,6 +291,7 @@ compozy session continue-interrupted <session-id>
 
 The command names the current interruption. A repeated request for that interruption admits at most one turn.
 A new message replaces a continuation that has not started. If the project directory is missing, restore it and read the session again.
+For `directory_missing`, the session detail can include `restart.missing_path`. This field identifies the missing project root or start directory.
 
 ### When the provider disconnects during a prompt
 
