@@ -47,7 +47,7 @@ commands, completed turns, archived sessions, changed provider binding/permissio
 policy/worktree, or a reached restart attempt limit. Pending interactions require review; boot does
 not grant permission or invent clarification answers. Subagent and Loop recovery retain their own
 transition owners and use the shared restart eligibility checks; never run a second recovery for
-their sessions.
+their sessions. If workspace or route resolution fails for an interrupted Loop action, inspect the paused node.
 
 `session.restart.auto_continue` defaults to `true`; set it to `false` to opt out. The durable breaker
 defaults to `session.restart.max_attempts = 3` within `session.restart.window = "5m"` (ranges 1–10 and

@@ -94,7 +94,7 @@ func (m *Manager) resumeInterruptedAttempt(ctx context.Context, id, expectedTurn
 	// Leave manual input available for idle sessions and known refusals.
 	if _, reserved := m.restartInputsHeld.Load(id); !reserved && expectedTurn == "" {
 		var eligible bool
-		eligible, err = m.QualifyRestartContinuation(ctx, id)
+		eligible, err = m.qualifyRestartContinuation(ctx, id, false)
 		if !eligible && (attempt == 0 || !restartCanRetry(err, 0)) {
 			return false, err
 		}

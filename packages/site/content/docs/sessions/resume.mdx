@@ -49,6 +49,8 @@ provider binding, permissions or worktree, maintenance commands, archived sessio
 an exhausted retry budget. A completed turn is never continued again. The default limit is three
 recovery attempts in five minutes; inspect the session before sending a fresh prompt after a pause.
 Subagents and Loops retain their existing recovery owners and apply the same restart safety checks.
+If CompozyOS cannot resolve the workspace or route for an interrupted Loop action, the node pauses for review.
+The daemon continues startup.
 
 Workers created with `compozy__session_spawn` also continue interrupted work and recover their
 monitors. Their TTL, spawn limits, archive state, and `auto_stop_on_parent` still apply. An expired

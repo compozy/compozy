@@ -2405,9 +2405,14 @@ func TestSubagentRecovery(t *testing.T) {
 			}
 		})
 	})
-	t.Run(
-		"Should defer a delegated child while the parent retries without blocking another session",
-		func(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		unreadable bool
+	}{
+		{"Should defer a delegated child while the parent retries without blocking another session", false},
+		{"Should keep a child with an unreadable initial snapshot behind its parent", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			s, _, r := newSubagentTestService(t)
 			row := requireSubagent(t, s, subagentTestRequest())
@@ -2421,10 +2426,22 @@ func TestSubagentRecovery(t *testing.T) {
 					SpawnRole:       store.SubagentSpawnRole,
 				},
 			}}
+			if tc.unreadable {
+				r.afterSnapshot = func(snap subagentSnapshot) error {
+					if snap.Info.ID == child {
+						return errors.New("temporary snapshot error")
+					}
+					return nil
+				}
+			}
 			var jobs restartJobs
 			filter := CheckpointResumeFilter{delegated: &jobs}
 			if err := s.Recover(filter.WithContext(t.Context())); err != nil {
 				t.Fatal(err)
+			}
+			r.afterSnapshot = nil
+			if len(jobs) != 1 || jobs[0].info.ID != child {
+				t.Fatal("child was not enrolled in the shared restart pool")
 			}
 			other := false
 			jobs = append(
@@ -2455,8 +2472,59 @@ func TestSubagentRecovery(t *testing.T) {
 			if len(jobs) != 0 || r.snapshots[child].Info.State != StateActive {
 				t.Fatal("child did not follow parent")
 			}
-		},
-	)
+		})
+	}
+
+	for _, duringRetry := range []bool{false, true} {
+		name := "Should defer a child behind a worktree delivery fence at boot"
+		if duringRetry {
+			name = "Should retain a child's last restart attempt during worktree delivery"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, db, r := newSubagentTestService(t)
+			row := requireSubagent(t, s, subagentTestRequest())
+			child := *row.ChildSessionID
+			snap := subagentSnapshot{
+				Info:       &Info{ID: child, State: StateStopped, StopReason: store.StopShutdown},
+				Delivering: !duringRetry,
+			}
+			r.snapshots[child] = snap
+			var jobs restartJobs
+			ctx := CheckpointResumeFilter{delegated: &jobs}.WithContext(t.Context())
+			if err := s.Recover(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if duringRetry {
+				r.errorResume = errors.New("provider temporarily unavailable")
+				for range 2 {
+					if err := jobs.run(t.Context()); err != nil {
+						t.Fatal(err)
+					}
+				}
+				r.errorResume = nil
+				snap.Delivering = true
+				r.snapshots[child] = snap
+			}
+			for range 3 {
+				if err := jobs.run(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				if len(jobs) != 1 || db.rows[row.ID].Status != store.SubagentStatusRunning ||
+					r.snapshots[child].Info.State != StateStopped || len(r.queues) != 0 {
+					t.Fatal("worktree delivery dropped or settled the pending child")
+				}
+			}
+			snap.Delivering = false
+			r.snapshots[child] = snap
+			if err := jobs.run(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if len(jobs) != 0 || r.snapshots[child].Info.State != StateActive || len(r.queues) != 0 {
+				t.Fatal("child did not resume after worktree delivery")
+			}
+		})
+	}
 
 	// Invariant: a lost row or failed fact write cannot block unrelated parent wakes or orphan cleanup.
 	for _, failure := range []string{"row removed", "fact write failed", "blocked parent"} {

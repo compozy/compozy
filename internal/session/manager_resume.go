@@ -392,24 +392,31 @@ func (m *Manager) recoverFailedResumeStart(
 		errors.Is(startErr, acp.ErrLoadSessionFailed) {
 		clearACP = true
 	}
-	metaPath := store.SessionMetaFile(filepath.Join(m.homePaths.SessionsDir, target))
 	prior := *meta
 	if pinned && clearACP {
 		// Discard the unusable native ID. A failed replay must retain the shutdown
 		// checkpoint and accepted route for the next bounded attempt.
 		prior.ACPSessionID = nil
 	}
-	restoredMeta, err := m.restoreFailedResumeStart(metaPath, &prior, clearACP && !pinned)
+	restoredMeta, err := m.restoreResumeSnapshot(ctx, target, &prior, clearACP && !pinned)
 	if err != nil {
-		return nil, errors.Join(startErr, err)
-	}
-	if err := m.persistSessionCatalogFromMeta(ctx, &restoredMeta); err != nil {
 		return nil, errors.Join(startErr, err)
 	}
 	if !clearACP {
 		return nil, startErr
 	}
 	return m.resumeWithContextReplay(ctx, meta, &restoredMeta, startErr, pinned)
+}
+
+func (m *Manager) restoreResumeSnapshot(
+	ctx context.Context, target string, prior *store.SessionMeta, clearACP bool,
+) (store.SessionMeta, error) {
+	path := store.SessionMetaFile(filepath.Join(m.homePaths.SessionsDir, target))
+	restored, err := m.restoreFailedResumeStart(path, prior, clearACP)
+	if err != nil {
+		return store.SessionMeta{}, err
+	}
+	return restored, m.persistSessionCatalogFromMeta(ctx, &restored)
 }
 
 func (m *Manager) resumeWithContextReplay(
@@ -443,7 +450,11 @@ func (m *Manager) resumeWithContextReplay(
 	optionSource := captureResumeOptionSource(&fallbackSpec)
 	session, err := m.startSession(ctx, &fallbackSpec)
 	if err != nil {
-		return nil, errors.Join(startErr, optionSource.guide(err))
+		var restoreErr error
+		if pinned {
+			_, restoreErr = m.restoreResumeSnapshot(ctx, restoredMeta.ID, restoredMeta, false)
+		}
+		return nil, errors.Join(startErr, optionSource.guide(err), restoreErr)
 	}
 	return session, nil
 }

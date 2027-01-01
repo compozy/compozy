@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -475,7 +476,9 @@ func TestRestartContinuationRuntime(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		replay bool
+		retry  bool
 	}{
+		{name: "Should retry a failed fresh thread after the provider rejects native load", replay: true, retry: true},
 		{name: "Should ignore a later steer when restoring the interrupted runtime"},
 		{name: "Should keep the accepted model when native load requires replay", replay: true},
 	} {
@@ -504,9 +507,14 @@ func TestRestartContinuationRuntime(t *testing.T) {
 					t.Fatal(err)
 				}
 				h.driver.mu.Lock()
+				failReplay := tc.retry
 				h.driver.startHook = func(opts acp.StartOpts, _ int) (*fakeProcess, error) {
 					if opts.ResumeSessionID != "" {
 						return nil, acp.ErrAgentDoesNotSupportSession
+					}
+					if failReplay {
+						failReplay = false
+						return nil, errors.New("temporary replay failure")
 					}
 					return newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, "acp-replay"), nil
 				}
@@ -524,7 +532,23 @@ func TestRestartContinuationRuntime(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			resumed, err := h.manager.ResumeInterruptedSession(ctx, target.ID)
+			var resumed bool
+			var err error
+			if tc.retry {
+				resumed, err = h.manager.bootResumeAttempt(ctx, target.ID, false, 1)
+				if resumed || !restartCanRetry(err, 1) {
+					t.Fatalf("failed replay = %t, %v", resumed, err)
+				}
+				stopped := readMeta(t, target.MetaPath())
+				if sessionMetaStopReason(&stopped) != store.StopShutdown || stopped.ACPSessionID != nil ||
+					stopped.RestartBoundary == nil || stopped.RestartBoundary.TurnID != meta.RestartBoundary.TurnID ||
+					!sameRestartBinding(*meta.RestartBoundary, &stopped) {
+					t.Fatal("failed replay lost the interruption or retained the rejected native ID")
+				}
+				resumed, err = h.manager.bootResumeAttempt(ctx, target.ID, false, 2)
+			} else {
+				resumed, err = h.manager.ResumeInterruptedSession(ctx, target.ID)
+			}
 			if err != nil || !resumed {
 				t.Fatalf("resume = %t, %v", resumed, err)
 			}
@@ -642,6 +666,53 @@ func TestRestartContinuationRuntime(t *testing.T) {
 // The session manager retries temporary failures after readiness. Only a final refusal needs attention.
 func TestRestartContinuationRetry(t *testing.T) {
 	t.Parallel()
+	t.Run("Should cancel deferred child retries before draining tasks at shutdown", func(t *testing.T) {
+		t.Parallel()
+		m, err := NewManager(WithHomePaths(testHomePaths(t)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		jobs := restartJobs{{
+			info: &Info{ID: "child"},
+			run:  func(context.Context, int) error { return errRestartChildDeferred },
+		}}
+		err = m.ResumeInterruptedSessions(t.Context(), CheckpointResumeFilter{delegated: &jobs})
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		if err := errors.Join(err, m.Shutdown(ctx)); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("Should retain a pending warning after the retry delay reaches its limit", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			m, _ := newNotifyTestManager()
+			m.promptDrains = make(map[chan struct{}]struct{})
+			m.resumeLifecycle.retryCtx = t.Context()
+			restored := time.Now().Add(3 * time.Minute)
+			var delivered []OperatorNotification
+			m.operatorNoticeOutbox = notifyWriteStub{
+				enqueue: func(_ context.Context, notice OperatorNotification) error {
+					if time.Now().Before(restored) {
+						return errors.New("outbox unavailable")
+					}
+					delivered = append(delivered, notice)
+					return nil
+				},
+			}
+			m.notifyRestartRefusal(t.Context(), &store.SessionMeta{
+				ID:          "sess-retry",
+				ProfileID:   store.DefaultProfileID,
+				WorkspaceID: "ws-retry",
+				SessionType: string(SessionTypeUser),
+			}, store.SessionRestartCheckpoint{TurnID: "turn-retry", Reason: restartDisabledReason})
+			time.Sleep(4 * time.Minute)
+			synctest.Wait()
+			if len(delivered) != 1 || delivered[0].SessionID != "sess-retry" {
+				t.Fatalf("warnings after outbox recovery = %+v", delivered)
+			}
+		})
+	})
 	t.Run("Should retry the same warning without repeating the refusal", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

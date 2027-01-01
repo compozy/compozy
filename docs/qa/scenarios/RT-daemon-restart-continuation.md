@@ -102,6 +102,9 @@ overlaps: RT-daemon-drain-admission; RT-subagent-restart
     Verify one continuation after readiness. Repeat with a persistent failure and two allowed attempts.
     Check one `session.restart_skipped` with the last cause and one session warning. Send a message to continue.
     Repeat with a missing directory. Expect immediate refusal. Check the warning in English and Brazilian Portuguese.
+19. Interrupt a Loop action. Make its workspace unavailable during boot.
+    Verify that the node pauses for review and the daemon reaches readiness.
+20. Restart while a queued prompt waits for quota. Verify that its provider starts only after quota becomes available.
 
 ## User service installation and restart
 

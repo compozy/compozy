@@ -26,8 +26,12 @@ const (
 	restartAttemptLimitReason     = "restart_limit"
 )
 
-// QualifyRestartContinuation shares restart safety checks with Loop recovery, whose durable node transition owns retry.
+// QualifyRestartContinuation lets Loop recovery pause an ineligible action before lease recovery.
 func (m *Manager) QualifyRestartContinuation(ctx context.Context, id string) (bool, error) {
+	return m.qualifyRestartContinuation(ctx, id, true)
+}
+
+func (m *Manager) qualifyRestartContinuation(ctx context.Context, id string, loopAction bool) (bool, error) {
 	meta, err := m.readMetaWithContext(ctx, id)
 	if err != nil {
 		return false, err
@@ -38,6 +42,10 @@ func (m *Manager) QualifyRestartContinuation(ctx context.Context, id string) (bo
 	}
 	reason, err := m.restartSkipReason(ctx, &meta, checkpoint)
 	if err != nil {
+		// A Loop owns its execution lease. Its node must pause instead of entering the session retry pool.
+		if fault, ok := errors.AsType[*restartFault](err); loopAction && ok && ctx.Err() == nil {
+			return false, m.skipRestartContinuation(ctx, &meta, checkpoint, fault.reason)
+		}
 		return false, err
 	}
 	if reason != "" {

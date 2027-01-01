@@ -95,7 +95,7 @@ func (m *Manager) ResumeInterruptedSessionsForBoot(
 	return func(ctx context.Context) {
 		if len(jobs) > 0 {
 			m.startTrackedPromptTask(func() {
-				retryCtx := filter.WithContext(m.fallbackLifecycleContext())
+				retryCtx := filter.WithContext(m.resumeLifecycle.retryCtx)
 				jobs.retry(retryCtx, defaultSubagentRecoveryRetryDelay)
 			})
 		}

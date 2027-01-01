@@ -319,22 +319,10 @@ func (m *Manager) notifyRestartRefusal(
 	}
 	// The refusal already settled the turn. Retry only its warning with the same identity.
 	m.startTrackedPromptTask(func() {
-		retryCtx := m.fallbackLifecycleContext()
+		retryCtx := m.resumeLifecycle.retryCtx
 		delay := defaultSubagentRecoveryRetryDelay
 		for waitForQueuedInputRetry(retryCtx, delay) {
-			err := m.deliverRestartNotice(retryCtx, notice, bellOnly)
-			if err == nil {
-				return
-			}
-			if delay >= subagentWakeMaxRetryDelay {
-				m.logger.WarnContext(
-					retryCtx,
-					"session: restart notification failed",
-					"session_id",
-					notice.SessionID,
-					"error",
-					err,
-				)
+			if err := m.deliverRestartNotice(retryCtx, notice, bellOnly); err == nil {
 				return
 			}
 			delay = min(2*delay, subagentWakeMaxRetryDelay)

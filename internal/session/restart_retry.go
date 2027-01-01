@@ -56,8 +56,8 @@ func (jobs *restartJobs) run(ctx context.Context) error {
 			return
 		}
 		err := job.run(ctx, job.attempts+1)
-		// The pool retains the child until its state is readable. A failed read never starts a provider.
-		if errors.Is(err, errRestartChildUnreadable) {
+		// A failed read or worktree delivery fence defers the child without a provider attempt.
+		if errors.Is(err, errRestartChildDeferred) {
 			job.pending = true
 		} else {
 			job.attempts++
