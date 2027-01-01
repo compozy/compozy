@@ -67,6 +67,7 @@ func (s *CheckService) dispatch(
 	outcome = s.auditReads(settleCtx, target, occurrence, outcome)
 	outcome = digest.alertReport(outcome)
 	req := &FinishRequest{
+		ObservedReadFailure: len(outcome.UnsatisfiedReads) > 0 && outcome.UnsatisfiedReads[0].Observed,
 		FollowUps:           s.followUpChecks(settleCtx, target, occurrence, digest.FollowUps, outcome),
 		DigestItemKeys:      digest.itemKeys(),
 		SourceFailure:       digest.sourceFailureReport(),

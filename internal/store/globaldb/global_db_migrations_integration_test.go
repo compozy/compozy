@@ -5060,7 +5060,7 @@ func TestGlobalDBAlwaysOnUnifiedMigration(t *testing.T) {
 		 AND respect_quiet_window=1 AND required_reads='[]' FROM automation_jobs WHERE id='j'`,
 			`SELECT source_kind='trigger' AND summary='change' AND attempt_count=0 AND job_id='' AND required_reads='[]'
 		 FROM agent_instance_events WHERE id='event'`,
-			`SELECT outcome='error' AND error_code='timeout' AND matched_read_ids='[]'
+			`SELECT outcome='error' AND error_code='timeout' AND matched_read_ids='[]' AND input_digest=''
 		 FROM agent_instance_check_tool_calls WHERE occurrence_id='check'`,
 			`SELECT reason='reported' AND read_status='' AND unsatisfied_reads='[]' AND read_evidence='[]'
 		 FROM agent_heartbeat_wake_events WHERE id='wake'`,

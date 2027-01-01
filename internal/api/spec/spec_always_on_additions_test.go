@@ -104,6 +104,9 @@ var alwaysOnHardeningAdditions = []struct {
 	}},
 	{"#/components/schemas/AgentInstanceReportPayload", []string{
 		"delivery_state",
+		"gap",
+		"next_action",
+		"evidence",
 		"dispositions",
 		"origin_session_id",
 		"request_id",
@@ -115,6 +118,7 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/CheckInProposalSummary", []string{"dispositions"}},
 	{"#/components/schemas/CheckInToolCall", []string{"approval_id", "matched_read_ids"}},
 	{"#/components/schemas/CheckInToolSummary", []string{"errors"}},
+	{"#/components/schemas/UnsatisfiedRead", []string{"observed", "call_seq"}},
 	{"#/components/schemas/HeartbeatPreferencesPayload", []string{"active_days", "timezone"}},
 	{"#/components/schemas/HeartbeatFrontmatterPreferencesPayload", []string{"active_days", "timezone"}},
 	{"#/components/schemas/HeartbeatTimeWindowPayload", []string{"days"}},

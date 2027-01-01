@@ -129,22 +129,24 @@ AND EXISTS (
 )
 THEN ?1
 WHEN ?8=1 AND next_wake_at<>'' AND next_wake_at<?7
-AND EXISTS (SELECT 1 FROM agent_instance_events e WHERE e.instance_id=agent_instance_wake_state.instance_id AND e.consumed_at IS NULL)
+AND EXISTS (SELECT 1 FROM agent_instance_events e WHERE e.instance_id=agent_instance_wake_state.instance_id AND e.consumed_at IS NULL
+ AND (CAST(?9 AS INTEGER)=0 OR coalesce(e.occurrence_id,'')<>?10))
 THEN next_wake_at ELSE ?7 END
-WHERE agent_instance_wake_state.instance_id=?9 AND agent_instance_wake_state.occurrence_id=?10
+WHERE agent_instance_wake_state.instance_id=?11 AND agent_instance_wake_state.occurrence_id=?10
 `
 
 type FinishInstanceWakeParams struct {
-	Now              string `json:"now"`
-	Completed        any    `json:"completed"`
-	Digest           string `json:"digest"`
-	AutomationCursor string `json:"automation_cursor"`
-	QuietStreak      int64  `json:"quiet_streak"`
-	FailureStreak    int64  `json:"failure_streak"`
-	NextWakeAt       any    `json:"next_wake_at"`
-	HoldForEvents    any    `json:"hold_for_events"`
-	InstanceID       string `json:"instance_id"`
-	OccurrenceID     string `json:"occurrence_id"`
+	Now                 string         `json:"now"`
+	Completed           any            `json:"completed"`
+	Digest              string         `json:"digest"`
+	AutomationCursor    string         `json:"automation_cursor"`
+	QuietStreak         int64          `json:"quiet_streak"`
+	FailureStreak       int64          `json:"failure_streak"`
+	NextWakeAt          any            `json:"next_wake_at"`
+	HoldForEvents       any            `json:"hold_for_events"`
+	ObservedReadFailure int64          `json:"observed_read_failure"`
+	OccurrenceID        sql.NullString `json:"occurrence_id"`
+	InstanceID          string         `json:"instance_id"`
 }
 
 // A release can arrive after admission. A successful check can also leave another release pending.
@@ -159,8 +161,9 @@ func (q *Queries) FinishInstanceWake(ctx context.Context, arg FinishInstanceWake
 		arg.FailureStreak,
 		arg.NextWakeAt,
 		arg.HoldForEvents,
-		arg.InstanceID,
+		arg.ObservedReadFailure,
 		arg.OccurrenceID,
+		arg.InstanceID,
 	)
 	if err != nil {
 		return 0, err

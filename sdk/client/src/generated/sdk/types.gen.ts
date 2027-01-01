@@ -445,17 +445,6 @@ export type AgentDefinitionShadowPayload = {
   path: string;
 };
 
-export type AgentDeliveriesResponse = {
-  confirmed: number;
-  declared: number;
-  files_since: string;
-  items: Array<Delivery>;
-  labels: DeliveryLabels;
-  limit: number;
-  next_cursor?: string;
-  total: number;
-};
-
 export type AgentDiagnosticPayload = {
   error_kind: string;
   message: string;
@@ -798,9 +787,12 @@ export type AgentInstanceReportPayload = {
   detail?: string;
   diagnostics?: Array<string>;
   dispositions: Array<AgentInstanceProposalDisposition>;
+  evidence?: Array<DeliveryEvidenceStep>;
   expired_by?: string;
+  gap?: string;
   id: string;
   kind: string;
+  next_action?: string;
   occurrence_id?: string;
   origin_session_id?: string;
   picks: Array<Pick>;
@@ -4105,39 +4097,9 @@ export type DeleteSideFamilyResponse = {
   deleted_subagent_ids: Array<string>;
 };
 
-export type Delivery = {
-  file_state?: string;
-  first_at: string;
-  id: string;
-  kind: string;
-  last_at: string;
-  observed_at?: string;
-  pr_state?: string;
-  proof: string;
-  ref: string;
-  session_count: number;
-  sources: Array<DeliverySource>;
-  title: string;
-};
-
-export type DeliveryLabels = {
-  declared: string;
-  proven: string;
-};
-
-export type DeliverySource = {
-  agent: string;
-  at: string;
-  forge_account?: string;
-  profile_id: string;
-  proof: string;
-  session_deleted: boolean;
-  session_id?: string;
-  session_title: string;
-  title: string;
-  turn_id?: string;
-  workspace_id: string;
-  workspace_name: string;
+export type DeliveryEvidenceStep = {
+  status: string;
+  tool: string;
 };
 
 export type DesktopProcessSample = {
@@ -5134,7 +5096,6 @@ export type FirstTaskOption = {
   goal_title: string;
   id: string;
   input: string;
-  notice?: string;
   preview_id: string;
   reads: Array<string>;
   title: string;
@@ -18155,6 +18116,8 @@ export type UnarchiveProfileResponse = {
 };
 
 export type UnsatisfiedRead = {
+  call_seq?: number;
+  observed?: boolean;
   read_id: string;
   reason: string;
 };
@@ -24146,102 +24109,6 @@ export type GetAgentActivityResponses = {
 };
 
 export type GetAgentActivityResponse = GetAgentActivityResponses[keyof GetAgentActivityResponses];
-
-export type ListAgentDeliveriesData = {
-  body?: never;
-  path: {
-    /**
-     * Agent name
-     */
-    name: string;
-  };
-  query?: {
-    /**
-     * Project ID or name
-     */
-    workspace?: string;
-    /**
-     * Catalog language (en or pt-BR)
-     */
-    locale?: string;
-    /**
-     * File type or pull_request
-     */
-    kind?: string;
-    /**
-     * proven or declared
-     */
-    proof?: string;
-    /**
-     * Start time in RFC 3339, 7d, 30d or all
-     */
-    since?: string;
-    /**
-     * Exclusive end time in RFC 3339
-     */
-    until?: string;
-    /**
-     * Cursor from the previous page
-     */
-    cursor?: string;
-    /**
-     * Number of deliveries per page (1 to 100, default 50)
-     */
-    limit?: number;
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/agents/{name}/deliveries";
-};
-
-export type ListAgentDeliveriesErrors = {
-  /**
-   * Invalid profile selection
-   */
-  400: ProfileErrorPayload;
-  /**
-   * Request failed
-   */
-  403: ErrorPayload;
-  /**
-   * Request failed
-   */
-  404: ErrorPayload;
-  /**
-   * Request failed
-   */
-  409: ErrorPayload;
-  /**
-   * Request failed
-   */
-  422: ErrorPayload;
-  /**
-   * Request failed
-   */
-  429: ErrorPayload;
-  /**
-   * Request failed
-   */
-  500: ErrorPayload;
-  /**
-   * Request failed
-   */
-  503: ErrorPayload;
-};
-
-export type ListAgentDeliveriesError = ListAgentDeliveriesErrors[keyof ListAgentDeliveriesErrors];
-
-export type ListAgentDeliveriesResponses = {
-  /**
-   * Agent deliveries
-   */
-  200: AgentDeliveriesResponse;
-};
-
-export type ListAgentDeliveriesResponse =
-  ListAgentDeliveriesResponses[keyof ListAgentDeliveriesResponses];
 
 export type DuplicateAgentData = {
   /**

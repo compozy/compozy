@@ -86,6 +86,16 @@ func readAuditText(a agentinstance.ReadAudit, calls []agentinstance.CheckInToolC
 		fmt.Fprintf(&b, humanLabel("  Read status %s\n"), humanCheckResult(a.ReadStatus))
 	}
 	for _, r := range a.UnsatisfiedReads {
+		if r.Observed {
+			fmt.Fprintf(
+				&b,
+				humanLabel("  %s %s (call %s)\n"),
+				r.ReadID,
+				humanCheckReason(r.Reason),
+				humanNumber(r.CallSeq),
+			)
+			continue
+		}
 		fmt.Fprintf(&b, "  %s %s\n", r.ReadID, humanCheckReason(r.Reason))
 	}
 	for _, e := range a.ReadEvidence {

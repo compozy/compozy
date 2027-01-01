@@ -1107,23 +1107,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/api/agents/{name}/deliveries": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** List agent deliveries across authorized projects */
-    get: operations["listAgentDeliveries"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   "/api/agents/{name}/duplicate": {
     parameters: {
       query?: never;
@@ -12382,16 +12365,6 @@ export interface components {
       layer: string;
       path: string;
     };
-    AgentDeliveriesResponse: {
-      confirmed: number;
-      declared: number;
-      files_since: string;
-      items: components["schemas"]["Delivery"][];
-      labels: components["schemas"]["DeliveryLabels"];
-      limit: number;
-      next_cursor?: string;
-      total: number;
-    };
     AgentDiagnosticPayload: {
       error_kind: string;
       message: string;
@@ -12732,9 +12705,12 @@ export interface components {
       detail?: string;
       diagnostics?: string[];
       dispositions: components["schemas"]["AgentInstanceProposalDisposition"][];
+      evidence?: components["schemas"]["DeliveryEvidenceStep"][];
       expired_by?: string;
+      gap?: string;
       id: string;
       kind: string;
+      next_action?: string;
       occurrence_id?: string;
       origin_session_id?: string;
       picks: components["schemas"]["Pick"][];
@@ -16014,37 +15990,9 @@ export interface components {
       deleted_session_id: string;
       deleted_subagent_ids: string[];
     };
-    Delivery: {
-      file_state?: string;
-      first_at: string;
-      id: string;
-      kind: string;
-      last_at: string;
-      observed_at?: string;
-      pr_state?: string;
-      proof: string;
-      ref: string;
-      session_count: number;
-      sources: components["schemas"]["DeliverySource"][];
-      title: string;
-    };
-    DeliveryLabels: {
-      declared: string;
-      proven: string;
-    };
-    DeliverySource: {
-      agent: string;
-      at: string;
-      forge_account?: string;
-      profile_id: string;
-      proof: string;
-      session_deleted: boolean;
-      session_id?: string;
-      session_title: string;
-      title: string;
-      turn_id?: string;
-      workspace_id: string;
-      workspace_name: string;
+    DeliveryEvidenceStep: {
+      status: string;
+      tool: string;
     };
     DesktopProcessSample: {
       /** Format: double */
@@ -17018,7 +16966,6 @@ export interface components {
       goal_title: string;
       id: string;
       input: string;
-      notice?: string;
       preview_id: string;
       reads: string[];
       title: string;
@@ -30216,6 +30163,9 @@ export interface components {
       state: string;
     };
     UnsatisfiedRead: {
+      /** Format: int64 */
+      call_seq?: number;
+      observed?: boolean;
       read_id: string;
       reason: string;
     };
@@ -38885,120 +38835,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["AgentActivityResponse"];
-        };
-      };
-      /** @description Invalid profile selection */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ProfileErrorPayload"];
-        };
-      };
-      /** @description Request failed */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Request failed */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Request failed */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Request failed */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Request failed */
-      429: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Request failed */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Request failed */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  listAgentDeliveries: {
-    parameters: {
-      query?: {
-        /** @description Project ID or name */
-        workspace?: string;
-        /** @description Catalog language (en or pt-BR) */
-        locale?: string;
-        /** @description File type or pull_request */
-        kind?: string;
-        /** @description proven or declared */
-        proof?: string;
-        /** @description Start time in RFC 3339, 7d, 30d or all */
-        since?: string;
-        /** @description Exclusive end time in RFC 3339 */
-        until?: string;
-        /** @description Cursor from the previous page */
-        cursor?: string;
-        /** @description Number of deliveries per page (1 to 100, default 50) */
-        limit?: number;
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Agent name */
-        name: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Agent deliveries */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["AgentDeliveriesResponse"];
         };
       };
       /** @description Invalid profile selection */

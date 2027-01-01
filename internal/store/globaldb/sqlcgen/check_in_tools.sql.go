@@ -36,7 +36,7 @@ func (q *Queries) ApproveHeartbeatAuthority(ctx context.Context, arg ApproveHear
 
 const checkInToolCallSummary = `-- name: CheckInToolCallSummary :one
 SELECT count(*) AS total,CAST(coalesce(sum(CASE WHEN access='write' AND decision='allowed' AND effect='done' THEN 1 ELSE 0 END),0) AS INTEGER) AS writes_done,CAST(coalesce(sum(CASE WHEN access='write' AND decision='allowed' AND effect='maybe' THEN 1 ELSE 0 END),0) AS INTEGER) AS writes_maybe,CAST(coalesce(sum(CASE WHEN decision='denied' THEN 1 ELSE 0 END),0) AS INTEGER) AS denied,
- count(*) FILTER (WHERE decision='allowed' AND outcome='error') AS errors FROM agent_instance_check_tool_calls WHERE occurrence_id=?
+ count(*) FILTER (WHERE decision='allowed' AND (outcome='error' OR (access='read' AND outcome IN ('cancelled','unknown','running')))) AS errors FROM agent_instance_check_tool_calls WHERE occurrence_id=?
 `
 
 type CheckInToolCallSummaryRow struct {
@@ -214,7 +214,7 @@ func (q *Queries) GetInstanceCheckInOccurrence(ctx context.Context, arg GetInsta
 }
 
 const insertCheckInToolCall = `-- name: InsertCheckInToolCall :exec
-INSERT INTO agent_instance_check_tool_calls(instance_id,occurrence_id,seq,tool_id,backend,mcp_server,access,decision,deny_reason,outcome,effect,args_preview,matched_read_ids,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+INSERT INTO agent_instance_check_tool_calls(instance_id,occurrence_id,seq,tool_id,backend,mcp_server,access,decision,deny_reason,outcome,effect,args_preview,matched_read_ids,input_digest,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 `
 
 type InsertCheckInToolCallParams struct {
@@ -231,6 +231,7 @@ type InsertCheckInToolCallParams struct {
 	Effect         string         `json:"effect"`
 	ArgsPreview    sql.NullString `json:"args_preview"`
 	MatchedReadIds string         `json:"matched_read_ids"`
+	InputDigest    string         `json:"input_digest"`
 	CreatedAt      string         `json:"created_at"`
 	UpdatedAt      string         `json:"updated_at"`
 }
@@ -250,6 +251,7 @@ func (q *Queries) InsertCheckInToolCall(ctx context.Context, arg InsertCheckInTo
 		arg.Effect,
 		arg.ArgsPreview,
 		arg.MatchedReadIds,
+		arg.InputDigest,
 		arg.CreatedAt,
 		arg.UpdatedAt,
 	)
@@ -257,7 +259,7 @@ func (q *Queries) InsertCheckInToolCall(ctx context.Context, arg InsertCheckInTo
 }
 
 const listCheckInToolCalls = `-- name: ListCheckInToolCalls :many
-SELECT instance_id, occurrence_id, seq, tool_id, backend, mcp_server, access, decision, deny_reason, outcome, effect, error_code, args_preview, duration_ms, created_at, updated_at, matched_read_ids FROM agent_instance_check_tool_calls WHERE instance_id=? AND occurrence_id=? ORDER BY seq
+SELECT instance_id, occurrence_id, seq, tool_id, backend, mcp_server, access, decision, deny_reason, outcome, effect, error_code, args_preview, duration_ms, created_at, updated_at, matched_read_ids, input_digest FROM agent_instance_check_tool_calls WHERE instance_id=? AND occurrence_id=? ORDER BY seq
 `
 
 type ListCheckInToolCallsParams struct {
@@ -292,6 +294,7 @@ func (q *Queries) ListCheckInToolCalls(ctx context.Context, arg ListCheckInToolC
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.MatchedReadIds,
+			&i.InputDigest,
 		); err != nil {
 			return nil, err
 		}
@@ -337,6 +340,45 @@ type OrphanCheckInToolCallsParams struct {
 func (q *Queries) OrphanCheckInToolCalls(ctx context.Context, arg OrphanCheckInToolCallsParams) error {
 	_, err := q.db.ExecContext(ctx, orphanCheckInToolCalls, arg.UpdatedAt, arg.OccurrenceID)
 	return err
+}
+
+const previousInstanceReadFailure = `-- name: PreviousInstanceReadFailure :one
+SELECT prior.occurrence_id FROM (
+ SELECT w.occurrence_id, w.read_status, w.unsatisfied_reads
+ FROM agent_heartbeat_wake_events w
+ WHERE w.instance_id=?1 AND w.result<>'skipped'
+ AND NOT EXISTS (SELECT 1 FROM agent_instance_job_read_status j
+  WHERE j.instance_id=w.instance_id AND j.last_occurrence_id=w.occurrence_id)
+ AND NOT EXISTS (SELECT 1 FROM agent_instance_events e
+  WHERE e.instance_id=w.instance_id AND e.source_kind='job' AND e.occurrence_id=w.occurrence_id)
+ ORDER BY w.created_at DESC,w.id DESC LIMIT 1
+) prior
+WHERE prior.read_status='incomplete_read' AND json_extract(prior.unsatisfied_reads,'$[0].observed')=1
+`
+
+func (q *Queries) PreviousInstanceReadFailure(ctx context.Context, instanceID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, previousInstanceReadFailure, instanceID)
+	var occurrence_id string
+	err := row.Scan(&occurrence_id)
+	return occurrence_id, err
+}
+
+const previousJobReadFailure = `-- name: PreviousJobReadFailure :one
+SELECT last_occurrence_id FROM agent_instance_job_read_status
+WHERE instance_id=? AND job_id=? AND last_read_status='incomplete_read'
+AND json_extract(unsatisfied_reads,'$[0].observed')=1
+`
+
+type PreviousJobReadFailureParams struct {
+	InstanceID string `json:"instance_id"`
+	JobID      string `json:"job_id"`
+}
+
+func (q *Queries) PreviousJobReadFailure(ctx context.Context, arg PreviousJobReadFailureParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, previousJobReadFailure, arg.InstanceID, arg.JobID)
+	var last_occurrence_id string
+	err := row.Scan(&last_occurrence_id)
+	return last_occurrence_id, err
 }
 
 const revokeHeartbeatAuthority = `-- name: RevokeHeartbeatAuthority :exec

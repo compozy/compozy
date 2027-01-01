@@ -5,12 +5,14 @@ import (
 	"encoding/json/v2"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
 type instanceProposalPayload struct {
+	*agentinstance.ReadAudit
 	Diagnostics []string                         `json:"diagnostics,omitempty"`
 	Source      *heartbeat.AutomationEventSource `json:"source,omitempty"`
 	Proposals   []heartbeat.TriageProposal       `json:"proposals"`
@@ -72,9 +74,16 @@ func deduplicateInstanceProposals(ctx context.Context, q *sqlcgen.Queries, req *
 		req.Result, req.Reason, req.Report = instanceWakeQuietResult, "duplicate_suppressed", nil
 		return nil
 	}
-	payload, err := json.Marshal(
-		instanceProposalPayload{Proposals: retained, Source: incoming.Source, Diagnostics: incoming.Diagnostics},
-	)
+	// The conversation receives this payload directly, before the report list projects the wake.
+	reportData := instanceProposalPayload{
+		Proposals:   retained,
+		Source:      incoming.Source,
+		Diagnostics: incoming.Diagnostics,
+	}
+	if req.ObservedReadFailure {
+		reportData.ReadAudit = &req.ReadAudit
+	}
+	payload, err := json.Marshal(reportData)
 	if err != nil {
 		return err
 	}

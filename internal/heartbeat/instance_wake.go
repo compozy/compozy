@@ -39,10 +39,11 @@ type FinishResult struct {
 }
 
 type FinishRequest struct {
-	FollowUps      []followups.Check
-	DigestItemKeys map[string]bool
-	SourceFailure  *agentinstance.ReportInput
-	Duration       time.Duration
+	ObservedReadFailure bool
+	FollowUps           []followups.Check
+	DigestItemKeys      map[string]bool
+	SourceFailure       *agentinstance.ReportInput
+	Duration            time.Duration
 	agentinstance.ReadAudit
 	Preview                                                  bool
 	Preferences                                              Preferences

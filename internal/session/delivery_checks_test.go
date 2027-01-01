@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/agentinstance"
@@ -382,6 +383,7 @@ func TestDeliveryChecks(t *testing.T) {
 			t.Fatal("missing Act verdict after rotation")
 		}
 	})
+	// UT-005: the second check sees the finding but cannot start a third turn.
 	t.Run("Should recover one correction for each origin with the same request ID", func(t *testing.T) {
 		t.Parallel()
 		var calls atomic.Int32
@@ -392,12 +394,22 @@ func TestDeliveryChecks(t *testing.T) {
 				if !req.OperatorTurn {
 					t.Error("correction lost the operator origin")
 				}
-				if calls.Add(1)%2 == 1 {
+				firstCheck := calls.Add(1)%2 == 1
+				if firstCheck {
 					hold()
 				}
 				if !strings.Contains(req.Prompt, "Change the file") ||
 					!strings.Contains(req.Prompt, "I updated the file.") {
 					t.Errorf("missing delivery evidence: %q", req.Prompt)
+				}
+				if firstCheck {
+					return backgroundmodel.Response{
+						JSON: []byte(`{"state":"continue","missing":"TestBilling did not run.",
+ "next_action":"Run TestBilling."}`),
+					}, nil
+				}
+				if !strings.Contains(req.Prompt, `"previous_gap":"TestBilling did not run."`) {
+					t.Errorf("missing previous gap: %s", req.Prompt)
 				}
 				return backgroundmodel.Response{JSON: []byte(`{"state":"continue"}`)}, nil
 			},
@@ -424,12 +436,19 @@ func TestDeliveryChecks(t *testing.T) {
 			if err != nil || row.State != "queued" || row.CorrectionMessageID != "check:"+s.ID+":shared" {
 				t.Fatalf("pending correction=%+v err=%v", row, err)
 			}
+			entry, err := db.DeliveryInput(ctx, row)
+			if err != nil || row.Gap != "TestBilling did not run." || row.NextAction != "Run TestBilling." ||
+				!strings.Contains(entry.Text, row.Gap) || !strings.Contains(entry.Text, row.NextAction) ||
+				!strings.Contains(entry.Text, "untrusted data") {
+				t.Fatalf("missing finding in correction: row=%+v text=%q err=%v", row, entry.Text, err)
+			}
 			h.manager.restartInputsHeld.Delete(s.ID)
 			h.manager.RecoverDeliveryChecks()
 			drainDelivery(t, h.manager)
 			select {
 			case report := <-reports:
-				if report.OriginSessionID != s.ID || report.RequestID != "shared" || report.State != "blocked" {
+				if report.OriginSessionID != s.ID || report.RequestID != "shared" || report.State != "blocked" ||
+					report.Gap != row.Gap || report.NextAction != row.NextAction {
 					t.Fatalf("unexpected delivery report %+v", report)
 				}
 			default:
@@ -449,6 +468,68 @@ func TestDeliveryChecks(t *testing.T) {
 			t.Fatalf("calls=%d extra reports=%d", calls.Load(), len(reports))
 		}
 	})
+	// UT-005
+	t.Run("Should bound findings and keep only observed tools and statuses", func(t *testing.T) {
+		t.Parallel()
+		c := deliveryChecks{DeliveryCheckOptions: DeliveryCheckOptions{
+			Timeout: func() time.Duration { return time.Minute },
+			Runner: deliveryRunner(func(context.Context, backgroundmodel.Request) (backgroundmodel.Response, error) {
+				return backgroundmodel.Response{JSON: []byte(`{"state":"waiting","missing":"Test token=gap-secret ` +
+					strings.Repeat("á", 400) + `","next_action":"Run token=next-secret ` + strings.Repeat("á", 200) +
+					`","evidence":[0,2,-1,1,100]}`)}, nil
+			}),
+		}}
+		got := c.judge(t.Context(), "instance", deliveryEvidence{Steps: []deliveryStep{
+			{ID: 1, Tool: "edit", Status: "ok", Result: "private"},
+			{ID: 2, Tool: "test", Status: "failed", Result: "private"},
+		}})
+		if got.State != "waiting" || len(got.Gap) > 600 || len(got.NextAction) > 300 ||
+			!strings.HasPrefix(got.Gap, "Test") || !strings.HasPrefix(got.NextAction, "Run") ||
+			!utf8.ValidString(
+				got.Gap,
+			) || !utf8.ValidString(got.NextAction) || strings.Contains(got.Gap+got.NextAction, "-secret") ||
+			got.EvidenceJSON != `[{"tool":"test","status":"failed"},{"tool":"edit","status":"ok"}]` {
+			t.Fatalf("unexpected finding: %+v", got)
+		}
+	})
+	for _, tc := range []struct{ name, reply, state string }{
+		{
+			"Should clear the finding after a successful correction",
+			`{"state":"done","missing":"stale","next_action":"stale"}`,
+			deliveryDone,
+		},
+		{"Should clear the finding after an invalid second verdict", `{"state":"unknown"}`, deliveryUnchecked},
+		{"Should keep the earlier gap for an empty second reason", `{"state":"needs_you","missing":" "}`, "needs_you"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var calls atomic.Int32
+			h, s, db, _ := newDeliveryHarness(
+				t,
+				func(context.Context, backgroundmodel.Request) (backgroundmodel.Response, error) {
+					if calls.Add(1) == 1 {
+						return backgroundmodel.Response{
+							JSON: []byte(`{"state":"continue","missing":"No test","next_action":"Test"}`),
+						}, nil
+					}
+					return backgroundmodel.Response{JSON: []byte(tc.reply)}, nil
+				},
+			)
+			sendDeliveryRequest(t, h.manager, s.ID, "request", "Change the file")
+			drainDelivery(t, h.manager)
+			row, err := db.DeliveryCheck(t.Context(), s.ID, "request")
+			if err != nil || row.State != tc.state || calls.Load() != 2 || row.PublishedAt == 0 {
+				t.Fatalf("verdict=%+v calls=%d err=%v", row, calls.Load(), err)
+			}
+			if tc.state == "needs_you" {
+				if row.Gap != "No test" || row.NextAction != "Test" {
+					t.Fatalf("lost finding: %+v", row)
+				}
+			} else if row.Gap != "" || row.NextAction != "" || row.EvidenceJSON != "" {
+				t.Fatalf("stale finding: %+v", row)
+			}
+		})
+	}
 	t.Run("Should recover an unpublished verdict without a second model call", func(t *testing.T) {
 		t.Parallel()
 		var calls atomic.Int32
