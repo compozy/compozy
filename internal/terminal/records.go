@@ -76,6 +76,7 @@ type RunChange struct {
 }
 
 type OutputTail struct {
+	Off     bool
 	Bytes   []byte
 	Clipped bool
 	Seq     uint64
@@ -83,6 +84,9 @@ type OutputTail struct {
 }
 
 type RecordScope struct {
+	// IncludeActive lets a control request see the next run before it enters the live registry.
+	IncludeActive              bool
+	ID                         ID
 	WorkspaceID, ProfileID     string
 	AllWorkspaces, AllProfiles bool
 }
@@ -94,6 +98,9 @@ type RecordStore interface {
 	SaveTerminalOutputTail(context.Context, RunRef, OutputTail) error
 	ListEndedTerminalRecords(context.Context, RecordScope) ([]Record, error)
 	DeleteTerminalRecord(context.Context, RunRef) error
+	GetTerminalLaunch(context.Context, RunRef) (string, error)
+	ReadTerminalOutput(context.Context, RunRef) (OutputTail, error)
+	PruneTerminalRecords(context.Context, time.Time) ([]RunRef, error)
 }
 
 type RunManager interface {

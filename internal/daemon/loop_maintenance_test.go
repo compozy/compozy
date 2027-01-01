@@ -16,6 +16,8 @@ import (
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/retention"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil"
 )
@@ -766,6 +768,7 @@ func TestLoopMaintenanceSourceKeepsDueScanProgressAfterRowErrors(t *testing.T) {
 }
 
 type recordingBootRecoveryStore struct {
+	active []execution.Execution
 	*recordingRegistry
 	order *[]string
 }
@@ -796,13 +799,18 @@ func (s *recordingBootRecoveryStore) ListExecutionsByStatus(
 	[]execution.Status,
 ) ([]execution.Execution, error) {
 	*s.order = append(*s.order, "list_active_executions")
-	return nil, nil
+	return s.active, nil
 }
 
 func (s *recordingBootRecoveryStore) RecoverExpiredExecutions(
-	context.Context,
-	execution.ExpiredLeaseRecovery,
+	_ context.Context,
+	req execution.ExpiredLeaseRecovery,
 ) ([]execution.ExpiredLeaseRecoveryResult, error) {
+	for i := range s.active {
+		if !req.Deferred(&s.active[i]) {
+			return nil, errors.New("interrupted lease reached expiry recovery")
+		}
+	}
 	*s.order = append(*s.order, "recover_expired")
 	return nil, nil
 }
@@ -817,6 +825,41 @@ func (s *recordingBootRecoveryStore) ReconcileLoopCoordinatorsOnBoot(
 }
 
 func TestRecoverBootLoopExecutionsEnforcesRecoveryOrder(t *testing.T) {
+	t.Run("Should defer interrupted nodes without pausing or requeuing their leases", func(t *testing.T) {
+		t.Parallel()
+		var order []string
+		active := execution.Execution{
+			ID:             "exec",
+			LoopRunID:      "run",
+			SessionID:      "owner",
+			Status:         execution.StatusRunning,
+			ClaimTokenHash: "original",
+		}
+		db := &recordingBootRecoveryStore{
+			recordingRegistry: &recordingRegistry{},
+			order:             &order,
+			active:            []execution.Execution{active},
+		}
+		sessions := &fakeSessionManager{
+			infos: []*session.Info{{ID: active.SessionID, State: session.StateStopped, StopReason: store.StopShutdown}},
+		}
+		svc, err := execution.NewService(execution.WithStore(db))
+		if err != nil {
+			t.Fatal(err)
+		}
+		state := &bootState{restartPaused: true, sessions: sessions, logger: discardLogger(),
+			loops: &loopRuntime{actions: &loopActionRuntime{store: db, sessions: sessions, logger: discardLogger()}}}
+		if err := recoverBootLoopExecutions(t.Context(), state, svc, db, time.Now); err != nil {
+			t.Fatal(err)
+		}
+		if !svc.LeaseRecoveryDeferred(&active) {
+			t.Fatal("interrupted lease not deferred")
+		}
+		active.ClaimTokenHash = "replacement"
+		if svc.LeaseRecoveryDeferred(&active) {
+			t.Fatal("replacement lease was deferred")
+		}
+	})
 	var order []string
 	now := time.Date(2026, 4, 28, 12, 0, 0, 0, time.UTC)
 	nowFn := func() time.Time { return now }

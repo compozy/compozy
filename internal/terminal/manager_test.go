@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -7751,4 +7752,162 @@ func TestInspectionExecutable(t *testing.T) {
 			t.Fatalf("workspace git = %v, %s", ok, reason)
 		}
 	})
+}
+
+func TestTerminalRestartRecords(t *testing.T) {
+	t.Parallel()
+	t.Run("Should redact the complete ring before clipping and omit a failed filter [UT-010]", func(t *testing.T) {
+		t.Parallel()
+		filter := func(v string) (string, error) { return redact.String(v), nil }
+		value := strings.Repeat("a", savedTailBytes)
+		tail, ok := filterOutputTail([]byte("z"+value), filter)
+		if !ok || !tail.Clipped || string(tail.Bytes) != value {
+			t.Fatalf("saved %d bytes, clipped=%v", len(tail.Bytes), tail.Clipped)
+		}
+		const secret = "clip-point-private-example"
+		defer redact.RegisterRequiredSecret(secret)()
+		tail, ok = filterOutputTail([]byte(secret+value[10:]), filter)
+		if !ok || bytes.Contains(tail.Bytes, []byte("private-example")) {
+			t.Fatal("saved a suffix of a secret")
+		}
+		tail, ok = filterOutputTail(
+			[]byte(secret),
+			func(string) (string, error) { return secret, errors.New("filter unavailable") },
+		)
+		if ok || len(tail.Bytes) != 0 {
+			t.Fatal("saved an unfiltered tail")
+		}
+	})
+	t.Run("Should omit launch data when an argument or environment contains a secret [UT-012]", func(t *testing.T) {
+		t.Parallel()
+		const secret = "terminal-private-fixture"
+		var logs bytes.Buffer
+		db := &sequenceStore{}
+		manager := &Service{logger: slog.New(slog.NewTextHandler(&logs, nil))}
+		manager.records = db
+		defer redact.RegisterRequiredSecret(secret)()
+		for _, tc := range []struct {
+			req      launchRequest
+			declared map[string]string
+		}{
+			{launchRequest{Argv: []string{"echo", secret}}, nil},
+			{launchRequest{Argv: []string{"echo"}, Env: map[string]string{"KEY": secret}}, nil},
+			{launchRequest{Argv: []string{"echo"}}, map[string]string{"SECRET": secret}},
+		} {
+			info := Info{ID: "term-aaaaaaaaaaaa", Title: secret, Shell: tc.req.Argv[0]}
+			r, err := manager.reserveRecord(t.Context(), &info, nil, "", tc.req, ProcSpec{Env: tc.declared})
+			if err != nil || r == nil || r.LaunchJSON != "" || r.NotRunnableReason != "secret" ||
+				strings.Contains(fmt.Sprint(db.reserved, info, logs.String()), secret) {
+				t.Fatal("unsafe launch record")
+			}
+		}
+		r := Record{}
+		r.setLaunch(
+			launchRequest{
+				Argv: []string{"echo"},
+				Credentials: []credential.FieldBinding{
+					{Ref: credential.Ref("op://vault/item/password"), Env: "API_KEY"},
+				},
+			},
+			nil,
+		)
+		if !strings.Contains(r.LaunchJSON, "op://vault/item/password") {
+			t.Fatal("credential reference missing")
+		}
+	})
+	t.Run("Should reserve a block before output crosses a run boundary [UT-015]", func(t *testing.T) {
+		t.Parallel()
+		manager, _, _ := newTestManager(t, DefaultSettings())
+		item := newSession(
+			t.Context(),
+			manager,
+			nil,
+			Info{ID: "term-aaaaaaaaaaaa", Mode: ModePipe},
+			Actor{},
+			DefaultSettings(),
+			"",
+			"",
+			80,
+			24,
+			false,
+		)
+		t.Cleanup(item.cancel)
+		db := &sequenceStore{}
+		manager.records = db
+		t.Cleanup(func() { manager.records = nil })
+		item.bindRecord(&Record{RunRef: item.Info().ref(), State: Live, SeqLimit: SequenceBlock})
+		item.ring.next = SequenceBlock - 2
+		item.ring.oldest = item.ring.next
+		item.acceptOutput([]byte("abc"))
+		if data, _ := item.ring.Snapshot(); len(data) != 0 || db.limit != SequenceBlock*2 {
+			t.Fatal("output crossed an uncommitted limit")
+		}
+		db.allow = true
+		db.failures = 1
+		item.acceptOutput([]byte("abc"))
+		data, cursor := item.ring.Snapshot()
+		if string(data) != "abc" || cursor != SequenceBlock+1 {
+			t.Fatalf("sequence=%d content=%q", cursor, data)
+		}
+		next := &session{ring: NewRing(256)}
+		next.bindRecord(&Record{SeqBase: db.limit, SeqLimit: db.limit + SequenceBlock})
+		next.ring.Append(bytes.Repeat([]byte("x"), 50))
+		replay := next.ring.ReplayFrom(cursor)
+		if !replay.Truncated || len(replay.Bytes()) != 50 {
+			t.Fatalf("previous cursor skipped output: %#v", replay)
+		}
+	})
+	t.Run("Should restrict an ended run to the operator and recorded caller [UT-017]", func(t *testing.T) {
+		t.Parallel()
+		local := testAgentActor()
+		remote := Actor{
+			Kind:           ActorKindRemoteAgent,
+			SenderKey:      "paired",
+			ProfileID:      local.ProfileID,
+			RemoteVerified: true,
+		}
+		revoked := remote
+		revoked.RemoteVerified = false
+		for _, tc := range []struct {
+			kind, ref string
+			actor     Actor
+			want      bool
+		}{
+			{"session", local.SessionID, local, true}, {"session", "different", local, false},
+			{"operator", local.SessionID, local, false}, {"remote", "paired", remote, true},
+			{"remote", "paired", revoked, false}, {"remote", "revoked", remote, false}, {"remote", "", remote, false}, {"remote", "paired", local, false},
+		} {
+			r := Record{
+				ProfileID: local.ProfileID,
+				OwnerKind: tc.kind,
+				OwnerRef:  tc.ref,
+				SessionID: tc.ref,
+			}
+			if got := r.info().CanReadRecord(tc.actor); got != tc.want {
+				t.Errorf("owner=%s, caller=%s, got %t", tc.kind, tc.actor.Kind, got)
+			}
+		}
+	})
+}
+
+type sequenceStore struct {
+	failures int
+	reserved Record
+	RecordStore
+	allow bool
+	limit uint64
+}
+
+func (s *sequenceStore) ReserveTerminalRun(_ context.Context, r Record) error {
+	s.reserved = r
+	return nil
+}
+
+func (s *sequenceStore) AdvanceTerminalRun(_ context.Context, _ RunRef, from, to RunState, c RunChange) (bool, error) {
+	s.limit = c.SeqLimit
+	if s.failures > 0 {
+		s.failures--
+		return false, errors.New("storage busy")
+	}
+	return from == Live && to == Live && s.allow, nil
 }

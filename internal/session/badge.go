@@ -201,7 +201,7 @@ func badgeForInfo(info *Info, promptInFlight bool) Badge {
 		PendingClarify:    info.PendingClarifyCount > 0,
 		Stalled:           infoHasDetectedStall(info),
 		Waiting:           waitingFromInfo(info),
-		WaitingForQuota:   info.QuotaWait.IsActiveWait(),
+		WaitingForQuota:   waitingForQuota(info),
 		EndedEarly:        strings.TrimSpace(info.EndedEarlyTurnID) != "",
 		ReturnedFromLater: info.LaterReturnedAt != nil,
 		FailureSeen:       info.FailureSeenAt != nil,
@@ -277,7 +277,7 @@ func BadgeForHealth(info *Info, health heartbeat.SessionHealth) Badge {
 		ActivePrompt:        health.ActivePrompt,
 		Unseen:              unseen,
 		Waiting:             waitingFromInfo(info),
-		WaitingForQuota:     info != nil && info.QuotaWait.IsActiveWait(),
+		WaitingForQuota:     waitingForQuota(info),
 		EndedEarly:          info != nil && strings.TrimSpace(info.EndedEarlyTurnID) != "",
 		ReturnedFromLater:   info != nil && info.LaterReturnedAt != nil,
 		FailureSeen:         info != nil && info.FailureSeenAt != nil,
@@ -310,6 +310,10 @@ func runningBadgeInput(input BadgeInputs) bool {
 func infoProviderAuthRecovery(info *Info) bool {
 	return info != nil && info.State != StateStopped && info.RuntimeRecovery != nil &&
 		info.RuntimeRecovery.Reason == store.SessionRuntimeRecoveryProviderAuth
+}
+
+func waitingForQuota(info *Info) bool {
+	return info != nil && (info.QuotaWait.IsActiveWait() || info.QuotaWait == nil && info.catalogQuotaWait)
 }
 
 func interruptionBadge(input BadgeInputs) Badge {

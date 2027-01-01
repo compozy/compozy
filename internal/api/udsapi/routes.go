@@ -27,6 +27,7 @@ func RegisterRoutes(router gin.IRouter, handlers *Handlers) {
 	signIn.RequireSignedIn(core.SignInLocal, func() {
 		registerMCPHostAPIRoutes(api, handlers)
 		registerDiagnosticRoutes(api, handlers)
+		api.POST("/daemon/scheduled-swap", handlers.ScheduledSwap)
 		api.GET("/daemon/profile/:kind", handlers.CaptureDaemonProfile)
 
 		registerAppSDKRoutes(api, handlers)

@@ -14,6 +14,7 @@ import (
 // Service owns Loop execution lifecycle transitions, lease fencing, recovery, terminal intents,
 // coordinator lease heartbeating, and scoped execution reads.
 type Service struct {
+	deferredLeases         map[string]string
 	store                  MutationStore
 	reader                 Reader
 	terminalCommands       TerminalCommandStore

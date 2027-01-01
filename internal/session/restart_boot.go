@@ -5,6 +5,15 @@ import (
 	"time"
 )
 
+// WithRestartMaxAge overrides the 24-hour automatic continuation window.
+func WithRestartMaxAge(age time.Duration) Option {
+	return func(m *Manager) {
+		if age > 0 {
+			m.restartMaxAge = age
+		}
+	}
+}
+
 // Boot sets this policy before repair. A delayed recovery still uses the boot time.
 type restartBootPolicy struct {
 	id             string

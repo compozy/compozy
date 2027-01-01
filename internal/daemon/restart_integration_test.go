@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -24,6 +25,12 @@ import (
 	"testing"
 	"time"
 
+	apitest "github.com/compozy/compozy/internal/api/testutil"
+	"github.com/compozy/compozy/internal/credential"
+	terminalpkg "github.com/compozy/compozy/internal/terminal"
+	"github.com/compozy/compozy/internal/windowmanager"
+	"github.com/gin-gonic/gin"
+
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/agentmemory"
 	"github.com/compozy/compozy/internal/backgroundmodel"
@@ -31,7 +38,9 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/admission"
 	compozycontract "github.com/compozy/compozy/internal/api/contract"
+	core "github.com/compozy/compozy/internal/api/core"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/events"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
@@ -45,6 +54,7 @@ import (
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/transcript"
+	"github.com/compozy/compozy/internal/update"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
@@ -72,6 +82,8 @@ const (
 	serviceBootFailureFixture = "fail-next-service-boot"
 	restartAfterDrainTimeout  = "restart with an expired drain"
 	stopAfterDrainTimeout     = "explicit stop with an expired drain"
+	cancelBeforeStop          = "cancel a session before daemon stop"
+	canceledRestartSession    = "sess-restart-lab-canceled"
 )
 
 // The systemd manager must own the ready replacement recorded in the restart journal.
@@ -359,6 +371,21 @@ type restartClaimGate struct {
 	replace func(context.Context, string) error
 }
 
+// Keep the first batch behind the two requests that inspect their own session.
+type restartUpgradeGate struct {
+	*globaldb.GlobalDB
+	release <-chan struct{}
+}
+
+func (g *restartUpgradeGate) UncheckedInterruptions(ctx context.Context) ([]store.SessionInterruption, error) {
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-g.release:
+		return g.GlobalDB.UncheckedInterruptions(ctx)
+	}
+}
+
 func (g *restartClaimGate) EnqueueAdmittedSessionInput(
 	ctx context.Context,
 	req store.SessionPromptAdmissionRequest,
@@ -428,10 +455,23 @@ func TestDaemonRestartClaimRecovery(t *testing.T) {
 			t.Fatalf("recovered continuation = %+v", report)
 		}
 	})
-	t.Run("Should continue one session once after two boots following an operator stop (IT-006)", func(t *testing.T) {
+	t.Run("Should check the wait and the new message before the upgrade batch (IT-005)", func(t *testing.T) {
 		root := t.TempDir()
 		restartLabFixture(t, root)
 		first, _ := startRestartLabDaemon(t, root, driver, "stop", "first")
+		stopRestartLabDaemon(t, first)
+		next, report := startRestartLabDaemon(t, root, driver, "stop", "upgrade")
+		stopRestartLabDaemon(t, next)
+		if len(report) != 5 || report[0].Continuations != 0 || report[0].Restart == nil ||
+			report[0].Restart.Reason != "operator_stop" || report[1].Continuations != 0 ||
+			report[1].FollowUps != 1 || report[1].Restart != nil {
+			t.Fatalf("upgrade before the batch = %+v", report)
+		}
+	})
+	t.Run("Should continue one session once after two boots following an operator stop (IT-006)", func(t *testing.T) {
+		root := t.TempDir()
+		restartLabFixture(t, root)
+		first, _ := startRestartLabDaemon(t, root, driver, cancelBeforeStop, "first")
 		stopRestartLabDaemon(t, first)
 		second, original := startRestartLabDaemon(t, root, driver, "stop", "second")
 		stopRestartLabDaemon(t, second)
@@ -818,12 +858,21 @@ func bootRestartLabDaemon(t *testing.T, root, driver string, gate *restartLabTer
 	if err != nil {
 		t.Fatal(err)
 	}
-	if phase := os.Getenv("COMPOZY_RESTART_PHASE"); phase == "claim" || phase == "replace" {
+	var releaseUpgrade chan struct{}
+	if phase := os.Getenv("COMPOZY_RESTART_PHASE"); phase == "claim" || phase == "replace" || phase == "upgrade" {
+		if phase == "upgrade" {
+			releaseUpgrade = make(chan struct{})
+			defer close(releaseUpgrade)
+		}
 		factory := d.newSessionManager
 		d.newSessionManager = func(ctx context.Context, deps SessionManagerDeps) (SessionManager, error) {
 			db, ok := deps.SessionInputQueue.(*globaldb.GlobalDB)
 			if !ok {
 				return nil, fmt.Errorf("unexpected queue store %T", deps.SessionInputQueue)
+			}
+			if phase == "upgrade" {
+				deps.SessionInputQueue = &restartUpgradeGate{GlobalDB: db, release: releaseUpgrade}
+				return factory(ctx, deps)
 			}
 			claim := &restartClaimGate{GlobalDB: db, ready: filepath.Join(root, "claim.json")}
 			if phase == "replace" {
@@ -859,6 +908,9 @@ func bootRestartLabDaemon(t *testing.T, root, driver string, gate *restartLabTer
 			t.Errorf("shutdown: %v", err)
 		}
 	})
+	if releaseUpgrade != nil {
+		checkRestartLabUpgrade(t, d)
+	}
 	return d
 }
 
@@ -881,6 +933,9 @@ func TestRestartSessionDaemonProcess(t *testing.T) {
 	var err error
 	if phase == "first" {
 		workspace := resolveDaemonWorkspace(t, d.workspaceResolver, filepath.Join(root, "project"))
+		if mode == cancelBeforeStop {
+			cancelRestartLabSession(t, d, workspace.ID)
+		}
 		var ids []string
 		for i := range 5 {
 			var active *session.Session
@@ -971,12 +1026,16 @@ func TestRestartSessionDaemonProcess(t *testing.T) {
 		if _, err := d.RequestRestart(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-	case "stop":
+	case "stop", cancelBeforeStop:
 		release, err := HoldStopIntent(d.homePaths.DaemonInfo, d.info)
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer release()
+		defer func() {
+			if err := release(); err != nil {
+				t.Error(err)
+			}
+		}()
 		if err := d.Shutdown(t.Context()); err != nil {
 			t.Fatal(err)
 		}
@@ -1094,7 +1153,7 @@ func awaitRestartLabReport(t *testing.T, d *Daemon, phase string) []restartLabSe
 			}
 			prompting := d.sessions.(sessionPromptStateReader).IsPrompting(id)
 			settled := item.Finished
-			if phase == "replace" && index == 1 {
+			if (phase == "replace" || phase == "upgrade") && index == 1 {
 				settled = item.FollowUps == 1
 			}
 			if !item.Partial || (index >= 3 && prompting) ||
@@ -1114,10 +1173,90 @@ func awaitRestartLabReport(t *testing.T, d *Daemon, phase string) []restartLabSe
 	}
 }
 
+func cancelRestartLabSession(t *testing.T, d *Daemon, workspace string) {
+	t.Helper()
+	ctx := t.Context()
+	active, err := d.sessions.Create(ctx, &session.CreateOpts{
+		AgentName:        "restart-lab",
+		Workspace:        workspace,
+		Type:             session.SessionTypeUser,
+		DesiredSessionID: canceledRestartSession,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream, err := d.sessions.Prompt(ctx, active.ID, "restart lab work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for event := range stream {
+		if event.Type == acp.EventTypeAgentMessage {
+			if err := d.sessions.(*session.Manager).Stop(ctx, active.ID); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+	}
+	t.Fatal("the session ended before cancellation")
+}
+
+func checkRestartLabUpgrade(t *testing.T, d *Daemon) {
+	t.Helper()
+	const waiting, replaced = "sess-restart-lab-0", "sess-restart-lab-1"
+	ctx := t.Context()
+	db := d.registry.(*globaldb.GlobalDB)
+	// Use the real interrupted event histories with the placeholders from the migration.
+	result, err := db.DB().ExecContext(ctx, `UPDATE session_interruptions SET
+ id = 'upgrade-' || session_id, turn_id = '', restart_id = '', state = 'unchecked', reason = ''
+ WHERE session_id IN (?, ?) AND state = 'needs_you'`, waiting, replaced)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := result.RowsAffected(); err != nil || n != 2 {
+		t.Fatalf("unchecked migration rows = %d, %v", n, err)
+	}
+	manager := d.sessions.(*session.Manager)
+	wait, err := manager.WaitForBadge(ctx, session.WaitRequest{
+		SessionID: waiting, Until: []session.Badge{session.BadgeIdle}, Timeout: time.Millisecond,
+	})
+	if err != nil || wait.Outcome != session.WaitResultTimeout {
+		t.Fatalf("wait on interrupted session = %+v, %v", wait, err)
+	}
+	row, err := db.SessionInterruption(ctx, waiting, "")
+	if err != nil || row == nil || row.State != "needs_you" || row.Reason != "operator_stop" {
+		t.Fatalf("wait did not classify the interruption: %+v, %v", row, err)
+	}
+	row, err = db.SessionInterruption(ctx, replaced, "")
+	if err != nil || row == nil || row.State != "unchecked" {
+		t.Fatalf("wait checked an unrelated session: %+v, %v", row, err)
+	}
+	receipt, err := manager.SendPrompt(ctx, replaced, session.SendPromptOpts{
+		Caller: session.PromptCaller{Kind: "human"}, Message: "Use the new instructions.",
+		MessageID: "upgrade-message", IdempotencyKey: "upgrade-message", Mode: session.BusyInputModeQueue,
+	})
+	if err != nil || receipt.MessageID != "upgrade-message" {
+		t.Fatalf("new message receipt = %+v, %v", receipt, err)
+	}
+	if receipt.Events != nil {
+		for range receipt.Events {
+		}
+	}
+	if turn, err := db.SupersededTurn(ctx, replaced); err != nil || turn == "" {
+		t.Fatalf("missing superseded turn: %q, %v", turn, err)
+	}
+}
+
 func continueRestartLabTurn(t *testing.T, d *Daemon, root, phase string) {
 	t.Helper()
 	const id = "sess-restart-lab-1"
 	ctx := t.Context()
+	if phase == "continue" {
+		canceled, err := d.sessions.Status(ctx, canceledRestartSession)
+		if err != nil || canceled.State != session.StateStopped || canceled.StopReason != store.StopUserCanceled ||
+			canceled.Restart != nil || session.BadgeForInfo(canceled) != session.BadgeStopped {
+			t.Fatalf("individual cancellation after two boots = %+v, %v", canceled, err)
+		}
+	}
 	info, err := d.sessions.Status(ctx, id)
 	if err != nil || info.Restart == nil {
 		t.Fatalf("read interruption: %+v, %v", info, err)
@@ -2135,5 +2274,1010 @@ func rotateExtractionOwner(t *testing.T, db *globaldb.GlobalDB, owner memoryOwne
 	}
 	if _, err := db.ArchiveSessionTree(ctx, "", previous); err != nil {
 		t.Fatal(err)
+	}
+}
+
+type restartTerminalWorkspace struct{ root string }
+
+func (w restartTerminalWorkspace) Resolve(_ context.Context, id string) (workspacepkg.ResolvedWorkspace, error) {
+	return workspacepkg.ResolvedWorkspace{ID: id, WorkspaceID: id, RootDir: w.root}, nil
+}
+
+func (w restartTerminalWorkspace) AuthorizeTerminalExec(
+	_ context.Context,
+	req terminalpkg.ExecRequest,
+	_ terminalpkg.CommandClassification,
+) (string, error) {
+	if req.Worktree != "tree" || req.Cwd != w.root {
+		return "", terminalpkg.ErrPolicyDenied
+	}
+	return "approved_once", nil
+}
+
+func (w restartTerminalWorkspace) manager(
+	t *testing.T,
+	records terminalpkg.RecordStore,
+	options ...terminalpkg.Option,
+) *terminalpkg.Service {
+	t.Helper()
+	base := []terminalpkg.Option{
+		terminalpkg.WithWorkspaceResolver(w), terminalpkg.WithRecordStore(records),
+		terminalpkg.WithJournal(nativeTerminalJournalStub{}), terminalpkg.WithExecAuthorizer(w),
+		terminalpkg.WithWorktreeRootResolver(func(_ context.Context, ws, profile, ref string) (string, func(), error) {
+			if ws != bridgeTestWorkspace || profile != store.DefaultProfileID || ref != "tree" {
+				return "", nil, terminalpkg.ErrWorktreeNotFound
+			}
+			return w.root, func() {}, nil
+		}),
+	}
+	manager, err := terminalpkg.NewManager(append(base, options...)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.RecoverRecords(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := manager.Shutdown(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	return manager
+}
+
+func restartTerminalWindow(t *testing.T, manager *terminalpkg.Service, id terminalpkg.ID) *windowmanager.Manager {
+	t.Helper()
+	windows := newBridgeTestManager(t, windowmanager.NewMemoryRepository())
+	attachRestartWindows(t, manager, windows)
+	snapshot, err := windows.Snapshot(t.Context(), bridgeTestWorkspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = windows.Execute(t.Context(), windowmanager.CommandRequest{
+		WorkspaceID: bridgeTestWorkspace, ExpectedRevision: snapshot.Revision,
+		Actor: windowmanager.Actor{Kind: "system", ID: "test"},
+		Payload: windowmanager.OpenWindowCommand{Window: windowmanager.WindowSpec{
+			App:         "terminal",
+			InstanceKey: new(string(id)),
+			Route: windowmanager.RouteIntent{
+				Pathname: "/terminal/" + string(id),
+				Search:   windowmanager.RouteSearch{},
+			},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return windows
+}
+
+func attachRestartWindows(t *testing.T, m *terminalpkg.Service, windows *windowmanager.Manager) {
+	t.Helper()
+	worker := attachTerminalWindowBridge(
+		t.Context(),
+		m,
+		&staticWindowManagerProvider{manager: windows},
+		discardLogger(),
+	)
+	t.Cleanup(func() {
+		if err := stopOwnedWorker(context.Background(), "restart windows", worker); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+func waitForRestartOutput(t *testing.T, handle terminalpkg.Handle, pattern string) {
+	t.Helper()
+	result, err := handle.Wait(
+		t.Context(),
+		terminalpkg.WaitCondition{Until: "match", Pattern: pattern, TimeoutMs: 5000},
+	)
+	if err != nil || result.Reason != "match" {
+		t.Fatalf("terminal output = %v, %v", result, err)
+	}
+}
+
+func TestTerminalRestartContinuity(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("requires Unix shell jobs")
+	}
+	operator := terminalpkg.Actor{Kind: terminalpkg.ActorKindHuman, ID: "operator", ProfileID: store.DefaultProfileID}
+	t.Run("Should keep PTY and pipe output until dismissal [IT-010, IT-014]", func(t *testing.T) {
+		t.Parallel()
+		ctx, db := t.Context(), openDaemonTestGlobalDB(t)
+		ws := restartTerminalWorkspace{root: t.TempDir()}
+		before := ws.manager(t, db)
+		shell, err := before.Open(ctx, terminalpkg.OpenRequest{WS: bridgeTestWorkspace, Actor: operator, Shell: "sh"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		windows := restartTerminalWindow(t, before, shell.Info().ID)
+		original, err := windows.Snapshot(ctx, bridgeTestWorkspace)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := shell.Write(ctx, operator, []byte("printf 'pty-ready\\n'\r")); err != nil {
+			t.Fatal(err)
+		}
+		waitForRestartOutput(t, shell, "pty-ready")
+		pipe, err := before.OpenPipe(
+			ctx,
+			terminalpkg.PipeRequest{
+				WS:    bridgeTestWorkspace,
+				Actor: operator,
+				Argv:  []string{"sh", "-c", "echo pipe-ready; exec sleep 30"},
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitForRestartOutput(t, pipe, "pipe-ready")
+		before.CaptureRestart(ctx, terminalpkg.DaemonRestarted)
+		if err := before.Shutdown(ctx); err != nil {
+			t.Fatal(err)
+		}
+		after := ws.manager(t, db)
+		attachRestartWindows(t, after, windows)
+		for id, marker := range map[terminalpkg.ID]string{shell.Info().ID: "pty-ready", pipe.Info().ID: "pipe-ready"} {
+			handle, err := after.Handle(ctx, bridgeTestWorkspace, operator.ProfileID, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			info := handle.Info()
+			if info.Ended == nil || info.Ended.Reason != "daemon_restarted" || info.Ended.Output != "saved" {
+				t.Fatalf("ended=%+v", info.Ended)
+			}
+			output, err := handle.Screen(ctx, terminalpkg.ReadOptions{View: "tail"})
+			if err != nil || !output.Ended || !output.Untrusted || !strings.Contains(output.Content, marker) {
+				t.Fatalf("saved output=%v, %v", output, err)
+			}
+		}
+		kept, err := windows.Snapshot(ctx, bridgeTestWorkspace)
+		if err != nil || len(kept.Windows) != 1 || kept.Revision != original.Revision {
+			t.Fatalf("window changed after shutdown: %v", err)
+		}
+		ref := terminalpkg.RunRef{
+			ID:          shell.Info().ID,
+			WorkspaceID: bridgeTestWorkspace,
+			ProfileID:   operator.ProfileID,
+			Run:         1,
+		}
+		if err := after.Dismiss(ctx, ref, operator); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ReadTerminalOutput(ctx, ref); !errors.Is(err, terminalpkg.ErrNotFound) {
+			t.Fatalf("dismissed output: %v", err)
+		}
+		if _, err := after.Handle(
+			ctx,
+			ref.WorkspaceID,
+			ref.ProfileID,
+			ref.ID,
+		); !errors.Is(
+			err,
+			terminalpkg.ErrNotFound,
+		) {
+			t.Fatalf("dismissed handle: %v", err)
+		}
+		snapshot, err := windows.Snapshot(ctx, bridgeTestWorkspace)
+		if err != nil || len(snapshot.Windows) != 0 {
+			t.Fatalf("dismissed window=%v, %v", snapshot.Windows, err)
+		}
+	})
+	t.Run("Should bound slow output writes while processes ignore hangup [IT-013]", func(t *testing.T) {
+		t.Parallel()
+		ctx, db := t.Context(), openDaemonTestGlobalDB(t)
+		slow := slowTerminalTails{RecordStore: db}
+		manager := restartTerminalWorkspace{root: t.TempDir()}.manager(t, slow)
+		for range 10 {
+			h, err := manager.OpenPipe(
+				ctx,
+				terminalpkg.PipeRequest{
+					WS:    bridgeTestWorkspace,
+					Actor: operator,
+					Argv:  []string{"sh", "-c", "trap '' HUP TERM; echo ready; exec sleep 30"},
+				},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			waitForRestartOutput(t, h, "ready")
+		}
+		start := time.Now()
+		manager.CaptureRestart(ctx, terminalpkg.SystemStopped)
+		if time.Since(start) > time.Second {
+			t.Fatal("tail writes exceeded the shared deadline")
+		}
+		stop, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		if err := manager.Shutdown(stop); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := db.ListEndedTerminalRecords(
+			ctx,
+			terminalpkg.RecordScope{WorkspaceID: bridgeTestWorkspace, ProfileID: operator.ProfileID},
+		)
+		if err != nil || len(rows) != 10 {
+			t.Fatalf("records=%d, %v", len(rows), err)
+		}
+		for _, row := range rows {
+			if row.OutputState != "not_saved" {
+				t.Fatalf("late write=%s", row.OutputState)
+			}
+		}
+	})
+}
+
+type slowTerminalTails struct{ terminalpkg.RecordStore }
+
+func (slowTerminalTails) SaveTerminalOutputTail(
+	ctx context.Context,
+	_ terminalpkg.RunRef,
+	_ terminalpkg.OutputTail,
+) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestTerminalCrashBoundaries(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("requires Unix process termination")
+	}
+	const crashEnv = "COMPOZY_TEST_TERMINAL_CRASH_PATH"
+	if path := os.Getenv(crashEnv); path != "" {
+		db, err := openDaemonTestGlobalDBAtPath(t.Context(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		record := terminalpkg.Record{
+			ID:          "term-00000000abcd",
+			Run:         1,
+			WorkspaceID: bridgeTestWorkspace,
+			ProfileID:   store.DefaultProfileID,
+			InstanceID:  "crashing",
+			Mode:        terminalpkg.ModePipe,
+			OwnerKind:   "operator",
+			StartedAt:   time.Now(),
+			SeqLimit:    terminalpkg.SequenceBlock,
+		}
+		if err := db.ReserveTerminalRun(t.Context(), record); err != nil {
+			t.Fatal(err)
+		}
+		stage := os.Getenv("COMPOZY_TEST_TERMINAL_CRASH_STAGE")
+		if stage != "reserved" {
+			cmd := exec.CommandContext(t.Context(), "sh", "-c", "echo started >> starts")
+			cmd.Dir = filepath.Dir(path)
+			cmd.Env = append(os.Environ(), "COMPOZY_TERMINAL_RUN=term-00000000abcd:1")
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			if stage == "live" {
+				ok, err := db.AdvanceTerminalRun(
+					t.Context(),
+					record.RunRef,
+					terminalpkg.Launching,
+					terminalpkg.Live,
+					terminalpkg.RunChange{PID: cmd.Process.Pid, ProcessStartedAt: time.Now()},
+				)
+				if err != nil || !ok {
+					t.Fatalf("activation=%v, %v", ok, err)
+				}
+			}
+			if err := cmd.Wait(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		self, err := os.FindProcess(os.Getpid())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Fatal(self.Kill())
+	}
+	for _, stage := range []string{"reserved", "started", "live"} {
+		t.Run("Should recover one ended record after SIGKILL at "+stage+" [IT-011]", func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			path := filepath.Join(root, store.GlobalDatabaseName)
+			cloneDaemonTestStoreSeed(t, path)
+			binary, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			child := exec.CommandContext(ctx, binary, "-test.run=^TestTerminalCrashBoundaries$")
+			child.Env = append(os.Environ(), crashEnv+"="+path, "COMPOZY_TEST_TERMINAL_CRASH_STAGE="+stage)
+			out, err := child.CombinedOutput()
+			if err == nil || ctx.Err() != nil || child.ProcessState == nil || child.ProcessState.ExitCode() != -1 {
+				t.Fatalf("child exit=%v, %s", err, out)
+			}
+			db, err := openDaemonTestGlobalDBAtPath(ctx, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := db.Close(context.Background()); err != nil {
+					t.Error(err)
+				}
+			})
+			manager := restartTerminalWorkspace{root: root}.manager(t, db)
+			rows, err := manager.List(ctx, bridgeTestWorkspace, store.ReadScope{ProfileID: store.DefaultProfileID})
+			if err != nil || len(rows) != 1 || rows[0].Ended == nil || rows[0].Ended.Output != "not_saved" ||
+				rows[0].Ended.Reason != "daemon_crashed" ||
+				len(manager.LiveTerminals()) != 0 {
+				t.Fatalf("recovery=%+v, %v", rows, err)
+			}
+			starts, err := os.ReadFile(filepath.Join(root, "starts"))
+			if stage == "reserved" {
+				if !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("reservation started a process: %v", err)
+				}
+			} else if err != nil || string(starts) != "started\n" {
+				t.Fatalf("process starts: %q, %v", starts, err)
+			}
+		})
+	}
+}
+
+type restartCredentialApproval struct {
+	terminalpkg.CredentialLeaser
+	requests int
+}
+
+func (a *restartCredentialApproval) ResolveUse(
+	_ context.Context,
+	_ credential.Caller,
+	_ credential.Destination,
+	fields []credential.FieldBinding,
+) (credential.Use, []credential.Field, credential.Prompt, error) {
+	if len(fields) == 1 && fields[0].Env == "API_KEY" {
+		a.requests++
+	}
+	return credential.Use{}, nil, credential.Prompt{}, credential.ErrApprovalRequired
+}
+
+func TestTerminalRunAgain(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("requires Unix shell commands")
+	}
+	t.Run(
+		"Should preserve the worktree through HTTP and native calls and request fresh access [IT-012]",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx, db := t.Context(), openDaemonTestGlobalDB(t)
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			ws := restartTerminalWorkspace{root: root}
+			scope := toolspkg.Scope{
+				WorkspaceID: bridgeTestWorkspace,
+				ProfileID:   store.DefaultProfileID,
+				SessionID:   "session-a",
+				AgentName:   "agent-a",
+				RunID:       "run-a",
+				Generation:  4,
+			}
+			for i := range 3 {
+				r := terminalpkg.Record{
+					ID:            terminalpkg.ID(fmt.Sprintf("term-%012d", i)),
+					WorkspaceID:   bridgeTestWorkspace,
+					ProfileID:     scope.ProfileID,
+					Run:           1,
+					Mode:          terminalpkg.ModePipe,
+					InstanceID:    "before",
+					WorktreeID:    "tree",
+					Cwd:           root,
+					OwnerKind:     "session",
+					SessionID:     scope.SessionID,
+					HomeSessionID: scope.SessionID,
+					OwnerRef:      scope.SessionID,
+					LaunchJSON:    `{"argv":["sh","-c","pwd; exec sleep 30"]}`,
+					StartedAt:     time.Now(),
+					SeqLimit:      terminalpkg.SequenceBlock,
+				}
+				if i == 2 {
+					r.LaunchJSON = `{"argv":["echo"],"credentials":[{"Ref":"op://vault/item/password","Env":"API_KEY"}]}`
+				}
+				if err := db.ReserveTerminalRun(ctx, r); err != nil {
+					t.Fatal(err)
+				}
+			}
+			approval := &restartCredentialApproval{}
+			m := ws.manager(t, db, terminalpkg.WithCredentialLeaser(approval))
+			handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{TransportName: "udsapi", Terminal: m})
+			router := gin.New()
+			router.POST("/api/workspaces/:workspace_id/terminals/:id/run-again", handlers.RunTerminalAgain)
+			response := httptest.NewRecorder()
+			req := httptest.NewRequestWithContext(
+				ctx,
+				http.MethodPost,
+				"/api/workspaces/workspace-a/terminals/term-000000000000/run-again",
+				strings.NewReader(`{"run":1}`),
+			)
+			req.Header.Set("Content-Type", "application/json")
+			router.ServeHTTP(response, req)
+			if response.Code != http.StatusOK {
+				t.Fatalf("run again HTTP %d: %s", response.Code, response.Body)
+			}
+			native := &daemonNativeTools{deps: &daemonNativeToolsDeps{
+				Terminals: func() terminalpkg.Manager { return m },
+				Sessions: &apitest.StubSessionManager{
+					StatusFn: func(context.Context, string) (*session.Info, error) {
+						return &session.Info{ID: scope.SessionID, AgentName: scope.AgentName, RuntimeGeneration: 4}, nil
+					},
+					ActivePromptRunFn: func(context.Context, string) (session.PromptRunIdentity, error) {
+						return session.PromptRunIdentity{
+							WorkspaceID: scope.WorkspaceID,
+							ProfileID:   scope.ProfileID,
+							SessionID:   scope.SessionID,
+							RunID:       scope.RunID,
+							Generation:  4,
+						}, nil
+					},
+				},
+			}}
+			call := func(n int) error {
+				_, err := native.terminalRunAgain(
+					ctx,
+					scope,
+					toolspkg.CallRequest{
+						ToolID:     toolspkg.ToolIDTerminalRunAgain,
+						SessionID:  scope.SessionID,
+						RunID:      scope.RunID,
+						Generation: scope.Generation,
+						AgentName:  scope.AgentName,
+						Input:      []byte(fmt.Sprintf(`{"terminal_id":"term-%012d","run":1}`, n)),
+					},
+				)
+				return err
+			}
+			// UT-013. Both requests name run 1. Only one may start a successor.
+			results := make(chan error, 2)
+			for range 2 {
+				go func() { results <- call(1) }()
+			}
+			left, right := <-results, <-results
+			if left == nil {
+				left, right = right, left
+			}
+			failure, ok := errors.AsType[*toolspkg.ToolError](left)
+			if right != nil || !ok || failure.Code != toolspkg.ErrorCode(terminalpkg.ErrorCodeRunChanged) ||
+				len(m.LiveTerminals()) != 2 {
+				t.Fatalf("concurrent run again: %v, %v", left, right)
+			}
+			for i := range 2 {
+				id := terminalpkg.ID(fmt.Sprintf("term-%012d", i))
+				info, err := m.Get(ctx, scope.WorkspaceID, scope.ProfileID, id)
+				if err != nil || info.ID != id || info.Run != 2 || info.Cwd != root || info.Owner == nil ||
+					info.Owner.SessionID != scope.SessionID {
+					t.Fatalf("run=%+v, %v", info, err)
+				}
+				if _, err := m.Close(
+					ctx,
+					scope.WorkspaceID,
+					id,
+					terminalpkg.Actor{Kind: terminalpkg.ActorKindHuman, ProfileID: scope.ProfileID},
+					terminalpkg.SignalHUP,
+				); err == nil {
+					t.Fatal("old client closed successor")
+				}
+			}
+			if err := call(2); err == nil || approval.requests != 1 {
+				t.Fatalf("credential requests=%d, err=%v", approval.requests, err)
+			}
+		},
+	)
+}
+
+func TestScheduledRestartHandoff(t *testing.T) {
+	t.Parallel()
+	scope := toolspkg.Scope{Operator: true, AllProfiles: true}
+	t.Run("Should finish the turn before a single restart and follow the replacement (IT-041)", func(t *testing.T) {
+		t.Parallel()
+		s, sessions := newScheduleFixture(t)
+		ctx := t.Context()
+		sessions.infos = []*session.Info{{ID: "sess-test", Prompting: true}}
+		s.d.pid = func() int { return 5151 }
+		signals := 0
+		s.d.signalProcess = func(int, syscall.Signal) error { signals++; return nil }
+		req, err := s.d.ScheduleRestart(ctx, compozycontract.ScheduleRestartRequest{Action: "restart"}, scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.tick(ctx, s.d.startedAt); err != nil || signals != 0 || s.d.IsDraining() || len(req.WaitsFor) != 1 {
+			t.Fatalf("busy = %+v, signals %d, %v", req, signals, err)
+		}
+		sessions.infos[0].Prompting = false
+		if err := s.tick(ctx, s.d.startedAt); err != nil || signals != 1 || !s.d.IsDraining() {
+			t.Fatalf("idle signals = %d, %v", signals, err)
+		}
+		journal := newRestartStore(s.d.homePaths, s.d.now)
+		op, err := journal.Get(req.ID)
+		if err != nil || op.CorrelationID != req.ID || op.Status != RestartStatusStopping {
+			t.Fatalf("accepted = %+v, %v", op, err)
+		}
+		for _, status := range []RestartStatus{RestartStatusWaitingRelease, RestartStatusStarting} {
+			if _, err := journal.Transition(op.OperationID, restartTransition{status: status}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		next := newTestDaemon(t, s.d.homePaths, &s.d.config)
+		getenv := next.getenv
+		next.getenv = func(key string) string {
+			if key == RestartOperationEnvKey {
+				return op.OperationID
+			}
+			return getenv(key)
+		}
+		next.pid = func() int { return 9393 }
+		next.processStartedAt = func(int) (time.Time, error) { return time.Now().UTC(), nil }
+		if err := next.boot(testutil.Context(t)); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := next.Shutdown(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		service, err := next.scheduler()
+		if err != nil {
+			t.Fatal(err)
+		}
+		row, err := service.db.ReadScheduledRestart(ctx, req.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if row.State == "applying" {
+			if err := service.followRestart(ctx, row); err != nil && !errors.Is(err, core.ErrScheduleChanged) {
+				t.Fatal(err)
+			}
+		}
+		end, err := next.ScheduledRestart(ctx, req.ID, scope)
+		if err != nil || end.State != "applied" || signals != 1 || sessions.infos[0].Prompting {
+			t.Fatalf("replacement = %+v, %v", end, err)
+		}
+	})
+	for _, mode := range []string{"new turn", "in flight", "forced undrain", "operator drain", "preflight failure", "restart now", "cancel"} {
+		t.Run("Should fence the stop at "+mode+" (IT-042, IT-044)", func(t *testing.T) {
+			t.Parallel()
+			s, sessions := newScheduleFixture(t)
+			ctx := t.Context()
+			d := s.d
+			d.pid = func() int { return 5151 }
+			signals := 0
+			d.signalProcess = func(int, syscall.Signal) error { signals++; return nil }
+			sessions.infos = []*session.Info{{ID: "s", Prompting: mode == "restart now"}}
+			req, err := d.ScheduleRestart(ctx, compozycontract.ScheduleRestartRequest{Action: "restart"}, scope)
+			if err != nil {
+				t.Fatal(err)
+			}
+			answer := func(value compozycontract.RestartAnswer) {
+				if _, err := d.AnswerScheduledRestart(
+					ctx,
+					req.ID,
+					compozycontract.ScheduledRestartAnswer{Answer: value, Revision: req.Revision},
+					scope,
+				); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode == "restart now" {
+				answer("restart_now")
+			}
+			d.preflightReplacement = func(context.Context, restartPreflightRequest) restartPreflightOutcome {
+				if !d.IsDraining() {
+					t.Fatal("preflight with open admission")
+				}
+				switch mode {
+				case "forced undrain":
+					if err := d.Undrain(ctx); err != nil {
+						t.Fatal(err)
+					}
+					sessions.infos[0].Prompting = true
+				case "new turn":
+					sessions.infos[0].Prompting = true
+				case "in flight":
+					t.Cleanup(admission.Track(&d.admission))
+				case "operator drain":
+					if err := d.Drain(ctx); err != nil {
+						t.Fatal(err)
+					}
+				case "cancel":
+					answer("cancel")
+				case "preflight failure":
+					return restartPreflightOutcome{status: restartPreflightFailed, reason: "invalid settings"}
+				}
+				return restartPreflightOutcome{status: restartPreflightPassed}
+			}
+			if err := s.tick(ctx, d.startedAt); err != nil {
+				t.Fatal(err)
+			}
+			row, err := s.db.ReadScheduledRestart(ctx, req.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode == "restart now" {
+				if signals != 1 || !d.IsDraining() || row.State != "applying" ||
+					!errors.Is(d.Undrain(ctx), admission.ErrCommitted) {
+					t.Fatalf("immediate = %+v, signals %d", row, signals)
+				}
+				return
+			}
+			want := "waiting"
+			if mode == "cancel" {
+				want = "canceled"
+			}
+			if mode == "preflight failure" {
+				want = "failed"
+				if row.Failure != "preflight_failed" {
+					t.Fatalf("failure = %s", row.Failure)
+				}
+			}
+			if signals != 0 || d.IsDraining() != (mode == "operator drain") || row.State != want {
+				t.Fatalf("schedule = %+v, signals %d, gate %v", row, signals, d.IsDraining())
+			}
+		})
+	}
+}
+
+type scheduleAppPlanner struct{ settingsUpdateManager }
+
+func (scheduleAppPlanner) PlanOperation(
+	_ context.Context,
+	actor update.Actor,
+	targets []update.Target,
+	holder update.Holder,
+) (update.OperationRequest, error) {
+	return update.OperationRequest{
+		RequestedBy: actor,
+		Targets:     targets,
+		Holder:      holder,
+		App:         &update.AppOperationState{Phase: update.PhasePending},
+		Deadline:    time.Now().Add(time.Hour),
+	}, nil
+}
+
+func scheduleTransition(
+	t *testing.T,
+	j *update.OperationStore,
+	op *update.Operation,
+	tr update.Transition,
+) *update.Operation {
+	t.Helper()
+	gen := ""
+	if op.Holder != nil {
+		gen = op.Holder.ExecutorGeneration
+	}
+	tr.Actor = update.ActorDaemon
+	next, err := j.Transition(t.Context(), op.ID, gen, op.Revision, tr)
+	if err != nil {
+		t.Fatalf("transition %s to %s: %v", tr.Kind, tr.Phase, err)
+	}
+	return next
+}
+
+func stageScheduleApp(t *testing.T, j *update.OperationStore, op *update.Operation) *update.Operation {
+	t.Helper()
+	op = scheduleTransition(
+		t,
+		j,
+		op,
+		update.Transition{Kind: update.TransitionPhase, Phase: update.PhaseStaged, Target: update.TargetApp},
+	)
+	return scheduleTransition(t, j, op, update.Transition{Kind: update.TransitionWaitForApp, Target: update.TargetApp})
+}
+
+func finishScheduleApp(t *testing.T, j *update.OperationStore, op *update.Operation, holder update.Holder) {
+	t.Helper()
+	op = scheduleTransition(
+		t,
+		j,
+		op,
+		update.Transition{Kind: update.TransitionAcquireLease, Target: update.TargetApp, Holder: &holder},
+	)
+	op = scheduleTransition(t, j, op, update.Transition{Kind: update.TransitionVerifyApp, Target: update.TargetApp})
+	for _, phase := range []update.OperationPhase{update.PhaseApplying, update.PhaseInstallerHandoff, update.PhaseRestarted, update.PhaseVerified} {
+		op = scheduleTransition(
+			t,
+			j,
+			op,
+			update.Transition{Kind: update.TransitionPhase, Target: update.TargetApp, Phase: phase},
+		)
+	}
+}
+
+// A disposable writer dies at a selected durability boundary. No deferred cleanup can publish the missing link.
+func TestScheduledRestartCrashWriter(t *testing.T) {
+	root := os.Getenv("COMPOZY_TEST_SCHEDULE_HOME")
+	if root == "" {
+		return
+	}
+	paths, err := compozyconfig.ResolveHomePathsFrom(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	db, err := globaldb.OpenGlobalDB(ctx, paths.DatabaseFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mode := os.Getenv("COMPOZY_TEST_SCHEDULE_CUT")
+	row, err := db.ReadScheduledRestart(ctx, "")
+	if err != nil || row == nil {
+		t.Fatalf("read schedule: %v", err)
+	}
+	if mode != "waiting" {
+		row.State = "applying"
+		if ok, err := db.AdvanceScheduledRestart(ctx, *row); err != nil || !ok {
+			t.Fatalf("apply: %v", err)
+		}
+		row.Revision++
+		j, err := update.NewOperationStore(paths, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		started, err := procutil.StartedAt(os.Getpid())
+		if err != nil {
+			t.Fatal(err)
+		}
+		holder := update.Holder{
+			PID:                os.Getpid(),
+			PIDStartTime:       started,
+			ExecutorGeneration: "writer",
+			LeaseExpiresAt:     time.Now().Add(time.Minute),
+			Surface:            update.ActorDaemon,
+		}
+		op, err := j.Acquire(
+			ctx,
+			update.OperationRequest{
+				RequestedBy:   update.ActorWeb,
+				Targets:       []update.Target{update.TargetApp},
+				App:           &update.AppOperationState{Phase: update.PhasePending},
+				CorrelationID: row.ID,
+				Holder:        holder,
+				Deadline:      time.Now().Add(time.Hour),
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		op = stageScheduleApp(t, j, op)
+		if mode == "accepted" {
+			row.OperationID = op.ID
+			if ok, err := db.AdvanceScheduledRestart(ctx, *row); err != nil || !ok {
+				t.Fatalf("link: %v", err)
+			}
+		}
+		if mode == "completed" {
+			finishScheduleApp(t, j, op, holder)
+		}
+	}
+	if err := syscall.Kill(os.Getpid(), syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestScheduledUpdateRecovery(t *testing.T) {
+	t.Parallel()
+	for _, cut := range []string{"waiting", "accepted", "unlinked", "completed"} {
+		t.Run("Should recover an app-only update after SIGKILL at "+cut+" (IT-043, IT-044)", func(t *testing.T) {
+			t.Parallel()
+			s, sessions := newScheduleFixture(t)
+			ctx := t.Context()
+			s.manager = scheduleAppPlanner{s.manager}
+			d := s.d
+			pid := d.pid()
+			posts := 0
+			d.startDetached = func(context.Context, detachedStartRequest) (restartProcess, error) {
+				posts++
+				if d.IsDraining() {
+					t.Fatal("app handoff closed admission")
+				}
+				return restartProcessStub{pid: pid}, nil
+			}
+			req, err := d.ScheduleRestart(
+				ctx,
+				compozycontract.ScheduleRestartRequest{
+					Action:  "update",
+					Targets: []compozycontract.SettingsUpdateTarget{"app"},
+				},
+				toolspkg.Scope{Operator: true, AllProfiles: true},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			binary, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			childCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(childCtx, binary, "-test.run=^TestScheduledRestartCrashWriter$")
+			cmd.Env = append(
+				os.Environ(),
+				"COMPOZY_TEST_SCHEDULE_HOME="+d.homePaths.HomeDir,
+				"COMPOZY_TEST_SCHEDULE_CUT="+cut,
+			)
+			out, err := cmd.CombinedOutput()
+			exit, ok := errors.AsType[*exec.ExitError](err)
+			if !ok || childCtx.Err() != nil || exit.Sys().(syscall.WaitStatus).Signal() != syscall.SIGKILL {
+				t.Fatalf("writer: %v %s", err, out)
+			}
+			boot := time.Now().UTC()
+			if cut == "waiting" {
+				sessions.infos = []*session.Info{{ID: "s", Prompting: true}}
+				if err := s.tick(ctx, boot); err != nil || posts != 0 || d.IsDraining() {
+					t.Fatalf("waiting: %d, %v", posts, err)
+				}
+				sessions.infos = nil
+			}
+			if err := s.tick(ctx, boot); err != nil {
+				t.Fatal(err)
+			}
+			j := s.manager.OperationStore()
+			op, err := j.Correlated(ctx, req.ID)
+			if err != nil || op == nil || !slices.Equal(op.Targets, []update.Target{update.TargetApp}) {
+				t.Fatalf("operation = %+v, %v", op, err)
+			}
+			if cut == "waiting" {
+				op = stageScheduleApp(t, j, op)
+			}
+			if cut != "completed" {
+				if err := s.tick(ctx, boot); err != nil {
+					t.Fatal(err)
+				}
+				row, err := s.db.ReadScheduledRestart(ctx, req.ID)
+				if err != nil || row.State != "applying" || row.OperationID != op.ID ||
+					op.Waiting != update.WaitingForApp ||
+					d.IsDraining() {
+					t.Fatalf("staged = %+v, %v", row, err)
+				}
+				holder, err := newDaemonUpdateHolder(d, update.ActorDaemon)
+				if err != nil {
+					t.Fatal(err)
+				}
+				finishScheduleApp(t, j, op, holder)
+			}
+			if err := s.tick(ctx, boot); err != nil {
+				t.Fatal(err)
+			}
+			row, err := s.db.ReadScheduledRestart(ctx, req.ID)
+			want := 0
+			if cut == "waiting" {
+				want = 1
+			}
+			if err != nil || row.State != "applied" || row.OperationID != op.ID ||
+				!slices.Equal(row.Targets, []string{"app"}) ||
+				posts != want ||
+				d.pid() != pid ||
+				d.IsDraining() {
+				t.Fatalf("end = %+v, dispatches %d, err %v", row, posts, err)
+			}
+		})
+	}
+}
+
+func TestScheduledSwapExecutorLoss(t *testing.T) {
+	t.Parallel()
+	for _, phase := range []string{"prepare", "commit"} {
+		t.Run("Should reopen admission after executor loss at "+phase+" (IT-044)", func(t *testing.T) {
+			t.Parallel()
+			s, _ := newScheduleFixture(t)
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, "cat")
+			stdin, err := cmd.StdinPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer stdin.Close()
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if cmd.ProcessState == nil {
+					_ = cmd.Process.Kill()
+					_ = cmd.Wait()
+				}
+			}()
+			start, err := procutil.StartedAt(cmd.Process.Pid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			row, err := s.d.ScheduleRestart(
+				ctx,
+				compozycontract.ScheduleRestartRequest{
+					Action:  "update",
+					Targets: []compozycontract.SettingsUpdateTarget{"runtime"},
+				},
+				toolspkg.Scope{Operator: true, AllProfiles: true},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			holder := update.Holder{
+				PID:                cmd.Process.Pid,
+				PIDStartTime:       start,
+				Surface:            update.ActorDaemon,
+				ExecutorGeneration: "test-swap",
+				LeaseExpiresAt:     time.Now().Add(time.Minute),
+			}
+			j := s.manager.OperationStore()
+			op, err := j.Acquire(
+				ctx,
+				update.OperationRequest{
+					RequestedBy:   update.ActorWeb,
+					Targets:       []update.Target{update.TargetRuntime},
+					Runtime:       &update.RuntimeOperationState{Phase: update.PhasePending},
+					CorrelationID: row.ID,
+					Holder:        holder,
+					Deadline:      time.Now().Add(time.Hour),
+				},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, step := range []update.OperationPhase{update.PhaseDownloading, update.PhaseVerifying} {
+				op = scheduleTransition(
+					t,
+					j,
+					op,
+					update.Transition{Kind: update.TransitionPhase, Target: update.TargetRuntime, Phase: step},
+				)
+			}
+			raw, err := s.db.ReadScheduledRestart(ctx, row.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.recordUpdate(ctx, raw, op); err != nil {
+				t.Fatal(err)
+			}
+			req := update.SwapRequest{
+				OperationID:   op.ID,
+				CorrelationID: row.ID,
+				Generation:    holder.ExecutorGeneration,
+				Step:          "prepare",
+			}
+			if got, err := s.swapStep(ctx, req); err != nil || got != "preflight" || !s.d.IsDraining() {
+				t.Fatalf("prepare = %s, %v", got, err)
+			}
+			req.Step = "commit"
+			stale := req
+			stale.Generation = "old"
+			if _, err := s.swapStep(ctx, stale); !errors.Is(err, update.ErrExecutorFenced) {
+				t.Fatalf("stale = %v", err)
+			}
+			stale = req
+			stale.CorrelationID = "another"
+			if _, err := s.swapStep(ctx, stale); !errors.Is(err, update.ErrExecutorFenced) {
+				t.Fatalf("foreign = %v", err)
+			}
+			if phase == "commit" {
+				for range 2 {
+					if got, err := s.swapStep(ctx, req); err != nil || got != "committed" {
+						t.Fatalf("commit = %s, %v", got, err)
+					}
+				}
+			}
+			if err := cmd.Process.Kill(); err != nil {
+				t.Fatal(err)
+			}
+			if err := cmd.Wait(); err == nil {
+				t.Fatal("expected executor death")
+			}
+			if err := s.tick(ctx, s.d.startedAt); err != nil {
+				t.Fatal(err)
+			}
+			end, err := s.db.ReadScheduledRestart(ctx, row.ID)
+			if err != nil || end.State != "failed" || s.d.IsDraining() {
+				t.Fatalf("end = %+v, %v", end, err)
+			}
+		})
 	}
 }

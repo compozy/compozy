@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/subprocess"
 )
 
 type terminalLaunch struct {
+	previous    *Record
+	worktree    string
 	spec        ProcSpec
 	info        Info
 	origin      Actor
@@ -27,6 +30,7 @@ func (m *Service) launchTerminal(
 	ctx context.Context,
 	launch *terminalLaunch,
 ) (*session, terminalKey, error) {
+	request := launchRequest{Argv: launch.spec.Argv, Env: launch.spec.Env, Shell: !launch.consumerOwned}
 	release, err := m.prepareEnvironment(ctx, launch.info.WS, launch.origin, launch.settings, &launch.spec)
 	if err != nil {
 		releaseWorktreeNow(launch.worktreeRelease)
@@ -36,6 +40,16 @@ func (m *Service) launchTerminal(
 	defer func() {
 		if !transferred {
 			release()
+		}
+	}()
+	record, err := m.reserveRecord(ctx, &launch.info, launch.previous, launch.worktree, request, launch.spec)
+	if err != nil {
+		releaseWorktreeNow(launch.worktreeRelease)
+		return nil, terminalKey{}, err
+	}
+	defer func() {
+		if !transferred {
+			m.failRecord(ctx, record)
 		}
 	}()
 	markTerminalRun(&launch.spec, launch.info.ID, launch.info.Run)
@@ -58,6 +72,7 @@ func (m *Service) launchTerminal(
 		launch.spec.Rows,
 		launch.titlePinned,
 	)
+	item.bindRecord(record)
 	item.activity.integrated = launch.spec.ShellIntegration
 	item.consumerOwned = launch.consumerOwned
 	processRecord, err := m.processRegistration(ctx, item, launch.spec)
@@ -74,6 +89,7 @@ func (m *Service) launchTerminal(
 		profileID:   launch.info.ProfileID,
 		id:          launch.info.ID,
 	}
+	item.activateRecord(ctx)
 	if err := m.insert(key, item); err != nil {
 		cleanupErr := cleanupRegisteredProcess(ctx, proc, processRecord, err)
 		m.releaseWorktreeAfterExit(proc, launch.worktreeRelease)
@@ -85,6 +101,9 @@ func (m *Service) launchTerminal(
 
 // startTerminalProcess keeps open and exec launches on the same actor-bound priority policy.
 func (m *Service) startTerminalProcess(ctx context.Context, actor Actor, spec ProcSpec) (Proc, error) {
+	if m.stopping.Load() {
+		return nil, ErrShuttingDown
+	}
 	spec.Logger = m.logger
 	if actor.IsAgent() {
 		spec.Niceness = m.agentNiceness
@@ -97,6 +116,35 @@ func (m *Service) startTerminalProcess(ctx context.Context, actor Actor, spec Pr
 		subprocess.ApplyLaunchNiceness(m.logger, proc.ProcessGroupID(), m.agentNiceness)
 	}
 	return proc, nil
+}
+
+func (m *Service) startExecProcess(
+	ctx context.Context,
+	request *ExecRequest,
+	info *Info,
+	spec *ProcSpec,
+) (Proc, *credentialDelivery, error) {
+	delivery, err := m.prepareCredentials(ctx, *request, info.ID, spec)
+	if err != nil {
+		return nil, nil, err
+	}
+	if delivery != nil && delivery.request.Err() != nil {
+		delivery.finish(ctx, m, "terminal_start_canceled")
+		delivery.filter.close()
+		return nil, nil, delivery.request.Err()
+	}
+	markTerminalRun(spec, info.ID, info.Run)
+	proc, err := m.startTerminalProcess(ctx, request.Actor, *spec)
+	if err != nil {
+		if delivery != nil {
+			delivery.startFailure(ctx, m, err)
+		}
+		return nil, nil, fmt.Errorf("terminal: start exec %q: %w", info.Shell, err)
+	}
+	if delivery != nil {
+		delivery.receipt.Outcome = credential.Delivered
+	}
+	return proc, delivery, nil
 }
 
 func (m *Service) registerExec(ctx context.Context, item *session, spec ProcSpec, delivery *credentialDelivery) error {

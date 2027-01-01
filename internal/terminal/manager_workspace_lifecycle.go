@@ -16,7 +16,7 @@ type workspaceProducer struct {
 func (m *Service) beginWorkspaceProducer(workspaceID string) (*workspaceProducer, error) {
 	workspaceID = strings.TrimSpace(workspaceID)
 	m.mu.Lock()
-	if m.closing {
+	if m.closing || m.stopping.Load() {
 		m.mu.Unlock()
 		return nil, fmt.Errorf("%s: %w", errorMessageShuttingDown, ErrShuttingDown)
 	}

@@ -143,7 +143,7 @@ type Spec struct {
 	SessionID    string
 	Kind         Kind
 	Description  string
-	Run          int
+	Run          uint16
 	TerminalID   string
 	BrowserTabID string
 	StatusMin    int
@@ -170,7 +170,6 @@ type Monitor struct {
 	SessionID    string    `json:"session_id"`
 	Kind         Kind      `json:"kind"`
 	Description  string    `json:"description"`
-	Run          int       `json:"run,omitzero"`
 	TerminalID   string    `json:"terminal_id,omitempty"`
 	BrowserTabID string    `json:"tab_id,omitempty"`
 	StatusMin    int       `json:"status_min,omitempty"`
@@ -195,7 +194,8 @@ type Monitor struct {
 	TargetScopes []TargetScope  `json:"-"`
 	// Reused marks a Create that returned an already-active identical terminal
 	// monitor instead of registering a duplicate wake. It is not part of the wire shape.
-	Reused bool `json:"-"`
+	Reused bool   `json:"-"`
+	Run    uint16 `json:"run,omitzero"`
 }
 
 // Outcome is what a fired monitor observed.
@@ -220,7 +220,7 @@ func normalizeSpec(spec Spec) (Spec, error) {
 	spec.ProfileID = strings.TrimSpace(spec.ProfileID)
 	spec.SessionID = strings.TrimSpace(spec.SessionID)
 	spec.Description = strings.TrimSpace(spec.Description)
-	if spec.Run < 0 || spec.Run != 0 && spec.Kind != KindTerminal {
+	if spec.Run != 0 && spec.Kind != KindTerminal {
 		return Spec{}, invalid("Only terminal monitors accept a positive run.")
 	}
 	spec.TerminalID = strings.TrimSpace(spec.TerminalID)

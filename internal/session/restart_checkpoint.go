@@ -130,6 +130,9 @@ func (m *Manager) appendRestartEvent(
 			}
 		}
 		m.publishSessionEventByID(ctx, meta.ID, persisted)
+		if eventType == restartSkippedEvent {
+			m.PublishSessionCatalogChanged(ctx, meta.ID)
+		}
 	}
 	return nil
 }
@@ -342,21 +345,18 @@ func ReadShutdownOutcome(ctx context.Context, reader extensionSessionEventReader
 		return result, err
 	}
 	rows, err := reader.Events(ctx, id, store.EventQuery{
-		Types: []string{restartInterruptedEvent, restartSkippedEvent, restartResumedEvent},
-		Limit: 1, Archive: store.EventArchiveUnarchived,
+		Types:         []string{restartInterruptedEvent, restartSkippedEvent, restartResumedEvent},
+		SequenceFloor: previous, Limit: 1, Archive: store.EventArchiveUnarchived,
 	})
 	if err != nil || len(rows) == 0 {
 		return result, err
 	}
 	latest := rows[0]
-	if previous != 0 && latest.Sequence <= previous {
-		return result, nil
-	}
 	if latest.Type == restartInterruptedEvent {
 		// Cancellation can persist the decision before interruption capture.
 		decisions, err := reader.Events(ctx, id, store.EventQuery{
 			TurnID: latest.TurnID, Types: []string{restartResumedEvent, restartSkippedEvent},
-			Limit: 1, Archive: store.EventArchiveUnarchived,
+			SequenceFloor: previous, Limit: 1, Archive: store.EventArchiveUnarchived,
 		})
 		if err != nil {
 			return result, err
@@ -371,7 +371,15 @@ func ReadShutdownOutcome(ctx context.Context, reader extensionSessionEventReader
 		}
 		latest = decisions[0]
 	} else if latest.Sequence <= sequence {
-		return result, nil
+		// A decision between stops can settle the previous shutdown. Only the
+		// current interruption ties a pre-stop decision to this shutdown.
+		interruptions, err := reader.Events(ctx, id, store.EventQuery{
+			Type: restartInterruptedEvent, SequenceFloor: previous, BeforeSequence: sequence,
+			Limit: 1, Archive: store.EventArchiveUnarchived,
+		})
+		if err != nil || len(interruptions) == 0 || interruptions[0].TurnID != latest.TurnID {
+			return result, err
+		}
 	}
 	if latest.Type == restartResumedEvent {
 		result.Continued = true

@@ -44,18 +44,12 @@ func writeAggregateCatalog(cmd *cobra.Command, deps commandDeps, kind string) er
 	headers := []string{cliProjectHeader, cliNameHeader, cliStateHeader}
 	switch kind {
 	case aggregateTerminals:
-		values = terminalInfoQuery()
-		var response contract.TerminalListResponse
-		if err := reader.ReadAggregateCatalog(cmd.Context(), "/api/terminals", values, &response); err != nil {
-			return err
-		}
-		state, err := cmd.Flags().GetString("state")
+		items, err := readAggregateTerminals(cmd, reader)
 		if err != nil {
 			return err
 		}
-		response.Terminals = filterTerminalState(response.Terminals, state)
-		bundle = terminalListBundle(cmd, response.Terminals, deps.now)
-		for _, item := range response.Terminals {
+		bundle = terminalListBundle(cmd, items, deps.now)
+		for _, item := range items {
 			rows = append(rows, []string{label(item.WorkspaceID), item.Title, string(item.State)})
 		}
 	case aggregateWorktrees:
@@ -107,6 +101,18 @@ func writeAggregateCatalog(cmd *cobra.Command, deps commandDeps, kind string) er
 	}
 	bundle.human = func() (string, error) { return renderAggregateTable(kind, headers, rows), nil }
 	return writeCommandOutput(cmd, bundle)
+}
+
+func readAggregateTerminals(cmd *cobra.Command, reader aggregateCatalogClient) ([]contract.TerminalInfoPayload, error) {
+	state, err := cmd.Flags().GetString("state")
+	if err != nil {
+		return nil, err
+	}
+	var response contract.TerminalListResponse
+	if err := reader.ReadAggregateCatalog(cmd.Context(), "/api/terminals", terminalInfoQuery(), &response); err != nil {
+		return nil, err
+	}
+	return filterTerminalState(response.Terminals, state), nil
 }
 
 func renderAggregateTable(kind string, headers []string, rows [][]string) string {

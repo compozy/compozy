@@ -3,6 +3,7 @@ package daemon
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 
 	"github.com/gofrs/flock"
@@ -14,7 +15,7 @@ func stopIntentPath(path string, target Info) string {
 	return fmt.Sprintf("%s.stop-%d-%d", path, target.PID, target.StartedAt.UnixNano())
 }
 
-func HoldStopIntent(path string, target Info) (func(), error) {
+func HoldStopIntent(path string, target Info) (func() error, error) {
 	name := stopIntentPath(path, target)
 	lease := flock.New(name)
 	held, err := lease.TryLock()
@@ -24,9 +25,12 @@ func HoldStopIntent(path string, target Info) (func(), error) {
 	if !held {
 		return nil, errors.New("daemon: stop already in progress")
 	}
-	return func() {
-		_ = lease.Close()
-		_ = os.Remove(name)
+	// Keep the inode stable across retries. Only the next boot retires this instance.
+	return func() error {
+		if err := lease.Close(); err != nil {
+			return fmt.Errorf("daemon: release stop intent %q: %w", name, err)
+		}
+		return nil
 	}, nil
 }
 
@@ -36,9 +40,15 @@ func hasStopIntent(path string, target Info) bool {
 		return false
 	}
 	probe := flock.New(name)
-	acquired, err := probe.TryLock()
-	if acquired {
-		_ = probe.Close()
+	acquired, err := probe.TryRLock()
+	if err != nil {
+		slog.Warn("daemon: inspect stop intent", "path", name, "error", err)
+		return false
 	}
-	return err == nil && !acquired
+	if acquired {
+		if err := probe.Close(); err != nil {
+			slog.Warn("daemon: release stop intent probe", "path", name, "error", err)
+		}
+	}
+	return !acquired
 }

@@ -274,6 +274,10 @@ func (e *entry) sameWatch(candidate *entry) bool {
 	if e.terminalKey == "" && e.sessionKey == "" {
 		return false
 	}
+	return e.sameCondition(candidate)
+}
+
+func (e *entry) sameCondition(candidate *entry) bool {
 	return e.state.Run == candidate.state.Run && e.terminalKey == candidate.terminalKey &&
 		e.sessionKey == candidate.sessionKey &&
 		e.state.Until == candidate.state.Until &&

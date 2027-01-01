@@ -285,11 +285,42 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 		}
 	})
 	for _, tc := range []struct {
-		name, reason, wantRefusal string
-		skipFirst                 bool
+		name          string
+		order         []string
+		reason        string
+		wantRefusal   string
+		wantContinued bool
 	}{
-		{name: "Should retain a cancellation recorded before interruption capture", reason: "turn_canceled", wantRefusal: "turn_canceled", skipFirst: true},
-		{name: "Should count a turn completed during shutdown as settled", reason: "turn_completed"},
+		{
+			name:   "Should retain a cancellation recorded before interruption capture",
+			order:  []string{restartSkippedEvent, restartInterruptedEvent, EventTypeSessionStopped},
+			reason: "turn_canceled", wantRefusal: "turn_canceled",
+		},
+		{
+			name:   "Should retain a cancellation between interruption and stop",
+			order:  []string{restartInterruptedEvent, restartSkippedEvent, EventTypeSessionStopped},
+			reason: "turn_canceled", wantRefusal: "turn_canceled",
+		},
+		{
+			name:          "Should retain a continuation between interruption and stop",
+			order:         []string{restartInterruptedEvent, restartResumedEvent, EventTypeSessionStopped},
+			wantContinued: true,
+		},
+		{
+			name:   "Should exclude a previous boot refusal from the next idle stop",
+			order:  []string{restartInterruptedEvent, EventTypeSessionStopped, restartSkippedEvent},
+			reason: "turn_canceled", wantRefusal: "turn_canceled",
+		},
+		{
+			name:          "Should exclude a previous boot continuation from the next idle stop",
+			order:         []string{restartInterruptedEvent, EventTypeSessionStopped, restartResumedEvent},
+			wantContinued: true,
+		},
+		{
+			name:   "Should count a turn completed during shutdown as settled",
+			order:  []string{restartInterruptedEvent, EventTypeSessionStopped, restartSkippedEvent},
+			reason: "turn_completed",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -299,33 +330,26 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 			active := createSession(t, h)
 			meta := active.Meta()
 			checkpoint := restartCheckpointFromMeta(&meta, "shutdown-turn")
-			skip := func() {
-				t.Helper()
-				err := h.manager.skipRestartContinuation(ctx, &meta, checkpoint, tc.reason)
-				if !errors.Is(err, ErrRestartContinuationSkipped) {
-					t.Fatal(err)
+			for _, eventType := range tc.order {
+				switch eventType {
+				case EventTypeSessionStopped:
+					if err := h.manager.StopWithCause(ctx, active.ID, CauseShutdown, "restart"); err != nil {
+						t.Fatal(err)
+					}
+				case restartSkippedEvent:
+					err := h.manager.skipRestartContinuation(ctx, &meta, checkpoint, tc.reason)
+					if !errors.Is(err, ErrRestartContinuationSkipped) {
+						t.Fatal(err)
+					}
+				default:
+					if err := h.manager.appendRestartEvent(ctx, &meta, eventType, checkpoint, eventType); err != nil {
+						t.Fatal(err)
+					}
 				}
 			}
-			if tc.skipFirst {
-				skip()
-			}
-			if err := h.manager.appendRestartEvent(
-				ctx,
-				&meta,
-				restartInterruptedEvent,
-				checkpoint,
-				"Interrupted",
-			); err != nil {
-				t.Fatal(err)
-			}
-			if err := h.manager.StopWithCause(ctx, active.ID, CauseShutdown, "restart"); err != nil {
-				t.Fatal(err)
-			}
-			if !tc.skipFirst {
-				skip()
-			}
 			outcome, err := ReadShutdownOutcome(ctx, h.manager, active.ID)
-			if err != nil || outcome.Pending || outcome.Continued || outcome.Refusal != tc.wantRefusal ||
+			if err != nil || outcome.Pending || outcome.Continued != tc.wantContinued ||
+				outcome.Refusal != tc.wantRefusal ||
 				outcome.StopID == "" {
 				t.Fatalf("shutdown outcome = %+v, %v", outcome, err)
 			}
@@ -397,16 +421,21 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 		if err != nil || !pending {
 			t.Fatalf("pending = %t, %v", pending, err)
 		}
-		if err := h.manager.skipRestartContinuation(
-			ctx,
-			&meta,
-			checkpoint,
-			"binding_changed",
-		); !errors.Is(
-			err,
-			ErrRestartContinuationSkipped,
-		) {
-			t.Fatal(err)
+		var changes atomic.Int32
+		h.manager.SetExtensionSessionCatalogObserver(func(event CatalogEvent) {
+			if event.SessionID == child.ID && event.ActivityOnly {
+				changes.Add(1)
+			}
+		})
+		defer h.manager.SetExtensionSessionCatalogObserver(nil)
+		for range 2 {
+			err := h.manager.skipRestartContinuation(ctx, &meta, checkpoint, "binding_changed")
+			if !errors.Is(err, ErrRestartContinuationSkipped) {
+				t.Fatal(err)
+			}
+		}
+		if got := changes.Load(); got != 1 {
+			t.Fatalf("catalog changes for one refusal = %d, want 1", got)
 		}
 		for range 2 {
 			if err := h.manager.recoverSpawnShutdownWakes(ctx, []*Info{stopped}); err != nil {

@@ -488,6 +488,23 @@ func TestRestartProgressLines(t *testing.T) {
 }
 
 func TestUpdateErrorLanguage(t *testing.T) {
+	t.Run("Should translate schedule failures and preserve machine codes", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		for code, want := range map[string]string{
+			"preflight_failed": "verificação de inicialização",
+			"restart_failed":   "reiniciar o daemon",
+			"update_failed":    "atualização falhou",
+			"unknown":          "operação agendada não foi concluída",
+		} {
+			if got := scheduleFailureText(OutputHuman, code); !strings.Contains(got, want) {
+				t.Fatalf("human failure for %q = %q", code, got)
+			}
+			if got := scheduleFailureText(OutputToon, code); got != code {
+				t.Fatalf("machine failure for %q = %q", code, got)
+			}
+		}
+	})
+
 	t.Run("Should explain incompatible update flags before contacting the daemon", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		deps := newTestDeps(t, &stubClient{})
@@ -523,7 +540,7 @@ func TestUpdateErrorLanguage(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		err := updateRecoveryError("pending", "Runtime update recovery failed.", true)
 		if got, ok := renderHumanExecutionError(err); !ok || !strings.Contains(got, "pending Execute") ||
-			!strings.Contains(got, "compozy daemon stop && compozy daemon start") {
+			!strings.Contains(got, "compozy daemon restart") {
 			t.Fatalf("restart hint = %q", got)
 		}
 	})
@@ -1267,7 +1284,7 @@ func TestRecoveredUpdateOutcome(t *testing.T) {
 		wantErr     bool
 	}{
 		{name: "Should report the successful recovering executor", phase: compozyupdate.PhaseFinalized, restarted: true, wantStatus: compozyupdate.StatusUpdated, wantMessage: "no manual daemon restart"},
-		{name: "Should report recovery failure and manual restart", phase: compozyupdate.PhaseFailed, wantStatus: compozyupdate.StatusFailed, wantMessage: "compozy daemon stop && compozy daemon start", wantErr: true},
+		{name: "Should report recovery failure and manual restart", phase: compozyupdate.PhaseFailed, wantStatus: compozyupdate.StatusFailed, wantMessage: "compozy daemon restart", wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -1561,11 +1578,26 @@ func TestFencedUpdateCommand(t *testing.T) {
 				t.Fatal(err)
 			}
 			if record.Status != compozyupdate.StatusFailed ||
-				!strings.Contains(record.Runtime.Message, "compozy daemon stop && compozy daemon start") {
+				!strings.Contains(record.Runtime.Message, "compozy daemon restart") {
 				t.Fatalf("recovered output = %#v", record)
 			}
 		})
 	}
+}
+
+func scheduledAppDeps(t *testing.T, server *httptest.Server) commandDeps {
+	t.Helper()
+	deps := newTestDeps(t, testDaemonHTTPClient(t, server))
+	deps.newUpdateManager = func(compozyconfig.HomePaths) (updateManager, error) {
+		return stubUpdateManager{
+			checkAllFn: func(context.Context, compozyupdate.CheckOptions) (compozyupdate.MultiState, *compozyupdate.Release, error) {
+				return compozyupdate.MultiState{
+					App: &compozyupdate.AppTrackState{Status: compozyupdate.StatusAvailable},
+				}, nil, nil
+			},
+		}, nil
+	}
+	return deps
 }
 
 func TestWhenIdleCommandContract(t *testing.T) {
@@ -1596,16 +1628,9 @@ func TestWhenIdleCommandContract(t *testing.T) {
 			http.NotFound(w, r)
 		}))
 		t.Cleanup(server.Close)
-		client := testDaemonHTTPClient(t, server)
-		for _, action := range []string{"restart", "update"} {
-			cmd := newDaemonRestartCommand(newTestDeps(t, &stubClient{}))
-			cmd.SetContext(t.Context())
-			err := createSchedule(
-				cmd,
-				client,
-				contract.ScheduleRestartRequest{Action: contract.ScheduledRestartAction(action)},
-				false,
-			)
+		deps := scheduledAppDeps(t, server)
+		for _, args := range [][]string{{"daemon", "restart", "--when-idle"}, {"update", "--when-idle"}} {
+			_, _, err := executeRootCommand(t, deps, args...)
 			if err == nil || !strings.Contains(err.Error(), "when_idle_unsupported") {
 				t.Fatalf("old daemon = %v", err)
 			}

@@ -14,7 +14,6 @@ import (
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/store"
 	terminalpty "github.com/compozy/compozy/internal/terminal/pty"
-	"github.com/compozy/compozy/internal/toolruntime"
 )
 
 const (
@@ -42,6 +41,7 @@ type tombstone struct {
 
 // Service is the daemon-owned terminal domain authority.
 type Service struct {
+	continuity
 	credentials          CredentialLeaser
 	credentialUses       int
 	credentialsIdle      chan struct{}
@@ -158,6 +158,9 @@ func (m *Service) Handle(ctx context.Context, workspaceID, profileID string, id 
 		return nil, err
 	}
 	session, err := m.lookup(terminalKey{workspaceID: workspaceID, profileID: profileID, id: id})
+	if err != nil && m.records != nil && errors.Is(err, ErrNotFound) {
+		return m.endedHandle(ctx, RunRef{ID: id, WorkspaceID: terminalWorkspaceID(workspaceID), ProfileID: profileID})
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -187,6 +190,18 @@ func (m *Service) List(ctx context.Context, workspaceID string, scope store.Read
 		}
 	}
 	m.mu.RUnlock()
+	items, err := m.appendEnded(
+		ctx,
+		items,
+		RecordScope{
+			WorkspaceID: terminalWorkspaceID(workspaceID),
+			ProfileID:   scope.ProfileID,
+			AllProfiles: scope.AllProfiles,
+		},
+	)
+	if err != nil {
+		return nil, err
+	}
 	slices.SortFunc(items, func(left, right Info) int {
 		if left.CreatedAt.Equal(right.CreatedAt) {
 			return strings.Compare(string(left.ID), string(right.ID))
@@ -242,6 +257,13 @@ func (m *Service) Close(
 ) (*Exit, error) {
 	key := terminalKey{workspaceID: workspaceID, profileID: actor.ProfileID, id: id}
 	session, err := m.lookup(key)
+	if errors.Is(err, ErrNotFound) && m.records != nil {
+		return nil, m.Dismiss(
+			ctx,
+			RunRef{ID: id, WorkspaceID: workspaceID, ProfileID: actor.ProfileID, Run: max(actor.TerminalRun, 1)},
+			actor,
+		)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -381,6 +403,7 @@ func (m *Service) Shutdown(ctx context.Context) error {
 	drainCtx, cancelDrain := boundedCleanupContext(ctx, defaultTerminalShutdownTimeout)
 	go func() {
 		defer cancelDrain()
+		m.CaptureRestart(drainCtx, SystemStopped)
 		m.drain(drainCtx, reaperStop)
 	}()
 	return m.waitForShutdown(ctx, done)
@@ -456,42 +479,4 @@ func (m *Service) admit(ctx context.Context, _ string, actor Actor) error {
 		return m.profiles.EnsureAvailableID(ctx, actor.ProfileID)
 	}
 	return nil
-}
-
-func (m *Service) processRegistration(
-	ctx context.Context,
-	item *session,
-	spec ProcSpec,
-) (processCheckpoint, error) {
-	if m.registerProcess == nil {
-		return nil, nil
-	}
-	info := item.Info()
-	origin := item.origin
-	handle, err := m.registerProcess(ctx, toolruntime.RegisterConfig{
-		Source: toolruntime.ProcessSourceTerminal,
-		Owner: toolruntime.ProcessOwner{
-			SessionID:           origin.SessionID,
-			RunID:               origin.RunID,
-			Generation:          origin.Generation,
-			TerminalKernelToken: processToken(item.proc), TerminalRun: info.Run, TerminalID: string(info.ID),
-		},
-		PID:            item.proc.PID(),
-		ProcessGroupID: item.proc.ProcessGroupID(),
-		Command:        spec.Argv[0],
-		Args:           append([]string(nil), spec.Argv[1:]...),
-		Cwd:            spec.Cwd,
-		StartedAt:      item.proc.StartedAt(),
-		Detached:       !item.consumerOwned,
-		Interrupt: func(interruptCtx context.Context, _ toolruntime.ProcessRecord) error {
-			_, interruptErr := item.close(interruptCtx, SignalHUP, "runtime_interrupt", Actor{
-				Kind: ActorKindSystem, ID: "toolruntime", ProfileID: info.ProfileID,
-			})
-			return interruptErr
-		},
-	})
-	if err != nil {
-		return nil, fmt.Errorf("terminal: register process %q: %w", info.ID, err)
-	}
-	return handle, nil
 }

@@ -303,6 +303,7 @@ type Daemon struct {
 	restartBootID    string
 	config           compozyconfig.Config
 	admission        admission.Gate
+	typing           typingBudget
 	localComputers   atomic.Pointer[compozyconfig.ComputersConfig]
 	readiness        readinessTracker
 	keepAwakeActive  atomic.Bool

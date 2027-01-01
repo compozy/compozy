@@ -302,6 +302,7 @@ func (row *sessionInfoRow) destinations() []any {
 		&row.session.StopVerificationFailed,
 		&row.stopDetail,
 		&row.interruption,
+		&row.session.WaitingForQuota,
 		&row.failureKind,
 		&row.failureSummary,
 		&row.crashBundlePath,

@@ -585,6 +585,50 @@ func TestNativeTerminalBodiesShouldEnforceScopeAndUntrustedResults(
 		req.Generation = scope.Generation
 		return req
 	}
+	t.Run("Should fence writes, waits and signals from the previous run [UT-011]", func(t *testing.T) {
+		watcher := &monitorTerminalWatcher{terminals: func() terminalpkg.Manager { return manager }}
+		spec := monitorpkg.Spec{
+			Kind:        monitorpkg.KindTerminal,
+			WorkspaceID: scope.WorkspaceID,
+			ProfileID:   scope.ProfileID,
+			TerminalID:  string(handle.info.ID),
+		}
+		if _, err := watcher.WatchTerminal(t.Context(), &spec); err != nil {
+			t.Fatalf("first run monitor: %v", err)
+		}
+		handle.info.Run = 2
+		if _, err := watcher.WatchTerminal(t.Context(), &spec); err == nil {
+			t.Fatal("monitor followed the stale run")
+		} else {
+			failure, ok := errors.AsType[*toolspkg.ToolError](monitorToolError(toolspkg.ToolIDMonitorCreate, err))
+			if !ok || failure.Code != toolspkg.ErrorCode(terminalpkg.ErrorCodeRunChanged) {
+				t.Fatalf("monitor: %v", err)
+			}
+		}
+		defer func() { handle.info.Run = 0 }()
+		for _, tc := range []struct {
+			id    toolspkg.ToolID
+			call  func(context.Context, toolspkg.Scope, toolspkg.CallRequest) (toolspkg.ToolResult, error)
+			input string
+		}{
+			{toolspkg.ToolIDTerminalWrite, adapter.terminalWrite, `{"terminal_id":"term-aaaaaaaaaaaa","data":"test"}`},
+			{toolspkg.ToolIDTerminalSignal, adapter.terminalSignal, `{"terminal_id":"term-aaaaaaaaaaaa","signal":"INT"}`},
+			{toolspkg.ToolIDTerminalWait, adapter.terminalWait, `{"terminal_id":"term-aaaaaaaaaaaa","until":"exit","timeout_ms":1000}`},
+		} {
+			_, err := tc.call(
+				t.Context(),
+				scope,
+				normalizedRequest(toolspkg.CallRequest{ToolID: tc.id, Input: json.RawMessage(tc.input)}),
+			)
+			typed, ok := errors.AsType[*toolspkg.ToolError](err)
+			if !ok || !slices.Contains(typed.ReasonCodes, toolspkg.ReasonCode(terminalpkg.ErrorCodeRunChanged)) {
+				t.Fatalf("%s error = %v", tc.id, err)
+			}
+		}
+		if handle.writeCalls != 0 || handle.signal != "" || handle.condition.Until != "" {
+			t.Fatal("a stale request reached the process")
+		}
+	})
 	registry := newDaemonNativeRegistry(t, adapter.deps, nativeApproveAllPolicyInputs())
 	_, err := registry.Call(t.Context(), scope, toolspkg.CallRequest{
 		ToolID: toolspkg.ToolIDTerminalWrite,
