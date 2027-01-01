@@ -19,8 +19,10 @@ func (m *Manager) interruptions() interruptionStore {
 	if repo, ok := m.inputQueueStore.(interruptionStore); ok {
 		return repo
 	}
-	repo, _ := m.sessionCatalog.(interruptionStore)
-	return repo
+	if repo, ok := m.sessionCatalog.(interruptionStore); ok {
+		return repo
+	}
+	return nil
 }
 
 func interruptionID(sessionID, turnID string) string {
@@ -36,25 +38,25 @@ func (m *Manager) interruptionUpdate(
 		at = m.now()
 	}
 	row := store.SessionInterruption{ID: interruptionID(meta.ID, cp.TurnID), SessionID: meta.ID, TurnID: cp.TurnID,
-		InterruptedAt: store.FormatTimestamp(at), State: "held", Reason: publicRestartReason(cp.Reason)}
+		InterruptedAt: store.FormatTimestamp(at), State: store.InterruptionHeld, Reason: publicRestartReason(cp.Reason)}
 	if !m.daemonShuttingDown() {
 		row.RestartID = m.restartBoot.id
 		if m.restartBoot.stopped(at) {
-			row.Reason = "operator_stop"
+			row.Reason = store.RestartOperatorStop
 		} else if m.restartBoot.paused && row.Reason == "" {
-			row.Reason = "crash_loop"
+			row.Reason = restartCrashLoopReason
 		}
 	}
 	switch cp.Reason {
-	case "turn_completed", "completed":
-		row.State, row.Reason = "closed", "completed"
-	case "turn_canceled", "canceled":
-		row.State, row.Reason = "closed", "canceled"
+	case restartTurnCompletedReason, "completed":
+		row.State, row.Reason = store.InterruptionClosed, "completed"
+	case restartTurnCanceledReason, restartCanceledReason:
+		row.State, row.Reason = store.InterruptionClosed, restartCanceledReason
 	case restartSupersededReason:
-		row.State, row.Reason = "closed", restartSupersededReason
+		row.State, row.Reason = store.InterruptionClosed, restartSupersededReason
 	default:
 		if row.Reason != "" {
-			row.State = "needs_you"
+			row.State = store.InterruptionNeedsYou
 		}
 	}
 	return store.InterruptionUpdate{
@@ -85,7 +87,7 @@ func (m *Manager) projectRestartEvent(
 		}
 		u.QuestionID = row.QuestionID
 	}
-	if cp.Reason == "pending_interaction" && m.attentionStore != nil {
+	if cp.Reason == restartPendingInteractionReason && m.attentionStore != nil {
 		pending, err := m.PendingInteractions(
 			ctx,
 			meta.ID,
@@ -94,11 +96,8 @@ func (m *Manager) projectRestartEvent(
 		if err != nil {
 			return err
 		}
-		for _, p := range pending {
-			if p.Kind == store.PendingInteractionKindClarify && (p.TurnID == "" || p.TurnID == cp.TurnID) {
-				u.State, u.QuestionID = "asking", p.InteractionID
-				break
-			}
+		if questionID := restartBlockingQuestion(pending, cp.TurnID); questionID != "" {
+			u.State, u.QuestionID = store.InterruptionAsking, questionID
 		}
 	}
 	if err := repo.ProjectInterruption(ctx, u); err != nil {
@@ -123,7 +122,7 @@ func (m *Manager) checkedInterruption(ctx context.Context, id string, resume boo
 		return nil, nil
 	}
 	row, err := repo.SessionInterruption(ctx, id, "")
-	if err != nil || row == nil || row.State != "unchecked" {
+	if err != nil || row == nil || row.State != store.InterruptionUnchecked {
 		return row, err
 	}
 	if err := m.checkUpgradeInterruption(ctx, repo, row, resume); err != nil {
@@ -156,19 +155,19 @@ func (m *Manager) checkUpgradeInterruption(
 		return m.releaseUnchecked(ctx, repo, &meta, u)
 	}
 	if u.StopReason == store.StopUserCanceled {
-		cp.Reason = "operator_stop"
+		cp.Reason = store.RestartOperatorStop
 	} else if err := m.restoreUpgradeRefusal(ctx, meta.ID, &cp); err != nil {
 		return err
 	}
 	u = m.interruptionUpdate(&meta, cp)
 	u.UncheckedID = row.ID
-	if u.State == "held" {
+	if u.State == store.InterruptionHeld {
 		reason, err := m.restartSkipReason(ctx, &meta, cp)
 		if err != nil {
 			return err
 		}
 		if reason != "" {
-			u.State, u.Reason = "needs_you", publicRestartReason(reason)
+			u.State, u.Reason = store.InterruptionNeedsYou, publicRestartReason(reason)
 		}
 	}
 	if err := repo.ProjectInterruption(ctx, u); err != nil {
@@ -179,7 +178,7 @@ func (m *Manager) checkUpgradeInterruption(
 		return err
 	}
 	m.publishRestartChange(&meta)
-	if resume && current.State == "held" && !m.restartBoot.at.IsZero() {
+	if resume && current.State == store.InterruptionHeld && !m.restartBoot.at.IsZero() {
 		_, err := m.ResumeInterruptedSession(ctx, meta.ID)
 		if !errors.Is(err, ErrRestartContinuationSkipped) {
 			return err
@@ -227,7 +226,7 @@ func (m *Manager) interruptedCheckpoint(
 		return cp, false, err
 	}
 	cp, _, err = m.qualifyPendingRestart(ctx, meta, cp)
-	return cp, cp.Reason != "turn_completed" && cp.Reason != restartSupersededReason, err
+	return cp, cp.Reason != restartTurnCompletedReason && cp.Reason != restartSupersededReason, err
 }
 
 func (m *Manager) RunInterruptionUpgrade(ctx context.Context) error {
@@ -253,7 +252,7 @@ func (m *Manager) RunInterruptionUpgrade(ctx context.Context) error {
 			return nil
 		}
 		next, err := repo.SessionInterruption(ctx, rows[0].SessionID, "")
-		if err != nil || next != nil && next.State == "unchecked" {
+		if err != nil || next != nil && next.State == store.InterruptionUnchecked {
 			return err
 		}
 	}
@@ -286,7 +285,7 @@ func (m *Manager) recordContinuedTurn(ctx context.Context, meta *store.SessionMe
 		return nil
 	}
 	row, err := repo.SessionInterruption(ctx, meta.ID, id)
-	if err != nil || row == nil || row.State != "continued" || row.InputID != inputID {
+	if err != nil || row == nil || row.State != store.InterruptionContinued || row.InputID != inputID {
 		return err
 	}
 	rows, err := m.Events(

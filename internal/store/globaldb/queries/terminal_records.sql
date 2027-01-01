@@ -22,7 +22,8 @@ WHERE terminal_id = ? AND run = ? AND state = 'launching';
 
 -- name: GrowTerminalSequence :execrows
 UPDATE terminal_records SET seq_limit = sqlc.arg(new_limit)
-WHERE terminal_id = ? AND run = ? AND state = 'live' AND seq_limit = sqlc.arg(old_limit);
+WHERE terminal_id = sqlc.arg(terminal_id) AND run = sqlc.arg(run)
+    AND state = 'live' AND seq_limit = sqlc.arg(old_limit);
 
 -- name: FailTerminalStart :execrows
 UPDATE terminal_records SET state = 'ended', end_reason = 'did_not_start', ended_at = ?
@@ -36,9 +37,11 @@ WHERE state IN ('launching', 'live') AND (instance_id = sqlc.arg(instance_id) OR
 RETURNING terminal_id, workspace_id, profile_id, run;
 
 -- name: SaveTerminalOutputTail :execrows
-UPDATE terminal_records SET output_tail = ?, output_clipped = ?, output_state = ?, last_seq = ?,
+UPDATE terminal_records SET output_tail = sqlc.arg(output_tail), output_clipped = sqlc.arg(output_clipped),
+    output_state = sqlc.arg(output_state), last_seq = sqlc.arg(last_seq),
     cwd = CASE WHEN sqlc.arg(directory) = '' THEN cwd ELSE sqlc.arg(directory) END
-WHERE terminal_id = ? AND run = ? AND state = 'ended' AND output_run = run;
+WHERE terminal_id = sqlc.arg(terminal_id) AND run = sqlc.arg(run)
+    AND state = 'ended' AND output_run = run;
 
 -- name: ListEndedTerminalRecords :many
 SELECT terminal_id, run, state, workspace_id, profile_id, session_id, home_session_id, worktree_id,

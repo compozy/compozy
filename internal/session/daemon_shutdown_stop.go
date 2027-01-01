@@ -219,7 +219,7 @@ func daemonShutdownCaptureReason(restart bool) string {
 	if restart {
 		return ""
 	}
-	return "daemon_stopped_by_user"
+	return restartUserStopReason
 }
 
 // daemonShutdownCaptureAttempts bounds retries of a transient checkpoint write before the turn ends.

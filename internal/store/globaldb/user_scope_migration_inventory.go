@@ -28,6 +28,9 @@ var userScopeMigrationInventory = []string{
 	"forge_pull_requests",
 	"worktree_exit_ops",
 	"session_work_links",
+	// Restart records keep the workspace identity established before migration 00294.
+	"session_interruptions",
+	"daemon_restart_items",
 	"session_health",
 	// Checkout rewind recovery is created after the User-scope migration and keeps its workspace reference.
 	"checkout_rewind_recovery",
@@ -36,6 +39,7 @@ var userScopeMigrationInventory = []string{
 	"session_label_state",
 	"session_process_observations",
 	"session_monitors",
+	"terminal_records",
 	"session_derivations",
 	"session_moves",
 	"session_profile_moves",

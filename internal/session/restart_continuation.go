@@ -253,11 +253,11 @@ func (m *Manager) requireUnboundInstanceRestart(ctx context.Context, meta *store
 		return err
 	}
 	if err := m.requireSessionUnarchived(ctx, meta.WorkspaceID, meta.ID); err != nil {
-		return &MonitorOwnerIneligibleError{Reason: "archived"}
+		return &MonitorOwnerIneligibleError{Reason: restartArchivedReason}
 	}
 	workspace, err := m.resolveResumeWorkspace(ctx, meta)
 	if err != nil {
-		return &MonitorOwnerIneligibleError{Reason: "workspace_unavailable"}
+		return &MonitorOwnerIneligibleError{Reason: restartWorkspaceUnavailableReason}
 	}
 	if !workspace.Config.Session.Restart.AutoContinue {
 		return &MonitorOwnerIneligibleError{Reason: restartDisabledReason}

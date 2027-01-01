@@ -109,21 +109,21 @@ func (g *SessionRepo) ProjectInterruption(ctx context.Context, u store.Interrupt
 		if err != nil || n == 0 {
 			return err
 		}
-		if u.State == "needs_you" && (previous.State != u.State || previous.Reason != u.Reason) {
+		if u.State == store.InterruptionNeedsYou && (previous.State != u.State || previous.Reason != u.Reason) {
 			if err := markInterruptionAttention(ctx, q, u.SessionID, now); err != nil {
 				return err
 			}
 		}
-		if u.State == "closed" {
+		if u.State == store.InterruptionClosed {
 			return updateInterruptionItem(ctx, q, previous, "ended", u.Reason, now)
 		}
 		row, err := q.GetOpenSessionInterruption(ctx, u.SessionID)
 		if err != nil {
 			return err
 		}
-		outcome := "pending"
-		if row.State == "needs_you" || row.State == "asking" {
-			outcome = "needs_you"
+		outcome := store.RestartItemPending
+		if row.State == store.InterruptionNeedsYou || row.State == store.InterruptionAsking {
+			outcome = store.InterruptionNeedsYou
 		}
 		return updateInterruptionItem(ctx, q, row, outcome, row.Reason, now)
 	})
@@ -155,7 +155,7 @@ func updateInterruptionItem(
 	}
 	return q.PutDaemonRestartItem(ctx, sqlcgen.PutDaemonRestartItemParams{
 		RestartID:   row.RestartID,
-		Kind:        "turn",
+		Kind:        store.RestartItemTurn,
 		ItemID:      row.TurnID,
 		SessionID:   row.SessionID,
 		WorkspaceID: row.WorkspaceID,
@@ -170,7 +170,7 @@ func claimInterruptionInput(
 	ctx context.Context,
 	exec globalSQLExecutor,
 	claim *store.InterruptionAdmission,
-	entry store.SessionInputQueueEntry,
+	entry *store.SessionInputQueueEntry,
 	now time.Time,
 ) error {
 	q := sqlcgen.New(exec)
@@ -181,7 +181,7 @@ func claimInterruptionInput(
 	if err != nil {
 		return err
 	}
-	if row.ID != claim.ID || (row.State == "asking" && claim.Question == nil) {
+	if row.ID != claim.ID || (row.State == store.InterruptionAsking && claim.Question == nil) {
 		return store.ErrStaleInterruption
 	}
 	if claim.Question != nil {
@@ -228,7 +228,7 @@ func supersedeInterruption(ctx context.Context, exec globalSQLExecutor, sessionI
 		return err
 	}
 	stamp := store.FormatTimestamp(now)
-	if row.State == "claimed" {
+	if row.State == store.InterruptionClaimed {
 		entry, err := getSessionInputQueueEntry(ctx, exec, sessionID, row.InputID)
 		if err != nil {
 			return err
@@ -275,9 +275,9 @@ func finishInterruptionInput(
 	exec globalSQLExecutor,
 	sessionID, inputID, status, now string,
 ) error {
-	state, reason := "continued", ""
+	state, reason := store.InterruptionContinued, ""
 	if status == store.SessionInputQueueStatusFailed {
-		state, reason = "needs_you", "continuation_failed"
+		state, reason = store.InterruptionNeedsYou, "continuation_failed"
 	}
 	q := sqlcgen.New(exec)
 	row, err := q.FinishInterruptionInput(ctx, sqlcgen.FinishInterruptionInputParams{
@@ -289,7 +289,7 @@ func finishInterruptionInput(
 	if err != nil {
 		return err
 	}
-	if state == "needs_you" {
+	if state == store.InterruptionNeedsYou {
 		if err := markInterruptionAttention(ctx, q, sessionID, now); err != nil {
 			return err
 		}
@@ -300,7 +300,7 @@ func finishInterruptionInput(
 // An Act keeps its job receipt. The replacement input and the open interruption
 // must change in the transaction that binds that receipt.
 func claimActInterruption(ctx context.Context, exec globalSQLExecutor, turn string,
-	entry store.SessionInputQueueEntry, now time.Time,
+	entry *store.SessionInputQueueEntry, now time.Time,
 ) error {
 	row, err := sqlcgen.New(exec).GetOpenSessionInterruption(ctx, entry.SessionID)
 	if errors.Is(err, sql.ErrNoRows) {

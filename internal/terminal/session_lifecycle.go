@@ -24,6 +24,7 @@ func (s *session) waitProcess(outputDone <-chan struct{}) {
 	select {
 	case <-outputDone:
 	case <-time.After(outputDrainGrace):
+		s.drainExpired.Store(true)
 		if err := s.proc.Close(); err != nil {
 			s.manager.logger.Debug("terminal: close output after wait", "terminal_id", s.info.ID, "error", err)
 		}
@@ -199,10 +200,13 @@ func (s *session) closeWith(
 }
 
 func (s *session) checkpointInterrupt(ctx context.Context, reason string) {
-	if s.processRecord == nil {
+	s.mu.RLock()
+	record := s.processRecord
+	s.mu.RUnlock()
+	if record == nil {
 		return
 	}
-	if err := s.processRecord.Checkpoint(ctx, toolruntime.ProcessCheckpoint{
+	if err := record.Checkpoint(ctx, toolruntime.ProcessCheckpoint{
 		State: toolruntime.ProcessStateInterrupting, Error: reason,
 	}); err != nil {
 		s.manager.logger.Warn("terminal: checkpoint interrupt", "terminal_id", s.info.ID, "error", err)
