@@ -77,7 +77,7 @@ func (s *daemonLoopAPIService) Handle(
 	if goalCommandChangesToolState(verb) {
 		defer s.notifyGoalToolsChanged()
 	}
-	return s.dispatchSessionGoalControl(ctx, workspaceID, sessionID, command, runtime, actor)
+	return s.routeInstanceGoal(ctx, workspaceID, sessionID, caller, command, runtime, actor)
 }
 
 func (s *daemonLoopAPIService) dispatchSessionGoalControl(
@@ -86,7 +86,7 @@ func (s *daemonLoopAPIService) dispatchSessionGoalControl(
 ) (session.GoalDispatchDecision, error) {
 	switch strings.TrimSpace(command.Verb) {
 	case session.GoalCommandVerbSet:
-		return s.startSessionGoal(ctx, workspaceID, sessionID, command.Objective, runtime, actor)
+		return s.startSessionGoal(ctx, workspaceID, sessionID, command.Objective, runtime, actor, nil)
 	case session.GoalCommandVerbReplace:
 		return s.replaceSessionGoal(
 			ctx,
@@ -95,7 +95,7 @@ func (s *daemonLoopAPIService) dispatchSessionGoalControl(
 			command.ExpectedRunID,
 			command.Objective,
 			runtime,
-			actor,
+			actor, nil,
 		)
 	case session.GoalCommandVerbStatus:
 		return s.statusSessionGoal(ctx, workspaceID, sessionID)

@@ -236,3 +236,16 @@ func goalDraftBusyResult() SendPromptResult {
 		Goal:   &GoalCommandResult{Outcome: GoalOutcomeError, ReasonCode: &reason},
 	}
 }
+
+func (m *Manager) isInstanceGoal(ctx context.Context, info *Info) (bool, error) {
+	if info.SpendInstanceID == "" {
+		return false, nil
+	}
+	reader, ok := m.currentGoalCommandHandler().(interface {
+		IsInstanceGoal(context.Context, string) (bool, error)
+	})
+	if !ok {
+		return false, nil
+	}
+	return reader.IsInstanceGoal(ctx, info.ID)
+}

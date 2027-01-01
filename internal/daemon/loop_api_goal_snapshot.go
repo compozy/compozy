@@ -20,10 +20,28 @@ func (s *daemonLoopAPIService) GetSessionGoal(
 	workspaceID string,
 	sessionID string,
 ) (*session.GoalSnapshot, error) {
+	instance, err := s.goalInstance(ctx, workspaceID, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	if instance.ID != "" {
+		link, err := s.latestInstanceGoal(ctx, instance.ID)
+		if err != nil {
+			return nil, err
+		}
+		if link.ID != "" {
+			return s.linkedSnapshot(ctx, instance.WorkspaceID, link, false)
+		}
+	}
 	ws, projection, visible, err := s.visibleSessionGoalProjection(ctx, workspaceID, sessionID)
 	if err != nil || !visible {
 		return nil, err
 	}
+	return s.hydrateGoal(ctx, ws, projection, sessionID)
+}
+
+func (s *daemonLoopAPIService) hydrateGoal(ctx context.Context, ws looppkg.WorkspaceID, projection goalpkg.SessionProjection, sessionID string) (*session.GoalSnapshot, error) {
+	workspaceID := string(ws)
 	params, nodeID, contractSummary, err := s.goalDefinitionProjection(ctx, ws, projection)
 	if err != nil {
 		return nil, fmt.Errorf("daemon: hydrate executed Goal definition %q: %w", projection.DefinitionDigest, err)
@@ -46,6 +64,22 @@ func (s *daemonLoopAPIService) sessionGoalVisible(
 	workspaceID string,
 	sessionID string,
 ) (bool, error) {
+	instance, err := s.goalInstance(ctx, workspaceID, sessionID)
+	if err != nil {
+		return false, err
+	}
+	if instance.ID != "" {
+		link, err := s.latestInstanceGoal(ctx, instance.ID)
+		if err != nil {
+			return false, err
+		}
+		if link.ID != "" {
+			if link.RunID == "" {
+				return true, nil
+			}
+			sessionID = link.SessionID
+		}
+	}
 	_, _, visible, err := s.visibleSessionGoalProjection(ctx, workspaceID, sessionID)
 	return visible, err
 }

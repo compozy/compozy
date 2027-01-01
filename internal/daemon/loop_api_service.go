@@ -22,6 +22,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 type loopAPIPersistence interface {
@@ -54,6 +55,8 @@ type loopProfileNameResolver interface {
 }
 
 type daemonLoopAPIService struct {
+	goalStarts        sync.Map
+	goalWorktrees     *worktree.Service
 	browser           func() *browserRuntime
 	aggregate         looppkg.Service
 	persistence       loopAPIPersistence
@@ -185,6 +188,7 @@ func newDaemonLoopAPIService(
 		now:               now,
 		goalContext:       &loopGoalContextRuntime{sessions: state.sessions},
 		sessionStatus:     state.sessions,
+		goalWorktrees:     state.worktrees,
 		creationStore:     sessionCreationStoreFromRegistry(state.registry),
 		runtimeCatalog:    runtimeCatalog,
 		responderPolicy:   responderPolicy,

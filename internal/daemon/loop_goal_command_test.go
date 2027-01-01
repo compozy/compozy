@@ -87,7 +87,7 @@ func TestSessionGoalDefinitionShouldKeepFreeFormClausesInsideAgentJudgeRubric(t 
 
 func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testing.T) {
 	t.Parallel()
-	t.Run("Should refuse set and replace on a current main while preserving existing controls", func(t *testing.T) {
+	t.Run("Should preserve controls for a Goal that predates adoption without starting another on the main", func(t *testing.T) {
 		t.Parallel()
 		fixture := newGoalCommandHandlerFixture(t)
 		caller := session.PromptCaller{Kind: "human", ID: "operator", Source: "http"}
@@ -133,7 +133,7 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 			if err != nil {
 				t.Fatal(err)
 			}
-			assertGoalCommandOutcome(t, decision, session.GoalOutcomeError, session.GoalReasonOnInstanceMain)
+			assertGoalCommandOutcome(t, decision, session.GoalOutcomeError, session.GoalReasonReplaceRequired)
 		}
 		for _, tc := range []struct {
 			verb    string

@@ -30,6 +30,23 @@ func (r *rotationRuntime) Rotate(context.Context, Instance, RotationDecision) er
 }
 
 func TestMainSessionRotation(t *testing.T) {
+	// IT-014: cleanup consumes only the predecessor set, even when one stop fails.
+	t.Run("Should keep the linked Goal and its worker active during predecessor cleanup", func(t *testing.T) {
+		t.Parallel()
+		active := map[string]bool{"old": true, "older": true, "main": true, "goal": true, "worker": true}
+		failed := errors.New("predecessor stop failed")
+		err := CleanupPredecessors(t.Context(), []string{"older", "old"}, func(_ context.Context, id string) error {
+			if id == "older" {
+				return failed
+			}
+			delete(active, id)
+			return nil
+		})
+		if !errors.Is(err, failed) || active["old"] || !active["main"] || !active["goal"] || !active["worker"] {
+			t.Fatalf("remaining sessions = %v, %v", active, err)
+		}
+	})
+
 	for _, tc := range []struct {
 		name       string
 		state      string

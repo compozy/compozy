@@ -1,0 +1,236 @@
+package daemon
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	actorpkg "github.com/compozy/compozy/internal/actor"
+	"github.com/compozy/compozy/internal/agentinstance"
+	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
+)
+
+const (
+	goalReserved                               = "reserved"
+	goalActive                                 = "active"
+	goalInstancePaused  session.GoalReasonCode = "instance_paused"
+	goalInstanceLimited session.GoalReasonCode = "instance_budget_exhausted"
+)
+
+type instanceGoalStart struct {
+	Objective  string
+	Runtime    *looppkg.RuntimeSpec
+	Caller     session.PromptCaller
+	ParentID   string
+	WorktreeID string
+	Provider   string
+	Model      string
+}
+
+func (s *daemonLoopAPIService) routeInstanceGoal(ctx context.Context, ws, id string, caller session.PromptCaller,
+	cmd session.GoalCommand, runtime *looppkg.RuntimeSpec, actor actorpkg.Context) (session.GoalDispatchDecision, error) {
+	instance, err := s.goalInstance(ctx, ws, id)
+	if err != nil {
+		return session.GoalDispatchDecision{}, err
+	}
+	cmd.Verb = strings.TrimSpace(cmd.Verb)
+	starting := cmd.Verb == session.GoalCommandVerbSet || cmd.Verb == session.GoalCommandVerbReplace
+	if instance.ID == "" {
+		if starting {
+			if provider, ok := s.creationStore.(instanceRepositoryProvider); ok {
+				link, err := provider.Instances().GoalForSession(ctx, id)
+				if err != nil {
+					return session.GoalDispatchDecision{}, err
+				}
+				if link.State == goalActive || link.State == goalReserved {
+					owner, err := provider.Instances().Get(ctx, link.InstanceID)
+					if err != nil {
+						return session.GoalDispatchDecision{}, err
+					}
+					if owner.WorkspaceID != ws {
+						return session.GoalDispatchDecision{}, session.ErrSessionNotFound
+					}
+					return s.startInstanceGoal(ctx, owner, caller, cmd, runtime, actor, link)
+				}
+			}
+		}
+		return s.dispatchSessionGoalControl(ctx, ws, id, cmd, runtime, actor)
+	}
+	link, err := s.latestInstanceGoal(ctx, instance.ID)
+	if err != nil {
+		return session.GoalDispatchDecision{}, err
+	}
+	if link.ID == "" {
+		// A session can already own a Goal when the operator adopts it.
+		if !starting {
+			return s.dispatchSessionGoalControl(ctx, ws, id, cmd, runtime, actor)
+		}
+		legacy, err := s.GetSessionGoal(ctx, ws, id)
+		if err != nil {
+			return session.GoalDispatchDecision{}, err
+		}
+		if legacy != nil && legacy.Live {
+			return goalCommandErrorDecision(session.GoalReasonReplaceRequired, legacy), nil
+		}
+	}
+	if starting {
+		if actor.Actor.Kind == actorpkg.KindAgentSession && caller.ID != id {
+			return goalCommandErrorDecision(session.GoalReasonCallerUnauthorized, nil), nil
+		}
+		return s.startInstanceGoal(ctx, instance, caller, cmd, runtime, actor, link)
+	}
+	if cmd.Verb == session.GoalCommandVerbStatus {
+		return s.statusSessionGoal(ctx, ws, id)
+	}
+	if link.RunID == "" {
+		return goalCommandErrorDecision(session.GoalReasonNotActive, nil), nil
+	}
+	if cmd.Verb == session.GoalCommandVerbResume {
+		if reason, err := s.checkGoalAdmission(ctx, instance); err != nil || reason != "" {
+			return goalCommandErrorDecision(reason, nil), err
+		}
+	}
+	decision, err := s.dispatchSessionGoalControl(ctx, ws, link.SessionID, cmd, runtime, actor)
+	if err == nil && decision.Result != nil {
+		if cmd.Verb == session.GoalCommandVerbStop || cmd.Verb == session.GoalCommandVerbClear {
+			err = s.settleInstanceGoal(ctx, &link)
+		}
+		annotateGoal(decision.Result.Snapshot, link)
+	}
+	return decision, err
+}
+
+func (s *daemonLoopAPIService) checkGoalAdmission(ctx context.Context, instance agentinstance.Instance) (session.GoalReasonCode, error) {
+	if instance.State != instanceStateActive || instance.ArchivedAt != nil {
+		if strings.Contains(instance.PauseReason, "budget") {
+			return goalInstanceLimited, nil
+		}
+		return goalInstancePaused, nil
+	}
+	manager, ok := s.sessionStatus.(*session.Manager)
+	if !ok {
+		return "", errors.New("daemon: linked Goal sessions are unavailable")
+	}
+	if err := manager.CheckInstanceBudget(ctx, instance.MainSessionID); err != nil {
+		if _, blocked := errors.AsType[*store.DailyBudgetTurnBlockedError](err); blocked || errors.Is(err, store.ErrDailyBudgetRecoveryPending) {
+			return goalInstanceLimited, nil
+		}
+		return "", err
+	}
+	return "", nil
+}
+
+func (s *daemonLoopAPIService) startInstanceGoal(ctx context.Context, instance agentinstance.Instance,
+	caller session.PromptCaller, cmd session.GoalCommand, runtime *looppkg.RuntimeSpec, actor actorpkg.Context,
+	link globaldb.InstanceGoal) (session.GoalDispatchDecision, error) {
+	ws := instance.WorkspaceID
+	objective := strings.TrimSpace(cmd.Objective)
+	if _, err := session.ParseGoalObjective(objective); err != nil {
+		return s.commandErrorDecision(ctx, ws, instance.MainSessionID, err)
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(objective)))
+	key := strings.TrimSpace(cmd.RequestKey)
+	if key == "" {
+		var err error
+		key, err = store.NewID("goal")
+		if err != nil {
+			return session.GoalDispatchDecision{}, err
+		}
+	}
+	previous, err := s.instanceGoals().GoalForRequest(ctx, instance.ID, key)
+	if err != nil {
+		return session.GoalDispatchDecision{}, err
+	}
+	if previous.ID != "" {
+		return s.replayInstanceGoal(ctx, ws, previous, digest)
+	}
+	if reason, err := s.checkGoalAdmission(ctx, instance); err != nil || reason != "" {
+		return goalCommandErrorDecision(reason, nil), err
+	}
+	if link.State == goalActive {
+		if err := s.settleInstanceGoal(ctx, &link); err != nil {
+			return session.GoalDispatchDecision{}, err
+		}
+	}
+	if cmd.Verb == session.GoalCommandVerbReplace {
+		if link.State != goalActive || link.RunID != cmd.ExpectedRunID {
+			return goalCommandErrorDecision(session.GoalReasonReplaceStale, nil), nil
+		}
+		link.RequestKey, link.ObjectiveDigest = key, digest
+		decision, err := s.replaceSessionGoal(ctx, ws, link.SessionID, cmd.ExpectedRunID, objective, runtime, actor, &link)
+		if decision.Result != nil {
+			annotateGoal(decision.Result.Snapshot, link)
+		}
+		return decision, err
+	}
+	if link.State == goalReserved || link.State == goalActive {
+		snapshot, err := s.linkedSnapshot(ctx, ws, link, false)
+		return goalCommandErrorDecision(session.GoalReasonReplaceRequired, snapshot), err
+	}
+	parent, err := s.sessionStatus.Status(ctx, instance.MainSessionID)
+	if err != nil {
+		return session.GoalDispatchDecision{}, err
+	}
+	runtime, err = s.resolveGoalRuntime(ctx, ws, instance.ProfileID, runtime, parent.Provider, parent.Model)
+	if err != nil {
+		return s.commandErrorDecision(ctx, ws, parent.ID, err)
+	}
+	data := instanceGoalStart{Caller: caller, ParentID: parent.ID, Objective: objective, Runtime: runtime,
+		Provider: parent.Provider, Model: parent.Model}
+	reserved, err := newGoalReservation(instance.ID, key, digest, data)
+	if err != nil {
+		return session.GoalDispatchDecision{}, err
+	}
+	if err = s.instanceGoals().ReserveGoal(ctx, parent.ID, reserved); errors.Is(err, agentinstance.ErrConflict) {
+		winner, readErr := s.instanceGoals().GoalForRequest(ctx, instance.ID, key)
+		if readErr != nil {
+			return session.GoalDispatchDecision{}, readErr
+		}
+		if winner.ID != "" {
+			return s.replayInstanceGoal(ctx, ws, winner, digest)
+		}
+		snapshot, readErr := s.GetSessionGoal(ctx, ws, parent.ID)
+		return goalCommandErrorDecision(session.GoalReasonReplaceRequired, snapshot), readErr
+	} else if err != nil {
+		return session.GoalDispatchDecision{}, err
+	}
+	return s.continueInstanceGoal(ctx, instance, reserved)
+}
+
+func newGoalReservation(id, key, digest string, data instanceGoalStart) (globaldb.InstanceGoal, error) {
+	link := globaldb.InstanceGoal{InstanceID: id, RequestKey: key, ObjectiveDigest: digest, State: goalReserved}
+	var err error
+	if link.ID, err = store.NewID("ig"); err != nil {
+		return link, err
+	}
+	if link.SessionID, err = store.NewID("sess"); err != nil {
+		return link, err
+	}
+	if data.WorktreeID, err = store.NewID("wt"); err != nil {
+		return link, err
+	}
+	payload, err := json.Marshal(data)
+	link.StartJSON = string(payload)
+	return link, err
+}
+
+func (s *daemonLoopAPIService) replayInstanceGoal(ctx context.Context, ws string, link globaldb.InstanceGoal,
+	digest string) (session.GoalDispatchDecision, error) {
+	if digest != link.ObjectiveDigest {
+		return goalCommandErrorDecision("goal_request_conflict", nil), nil
+	}
+	snapshot, err := s.linkedSnapshot(ctx, ws, link, true)
+	if err != nil {
+		return session.GoalDispatchDecision{}, err
+	}
+	if link.State == "failed" && link.RunID == "" {
+		return goalCommandErrorDecision(session.GoalReasonCode(looppkg.ReasonCodeGoalOriginInvalid), snapshot), nil
+	}
+	return goalCommandSuccessDecision(session.GoalOutcomeStarted, snapshot, nil), nil
+}
