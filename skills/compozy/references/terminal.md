@@ -293,7 +293,7 @@ Scrollback, replay, the journal, and
 recordings retain only the trusted `hidden input · N characters` marker. Identical text printed by the
 shell remains ordinary untrusted output and does not become a marker.
 
-On Unix, automatic hidden-input detection applies to canonical line input with terminal echo
+Automatic hidden-input detection applies to line-buffered input with terminal echo
 disabled. Raw-mode programs, including nested shells, editors, pagers, and REPLs, handle their own
 echo and remain ordinary input. A raw password reader is indistinguishable from a line editor by
 terminal mode alone: use an explicitly redacted input request for secrets, and ensure the foreground
