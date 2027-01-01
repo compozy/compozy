@@ -117,6 +117,7 @@ export function RepeatedPermissionDock({ onDecide }: { onDecide: () => void }) {
         resource: "",
       }}
       subject="pnpm db:migrate"
+      terminalDetail={null}
     />
   );
 }
