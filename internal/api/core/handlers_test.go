@@ -11300,7 +11300,7 @@ func TestFirstTaskHandlers(t *testing.T) {
 			if _, _, err := git.Run(ctx, root, "add", "--", "."); err != nil {
 				t.Fatal(err)
 			}
-			catalog := firsttask.Preview(ctx, &firsttask.Scope{Root: root}, "en")
+			catalog := firsttask.Preview(ctx, &firsttask.Scope{Workspace: "ws", Root: root}, "en")
 			for _, opt := range catalog.Tasks {
 				if opt.ID == "project-open-notes" {
 					return opt
@@ -11339,8 +11339,8 @@ func TestFirstTaskHandlers(t *testing.T) {
 			t.Fatal(task)
 		}
 	})
-	t.Run("Should use the preview model once and open the same routine", func(t *testing.T) {
-		t.Parallel()
+	runTask := func(t *testing.T, ref string, cancel bool) {
+		t.Helper()
 		ctx := t.Context()
 		db, err := globaldb.OpenGlobalDB(ctx, filepath.Join(t.TempDir(), "compozy.db"))
 		if err != nil {
@@ -11351,10 +11351,15 @@ func TestFirstTaskHandlers(t *testing.T) {
 				t.Error(err)
 			}
 		})
-		ws := workspacepkg.Workspace{ID: "ws", Name: "project", RootDir: t.TempDir()}
-		if err := db.InsertWorkspace(ctx, ws); err != nil {
-			t.Fatal(err)
+		workspaceID := ""
+		if ref != workspaceaccess.UserSelector {
+			workspaceID = ref
+			ws := workspacepkg.Workspace{ID: ref, Name: "project", RootDir: t.TempDir()}
+			if err := db.InsertWorkspace(ctx, ws); err != nil {
+				t.Fatal(err)
+			}
 		}
+		query := "?workspace=" + ref
 		fixture := newHandlerFixture(t, &testutil.StubSessionManager{}, testutil.StubObserver{},
 			testutil.StubWorkspaceService{GetFn: db.GetWorkspace})
 		h := fixture.Handlers
@@ -11400,22 +11405,38 @@ func TestFirstTaskHandlers(t *testing.T) {
 			}
 		}
 		var preview contract.FirstTaskCatalog
-		request("GET", "?workspace=ws&locale=pt-BR", nil, 200, &preview)
-		if !preview.ReadOnlySupported || preview.Model != "claude-sonnet-5" || len(preview.Tasks) != 6 ||
+		request("GET", query+"&locale=pt-BR", nil, 200, &preview)
+		if preview.Workspace != ref || !preview.ReadOnlySupported || preview.Model != "claude-sonnet-5" ||
+			len(preview.Tasks) != 6 ||
 			preview.Tasks[1].Title != "Resumir texto" {
 			t.Fatalf("preview=%+v", preview)
 		}
 		task := preview.Tasks[1]
-		start := contract.StartFirstTaskRequest{Workspace: ws.ID, TaskID: task.ID,
+		start := contract.StartFirstTaskRequest{Workspace: preview.Workspace, TaskID: task.ID,
 			Provider: preview.Provider, Model: preview.Model,
 			PreviewID: task.PreviewID, Locale: "pt-BR", Key: "one", Input: "sample input"}
 		var failure contract.ErrorPayload
+		if ref == workspaceaccess.UserSelector {
+			for _, item := range preview.Tasks {
+				if item.Goal == "project" || item.Input != "text" {
+					t.Fatalf("unexpected User task: %+v", item)
+				}
+			}
+			for _, id := range []string{"project-overview", "project-next-steps", "project-open-notes"} {
+				forged := start
+				forged.TaskID, forged.Input = id, ""
+				request("POST", "/runs", forged, 400, &failure)
+				if failure.Code != firsttask.ErrInvalid.Error() {
+					t.Fatal(failure)
+				}
+			}
+		}
 		request("POST", "/runs", map[string]string{"prompt": "client instruction"}, 400, &failure)
 		if failure.Code != "invalid_first_task" {
 			t.Fatal(failure)
 		}
 		var unsupported contract.FirstTaskCatalog
-		request("GET", "?workspace=ws&provider=codex", nil, 200, &unsupported)
+		request("GET", query+"&provider=codex", nil, 200, &unsupported)
 		if unsupported.ReadOnlySupported || !slices.Contains(unsupported.AlternateProviders, "claude") {
 			t.Fatalf("provider options=%+v", unsupported)
 		}
@@ -11439,7 +11460,8 @@ func TestFirstTaskHandlers(t *testing.T) {
 		}
 		var run, repeated contract.FirstTaskRun
 		request("POST", "/runs", start, 202, &run)
-		if run.ID == "" || run.Model != preview.Model || run.State != "running" {
+		if run.ID == "" || run.Model != preview.Model || run.State != "running" ||
+			run.Workspace != workspaceID || len(run.Reads) != 0 {
 			t.Fatalf("run=%+v", run)
 		}
 		if got := <-runner.model; got != preview.Model {
@@ -11455,9 +11477,27 @@ func TestFirstTaskHandlers(t *testing.T) {
 			t.Fatal(failure)
 		}
 		path := "/runs/" + run.ID
-		request("POST", path+"/routine?workspace=ws", nil, 400, &failure)
+		request("POST", path+"/routine"+query, nil, 400, &failure)
 		if failure.Code != "invalid_first_task" {
 			t.Fatal(failure)
+		}
+		if workspaceID != "" {
+			request("GET", path+"?workspace=@user", nil, 404, &failure)
+			other := start
+			other.Workspace = workspaceaccess.UserSelector
+			var conflict contract.ErrorPayload
+			request("POST", "/runs", other, 409, &conflict)
+			if conflict.Code != firsttask.ErrActive.Error() || conflict.Details["run_id"] != "" {
+				t.Fatalf("cross-scope conflict = %+v", conflict)
+			}
+		}
+		if cancel {
+			request("POST", path+"/cancel"+query, nil, 200, &run)
+			if run.State != "canceled" || run.Workspace != "" {
+				t.Fatal(run)
+			}
+			request("POST", path+"/routine"+query, nil, 400, &failure)
+			return
 		}
 		close(runner.release)
 		select {
@@ -11468,17 +11508,34 @@ func TestFirstTaskHandlers(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatal("first task did not finish")
 		}
-		request("GET", path+"?workspace=ws", nil, 200, &run)
+		request("GET", path+query, nil, 200, &run)
 		if run.State != "done" || run.Result != "A short summary." {
 			t.Fatalf("result=%+v", run)
 		}
 		var a, b contract.AutomationSuggestionResponse
-		request("POST", path+"/routine?workspace=ws", nil, 200, &a)
-		request("POST", path+"/routine?workspace=ws", nil, 200, &b)
+		request("POST", path+"/routine"+query, nil, 200, &a)
+		request("POST", path+"/routine"+query, nil, 200, &b)
 		if a.Suggestion.ID == "" || a.Suggestion.ID != b.Suggestion.ID || !a.Suggestion.PersonOnly ||
 			a.Suggestion.DedupKey != "first-task:v1:text-to-summary" || a.Suggestion.Status != "pending" {
 			t.Fatal(a, b)
 		}
+		if a.Suggestion.WorkspaceID != workspaceID || a.Suggestion.Payload.WorkspaceID != workspaceID ||
+			workspaceID == "" && a.Suggestion.Payload.Scope != "global" ||
+			strings.Contains(a.Suggestion.Payload.Prompt, start.Input) {
+			t.Fatal("routine has the wrong scope or includes the pasted text")
+		}
+	}
+	t.Run("Should use the preview model once and open the same routine", func(t *testing.T) {
+		t.Parallel()
+		runTask(t, "ws", false)
+	})
+	t.Run("Should run pasted text once without a project and suggest a global routine", func(t *testing.T) {
+		t.Parallel()
+		runTask(t, workspaceaccess.UserSelector, false)
+	})
+	t.Run("Should cancel a User run without a project", func(t *testing.T) {
+		t.Parallel()
+		runTask(t, workspaceaccess.UserSelector, true)
 	})
 }
 

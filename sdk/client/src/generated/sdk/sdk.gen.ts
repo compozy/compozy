@@ -1294,6 +1294,9 @@ import type {
   ListAgentInstanceSuspiciousContentData,
   ListAgentInstanceSuspiciousContentErrors,
   ListAgentInstanceSuspiciousContentResponses,
+  ListAgentMemoryChangesData,
+  ListAgentMemoryChangesErrors,
+  ListAgentMemoryChangesResponses,
   ListAgentMemoryHistoryData,
   ListAgentMemoryHistoryErrors,
   ListAgentMemoryHistoryResponses,
@@ -2334,6 +2337,9 @@ import type {
   UnbindSessionWorktreeData,
   UnbindSessionWorktreeErrors,
   UnbindSessionWorktreeResponses,
+  UndoAgentMemoryChangeData,
+  UndoAgentMemoryChangeErrors,
+  UndoAgentMemoryChangeResponses,
   UndrainDaemonData,
   UndrainDaemonErrors,
   UndrainDaemonResponses,
@@ -4634,6 +4640,56 @@ export class agents extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/agents/{name}/memory/archive",
+      ...options,
+    });
+  }
+
+  /**
+   * List the last 200 memory changes (experimental)
+   *
+   * @stability experimental
+   */
+  public listAgentMemoryChanges<ThrowOnError extends boolean = true>(
+    options: Options<ListAgentMemoryChangesData, ThrowOnError>
+  ): RequestResult<
+    ListAgentMemoryChangesResponses,
+    ListAgentMemoryChangesErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListAgentMemoryChangesResponses,
+      ListAgentMemoryChangesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agents/{name}/memory/changes",
+      ...options,
+    });
+  }
+
+  /**
+   * Undo one memory change (operator only) (experimental)
+   *
+   * @stability experimental
+   */
+  public undoAgentMemoryChange<ThrowOnError extends boolean = true>(
+    options: Options<UndoAgentMemoryChangeData, ThrowOnError>
+  ): RequestResult<
+    UndoAgentMemoryChangeResponses,
+    UndoAgentMemoryChangeErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      UndoAgentMemoryChangeResponses,
+      UndoAgentMemoryChangeErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agents/{name}/memory/changes/{id}/undo",
       ...options,
     });
   }

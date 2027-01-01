@@ -14,12 +14,12 @@ SELECT * FROM push_registrations WHERE device_id = $1;
 -- name: UpsertPushRegistration :exec
 INSERT INTO push_registrations
     (device_id, platform, token, environment, push_attestation, push_kid, needs_you, finished, muted_computers,
-     updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, sqlc.arg(muted_computers)::text[], sqlc.arg(updated_at))
+     updated_at, notices)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, sqlc.arg(muted_computers)::text[], sqlc.arg(updated_at), sqlc.arg(notices))
 ON CONFLICT (device_id) DO UPDATE SET
     platform = excluded.platform, token = excluded.token, environment = excluded.environment,
     push_attestation = excluded.push_attestation, push_kid = excluded.push_kid, needs_you = excluded.needs_you,
-    finished = excluded.finished, muted_computers = excluded.muted_computers, updated_at = excluded.updated_at;
+    notices = excluded.notices, finished = excluded.finished, muted_computers = excluded.muted_computers, updated_at = excluded.updated_at;
 
 -- name: DeletePushRegistrationToken :execrows
 DELETE FROM push_registrations WHERE device_id = $1 AND token = $2;
@@ -52,6 +52,7 @@ WHERE device.account_id = $1 AND device.revoked_at IS NULL AND registration.push
 SELECT device.id, device.account_id, device.kind, (device.revoked_at IS NOT NULL)::boolean AS revoked,
     (registration.device_id IS NOT NULL)::boolean AS registered,
     COALESCE(registration.needs_you, false)::boolean AS needs_you,
+    COALESCE(registration.notices, false)::boolean AS notices,
     COALESCE(registration.finished, false)::boolean AS finished,
     COALESCE(registration.muted_computers, '{}')::text[] AS muted_computers
 FROM devices AS device
@@ -72,14 +73,17 @@ SELECT state, reason FROM push_outbox WHERE event_id = $1 AND device_id = $2;
 -- name: NewerPushAlertExists :one
 SELECT EXISTS (
     SELECT 1 FROM push_outbox
-    WHERE device_id = $1 AND group_key = $2 AND kind IN ('needs_you', 'finished', 'reminder') AND seq > $3
+    WHERE device_id = $1 AND group_key = $2 AND seq > $3
+        AND kind IN ('needs_you', 'finished', 'reminder', 'notice')
+        AND (kind = 'notice') = sqlc.arg(notice)::boolean
         AND state <> 'dropped'
 )::boolean;
 
 -- name: SupersedePushAlerts :execrows
 UPDATE push_outbox SET state = 'dropped', reason = 'superseded', payload = NULL, terminal_at = sqlc.arg(now)
 WHERE device_id = sqlc.arg(device_id) AND group_key = sqlc.arg(group_key) AND state = 'queued'
-    AND kind IN ('needs_you', 'finished', 'reminder') AND seq < sqlc.arg(seq);
+    AND kind IN ('needs_you', 'finished', 'reminder', 'notice') AND seq < sqlc.arg(seq)
+    AND (kind = 'notice') = sqlc.arg(notice)::boolean;
 
 -- name: ResolvePushAlerts :execrows
 UPDATE push_outbox SET state = 'dropped', reason = 'resolved', payload = NULL, terminal_at = sqlc.arg(now)
@@ -141,7 +145,9 @@ UPDATE push_outbox SET state = 'dropped', reason = 'expired', payload = NULL, te
 WHERE state IN ('queued', 'sending') AND created_at <= sqlc.arg(cutoff);
 
 -- name: PurgePushOutbox :execrows
-DELETE FROM push_outbox WHERE terminal_at <= $1;
+DELETE FROM push_outbox
+WHERE (kind <> 'notice' AND terminal_at <= sqlc.arg(cutoff))
+    OR (kind = 'notice' AND terminal_at <= sqlc.arg(notice_cutoff));
 
 -- name: PurgePushResolvedMarkers :execrows
 DELETE FROM push_resolved_markers WHERE expires_at <= $1;

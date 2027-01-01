@@ -535,6 +535,8 @@ func TestAppAccessPolicy(t *testing.T) {
 			"searchAgentMemory",
 			"validateAgentMemory",
 			"listAgentMemoryHistory",
+			"listAgentMemoryChanges",
+			"undoAgentMemoryChange",
 			"rollbackAgentMemory",
 			"createAgentInstance",
 			"listAgentInstances",

@@ -10,6 +10,38 @@ import (
 	"strings"
 )
 
+// ListAutomationSuggestionsAggregate List consent-first automation suggestions for one workspace
+func (c *Client) ListAutomationSuggestionsAggregate(ctx context.Context, params ListAutomationSuggestionsAggregateParams) (*AutomationSuggestionsResponse, error) {
+	path := "/api/automation/suggestions"
+	query := url.Values{}
+	if params.AllWorkspaces != nil {
+		query.Set("all_workspaces", strconv.FormatBool(*params.AllWorkspaces))
+	}
+	if params.WorkspaceIds != nil {
+		for _, value := range *params.WorkspaceIds {
+			query.Add("workspace_ids", value)
+		}
+	}
+	if params.Status != nil {
+		query.Set("status", *params.Status)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AutomationSuggestionsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListAutomationTriggerDiscardedEventsParams carries the path, query, and header parameters.
+type ListAutomationTriggerDiscardedEventsParams struct {
+	ID          string  `url:"id"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
 // ListAutomationTriggerDiscardedEvents List discarded events for a trigger
 func (c *Client) ListAutomationTriggerDiscardedEvents(ctx context.Context, params ListAutomationTriggerDiscardedEventsParams) (*AutomationDiscardedEventsResponse, error) {
 	path := "/api/automation/triggers/{id}/discarded"
@@ -408,31 +440,4 @@ func (c *Client) ListCredentialApprovers(ctx context.Context) (*CredentialApprov
 type ListCredentialFieldsParams struct {
 	Ref     string  `url:"ref"`
 	Profile *string `url:"profile"`
-}
-
-// ListCredentialFields List field names
-func (c *Client) ListCredentialFields(ctx context.Context, params ListCredentialFieldsParams) (*CredentialFieldsResponse, error) {
-	path := "/api/credentials/items/fields"
-	query := url.Values{}
-	query.Set("ref", params.Ref)
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out CredentialFieldsResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListCredentialGrantsParams carries the path, query, and header parameters.
-type ListCredentialGrantsParams struct {
-	Session     *string `url:"session"`
-	Cursor      *string `url:"cursor"`
-	Limit       *int    `url:"limit"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
 }

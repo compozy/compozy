@@ -2,10 +2,89 @@
 
 package client
 
-import (
-	"encoding/json"
-	"time"
-)
+import "encoding/json"
+
+// PanelDescriptor is a daemon API value.
+type PanelDescriptor struct {
+	ID          string      `json:"id"`
+	Title       string      `json:"title"`
+	Extension   string      `json:"extension"`
+	Icon        string      `json:"icon"`
+	DefaultSize string      `json:"default_size,omitempty"`
+	Healthy     bool        `json:"healthy"`
+	Badge       *PanelBadge `json:"badge,omitempty"`
+}
+
+// PanelEdge is a daemon API value.
+type PanelEdge struct {
+	From     string  `json:"from"`
+	To       string  `json:"to"`
+	Weight   float64 `json:"weight"`
+	Critical bool    `json:"critical,omitzero"`
+	Since    string  `json:"since,omitempty"`
+	Ref      string  `json:"ref,omitempty"`
+	Part     string  `json:"part,omitempty"`
+}
+
+// PanelField is a daemon API value.
+type PanelField struct {
+	ID       string          `json:"id"`
+	Type     string          `json:"type"`
+	Label    string          `json:"label"`
+	Required bool            `json:"required,omitzero"`
+	Options  []string        `json:"options,omitempty"`
+	Default  json.RawMessage `json:"default,omitempty"`
+}
+
+// PanelFileEdit is a daemon API value.
+type PanelFileEdit struct {
+	ColumnID string     `json:"column_id"`
+	Lines    PanelRange `json:"lines"`
+	Summary  string     `json:"summary,omitempty"`
+}
+
+// PanelFileEdits is a daemon API value.
+type PanelFileEdits struct {
+	Path       string          `json:"path"`
+	Edits      []PanelFileEdit `json:"edits"`
+	ResolvedBy string          `json:"resolved_by,omitempty"`
+	Recorded   bool            `json:"recorded,omitzero"`
+}
+
+// PanelFilter is a daemon API value.
+type PanelFilter struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+// PanelFinding is a daemon API value.
+type PanelFinding struct {
+	ID           string `json:"id"`
+	ActorID      string `json:"actor_id"`
+	Severity     string `json:"severity"`
+	Disposition  string `json:"disposition"`
+	Title        string `json:"title"`
+	Summary      string `json:"summary,omitempty"`
+	RepairStatus string `json:"repair_status,omitempty"`
+	Location     string `json:"location,omitempty"`
+	OverlapKey   string `json:"overlap_key,omitempty"`
+	Evidence     string `json:"evidence,omitempty"`
+	Ref          string `json:"ref,omitempty"`
+	TimeLabel    string `json:"time_label,omitempty"`
+}
+
+// PanelFocus is a daemon API value.
+type PanelFocus struct {
+	Tab string `json:"tab"`
+	Ref int64  `json:"ref"`
+}
+
+// PanelHostCapabilities is a daemon API value.
+type PanelHostCapabilities struct {
+	ProtocolVersion int      `json:"protocol_version"`
+	Blocks          []string `json:"blocks"`
+	Capabilities    []string `json:"capabilities"`
+}
 
 // PanelItem is a daemon API value.
 type PanelItem struct {
@@ -369,79 +448,3 @@ type PatchComputerRequest struct {
 	Enabled *bool   `json:"enabled,omitempty"`
 	Weight  *int    `json:"load_balancing_weight,omitempty"`
 }
-
-// PatchLocalComputerRequest is a daemon API value.
-type PatchLocalComputerRequest struct {
-	RunAgents           *bool `json:"run_agents,omitempty"`
-	LoadBalancing       *bool `json:"load_balancing,omitempty"`
-	LoadBalancingWeight *int  `json:"load_balancing_weight,omitempty"`
-}
-
-// PatchLoopRequest is a daemon API value.
-type PatchLoopRequest struct {
-	ExpectedVersion *int                   `json:"expected_version,omitzero"`
-	Definition      LoopDefinitionDocument `json:"definition"`
-}
-
-// PatchOp is a daemon API value.
-type PatchOp struct {
-	Op    string          `json:"op"`
-	Path  string          `json:"path"`
-	Value json.RawMessage `json:"value,omitempty"`
-}
-
-// PendingInteractionPayload is a daemon API value.
-type PendingInteractionPayload struct {
-	Agent              string               `json:"agent,omitempty"`
-	Place              map[string]string    `json:"place,omitempty"`
-	Action             map[string]any       `json:"action,omitempty"`
-	ActionComplete     bool                 `json:"action_complete,omitzero"`
-	ActionHiddenFields []string             `json:"action_hidden_fields,omitempty"`
-	Resource           string               `json:"resource,omitempty"`
-	Mode               string               `json:"mode,omitempty"`
-	ChoicesOnly        bool                 `json:"choices_only,omitempty"`
-	Multiple           bool                 `json:"multiple,omitempty"`
-	Description        string               `json:"description,omitempty"`
-	Recommended        *int                 `json:"recommended,omitzero"`
-	ChoiceDescriptions []string             `json:"choice_descriptions,omitempty"`
-	Questions          []ClarifyItem        `json:"questions,omitempty"`
-	ExpiresAt          *time.Time           `json:"expires_at,omitempty"`
-	SessionID          string               `json:"session_id"`
-	InteractionID      string               `json:"interaction_id"`
-	Kind               string               `json:"kind"`
-	ProviderRequestID  string               `json:"provider_request_id"`
-	TurnID             string               `json:"turn_id,omitempty"`
-	Title              string               `json:"title,omitempty"`
-	Choices            []string             `json:"choices,omitempty"`
-	Decisions          []string             `json:"decisions,omitempty"`
-	ToolID             string               `json:"tool_id,omitempty"`
-	Status             string               `json:"status"`
-	CreatedAt          time.Time            `json:"created_at"`
-	ResolvedAt         *time.Time           `json:"resolved_at,omitempty"`
-	Resolution         string               `json:"resolution,omitempty"`
-	ResolvedBy         string               `json:"resolved_by,omitempty"`
-	Resolver           *InteractionResolver `json:"resolver,omitempty"`
-}
-
-// PendingLogin is a daemon API value.
-type PendingLogin struct {
-	CloseReason        CloseReason             `json:"close_reason,omitempty"`
-	ID                 string                  `json:"request_id"`
-	TabID              string                  `json:"tab_id"`
-	SessionID          string                  `json:"session_id"`
-	Status             string                  `json:"status"`
-	DeliveryMode       string                  `json:"delivery_mode"`
-	DeliveryState      string                  `json:"delivery_state"`
-	DeadlineAt         time.Time               `json:"deadline_at"`
-	LoginImport        LoginImportAvailability `json:"login_import,omitempty"`
-	CompletedBy        LoginCompletedBy        `json:"completed_by,omitempty"`
-	Reason             string                  `json:"reason"`
-	ExpectedURLPattern string                  `json:"expected_url_pattern"`
-	TimeoutSeconds     int                     `json:"timeout_seconds"`
-	Agent              AgentRef                `json:"agent"`
-	HomeSessionID      string                  `json:"home_session_id"`
-	Tab                TabSnapshot             `json:"tab"`
-}
-
-// PendingPhase is a daemon API value.
-type PendingPhase string

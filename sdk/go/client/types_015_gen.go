@@ -7,6 +7,76 @@ import (
 	"time"
 )
 
+// HeartbeatMutationResponse is a daemon API value.
+type HeartbeatMutationResponse struct {
+	Heartbeat HeartbeatPolicyPayload   `json:"heartbeat"`
+	Revision  HeartbeatRevisionPayload `json:"revision"`
+}
+
+// HeartbeatPolicyPayload is a daemon API value.
+type HeartbeatPolicyPayload struct {
+	Actions          []ActionDecl                       `json:"actions"`
+	Authority        HeartbeatAuthorityPayload          `json:"authority"`
+	AgentName        string                             `json:"agent_name,omitempty"`
+	Enabled          bool                               `json:"enabled"`
+	Present          bool                               `json:"present"`
+	Active           bool                               `json:"active"`
+	Valid            bool                               `json:"valid"`
+	ValidationStatus AuthoredValidationStatus           `json:"validation_status"`
+	SourcePath       string                             `json:"source_path,omitempty"`
+	Digest           string                             `json:"digest,omitempty"`
+	ConfigDigest     string                             `json:"config_digest,omitempty"`
+	SnapshotID       string                             `json:"snapshot_id,omitempty"`
+	SchemaVersion    int                                `json:"schema_version"`
+	Summary          string                             `json:"summary,omitempty"`
+	GuidanceMarkdown string                             `json:"guidance_markdown,omitempty"`
+	Frontmatter      HeartbeatFrontmatterPayload        `json:"frontmatter"`
+	Preferences      HeartbeatPreferencesPayload        `json:"preferences"`
+	ConfigProvenance HeartbeatConfigProvenancePayload   `json:"config_provenance"`
+	Prompt           HeartbeatPromptContributionPayload `json:"prompt"`
+	Diagnostics      []AuthoredContextDiagnosticPayload `json:"diagnostics,omitempty"`
+	Limits           AuthoredContextLimitsPayload       `json:"limits"`
+	CreatedAt        *time.Time                         `json:"created_at,omitempty"`
+}
+
+// HeartbeatPreferencesPayload is a daemon API value.
+type HeartbeatPreferencesPayload struct {
+	ActiveDays   []Weekday                         `json:"active_days,omitempty"`
+	Timezone     string                            `json:"timezone,omitempty"`
+	MinInterval  string                            `json:"min_interval"`
+	ActiveHours  []HeartbeatTimeWindowPayload      `json:"active_hours,omitempty"`
+	QuietWindows []HeartbeatTimeWindowPayload      `json:"quiet_windows,omitempty"`
+	Context      HeartbeatContextProjectionPayload `json:"context"`
+}
+
+// HeartbeatPromptContributionPayload is a daemon API value.
+type HeartbeatPromptContributionPayload struct {
+	Active           bool                               `json:"active"`
+	Digest           string                             `json:"digest,omitempty"`
+	ConfigDigest     string                             `json:"config_digest,omitempty"`
+	SourcePath       string                             `json:"source_path,omitempty"`
+	Summary          string                             `json:"summary,omitempty"`
+	GuidanceMarkdown string                             `json:"guidance_markdown,omitempty"`
+	Preferences      HeartbeatPreferencesPayload        `json:"preferences"`
+	Truncated        bool                               `json:"truncated"`
+	MaxBytes         int64                              `json:"max_bytes"`
+	MaxBodyBytes     int64                              `json:"max_body_bytes"`
+	Diagnostics      []AuthoredContextDiagnosticPayload `json:"diagnostics,omitempty"`
+	Context          HeartbeatContextProjectionPayload  `json:"context"`
+}
+
+// HeartbeatPutByPathRequest is a daemon API value.
+type HeartbeatPutByPathRequest struct {
+	ApproveAuthoritySHA256 string `json:"approve_authority_sha256,omitempty"`
+	WorkspaceID            string `json:"workspace_id,omitempty"`
+	Body                   string `json:"body"`
+	ExpectedDigest         string `json:"expected_digest"`
+	IdempotencyKey         string `json:"idempotency_key,omitempty"`
+}
+
+// HeartbeatRevisionOperation is a daemon API value.
+type HeartbeatRevisionOperation string
+
 // HeartbeatRevisionPayload is a daemon API value.
 type HeartbeatRevisionPayload struct {
 	ID             string                     `json:"id"`
@@ -375,72 +445,4 @@ type Input struct {
 // InputRef is a daemon API value.
 type InputRef struct {
 	Kind InputRefKind `json:"kind"`
-}
-
-// InputRefKind is a daemon API value.
-type InputRefKind string
-
-// InputType is a daemon API value.
-type InputType string
-
-// InspectRequest is a daemon API value.
-type InspectRequest struct {
-	Protocol     string `json:"protocol"`
-	ControllerID string `json:"controller_computer_id"`
-	SessionID    string `json:"session_id"`
-	RequestID    string `json:"request_id,omitempty"`
-}
-
-// Inspection is a daemon API value.
-type Inspection struct {
-	ChainRoot     MoveIdentity
-	Session       MoveSessionSummary
-	RepositoryKey string
-	OriginURL     string
-	Checkout      Worktree
-	Git           MoveEstimate
-	Ignored       *IgnoredMoveInventory
-	Writers       []MoveWriter
-	Monitors      []MoveMonitor
-	Request       *SessionMoveRequest
-	SigningKID    string `json:"source_signing_kid"`
-}
-
-// InstallExtensionRequest is a daemon API value.
-type InstallExtensionRequest struct {
-	Enable           bool                                  `json:"enable,omitzero"`
-	Scope            string                                `json:"scope,omitempty"`
-	WorkspaceID      string                                `json:"workspace_id,omitempty"`
-	Profile          string                                `json:"profile,omitempty"`
-	Inputs           map[string]Value                      `json:"inputs,omitempty"`
-	ExpectedDigest   string                                `json:"expected_digest,omitempty"`
-	Source           InstallExtensionSource                `json:"source"`
-	Ref              string                                `json:"ref"`
-	Version          string                                `json:"version,omitempty"`
-	Asset            string                                `json:"asset,omitempty"`
-	AllowUnverified  bool                                  `json:"allow_unverified,omitzero"`
-	Replace          bool                                  `json:"replace,omitzero"`
-	WithDependencies bool                                  `json:"with_dependencies,omitzero"`
-	Dependencies     map[string]ExtensionDependencyConsent `json:"dependencies,omitempty"`
-}
-
-// InstallExtensionResponse is a daemon API value.
-type InstallExtensionResponse struct {
-	EnableError           *ExtensionEnableError `json:"enable_error,omitzero"`
-	Extension             ExtensionPayload      `json:"extension"`
-	DependenciesInstalled []string              `json:"dependencies_installed,omitempty"`
-}
-
-// InstallExtensionSource is a daemon API value.
-type InstallExtensionSource string
-
-// InteractionResolver is a daemon API value.
-type InteractionResolver struct {
-	Kind         string `json:"kind,omitempty"`
-	Hidden       bool   `json:"hidden,omitempty"`
-	AgentName    string `json:"agent_name,omitempty"`
-	ComputerID   string `json:"computer_id,omitempty"`
-	ComputerName string `json:"computer_name,omitempty"`
-	SessionID    string `json:"session_id,omitempty"`
-	SessionTitle string `json:"session_title,omitempty"`
 }

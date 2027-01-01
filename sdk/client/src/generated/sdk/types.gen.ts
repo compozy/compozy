@@ -1103,6 +1103,24 @@ export type AgentMemoryBudget = {
   max_lines: number;
 };
 
+export type AgentMemoryChange = {
+  after: Array<string>;
+  archive_after: Array<string>;
+  archive_before: Array<string>;
+  author: string;
+  before: Array<string>;
+  can_undo: boolean;
+  created_at: number;
+  id: string;
+  kind: string;
+  undo_reason?: string;
+  undone: boolean;
+};
+
+export type AgentMemoryChangesResponse = {
+  changes: Array<AgentMemoryChange>;
+};
+
 export type AgentMemoryDocument = {
   budget: AgentMemoryBudget;
   content: string;
@@ -1119,6 +1137,7 @@ export type AgentMemoryEntry = {
   entry_digest: string;
   learned: boolean;
   session_id?: string;
+  sources?: Array<AgentMemorySource>;
   text: string;
   turn_id?: string;
 };
@@ -1166,6 +1185,12 @@ export type AgentMemorySearchResult = {
   session_id?: string;
   source: string;
   text: string;
+};
+
+export type AgentMemorySource = {
+  import_id?: string;
+  session_id?: string;
+  turn_id?: string;
 };
 
 export type AgentMemoryValidateRequest = {
@@ -8814,6 +8839,9 @@ export type NativeAppActivity = {
   agent_name: string;
   app_id: string;
   display_name: string;
+  session_id: string;
+  waiting: boolean;
+  workspace_id: string;
 };
 
 export type NativeAppApp = {
@@ -8841,10 +8869,12 @@ export type NativeAppError = {
 
 export type NativeAppGrant = {
   access?: string;
+  agent_name: string;
   app_id: string;
   created_at: number;
   display_name: string;
   refusal?: string;
+  workspace_id: string;
 };
 
 export type NativeAppInput = {
@@ -8909,6 +8939,13 @@ export type NativeAppStatus = {
   platform: string;
   refusals?: number;
   state: string;
+  stopped?: Array<NativeAppStoppedRun>;
+};
+
+export type NativeAppStoppedRun = {
+  agent_name: string;
+  session_id: string;
+  workspace_id: string;
 };
 
 export type NativeAppTicket = {
@@ -14058,6 +14095,7 @@ export type SettingsAlwaysOnConfigPayload = {
   inspection_builtins: Array<string>;
   max_active_instances: number;
   max_proposals: number;
+  memory_tidy: boolean;
   monthly_token_limit: number;
   monthly_usd_limit: number;
   push_enabled: boolean;
@@ -14084,6 +14122,7 @@ export type SettingsAlwaysOnPatch = {
   inspection?: Array<SettingsInspectionPattern> | null;
   max_active_instances?: number | null;
   max_proposals?: number | null;
+  memory_tidy?: boolean | null;
   monthly_token_limit?: number | null;
   monthly_usd_limit?: number | null;
   quiet_hours?: string | null;
@@ -25720,6 +25759,148 @@ export type GetAgentMemoryArchiveResponses = {
 export type GetAgentMemoryArchiveResponse =
   GetAgentMemoryArchiveResponses[keyof GetAgentMemoryArchiveResponses];
 
+export type ListAgentMemoryChangesData = {
+  body?: never;
+  path: {
+    /**
+     * Agent name
+     */
+    name: string;
+  };
+  query?: {
+    /**
+     * Workspace selecting the agent definition
+     */
+    workspace?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agents/{name}/memory/changes";
+};
+
+export type ListAgentMemoryChangesErrors = {
+  /**
+   * Invalid request or profile selection
+   */
+  400: ErrorPayload;
+  /**
+   * Caller identity is missing or stale
+   */
+  401: ErrorPayload;
+  /**
+   * Caller cannot access this agent memory
+   */
+  403: ErrorPayload;
+  /**
+   * Agent, workspace or revision not found
+   */
+  404: ErrorPayload;
+  /**
+   * agent_memory_conflict: reload the current digest
+   */
+  409: ErrorPayload;
+  /**
+   * agent_not_always_on, agent_memory_entry_too_large, agent_memory_budget_exceeded or invalid input
+   */
+  422: ErrorPayload;
+  /**
+   * Memory persistence failed
+   */
+  500: ErrorPayload;
+  /**
+   * Memory service unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListAgentMemoryChangesError =
+  ListAgentMemoryChangesErrors[keyof ListAgentMemoryChangesErrors];
+
+export type ListAgentMemoryChangesResponses = {
+  /**
+   * OK
+   */
+  200: AgentMemoryChangesResponse;
+};
+
+export type ListAgentMemoryChangesResponse =
+  ListAgentMemoryChangesResponses[keyof ListAgentMemoryChangesResponses];
+
+export type UndoAgentMemoryChangeData = {
+  body?: never;
+  path: {
+    /**
+     * Agent name
+     */
+    name: string;
+    /**
+     * Memory change ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Workspace selecting the agent definition
+     */
+    workspace?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agents/{name}/memory/changes/{id}/undo";
+};
+
+export type UndoAgentMemoryChangeErrors = {
+  /**
+   * Invalid request or profile selection
+   */
+  400: ErrorPayload;
+  /**
+   * Caller identity is missing or stale
+   */
+  401: ErrorPayload;
+  /**
+   * Caller cannot access this agent memory
+   */
+  403: ErrorPayload;
+  /**
+   * Agent, workspace or revision not found
+   */
+  404: ErrorPayload;
+  /**
+   * agent_memory_conflict: reload the current digest
+   */
+  409: ErrorPayload;
+  /**
+   * agent_not_always_on, agent_memory_entry_too_large, agent_memory_budget_exceeded or invalid input
+   */
+  422: ErrorPayload;
+  /**
+   * Memory persistence failed
+   */
+  500: ErrorPayload;
+  /**
+   * Memory service unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type UndoAgentMemoryChangeError =
+  UndoAgentMemoryChangeErrors[keyof UndoAgentMemoryChangeErrors];
+
+export type UndoAgentMemoryChangeResponses = {
+  /**
+   * OK
+   */
+  200: AgentMemoryDocument;
+};
+
+export type UndoAgentMemoryChangeResponse =
+  UndoAgentMemoryChangeResponses[keyof UndoAgentMemoryChangeResponses];
+
 export type RemoveAgentMemoryData = {
   /**
    * JSON request body
@@ -34642,7 +34823,7 @@ export type ListFirstTasksData = {
   path?: never;
   query: {
     /**
-     * Project ID or name
+     * Project ID, project name or @user for pasted text
      */
     workspace: string;
     /**
@@ -34762,7 +34943,7 @@ export type GetFirstTaskRunData = {
   };
   query: {
     /**
-     * Project ID or name
+     * Project ID, project name or @user for pasted text
      */
     workspace: string;
     /**
@@ -34821,7 +35002,7 @@ export type CancelFirstTaskRunData = {
   };
   query: {
     /**
-     * Project ID or name
+     * Project ID, project name or @user for pasted text
      */
     workspace: string;
     /**
@@ -34881,7 +35062,7 @@ export type SuggestFirstTaskRoutineData = {
   };
   query: {
     /**
-     * Project ID or name
+     * Project ID, project name or @user for pasted text
      */
     workspace: string;
     /**
@@ -37156,7 +37337,7 @@ export type NativeAppGrantsError = NativeAppGrantsErrors[keyof NativeAppGrantsEr
 
 export type NativeAppGrantsResponses = {
   /**
-   * Desktop app result
+   * Omit agent_name and workspace_id to list all permissions in the selected profile as the operator. Each agent can see only its own permissions.
    */
   200: NativeAppResult;
 };
@@ -37380,7 +37561,7 @@ export type NativeAppStatusError = NativeAppStatusErrors[keyof NativeAppStatusEr
 
 export type NativeAppStatusResponses = {
   /**
-   * Each status.permissions item has a name and a granted flag. macOS reports accessibility, screen_recording and input_monitoring.
+   * Each status.permissions item has a name and a granted flag. macOS reports accessibility, screen_recording and input_monitoring. Only the operator can see active and stopped sessions.
    */
   200: NativeAppResult;
 };

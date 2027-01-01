@@ -28,6 +28,10 @@ func (s *Service) Routine(
 	key := "first-task:v1:" + run.TaskID
 	digest := model.ConfigIDDigest(profile, workspace, key)
 	title := localized(locale, task.title, task.pt)
+	jobScope := model.AutomationScopeWorkspace
+	if workspace == "" {
+		jobScope = model.AutomationScopeGlobal
+	}
 	prompt := "Review the tracked project files. " + task.prompt
 	if task.goal != goalProject {
 		prompt = "Ask me for the current text. " + task.prompt
@@ -42,7 +46,7 @@ func (s *Service) Routine(
 		ID: "sugcat_" + digest, ProfileID: profile, WorkspaceID: workspace, Source: model.SuggestionSourceCatalog,
 		Status: model.SuggestionStatusPending, DedupKey: key, PersonOnly: true,
 		Payload: model.Job{
-			ID: "jobsug_" + digest, ProfileID: profile, WorkspaceID: workspace, Scope: model.AutomationScopeWorkspace,
+			ID: "jobsug_" + digest, ProfileID: profile, WorkspaceID: workspace, Scope: jobScope,
 			Name: title, TargetKind: model.TargetKindAgent, AgentName: agent, Prompt: prompt,
 			Schedule: &model.ScheduleSpec{
 				Mode: model.ScheduleModeCron, Expr: "0 9 * * 1", CatchUpPolicy: model.SchedulerCatchUpPolicyRunOnce,

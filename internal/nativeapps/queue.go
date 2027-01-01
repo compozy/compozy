@@ -8,17 +8,15 @@ import (
 
 // The session manager validates the active run before admission. A new run has its own authority.
 type desktopRun struct {
-	id      string
-	stopped bool
+	id, profileID string
+	owner         StoppedRun
+	stopped       bool
 }
 
 func (s *Service) EndSession(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.runs, id)
-	if s.latest != nil && s.latest.scope.SessionID == id {
-		s.latest = nil
-	}
+	s.retireLocked(id, false)
 }
 
 func (s *Service) currentRunLocked(a Scope) bool {
@@ -36,6 +34,12 @@ func (s *Service) Stop() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for id, run := range s.runs {
+		if run.stopped {
+			continue
+		}
+		if s.active == nil || s.active.SessionID != id {
+			s.changedLocked(id)
+		}
 		run.stopped = true
 		s.runs[id] = run
 	}

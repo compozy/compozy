@@ -16,6 +16,7 @@ export const alwaysOnFixture: SettingsAlwaysOnSection = {
     hold_timeout: "72h0m0s",
     delivery_check: true,
     routine_suggestions: true,
+    memory_tidy: true,
     approval_timeout: "1h",
     auto_accept_per_day: 0,
     check_in_audit_retention: "168h",

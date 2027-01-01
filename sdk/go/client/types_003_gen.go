@@ -247,6 +247,26 @@ type AgentMemoryBudget struct {
 	MaxBytes int `json:"max_bytes"`
 }
 
+// AgentMemoryChange is a daemon API value.
+type AgentMemoryChange struct {
+	ID            string   `json:"id"`
+	CreatedAt     int64    `json:"created_at"`
+	Author        string   `json:"author"`
+	Kind          string   `json:"kind"`
+	Before        []string `json:"before"`
+	After         []string `json:"after"`
+	ArchiveBefore []string `json:"archive_before"`
+	ArchiveAfter  []string `json:"archive_after"`
+	CanUndo       bool     `json:"can_undo"`
+	Undone        bool     `json:"undone"`
+	UndoReason    string   `json:"undo_reason,omitempty"`
+}
+
+// AgentMemoryChangesResponse is a daemon API value.
+type AgentMemoryChangesResponse struct {
+	Changes []AgentMemoryChange `json:"changes"`
+}
+
 // AgentMemoryDocument is a daemon API value.
 type AgentMemoryDocument struct {
 	SearchReady *bool              `json:"search_ready,omitempty"`
@@ -263,11 +283,12 @@ type AgentMemoryEditRequest struct {
 
 // AgentMemoryEntry is a daemon API value.
 type AgentMemoryEntry struct {
-	EntryDigest string `json:"entry_digest"`
-	Text        string `json:"text"`
-	Learned     bool   `json:"learned"`
-	SessionID   string `json:"session_id,omitempty"`
-	TurnID      string `json:"turn_id,omitempty"`
+	Sources     []AgentMemorySource `json:"sources,omitempty"`
+	EntryDigest string              `json:"entry_digest"`
+	Text        string              `json:"text"`
+	Learned     bool                `json:"learned"`
+	SessionID   string              `json:"session_id,omitempty"`
+	TurnID      string              `json:"turn_id,omitempty"`
 }
 
 // AgentMemoryHistoryResponse is a daemon API value.
@@ -322,6 +343,13 @@ type AgentMemorySearchResult struct {
 	Line      int     `json:"line,omitempty"`
 	Score     float64 `json:"score,omitempty"`
 	SessionID string  `json:"session_id,omitempty"`
+}
+
+// AgentMemorySource is a daemon API value.
+type AgentMemorySource struct {
+	SessionID string `json:"session_id,omitempty"`
+	TurnID    string `json:"turn_id,omitempty"`
+	ImportID  string `json:"import_id,omitempty"`
 }
 
 // AgentMemoryValidateRequest is a daemon API value.
@@ -416,35 +444,4 @@ type AgentProbeHealthPayload struct {
 	Error      string    `json:"error,omitempty"`
 	CheckedAt  time.Time `json:"checked_at"`
 	DurationMS int64     `json:"duration_ms"`
-}
-
-// AgentReachResponse is a daemon API value.
-type AgentReachResponse struct {
-	Protocol string `json:"protocol"`
-	Nonce    string `json:"nonce"`
-}
-
-// AgentRef is a daemon API value.
-type AgentRef struct {
-	SessionID string `json:"session_id"`
-	Label     string `json:"label"`
-}
-
-// AgentResponse is a daemon API value.
-type AgentResponse struct {
-	WarningCodes []string     `json:"warning_codes,omitempty"`
-	Warnings     []string     `json:"warnings,omitempty"`
-	Agent        AgentPayload `json:"agent"`
-}
-
-// AgentRuntimeValueSource is a daemon API value.
-type AgentRuntimeValueSource string
-
-// AgentSessionMetricsPayload is a daemon API value.
-type AgentSessionMetricsPayload struct {
-	Total          int        `json:"total"`
-	Active         int        `json:"active"`
-	Failed         int        `json:"failed"`
-	RuntimeSeconds int64      `json:"runtime_seconds"`
-	LastActivityAt *time.Time `json:"last_activity_at,omitempty"`
 }
