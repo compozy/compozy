@@ -2839,7 +2839,7 @@ func newDonorFixture(t *testing.T, commits ...int) *donorFixture {
 			return previous(call)
 		}
 	}
-	f.service.cloneFile = func(src, dst string) error {
+	f.service.cloneFile = func(src, _ string) error {
 		path := filepath.Dir(src)
 		d.attempts = append(d.attempts, path)
 		return d.failures[path]
