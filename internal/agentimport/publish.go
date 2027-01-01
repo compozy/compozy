@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json/v2"
 	"errors"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -18,31 +19,35 @@ import (
 
 const receipt = "import.json"
 
-func (s *Service) publish(ctx context.Context, t *ticket, target *Target, items []AgentImportItem) error {
+func (s *Service) publish(ctx context.Context, t *ticket, target *Target, items []PreviewItem) error {
 	home, err := fileutil.OpenDirectoryForMutation(filepath.Dir(s.agents))
 	if err != nil {
 		return ErrUnavailable
 	}
-	defer home.Close()
+	defer closeImportFile(home)
 	agents, err := fileutil.OpenOrCreateDirectory(s.agents, 0700)
 	if err != nil {
 		return ErrUnavailable
 	}
-	defer agents.Close()
+	defer closeImportFile(agents)
 	// Stage outside the catalog. A watcher must never see a draft definition.
 	temp, stage, err := home.CreateTemporaryDirectory(".agent-import-", 0700)
 	if err != nil {
 		return ErrUnavailable
 	}
-	defer home.RemoveAll(temp)
-	defer stage.Close()
+	defer func() {
+		if err := home.RemoveAll(temp); err != nil {
+			slog.Warn("Could not remove an agent import staging directory.")
+		}
+	}()
+	defer closeImportFile(stage)
 	existing := target.Imported != nil
 	if existing {
 		old, err := agents.OpenDirectory(t.name)
 		if err != nil {
 			return ErrConflict
 		}
-		defer old.Close()
+		defer closeImportFile(old)
 		if !matchesReceipt(old, target.generation) {
 			return ErrConflict
 		}
@@ -69,33 +74,7 @@ func (s *Service) publish(ctx context.Context, t *ticket, target *Target, items 
 		if ctx.Err() != nil {
 			return ErrInvalid
 		}
-		if existing {
-			current, err := agents.OpenDirectoryForMutation(t.name)
-			if err != nil {
-				return ErrConflict
-			}
-			defer current.Close()
-			if !matchesReceipt(current, target.generation) {
-				return ErrConflict
-			}
-			if !changesFiles(items) {
-				return writeReceipt(current, &meta, true)
-			}
-			return exchange(filepath.Join(filepath.Dir(s.agents), temp), filepath.Join(s.agents, t.name))
-		}
-		bound, err := home.OpenDirectoryForMove(temp)
-		if err != nil {
-			return ErrUnavailable
-		}
-		defer bound.Close()
-		moved, err := bound.MoveTo(agents, t.name, false)
-		if moved.Committed() {
-			return nil
-		}
-		if moved.Collision() {
-			return ErrConflict
-		}
-		return err
+		return s.commitStage(home, agents, temp, t, target, &meta, changesFiles(items))
 	})
 	if errors.Is(err, agentmemory.ErrConflict) || errors.Is(err, ErrConflict) {
 		return ErrConflict
@@ -106,9 +85,41 @@ func (s *Service) publish(ctx context.Context, t *ticket, target *Target, items 
 	return nil
 }
 
-func changesFiles(items []AgentImportItem) bool {
+func (s *Service) commitStage(
+	home, agents *fileutil.Directory, temp string, t *ticket, target *Target, meta *origin, replaceFiles bool,
+) error {
+	if target.Imported != nil {
+		current, err := agents.OpenDirectoryForMutation(t.name)
+		if err != nil {
+			return ErrConflict
+		}
+		defer closeImportFile(current)
+		if !matchesReceipt(current, target.generation) {
+			return ErrConflict
+		}
+		if !replaceFiles {
+			return writeReceipt(current, meta, true)
+		}
+		return exchange(filepath.Join(filepath.Dir(s.agents), temp), filepath.Join(s.agents, t.name))
+	}
+	bound, err := home.OpenDirectoryForMove(temp)
+	if err != nil {
+		return ErrUnavailable
+	}
+	defer closeImportFile(bound)
+	moved, err := bound.MoveTo(agents, t.name, false)
+	if moved.Committed() {
+		return nil
+	}
+	if moved.Collision() {
+		return ErrConflict
+	}
+	return err
+}
+
+func changesFiles(items []PreviewItem) bool {
 	for i := range items {
-		if items[i].Kind != "note" && items[i].Kind != "routine" {
+		if items[i].Kind != KindNote && items[i].Kind != KindRoutine {
 			return true
 		}
 	}
@@ -121,27 +132,27 @@ func matchesReceipt(dir *fileutil.Directory, generation string) bool {
 	return err == nil && generation != "" && json.Unmarshal(data, &meta) == nil && meta.Generation == generation
 }
 
-func stageItems(stage *fileutil.Directory, meta *origin, target *Target, items []AgentImportItem) (string, error) {
+func stageItems(stage *fileutil.Directory, meta *origin, target *Target, items []PreviewItem) (string, error) {
 	var body, heartbeat []string
 	memory := target.Memory
 	for i := range items {
 		item := &items[i]
 		switch item.Kind {
-		case "instructions":
+		case KindInstructions:
 			body = append(body, item.Text)
-		case "heartbeat":
+		case KindHeartbeat:
 			heartbeat = append(heartbeat, item.Text)
-		case "skill":
+		case KindSkill:
 			if err := stageSkill(stage, item); err != nil {
 				return "", ErrConflict
 			}
-		case "note":
+		case KindNote:
 			next, ok := appendNote(memory, item.Text)
 			if !ok {
 				return "", ErrInvalid
 			}
 			memory = next
-		case "routine":
+		case KindRoutine:
 			continue
 		default:
 			return "", ErrInvalid
@@ -159,7 +170,7 @@ func stageItems(stage *fileutil.Directory, meta *origin, target *Target, items [
 			return "", ErrInvalid
 		}
 		raw := []byte("---\nversion: 1\nenabled: false\n---\n" + text + "\n")
-		if err := stage.AtomicWriteFile("HEARTBEAT.md", raw, 0600, false); err != nil {
+		if err := stage.AtomicWriteFile(heartbeatFile, raw, 0600, false); err != nil {
 			return "", ErrConflict
 		}
 	}
@@ -195,24 +206,24 @@ func definition(stage *fileutil.Directory, target *Target, body []string) error 
 	return stage.AtomicWriteFile(file, data, 0600, false)
 }
 
-func stageSkill(stage *fileutil.Directory, item *AgentImportItem) error {
+func stageSkill(stage *fileutil.Directory, item *PreviewItem) error {
 	if !validID(item.Title) {
 		return ErrInvalid
 	}
-	dir, err := stage.OpenDirectoryForMutation("skills")
+	dir, err := stage.OpenDirectoryForMutation(skillsDir)
 	if errors.Is(err, os.ErrNotExist) {
-		dir, err = stage.CreateDirectory("skills", 0700)
+		dir, err = stage.CreateDirectory(skillsDir, 0700)
 	}
 	if err != nil {
 		return err
 	}
-	defer dir.Close()
+	defer closeImportFile(dir)
 	skill, err := dir.CreateDirectory(item.Title, 0700)
 	if err != nil {
 		return err
 	}
-	defer skill.Close()
-	return skill.AtomicWriteFile("SKILL.md", []byte(item.Text+"\n"), 0600, false)
+	defer closeImportFile(skill)
+	return skill.AtomicWriteFile(skillFile, []byte(item.Text+"\n"), 0600, false)
 }
 
 func writeReceipt(dir *fileutil.Directory, meta *origin, replace bool) error {
@@ -223,11 +234,11 @@ func writeReceipt(dir *fileutil.Directory, meta *origin, replace bool) error {
 	return dir.AtomicWriteFile(receipt, data, 0600, replace)
 }
 
-func (s *Service) createJobs(ctx context.Context, t *ticket, items []AgentImportItem, jobs Jobs) Result {
+func (s *Service) createJobs(ctx context.Context, t *ticket, items []PreviewItem, jobs CreateJob) Result {
 	result := Result{Agent: t.name, SourceMayStillRun: true, FailedRoutines: []string{}}
 	for i := range items {
 		item := &items[i]
-		if item.Kind != "routine" {
+		if item.Kind != KindRoutine {
 			continue
 		}
 		if jobs == nil {
@@ -241,7 +252,7 @@ func (s *Service) createJobs(ctx context.Context, t *ticket, items []AgentImport
 			Source: model.JobSourceDynamic, Enabled: false, Retry: model.DefaultRetryConfig(),
 			FireLimit: model.DefaultFireLimitConfig(), FailureLimit: model.DefaultFailureLimit(),
 		}
-		if _, err := jobs.CreateJob(ctx, job); err != nil {
+		if err := jobs(ctx, &job); err != nil {
 			result.FailedRoutines = append(result.FailedRoutines, item.Title)
 			continue
 		}
@@ -253,12 +264,12 @@ func (s *Service) createJobs(ctx context.Context, t *ticket, items []AgentImport
 	return result
 }
 
-func (s *Service) recordJob(t *ticket, item *AgentImportItem) error {
+func (s *Service) recordJob(t *ticket, item *PreviewItem) error {
 	dir, err := fileutil.OpenDirectoryForMutation(filepath.Join(s.agents, t.name))
 	if err != nil {
 		return ErrUnavailable
 	}
-	defer dir.Close()
+	defer closeImportFile(dir)
 	data, _, err := dir.ReadRegularFile(receipt)
 	var meta origin
 	if err != nil || json.Unmarshal(data, &meta) != nil || meta.SourceID != t.candidate.ID || meta.Items == nil {

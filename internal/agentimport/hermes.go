@@ -8,6 +8,8 @@ import (
 	"strings"
 )
 
+const cronDir = "cron"
+
 type hermes struct{ home, override string }
 
 func (hermes) ID() string { return "hermes" }
@@ -17,11 +19,11 @@ func (h hermes) Detect(ctx context.Context) ([]Candidate, error) {
 	if err != nil {
 		return nil, nil
 	}
-	defer r.root.Close()
+	defer closeImportFile(r.root)
 	var out []Candidate
 	for _, file := range r.names("") {
 		if slices.Contains(
-			[]string{"SOUL.md", "AGENTS.md", "HERMES.md", ".hermes.md", "memories", "cron", "skills"},
+			[]string{soulFile, agentsFile, "HERMES.md", ".hermes.md", "memories", cronDir, skillsDir},
 			file,
 		) {
 			out = append(out, candidate(h.ID(), root, "", "default", "hermes"))
@@ -45,14 +47,14 @@ func (hermes) Read(ctx context.Context, c Candidate) (Bundle, error) {
 	if err != nil {
 		return Bundle{}, err
 	}
-	defer r.root.Close()
+	defer closeImportFile(r.root)
 	b := Bundle{Source: c}
-	b.markdown(r, "", "SOUL.md", "AGENTS.md", "HERMES.md", ".hermes.md")
+	b.markdown(r, "", soulFile, agentsFile, "HERMES.md", ".hermes.md")
 	for _, name := range []string{"MEMORY.md", "USER.md"} {
 		raw := r.text(filepath.Join("memories", name))
 		for note := range strings.SplitSeq("\n"+raw+"\n", "\n§\n") {
 			note = strings.TrimSpace(note)
-			b.add("note", name, note, fingerprint(name, note))
+			b.add(KindNote, name, note, fingerprint(name, note))
 		}
 	}
 	bundled := map[string]bool{}
@@ -62,7 +64,7 @@ func (hermes) Read(ctx context.Context, c Candidate) (Bundle, error) {
 			bundled[filepath.Base(strings.TrimSpace(name))] = true
 		}
 	}
-	b.skills(r, "skills", 5, bundled)
+	b.skills(r, skillsDir, 5, bundled)
 	b.readJobs(r.text("cron/jobs.json"), nil)
 	return r.finish(b)
 }

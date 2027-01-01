@@ -1,11 +1,13 @@
 package core
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
 	"github.com/compozy/compozy/internal/agentimport"
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/automation/model"
 	"github.com/gin-gonic/gin"
 )
 
@@ -14,7 +16,7 @@ func RegisterAgentImportRoutes(api gin.IRouter, h *BaseHandlers, guards ...gin.H
 		if !projectOperator(c) {
 			c.AbortWithStatusJSON(
 				http.StatusForbidden,
-				contract.ErrorPayload{Code: "person_only", Error: "person_only"},
+				contract.ErrorPayload{Code: personOnlyErrorCode, Error: personOnlyErrorCode},
 			)
 			return
 		}
@@ -75,7 +77,7 @@ func (h *BaseHandlers) applyAgentImport(c *gin.Context) {
 		return
 	}
 	result, plan, err := h.AgentImports.Apply(c.Request.Context(), scope.ProfileID, c.Param("id"),
-		agentimport.ApplyRequest(req), h.Automation, h.AgentDefinitionSync)
+		agentimport.ApplyRequest(req), h.createImportedJob, h.AgentDefinitionSync)
 	if err != nil {
 		importError(c, err, plan)
 		return
@@ -102,4 +104,12 @@ func importError(c *gin.Context, err error, plan *agentimport.ImportPlan) {
 		return
 	}
 	c.JSON(status, contract.ErrorPayload{Code: code, Error: code})
+}
+
+func (h *BaseHandlers) createImportedJob(ctx context.Context, job *model.Job) error {
+	if h.Automation == nil {
+		return agentimport.ErrUnavailable
+	}
+	_, err := h.Automation.CreateJob(ctx, *job)
+	return err
 }

@@ -125,7 +125,7 @@ func TestImportReaders(t *testing.T) {
 		for _, reason := range []string{"critical", "script", "bundled", "unsupported_schedule"} {
 			if !slices.ContainsFunc(
 				p.Items,
-				func(i AgentImportItem) bool { return i.Reason == reason && !i.Selectable },
+				func(i PreviewItem) bool { return i.Reason == reason && !i.Selectable },
 			) {
 				t.Errorf("missing %s", reason)
 			}
@@ -149,7 +149,7 @@ func TestImportReaders(t *testing.T) {
 		if !p.Items[0].Selected || p.Items[0].Schedule.Interval != "30m0s" {
 			t.Fatal("missing interval")
 		}
-		if !slices.ContainsFunc(p.Items, func(i AgentImportItem) bool {
+		if !slices.ContainsFunc(p.Items, func(i PreviewItem) bool {
 			return i.Reason == "memory_limit" && strings.HasSuffix(i.Text, "note 000")
 		}) {
 			t.Fatal("oldest note did not stay out")
@@ -177,7 +177,7 @@ func TestImportReaders(t *testing.T) {
 		if strings.Contains(previewJSON(t, &p), "hidden") || len(selection(&p).Selection) != 3 {
 			t.Fatal("unexpected workspace selection")
 		}
-		if !slices.ContainsFunc(p.Items, func(i AgentImportItem) bool { return i.Reason == "unsupported_schedule" }) {
+		if !slices.ContainsFunc(p.Items, func(i PreviewItem) bool { return i.Reason == "unsupported_schedule" }) {
 			t.Fatal("missing legacy job")
 		}
 	})
@@ -241,12 +241,12 @@ func TestImportReaders(t *testing.T) {
 
 type testJobs struct{ saved []model.Job }
 
-func (j *testJobs) CreateJob(_ context.Context, job model.Job) (model.Job, error) {
+func (j *testJobs) create(_ context.Context, job *model.Job) error {
 	if job.Name == "Fail" {
-		return model.Job{}, ErrUnavailable
+		return ErrUnavailable
 	}
-	j.saved = append(j.saved, job)
-	return job, nil
+	j.saved = append(j.saved, *job)
+	return nil
 }
 
 // IT-030. Publication precedes any call to the scheduler.
@@ -351,7 +351,7 @@ Read the summary.`)
 		)
 		s, p := previewSource(t, hermes{override: dir})
 		jobs := new(testJobs)
-		result, _, err := s.Apply(t.Context(), "profile", p.ID, selection(&p), jobs, nil)
+		result, _, err := s.Apply(t.Context(), "profile", p.ID, selection(&p), jobs.create, nil)
 		if err != nil || len(jobs.saved) != 1 || jobs.saved[0].Enabled ||
 			!slices.Equal(result.FailedRoutines, []string{"Fail"}) {
 			t.Fatalf("result=%+v err=%v", result, err)
@@ -372,7 +372,7 @@ Read the summary.`)
 		if err != nil || len(next.Items) != 2 {
 			t.Fatalf("new items=%d err=%v", len(next.Items), err)
 		}
-		if _, _, err := s.Apply(t.Context(), "profile", next.ID, selection(&next), jobs, nil); err != nil {
+		if _, _, err := s.Apply(t.Context(), "profile", next.ID, selection(&next), jobs.create, nil); err != nil {
 			t.Fatal(err)
 		}
 		if data, err := os.ReadFile(path); err != nil || string(data) != edited {

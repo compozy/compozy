@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -29,7 +30,9 @@ const (
 func fingerprint(parts ...string) string {
 	h := sha256.New()
 	for _, p := range parts {
-		fmt.Fprintf(h, "%d:%s", len(p), p)
+		if _, err := fmt.Fprintf(h, "%d:%s", len(p), p); err != nil {
+			return ""
+		}
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
@@ -69,7 +72,7 @@ func (r *reader) directory(path string) *fileutil.Directory {
 		}
 		next, err := d.OpenDirectory(part)
 		if d != r.root {
-			d.Close()
+			closeImportFile(d)
 		}
 		if err != nil {
 			return nil
@@ -85,7 +88,7 @@ func (r *reader) names(path string) []string {
 		return nil
 	}
 	if d != r.root {
-		defer d.Close()
+		defer closeImportFile(d)
 	}
 	names, err := d.ReadDir()
 	if err != nil {
@@ -102,7 +105,7 @@ func (r *reader) folder(path string) bool {
 		return false
 	}
 	if d != r.root {
-		d.Close()
+		closeImportFile(d)
 	}
 	return true
 }
@@ -116,7 +119,7 @@ func (r *reader) open(path string) *os.File {
 		return nil
 	}
 	if d != r.root {
-		defer d.Close()
+		defer closeImportFile(d)
 	}
 	f, err := d.OpenRegularFile(filepath.Base(path))
 	if err != nil {
@@ -124,7 +127,7 @@ func (r *reader) open(path string) *os.File {
 	}
 	r.files++
 	if r.files > maxFiles {
-		f.Close()
+		closeImportFile(f)
 		r.err = ErrInvalid
 		return nil
 	}
@@ -136,7 +139,7 @@ func (r *reader) bytes(path string, limit int) []byte {
 	if f == nil {
 		return nil
 	}
-	defer f.Close()
+	defer closeImportFile(f)
 	limit = min(limit, r.remaining)
 	data, err := io.ReadAll(io.LimitReader(f, int64(limit+1)))
 	if err != nil || len(data) > limit {
@@ -144,8 +147,14 @@ func (r *reader) bytes(path string, limit int) []byte {
 		return nil
 	}
 	r.remaining -= len(data)
-	fmt.Fprintf(r.sum, "%d:%s:%d:", len(path), path, len(data))
-	r.sum.Write(data)
+	if _, err := fmt.Fprintf(r.sum, "%d:%s:%d:", len(path), path, len(data)); err != nil {
+		r.err = ErrInvalid
+		return nil
+	}
+	if _, err := r.sum.Write(data); err != nil {
+		r.err = ErrInvalid
+		return nil
+	}
 	return data
 }
 
@@ -207,7 +216,7 @@ func (b *Bundle) add(kind, title, body, key string) {
 
 func (b *Bundle) markdown(r *reader, root string, files ...string) {
 	for _, file := range files {
-		b.add("instructions", file, r.text(filepath.Join(root, file)), file)
+		b.add(KindInstructions, file, r.text(filepath.Join(root, file)), file)
 	}
 }
 
@@ -221,24 +230,24 @@ func (b *Bundle) skills(r *reader, path string, depth int, bundled map[string]bo
 		}
 		child := filepath.Join(path, name)
 		names := r.names(child)
-		if !slices.Contains(names, "SKILL.md") {
+		if !slices.Contains(names, skillFile) {
 			if len(names) > 0 {
 				b.skills(r, child, depth-1, bundled)
 			}
 			continue
 		}
-		e := entry{kind: "skill", title: name, key: name}
+		e := entry{kind: KindSkill, title: name, key: name}
 		switch {
 		case bundled[name]:
-			e.reason = "bundled"
+			e.reason = ReasonBundled
 		default:
-			e.body = r.text(filepath.Join(child, "SKILL.md"))
+			e.body = r.text(filepath.Join(child, skillFile))
 			if e.body == "" {
 				continue
 			}
 			if slices.Contains(names, "scripts") || slices.Contains(names, "hooks") ||
 				slices.Contains(names, ".mcp.json") {
-				e.reason = "suspicious"
+				e.reason = ReasonSuspicious
 			}
 		}
 		b.entries = append(b.entries, e)
@@ -250,5 +259,12 @@ func defaults(home string) []Source {
 		hermes{home, os.Getenv("HERMES_HOME")},
 		openClaw{home, os.Getenv("OPENCLAW_STATE_DIR")},
 		openBot{home, os.Getenv("APPDATA")},
+	}
+}
+
+// A close error must not reverse a committed import or disclose the path.
+func closeImportFile(file io.Closer) {
+	if err := file.Close(); err != nil {
+		slog.Warn("Could not close an agent import file.")
 	}
 }

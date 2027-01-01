@@ -15,17 +15,17 @@ func exchange(stage, destination string) error {
 	if err != nil {
 		return err
 	}
-	defer home.Close()
+	defer closeImportFile(home)
 	agents, err := fileutil.OpenDirectoryForMutation(filepath.Dir(destination))
 	if err != nil {
 		return err
 	}
-	defer agents.Close()
+	defer closeImportFile(agents)
 	source, err := home.OpenDirectoryForMove(filepath.Base(stage))
 	if err != nil {
 		return err
 	}
-	defer source.Close()
+	defer closeImportFile(source)
 	result, err := source.MoveTo(agents, filepath.Base(destination), true)
 	if result.Committed() {
 		return nil

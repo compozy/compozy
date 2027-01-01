@@ -45,7 +45,7 @@ type ApplyRequest struct {
 	Selection []string `json:"selection"`
 }
 
-type AgentImportItem struct {
+type PreviewItem struct {
 	ID          string              `json:"id"`
 	Kind        string              `json:"kind"`
 	Title       string              `json:"title"`
@@ -60,13 +60,13 @@ type AgentImportItem struct {
 }
 
 type ImportPlan struct {
-	ID          string            `json:"id"`
-	Digest      string            `json:"digest"`
-	Agent       string            `json:"agent"`
-	Source      Candidate         `json:"source"`
-	Items       []AgentImportItem `json:"items"`
-	SecretLines int               `json:"secret_lines"`
-	ExpiresAt   time.Time         `json:"expires_at"`
+	ID          string        `json:"id"`
+	Digest      string        `json:"digest"`
+	Agent       string        `json:"agent"`
+	Source      Candidate     `json:"source"`
+	Items       []PreviewItem `json:"items"`
+	SecretLines int           `json:"secret_lines"`
+	ExpiresAt   time.Time     `json:"expires_at"`
 }
 
 type Result struct {
@@ -99,3 +99,52 @@ type Target struct {
 	Imported     map[string]string
 	Date         time.Time
 }
+
+const (
+	KindInstructions = "instructions"
+	KindNote         = "note"
+	KindHeartbeat    = "heartbeat"
+	KindSkill        = "skill"
+	KindRoutine      = "routine"
+	KindExcluded     = "excluded"
+)
+
+const (
+	ReasonIncluded            = "included"
+	ReasonSecret              = "secret"
+	ReasonSuspicious          = "suspicious"
+	ReasonCritical            = "critical"
+	ReasonMemoryLimit         = "memory_limit"
+	ReasonUnsupportedSchedule = "unsupported_schedule"
+	ReasonScript              = "script"
+	ReasonChained             = "chained"
+	ReasonBundled             = "bundled"
+	ReasonPermissions         = "permissions"
+	ReasonChannels            = "channels"
+	ReasonCredentials         = "credentials"
+	ReasonHistory             = "history"
+	ReasonSettings            = "settings"
+	ReasonUnsupported         = "unsupported"
+	ReasonTooLarge            = "too_large"
+	ReasonExisting            = "existing"
+	ReasonScheduleChanged     = "schedule_changed"
+)
+
+const (
+	heartbeatFile    = "HEARTBEAT.md"
+	agentsFile       = "AGENTS.md"
+	soulFile         = "SOUL.md"
+	skillFile        = "SKILL.md"
+	skillsDir        = "skills"
+	openBotDir       = "OpenBot"
+	mainAgent        = "main"
+	defaultWorkspace = "workspace"
+	agentColumn      = "agent_id"
+	jobColumn        = "job_id"
+	routineColumn    = "routine_id"
+	nameColumn       = "name"
+	textColumn       = "text"
+	storeColumn      = "store_key"
+	walSuffix        = "-wal"
+	markdownSuffix   = ".md"
+)

@@ -25,7 +25,11 @@ func (r *reader) database(path string, read func(*projection)) {
 		r.err = ErrUnavailable
 		return
 	}
-	defer os.RemoveAll(dir)
+	defer func() {
+		if err := os.RemoveAll(dir); err != nil {
+			r.err = ErrUnavailable
+		}
+	}()
 	name := filepath.Join(dir, "snapshot.db")
 	if !r.snapshot(path, name) {
 		return
@@ -40,7 +44,7 @@ func (r *reader) database(path string, read func(*projection)) {
 		r.err = ErrInvalid
 		return
 	}
-	defer db.Close()
+	defer closeImportFile(db)
 	db.SetMaxOpenConns(1)
 	ctx, cancel := context.WithTimeout(r.ctx, 5*time.Second)
 	defer cancel()
@@ -59,15 +63,15 @@ func (r *reader) snapshot(path, name string) bool {
 	if db == nil {
 		return false
 	}
-	defer db.Close()
+	defer closeImportFile(db)
 	before, err := db.Stat()
 	if err != nil || !r.copyDatabaseFile(db, path, name) {
 		r.err = ErrInvalid
 		return false
 	}
-	if wal := r.open(path + "-wal"); wal != nil {
-		defer wal.Close()
-		if !r.copyDatabaseFile(wal, path+"-wal", name+"-wal") {
+	if wal := r.open(path + walSuffix); wal != nil {
+		defer closeImportFile(wal)
+		if !r.copyDatabaseFile(wal, path+walSuffix, name+walSuffix) {
 			return false
 		}
 	}
@@ -99,7 +103,10 @@ func (r *reader) copyDatabaseFile(f *os.File, path, destination string) bool {
 		r.err = ErrInvalid
 		return false
 	}
-	fmt.Fprintf(r.sum, "%d:%s:%x", len(path), path, digest.Sum(nil))
+	if _, err := fmt.Fprintf(r.sum, "%d:%s:%x", len(path), path, digest.Sum(nil)); err != nil {
+		r.err = ErrInvalid
+		return false
+	}
 	return true
 }
 
@@ -112,7 +119,7 @@ type projection struct {
 
 // All identifiers come from the readers' constant lists. Never substitute an
 // identifier from sqlite_schema. Omit absent columns of older versions.
-func (p *projection) rows(table string, columns ...string) []map[string]string {
+func (p *projection) selectColumns(table string, columns []string) []string {
 	if p.err != nil {
 		return nil
 	}
@@ -147,6 +154,11 @@ func (p *projection) rows(table string, columns ...string) []map[string]string {
 			selected = append(selected, key)
 		}
 	}
+	return selected
+}
+
+func (p *projection) rows(table string, columns ...string) []map[string]string {
+	selected := p.selectColumns(table, columns)
 	if len(selected) == 0 {
 		return nil
 	}
@@ -157,7 +169,7 @@ func (p *projection) rows(table string, columns ...string) []map[string]string {
 		p.err = err
 		return nil
 	}
-	defer rows.Close()
+	defer closeImportFile(rows)
 	var result []map[string]string
 	values := make([]sql.NullString, len(selected))
 	ptrs := make([]any, len(values))

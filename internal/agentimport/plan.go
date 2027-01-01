@@ -49,59 +49,50 @@ func clean(raw string) (string, int) {
 	return text, dropped
 }
 
-func preview(e *entry, now time.Time) AgentImportItem {
-	item := AgentImportItem{Kind: e.kind, ID: fingerprint(e.kind, e.key), Reason: cmp.Or(e.reason, "included")}
+func preview(e *entry, now time.Time) PreviewItem {
+	item := PreviewItem{Kind: e.kind, ID: fingerprint(e.kind, e.key), Reason: cmp.Or(e.reason, ReasonIncluded)}
 	item.Title, item.SecretLines = clean(e.title)
 	if item.Title == "" || len(item.Title) > 160 || strings.ContainsAny(item.Title, "\n\x1b") {
 		item.Title = e.kind
 	}
 	text, count := clean(e.body)
 	item.SecretLines += count + e.omitted
-	if e.kind == "note" {
-		text = rulePrefix.ReplaceAllString(text, "")
-		text = strings.Join(strings.Fields(text), " ")
-		if text != "" {
-			note, err := agentmemory.FormatEntry(cmp.Or(e.date, now), "general", text, "")
-			if err != nil {
-				item.Reason = "too_large"
-			} else {
-				text = note
-			}
-		}
+	if e.kind == KindNote {
+		text = item.formatNote(text, cmp.Or(e.date, now))
 	}
 	if item.SecretLines > 0 && text == "" {
-		item.Reason = "secret"
+		item.Reason = ReasonSecret
 	}
-	if e.kind == "skill" && len(text) > 1<<20 || e.kind == "heartbeat" && len(text) > 32768 {
-		item.Reason = "too_large"
+	if e.kind == KindSkill && len(text) > 1<<20 || e.kind == KindHeartbeat && len(text) > 32768 {
+		item.Reason = ReasonTooLarge
 	}
-	if !slices.Contains([]string{"included", "suspicious", "schedule_changed"}, item.Reason) {
+	if !slices.Contains([]string{ReasonIncluded, ReasonSuspicious, ReasonScheduleChanged}, item.Reason) {
 		return item
 	}
 	if text == "" {
-		item.Reason = "unsupported"
+		item.Reason = ReasonUnsupported
 		return item
 	}
 	item.Text = text
 	item.Schedule = e.schedule
 	scan(&item)
-	if item.Kind == "skill" && item.Reason != "critical" {
+	if item.Kind == KindSkill && item.Reason != ReasonCritical {
 		if !skillDocument(&item) {
-			item.Reason = "unsupported"
+			item.Reason = ReasonUnsupported
 			item.Text = ""
 			return item
 		}
 		scan(&item)
 	}
-	item.Selectable = item.Reason != "critical"
-	item.Selected = item.Selectable && item.Reason == "included"
+	item.Selectable = item.Reason != ReasonCritical
+	item.Selected = item.Selectable && item.Reason == ReasonIncluded
 	item.Entered = item.Selected
 	return item
 }
 
 // Author only inert metadata. Never install producer hooks, permissions or
 // MCP server declarations, even when a person selects a flagged skill.
-func skillDocument(item *AgentImportItem) bool {
+func skillDocument(item *PreviewItem) bool {
 	body := item.Text
 	meta := struct {
 		Name        string `yaml:"name"`
@@ -126,22 +117,22 @@ func skillDocument(item *AgentImportItem) bool {
 	return len(item.Text) <= 1<<20 && redact.String(item.Text) == item.Text
 }
 
-func scan(item *AgentImportItem) {
-	if item.Kind == "skill" {
+func scan(item *PreviewItem) {
+	if item.Kind == KindSkill {
 		for _, warning := range skills.VerifyContent(item.Text) {
 			if warning.Severity == skills.SeverityCritical {
-				item.Reason, item.Rule = "critical", warning.Pattern
+				item.Reason, item.Rule = ReasonCritical, warning.Pattern
 				return
 			}
-			item.Reason, item.Rule = "suspicious", warning.Pattern
+			item.Reason, item.Rule = ReasonSuspicious, warning.Pattern
 		}
 		if strings.Contains(item.Text, "hooks:") || strings.Contains(item.Text, "mcpServers:") ||
 			strings.Contains(item.Text, "mcp_servers:") {
-			item.Reason = "suspicious"
+			item.Reason = ReasonSuspicious
 		}
 	}
 	if rules := contentscan.ScanExternal(item.Title + "\n" + item.Text); len(rules) > 0 {
-		item.Reason, item.Rule = "suspicious", rules[0]
+		item.Reason, item.Rule = ReasonSuspicious, rules[0]
 	}
 }
 
@@ -151,23 +142,10 @@ func Plan(b Bundle, target Target) ImportPlan {
 	plan := ImportPlan{
 		Source:    b.Source,
 		Agent:     target.Name,
-		Items:     []AgentImportItem{},
+		Items:     []PreviewItem{},
 		ExpiresAt: target.Date.Add(30 * time.Minute),
 	}
-	entries := make([]entry, 0, len(b.entries))
-	for i := range b.entries {
-		if b.entries[i].kind != "note" {
-			entries = append(entries, b.entries[i])
-		}
-	}
-	firstNote := len(entries)
-	// Append-only text stores put the newest undated item last.
-	for i := len(b.entries) - 1; i >= 0; i-- {
-		if b.entries[i].kind == "note" {
-			entries = append(entries, b.entries[i])
-		}
-	}
-	slices.SortStableFunc(entries[firstNote:], func(a, b entry) int { return b.date.Compare(a.date) })
+	entries := b.orderedEntries()
 	memory := target.Memory
 	seen := map[string]bool{}
 	for i := range entries {
@@ -179,25 +157,25 @@ func Plan(b Bundle, target Target) ImportPlan {
 		if target.Imported != nil && !item.Selectable {
 			continue
 		}
-		if item.Kind == "heartbeat" && target.Heartbeat ||
-			item.Kind == "skill" && target.Skills[strings.ToLower(item.Title)] {
-			item.Selectable, item.Selected, item.Entered, item.Reason = false, false, false, "existing"
+		if item.Kind == KindHeartbeat && target.Heartbeat ||
+			item.Kind == KindSkill && target.Skills[strings.ToLower(item.Title)] {
+			item.Selectable, item.Selected, item.Entered, item.Reason = false, false, false, ReasonExisting
 		}
-		if item.Kind == "note" && item.Selected {
+		if item.Kind == KindNote && item.Selected {
 			if next, ok := appendNote(memory, item.Text); ok {
 				memory = next
 			} else {
-				item.Selected, item.Entered, item.Reason = false, false, "memory_limit"
+				item.Selected, item.Entered, item.Reason = false, false, ReasonMemoryLimit
 			}
 		}
 		plan.SecretLines += item.SecretLines
 		plan.Items = append(plan.Items, item)
 	}
 	if len(target.Imported) == 0 {
-		for _, code := range []string{"permissions", "channels", "credentials", "history", "settings"} {
+		for _, code := range []string{ReasonPermissions, ReasonChannels, ReasonCredentials, ReasonHistory, ReasonSettings} {
 			plan.Items = append(
 				plan.Items,
-				AgentImportItem{ID: fingerprint("excluded", code), Title: code, Kind: "excluded", Reason: code},
+				PreviewItem{ID: fingerprint(KindExcluded, code), Title: code, Kind: KindExcluded, Reason: code},
 			)
 		}
 	}
@@ -216,4 +194,44 @@ func appendNote(old, note string) (string, bool) {
 	next := old + note + "\n"
 	budget := agentmemory.Measure(next)
 	return next, budget.Lines <= budget.MaxLines && budget.Bytes <= budget.MaxBytes
+}
+
+func (item *PreviewItem) formatNote(text string, date time.Time) string {
+	text = rulePrefix.ReplaceAllString(text, "")
+	text = strings.Join(strings.Fields(text), " ")
+	if text != "" {
+		note, err := agentmemory.FormatEntry(date, "general", text, "")
+		if err != nil {
+			item.Reason = ReasonTooLarge
+		} else {
+			text = note
+		}
+	}
+	return text
+}
+
+func (b *Bundle) orderedEntries() []entry {
+	entries := make([]entry, 0, len(b.entries))
+	for i := range b.entries {
+		if b.entries[i].kind != KindNote {
+			entries = append(entries, b.entries[i])
+		}
+	}
+	firstNote := len(entries)
+	// Append-only text stores put the newest undated item last.
+	for i := len(b.entries) - 1; i >= 0; i-- {
+		if b.entries[i].kind == KindNote {
+			entries = append(entries, b.entries[i])
+		}
+	}
+	slices.SortStableFunc(entries[firstNote:], func(a, b entry) int { return b.date.Compare(a.date) })
+	return entries
+}
+
+func noteDate(layout, value string) time.Time {
+	when, err := time.Parse(layout, value)
+	if err != nil {
+		return time.Time{}
+	}
+	return when
 }

@@ -15,11 +15,11 @@ func (openBot) ID() string { return "openbot" }
 
 func (o openBot) Detect(ctx context.Context) ([]Candidate, error) {
 	dirs := []string{
-		filepath.Join(o.home, "Library", "Application Support", "OpenBot"),
-		filepath.Join(o.home, ".config", "OpenBot"),
+		filepath.Join(o.home, "Library", "Application Support", openBotDir),
+		filepath.Join(o.home, ".config", openBotDir),
 	}
 	if o.appdata != "" {
-		dirs = append(dirs, filepath.Join(o.appdata, "OpenBot"))
+		dirs = append(dirs, filepath.Join(o.appdata, openBotDir))
 	}
 	var out []Candidate
 	for _, dir := range dirs {
@@ -28,8 +28,8 @@ func (o openBot) Detect(ctx context.Context) ([]Candidate, error) {
 			continue
 		}
 		r.database("openbot.db", func(p *projection) {
-			for _, row := range p.rows("projection_agents", "agent_id", "agent_json") {
-				id := row["agent_id"]
+			for _, row := range p.rows("projection_agents", agentColumn, "agent_json") {
+				id := row[agentColumn]
 				if !validID(id) || len(out) >= maxAgents {
 					continue
 				}
@@ -41,11 +41,11 @@ func (o openBot) Detect(ctx context.Context) ([]Candidate, error) {
 					info.Name = id
 				}
 				c := candidate(o.ID(), dir, "", id, cmp.Or(info.Name, info.Title, id))
-				c.workspace = filepath.Join(o.home, "OpenBot")
+				c.workspace = filepath.Join(o.home, openBotDir)
 				out = append(out, c)
 			}
 		})
-		r.root.Close()
+		closeImportFile(r.root)
 		if len(out) > 0 {
 			return out, r.err
 		}
@@ -58,27 +58,27 @@ func (openBot) Read(ctx context.Context, c Candidate) (Bundle, error) {
 	if err != nil {
 		return Bundle{}, err
 	}
-	defer r.root.Close()
+	defer closeImportFile(r.root)
 	b := Bundle{Source: c}
 	r.database("openbot.db", func(p *projection) {
-		agents := p.rows("projection_agents", "agent_id")
-		if !slices.ContainsFunc(agents, func(row map[string]string) bool { return row["agent_id"] == c.key }) {
+		agents := p.rows("projection_agents", agentColumn)
+		if !slices.ContainsFunc(agents, func(row map[string]string) bool { return row[agentColumn] == c.key }) {
 			p.err = ErrInvalid
 			return
 		}
-		notes := p.rows("projection_agent_memories", "agent_id", "memory_id", "text", "created_at", "archived_at")
+		notes := p.rows("projection_agent_memories", agentColumn, "memory_id", textColumn, "created_at", "archived_at")
 		for _, row := range notes {
-			if row["agent_id"] != c.key || row["archived_at"] != "" || row["text"] == "" {
+			if row[agentColumn] != c.key || row["archived_at"] != "" || row[textColumn] == "" {
 				continue
 			}
-			when, _ := time.Parse(time.RFC3339, row["created_at"])
+			when := noteDate(time.RFC3339, row["created_at"])
 			b.entries = append(
 				b.entries,
 				entry{
-					kind:  "note",
-					key:   cmp.Or(row["memory_id"], row["text"]),
-					title: "OpenBot",
-					body:  row["text"],
+					kind:  KindNote,
+					key:   cmp.Or(row["memory_id"], row[textColumn]),
+					title: openBotDir,
+					body:  row[textColumn],
 					date:  when,
 				},
 			)
@@ -86,21 +86,21 @@ func (openBot) Read(ctx context.Context, c Candidate) (Bundle, error) {
 		b.botRoutines(p)
 	})
 	if folders, err := openReader(ctx, c.workspace); err == nil {
-		defer folders.root.Close()
+		defer closeImportFile(folders.root)
 		folders.sum, folders.remaining, folders.files = r.sum, r.remaining, r.files
 		for _, prefix := range []string{"Agents", "Bots"} {
 			path := filepath.Join(prefix, c.key)
 			if !folders.folder(path) {
 				continue
 			}
-			for _, name := range []string{"AGENTS.md", "CLAUDE.md"} {
+			for _, name := range []string{agentsFile, "CLAUDE.md"} {
 				if body := folders.text(filepath.Join(path, name)); body != "" {
-					b.add("instructions", name, body, name)
+					b.add(KindInstructions, name, body, name)
 					break
 				}
 			}
 			for _, dir := range []string{".agents", ".claude"} {
-				b.skills(folders, filepath.Join(path, dir, "skills"), 1, nil)
+				b.skills(folders, filepath.Join(path, dir, skillsDir), 1, nil)
 			}
 			break
 		}
@@ -113,18 +113,18 @@ func (openBot) Read(ctx context.Context, c Candidate) (Bundle, error) {
 
 func (b *Bundle) botRoutines(p *projection) {
 	triggers := map[string]string{}
-	for _, row := range p.rows("projection_routine_triggers", "routine_id", "schedule_json") {
-		triggers[row["routine_id"]] = row["schedule_json"]
+	for _, row := range p.rows("projection_routine_triggers", routineColumn, "schedule_json") {
+		triggers[row[routineColumn]] = row["schedule_json"]
 	}
-	rows := p.rows("projection_agent_routines", "agent_id", "routine_id", "name", "instruction",
+	rows := p.rows("projection_agent_routines", agentColumn, routineColumn, nameColumn, "instruction",
 		"timezone", "check_script", "ends_at")
 	for _, row := range rows {
-		if row["agent_id"] != b.Source.key || row["routine_id"] == "" {
+		if row[agentColumn] != b.Source.key || row[routineColumn] == "" {
 			continue
 		}
 		j := job{
-			ID:       row["routine_id"],
-			Name:     row["name"],
+			ID:       row[routineColumn],
+			Name:     row[nameColumn],
 			Prompt:   row["instruction"],
 			Timezone: row["timezone"],
 			Script:   row["check_script"],

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -8,9 +9,12 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/agentidentity"
+	"github.com/compozy/compozy/internal/agentimport"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/spf13/cobra"
 )
+
+const importDryRunFlag = "dry-run"
 
 const agentImportPath = "/api/agent-imports"
 
@@ -23,12 +27,12 @@ func newAgentImportCommand(deps commandDeps) *cobra.Command {
 	var f importFlags
 	cmd := &cobra.Command{Use: "import", Short: "Preview or import a local agent", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return f.execute(cmd, deps) }}
-	cmd.Flags().StringVar(&f.from, "from", "", "Source app (hermes, openclaw, openbot)")
-	cmd.Flags().StringVar(&f.source, "source", "", "Source ID from the list of agents")
-	cmd.Flags().StringVar(&f.name, "name", "", "Name for the imported agent")
-	cmd.Flags().BoolVar(&f.dryRun, "dry-run", false, "Show the import plan without saving an agent")
-	cmd.Flags().BoolVar(&f.yes, "yes", false, "Import the default selection with routines paused")
-	cmd.MarkFlagsMutuallyExclusive("dry-run", "yes")
+	cmd.Flags().StringVar(&f.from, cliFromKey, "", "Source app (hermes, openclaw, openbot)")
+	cmd.Flags().StringVar(&f.source, cliSourceKey, "", "Source ID from the list of agents")
+	cmd.Flags().StringVar(&f.name, cliNameKey, "", "Name for the imported agent")
+	cmd.Flags().BoolVar(&f.dryRun, importDryRunFlag, false, "Show the import plan without saving an agent")
+	cmd.Flags().BoolVar(&f.yes, yesFlagName, false, "Import the default selection with routines paused")
+	cmd.MarkFlagsMutuallyExclusive(importDryRunFlag, yesFlagName)
 	return cmd
 }
 
@@ -90,10 +94,16 @@ func (f *importFlags) execute(cmd *cobra.Command, deps commandDeps) error {
 	); err != nil {
 		return err
 	}
-	summary := importPreview(cmd, sources.Computer, &plan)
 	if !f.yes {
-		return writeFirstTask(cmd, plan, summary)
+		return writeFirstTask(cmd, plan, importPreview(cmd, sources.Computer, &plan))
 	}
+	return applyAgentImport(ctx, cmd, transport, sources.Computer, request, &plan)
+}
+
+func applyAgentImport(
+	ctx context.Context, cmd *cobra.Command, transport firstTaskClient, computer string,
+	request contract.PlanAgentImportRequest, plan *contract.AgentImportPlan,
+) error {
 	apply := contract.ApplyAgentImportRequest{Digest: plan.Digest}
 	for i := range plan.Items {
 		if plan.Items[i].Selected {
@@ -117,12 +127,12 @@ func (f *importFlags) execute(cmd *cobra.Command, deps commandDeps) error {
 				request,
 				&updated,
 			); refreshErr == nil {
-				cmd.PrintErrln(importPreview(cmd, sources.Computer, &updated))
+				cmd.PrintErrln(importPreview(cmd, computer, &updated))
 			}
 		}
 		return err
 	}
-	summary = fmt.Sprintf(commandLabel(cmd, "Imported %s. Paused routines: %d."), result.Agent, result.PausedRoutines)
+	summary := fmt.Sprintf(commandLabel(cmd, "Imported %s. Paused routines: %d."), result.Agent, result.PausedRoutines)
 	if result.CatalogPending {
 		summary += "\n" + commandLabel(cmd, "The catalog update failed. The agent is on disk.")
 	}
@@ -149,11 +159,11 @@ func importPreview(cmd *cobra.Command, computer string, plan *contract.AgentImpo
 				continue
 			}
 			label := item.Title
-			if item.Kind == "excluded" {
+			if item.Kind == agentimport.KindExcluded {
 				label = ""
 			}
 			reason := importReasons[item.Reason]
-			if item.Kind == "routine" && in {
+			if item.Kind == agentimport.KindRoutine && in {
 				reason = "Paused"
 			}
 			lines = append(
@@ -174,30 +184,30 @@ func importPreview(cmd *cobra.Command, computer string, plan *contract.AgentImpo
 }
 
 var importKinds = map[string]string{
-	"instructions": "Instructions",
-	"note":         "Note",
-	"routine":      "Routine",
-	"heartbeat":    "Heartbeat",
-	"skill":        "Skill",
-	"excluded":     "",
+	agentimport.KindInstructions: "Instructions",
+	agentimport.KindNote:         "Note",
+	agentimport.KindRoutine:      "Routine",
+	agentimport.KindHeartbeat:    "Heartbeat",
+	agentimport.KindSkill:        "Skill",
+	agentimport.KindExcluded:     "",
 }
 var importReasons = map[string]string{
-	"included":             "",
-	"secret":               "Contains a secret",
-	"suspicious":           "Review the content",
-	"critical":             "Blocked skill",
-	"memory_limit":         "Memory limit",
-	"unsupported_schedule": "Unsupported schedule",
-	"script":               "Uses a script or monitor",
-	"chained":              "Depends on another routine",
-	"bundled":              "Bundled skill",
-	"permissions":          "Set permissions again",
-	"channels":             "Channels and delivery targets",
-	"credentials":          "Sign-ins and credentials",
-	"history":              "Chat history",
-	"settings":             "Provider and model settings",
-	"unsupported":          "Unsupported item",
-	"too_large":            "Item too large",
-	"existing":             "Already present",
-	"schedule_changed":     "Review the converted schedule",
+	agentimport.ReasonIncluded:            "",
+	agentimport.ReasonSecret:              "Contains a secret",
+	agentimport.ReasonSuspicious:          "Review the content",
+	agentimport.ReasonCritical:            "Blocked skill",
+	agentimport.ReasonMemoryLimit:         "Memory limit",
+	agentimport.ReasonUnsupportedSchedule: "Unsupported schedule",
+	agentimport.ReasonScript:              "Uses a script or monitor",
+	agentimport.ReasonChained:             "Depends on another routine",
+	agentimport.ReasonBundled:             "Bundled skill",
+	agentimport.ReasonPermissions:         "Set permissions again",
+	agentimport.ReasonChannels:            "Channels and delivery targets",
+	agentimport.ReasonCredentials:         "Sign-ins and credentials",
+	agentimport.ReasonHistory:             "Chat history",
+	agentimport.ReasonSettings:            "Provider and model settings",
+	agentimport.ReasonUnsupported:         "Unsupported item",
+	agentimport.ReasonTooLarge:            "Item too large",
+	agentimport.ReasonExisting:            "Already present",
+	agentimport.ReasonScheduleChanged:     "Review the converted schedule",
 }

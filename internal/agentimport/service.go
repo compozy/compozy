@@ -18,9 +18,8 @@ import (
 	"github.com/compozy/compozy/internal/fileutil"
 )
 
-type Jobs interface {
-	CreateJob(context.Context, model.Job) (model.Job, error)
-}
+type CreateJob func(context.Context, *model.Job) error
+
 type Catalog interface{ Sync(context.Context) error }
 
 type ticket struct {
@@ -39,14 +38,20 @@ type Service struct {
 }
 
 func New(agents string, memory *agentmemory.Store) *Service {
-	home, _ := os.UserHomeDir()
-	return &Service{agents: agents, memory: memory, plans: make(map[string]ticket), sources: defaults(home)}
+	s := &Service{agents: agents, memory: memory, plans: make(map[string]ticket)}
+	if home, err := os.UserHomeDir(); err == nil {
+		s.sources = defaults(home)
+	}
+	return s
 }
 
 func (s *Service) Sources(ctx context.Context) (Sources, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	host, _ := os.Hostname()
+	host, err := os.Hostname()
+	if err != nil {
+		return Sources{}, ErrUnavailable
+	}
 	out := Sources{Computer: host, Sources: []Candidate{}}
 	for _, source := range s.sources {
 		found, err := source.Detect(ctx)
@@ -150,8 +155,8 @@ func (s *Service) target(t *ticket) (Target, error) {
 	path := filepath.Join(s.agents, t.name)
 	dir, err := fileutil.OpenDirectory(path)
 	if err == nil {
-		defer dir.Close()
-		raw, _, err := fileutil.ReadRegularFile(filepath.Join(path, "import.json"), 8<<20)
+		defer closeImportFile(dir)
+		raw, _, err := fileutil.ReadRegularFile(filepath.Join(path, receipt), 8<<20)
 		var meta origin
 		if err != nil || json.Unmarshal(raw, &meta) != nil || meta.SourceID != t.candidate.ID ||
 			meta.Profile != t.profile ||
@@ -160,28 +165,8 @@ func (s *Service) target(t *ticket) (Target, error) {
 		}
 		target.Imported = meta.Items
 		target.generation = meta.Generation
-		names, err := dir.ReadDir()
-		if err != nil {
-			return Target{}, ErrUnavailable
-		}
-		for _, name := range names {
-			if strings.EqualFold(name, "HEARTBEAT.md") {
-				target.Heartbeat = true
-			}
-		}
-		skills, err := dir.OpenDirectory("skills")
-		if err == nil {
-			defer skills.Close()
-			installed, err := skills.ReadDir()
-			if err != nil {
-				return Target{}, ErrUnavailable
-			}
-			target.Skills = map[string]bool{}
-			for _, name := range installed {
-				target.Skills[strings.ToLower(name)] = true
-			}
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return Target{}, ErrConflict
+		if err := target.installed(dir); err != nil {
+			return Target{}, err
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return Target{}, ErrConflict
@@ -217,7 +202,7 @@ func (s *Service) Apply(
 	ctx context.Context,
 	profile, id string,
 	req ApplyRequest,
-	jobs Jobs,
+	jobs CreateJob,
 	catalog Catalog,
 ) (Result, *ImportPlan, error) {
 	s.mu.Lock()
@@ -242,7 +227,7 @@ func (s *Service) Apply(
 	for _, id := range req.Selection {
 		selected[id] = true
 	}
-	var items []AgentImportItem
+	var items []PreviewItem
 	for i := range plan.Items {
 		item := &plan.Items[i]
 		if selected[item.ID] && item.Selectable {
@@ -263,4 +248,31 @@ func (s *Service) Apply(
 	result := s.createJobs(ctx, &t, items, jobs)
 	result.CatalogPending = pending
 	return result, nil, nil
+}
+
+func (target *Target) installed(dir *fileutil.Directory) error {
+	names, err := dir.ReadDir()
+	if err != nil {
+		return ErrUnavailable
+	}
+	for _, name := range names {
+		if strings.EqualFold(name, heartbeatFile) {
+			target.Heartbeat = true
+		}
+	}
+	skills, err := dir.OpenDirectory(skillsDir)
+	if err == nil {
+		defer closeImportFile(skills)
+		installed, err := skills.ReadDir()
+		if err != nil {
+			return ErrUnavailable
+		}
+		target.Skills = map[string]bool{}
+		for _, name := range installed {
+			target.Skills[strings.ToLower(name)] = true
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return ErrConflict
+	}
+	return nil
 }

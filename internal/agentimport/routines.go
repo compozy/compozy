@@ -92,14 +92,14 @@ func (b *Bundle) decodeJob(data jsontext.Value, key string, seen map[string]bool
 		return
 	}
 	j.ID = cmp.Or(j.ID, key)
-	if seen != nil && (seen[j.ID] || cmp.Or(j.Agent, "main") != b.Source.key) {
+	if seen != nil && (seen[j.ID] || cmp.Or(j.Agent, mainAgent) != b.Source.key) {
 		return
 	}
 	b.routine(&j, false)
 }
 
 func (b *Bundle) routine(j *job, changed bool) {
-	e := entry{kind: "routine", key: cmp.Or(j.ID, j.Name, j.Prompt), title: cmp.Or(j.Name, "Routine"), body: j.Prompt}
+	e := entry{kind: KindRoutine, key: cmp.Or(j.ID, j.Name, j.Prompt), title: cmp.Or(j.Name, "Routine"), body: j.Prompt}
 	switch j.Payload.Kind {
 	case "agentTurn":
 		e.body = j.Payload.Message
@@ -107,24 +107,24 @@ func (b *Bundle) routine(j *job, changed bool) {
 		e.body = j.Payload.Text
 	case "":
 	default:
-		e.reason = "unsupported"
+		e.reason = ReasonUnsupported
 	}
 	switch {
 	case j.NoAgent || j.Script != "" || j.Monitor != "" || j.URL != "":
-		e.reason = "script"
+		e.reason = ReasonScript
 	case !slices.Contains([]string{"", "null", "[]", `""`}, string(j.Context)):
-		e.reason = "chained"
+		e.reason = ReasonChained
 	case e.reason != "":
 	case strings.TrimSpace(e.body) == "":
-		e.reason = "unsupported"
+		e.reason = ReasonUnsupported
 	default:
 		e.schedule = j.Schedule.convert(j.Timezone)
 		if e.schedule == nil {
-			e.reason = "unsupported_schedule"
+			e.reason = ReasonUnsupportedSchedule
 		} else if changed || j.Schedule.AnchorMS != nil || j.Schedule.AnchorAt != "" || j.Repeat.Times > 0 {
-			e.reason = "schedule_changed"
+			e.reason = ReasonScheduleChanged
 		} else if strings.Contains(e.body, "[SILENT]") {
-			e.reason = "suspicious"
+			e.reason = ReasonSuspicious
 		}
 	}
 	b.entries = append(b.entries, e)
@@ -138,17 +138,7 @@ func (s *schedule) convert(zone string) *model.ScheduleSpec {
 		spec.Expr = cmp.Or(s.Expr, s.Expression)
 	case "every", "interval":
 		spec.Mode = model.ScheduleModeEvery
-		n, unit := s.Minutes, time.Minute
-		if s.Kind == "every" {
-			n, unit = s.EveryMS, time.Millisecond
-		} else if s.Amount != 0 {
-			n = s.Amount
-			unit = map[string]time.Duration{"minutes": time.Minute, "hours": time.Hour, "days": 24 * time.Hour}[s.Unit]
-		}
-		if unit == 0 || n <= 0 || n > int64((1<<63-1)/unit) {
-			return nil
-		}
-		spec.Interval = (time.Duration(n) * unit).String()
+		spec.Interval = s.interval()
 	case "at", "once":
 		spec.Mode = model.ScheduleModeAt
 		spec.Time = cmp.Or(s.At, s.RunAt)
@@ -194,4 +184,18 @@ func (s *schedule) calendar() string {
 		dom = fmt.Sprint(s.Day)
 	}
 	return fmt.Sprintf("%d %d %s * %s", t.Minute(), t.Hour(), dom, dow)
+}
+
+func (s *schedule) interval() string {
+	n, unit := s.Minutes, time.Minute
+	if s.Kind == "every" {
+		n, unit = s.EveryMS, time.Millisecond
+	} else if s.Amount != 0 {
+		n = s.Amount
+		unit = map[string]time.Duration{"minutes": time.Minute, "hours": time.Hour, "days": 24 * time.Hour}[s.Unit]
+	}
+	if unit == 0 || n <= 0 || n > int64((1<<63-1)/unit) {
+		return ""
+	}
+	return (time.Duration(n) * unit).String()
 }

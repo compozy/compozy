@@ -3,6 +3,7 @@ package agentmemory
 import (
 	"encoding/json/v2"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,7 +11,10 @@ import (
 	"github.com/compozy/compozy/internal/fileutil"
 )
 
-const pendingImport = ".pending-import"
+const (
+	pendingImport = ".pending-import"
+	importOrigin  = "user"
+)
 
 type memoryImport struct {
 	Generation string `json:"generation"`
@@ -23,7 +27,7 @@ type memoryImport struct {
 // restart can finish the write without guessing which side of the rename won.
 func (s *Store) PublishImport(key Key, before, after, generation string, publish func() error) error {
 	defer s.lock(key)()
-	if key.Origin != "user" || generation == "" || !strings.HasPrefix(after, before) {
+	if key.Origin != importOrigin || generation == "" || !strings.HasPrefix(after, before) {
 		return ErrConflict
 	}
 	dir, err := s.prepare(key)
@@ -53,7 +57,11 @@ func (s *Store) PublishImport(key Key, before, after, generation string, publish
 	if err != nil {
 		return err
 	}
-	defer root.Close()
+	defer func() {
+		if err := root.Close(); err != nil {
+			slog.Warn("Could not close the memory directory after an agent import.")
+		}
+	}()
 	if err := root.AtomicWriteFile(pendingImport, data, 0600, false); err != nil {
 		return err
 	}
@@ -68,7 +76,7 @@ func (s *Store) PublishImport(key Key, before, after, generation string, publish
 }
 
 func (s *Store) finishImport(key Key, dir string) error {
-	if key.Origin != "user" {
+	if key.Origin != importOrigin {
 		return nil
 	}
 	data, _, err := fileutil.ReadRegularFile(filepath.Join(dir, pendingImport), MaxBytes*8)
