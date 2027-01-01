@@ -44,6 +44,7 @@ import type {
   LocalComputerFixture,
   RemoteScope,
 } from "../lib/remote-computers-types";
+import { useAutomaticLimits } from "./use-automatic-limits";
 import { useComputerUpdate } from "./use-computer-update";
 import type { UseComputerProvidersOptions } from "./use-computer-providers";
 import { useComputerRename } from "./use-computer-rename";
@@ -126,6 +127,11 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
   const localSettings = useLocalComputerSettings({
     signedIn,
     localRunAgents: computersQuery.local?.run_agents ?? true,
+  });
+
+  const automaticLimits = useAutomaticLimits(computersQuery.computers, {
+    enabled: signedIn && computersQuery.loadBalancingEnabled,
+    includeLocal: computersQuery.local?.run_agents ?? true,
   });
 
   const [addDialogOpen, setAddDialogOpen] = useState(false);
@@ -426,6 +432,9 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
     setDisableAgentsOpen: localSettings.setDisableAgentsOpen,
     isUpdatingLocalSettings: localSettings.isUpdatingLocalSettings,
     loadBalancingEnabled: computersQuery.loadBalancingEnabled,
+    hostResources: computersQuery.hostResources,
+    automaticLimits: automaticLimits.limits,
+    handleChangeAutomaticLimit: automaticLimits.handleChangeAutomaticLimit,
     isUpdatingLoadBalancing: localSettings.isUpdatingLoadBalancing,
     addingAccountId,
     liveUpdateState: toLiveUpdateState(updateStatus),

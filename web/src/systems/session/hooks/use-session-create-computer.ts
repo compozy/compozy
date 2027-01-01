@@ -1,4 +1,3 @@
-import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useCallback, useContext, useState } from "react";
@@ -16,17 +15,20 @@ import {
   type ComputerId,
 } from "@/lib/computer-scope";
 import {
-  buildAutoPlacementCandidates,
   computerRegistryKeys,
-  describeNoEligibleComputerReason,
   findComputerById,
   patchComputer,
+  placementCandidateViews,
+  placementExclusionViews,
   resolveEffectiveRunOnTarget,
   useComputerPlacement,
   useComputers,
+  type ComputerPlacementInput,
   type RunOnTarget,
 } from "@/systems/computers";
+import { useProfileReadScope } from "@/systems/profiles";
 
+import type { SessionCreateDialogDraft } from "../lib/session-create-draft";
 import type { resolveSessionCreateDestination } from "../lib/session-create-destination";
 import type { SessionCreateStore } from "../stores/session-create-store";
 
@@ -124,59 +126,71 @@ export function useSessionCreateComputerTarget({
   };
 }
 
-function placementView(
-  isAuto: boolean,
-  placement: ReturnType<typeof useComputerPlacement>,
-  computers: ComputerCatalog,
-  destination: SessionDestination,
+/**
+ * Where a draft asks to run. Worktrees and folders of this computer do not exist on another one, so
+ * they count only while this computer owns the project.
+ */
+function draftPlacementInput(
+  draft: SessionCreateDialogDraft,
+  workspace: string,
   projectComputerId: ComputerId,
-  locale: Locale
-) {
-  const resolution = isAuto ? placement.resolution : null;
-  const winner = isAuto ? placement.placement : null;
-  const autoNoEligible = isAuto && placement.noEligible;
+  profile: string
+): ComputerPlacementInput {
+  const input = { workspace, projectComputerId, profile, agentName: draft.agentName };
+  if (isRemoteComputerId(projectComputerId)) return input;
+  const { environment } = draft;
   return {
-    autoResolution: resolution,
-    autoLoading: isAuto && placement.isLoading,
-    autoCandidates: resolution
-      ? buildAutoPlacementCandidates(
-          resolution.computerId,
-          computers.localView,
-          computers.computerViews,
-          locale
-        )
-      : [],
-    autoNoEligible,
-    autoNoEligibleReason: autoNoEligible
-      ? describeNoEligibleComputerReason(destination.destinationLabel, placement.reasons, locale)
-      : null,
-    agentsComputerId: winner ? normalizeComputerId(winner.computer_id) : projectComputerId,
-    agentsWorkspaceId: winner ? winner.workspace_id : destination.runtimeWorkspaceId,
-    submitBlocked: isAuto && (placement.isLoading || placement.noEligible || !resolution),
+    ...input,
+    folderId: draft.folderId,
+    ...(environment.kind === "worktree" ? { worktree: environment.worktreeId } : {}),
+    ...(environment.kind === "new" ? { newWorktree: { name: environment.name } } : {}),
   };
 }
 
+/** Previews Auto for the draft. The create sends `input`, so both ask the daemon the same. */
 export function useSessionCreatePlacement({
   isAuto,
   open,
   computers,
   projectComputerId,
   destination,
+  draft,
+  profile,
 }: {
   isAuto: boolean;
   open: boolean;
   computers: ComputerCatalog;
   projectComputerId: ComputerId;
   destination: SessionDestination;
+  draft: SessionCreateDialogDraft;
+  profile: string;
 }) {
   const locale = useLocale();
+  // A project of another computer names no profile. The create then uses the acting profile.
+  const { destination: actingProfile } = useProfileReadScope();
 
-  const placement = useComputerPlacement({
-    enabled: open && isAuto && computers.loadBalancingEnabled,
-    workspace: destination.scope === "project" ? destination.runtimeWorkspaceId : null,
+  const input = draftPlacementInput(
+    draft,
+    destination.scope === "project" ? (destination.runtimeWorkspaceId ?? "") : "",
     projectComputerId,
+    profile.trim() || actingProfile
+  );
+  const placement = useComputerPlacement({
+    ...input,
+    enabled: open && isAuto && computers.loadBalancingEnabled,
   });
-  return placementView(isAuto, placement, computers, destination, projectComputerId, locale);
+  const candidates = placement.placement
+    ? placementCandidateViews(placement.placement, locale)
+    : placementExclusionViews(placement.reasons, computers.computers, locale);
+  return {
+    input,
+    autoResolution: placement.resolution,
+    autoLoading: placement.isLoading,
+    autoCandidates: candidates,
+    autoNoEligible: placement.noEligible,
+    autoError: placement.error,
+    submitBlocked: isAuto && !placement.resolution && !placement.error,
+  };
 }
 
 export function useSessionCreateComputerActions(

@@ -2,17 +2,20 @@
 // Invariant: Load balancing stays hidden with fewer than 2 connected computers when off, shows
 //            a collapsed summary, toggles load balancing, updates this-computer and per-computer
 //            weights, omits this computer when local execution is off, and marks stale/null
-//            resource samples as Unsampled.
+//            resource samples as Unsampled. Each row shows its agents and automatic limit, and
+//            never an old value of a computer that does not answer.
 // Boundary IN: LoadBalancingSection and toHostLoadView.
 // Boundary OUT: Daemon HTTP mutations (covered in use-local-computer-settings.test.tsx).
 
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { TooltipProvider } from "@compozy/ui";
 
 import { toHostLoadView } from "../../lib/placement-view";
+import { HOST_LIMITS, HOST_RESOURCES } from "../../mocks/load-balancing-fixtures";
 import {
   COMPUTERS_FREE,
   COMPUTERS_PRO,
@@ -20,10 +23,20 @@ import {
 } from "../../mocks/remote-computers-fixtures";
 import { LoadBalancingSection } from "../load-balancing-section";
 
-function renderSection(props: Parameters<typeof LoadBalancingSection>[0]) {
+type SectionProps = Parameters<typeof LoadBalancingSection>[0];
+type CapacityProps = "hostResources" | "automaticLimits" | "onChangeAutomaticLimit";
+
+function renderSection(
+  props: Omit<SectionProps, CapacityProps> & Partial<Pick<SectionProps, CapacityProps>>
+) {
   return render(
     <TooltipProvider>
-      <LoadBalancingSection {...props} />
+      <LoadBalancingSection
+        automaticLimits={new Map()}
+        hostResources={new Map()}
+        onChangeAutomaticLimit={vi.fn()}
+        {...props}
+      />
     </TooltipProvider>
   );
 }
@@ -128,6 +141,74 @@ describe("LoadBalancingSection (US-015)", () => {
     expect(screen.getByTestId("computers-load-balancing-summary")).toHaveTextContent("Off");
     expect(screen.queryByTestId("load-balancing-weight-local")).not.toBeInTheDocument();
     expect(screen.getByTestId("load-balancing-weight-cmp_1c9d0a2b")).toBeDisabled();
+  });
+
+  it("UT-026: the load balancing section shows calculated, set, lowered and read-only limits", async () => {
+    const user = userEvent.setup();
+    const onChangeAutomaticLimit = vi.fn();
+    renderSection({
+      local: LOCAL_COMPUTER,
+      computers: COMPUTERS_PRO,
+      hostResources: HOST_RESOURCES,
+      automaticLimits: HOST_LIMITS,
+      enabled: true,
+      defaultOpen: true,
+      onToggleEnabled: vi.fn(),
+      onChangeLocalWeight: vi.fn(),
+      onChangeComputerWeight: vi.fn(),
+      onChangeAutomaticLimit,
+    });
+
+    // Calculated: the field is empty and its placeholder is the calculated number.
+    expect(screen.getByTestId("load-balancing-agents-local")).toHaveTextContent("3 of 8 agents");
+    const localField = screen.getByRole("textbox", { name: "Automatic limit · MacBook Pro" });
+    expect(localField).toHaveValue("");
+    expect(localField).toHaveAttribute("placeholder", "8");
+
+    // Set: the field shows the number.
+    const studioField = screen.getByRole("textbox", { name: "Automatic limit · studio" });
+    expect(studioField).toHaveValue("6");
+
+    // Lowered and read-only: text, no field, and the setting that lowers the limit.
+    const devboxLimit = within(screen.getByTestId("load-balancing-limit-cmp_7f3k2q9x"));
+    expect(devboxLimit.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(devboxLimit.getByText("12 (calculated)")).toBeInTheDocument();
+    expect(
+      devboxLimit.getByText("limits.max_concurrent_agents lowers it to 5.")
+    ).toBeInTheDocument();
+
+    // Battery, disk and an older version are text. The count of the older version is not known.
+    expect(screen.getByTestId("load-balancing-row-cmp_7f3k2q9x")).toHaveTextContent(
+      "On battery · Low disk space"
+    );
+    expect(screen.getByTestId("load-balancing-row-cmp_9r5k3n7q")).toHaveTextContent(
+      "Update required"
+    );
+    expect(screen.getByRole("img", { name: "Agents on mini-build: not known" })).toHaveTextContent(
+      "–"
+    );
+
+    // Offline: the last contact, and no last values.
+    const offline = screen.getByTestId("load-balancing-row-cmp_4b2m9x1p");
+    expect(offline).toHaveTextContent("Offline · last contact");
+    expect(offline).not.toHaveTextContent("agents");
+    expect(within(offline).queryByRole("textbox")).not.toBeInTheDocument();
+
+    // An invalid number stays in the field and is not saved.
+    await user.type(localField, "101");
+    await user.tab();
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a whole number from 0 to 100.");
+    expect(localField).toHaveAttribute("aria-invalid", "true");
+    expect(onChangeAutomaticLimit).not.toHaveBeenCalled();
+
+    await user.clear(localField);
+    await user.type(localField, "4{Enter}");
+    expect(onChangeAutomaticLimit).toHaveBeenLastCalledWith("local", 4);
+
+    // An empty field goes back to the calculated limit.
+    await user.clear(studioField);
+    await user.tab();
+    expect(onChangeAutomaticLimit).toHaveBeenLastCalledWith("cmp_1c9d0a2b", 0);
   });
 
   it("projects fresh host resource samples and marks stale or incomplete samples as unsampled", () => {

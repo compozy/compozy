@@ -1,6 +1,7 @@
 // Suite: Session create Auto placement and local execution off (US-014, US-015, UT-106)
 // Invariant: Selecting Auto previews placement via POST /api/computers/placement, displays
-//            "Auto → <computer>", posts computer="auto" and navigates to the server-placed
+//            "Auto → <computer>" with the reason and the candidates of the daemon, posts
+//            computer="auto" with the fields of the preview and navigates to the server-placed
 //            computer_id; when local execution is off and no computer is eligible, the draft
 //            enters no_eligible_computer and Send is disabled; This computer is omitted when
 //            local_run_agents is false.
@@ -8,7 +9,7 @@
 // Boundary OUT: Backend placement scoring and daemon session creation (Go UT-100..UT-104, IT-090..IT-091).
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -58,7 +59,12 @@ vi.mock("@/systems/workspace", async importOriginal => {
 });
 
 vi.mock("@/systems/workspace/hooks/use-worktrees", () => ({
-  useWorktrees: () => ({ data: undefined }),
+  useWorktrees: () => ({
+    data: {
+      repo: { git_backed: true },
+      worktrees: [{ id: "wt_ready", name: "feat/api", state: "ready" }],
+    },
+  }),
 }));
 
 vi.mock("@/systems/workspace/hooks/use-worktree-materialization", () => ({
@@ -177,8 +183,16 @@ describe("SessionCreateDialog Auto placement & local execution off (US-014, US-0
           agents: { occupied: 0, limit: 6 },
           state: "selected",
         },
+        {
+          computer_id: "local",
+          name: "macbook",
+          preference: 100,
+          agents: { occupied: 4, limit: 4 },
+          state: "automatic_limit_reached",
+        },
       ],
     });
+    mockMutateAsync.mockRejectedValueOnce(new Error("The connection closed."));
     mockMutateAsync.mockResolvedValue({
       ...primarySessionFixture,
       id: "sess-auto-1",
@@ -189,7 +203,12 @@ describe("SessionCreateDialog Auto placement & local execution off (US-014, US-0
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const store = createSessionCreateStore();
-    store.trigger.dialogOpened({ agentName: "general", workspaceId: WORKSPACE_API.id });
+    store.trigger.dialogOpened({
+      agentName: "general",
+      workspaceId: WORKSPACE_API.id,
+      folderId: "sf-releases",
+      environment: { kind: "worktree", worktreeId: "wt_ready" },
+    });
 
     render(
       <SessionCreateDialogHost
@@ -206,26 +225,47 @@ describe("SessionCreateDialog Auto placement & local execution off (US-014, US-0
     await user.click(picker);
     await user.click(screen.getByTestId("session-create-run-on-item-auto"));
 
+    // The preview and the create send the same fields.
+    const placementFields = {
+      workspace: WORKSPACE_API.id,
+      agent_name: "general",
+      worktree: "wt_ready",
+      folder_id: "sf-releases",
+    };
     await waitFor(() => {
-      expect(previewSpy).toHaveBeenCalledWith(
-        { workspace: WORKSPACE_API.id },
+      expect(previewSpy).toHaveBeenLastCalledWith(
+        placementFields,
+        "default",
         expect.any(AbortSignal)
       );
       expect(screen.getByTestId("session-create-run-on")).toHaveTextContent("Auto");
       expect(screen.getByTestId("session-create-run-on")).toHaveTextContent("→ studio");
-      expect(screen.getByTestId("auto-resolution-panel")).toBeInTheDocument();
+      expect(screen.getByTestId("auto-resolution-reason")).toHaveTextContent(
+        "This computer is at its automatic limit (4 of 4 agents)."
+      );
     });
+    // The rows keep the order of the daemon, although this computer has the higher preference.
+    expect(
+      within(screen.getByTestId("auto-resolution-panel"))
+        .getAllByRole("listitem")
+        .map(row => row.textContent)
+    ).toEqual(["studioChosen0 of 6 agents", "This computerFull · 4 of 4 agents"]);
 
     await user.click(screen.getByTestId("session-create-submit"));
+    await waitFor(() => expect(mockMutateAsync).toHaveBeenCalledTimes(1));
+    expect(mockMutateAsync).toHaveBeenLastCalledWith({
+      ...placementFields,
+      computer: "auto",
+      profile: "default",
+      idempotency_key: expect.any(String),
+    });
 
+    // The same request again has the same key, so the daemon does not start a second session.
+    await waitFor(() => expect(screen.getByTestId("session-create-submit")).toBeEnabled());
+    await user.click(screen.getByTestId("session-create-submit"));
     await waitFor(() => {
-      expect(mockMutateAsync).toHaveBeenCalledWith(
-        expect.objectContaining({
-          agent_name: "general",
-          workspace: WORKSPACE_API.id,
-          computer: "auto",
-        })
-      );
+      expect(mockMutateAsync).toHaveBeenCalledTimes(2);
+      expect(mockMutateAsync.mock.calls[1]).toEqual(mockMutateAsync.mock.calls[0]);
       expect(mockNavigate).toHaveBeenCalledWith(
         expect.objectContaining({
           to: "/agents/$name/sessions/$id",
@@ -292,6 +332,8 @@ describe("SessionCreateDialog Auto placement & local execution off (US-014, US-0
         "No computer can run this project."
       );
     });
+    expect(screen.getByTestId("auto-candidate-local")).toHaveTextContent("Running agents is off");
+    expect(screen.getByTestId("auto-candidate-cmp_studio")).toHaveTextContent("Manual only");
     expect(screen.getByTestId("session-create-submit")).toBeDisabled();
   });
 });

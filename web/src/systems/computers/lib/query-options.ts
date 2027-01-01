@@ -1,18 +1,14 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { apiClient, apiRequestFailed } from "@/lib/api-client";
-import {
-  computerQueryKey,
-  isRemoteComputerId,
-  LOCAL_COMPUTER_ID,
-  type ComputerId,
-} from "@/lib/computer-scope";
+import { computerQueryKey, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 
 import {
   fetchAvailableComputers,
   fetchComputer,
   fetchComputers,
   fetchComputerSSHHosts,
+  fetchHostLimits,
   fetchHostResources,
   previewComputerPlacement,
 } from "../adapters/computers-api";
@@ -20,6 +16,7 @@ import { fetchHostedBrowserPeers } from "../adapters/hosted-browser-api";
 import { fetchMigrationNotices } from "../adapters/migration-notices-api";
 import { fetchRemoteDevices, fetchRemoteStatus } from "../adapters/remote-host-api";
 import { isComputersCloudUnreachableError } from "./computer-view";
+import { computerPlacementRequest, type ComputerPlacementInput } from "./placement-input";
 import { computerRegistryKeys } from "./query-keys";
 
 export function migrationNoticesOptions() {
@@ -99,26 +96,17 @@ export function hostedBrowserPeersOptions(enabled = true) {
   });
 }
 
-export function computerPlacementOptions(
-  input: { workspace: string; projectComputerId?: string },
-  enabled = true
-) {
-  const workspace = input.workspace.trim();
-  const projectComputerId =
-    input.projectComputerId && isRemoteComputerId(input.projectComputerId)
-      ? input.projectComputerId
-      : undefined;
+/**
+ * Previews the computer that Auto selects. The key has the full request and the profile, so
+ * each value that can change the answer makes a new read.
+ */
+export function computerPlacementOptions(input: ComputerPlacementInput, enabled = true) {
+  const request = computerPlacementRequest(input);
+  const profile = input.profile?.trim() ?? "";
   return queryOptions({
-    queryKey: computerRegistryKeys.placement(workspace, projectComputerId),
-    queryFn: ({ signal }) =>
-      previewComputerPlacement(
-        {
-          workspace,
-          ...(projectComputerId ? { project_computer_id: projectComputerId } : {}),
-        },
-        signal
-      ),
-    enabled: enabled && workspace !== "",
+    queryKey: computerRegistryKeys.placement(request, profile),
+    queryFn: ({ signal }) => previewComputerPlacement(request, profile, signal),
+    enabled: enabled && request.workspace !== "",
     staleTime: 5_000,
     retry: false,
   });
@@ -128,6 +116,16 @@ export function hostResourcesOptions(computerId: ComputerId, enabled = true) {
   return queryOptions({
     queryKey: computerRegistryKeys.hostResources(computerId),
     queryFn: ({ signal }) => fetchHostResources(computerId, signal),
+    enabled,
+    staleTime: 10_000,
+    retry: false,
+  });
+}
+
+export function hostLimitsOptions(computerId: ComputerId, enabled = true) {
+  return queryOptions({
+    queryKey: computerRegistryKeys.hostLimits(computerId),
+    queryFn: ({ signal }) => fetchHostLimits(computerId, signal),
     enabled,
     staleTime: 10_000,
     retry: false,

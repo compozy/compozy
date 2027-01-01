@@ -941,6 +941,66 @@ describe("SessionInspector — origin", () => {
     expect(screen.queryByTestId("ledger-origin")).toBeNull();
   });
 
+  it("shows the stored reason of an Auto session, its starting commit and the fetch warning", () => {
+    renderOrigin(
+      <SessionInspector
+        session={{
+          ...deriveSourceSessionFixture,
+          placement: {
+            reason: "local_full",
+            message: "This computer is at its automatic limit (12 of 12 agents).",
+            occupied: 12,
+            limit: 12,
+            from_computer: "office-mac",
+            starting_commit: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+            fetch_warning: "Could not update from origin.",
+          },
+        }}
+      />
+    );
+
+    const row = screen.getByTestId("ledger-placement");
+    expect(within(row).getByText("Runs here because")).toBeInTheDocument();
+    expect(row).toHaveTextContent("office-mac was at its automatic limit (12 of 12 agents).");
+    expect(within(row).getByTestId("ledger-placement-details")).toHaveTextContent(
+      "Starting commit a1b2c3d · Could not update from origin."
+    );
+  });
+
+  it.each([
+    ["local_pressure", "cpu_busy", "office-mac had high CPU load."],
+    ["local_pressure", "memory_busy", "office-mac was low on memory."],
+    ["local_execution_disabled", undefined, "Running agents on office-mac was off."],
+    ["local_unavailable", undefined, "office-mac could not run this work."],
+    ["local_on_battery", undefined, "office-mac ran on battery."],
+    ["local_low_disk", undefined, "office-mac had little free disk space."],
+    ["local_available", undefined, "This computer has room (0 of 8 agents)."],
+    ["local_checkout_state", "no_origin", "This checkout has no origin."],
+    ["local_checkout_state", "later_cause", "Text of the daemon."],
+    ["later_reason", undefined, "Text of the daemon."],
+  ])(
+    "Should read the placement reason %s with cause %s from its codes",
+    (reason, cause, expected) => {
+      renderOrigin(
+        <SessionInspector
+          session={{
+            ...deriveSourceSessionFixture,
+            placement: {
+              reason,
+              cause,
+              message: "Text of the daemon.",
+              occupied: 0,
+              limit: 8,
+              from_computer: "office-mac",
+            },
+          }}
+        />
+      );
+
+      expect(screen.getByTestId("ledger-placement")).toHaveTextContent(expected);
+    }
+  );
+
   it("Should name the provider proxy as the account of a routed root session", () => {
     renderOrigin(
       <SessionInspector

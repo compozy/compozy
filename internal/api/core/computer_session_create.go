@@ -64,7 +64,13 @@ func (h *BaseHandlers) createAutoSession(c *gin.Context, req contract.CreateSess
 	}
 	ctx := c.Request.Context()
 	key := sessionCreateKey{profileID: profile.Scope.ProfileID, id: strings.TrimSpace(req.IdempotencyKey)}
-	binding, finish, err := h.placements.claim(ctx, key, req, h.nowUTC)
+	send := func(d computers.PlacementDecision, placed *contract.CreateSessionRequest, replay bool) placementAttempt {
+		if d.Chosen.ComputerID == computers.LocalID {
+			return h.createLocalSession(c, *placed, computers.LocalID, replay)
+		}
+		return h.createPlacedRemoteSession(c, d.Chosen, profile.ProfileName, placed, replay)
+	}
+	err = h.placeAutoSession(ctx, key, autoSessionRequest{request: req}, profile.ProfileName, send)
 	if errors.Is(err, errSessionCreateKeyReused) {
 		c.AbortWithStatusJSON(
 			http.StatusConflict,
@@ -76,67 +82,12 @@ func (h *BaseHandlers) createAutoSession(c *gin.Context, req contract.CreateSess
 		return
 	}
 	if err != nil {
-		h.respondError(c, StatusForSessionError(err), err)
-		return
-	}
-	defer finish()
-	service := h.PlacementService()
-	d := binding.decision
-	grant := computers.Reservation{ID: binding.reservationID}
-	r := binding.input
-	if d.Chosen.ComputerID == "" {
-		r, err = h.SessionPlacementRequest(ctx, &req, profile.ProfileName)
-		if err != nil {
-			h.computerResult(c, 0, nil, err)
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			h.respondError(c, StatusForSessionError(err), err)
 			return
 		}
-		binding.input = r
-		d, grant, err = service.Reserve(ctx, r)
+		h.computerResult(c, 0, nil, err)
 	}
-	for err == nil {
-		binding.decision, binding.reservationID = d, grant.ID
-		state := h.tryPlacedSession(c, &req, profile.ProfileName, d, grant)
-		if state == "" {
-			return
-		}
-		binding.decision = computers.PlacementDecision{}
-		if d.Reason == computers.AllFull && state == computers.AutomaticLimitReached {
-			// An all-full create never takes an automatic slot. Do not retry a contradictory refusal.
-			h.computerResult(
-				c,
-				0,
-				nil,
-				computers.NoEligibleComputer(map[string]string{string(d.Chosen.ComputerID): string(state)}),
-			)
-			return
-		}
-		d, grant, err = service.Retry(ctx, r, d, state)
-	}
-	h.computerResult(c, 0, nil, err)
-}
-
-func (h *BaseHandlers) tryPlacedSession(
-	c *gin.Context,
-	original *contract.CreateSessionRequest,
-	profile string,
-	d computers.PlacementDecision,
-	grant computers.Reservation,
-) computers.CandidateState {
-	req := *original
-	req.ProjectComputerID, req.Workspace, req.WorkspacePath = "", d.Chosen.WorkspaceID, ""
-	req.ReservationID, req.Placed, req.PlacementRuntime = grant.ID, placementInput(d), nil
-	if d.Chosen.ComputerID != computers.LocalID {
-		req.Computer = ""
-		state, accepted := h.createPlacedRemoteSession(c, d.Chosen, profile, &req)
-		if !accepted && grant.Release != nil {
-			grant.Release()
-		}
-		return state
-	}
-	if grant.Release != nil {
-		defer grant.Release()
-	}
-	return h.createLocalSession(c, req, computers.LocalID)
 }
 
 func (h *BaseHandlers) createPlacedRemoteSession(
@@ -144,11 +95,12 @@ func (h *BaseHandlers) createPlacedRemoteSession(
 	target computers.PlacementCandidate,
 	profile string,
 	req *contract.CreateSessionRequest,
-) (computers.CandidateState, bool) {
+	replay bool,
+) placementAttempt {
 	body, err := json.Marshal(req)
 	if err != nil {
 		h.respondError(c, http.StatusInternalServerError, err)
-		return "", false
+		return placementAttempt{}
 	}
 	wait := 30 * time.Second
 	if req.NewWorktree != nil {
@@ -164,14 +116,13 @@ func (h *BaseHandlers) createPlacedRemoteSession(
 	)
 	if err != nil {
 		h.respondError(c, http.StatusInternalServerError, err)
-		return "", false
+		return placementAttempt{}
 	}
 	request.Header.Set("Content-Type", gin.MIMEJSON)
 	request.Header.Set("Accept-Language", uilocale.FromRequest(c.Request).Tag())
 	response, err := h.Computers.RoundTrip(ctx, target.ComputerID, request)
 	if err != nil {
-		unconfirmedSession(c, target.Name, req.IdempotencyKey)
-		return "", false
+		return unconfirmedSession(c, target.Name, req.IdempotencyKey)
 	}
 	defer closePlacementBody(response.Body)
 	reader := http.MaxBytesReader(nil, response.Body, maxComputerResponseBytes)
@@ -182,8 +133,10 @@ func (h *BaseHandlers) createPlacedRemoteSession(
 			&failure,
 		); err != nil ||
 			response.StatusCode >= http.StatusInternalServerError {
-			unconfirmedSession(c, target.Name, req.IdempotencyKey)
-			return "", false
+			return unconfirmedSession(c, target.Name, req.IdempotencyKey)
+		}
+		if replay && response.StatusCode == http.StatusForbidden && failure.Code == "invalid_reservation" {
+			return placementAttempt{outcome: placementStale}
 		}
 		if response.StatusCode == http.StatusConflict {
 			switch failure.Code {
@@ -200,23 +153,22 @@ func (h *BaseHandlers) createPlacedRemoteSession(
 				"low_disk",
 				hostCPUBusy,
 				hostMemoryBusy:
-				return computers.CandidateState(failure.Code), false
+				return placementAttempt{refusal: computers.CandidateState(failure.Code)}
 			}
 		}
 		c.JSON(response.StatusCode, failure)
-		return "", false
+		return placementAttempt{}
 	}
 	var result contract.SessionResponse
 	if err := json.UnmarshalRead(reader, &result); err != nil || result.Session.ID == "" {
-		unconfirmedSession(c, target.Name, req.IdempotencyKey)
-		return "", false
+		return unconfirmedSession(c, target.Name, req.IdempotencyKey)
 	}
 	result.ComputerID = target.ComputerID
 	c.JSON(http.StatusCreated, result)
-	return "", true
+	return placementAttempt{outcome: placementAccepted}
 }
 
-func unconfirmedSession(c *gin.Context, name, key string) {
+func unconfirmedSession(c *gin.Context, name, key string) placementAttempt {
 	message := "native_placement_unconfirmed"
 	if strings.TrimSpace(key) == "" {
 		message += "_without_key"
@@ -228,4 +180,5 @@ func unconfirmedSession(c *gin.Context, name, key string) {
 			Error: uilocale.FromRequest(c.Request).Format(message, map[string]string{"computer": name}),
 		},
 	)
+	return placementAttempt{outcome: placementUnconfirmed}
 }

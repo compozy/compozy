@@ -58,7 +58,7 @@ export const AutoWithRemoteActions: Story = {
     autoResolution: {
       computerId: builder.id,
       computerName: builder.name,
-      reason: "Lowest load among eligible computers",
+      reason: "This computer is at its automatic limit (12 of 12 agents).",
     },
     defaultOpen: true,
     onChange: fn(),

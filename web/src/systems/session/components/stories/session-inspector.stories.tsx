@@ -226,6 +226,42 @@ export const ProviderProxyAccount: Story = {
   },
 };
 
+const placement = {
+  reason: "local_full",
+  message: "This computer is at its automatic limit (12 of 12 agents).",
+  occupied: 12,
+  limit: 12,
+  from_computer: "office-mac",
+  starting_commit: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+};
+
+/** Auto sent the session to another computer, which could not fetch origin first. */
+export const PlacedOnAnotherComputer: Story = {
+  args: {
+    drawerOpen: true,
+    session: {
+      ...deriveSourceSessionFixture,
+      placement: { ...placement, fetch_warning: "Could not update from origin." },
+    },
+  },
+};
+
+/** Auto kept the session on this computer. */
+export const PlacedHere: Story = {
+  args: {
+    drawerOpen: true,
+    session: {
+      ...deriveSourceSessionFixture,
+      placement: {
+        ...placement,
+        reason: "local_available",
+        message: "This computer has room (4 of 12 agents).",
+        occupied: 4,
+      },
+    },
+  },
+};
+
 export const NearlyFull: Story = {
   args: { context: deriveSessionContext({ ...sessionContextFixture, used: 225_280, ratio: 0.88 }) },
 };
