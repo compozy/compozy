@@ -1,0 +1,53 @@
+---
+title: "compozy daemon restarts"
+description: "Listar reinicializações do daemon ou mostrar um relatório"
+---
+
+## compozy daemon restarts
+
+Listar reinicializações do daemon ou mostrar um relatório
+
+```
+compozy daemon restarts [restart-id] [flags]
+```
+
+### Exemplos
+
+```
+# Exemplo de saída
+compozy daemon restarts --limit 20
+compozy daemon restarts rst-7d0e55
+```
+
+### Opções
+
+```
+      --cursor string   Ler a próxima página do relatório de reinicialização
+  -h, --help            ajuda para restarts
+      --limit int       Máximo de entradas por página (1 a 50) (padrão 20)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy daemon restarts --limit 20 -o json
+```
