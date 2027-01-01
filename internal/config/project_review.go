@@ -61,27 +61,24 @@ func maskAssignment(match string) string {
 	return name + "=" + redact.Marker
 }
 
-// A shell can combine its script flag with other flags, such as -ec, and accepts flags before the script.
-var shellScriptFlag = regexp.MustCompile(`^-[abefhiklmnprstuvx]*c[abefhiklmnprstuvx]*$`)
-
 // Redact each argument before quoting. Quoting first can hide a sensitive flag from the redactor.
 func reviewCommandLine(argv []string) string {
-	parts := slices.Clone(argv)
-	script := false
-	for i, part := range argv {
-		if strings.Contains(part, substitutionSeparator) {
+	for _, arg := range argv {
+		if strings.Contains(arg, substitutionSeparator) {
 			return redact.Marker
 		}
-		if !script && isEnvironmentAssignment(part) {
+	}
+	parts, scriptIndex := diagnostics.RedactReviewArgs(argv)
+	for i, part := range parts {
+		if i != scriptIndex && isEnvironmentAssignment(part) {
 			name, _, _ := strings.Cut(part, "=")
 			parts[i] = name + "=" + redact.Marker
 			continue
 		}
-		script = shellScriptFlag.MatchString(part) || script && strings.HasPrefix(part, "-")
 		parts[i] = commandAssignment.ReplaceAllStringFunc(part, maskAssignment)
 	}
 	// Keep the separator shielded through the final pass over the quoted line.
-	line := redact.String(shellquote.Join(diagnostics.RedactArgs(parts)...))
+	line := redact.String(shellquote.Join(parts...))
 	return strings.ReplaceAll(line, substitutionSeparator, "=")
 }
 

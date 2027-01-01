@@ -68,7 +68,7 @@ func RecentCrashBundles(ctx context.Context, logsDir string, limit int) ([]Crash
 		}
 		if document.Process != nil {
 			// Earlier versions stored the value that follows a sensitive flag.
-			document.Process.Args = redactStringSlice(document.Process.Args)
+			document.Process.Args = redactStringSlice(document.Process.Command, document.Process.Args)
 		}
 		bundles = append(bundles, CrashBundleFile{File: entry.name, Bundle: document})
 	}
