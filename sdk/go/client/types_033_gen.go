@@ -4,6 +4,23 @@ package client
 
 import "time"
 
+// SessionProcessGroupPayload is a daemon API value.
+type SessionProcessGroupPayload struct {
+	SessionID   string                      `json:"session_id"`
+	WorkspaceID string                      `json:"workspace_id"`
+	Profile     string                      `json:"profile"`
+	SessionName string                      `json:"session_name"`
+	Orphaned    bool                        `json:"orphaned"`
+	Items       []SessionProcessPayload     `json:"items"`
+	Trees       []SessionProcessTreePayload `json:"trees,omitempty"`
+}
+
+// SessionProcessKind is a daemon API value.
+type SessionProcessKind string
+
+// SessionProcessOutcome is a daemon API value.
+type SessionProcessOutcome string
+
 // SessionProcessPayload is a daemon API value.
 type SessionProcessPayload struct {
 	Attribution SessionProcessAttribution `json:"attribution"`
@@ -431,16 +448,3 @@ type SessionSearchTargetAction string
 
 // SessionSearchTargetKind is a daemon API value.
 type SessionSearchTargetKind string
-
-// SessionSearchTargetMatch is a daemon API value.
-type SessionSearchTargetMatch struct {
-	SessionID    string                    `json:"session_id"`
-	SessionTitle string                    `json:"session_title,omitempty"`
-	AgentName    string                    `json:"agent_name,omitempty"`
-	Kind         SessionSearchTargetKind   `json:"kind"`
-	Action       SessionSearchTargetAction `json:"action"`
-	Target       string                    `json:"target"`
-	Uses         int                       `json:"uses"`
-	Sequence     int64                     `json:"sequence"`
-	At           time.Time                 `json:"at"`
-}
