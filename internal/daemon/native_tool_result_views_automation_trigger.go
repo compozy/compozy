@@ -31,7 +31,7 @@ type compactTriggerRecord struct {
 	LoopTarget           *compactAutomationLoopTarget       `json:"loop_target,omitempty"`
 }
 
-func compactTrigger(p contract.TriggerPayload) compactTriggerRecord {
+func compactTrigger(p *contract.TriggerPayload) compactTriggerRecord {
 	result := compactTriggerRecord{
 		TemplateID: p.TemplateID, FilterRules: p.FilterRules, DisabledReason: p.DisabledReason,
 		ID:                   p.ID,
@@ -61,7 +61,7 @@ func compactTrigger(p contract.TriggerPayload) compactTriggerRecord {
 
 var triggerRecordViews = resultViews[contract.TriggerPayload]{
 	Compact: func(p contract.TriggerPayload) any {
-		return map[string]any{nativeAutomationToolsTriggerKey: compactTrigger(p)}
+		return map[string]any{nativeAutomationToolsTriggerKey: compactTrigger(&p)}
 	},
 	Full:    func(p contract.TriggerPayload) any { return map[string]any{nativeAutomationToolsTriggerKey: p} },
 	Preview: func(p contract.TriggerPayload) string { return p.ID },
@@ -72,8 +72,8 @@ var triggerListViews = resultViews[contract.TriggersResponse]{
 		var rows []compactTriggerRecord
 		if p.Triggers != nil {
 			rows = make([]compactTriggerRecord, len(p.Triggers))
-			for i, value := range p.Triggers {
-				rows[i] = compactTrigger(value)
+			for i := range p.Triggers {
+				rows[i] = compactTrigger(&p.Triggers[i])
 			}
 		}
 		return map[string]any{"triggers": rows, "page": p.Page}

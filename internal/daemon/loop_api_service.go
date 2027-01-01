@@ -167,15 +167,11 @@ func newDaemonLoopAPIService(
 	if err != nil {
 		return nil, fmt.Errorf("daemon: create loop aggregate api service: %w", err)
 	}
-	var execReader execution.Reader
-	if candidate, ok := state.registry.(execution.Reader); ok {
-		execReader = candidate
-	}
 	return &daemonLoopAPIService{
 		browser:           func() *browserRuntime { return state.browser },
 		aggregate:         aggregate,
 		persistence:       persistence,
-		executions:        execReader,
+		executions:        executionReaderFromRegistry(state.registry),
 		catalogRuns:       persistence,
 		goalPersistence:   goalPersistenceFromRegistry(state.registry),
 		resolver:          resolver,
@@ -235,6 +231,14 @@ func loopAPIServiceOptions(
 		options = append(options, looppkg.WithHookDispatcher(state.notifier))
 	}
 	return options
+}
+
+func executionReaderFromRegistry(registry any) execution.Reader {
+	reader, ok := registry.(execution.Reader)
+	if !ok {
+		return nil
+	}
+	return reader
 }
 
 func goalPersistenceFromRegistry(registry any) loopGoalAPIPersistence {

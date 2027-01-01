@@ -25,12 +25,16 @@ func (s *daemonLoopAPIService) cancelGoalReservation(ctx context.Context, instan
 	if !clearGoal && cmd.Verb != session.GoalCommandVerbStop {
 		return goalCommandErrorDecision(session.GoalReasonNotActive, nil), nil
 	}
+	repo, err := s.instanceGoals()
+	if err != nil {
+		return session.GoalDispatchDecision{}, err
+	}
 	if link.State == goalReserved {
 		result := globaldb.GoalResult{Status: looppkg.StatusCanceled, Clear: clearGoal}
 		if err := s.finishInstanceGoal(ctx, link, result); err != nil {
 			return session.GoalDispatchDecision{}, err
 		}
-		current, err := s.instanceGoals().GoalForSession(ctx, link.SessionID)
+		current, err := repo.GoalForSession(ctx, link.SessionID)
 		if err != nil {
 			return session.GoalDispatchDecision{}, err
 		}
@@ -40,21 +44,23 @@ func (s *daemonLoopAPIService) cancelGoalReservation(ctx context.Context, instan
 		}
 		link = current
 	}
-	if cancel, ok := s.goalStarts.Load(link.ID); ok {
-		cancel.(context.CancelFunc)()
+	if value, ok := s.goalStarts.Load(link.ID); ok {
+		if cancel, ok := value.(context.CancelFunc); ok {
+			cancel()
+		}
 	}
 	if err := s.stopGoalSession(ctx, link); err != nil {
 		return session.GoalDispatchDecision{}, err
 	}
 	if clearGoal {
 		if !link.Cleared {
-			if err := s.instanceGoals().ClearGoalReservation(ctx, link.ID); err != nil {
+			if err := repo.ClearGoalReservation(ctx, link.ID); err != nil {
 				return session.GoalDispatchDecision{}, err
 			}
 		}
 		return goalCommandSuccessDecision(session.GoalOutcomeCleared, nil, nil), nil
 	}
-	if link.Cleared || link.State != "settled" {
+	if link.Cleared || link.State != goalSettled {
 		return goalCommandErrorDecision(session.GoalReasonNotActive, nil), nil
 	}
 	return s.replayInstanceGoal(ctx, instance.WorkspaceID, link, link.ObjectiveDigest)
@@ -83,7 +89,11 @@ func (s *daemonLoopAPIService) recordGoalStartError(ctx context.Context, link gl
 		reason = diagnostics.RedactAndBound(cause.Error(), 512)
 	}
 	if cause != nil && !permanentGoalStartError(cause) && link.StartAttempts+1 < maxGoalStartAttempts {
-		err := s.instanceGoals().RecordGoalStartRetry(ctx, link.ID)
+		repo, err := s.instanceGoals()
+		if err != nil {
+			return decision, errors.Join(cause, err)
+		}
+		err = repo.RecordGoalStartRetry(ctx, link.ID)
 		return decision, errors.Join(cause, err)
 	}
 	return decision, errors.Join(cause, s.failGoalStart(ctx, link, reason))
@@ -92,6 +102,10 @@ func (s *daemonLoopAPIService) recordGoalStartError(ctx context.Context, link gl
 func (s *daemonLoopAPIService) finishInstanceGoal(ctx context.Context, link globaldb.InstanceGoal,
 	result globaldb.GoalResult,
 ) error {
+	repo, err := s.instanceGoals()
+	if err != nil {
+		return err
+	}
 	if link.RunID == "" {
 		var data instanceGoalStart
 		if link.StartJSON != "" {
@@ -100,7 +114,7 @@ func (s *daemonLoopAPIService) finishInstanceGoal(ctx context.Context, link glob
 			}
 		}
 	} else {
-		instance, err := s.instanceGoals().Get(ctx, link.InstanceID)
+		instance, err := repo.Get(ctx, link.InstanceID)
 		if err != nil {
 			return err
 		}
@@ -112,7 +126,7 @@ func (s *daemonLoopAPIService) finishInstanceGoal(ctx context.Context, link glob
 			addGoalReportSummary(&result, snapshot)
 		}
 	}
-	return s.instanceGoals().FinishGoal(ctx, link, result)
+	return repo.FinishGoal(ctx, link, result)
 }
 
 func addGoalReportSummary(result *globaldb.GoalResult, snapshot *session.GoalSnapshot) {
