@@ -10,6 +10,7 @@ import {
   settingsUpdateIndicatorState,
   type ProductUpdateIndicatorState,
 } from "../lib/update-product";
+import { restartDialogStore } from "../stores/restart-dialog-store";
 import { useSettingsRestartState } from "../stores/use-settings-restart-store";
 import type {
   SettingsUpdateApplyRequest,
@@ -69,6 +70,19 @@ export function useProductUpdate() {
     apply: () => {
       const targets = product?.targets;
       if (targets && !applying) apply.mutate({ targets });
+    },
+    /**
+     * Shows what the update does to the work that runs now, before it starts. An update of the
+     * desktop app alone leaves CompozyOS running, so it has nothing to show and starts at once.
+     */
+    review: () => {
+      const targets = product?.targets;
+      if (!targets || applying) return;
+      if (targets.some(target => target === "runtime")) {
+        restartDialogStore.trigger.restartDialogOpened({ action: "update" });
+      } else {
+        apply.mutate({ targets });
+      }
     },
   };
 }

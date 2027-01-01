@@ -24,10 +24,8 @@ import { primaryShortcutModifier, shortcutAriaKeys } from "../lib/window-manager
 import { OsHydrationStatus } from "./os-hydration-status";
 import { OsMenuBar } from "./os-menubar";
 import { AttentionBell } from "./attention-bell";
-import {
-  MenubarUpdateIndicator,
-  type MenubarUpdateModel,
-} from "./menubar/menubar-update-indicator";
+import { MenubarRestartControl } from "./menubar/menubar-restart-control";
+import type { MenubarUpdateModel } from "./menubar/menubar-update-indicator";
 import { CompozyMenu } from "./menubar/compozy-menu";
 import { GoMenu } from "./menubar/go-menu";
 import { HelpMenu } from "./menubar/help-menu";
@@ -263,11 +261,7 @@ function DesktopMenubarChrome({
         </>
       }
       updateIndicator={
-        <MenubarUpdateIndicator
-          onOpenUpdates={actions.openUpdates}
-          onUpdate={update.onUpdate}
-          state={update.state}
-        />
+        <MenubarRestartControl onOpenUpdates={actions.openUpdates} update={update} />
       }
       notifications={attention.notificationCount + waitingCount}
       onCommandClick={() => onRunCommand("palette.open")}

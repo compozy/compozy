@@ -78,8 +78,7 @@ import { selectWorktreeForScope, type WorkspaceSetupDefaultsModel } from "@/syst
  */
 export function DesktopShell() {
   // Same cached query the gate reads — no extra fetch, one truth for first run.
-  const onboarding = useOnboardingStatus();
-  // Same cached read and apply key the Updates section uses — one truth.
+  const onboarding = useOnboardingStatus(); // Settings uses the same update read and apply key.
   const update = useProductUpdate();
   useReloadOnProductVersionChange(update.query.data);
   // A restarted runtime on the same version refreshes this page's data instead of reloading it.
@@ -92,7 +91,8 @@ export function DesktopShell() {
         firstRun={firstRun}
         update={{
           state: update.indicator,
-          onUpdate: update.product?.targets ? update.apply : undefined,
+          onUpdate: update.product?.targets ? update.review : undefined,
+          version: update.product?.latestVersion,
         }}
       />
     </DesktopGate>

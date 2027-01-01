@@ -60,6 +60,14 @@ export {
 } from "./settings-update-fixture";
 export { handlers } from "./handlers";
 export {
+  restartImpactFixture,
+  restartImpactManyFixture,
+  restartImpactQuietFixture,
+  scheduledRestartFixture,
+  scheduledUpdateFixture,
+} from "./restart-fixtures";
+export { restartHandlers, type RestartMockState } from "./restart-handlers";
+export {
   settingsWindowManagerDesktopIds,
   settingsWindowManagerSectionFixture,
   settingsWindowManagerSnapshotFixture,

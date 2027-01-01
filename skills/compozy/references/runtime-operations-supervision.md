@@ -12,6 +12,8 @@ Terminal typing delays it for two minutes after the last key, up to ten minutes 
 Only the operator can manage a schedule. The operator can preview it with `compozy daemon restart --dry-run -o json`.
 Use `compozy daemon restart --when-idle` or `compozy update --when-idle` to schedule one operation.
 The operator can read it with `compozy daemon restart --status [ID]` and answer with `--keep-waiting` or `--cancel`.
+In the Web app, a restart or a runtime update first opens a dialog with **Restart when idle** or **Update when idle**.
+The menubar shows the wait, its reasons and **Cancel**. An app-only update starts without the dialog.
 The daemon asks every hour by default. The global setting `daemon.restart.ask_after` controls the interval.
 Without an answer, the daemon waits for idle. An older daemon returns `when_idle_unsupported`. Do not substitute an immediate restart.
 

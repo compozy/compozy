@@ -177,7 +177,7 @@ compozy daemon restart --cancel
 Novos trabalhos podem começar durante a espera. Turnos, subagents, claims de Loop, entradas prontas, automações em execução e continuações adiam a reinicialização.
 Monitores, timers e terminais abertos não causam atraso. A digitação no terminal adia a operação por dois minutos após a última tecla, até dez minutos no total.
 
-Por padrão, o CompozyOS pergunta a cada hora. Escolha Reiniciar agora, Continuar aguardando ou Cancelar. Sem resposta, ele continua a aguardar a ociosidade.
+Por padrão, o CompozyOS pergunta a cada hora. Escolha Reiniciar agora, Continuar esperando ou Cancelar. Sem resposta, ele continua a aguardar a ociosidade.
 Use `compozy daemon restart --status ID` para consultar um agendamento anterior.
 Para atualizar, use `compozy update --when-idle --wait`. O download e a verificação do runtime terminam antes do fechamento da admissão.
 Uma atualização apenas do app mantém o daemon em execução.

@@ -386,7 +386,7 @@ export function isTerminalRestartError(error: Error | null): boolean {
   return status === 403 || status === 404;
 }
 
-function getErrorStatus(error: unknown): number | null {
+export function getErrorStatus(error: unknown): number | null {
   if (typeof error !== "object" || error === null) return null;
   const status = Reflect.get(error, "status");
   return typeof status === "number" ? status : null;

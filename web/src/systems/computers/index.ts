@@ -279,3 +279,4 @@ export type {
 
 export { useMigrationNotice } from "./hooks/use-migration-notice";
 export { GatewayUpgradeNotice } from "./components/gateway-upgrade-notice";
+export type { ComputerFixture } from "./lib/remote-computers-types";
