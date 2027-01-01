@@ -330,6 +330,7 @@ var nativeEntries = map[string]Entry{
 	"compozy__terminal_open":                          nativeEntry("Opening", " ", false, "🖥️", "auto"),
 	"compozy__terminal_read":                          nativeEntry("Reading", " ", false, "🖥️", "auto"),
 	"compozy__terminal_request_input":                 nativeEntry("Requesting input", " ", false, "🖥️", "auto"),
+	"compozy__terminal_run_again":                     nativeEntry("Running", " ", false, "🖥️", "auto"),
 	"compozy__terminal_signal":                        nativeEntry("Signaling", " ", false, "🖥️", "auto"),
 	"compozy__terminal_wait":                          nativeEntry("Waiting", " ", false, "🖥️", "auto"),
 	"compozy__terminal_write":                         nativeEntry("Writing", " ", false, "🖥️", "auto"),
