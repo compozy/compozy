@@ -2386,17 +2386,29 @@ func TestSubagentRecovery(t *testing.T) {
 					}
 				}
 			}
+			if tc.paused || tc.blocked || tc.archived {
+				if _, live := h.manager.Get(parent.ID); live || len(h.promptMessages()) != 1 {
+					t.Fatalf("ineligible parent live = %t, prompts = %v", live, h.promptMessages())
+				}
+			}
+			if tc.paused || tc.blocked {
+				// A subsequent boot must deliver the original wake after the temporary block clears.
+				h.manager.SetRestartPolicy(h.manager.now(), time.Time{}, false)
+				if err := h.manager.ResumeInterruptedSessions(ctx, *NewCheckpointResumeFilter()); err != nil {
+					t.Fatal(err)
+				}
+				if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
 			got, err := h.db.GetSubagent(ctx, h.workspaceID, row.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, live := h.manager.Get(parent.ID)
-			if tc.paused || tc.blocked || tc.archived {
-				if live || len(h.promptMessages()) != 1 {
-					t.Fatalf("ineligible parent live = %t, prompts = %v", live, h.promptMessages())
-				}
+			if tc.archived {
 				return
 			}
+			_, live := h.manager.Get(parent.ID)
 			if !live || got.Delivery != store.SubagentDeliveryDelivered ||
 				got.WakeMessageID == nil || *got.WakeMessageID != wake.WakeMessageID || len(h.promptMessages()) != 2 {
 				t.Fatalf("parent live = %t, result = %+v, prompts = %v", live, got, h.promptMessages())
