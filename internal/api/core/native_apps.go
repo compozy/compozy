@@ -90,6 +90,10 @@ func (h *BaseHandlers) nativeAppOperatorCall(c *gin.Context, op string) {
 	}
 	ws := actor.WorkspaceID
 	if ws == userScopeWorkspaceRef {
+		if op == nativeapps.OpList && strings.TrimSpace(c.Query(agentNameKey)) == "" {
+			nativeAppFailure(c, nativeapps.Denied())
+			return
+		}
 		ws = ""
 	}
 	a := nativeapps.Scope{

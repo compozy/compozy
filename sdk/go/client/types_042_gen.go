@@ -7,6 +7,21 @@ import (
 	"time"
 )
 
+// ToolInvokeRequest is a daemon API value.
+type ToolInvokeRequest struct {
+	RemoteCaller         *RemoteCaller   `json:"remote_caller,omitempty"`
+	ComputerProof        string          `json:"computer_proof,omitempty"`
+	SessionID            string          `json:"session_id,omitempty"`
+	WorkspaceID          string          `json:"workspace_id,omitempty"`
+	AgentName            string          `json:"agent_name,omitempty"`
+	ToolCallID           string          `json:"tool_call_id,omitempty"`
+	TurnID               string          `json:"turn_id,omitempty"`
+	CorrelationID        string          `json:"correlation_id,omitempty"`
+	Input                json.RawMessage `json:"input"`
+	SensitiveInputFields []string        `json:"sensitive_input_fields,omitempty"`
+	ApprovalToken        string          `json:"approval_token,omitempty"`
+}
+
 // ToolInvokeResponse is a daemon API value.
 type ToolInvokeResponse struct {
 	Meta       *ToolInvokeMetadata    `json:"_meta,omitempty"`
@@ -428,16 +443,4 @@ type UpdateSettingsAttentionPayload struct {
 	Sound           bool      `json:"sound"`
 	System          bool      `json:"system"`
 	MutedWorkspaces *[]string `json:"muted_workspaces,omitzero"`
-}
-
-// UpdateSettingsAttentionRequest is a daemon API value.
-type UpdateSettingsAttentionRequest struct {
-	Config           UpdateSettingsAttentionPayload `json:"config"`
-	ExpectedRevision string                         `json:"expected_revision,omitempty"`
-}
-
-// UpdateSettingsAutomationRequest is a daemon API value.
-type UpdateSettingsAutomationRequest struct {
-	Config           SettingsAutomationConfigPayload `json:"config"`
-	ExpectedRevision string                          `json:"expected_revision,omitempty"`
 }

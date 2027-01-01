@@ -18,6 +18,15 @@ compozy native-apps allow com.apple.TextEdit --agent assistant --workspace site 
 compozy native-apps list --agent assistant --workspace site
 ```
 
+Como operador, execute `compozy native-apps list` sem opções para ver todas as permissões do perfil selecionado.
+Cada linha identifica o agente e o workspace. Cada agente vê apenas as próprias permissões no seu workspace.
+
+Só o operador vê `status.active` e `status.stopped` em `compozy native-apps status`.
+A primeira chamada de `open`, `snapshot` ou `act` mostra a sessão, o agente, o workspace e o app em `status.active`.
+O campo `waiting` fica ativo durante o intervalo de espera após o uso do mouse ou do teclado.
+A entrada desaparece quando a execução termina, você interrompe a ação ou passam 15 segundos sem outra chamada.
+A lista `status.stopped` identifica cada sessão que você bloqueou até a próxima execução ou o fim da sessão.
+
 Use `read` para listar janelas e ler o conteúdo delas. Use `control` para também abrir o app e enviar comandos.
 A permissão vale para um perfil, projeto, agente, sistema e app. Acesso total e aprovações salvas não substituem essa permissão.
 O CompozyOS bloqueia terminais, navegadores, gerenciadores de senhas, Ajustes do Sistema e o próprio CompozyOS.

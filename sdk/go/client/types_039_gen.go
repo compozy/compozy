@@ -133,6 +133,13 @@ type StopSessionRequest struct {
 // StopWhenSpec preserves its custom JSON wire representation.
 type StopWhenSpec = json.RawMessage
 
+// StoppedRun is a daemon API value.
+type StoppedRun struct {
+	SessionID   string `json:"session_id"`
+	WorkspaceID string `json:"workspace_id"`
+	AgentName   string `json:"agent_name"`
+}
+
 // StrategyKind is a daemon API value.
 type StrategyKind string
 
@@ -439,9 +446,3 @@ type TabGroup struct {
 
 // TabID is a daemon API value.
 type TabID string
-
-// TabLife is a daemon API value.
-type TabLife struct {
-	TabID string `json:"tab_id"`
-	Life  int64  `json:"life"`
-}

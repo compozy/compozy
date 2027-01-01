@@ -7,6 +7,18 @@ import (
 	"time"
 )
 
+// UpdateSettingsAttentionRequest is a daemon API value.
+type UpdateSettingsAttentionRequest struct {
+	Config           UpdateSettingsAttentionPayload `json:"config"`
+	ExpectedRevision string                         `json:"expected_revision,omitempty"`
+}
+
+// UpdateSettingsAutomationRequest is a daemon API value.
+type UpdateSettingsAutomationRequest struct {
+	Config           SettingsAutomationConfigPayload `json:"config"`
+	ExpectedRevision string                          `json:"expected_revision,omitempty"`
+}
+
 // UpdateSettingsCmdPaletteRequest is a daemon API value.
 type UpdateSettingsCmdPaletteRequest struct {
 	FallbackAgentEnabled *bool              `json:"fallback_agent_enabled,omitzero"`
@@ -431,16 +443,3 @@ type WindowManagerCommandRequest struct {
 	Rebase           *WindowManagerRebaseGuard `json:"rebase,omitzero"`
 	Payload          json.RawMessage           `json:"payload"`
 }
-
-// WindowManagerDesktop is a daemon API value.
-type WindowManagerDesktop struct {
-	ID          DesktopID          `json:"id"`
-	Name        string             `json:"name"`
-	Order       int                `json:"order"`
-	Tabs        []WindowManagerTab `json:"tabs"`
-	ActiveTabID TabID              `json:"active_tab_id"`
-}
-
-// WindowManagerLayoutDocument is a daemon API value.
-// WindowManagerLayoutDocument preserves its custom JSON wire representation.
-type WindowManagerLayoutDocument = json.RawMessage

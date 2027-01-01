@@ -188,6 +188,7 @@ type NativeappsStatus struct {
 	Permissions []Permission `json:"permissions,omitempty"`
 	Apps        []App        `json:"apps,omitempty"`
 	Active      *Activity    `json:"active,omitempty"`
+	Stopped     []StoppedRun `json:"stopped,omitzero"`
 	Refusals    uint64       `json:"refusals,omitzero"`
 }
 

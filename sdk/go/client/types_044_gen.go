@@ -7,6 +7,19 @@ import (
 	"time"
 )
 
+// WindowManagerDesktop is a daemon API value.
+type WindowManagerDesktop struct {
+	ID          DesktopID          `json:"id"`
+	Name        string             `json:"name"`
+	Order       int                `json:"order"`
+	Tabs        []WindowManagerTab `json:"tabs"`
+	ActiveTabID TabID              `json:"active_tab_id"`
+}
+
+// WindowManagerLayoutDocument is a daemon API value.
+// WindowManagerLayoutDocument preserves its custom JSON wire representation.
+type WindowManagerLayoutDocument = json.RawMessage
+
 // WindowManagerLayoutNode is a daemon API value.
 type WindowManagerLayoutNode struct {
 	ID       WindowmanagerNodeID       `json:"id"`
@@ -435,15 +448,3 @@ type WorktreeForgeStatusPayload struct {
 	Merged    *bool      `json:"merged"`
 	FetchedAt *time.Time `json:"fetched_at"`
 }
-
-// WorktreeInspectionResponse is a daemon API value.
-type WorktreeInspectionResponse struct {
-	Worktree WorktreePayload             `json:"worktree"`
-	Status   *WorktreeStatusPayload      `json:"status"`
-	Forge    *WorktreeForgeStatusPayload `json:"forge"`
-	Repo     WorktreeRepoPayload         `json:"repo"`
-	Bindings WorktreeBindingsPayload     `json:"bindings"`
-}
-
-// WorktreeOrigin is a daemon API value.
-type WorktreeOrigin string

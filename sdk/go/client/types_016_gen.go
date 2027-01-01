@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// InputRefKind is a daemon API value.
+type InputRefKind string
+
+// InputType is a daemon API value.
+type InputType string
+
 // InspectRequest is a daemon API value.
 type InspectRequest struct {
 	Protocol     string `json:"protocol"`

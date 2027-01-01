@@ -7,6 +7,23 @@ import (
 	"time"
 )
 
+// TerminalResolvedInputRequest is a daemon API value.
+type TerminalResolvedInputRequest struct {
+	ID          string                         `json:"id"`
+	TerminalID  TerminalID                     `json:"terminal_id"`
+	WorkspaceID string                         `json:"workspace_id,omitempty"`
+	ProfileID   string                         `json:"profile_id"`
+	ProfileName string                         `json:"profile_name"`
+	Requester   TerminalInputActorPayload      `json:"requester"`
+	Outcome     TerminalInputResolutionOutcome `json:"outcome"`
+	ResolvedBy  TerminalInputActorPayload      `json:"resolved_by"`
+	Reason      string                         `json:"reason,omitempty"`
+	Redacted    bool                           `json:"redacted"`
+	Length      int                            `json:"length"`
+	RequestedAt time.Time                      `json:"requested_at"`
+	ResolvedAt  time.Time                      `json:"resolved_at"`
+}
+
 // TerminalResponse is a daemon API value.
 type TerminalResponse struct {
 	Terminal TerminalInfoPayload `json:"terminal"`
@@ -424,19 +441,4 @@ type ToolImageRef struct {
 // ToolInvokeMetadata is a daemon API value.
 type ToolInvokeMetadata struct {
 	ComputerID ComputerID `json:"computer_id"`
-}
-
-// ToolInvokeRequest is a daemon API value.
-type ToolInvokeRequest struct {
-	RemoteCaller         *RemoteCaller   `json:"remote_caller,omitempty"`
-	ComputerProof        string          `json:"computer_proof,omitempty"`
-	SessionID            string          `json:"session_id,omitempty"`
-	WorkspaceID          string          `json:"workspace_id,omitempty"`
-	AgentName            string          `json:"agent_name,omitempty"`
-	ToolCallID           string          `json:"tool_call_id,omitempty"`
-	TurnID               string          `json:"turn_id,omitempty"`
-	CorrelationID        string          `json:"correlation_id,omitempty"`
-	Input                json.RawMessage `json:"input"`
-	SensitiveInputFields []string        `json:"sensitive_input_fields,omitempty"`
-	ApprovalToken        string          `json:"approval_token,omitempty"`
 }

@@ -21067,6 +21067,9 @@ export interface components {
       agent_name: string;
       app_id: string;
       display_name: string;
+      session_id: string;
+      waiting: boolean;
+      workspace_id: string;
     };
     NativeAppApp: {
       access?: string;
@@ -21090,11 +21093,13 @@ export interface components {
     };
     NativeAppGrant: {
       access?: string;
+      agent_name: string;
       app_id: string;
       /** Format: int64 */
       created_at: number;
       display_name: string;
       refusal?: string;
+      workspace_id: string;
     };
     NativeAppInput: {
       action?: string;
@@ -21153,6 +21158,12 @@ export interface components {
       /** Format: uint64 */
       refusals?: number;
       state: string;
+      stopped?: components["schemas"]["NativeAppStoppedRun"][];
+    };
+    NativeAppStoppedRun: {
+      agent_name: string;
+      session_id: string;
+      workspace_id: string;
     };
     NativeAppTicket: {
       ticket: string;
@@ -54383,7 +54394,7 @@ export interface operations {
   listFirstTasks: {
     parameters: {
       query: {
-        /** @description Project ID or name */
+        /** @description Project ID, project name or @user for pasted text */
         workspace: string;
         /** @description Catalog language (en or pt-BR) */
         locale?: string;
@@ -54548,7 +54559,7 @@ export interface operations {
   getFirstTaskRun: {
     parameters: {
       query: {
-        /** @description Project ID or name */
+        /** @description Project ID, project name or @user for pasted text */
         workspace: string;
         /** @description Act as this profile by name */
         profile?: string;
@@ -54630,7 +54641,7 @@ export interface operations {
   cancelFirstTaskRun: {
     parameters: {
       query: {
-        /** @description Project ID or name */
+        /** @description Project ID, project name or @user for pasted text */
         workspace: string;
         /** @description Act as this profile by name */
         profile?: string;
@@ -54712,7 +54723,7 @@ export interface operations {
   suggestFirstTaskRoutine: {
     parameters: {
       query: {
-        /** @description Project ID or name */
+        /** @description Project ID, project name or @user for pasted text */
         workspace: string;
         /** @description Act as this profile by name */
         profile?: string;
@@ -57427,7 +57438,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Desktop app result */
+      /** @description Omit agent_name and workspace_id to list all permissions in the selected profile as the operator. Each agent can see only its own permissions. */
       200: {
         headers: {
           [name: string]: unknown;
@@ -57729,7 +57740,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Each status.permissions item has a name and a granted flag. macOS reports accessibility, screen_recording and input_monitoring. */
+      /** @description Each status.permissions item has a name and a granted flag. macOS reports accessibility, screen_recording and input_monitoring. Only the operator can see active and stopped sessions. */
       200: {
         headers: {
           [name: string]: unknown;

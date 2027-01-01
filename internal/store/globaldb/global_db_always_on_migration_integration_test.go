@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/agentmemory"
+	"github.com/compozy/compozy/internal/firsttask"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/tools"
@@ -494,6 +495,83 @@ func TestDeliveryGapMigration(t *testing.T) {
 			t.Fatalf("migrated delivery=%+v error=%v", got, err)
 		}
 		status, err := store.Status(t.Context(), db.DB(), MigrationStream())
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertCompleteMigrationStream(t, status, MigrationStream())
+	})
+}
+
+// IT-027. Migration 00303 allows a User run without changing project ownership.
+func TestFirstTaskScopeMigration(t *testing.T) {
+	t.Parallel()
+	t.Run("Should retain project results and protect User runs when the project is deleted", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		prefix, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00303_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := globalMigrationTestContext(t)
+		_, err = prefix.ExecContext(ctx, `INSERT INTO workspaces(id,root_dir,name,created_at,updated_at)
+			VALUES ('p','/project','project','2026-01-01','2026-01-01');
+			INSERT INTO first_task_runs(id,profile_id,workspace_id,task_id,state,provider,model,
+				reads_json,result,idempotency_key,created_at,finished_at)
+			VALUES ('old','00000000000000000000000000','p','project-overview','done','claude','model',
+				'["README.md"]','saved','previous','2026-01-01','2026-01-02')`)
+		if err = errors.Join(err, bindGlobalMigrationFixtureTelemetry(ctx, prefix, path), prefix.Close()); err != nil {
+			t.Fatal(err)
+		}
+		db, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+		db, err = reopenGlobalMigrationDB(ctx, t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+		})
+		repo := db.FirstTasks()
+		old, err := repo.Find(ctx, store.DefaultProfileID, "p", "previous")
+		if err != nil || old.ID != "old" || old.State != "done" || old.Result != "saved" ||
+			len(old.Reads) != 1 || old.Reads[0] != "README.md" {
+			t.Fatal(old, err)
+		}
+		user := firsttask.Run{
+			ID:       "new",
+			Profile:  old.Profile,
+			TaskID:   "text-to-summary",
+			Provider: "claude",
+			Model:    "model",
+		}
+		if err := repo.Insert(ctx, &user, "previous"); !errors.Is(err, firsttask.ErrActive) {
+			t.Fatalf("duplicate key across scopes: %v", err)
+		}
+		if err := repo.Insert(ctx, &user, "next"); err != nil {
+			t.Fatal(err)
+		}
+		old.ID = "another"
+		if err := repo.Insert(ctx, &old, "another"); !errors.Is(err, firsttask.ErrActive) {
+			t.Fatalf("concurrent run across scopes: %v", err)
+		}
+		if err := db.DeleteWorkspace(ctx, "p"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repo.Get(ctx, old.Profile, "p", "old"); !errors.Is(err, firsttask.ErrNotFound) {
+			t.Fatalf("deleted project run: %v", err)
+		}
+		if got, err := repo.Get(ctx, user.Profile, "", user.ID); err != nil || got.State != "running" {
+			t.Fatal(got, err)
+		}
+		assertGlobalMigrationIntegrity(ctx, t, db.db)
+		status, err := store.Status(ctx, db.db, MigrationStream())
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -216,6 +216,36 @@ const (
 func TestCloudMobileMigration(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should preserve registrations and queued reminders without notice consent [IT-025]", func(t *testing.T) {
+		t.Parallel()
+		conn, migrations := openMigrations(t, remotetest.NewDatabase(t))
+		if _, err := migrations.UpTo(t.Context(), 19); err != nil {
+			t.Fatal(err)
+		}
+		execSQL(t, conn, releasedRowsSQL)
+		execSQL(t, conn, `INSERT INTO devices (id, account_id, name, kind)
+            VALUES ('dev_phone', 'acc_google', 'Phone', 'mobile');
+            INSERT INTO push_registrations (device_id, platform, token, environment, finished)
+            VALUES ('dev_phone', 'apns', 'token', 'sandbox', true);
+            INSERT INTO push_outbox (id, event_id, device_id, account_id, computer_id, session_id,
+                group_key, seq, kind, state, payload)
+            VALUES ('pob_1', 'evt_1', 'dev_phone', 'acc_google', 'cmp_box', 'ses_1',
+                'group', 1, 'reminder', 'queued', '{"silent":true}')`)
+		if _, err := migrations.UpTo(t.Context(), 20); err != nil {
+			t.Fatal(err)
+		}
+		var kept int
+		if err := conn.QueryRow(t.Context(), `SELECT count(*) FROM push_registrations JOIN push_outbox USING(device_id)
+            WHERE NOT notices AND finished AND token = 'token' AND kind = 'reminder' AND state = 'queued'
+                AND payload = '{"silent":true}'::jsonb`).Scan(&kept); err != nil || kept != 1 {
+			t.Fatalf("preserved rows = %d, %v", kept, err)
+		}
+		execSQL(t, conn, "UPDATE push_registrations SET notices = true")
+		if _, err := migrations.DownTo(t.Context(), 19); err == nil {
+			t.Fatal("downgrade lost consent")
+		}
+	})
+
 	t.Run(
 		"Should keep released rows and refuse a downgrade while new values exist (IT-017, IT-024)",
 		func(t *testing.T) {

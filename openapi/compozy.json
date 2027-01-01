@@ -32323,12 +32323,24 @@
           },
           "display_name": {
             "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "waiting": {
+            "type": "boolean"
+          },
+          "workspace_id": {
+            "type": "string"
           }
         },
         "required": [
           "agent_name",
           "app_id",
-          "display_name"
+          "display_name",
+          "session_id",
+          "waiting",
+          "workspace_id"
         ],
         "type": "object"
       },
@@ -32418,6 +32430,9 @@
           "access": {
             "type": "string"
           },
+          "agent_name": {
+            "type": "string"
+          },
           "app_id": {
             "type": "string"
           },
@@ -32430,12 +32445,17 @@
           },
           "refusal": {
             "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
           }
         },
         "required": [
+          "agent_name",
           "app_id",
           "created_at",
-          "display_name"
+          "display_name",
+          "workspace_id"
         ],
         "type": "object"
       },
@@ -32681,12 +32701,37 @@
           },
           "state": {
             "type": "string"
+          },
+          "stopped": {
+            "items": {
+              "$ref": "#/components/schemas/NativeAppStoppedRun"
+            },
+            "type": "array"
           }
         },
         "required": [
           "enabled",
           "platform",
           "state"
+        ],
+        "type": "object"
+      },
+      "NativeAppStoppedRun": {
+        "properties": {
+          "agent_name": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_name",
+          "session_id",
+          "workspace_id"
         ],
         "type": "object"
       },
@@ -101433,7 +101478,7 @@
         "operationId": "listFirstTasks",
         "parameters": [
           {
-            "description": "Project ID or name",
+            "description": "Project ID, project name or @user for pasted text",
             "in": "query",
             "name": "workspace",
             "required": true,
@@ -101670,7 +101715,7 @@
             }
           },
           {
-            "description": "Project ID or name",
+            "description": "Project ID, project name or @user for pasted text",
             "in": "query",
             "name": "workspace",
             "required": true,
@@ -101784,7 +101829,7 @@
             }
           },
           {
-            "description": "Project ID or name",
+            "description": "Project ID, project name or @user for pasted text",
             "in": "query",
             "name": "workspace",
             "required": true,
@@ -101898,7 +101943,7 @@
             }
           },
           {
-            "description": "Project ID or name",
+            "description": "Project ID, project name or @user for pasted text",
             "in": "query",
             "name": "workspace",
             "required": true,
@@ -106284,7 +106329,7 @@
                 }
               }
             },
-            "description": "Desktop app result"
+            "description": "Omit agent_name and workspace_id to list all permissions in the selected profile as the operator. Each agent can see only its own permissions."
           },
           "403": {
             "content": {
@@ -106695,7 +106740,7 @@
                 }
               }
             },
-            "description": "Each status.permissions item has a name and a granted flag. macOS reports accessibility, screen_recording and input_monitoring."
+            "description": "Each status.permissions item has a name and a granted flag. macOS reports accessibility, screen_recording and input_monitoring. Only the operator can see active and stopped sessions."
           },
           "403": {
             "content": {

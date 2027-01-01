@@ -1047,6 +1047,91 @@ func TestMemoryChangeUndo(t *testing.T) {
 			},
 		)
 	}
+	// A manual edit bypasses write-time redaction. No staged or applied fragment can retain its secret.
+	for _, stop := range []string{"published", "archive removal", "archive addition", "editor"} {
+		t.Run("Should protect a manual secret after a stop at "+stop, func(t *testing.T) {
+			t.Parallel()
+			const secret = "sk-abcdefghijklmnopqrstuvwxyz1234567890"
+			const note = "- 2026-01-01 · Global · token=" + secret + " · until 2026-02-01"
+			s := NewStore(t.TempDir())
+			dir, err := s.directory(key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			write := func(name, content string) {
+				t.Helper()
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			active := "keep\n" + note + "\n"
+			archive := "older"
+			if stop != "archive addition" {
+				archive += "\n" + note
+			}
+			write(activeFile, active)
+			write(archiveFile, archive)
+			ledger := &learningLedger{removed: map[[2]string]bool{}}
+			s.BindLedger(interruptedEditLedger{learningLedger: ledger, published: true})
+			if stop == "archive addition" {
+				err = s.ArchiveExpired(key, now)
+			} else {
+				_, err = s.ForgetEntry(key, digest(note))
+			}
+			if !errors.Is(err, ErrConflict) || len(ledger.staged) != 1 {
+				t.Fatalf("interrupted write = %v, staged = %d", err, len(ledger.staged))
+			}
+			staged := ledger.staged[0]
+			archived := staged.Archive.Before
+			if stop == "archive addition" {
+				archived = staged.Archive.After
+			}
+			for _, items := range [][]Fragment{staged.Lines.Before, archived} {
+				if len(items) != 1 || strings.Contains(items[0].Text, secret) ||
+					!strings.Contains(items[0].Text, "[REDACTED]") {
+					t.Fatal("the journal did not hide the secret before publication")
+				}
+			}
+			switch stop {
+			case "published":
+				active, archive = "keep\n", "older\n"
+			case "editor":
+				active, archive = "personal edit\n", "older\n"
+				write(activeFile, active)
+			default:
+				write(activeFile, active)
+			}
+			restarted := NewStore(s.home)
+			restarted.BindLedger(ledger)
+			changes, err := restarted.Changes(key)
+			if err != nil || len(ledger.staged) != 0 {
+				t.Fatalf("recovery = %v, staged = %d", err, len(ledger.staged))
+			}
+			got, err := readMemory(dir)
+			if err != nil || got.active != active || got.archive != archive {
+				t.Fatalf("recovery changed the wrong file bytes: %v", err)
+			}
+			if stop != "published" {
+				if len(changes) != 0 {
+					t.Fatal("recovery applied an unpublished change")
+				}
+				return
+			}
+			if len(changes) != 1 || changes[0].CanUndo || changes[0].UndoReason != "memory_changed_again" {
+				t.Fatal("a change with a hidden original must refuse undo")
+			}
+			if _, err := restarted.Undo(key, staged.ID); !errors.Is(err, ErrChangedAgain) {
+				t.Fatalf("undo = %v", err)
+			}
+			visible, err := restarted.AsAgent().Changes(key)
+			if err != nil || len(visible) != 1 || len(visible[0].Before)+len(visible[0].ArchiveBefore) != 0 {
+				t.Fatal("an agent can read a forgotten line")
+			}
+		})
+	}
 	t.Run("Should restore the exact bytes of a rule removed by the operator", func(t *testing.T) {
 		t.Parallel()
 		s, _, _, _ := setup(t, false)
