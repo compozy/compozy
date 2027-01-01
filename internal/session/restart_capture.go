@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 
+	"golang.org/x/sync/errgroup"
+
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -12,29 +14,33 @@ import (
 // Agent exits finalized from here on take the daemon's shutdown classification.
 func (m *Manager) PrepareDaemonShutdown(ctx context.Context, restart bool) error {
 	m.markDaemonShutdown(restart)
-	var errs []error
-	for _, active := range m.activeSessions() {
+	active := m.activeSessions()
+	errs := make([]error, len(active))
+	var workers errgroup.Group
+	workers.SetLimit(restartResumeConcurrency)
+	for index, session := range active {
 		if ctx.Err() != nil {
-			return errors.Join(ctx.Err(), errors.Join(errs...))
+			break
 		}
-		if !active.IsPrompting() {
+		if !session.IsPrompting() {
 			continue
 		}
-		turnID := active.CurrentTurnID()
-		if active.promptCancellationRequested(turnID) {
-			// The user already canceled this turn; it is not interrupted work to continue.
-			m.skipDaemonShutdownResume(ctx, active, turnID)
-			continue
-		}
-		meta := active.Meta()
-		if err := m.captureRestartInterruption(ctx, &meta, daemonShutdownCaptureReason(restart)); err != nil {
-			errs = append(errs, err)
-		}
-		if active.promptCancellationRequested(turnID) {
-			m.skipDaemonShutdownResume(ctx, active, turnID)
-		}
+		workers.Go(func() error {
+			turnID := session.CurrentTurnID()
+			if !session.promptCancellationRequested(turnID) {
+				meta := session.Meta()
+				errs[index] = m.captureRestartInterruption(ctx, &meta, daemonShutdownCaptureReason(restart))
+			}
+			if session.promptCancellationRequested(turnID) {
+				m.skipDaemonShutdownResume(ctx, session, turnID)
+			}
+			return nil
+		})
 	}
-	return errors.Join(errs...)
+	if err := workers.Wait(); err != nil {
+		return err
+	}
+	return errors.Join(append(errs, ctx.Err())...)
 }
 
 // CaptureRestartInterruptions runs before pending-interaction expiration and history repair. A session
@@ -60,7 +66,27 @@ func (m *Manager) captureStoppedSession(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	return m.captureRestartInterruption(ctx, &meta, "")
+	// Settle an older interruption before a new capture becomes the latest one.
+	checkpoint, pending, err := m.pendingRestartCheckpoint(ctx, &meta)
+	if err != nil {
+		return err
+	}
+	if !pending {
+		if err := m.captureRestartInterruption(ctx, &meta, ""); err != nil {
+			return err
+		}
+		checkpoint, pending, err = m.pendingRestartCheckpoint(ctx, &meta)
+	}
+	if err != nil || !pending || !restartResumeOwns(normalizeSessionType(Type(meta.SessionType)), meta.Lineage) {
+		return err
+	}
+	// Leave manual admission available when recovery already requires operator input.
+	// A stopped parent can still reopen before its child enters the pool.
+	reason, err := m.restartSkipReason(ctx, &meta, checkpoint)
+	if err == nil && (reason == "" || reason == restartParentStoppedReason) {
+		m.reserveRestartInput(id)
+	}
+	return err
 }
 
 func (m *Manager) captureRestartInterruption(ctx context.Context, meta *store.SessionMeta, reason string) error {
@@ -86,7 +112,7 @@ func (m *Manager) captureRestartInterruption(ctx context.Context, meta *store.Se
 	if quotaOwned {
 		return nil
 	}
-	terminal, err := m.restartTurnTerminal(ctx, meta.ID, checkpoint.TurnID)
+	terminal, err := m.restartTurnTerminal(ctx, meta, checkpoint.TurnID)
 	if err != nil || terminal {
 		return err
 	}

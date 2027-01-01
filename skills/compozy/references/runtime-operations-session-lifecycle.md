@@ -64,6 +64,10 @@ Check session history for a restart refusal, such as a changed binding.
 For any other stop reason, the child stays stopped. The receipt includes `waiting_for_operator: true` and `stop_reason`.
 The message stays in the queue until the operator resumes the child.
 
+During restart recovery, accepted messages wait for the interrupted turn. A queued receipt confirms storage.
+Do not resend the message. An eligible session can reopen for queued work after its last turn finishes.
+If a newer turn starts first, inspect `session.restart_skipped` with reason `superseded` before you repeat an action.
+
 After a restart, eligible `session_spawn` workers with interrupted turns continue automatically,
 after their parents. Expired, archived, explicitly stopped workers, exhausted spawn budgets, and
 workers whose `auto_stop_on_parent` parent is no longer live stay stopped. Delegated subagents keep

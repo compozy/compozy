@@ -108,9 +108,25 @@ func (m *Manager) restartWaitingSessions(ctx context.Context, infos []*Info) map
 		if info.Type == SessionTypeUser && info.InstanceID != "" {
 			waiting[info.ID] = true
 		}
+		if info.ArchivedAt != nil || info.ReplacedBySessionID != "" || !restartResumeOwns(info.Type, info.Lineage) {
+			continue
+		}
+		if m.inputQueue != nil && !waiting[info.ID] {
+			if _, ready, err := m.inputQueue.PeekNext(ctx, info.ID); err != nil {
+				m.logger.WarnContext(
+					ctx,
+					"session: cannot read queued input during restart",
+					"session_id",
+					info.ID,
+					"error",
+					err,
+				)
+			} else if ready {
+				waiting[info.ID] = true
+			}
+		}
 		parent := restartResumeParent(info)
-		if parent == "" || info.ArchivedAt != nil || info.ReplacedBySessionID != "" ||
-			!restartResumeOwns(info.Type, info.Lineage) {
+		if parent == "" {
 			continue
 		}
 		child, creator, err := m.restartWaitingChild(ctx, info)

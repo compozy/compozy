@@ -241,12 +241,9 @@ func (d *Daemon) prepareShutdownSessions(ctx context.Context, sessions SessionMa
 		}
 	}
 	if recoverer, ok := sessions.(restartSessionManager); ok {
-		if resumable && !restart {
-			var cancel context.CancelFunc
-			ctx, cancel = context.WithTimeout(ctx, restartCheckpointBudget)
-			defer cancel()
-		}
-		return recoverer.PrepareDaemonShutdown(ctx, resumable)
+		captureCtx, cancel := context.WithTimeout(ctx, restartCheckpointBudget)
+		defer cancel()
+		return recoverer.PrepareDaemonShutdown(captureCtx, resumable)
 	}
 	return nil
 }

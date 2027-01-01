@@ -11,7 +11,6 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
-	"github.com/compozy/compozy/internal/transcript"
 )
 
 var ErrRestartContinuationSkipped = errors.New("session: restart continuation requires operator input")
@@ -31,6 +30,7 @@ func (m *Manager) ResumeInterruptedSessions(ctx context.Context, blocked Checkpo
 func (m *Manager) ResumeInterruptedSessionsForBoot(
 	ctx context.Context, blocked CheckpointResumeFilter,
 ) (func(context.Context), error) {
+	defer m.releaseBootReservations()
 	if m.restartBoot.paused {
 		return func(context.Context) {}, ctx.Err()
 	}
@@ -205,6 +205,18 @@ func (m *Manager) reopenRestartWaitingSession(
 		return err
 	}
 	if boundary != nil {
+		if m.inputQueue != nil && instance == nil {
+			_, ready, err := m.inputQueue.PeekNext(ctx, meta.ID)
+			if err != nil {
+				return err
+			}
+			if ready {
+				if err := m.checkPromptAdmissionSuperseded(ctx, meta.ID); err != nil {
+					return err
+				}
+				return m.resumeMonitorOwnerBinding(ctx, meta.ID, *boundary, resumeIdleOwner)
+			}
+		}
 		return m.resumeWaitingBinding(ctx, meta.ID, boundary)
 	}
 	if instance == nil || !instance.ActiveMain {
@@ -295,10 +307,20 @@ func (m *Manager) resumeInterruptedSession(ctx context.Context, id, expectedTurn
 		return false, err
 	}
 	defer releaseMove()
-	if _, held := m.restartInputsHeld.LoadOrStore(id, true); held {
+	ctx, cancel := context.WithTimeout(ctx, m.restartInputHoldLimit())
+	defer cancel()
+	// Without a reservation, qualify before blocking manual input. The claim
+	// still protects the final read against competing recovery attempts.
+	if _, reserved := m.restartInputsHeld.Load(id); !reserved && expectedTurn == "" {
+		if eligible, err := m.QualifyRestartContinuation(ctx, id); err != nil || !eligible {
+			return false, err
+		}
+	}
+	if !m.claimRestartInput(id) {
 		return false, fmt.Errorf("%w: restart recovery already running", ErrPromptInProgress)
 	}
-	defer m.restartInputsHeld.Delete(id)
+	var resumed bool
+	defer func() { m.finishRestartInput(ctx, id, resumed) }()
 	meta, err := m.readMetaWithContext(ctx, id)
 	if err != nil {
 		return false, err
@@ -318,7 +340,8 @@ func (m *Manager) resumeInterruptedSession(ctx context.Context, id, expectedTurn
 	if expectedTurn != "" && checkpoint.TurnID != expectedTurn {
 		return false, nil
 	}
-	return m.resumeRestartCheckpoint(ctx, id, &meta, checkpoint)
+	resumed, err = m.resumeRestartCheckpoint(ctx, id, &meta, checkpoint)
+	return resumed, err
 }
 
 func (m *Manager) resumeRestartCheckpoint(
@@ -347,8 +370,11 @@ func (m *Manager) resumeRestartCheckpoint(
 	}
 	result, err := m.admitRestartContinuation(ctx, active, checkpoint)
 	if err != nil {
+		if m.daemonShuttingDown() {
+			return false, err
+		}
 		if errors.Is(err, ErrPromptInProgress) {
-			return false, m.skipRestartContinuation(ctx, &current, checkpoint, "new_turn_started")
+			return false, m.skipRestartContinuation(ctx, &current, checkpoint, restartSupersededReason)
 		}
 		stopErr := m.StopWithCause(ctx, id, CauseShutdown, "Restart continuation needs review.")
 		return false, errors.Join(err, stopErr,
@@ -359,8 +385,10 @@ func (m *Manager) resumeRestartCheckpoint(
 			drainPromptSource(result.Events)
 		})
 	}
+	settleCtx, finish := detachedPromptStopContext(ctx, m)
+	defer finish()
 	if err := m.appendRestartEvent(
-		ctx,
+		settleCtx,
 		&current,
 		restartResumedEvent,
 		checkpoint,
@@ -368,70 +396,7 @@ func (m *Manager) resumeRestartCheckpoint(
 	); err != nil {
 		return true, err
 	}
-	m.restartInputsHeld.Delete(id)
-	m.dispatchResumedInputs(ctx, id)
 	return true, nil
-}
-
-func (m *Manager) pendingRestartCheckpoint(
-	ctx context.Context, meta *store.SessionMeta,
-) (store.SessionRestartCheckpoint, bool, error) {
-	if sessionMetaStopReason(meta) != store.StopShutdown || restartFilter(ctx).restartSettled(meta.ID) {
-		return store.SessionRestartCheckpoint{}, false, nil
-	}
-	rows, err := m.Events(ctx, meta.ID, store.EventQuery{Type: restartInterruptedEvent, Limit: 1,
-		Archive: store.EventArchiveUnarchived})
-	if err != nil || len(rows) == 0 {
-		return store.SessionRestartCheckpoint{}, false, err
-	}
-	checkpoint, err := decodeRestartCheckpoint(rows[0])
-	if err != nil {
-		return store.SessionRestartCheckpoint{}, false, err
-	}
-	if m.restartBoot.stopped(checkpoint.InterruptedAt) {
-		return checkpoint, false, nil
-	}
-	quotaOwned, err := m.hasQuotaWaitForSourceTurn(ctx, meta.ID, checkpoint.TurnID)
-	if err != nil {
-		return store.SessionRestartCheckpoint{}, false, err
-	}
-	if quotaOwned {
-		return store.SessionRestartCheckpoint{}, false, nil
-	}
-	boundary, found, err := m.latestRestartBoundary(ctx, meta)
-	if err != nil || !found || boundary.TurnID != checkpoint.TurnID {
-		return store.SessionRestartCheckpoint{}, false, err
-	}
-	settled, err := m.restartTurnSettled(ctx, meta.ID, checkpoint.TurnID)
-	if err != nil || settled {
-		return store.SessionRestartCheckpoint{}, false, err
-	}
-	terminal, err := m.Events(ctx, meta.ID, store.EventQuery{
-		TurnID: checkpoint.TurnID, Type: acp.EventTypeDone, Limit: 1,
-	})
-	if err != nil {
-		return checkpoint, false, err
-	}
-	if len(terminal) > 0 {
-		event, err := transcript.UnmarshalAgentEvent(terminal[0].Content)
-		if err != nil {
-			return checkpoint, false, err
-		}
-		if event.PromptStopReason.Valid() && event.PromptStopReason != acp.PromptStopReasonCancelled {
-			checkpoint.Reason = "turn_completed"
-		}
-	}
-	return checkpoint, true, nil
-}
-
-// restartTurnSettled reports whether an earlier boot continued or skipped the turn, or the user canceled it.
-func (m *Manager) restartTurnSettled(ctx context.Context, sessionID, turnID string) (bool, error) {
-	for _, eventType := range []string{restartResumedEvent, restartSkippedEvent} {
-		if settled, err := m.restartEventExists(ctx, sessionID, turnID, eventType); err != nil || settled {
-			return settled, err
-		}
-	}
-	return m.restartTurnCanceled(ctx, sessionID, turnID)
 }
 
 func (m *Manager) skipRestartContinuation(

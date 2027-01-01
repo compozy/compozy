@@ -747,6 +747,46 @@ func TestAgentExitClassification(t *testing.T) {
 func TestDaemonShutdownExitReclassification(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should capture live sessions without opening the history directory", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t, WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: time.Millisecond}),
+			WithDaemonShutdownTurnGrace(daemonShutdownTurnTerminalGrace))
+		ctx := t.Context()
+		active := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
+		h.driver.promptHook = restartPromptUntilProcessExit(t)
+		stream, err := h.manager.Prompt(ctx, active.ID, "capture this live turn")
+		if err != nil {
+			t.Fatal(err)
+		}
+		turn := active.CurrentTurnID()
+		// A regular file at the inventory path makes a directory scan fail.
+		path := filepath.Join(t.TempDir(), "unavailable")
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		original := h.manager.homePaths.SessionsDir
+		h.manager.homePaths.SessionsDir = path
+		err = h.manager.PrepareDaemonShutdown(ctx, true)
+		h.manager.homePaths.SessionsDir = original
+		if err != nil {
+			t.Fatal(err)
+		}
+		if captured, err := h.manager.restartEventExists(
+			ctx,
+			active.ID,
+			turn,
+			restartInterruptedEvent,
+		); err != nil ||
+			!captured {
+			t.Fatalf("live turn captured = %t, %v", captured, err)
+		}
+		if err := h.manager.StopWithCause(ctx, active.ID, CauseShutdown, "daemon restart"); err != nil {
+			t.Fatal(err)
+		}
+		collectEvents(t, stream)
+	})
+
 	t.Run("Should keep a retried shutdown exit finalization interrupted", func(t *testing.T) {
 		t.Parallel()
 

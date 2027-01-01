@@ -39,6 +39,9 @@ func (m *Manager) recordRestartBoundary(active *Session, req promptRequest) erro
 	checkpoint.Delivery, checkpoint.PolicyDigest = string(req.delivery), digest
 	active.mu.Lock()
 	// Prompt setup can still fail. startPromptActivity retires the prior settlement.
+	if active.restartBoundary != nil {
+		checkpoint.NoticeDeliveredFor = active.restartBoundary.NoticeDeliveredFor
+	}
 	active.restartBoundary = store.CloneSessionRestartCheckpoint(&checkpoint)
 	active.mu.Unlock()
 	return m.persistSessionMetadataOnly(active)
@@ -111,6 +114,11 @@ func (m *Manager) appendRestartEvent(
 		return fmt.Errorf("session: persist restart checkpoint: %w", err)
 	}
 	if inserted {
+		if eventType == restartSkippedEvent && checkpoint.Reason == restartSupersededReason {
+			if active, ok := m.Get(meta.ID); ok {
+				active.restartNoticeRead.Store(false)
+			}
+		}
 		m.publishSessionEventByID(ctx, meta.ID, persisted)
 	}
 	return nil
@@ -205,10 +213,24 @@ func (m *Manager) latestRestartBoundary(
 	return checkpoint, true, nil
 }
 
-func (m *Manager) restartTurnTerminal(ctx context.Context, id, turnID string) (bool, error) {
-	rows, err := m.Events(ctx, id, store.EventQuery{TurnID: turnID,
+func (m *Manager) restartTurnTerminal(ctx context.Context, meta *store.SessionMeta, turnID string) (bool, error) {
+	rows, err := m.Events(ctx, meta.ID, store.EventQuery{TurnID: turnID,
 		Types: []string{acp.EventTypeDone, acp.EventTypeError}, Limit: 1})
-	return len(rows) > 0, err
+	if err != nil || len(rows) == 0 || rows[0].Type != acp.EventTypeDone ||
+		sessionMetaStopReason(meta) != store.StopShutdown {
+		return len(rows) > 0, err
+	}
+	event, err := transcript.UnmarshalAgentEvent(rows[0].Content)
+	if err != nil || !restartShutdownTerminal(event) {
+		return true, err
+	}
+	return m.restartTurnCanceled(ctx, meta.ID, turnID)
+}
+
+func restartShutdownTerminal(event acp.AgentEvent) bool {
+	return event.PromptStopReason == acp.PromptStopReasonCancelled ||
+		event.StopReason == string(acp.PromptStopReasonCancelled) ||
+		event.StopReason == string(store.StopShutdown)
 }
 
 func (m *Manager) restartEventExists(ctx context.Context, id, turnID, eventType string) (bool, error) {

@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -15,6 +18,176 @@ import (
 // their serial order. Owner: session restart continuation.
 func TestRestartResumePool(t *testing.T) {
 	t.Parallel()
+	// Recovery owns dispatch order even when input arrives before a provider exists.
+	for _, tc := range []struct {
+		name                                   string
+		interrupted, disabled, stopped, paused bool
+	}{
+		{name: "Should keep inactive work open to manual input after an explicit stop", interrupted: true, stopped: true},
+		{name: "Should admit manual input during a recovery pause", interrupted: true, paused: true},
+		{name: "Should reopen a settled shutdown session for queued work without repeating its turn"},
+		{name: "Should continue the interrupted turn before queued input after two shutdowns", interrupted: true},
+		{
+			name:        "Should admit manual input before the pool when automatic continuation is disabled",
+			interrupted: true, disabled: true,
+		},
+	} {
+		interruptedTurn := tc.interrupted
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db := openManagerInputQueueStore(t)
+			h := newHarness(
+				t,
+				WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: time.Millisecond}),
+				WithDaemonShutdownTurnGrace(
+					daemonShutdownTurnTerminalGrace,
+				),
+				WithSessionPromptAdmissionStore(db),
+				WithSessionInputQueueStore(db),
+			)
+			registerManagerInputQueueWorkspace(t, db, h)
+			target := createSession(t, h)
+			registerManagerInputQueueSession(t, db, h, target)
+			t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
+			if interruptedTurn {
+				h.driver.promptHook = restartPromptUntilProcessExit(t)
+			}
+			stream, err := h.manager.Prompt(ctx, target.ID, "initial work")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !interruptedTurn {
+				collectEvents(t, stream)
+			}
+			if err := h.manager.PrepareDaemonShutdown(ctx, true); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.manager.StopWithCause(ctx, target.ID, CauseShutdown, "daemon restart"); err != nil {
+				t.Fatal(err)
+			}
+			if interruptedTurn {
+				collectEvents(t, stream)
+			}
+			h.driver.mu.Lock()
+			h.driver.promptHook = nil
+			h.driver.mu.Unlock()
+			simulateDaemonRestart(h.manager)
+			if tc.stopped || tc.paused {
+				var cutoff time.Time
+				if tc.stopped {
+					if err := h.manager.PrepareDaemonShutdown(ctx, false); err != nil {
+						t.Fatal(err)
+					}
+					cutoff = h.manager.now()
+					simulateDaemonRestart(h.manager)
+				}
+				h.manager.SetRestartPolicy(h.manager.now(), cutoff, tc.paused)
+			}
+			if tc.disabled {
+				h.resolver.mu.Lock()
+				for key, workspace := range h.resolver.byRef {
+					workspace.Config.Session.Restart.AutoContinue = false
+					h.resolver.byRef[key] = workspace
+				}
+				h.resolver.mu.Unlock()
+			}
+			infos, err := h.manager.ListAll(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := h.manager.CaptureRestartInterruptions(ctx, infos); err != nil {
+				t.Fatal(err)
+			}
+			if tc.stopped || tc.paused {
+				if _, held := h.manager.restartInputsHeld.Load(target.ID); held {
+					t.Fatal("boot reserved input for a deferred interruption")
+				}
+				if err := h.manager.ResumeInterruptedSessions(ctx, CheckpointResumeFilter{}); err != nil {
+					t.Fatal(err)
+				}
+				if settled, err := h.manager.RestartInterruptionSettled(ctx, target.ID); err != nil || settled {
+					t.Fatalf("deferred interruption settled = %t, %v", settled, err)
+				}
+				if _, live := h.manager.Get(target.ID); live {
+					t.Fatal("automatic recovery reopened a deferred session")
+				}
+			}
+			if tc.disabled || tc.stopped || tc.paused {
+				result, err := h.manager.SendPrompt(ctx, target.ID, SendPromptOpts{Message: "manual work"})
+				if err != nil || result.Events == nil {
+					t.Fatalf("manual input = %+v, %v", result, err)
+				}
+				collectEvents(t, result.Events)
+				if err := h.manager.ResumeInterruptedSessions(ctx, CheckpointResumeFilter{}); err != nil {
+					t.Fatal(err)
+				}
+				calls := managerPromptCalls(h)
+				if len(calls) != 2 || !strings.Contains(calls[1].Message, "manual work") {
+					t.Fatalf("unexpected provider calls: %+v", calls)
+				}
+				return
+			}
+			if interruptedTurn {
+				_, err = h.manager.SendPrompt(
+					ctx,
+					target.ID,
+					SendPromptOpts{Message: "stale work", Mode: BusyInputModeInterrupt, ExpectedTurnID: "turn-stale"},
+				)
+				if !errors.Is(err, ErrPromptNotInProgress) {
+					t.Fatalf("turn-fenced input error = %v", err)
+				}
+				result, err := h.manager.SendPrompt(ctx, target.ID, SendPromptOpts{Message: "queued work"})
+				if err != nil || result.Status != store.SessionPromptResultStatusQueued {
+					t.Fatalf("boot input = %+v, %v", result, err)
+				}
+				if _, active := h.manager.Get(target.ID); active {
+					t.Fatal("input reopened the provider before recovery")
+				}
+				if err := h.manager.PrepareDaemonShutdown(ctx, true); err != nil {
+					t.Fatal(err)
+				}
+				simulateDaemonRestart(h.manager)
+				if err := h.manager.CaptureRestartInterruptions(ctx, infos); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if _, _, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
+					ID: "restart-queued", SessionID: target.ID, Text: "queued work", QueueCap: 3, Now: h.manager.now(),
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := h.manager.ResumeInterruptedSessions(ctx, CheckpointResumeFilter{}); err != nil {
+				t.Fatal(err)
+			}
+			attempts, err := h.manager.Events(ctx, target.ID, store.EventQuery{Type: restartAttemptEvent, Limit: 2})
+			if err != nil || len(attempts) != 1 {
+				t.Fatalf("restart attempts = %d, %v", len(attempts), err)
+			}
+			want := []string{"initial work", "queued work"}
+			if interruptedTurn {
+				want = []string{"initial work", "The daemon restarted", "queued work"}
+			}
+			waitForCondition(
+				t,
+				"restart queue dispatch",
+				func() bool { return len(managerPromptCalls(h)) >= len(want) },
+			)
+			if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+				t.Fatal(err)
+			}
+			calls := managerPromptCalls(h)
+			if len(calls) != len(want) {
+				t.Fatalf("provider calls = %d, want %d", len(calls), len(want))
+			}
+			for index, message := range want {
+				if !strings.Contains(calls[index].Message, message) {
+					t.Fatalf("prompt %d = %q, want %q", index, calls[index].Message, message)
+				}
+			}
+		})
+	}
 	interrupted := func(id string, mutate ...func(*Info)) *Info {
 		info := &Info{ID: id, Type: SessionTypeUser, StopReason: store.StopShutdown}
 		for _, apply := range mutate {

@@ -314,6 +314,5 @@ func (m *Manager) appendDaemonShutdownResumeSkip(ctx context.Context, session *S
 	if err != nil || !found || checkpoint.TurnID != turnID {
 		return err
 	}
-	checkpoint.Reason = "turn_canceled"
-	return m.appendRestartEvent(ctx, &meta, restartSkippedEvent, checkpoint, "Turn canceled.")
+	return m.recordCanceledRestart(ctx, &meta, checkpoint)
 }

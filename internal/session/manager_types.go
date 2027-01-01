@@ -203,6 +203,7 @@ type Manager struct {
 	actRestartFilter              atomic.Pointer[CheckpointResumeFilter]
 	restartBoot                   restartBootPolicy
 	restartInputsHeld             sync.Map
+	restartInputTimeout           time.Duration
 	daemonShutdown                atomic.Pointer[daemonShutdownStop]
 	daemonShutdownTurnGrace       time.Duration
 	pullRequestReader             PullRequestReader
