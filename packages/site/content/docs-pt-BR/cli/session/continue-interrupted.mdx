@@ -8,13 +8,14 @@ description: "Continuar um turno que o reinício do daemon interrompeu"
 Continuar um turno que o reinício do daemon interrompeu
 
 ```
-compozy session continue-interrupted <session-id> [flags]
+compozy session continue-interrupted [session-id] [flags]
 ```
 
 ### Opções
 
 ```
-  -h, --help   ajuda para continue-interrupted
+  -h, --help             ajuda para continue-interrupted
+      --restart string   Continuar os turnos interrompidos do relatório de reinicialização mais recente
 ```
 
 ### Opções herdadas dos comandos superiores
@@ -40,5 +41,5 @@ A flag global `-o, --output` aceita estes valores. O formato só é compatível 
 Exemplo:
 
 ```bash
-compozy session continue-interrupted <session-id> -o json
+compozy session continue-interrupted [session-id] -o json
 ```

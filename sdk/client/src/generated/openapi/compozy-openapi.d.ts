@@ -23047,6 +23047,7 @@ export interface components {
       cause: string;
       counts: components["schemas"]["RestartCounts"];
       earlier: components["schemas"]["EarlierInterruptions"];
+      from_version?: string;
       hidden: components["schemas"]["RestartHidden"];
       id: string;
       items: components["schemas"]["RestartReportItem"][];
@@ -23059,9 +23060,11 @@ export interface components {
       settled_at: string | null;
       /** Format: date-time */
       stopped_at: string | null;
+      to_version?: string;
     };
     RestartReportItem: {
       can_continue: boolean;
+      can_run_again?: boolean | null;
       id: string;
       interrupted_at?: string;
       interruption_id?: string;
@@ -23073,8 +23076,11 @@ export interface components {
       profile_id: string;
       reason?: string;
       restart_id: string;
+      run?: number;
       session_id?: string;
+      session_name?: string;
       workspace_id?: string;
+      workspace_name?: string;
     };
     RestartStatus: {
       can_continue: boolean;
@@ -23088,6 +23094,7 @@ export interface components {
     RestartSummary: {
       cause: string;
       counts: components["schemas"]["RestartCounts"];
+      from_version?: string;
       hidden: components["schemas"]["RestartHidden"];
       id: string;
       /** @enum {string} */
@@ -23098,6 +23105,7 @@ export interface components {
       settled_at: string | null;
       /** Format: date-time */
       stopped_at: string | null;
+      to_version?: string;
     };
     RestartWait: {
       label: string;
