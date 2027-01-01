@@ -32,25 +32,25 @@ func (s *Service) resolvePendingBranch(
 	return nil
 }
 
-// The reservation records intent. Only a successful or interrupted command can leave a branch to remove.
+// The reservation records intent. A command that never starts cannot create a branch.
 func (s *Service) startPendingBranch(
 	ctx context.Context, workspace Workspace, commonDir string, item *Worktree, placementRoot string, explicitPath bool,
 ) error {
-	if err := s.ensurePlacementParent(ctx, workspace, *item, placementRoot, explicitPath); err != nil {
-		return err
-	}
-	if item.CreatedBranch {
-		if err := s.revalidateMutationPath(ctx, workspace, *item, placementRoot, explicitPath); err != nil {
-			return err
-		}
-	}
 	item.GitDir = commonDir
 	if err := s.setPending(ctx, item, PhaseBranch); err != nil {
 		item.CreatedBranch = false
 		return err
 	}
+	if err := s.ensurePlacementParent(ctx, workspace, *item, placementRoot, explicitPath); err != nil {
+		item.CreatedBranch = false
+		return err
+	}
 	if !item.CreatedBranch {
 		return nil
+	}
+	if err := s.revalidateMutationPath(ctx, workspace, *item, placementRoot, explicitPath); err != nil {
+		item.CreatedBranch = false
+		return err
 	}
 	if err := ctx.Err(); err != nil {
 		item.CreatedBranch = false
@@ -60,8 +60,9 @@ func (s *Service) startPendingBranch(
 	if err != nil {
 		// Git exits with 1 when it made the branch and then could not write its upstream. A refusal exits with 128.
 		status, exited := gitExitStatus(err)
-		item.CreatedBranch = errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
-			(exited && (status < 0 || status == 1))
+		item.CreatedBranch = !errors.Is(err, errGitStart) &&
+			(errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
+				(exited && (status < 0 || status == 1)))
 		return refusal(ErrBaseRefNotFound, diagnostics.RedactAndBound(string(stderr), 2048))
 	}
 	return nil

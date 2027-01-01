@@ -85,11 +85,13 @@ func (s *Service) creationRollbackTargets(
 			}
 			continue
 		}
-		initializing := item.PendingPhase == PhaseCheckout && entry.Branch == "" &&
-			entry.Locked && entry.LockReason == gitAddLockReason
 		if !checkoutStarted(item) || targets.checkout != nil || entry.Main {
 			return targets, errCheckoutReplaced
 		}
+		if entry.Locked && entry.LockReason != gitAddLockReason {
+			return targets, errCheckoutReplaced
+		}
+		initializing := item.PendingPhase == PhaseCheckout && entry.Branch == "" && entry.Locked
 		if entry.Branch != item.Branch && !initializing {
 			return targets, fmt.Errorf(
 				"worktree: %s is checked out on another branch: %w",
