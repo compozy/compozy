@@ -8,15 +8,18 @@ export interface RestartDialogState {
   action: RestartAction;
   /** An ended schedule whose notice the person closed, or that this page canceled. */
   dismissedScheduleId: string | null;
+  /**
+   * The wait that this page just started. Its menubar control takes focus, because it replaces the
+   * control that opened the dialog. The control can appear after the dialog is gone.
+   */
+  focusWaitId: string | null;
 }
-
-/** The menubar control of a waiting restart. */
-export const RESTART_WAIT_CONTROL_ID = "os-menubar-restart-wait";
 
 const initialRestartDialogState: RestartDialogState = {
   open: false,
   action: "restart",
   dismissedScheduleId: null,
+  focusWaitId: null,
 };
 
 /** The one restart dialog of this computer. Each entry point opens it. */
@@ -27,8 +30,15 @@ export const restartDialogStore = createStore({
       ...context,
       open: true,
       action: event.action,
+      focusWaitId: null,
     }),
     restartDialogClosed: context => ({ ...context, open: false }),
+    restartWaitStarted: (context, event: { scheduleId: string }) => ({
+      ...context,
+      open: false,
+      focusWaitId: event.scheduleId,
+    }),
+    restartWaitFocused: context => ({ ...context, focusWaitId: null }),
     endedScheduleDismissed: (context, event: { scheduleId: string }) => ({
       ...context,
       dismissedScheduleId: event.scheduleId,

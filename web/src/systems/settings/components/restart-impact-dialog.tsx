@@ -2,7 +2,7 @@ import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/restart";
 import { useLocale } from "@compozy/i18n/react";
 import { Info, RefreshCw, TriangleAlert } from "@compozy/ui/icons";
-import { useRef } from "react";
+import type { ComponentProps } from "react";
 
 import {
   Alert,
@@ -26,6 +26,7 @@ import {
   type RestartImpactList,
 } from "../hooks/use-restart-impact-dialog";
 import { isQuietImpact, restartImpactSummary } from "../lib/restart-impact-view";
+import type { ScheduledRestart } from "../types";
 import { RestartImpactGroups, RestartImpactSkeleton } from "./restart-impact-groups";
 
 export interface RestartImpactDialogProps {
@@ -34,13 +35,9 @@ export interface RestartImpactDialogProps {
   target: RestartDialogTarget;
   /** Starts the restart or the update at once. A rejection stays in the dialog. */
   onNow: () => Promise<unknown>;
-  /**
-   * The control that shows the wait. It takes focus after **When idle**, because it replaces the
-   * control that opened the dialog.
-   */
-  waitControlId?: string;
-  /** The restart waits now. For a place that has no control for the wait. */
-  onWaiting?: () => void;
+  /** The restart waits now. */
+  onWaiting?: (schedule: ScheduledRestart) => void;
+  finalFocus?: ComponentProps<typeof DialogContent>["finalFocus"];
 }
 
 /** What a restart does to the work that runs now, and the choice between waiting and going now. */
@@ -49,30 +46,23 @@ export function RestartImpactDialog({
   onOpenChange,
   target,
   onNow,
-  waitControlId,
   onWaiting,
+  finalFocus,
 }: RestartImpactDialogProps) {
-  const isWaiting = useRef(false);
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent
         className="flex max-h-[min(40rem,calc(100dvh-2rem))] flex-col sm:max-w-[34rem]"
         data-testid="restart-dialog"
-        finalFocus={() => {
-          const control =
-            isWaiting.current && waitControlId ? document.getElementById(waitControlId) : null;
-          isWaiting.current = false;
-          return control ?? true;
-        }}
+        finalFocus={finalFocus}
         unframed
       >
         <RestartImpactPanel
           onDone={() => onOpenChange(false)}
           onNow={onNow}
-          onWaiting={() => {
-            isWaiting.current = true;
+          onWaiting={schedule => {
             onOpenChange(false);
-            onWaiting?.();
+            onWaiting?.(schedule);
           }}
           target={target}
         />
@@ -90,7 +80,7 @@ function RestartImpactPanel({
   target: RestartDialogTarget;
   onNow: () => Promise<unknown>;
   onDone: () => void;
-  onWaiting: () => void;
+  onWaiting: (schedule: ScheduledRestart) => void;
 }) {
   const locale = useLocale();
   const dialog = useRestartImpactDialog({ target, onNow, onDone, onWaiting });
