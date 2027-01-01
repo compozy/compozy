@@ -83,7 +83,7 @@ func (s *Service) addDonorCheckout(parent context.Context, workspace Workspace, 
 			ctx, workspace.Root, false, worktreeDescriptorName, gitWorktreeAddCommand, item.Path, item.Branch,
 		)
 	} else {
-		result, stderr, err = s.cloneCheckout(ctx, workspace, item, donor, modes)
+		result, stderr, err = s.cloneCheckout(ctx, workspace, item, donor, modes, started)
 	}
 	if err != nil && ctx.Err() != nil && !errors.Is(err, ctx.Err()) {
 		err = errors.Join(err, ctx.Err())
@@ -227,6 +227,7 @@ func (s *Service) cloneCheckout(
 	item Worktree,
 	donor string,
 	modes cloneModes,
+	modified time.Time,
 ) (cloneCheckoutResult, []byte, error) {
 	result := cloneCheckoutResult{Reason: cloneFailedReason}
 	var stderr []byte
@@ -243,7 +244,7 @@ func (s *Service) cloneCheckout(
 	result.Reason = s.cloneRepositoryReason(ctx, child)
 	if result.Reason == "" {
 		var err error
-		result, err = s.populateCloneCheckout(ctx, item, donor, modes, run)
+		result, err = s.populateCloneCheckout(ctx, item, donor, modes, modified, run)
 		if err != nil {
 			return result, stderr, err
 		}
@@ -271,7 +272,7 @@ func registerCloneCheckout(workspace Workspace, item Worktree, run cloneCheckout
 }
 
 func (s *Service) populateCloneCheckout(
-	ctx context.Context, item Worktree, donor string, modes cloneModes, run cloneCheckoutCommand,
+	ctx context.Context, item Worktree, donor string, modes cloneModes, modified time.Time, run cloneCheckoutCommand,
 ) (cloneCheckoutResult, error) {
 	if _, err := run(
 		item.Path, "-c", "index.version=2", "-c", "core.splitIndex=false",
@@ -287,11 +288,11 @@ func (s *Service) populateCloneCheckout(
 	if !filepath.IsAbs(index) {
 		index = filepath.Join(item.Path, index)
 	}
-	return s.cloneAndRecord(ctx, item.Path, donor, modes, index)
+	return s.cloneAndRecord(ctx, item.Path, donor, modes, modified, index)
 }
 
 func (s *Service) cloneAndRecord(
-	ctx context.Context, target, donor string, modes cloneModes, index string,
+	ctx context.Context, target, donor string, modes cloneModes, modified time.Time, index string,
 ) (cloneCheckoutResult, error) {
 	result := cloneCheckoutResult{Reason: cloneFailedReason}
 	raw, err := os.ReadFile(index)
@@ -321,7 +322,7 @@ func (s *Service) cloneAndRecord(
 	if err != nil {
 		return result, ctx.Err()
 	}
-	accepted := s.cloneEntries(ctx, donor, target, modes, entries, excluded, raw)
+	accepted := s.cloneEntries(ctx, donor, target, modes, modified, entries, excluded, raw)
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}

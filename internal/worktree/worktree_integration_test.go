@@ -5414,6 +5414,40 @@ func assertCloneTrees(t *testing.T, f *realGitFixture, left, right string) {
 	}
 }
 
+func trackHashedClones(f *realGitFixture) map[string]os.FileInfo {
+	var mu sync.Mutex
+	files := make(map[string]os.FileInfo)
+	f.service.hashClone = func(ctx context.Context, file *os.File, size int64) ([]byte, error) {
+		info, err := file.Stat()
+		if err != nil {
+			return nil, err
+		}
+		mu.Lock()
+		files[file.Name()] = info
+		mu.Unlock()
+		return hashClone(ctx, file, size)
+	}
+	return files
+}
+
+func assertSharedFiles(t *testing.T, files map[string]os.FileInfo, count int, started time.Time) {
+	t.Helper()
+	if len(files) != count {
+		t.Fatalf("hashed %d files, want %d", len(files), count)
+	}
+	var modified time.Time
+	for path, original := range files {
+		info, err := os.Stat(path)
+		if err != nil || !os.SameFile(original, info) || !info.ModTime().Equal(original.ModTime()) {
+			t.Fatalf("clone replaced: %s %v %v", path, info, err)
+		}
+		if info.ModTime().Before(started) || (!modified.IsZero() && !info.ModTime().Equal(modified)) {
+			t.Fatalf("mtime of %s = %v, start = %v, shared time = %v", path, info.ModTime(), started, modified)
+		}
+		modified = info.ModTime()
+	}
+}
+
 func TestCloneCheckoutIntegration(t *testing.T) {
 	t.Parallel()
 	t.Run("Should omit hook overrides for a symlinked workspace root", func(t *testing.T) {
@@ -5527,16 +5561,18 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 		)
 		f.git(root, "config", "core.hooksPath", ".hooks")
 		plain := createCloneFixture(t, f, "Plain", "")
+		files := trackHashedClones(f)
+		started := time.Now()
 		cloned := createCloneFixture(t, f, "Cloned", filepath.Join(root, "nested"))
 		assertCloneTrees(t, f, plain.Path, cloned.Path)
 		expected := len(strings.Split(f.git(root, "ls-files", "-z"), "\x00")) - 1 - 4 - 2
 		if !strings.Contains(logs.String(), fmt.Sprintf(`"cloned_files":%d`, expected)) {
 			t.Fatal(logs.String())
 		}
-		info, err := os.Stat(filepath.Join(cloned.Path, "nested/file"))
-		if err != nil || info.ModTime() != time.Unix(1000000000, 0) {
-			t.Fatalf("clone replaced: %v %v", info, err)
+		if files[filepath.Join(cloned.Path, "nested/file")] == nil {
+			t.Fatal("Git replaced nested/file")
 		}
+		assertSharedFiles(t, files, expected, started)
 		hooks, err := os.ReadFile(hookLog)
 		if err != nil {
 			t.Fatal(err)
@@ -5734,6 +5770,8 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 			}
 			return copyCloneFixture(src, dst)
 		}
+		files := trackHashedClones(f)
+		started := time.Now()
 		cloned := createCloneFixture(t, f, "Partial", root)
 		if !strings.Contains(logs.String(), `"cloned_files":3`) {
 			t.Fatal(logs.String())
@@ -5741,21 +5779,44 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 		if status := f.git(cloned.Path, "status", "--porcelain"); status != "" {
 			t.Fatal(status)
 		}
-		preserved := 0
-		for path := range strings.SplitSeq(f.git(cloned.Path, "ls-files", "-z"), "\x00") {
-			if path == "" {
-				continue
-			}
-			info, err := os.Stat(filepath.Join(cloned.Path, path))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if info.ModTime() == time.Unix(1000000000, 0) {
-				preserved++
-			}
+		assertSharedFiles(t, files, 3, started)
+	})
+	t.Run("Should give shared files one checkout time and detect an immediate edit", func(t *testing.T) {
+		t.Parallel()
+		f, _ := newCloneIntegrationFixture(t)
+		files := trackHashedClones(f)
+		started := time.Now()
+		item := createCloneFixture(t, f, "Times", f.workspace.Root)
+		assertSharedFiles(t, files, 2, started)
+		if diff := f.git(item.Path, "diff-files"); diff != "" {
+			t.Fatal(diff)
 		}
-		if preserved != 3 {
-			t.Fatalf("preserved=%d", preserved)
+		if err := os.WriteFile(filepath.Join(item.Path, "README.md"), []byte("changed\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if status := f.git(item.Path, "status", "--porcelain"); strings.TrimSpace(status) != "M README.md" {
+			t.Fatalf("status after edit = %q", status)
+		}
+	})
+	t.Run("Should reject a same-size edit between stat reads", func(t *testing.T) {
+		t.Parallel()
+		f, logs := newCloneIntegrationFixture(t)
+		var edited atomic.Bool
+		f.service.hashClone = func(ctx context.Context, file *os.File, size int64) ([]byte, error) {
+			digest, err := hashClone(ctx, file, size)
+			if err == nil && filepath.Base(file.Name()) == "README.md" {
+				err = os.WriteFile(file.Name(), []byte("changed\n"), 0o644)
+				edited.Store(err == nil)
+			}
+			return digest, err
+		}
+		item := createCloneFixture(t, f, "Edit", f.workspace.Root)
+		if !edited.Load() || !strings.Contains(logs.String(), `"git_files":1`) {
+			t.Fatal(logs.String())
+		}
+		assertFileContent(t, filepath.Join(item.Path, "README.md"), "initial\n")
+		if status := f.git(item.Path, "status", "--porcelain"); status != "" {
+			t.Fatal(status)
 		}
 	})
 	t.Run("Should remove only an owned index lock and complete with Git", func(t *testing.T) {

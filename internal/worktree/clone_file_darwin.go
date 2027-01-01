@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -62,4 +63,22 @@ func cloneIdentity(info os.FileInfo) (cloneFileIdentity, bool) {
 		dev: uint64(stat.Dev), // #nosec G115 -- Preserve the device identity bits for equality comparisons.
 		ino: stat.Ino,
 	}, true
+}
+
+func checkCloneAttributes(file *os.File) error {
+	const provenance = "com.apple.provenance\x00"
+	var names [len(provenance)]byte
+	n, err := unix.Flistxattr(int(file.Fd()), names[:])
+	if err != nil {
+		return err
+	}
+	if n != 0 && (n != len(names) || string(names[:]) != provenance) {
+		return errors.New("worktree: clone has an extended attribute")
+	}
+	return nil
+}
+
+func setCloneTimes(file *os.File, modified time.Time) error {
+	stamp := unix.NsecToTimeval(modified.UnixNano())
+	return unix.Futimes(int(file.Fd()), []unix.Timeval{stamp, stamp})
 }
