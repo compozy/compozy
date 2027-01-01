@@ -88,10 +88,19 @@ func (s *Scheduler) reconcileDueCursor(
 	now time.Time,
 ) (SchedulerState, error) {
 	current := s.registrations[job.ID]
+	if s.reloadFires != nil {
+		current = s.reloadFires[job.ID]
+	}
 	if current.sameStartupFire(state) {
 		return state, nil
 	}
-	return s.reconcileMissedSchedulerState(ctx, job, state, now, schedulerMisfireGrace(state, !s.started))
+	return s.reconcileMissedSchedulerState(
+		ctx,
+		job,
+		state,
+		now,
+		schedulerMisfireGrace(state, !s.started && s.reloadFires == nil),
+	)
 }
 
 // saveRefreshedPolicy saves a changed schedule or policy, because a deferred job has no later save.

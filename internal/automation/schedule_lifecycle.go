@@ -7,6 +7,21 @@ import (
 	"time"
 )
 
+func (s *Scheduler) inheritStartupFires(current *Scheduler) {
+	s.reloadFires = make(map[string]scheduledRegistration)
+	if current == nil {
+		return
+	}
+	current.mu.RLock()
+	defer current.mu.RUnlock()
+	for id := range current.registrations {
+		registration := current.registrations[id]
+		if !registration.bootAt.IsZero() {
+			s.reloadFires[id] = registration
+		}
+	}
+}
+
 // Start begins scheduled-job execution.
 func (s *Scheduler) Start(ctx context.Context) error {
 	if ctx == nil {
@@ -37,13 +52,20 @@ func (s *Scheduler) Start(ctx context.Context) error {
 	nextStart := now
 	for jobID := range s.registrations {
 		registration := s.registrations[jobID]
-		if due := schedulerDueAt(registration.state); due != nil && !due.After(now) {
+		if s.reloadFires != nil {
+			previous := s.reloadFires[jobID]
+			if previous.sameStartupFire(registration.state) {
+				registration.bootAt, registration.startAt = previous.bootAt, previous.startAt
+				s.registrations[jobID] = registration
+			}
+		} else if due := schedulerDueAt(registration.state); due != nil && !due.After(now) {
 			registration.bootAt, registration.startAt = now, nextStart
 			s.registrations[jobID] = registration
 			nextStart = nextStart.Add(s.restartSpacing)
 		}
 		s.startJobLoopLocked(jobID)
 	}
+	s.reloadFires = nil
 	s.started = true
 	go s.ownRuntime(runtime)
 	s.logger.Info("automation.scheduler.started", "jobs_loaded", len(s.registrations))

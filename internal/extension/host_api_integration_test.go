@@ -1334,6 +1334,23 @@ func assertHostStopFacts(t *testing.T, env *hostAPITestEnv, id, actor string, se
 // IT-010. Drive the persistent session lifecycle and observe provider notification routing and coalescing.
 func TestHostAPIIntegrationSessionChangedLifecycle(t *testing.T) {
 	t.Parallel()
+	t.Run("Should report an idle daemon stop to subscribers", func(t *testing.T) {
+		t.Parallel()
+		env := newPromptAdmissionHostAPIEnv(t)
+		target := env.createSession(t)
+		capture := &sessionNoticeProcess{frames: make(chan extensioncontract.SessionChangedNotification, 32)}
+		startSessionNoticeManager(t, env, capture)
+		annotateNoticeSession(t, env, target.ID, "subscriber")
+		if err := env.sessions.StopWithCause(t.Context(), target.ID, session.CauseShutdown, "restart"); err != nil {
+			t.Fatal(err)
+		}
+		frame := nextSessionNotice(t, capture, func(frame extensioncontract.SessionChangedNotification) bool {
+			return frame.StopSeq == 1 && frame.StoppedBy == "daemon" && frame.Activity == "idle"
+		})
+		if frame.LastProviderError != "" {
+			t.Fatalf("idle shutdown notice = %+v", frame)
+		}
+	})
 	env := newPromptAdmissionHostAPIEnv(t)
 	target := env.createSession(t)
 	started := holdHostAPIPrompts(env)

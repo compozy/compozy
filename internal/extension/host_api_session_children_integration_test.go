@@ -221,6 +221,26 @@ func TestHostAPIIntegrationSessionAnnotationCAS(t *testing.T) {
 
 func TestHostAPIIntegrationAnnotatedSessionPages(t *testing.T) {
 	t.Parallel()
+	t.Run("Should isolate an unreadable shutdown receipt to its session", func(t *testing.T) {
+		t.Parallel()
+		handler := &HostAPIHandler{sessions: &promptSessionManagerStub{
+			eventsFn: func(_ context.Context, _ string, query store.EventQuery) ([]store.SessionEvent, error) {
+				if query.Type == session.EventTypeSessionStopped {
+					return []store.SessionEvent{{Content: "{"}}, nil
+				}
+				return nil, nil
+			},
+		}}
+		info := &session.Info{
+			ID: "member", State: session.StateStopped, StopActor: "daemon", StopReason: store.StopShutdown,
+			Annotation: &store.SessionAnnotation{Namespace: childTestExtension},
+		}
+		summary := annotatedSessionSummary(info)
+		if err := handler.populateAnnotatedSessionFacts(t.Context(), info, &summary); err != nil ||
+			summary.Activity != "stopped" || summary.LastProviderError != "" {
+			t.Fatalf("unreadable shutdown receipt = %+v, %v", summary, err)
+		}
+	})
 	t.Run("Should report a settled daemon stop as idle without changing its lifecycle state", func(t *testing.T) {
 		t.Parallel()
 		env := newChildHostAPITestEnv(t, nil)

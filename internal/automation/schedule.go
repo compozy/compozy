@@ -85,6 +85,8 @@ type Scheduler struct {
 	started       bool
 	stopped       bool
 	registrations map[string]scheduledRegistration
+	// A live resource reload inherits only fires already accepted at boot.
+	reloadFires map[string]scheduledRegistration
 }
 
 type schedulerRuntime struct {

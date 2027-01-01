@@ -166,17 +166,8 @@ func (h *HostAPIHandler) populateAnnotatedSessionFacts(
 	if err := h.populateSessionSummaryFacts(ctx, info, &summary.SessionSummary); err != nil {
 		return fmt.Errorf("read summary facts for session %q: %w", info.ID, err)
 	}
-	if info.State == session.StateStopped && info.StopReason == store.StopShutdown && info.StopActor == "daemon" {
-		outcome, err := session.ReadShutdownOutcome(ctx, h.sessions, info.ID)
-		if err != nil {
-			return fmt.Errorf("read shutdown outcome for session %q: %w", info.ID, err)
-		}
-		switch {
-		case outcome.Refusal != "":
-			summary.Activity, summary.LastProviderError = sessionActivityFailed, "restart_refused:"+outcome.Refusal
-		case !outcome.Pending && !outcome.Continued && summary.Activity == sessionActivityStopped:
-			summary.Activity = sessionActivityIdle
-		}
-	}
-	return nil
+	summary.Activity, summary.LastProviderError = shutdownActivity(
+		ctx, h.sessions, info, summary.Activity, summary.LastProviderError,
+	)
+	return ctx.Err()
 }

@@ -329,6 +329,17 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 				outcome.StopID == "" {
 				t.Fatalf("shutdown outcome = %+v, %v", outcome, err)
 			}
+			if _, err := h.manager.Resume(ctx, active.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.manager.StopWithCause(ctx, active.ID, CauseShutdown, "idle restart"); err != nil {
+				t.Fatal(err)
+			}
+			idle, err := ReadShutdownOutcome(ctx, h.manager, active.ID)
+			if err != nil || idle.Pending || idle.Continued || idle.Refusal != "" ||
+				idle.StopID == "" || idle.StopID == outcome.StopID {
+				t.Fatalf("next idle shutdown outcome = %+v, %v", idle, err)
+			}
 		})
 	}
 	t.Run("Should retain a pending shutdown wake until a later boot refuses continuation", func(t *testing.T) {

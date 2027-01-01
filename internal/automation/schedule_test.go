@@ -680,6 +680,33 @@ func TestSchedulerReconcilesMissedRunsWithSkipPolicy(t *testing.T) {
 			t.Fatalf("settled schedule = %+v, %v", state, err)
 		}
 	})
+	t.Run("Should retain host sleep grace on a live resource reload", func(t *testing.T) {
+		t.Parallel()
+		now := time.Date(2026, 4, 10, 12, 0, 0, 0, time.UTC)
+		clock := clockwork.NewFakeClockAt(now)
+		store := newMemorySchedulerStore()
+		scheduler := newTestScheduler(
+			t,
+			newStubScheduleDispatcher(),
+			WithSchedulerClock(clock),
+			WithSchedulerStore(store),
+		)
+		scheduler.inheritStartupFires(newTestScheduler(t, newStubScheduleDispatcher()))
+		job := testJob(AutomationScopeGlobal, "live-reload", "")
+		missed := now.Add(-2 * time.Minute)
+		if _, err := store.SaveSchedulerState(t.Context(), SchedulerState{
+			JobID: job.ID, NextRunAt: &missed, ScheduleHash: scheduleHash(job.Schedule), UpdatedAt: missed,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := scheduler.Register(t.Context(), job); err != nil {
+			t.Fatal(err)
+		}
+		if runs := store.runsForJob(job.ID); len(runs) != 1 ||
+			runs[0].Metadata[SchedulerSkipReasonMetadataKey] != string(SchedulerSkipReasonGraceExceeded) {
+			t.Fatalf("expected a skipped fire after host sleep, got %+v", runs)
+		}
+	})
 	t.Run("Should stagger jobs at the ten minute restart boundary and dispatch each once", func(t *testing.T) {
 		t.Parallel()
 		now := time.Date(2026, 4, 10, 12, 0, 0, 0, time.UTC)
@@ -715,6 +742,19 @@ func TestSchedulerReconcilesMissedRunsWithSkipPolicy(t *testing.T) {
 			t.Fatalf("updated startup cursor = %+v, %v", state, err)
 		}
 		waitForTimers(t, clock, 2)
+		reloaded := newTestScheduler(t, dispatcher, WithSchedulerClock(clock), WithSchedulerStore(store))
+		reloaded.inheritStartupFires(scheduler)
+		if err := scheduler.Stop(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		state, err = reloaded.Register(t.Context(), pending)
+		if err != nil || state.NextRun == nil || !state.NextRun.Equal(missed) {
+			t.Fatalf("reloaded startup cursor = %+v, %v", state, err)
+		}
+		if err := reloaded.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		waitForTimers(t, clock, 1)
 		dispatcher.assertDispatchCount(t, 1)
 		clock.Advance(schedulerRestartSpacing)
 		dispatcher.waitForCompletionCount(t, 1, 2*time.Second)

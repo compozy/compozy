@@ -267,24 +267,35 @@ type ShutdownOutcome struct {
 	Refusal   string
 }
 
-// ReadShutdownOutcome reads bounded receipts. Interruption precedes the stop, but the decision follows it.
-func ReadShutdownOutcome(ctx context.Context, reader extensionSessionEventReader, id string) (ShutdownOutcome, error) {
-	var result ShutdownOutcome
+func shutdownStopWindow(
+	ctx context.Context,
+	reader extensionSessionEventReader,
+	id string,
+) (string, int64, int64, error) {
 	stops, err := reader.Events(ctx, id, store.EventQuery{
-		Type: EventTypeSessionStopped, Limit: 1, Archive: store.EventArchiveUnarchived,
+		Type: EventTypeSessionStopped, Limit: 2, Archive: store.EventArchiveUnarchived,
 	})
+	if err != nil || len(stops) == 0 {
+		return "", 0, 0, err
+	}
+	stop := stops[len(stops)-1]
+	event, err := transcript.UnmarshalAgentEvent(stop.Content)
+	if err != nil || event.StopReason != string(store.StopShutdown) {
+		return "", 0, 0, err
+	}
+	var previous int64
+	if len(stops) == 2 {
+		previous = stops[0].Sequence
+	}
+	return stop.ID, stop.Sequence, previous, nil
+}
+
+// ReadShutdownOutcome reads bounded receipts for the current shutdown cycle.
+func ReadShutdownOutcome(ctx context.Context, reader extensionSessionEventReader, id string) (ShutdownOutcome, error) {
+	stopID, sequence, previous, err := shutdownStopWindow(ctx, reader, id)
+	result := ShutdownOutcome{StopID: stopID}
 	if err != nil {
 		return result, err
-	}
-	var sequence int64
-	if len(stops) != 0 {
-		event, err := transcript.UnmarshalAgentEvent(stops[0].Content)
-		if err != nil {
-			return result, err
-		}
-		if event.StopReason == string(store.StopShutdown) {
-			result.StopID, sequence = stops[0].ID, stops[0].Sequence
-		}
 	}
 	rows, err := reader.Events(ctx, id, store.EventQuery{
 		Types: []string{restartInterruptedEvent, restartSkippedEvent, restartResumedEvent},
@@ -294,6 +305,9 @@ func ReadShutdownOutcome(ctx context.Context, reader extensionSessionEventReader
 		return result, err
 	}
 	latest := rows[0]
+	if previous != 0 && latest.Sequence <= previous {
+		return result, nil
+	}
 	if latest.Type == restartInterruptedEvent {
 		// Cancellation can persist the decision before interruption capture.
 		decisions, err := reader.Events(ctx, id, store.EventQuery{
