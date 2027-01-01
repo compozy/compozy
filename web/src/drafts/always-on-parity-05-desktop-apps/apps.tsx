@@ -54,9 +54,9 @@ export const APPS: readonly InstalledApp[] = [
   { id: "com.tinyspeck.slackmacgap", name: "Slack", icon: SlackLogo },
   { id: "com.apple.TextEdit", name: "TextEdit", pt: "Editor de Texto", icon: FileText },
   { id: "com.apple.dt.Xcode", name: "Xcode", icon: Hammer },
-  { id: "com.1password", name: "1Password", icon: KeyRound, refusal: "passwords" },
+  { id: "com.1password", name: "1Password", icon: KeyRound, refusal: "password_manager" },
   { id: "company.thebrowser.Browser", name: "Arc", icon: Globe, refusal: "browser" },
-  { id: "com.compozy.os", name: "CompozyOS", icon: AppWindow, refusal: "self" },
+  { id: "com.compozy.os", name: "CompozyOS", icon: AppWindow, refusal: "compozy" },
   { id: "com.mitchellh.ghostty", name: "Ghostty", icon: SquareTerminal, refusal: "terminal" },
   { id: "com.google.Chrome", name: "Google Chrome", icon: Globe, refusal: "browser" },
   {
@@ -64,7 +64,7 @@ export const APPS: readonly InstalledApp[] = [
     name: "Passwords",
     pt: "Senhas",
     icon: KeyRound,
-    refusal: "passwords",
+    refusal: "password_manager",
   },
   { id: "com.apple.Safari", name: "Safari", icon: Globe, refusal: "browser" },
   {
@@ -72,7 +72,14 @@ export const APPS: readonly InstalledApp[] = [
     name: "System Settings",
     pt: "Ajustes do Sistema",
     icon: Settings,
-    refusal: "settings",
+    refusal: "system_settings",
+  },
+  {
+    id: "com.apple.ScriptEditor2",
+    name: "Script Editor",
+    pt: "Editor de Scripts",
+    icon: SquareTerminal,
+    refusal: "terminal",
   },
   { id: "com.apple.Terminal", name: "Terminal", icon: SquareTerminal, refusal: "terminal" },
 ];

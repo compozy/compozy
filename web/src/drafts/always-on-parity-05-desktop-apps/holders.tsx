@@ -12,7 +12,8 @@ import { useDraftCopy, type DraftLocale } from "../always-on-parity-shared/local
 import { ACTING, AppGlyph, appName, APPS, NUMBERS, type Grant, type Holder } from "./apps";
 import { DESKTOP_APPS_COPY, type Access } from "./copy";
 
-export type Activity = "none" | "acting" | "waiting";
+/** After Stop, the agent uses no app until the person sends it a new message. */
+export type Activity = "none" | "acting" | "waiting" | "stopped";
 
 export function HolderGroups({
   holders,
@@ -119,6 +120,16 @@ function HolderBlock({
           <Plus aria-hidden="true" />
         </Button>
       </header>
+      {activity === "stopped" ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line-soft px-4 py-2.5">
+          <p className="min-w-0 flex-1 basis-56 text-small-body text-pretty text-fg" role="status">
+            {t.stoppedByYou(agent.label)}
+          </p>
+          <Button size="xs" type="button" variant="secondary">
+            {t.openAgent(agent.label)}
+          </Button>
+        </div>
+      ) : null}
       {grants.map(grant => (
         <GrantRow
           activity={grant.app === NUMBERS ? activity : "none"}
@@ -178,7 +189,7 @@ function GrantRow({
           <AppGlyph app={app} />
           <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
             <span className="min-w-0 wrap-anywhere">{name}</span>
-            {activity === "none" ? null : (
+            {activity === "none" || activity === "stopped" ? null : (
               <Pill form="plain" tone={activity === "acting" ? "info" : "neutral"}>
                 <Pill.Dot />
                 {activity === "acting" ? t.inUse : t.waits}

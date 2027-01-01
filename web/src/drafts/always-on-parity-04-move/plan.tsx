@@ -12,10 +12,17 @@ import {
   KeyRound,
   type LucideIcon,
   Inbox,
+  MessageCircleQuestion,
   MessageSquare,
+  MessagesSquare,
+  Radar,
+  Repeat,
+  Send,
   ShieldQuestion,
+  Sparkles,
   Target,
   TriangleAlert,
+  UsersRound,
 } from "@compozy/ui/icons";
 
 import { Button, Skeleton } from "@compozy/ui";
@@ -38,6 +45,15 @@ const ICONS: Record<string, LucideIcon> = {
   goal: Target,
   message: MessageSquare,
   files: FileDiff,
+  question: MessageCircleQuestion,
+  credential: KeyRound,
+  "sent-action": Send,
+  loop: Repeat,
+  swarm: UsersRound,
+  "child-session": MessagesSquare,
+  monitor: Radar,
+  "skill-review": Sparkles,
+  uncommitted: FileDiff,
 };
 
 function Item({ item }: { item: PlanItem }) {

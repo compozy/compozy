@@ -26,6 +26,7 @@ export const meta = definePrototype({
     { id: "refused", label: "Apps that no agent can use, with the reason" },
     { id: "acting", label: "An agent uses an app now" },
     { id: "person-active", label: "You use the computer, so the agent waits" },
+    { id: "stopped-by-person", label: "You stopped the agent, until your next message" },
     { id: "permission-missing", label: "A system permission is missing" },
     { id: "driver-stopped", label: "The control of the apps stopped" },
     { id: "app-required", label: "The desktop app is closed" },
@@ -43,7 +44,11 @@ const READINESS: Record<string, Readiness> = {
   "update-required": "update-required",
 };
 
-const ACTIVITY: Record<string, Activity> = { acting: "acting", "person-active": "waiting" };
+const ACTIVITY: Record<string, Activity> = {
+  acting: "acting",
+  "person-active": "waiting",
+  "stopped-by-person": "stopped",
+};
 
 function DesktopApps({ state }: { state: string }) {
   const [enabled, setEnabled] = useState(state !== "off");
@@ -99,11 +104,11 @@ function DesktopApps({ state }: { state: string }) {
               onClose={() => setAdding(null)}
             />
           ) : null}
-          {activity === "none" || !enabled ? null : (
+          {!enabled || activity === "none" || activity === "stopped" ? null : (
             <ActivityStrip
               agent={ASSISTANT}
               app="Numbers"
-              onStop={() => setActivity("none")}
+              onStop={() => setActivity("stopped")}
               waiting={activity === "waiting"}
             />
           )}

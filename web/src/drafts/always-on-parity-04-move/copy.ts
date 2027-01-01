@@ -30,10 +30,12 @@ const en = {
     { id: "sentry", title: "SENTRY_TOKEN", line: "Save this secret there" },
   ] as readonly PlanItem[],
   stays: "Stays",
+  /** The last line shows only when a schedule comes from a file or a package. */
   staysItems: [
     "This conversation, which you can still read here",
     "Approvals of scripts and tools, and permissions for desktop apps",
     "1 webhook address. The schedule gets a new address there.",
+    "1 schedule that comes from a package: Weekly dependency report",
   ],
   finish: "Must finish first",
   nothing: "Nothing",
@@ -63,6 +65,63 @@ const en = {
       link: "Open changes",
     },
   ] as readonly Blocker[],
+  /** The other kinds of blocker. No state shows them, and S31 uses their words. */
+  moreBlockers: [
+    {
+      id: "question",
+      title: "1 question waits for your answer",
+      line: "Which price list applies to Northwind?",
+      link: "Open question",
+    },
+    {
+      id: "credential",
+      title: "1 request for a credential is open",
+      line: "STRIPE_TOKEN, to read the invoices",
+      link: "Open request",
+    },
+    {
+      id: "sent-action",
+      title: "1 sent action has no result",
+      line: "Email to Northwind about the December invoice",
+      link: "Open action",
+    },
+    {
+      id: "loop",
+      title: "1 Loop is active",
+      line: "Weekly dependency update",
+      link: "Open Loop",
+    },
+    {
+      id: "swarm",
+      title: "1 Swarm is open",
+      line: "Checkout redesign, with 3 agents",
+      link: "Open Swarm",
+    },
+    {
+      id: "child-session",
+      title: "1 session of Assistant is open",
+      line: "Compare the coupon rules with the docs",
+      link: "Open session",
+    },
+    {
+      id: "monitor",
+      title: "1 monitor waits for a terminal or a browser tab",
+      line: "The end of the staging build",
+      link: "Open monitor",
+    },
+    {
+      id: "skill-review",
+      title: "1 skill review is open",
+      line: "Reply to a refund request",
+      link: "Open review",
+    },
+    {
+      id: "uncommitted",
+      title: "2 files are not committed",
+      line: "docs/releases.md and docs/pricing.md",
+      link: "Open changes",
+    },
+  ] as readonly Blocker[],
   move: (target: string) => `Move to ${target}`,
   checkAgain: "Check again",
   cancel: "Cancel",
@@ -76,6 +135,7 @@ const en = {
   failed: (target: string) => `The move to ${target} failed`,
   steps: (target: string) => ["Pausing", "Copying", "Confirming", `Starting on ${target}`],
   copied: "31 of 48 MB",
+  /** The sentence of the error code, also when the other computer refuses the copy. */
   copyFailed: (target: string) => `The connection to ${target} ended at 31 of 48 MB.`,
   back: "Assistant is active here again, with its schedules. Nothing changed.",
   keepsGoing: "You can close this. The move continues.",
@@ -91,6 +151,7 @@ const en = {
   openThere: "Open there",
   stopped: "Assistant is stopped",
   stoppedBadge: "Stopped",
+  stoppedLine: "No work starts here while Assistant is stopped.",
   noAnswer: (target: string) => `${target} did not answer yet.`,
   lostLine: (target: string) => `${target} is not in your account any more.`,
   restore: "Restore here",
@@ -107,6 +168,8 @@ const en = {
   elsewhere: (place: string) => `Assistant is on ${place} now`,
   elsewhereBody: (other: string, place: string) =>
     `It moved again, from ${other} to ${place}. You cannot restore it here.`,
+  unfinished: "Another move of Assistant is not finished",
+  unfinishedBody: "You can restore it here only after that move ends. Try again later.",
   refusals: {
     offline: "workstation is offline. Last seen 3 hours ago.",
     version: "Update gpu-vm to move agents there. It runs 0.8.17.",
@@ -138,6 +201,7 @@ const pt: MoveCopy = {
     "Esta conversa, que você ainda pode ler aqui",
     "Aprovações de scripts e ferramentas, e permissões de apps do computador",
     "1 endereço de webhook. O agendamento recebe um endereço novo lá.",
+    "1 agendamento que vem de um pacote: Relatório semanal de dependências",
   ],
   finish: "Terminar antes",
   nothing: "Nada",
@@ -164,6 +228,62 @@ const pt: MoveCopy = {
       id: "files",
       title: "3 arquivos sem push",
       line: "Show the tax line before the payment step",
+      link: "Abrir mudanças",
+    },
+  ],
+  moreBlockers: [
+    {
+      id: "question",
+      title: "1 pergunta espera sua resposta",
+      line: "Qual tabela de preços vale para a Northwind?",
+      link: "Abrir pergunta",
+    },
+    {
+      id: "credential",
+      title: "1 pedido de credencial está aberto",
+      line: "STRIPE_TOKEN, para ler as faturas",
+      link: "Abrir pedido",
+    },
+    {
+      id: "sent-action",
+      title: "1 ação enviada não tem resultado",
+      line: "E-mail para a Northwind sobre a fatura de dezembro",
+      link: "Abrir ação",
+    },
+    {
+      id: "loop",
+      title: "1 Loop está ativo",
+      line: "Atualização semanal de dependências",
+      link: "Abrir Loop",
+    },
+    {
+      id: "swarm",
+      title: "1 Swarm está aberto",
+      line: "Novo checkout, com 3 agentes",
+      link: "Abrir Swarm",
+    },
+    {
+      id: "child-session",
+      title: "1 sessão de Assistant está aberta",
+      line: "Comparar as regras de cupom com a documentação",
+      link: "Abrir sessão",
+    },
+    {
+      id: "monitor",
+      title: "1 monitor espera um terminal ou uma aba do navegador",
+      line: "O fim do build de staging",
+      link: "Abrir monitor",
+    },
+    {
+      id: "skill-review",
+      title: "1 revisão de skill está aberta",
+      line: "Responder a um pedido de reembolso",
+      link: "Abrir revisão",
+    },
+    {
+      id: "uncommitted",
+      title: "2 arquivos sem commit",
+      line: "docs/releases.md e docs/pricing.md",
       link: "Abrir mudanças",
     },
   ],
@@ -195,6 +315,7 @@ const pt: MoveCopy = {
   openThere: "Abrir lá",
   stopped: "Assistant está parado",
   stoppedBadge: "Parado",
+  stoppedLine: "Nenhum trabalho começa aqui enquanto Assistant está parado.",
   noAnswer: target => `${target} ainda não respondeu.`,
   lostLine: target => `${target} não está mais na sua conta.`,
   restore: "Restaurar aqui",
@@ -211,6 +332,9 @@ const pt: MoveCopy = {
   elsewhere: place => `Assistant está em ${place} agora`,
   elsewhereBody: (other, place) =>
     `Ele foi movido de novo, de ${other} para ${place}. Você não pode restaurar aqui.`,
+  unfinished: "Outra mudança de Assistant não terminou",
+  unfinishedBody:
+    "Você só pode restaurar aqui depois que essa mudança terminar. Tente de novo mais tarde.",
   refusals: {
     offline: "workstation está offline. Visto há 3 horas.",
     version: "Atualize gpu-vm para mover agentes para lá. Ele usa a 0.8.17.",

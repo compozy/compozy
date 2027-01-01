@@ -166,11 +166,9 @@ function ComposerSlot({ state }: { state: string }) {
         <span className="min-w-0 flex-1 text-small-body text-fg">
           {moving ? t.movingComposer : t.movedTitle}
         </span>
-        {moving ? null : (
-          <Button size="sm" type="button">
-            {t.openThere}
-          </Button>
-        )}
+        <Button size="sm" type="button" variant={moving ? "secondary" : "primary"}>
+          {moving ? t.preview : t.openThere}
+        </Button>
       </Alert>
     </div>
   );

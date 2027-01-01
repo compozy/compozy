@@ -1,5 +1,5 @@
 /** The Assistant's companion panel: the shipped header and sections around the new blocks. */
-import { Archive, Plus, TriangleAlert } from "@compozy/ui/icons";
+import { Plus, TriangleAlert } from "@compozy/ui/icons";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -10,7 +10,6 @@ import {
   Button,
   Eyebrow,
   Skeleton,
-  Spinner,
 } from "@compozy/ui";
 import { useLocale } from "@compozy/i18n/react";
 
@@ -143,13 +142,9 @@ function Pace() {
   );
 }
 
-/** Where a move of this agent stands, with the one thing that the person can do. */
+/** Where a move of this agent stands. The row above the message field has the action. */
 export interface MoveNotice {
-  title: string;
-  body: string;
-  action: string;
-  onAction?: () => void;
-  busy?: boolean;
+  line: string;
   /** The agent is stopped and waits for the person. */
   attention?: boolean;
   /** The word in the panel header, when it is not "Moving" or "Moved". */
@@ -175,32 +170,10 @@ function StatusNote({ mode, move }: { mode: PanelMode; move?: MoveNotice }) {
     );
   }
   if (mode !== "moving" && mode !== "moved") return null;
-  const moving = mode === "moving";
-  const notice = move ?? {
-    busy: moving,
-    title: moving ? t.movingTitle : t.movedNote,
-    body: moving ? t.movingBody : t.movedBody,
-    action: moving ? t.preview : t.openThere,
-  };
   return (
-    <section className="p-4">
-      <Alert role="status" variant={notice.attention ? "warning" : "neutral"}>
-        {notice.busy ? (
-          <Spinner className="size-4" />
-        ) : notice.attention ? (
-          <TriangleAlert aria-hidden="true" className="size-4" />
-        ) : (
-          <Archive aria-hidden="true" className="size-4" />
-        )}
-        <AlertTitle>{notice.title}</AlertTitle>
-        <AlertDescription>{notice.body}</AlertDescription>
-        <AlertActions>
-          <Button onClick={notice.onAction} size="xs" type="button" variant="secondary">
-            {notice.action}
-          </Button>
-        </AlertActions>
-      </Alert>
-    </section>
+    <p className="p-4 text-small-body text-pretty text-muted-foreground">
+      {move?.line ?? (mode === "moving" ? t.movingBody : t.movedBody)}
+    </p>
   );
 }
 

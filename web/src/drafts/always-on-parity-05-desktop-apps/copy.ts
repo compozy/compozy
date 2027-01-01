@@ -2,7 +2,15 @@
 import type { DraftLocale } from "../always-on-parity-shared/locale";
 
 /** Why CompozyOS never permits an app. */
-export type Refusal = "terminal" | "browser" | "passwords" | "settings" | "self";
+export type Refusal =
+  | "terminal"
+  | "browser"
+  | "password_manager"
+  | "system_settings"
+  | "compozy"
+  | "invalid_app";
+/** macOS gives each one apart, and an agent needs the three. */
+export type Permission = "accessibility" | "screen_recording" | "input_monitoring";
 export type Access = "read" | "control";
 
 const en = {
@@ -10,12 +18,19 @@ const en = {
   enable: "Let agents use desktop apps",
   enableLine:
     "Each agent gets only the apps that you permit below. It stops when you use the mouse or the keyboard, and waits for three quiet seconds.",
-  accessibility: "Accessibility",
-  accessibilityLine: "To read windows and act in them",
-  accessibilityMissing:
+  permissions: {
+    accessibility: { name: "Accessibility", line: "To read windows and act in them" },
+    screen_recording: {
+      name: "Screen Recording",
+      line: "To see a window, and to check its title before each action",
+    },
+    input_monitoring: {
+      name: "Input Monitoring",
+      line: "To stop when you use the mouse or the keyboard",
+    },
+  } satisfies Record<Permission, { name: string; line: string }>,
+  permissionMissing:
     "macOS does not allow CompozyOS yet. No agent can use an app until you allow it.",
-  recording: "Screen Recording",
-  recordingLine: "To take a picture of a window when an agent needs one",
   allowed: "Allowed",
   missing: "Missing",
   openSettings: "Open system settings",
@@ -38,6 +53,8 @@ const en = {
   remove: (app: string) => `Remove ${app}`,
   inUse: "In use now",
   waits: "Waits for you",
+  stoppedByYou: (agent: string) => `Stopped. Send ${agent} a message to continue.`,
+  openAgent: (agent: string) => `Open ${agent}`,
   emptyTitle: "No agent can use an app yet",
   emptyBody: "Choose an agent, and then the apps that it can read or control.",
   addTitle: "Add an app",
@@ -48,11 +65,12 @@ const en = {
   addNamed: (app: string) => `Add ${app}`,
   refused: "Not available to agents",
   refusals: {
-    terminal: "A terminal can run any command",
+    terminal: "It can run any command",
     browser: "Agents have their own browser in CompozyOS",
-    passwords: "It holds your passwords",
-    settings: "It can change the protection of this computer",
-    self: "An agent cannot change its own limits",
+    password_manager: "It holds your passwords",
+    system_settings: "It can change the protection of this computer",
+    compozy: "An agent cannot change its own limits",
+    invalid_app: "CompozyOS cannot identify this app",
   } satisfies Record<Refusal, string>,
   noMatch: (query: string) => `No installed app has the name “${query}”.`,
   dialogHint: "A new app starts with Read. Changes apply at once.",
@@ -72,12 +90,19 @@ const pt: DesktopAppsCopy = {
   enable: "Permitir que agentes usem apps do computador",
   enableLine:
     "Cada agente usa somente os apps que você permitir abaixo. Ele para quando você usa o mouse ou o teclado, e espera três segundos sem uso.",
-  accessibility: "Acessibilidade",
-  accessibilityLine: "Para ler janelas e agir nelas",
-  accessibilityMissing:
+  permissions: {
+    accessibility: { name: "Acessibilidade", line: "Para ler janelas e agir nelas" },
+    screen_recording: {
+      name: "Gravação de Tela",
+      line: "Para ver uma janela e conferir o título dela antes de cada ação",
+    },
+    input_monitoring: {
+      name: "Monitoramento de Entrada",
+      line: "Para parar quando você usa o mouse ou o teclado",
+    },
+  },
+  permissionMissing:
     "O macOS ainda não permite o CompozyOS. Nenhum agente pode usar um app até você permitir.",
-  recording: "Gravação de Tela",
-  recordingLine: "Para tirar uma imagem de uma janela quando um agente precisa",
   allowed: "Permitido",
   missing: "Falta permitir",
   openSettings: "Abrir ajustes do sistema",
@@ -102,6 +127,8 @@ const pt: DesktopAppsCopy = {
   remove: app => `Remover ${app}`,
   inUse: "Em uso agora",
   waits: "Espera você",
+  stoppedByYou: agent => `Parado. Envie uma mensagem para ${agent} continuar.`,
+  openAgent: agent => `Abrir ${agent}`,
   emptyTitle: "Nenhum agente pode usar um app ainda",
   emptyBody: "Escolha um agente e depois os apps que ele pode ler ou controlar.",
   addTitle: "Adicionar app",
@@ -112,11 +139,12 @@ const pt: DesktopAppsCopy = {
   addNamed: app => `Adicionar ${app}`,
   refused: "Indisponíveis para agentes",
   refusals: {
-    terminal: "Um terminal pode executar qualquer comando",
+    terminal: "Ele pode executar qualquer comando",
     browser: "Os agentes têm um navegador próprio no CompozyOS",
-    passwords: "Ele guarda suas senhas",
-    settings: "Ele pode mudar a proteção deste computador",
-    self: "Um agente não pode mudar os próprios limites",
+    password_manager: "Ele guarda suas senhas",
+    system_settings: "Ele pode mudar a proteção deste computador",
+    compozy: "Um agente não pode mudar os próprios limites",
+    invalid_app: "O CompozyOS não consegue identificar este app",
   },
   noMatch: query => `Nenhum app instalado tem o nome “${query}”.`,
   dialogHint: "Um app novo começa com Ler. As mudanças valem na hora.",

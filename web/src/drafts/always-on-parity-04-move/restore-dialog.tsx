@@ -1,5 +1,7 @@
 /** Restore here: the warning with the date of the copy, or the computer that has the agent now. */
-import { ArchiveRestore, MonitorUp } from "@compozy/ui/icons";
+import type { ReactNode } from "react";
+
+import { ArchiveRestore, Hourglass, MonitorUp, type LucideIcon } from "@compozy/ui/icons";
 
 import {
   Button,
@@ -52,6 +54,7 @@ export function RestoreDialog({
   );
 }
 
+/** The answer to `move_superseded`. */
 export function ElsewhereDialog({
   other,
   place,
@@ -63,24 +66,56 @@ export function ElsewhereDialog({
 }) {
   const t = useDraftCopy(MOVE_COPY);
   return (
+    <ReasonDialog
+      action={
+        <Button onClick={onClose} type="button">
+          {t.openThere}
+        </Button>
+      }
+      body={t.elsewhereBody(other, place)}
+      icon={MonitorUp}
+      onClose={onClose}
+      title={t.elsewhere(place)}
+    />
+  );
+}
+
+/** The answer to `move_in_progress`. */
+export function UnfinishedDialog({ onClose }: { onClose: () => void }) {
+  const t = useDraftCopy(MOVE_COPY);
+  return (
+    <ReasonDialog body={t.unfinishedBody} icon={Hourglass} onClose={onClose} title={t.unfinished} />
+  );
+}
+
+/** Why this computer cannot restore the agent. */
+function ReasonDialog({
+  title,
+  body,
+  icon,
+  action,
+  onClose,
+}: {
+  title: string;
+  body: string;
+  icon: LucideIcon;
+  action?: ReactNode;
+  onClose: () => void;
+}) {
+  const t = useDraftCopy(MOVE_COPY);
+  return (
     <Dialog onOpenChange={open => !open && onClose()} open>
       <DialogContent
         className={`grid-rows-[auto_auto] text-fg ${dialogShellClass("sm")}`}
         showCloseButton={false}
         unframed
       >
-        <EntityDialogHeader
-          description={t.elsewhereBody(other, place)}
-          icon={MonitorUp}
-          title={t.elsewhere(place)}
-        />
+        <EntityDialogHeader description={body} icon={icon} title={title} />
         <DialogFooter className="min-h-editor-footer items-center gap-3" variant="ruled">
           <Button onClick={onClose} type="button" variant="outline">
             {t.close}
           </Button>
-          <Button onClick={onClose} type="button">
-            {t.openThere}
-          </Button>
+          {action}
         </DialogFooter>
       </DialogContent>
     </Dialog>

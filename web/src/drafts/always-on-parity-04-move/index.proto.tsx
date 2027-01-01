@@ -25,7 +25,7 @@ import { AgentMenu } from "./agent-menu";
 import { HERE, STUDIO } from "./computers";
 import { MOVE_COPY, type MoveCopy } from "./copy";
 import { MoveDialog, type MovePhase } from "./move-dialog";
-import { ElsewhereDialog, RestoreDialog } from "./restore-dialog";
+import { ElsewhereDialog, RestoreDialog, UnfinishedDialog } from "./restore-dialog";
 
 export const meta = definePrototype({
   title: "Move an agent",
@@ -47,12 +47,13 @@ export const meta = definePrototype({
     { id: "restore", label: "Restore here, with the date of the copy" },
     { id: "moved-again", label: "The agent moved again, no restore" },
     { id: "prepared", label: "The copy arrived, but its source is lost" },
+    { id: "unfinished", label: "Another move is not finished, no restore" },
   ],
 });
 
 /** Where the agent is, as this computer knows it. */
 type Place = "here" | "moving" | "moved" | "no-answer" | "lost" | "prepared";
-type Overlay = MovePhase | "restore" | "elsewhere" | null;
+type Overlay = MovePhase | "restore" | "elsewhere" | "unfinished" | null;
 
 interface Scene {
   place: Place;
@@ -75,6 +76,13 @@ const SCENES: Record<string, Scene> = {
   restore: { place: "lost", overlay: "restore" },
   "moved-again": { place: "lost", overlay: "elsewhere" },
   prepared: { place: "prepared" },
+  unfinished: { place: "prepared", overlay: "unfinished" },
+};
+
+/** The states where the restore gives a reason and not a confirmation. */
+const REFUSED: Record<string, Overlay> = {
+  "moved-again": "elsewhere",
+  unfinished: "unfinished",
 };
 
 /** The agent moved on to this computer before the first one asked for it again. */
@@ -90,7 +98,7 @@ interface Row {
   attention?: boolean;
 }
 
-/** One sentence and one action for each place, said the same way in the conversation and the panel. */
+/** One sentence and one action for each place, in the row above the message field. */
 function rowOf(
   place: Place,
   t: MoveCopy,
@@ -236,26 +244,18 @@ function Screen({ state }: { state: string }) {
   const [open, setOpen] = useState(!narrow);
   const move = useMove(state);
   const { place, overlay, target } = move;
+  const stopped = place === "no-answer" || place === "prepared";
   const row = rowOf(place, t, place === "prepared" ? HERE.name : target, move.asking, {
     show: () => move.setOverlay("progress"),
     open: () => undefined,
     ask: () => move.setAsking(true),
-    restore: () => move.setOverlay(state === "moved-again" ? "elsewhere" : "restore"),
+    restore: () => move.setOverlay(REFUSED[state] ?? "restore"),
   });
   const notice: MoveNotice | undefined = row
     ? {
-        title: place === "moving" ? t.moving(target) : row.title,
-        body:
-          place === "moving"
-            ? panel.movingBody
-            : place === "moved"
-              ? `${panel.movedBody} ${t.movedLine}`
-              : (row.line ?? ""),
-        action: row.action,
-        onAction: row.onAction,
-        busy: row.busy,
+        line: place === "moving" ? panel.movingBody : stopped ? t.stoppedLine : panel.movedBody,
         attention: row.attention,
-        badge: place === "no-answer" || place === "prepared" ? t.stoppedBadge : undefined,
+        badge: stopped ? t.stoppedBadge : undefined,
       }
     : undefined;
   const face = place === "here" ? "needs-you" : place === "moving" ? "idle" : "paused";
@@ -296,6 +296,8 @@ function Screen({ state }: { state: string }) {
           />
         ) : overlay === "elsewhere" ? (
           <ElsewhereDialog onClose={close} other={target} place={THIRD} />
+        ) : overlay === "unfinished" ? (
+          <UnfinishedDialog onClose={close} />
         ) : overlay ? (
           <MoveDialog
             onCancelMove={move.stop}

@@ -15,7 +15,13 @@ import { SettingRow } from "@/systems/settings/components/setting-row";
 import { SettingsGroup } from "@/systems/settings/components/settings-group";
 
 import { useDraftCopy } from "../always-on-parity-shared/locale";
-import { DESKTOP_APPS_COPY } from "./copy";
+import { DESKTOP_APPS_COPY, type Permission } from "./copy";
+
+const PERMISSIONS: readonly Permission[] = [
+  "accessibility",
+  "screen_recording",
+  "input_monitoring",
+];
 
 export type Readiness =
   | "ready"
@@ -38,7 +44,7 @@ export function StatusGroup({
   const t = useDraftCopy(DESKTOP_APPS_COPY);
   /** Only the desktop app knows the permissions, so a closed or old one leaves them unknown. */
   const known = readiness !== "app-required" && readiness !== "update-required";
-  const missing = readiness === "permission-missing";
+  const missing: Permission | null = readiness === "permission-missing" ? "accessibility" : null;
   return (
     <SettingsGroup>
       <SettingRow
@@ -47,38 +53,54 @@ export function StatusGroup({
         description={t.enableLine}
         label={t.enable}
       />
-      {enabled && known ? (
-        <>
-          <SettingRow
-            control={
-              missing ? (
-                // In a group, the button keeps its own name next to the name of the row.
-                <div>
-                  <Button onClick={onOpenSettings} size="sm" type="button" variant="primary">
-                    {t.openSettings}
-                    <ArrowUpRight aria-hidden="true" />
-                  </Button>
-                </div>
-              ) : (
-                <PermissionPill allowed />
-              )
-            }
-            description={missing ? t.accessibilityMissing : t.accessibilityLine}
-            label={
-              <span className="flex flex-wrap items-center gap-2">
-                {t.accessibility}
-                {missing ? <PermissionPill allowed={false} /> : null}
-              </span>
-            }
-          />
-          <SettingRow
-            control={<PermissionPill allowed />}
-            description={t.recordingLine}
-            label={t.recording}
-          />
-        </>
-      ) : null}
+      {enabled && known
+        ? PERMISSIONS.map(permission => (
+            <PermissionRow
+              allowed={permission !== missing}
+              key={permission}
+              onOpenSettings={onOpenSettings}
+              permission={permission}
+            />
+          ))
+        : null}
     </SettingsGroup>
+  );
+}
+
+function PermissionRow({
+  permission,
+  allowed,
+  onOpenSettings,
+}: {
+  permission: Permission;
+  allowed: boolean;
+  onOpenSettings: () => void;
+}) {
+  const t = useDraftCopy(DESKTOP_APPS_COPY);
+  const { name, line } = t.permissions[permission];
+  return (
+    <SettingRow
+      control={
+        allowed ? (
+          <PermissionPill allowed />
+        ) : (
+          // In a group, the button keeps its own name next to the name of the row.
+          <div>
+            <Button onClick={onOpenSettings} size="sm" type="button" variant="primary">
+              {t.openSettings}
+              <ArrowUpRight aria-hidden="true" />
+            </Button>
+          </div>
+        )
+      }
+      description={allowed ? line : t.permissionMissing}
+      label={
+        <span className="flex flex-wrap items-center gap-2">
+          {name}
+          {allowed ? null : <PermissionPill allowed={false} />}
+        </span>
+      }
+    />
   );
 }
 
