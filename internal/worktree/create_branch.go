@@ -2,6 +2,7 @@ package worktree
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -28,6 +29,40 @@ func (s *Service) resolvePendingBranch(
 		return refusal(ErrBaseRefNotFound, diagnostics.RedactAndBound(string(stderr), 2048))
 	}
 	item.CreatedHead = strings.TrimSpace(string(head))
+	return nil
+}
+
+// The reservation records intent. Only a successful or interrupted command can leave a branch to remove.
+func (s *Service) startPendingBranch(
+	ctx context.Context, workspace Workspace, commonDir string, item *Worktree, placementRoot string, explicitPath bool,
+) error {
+	if err := s.ensurePlacementParent(ctx, workspace, *item, placementRoot, explicitPath); err != nil {
+		return err
+	}
+	if item.CreatedBranch {
+		if err := s.revalidateMutationPath(ctx, workspace, *item, placementRoot, explicitPath); err != nil {
+			return err
+		}
+	}
+	item.GitDir = commonDir
+	if err := s.setPending(ctx, item, PhaseBranch); err != nil {
+		item.CreatedBranch = false
+		return err
+	}
+	if !item.CreatedBranch {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		item.CreatedBranch = false
+		return err
+	}
+	_, stderr, err := s.runner.Run(ctx, workspace.Root, createBranchArgs(*item)...)
+	if err != nil {
+		status, exited := gitExitStatus(err)
+		item.CreatedBranch = errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
+			(exited && status < 0)
+		return refusal(ErrBaseRefNotFound, diagnostics.RedactAndBound(string(stderr), 2048))
+	}
 	return nil
 }
 

@@ -36,43 +36,100 @@ func (s *Service) rollbackCreate(
 	commonDir string,
 	item Worktree,
 ) error {
-	if !creationInRepository(item, commonDir) {
-		return errCheckoutReplaced
-	}
-	if checkoutStarted(item) {
-		if err := s.rollbackCheckout(ctx, workspace.Root, commonDir, item); err != nil {
-			return err
-		}
-	}
-	return s.rollbackCreatedBranch(ctx, workspace.Root, commonDir, item)
-}
-
-func (s *Service) rollbackCreatedBranch(ctx context.Context, root, commonDir string, item Worktree) error {
-	if !item.CreatedBranch || item.CreatedHead == "" {
+	if item.State == StatePending && item.PendingPhase == PhaseNone {
 		return nil
 	}
-	entries, err := s.readWorktreeList(ctx, root, commonDir)
+	if !checkoutStarted(item) && !item.CreatedBranch {
+		return nil
+	}
+	targets, err := s.creationRollbackTargets(ctx, workspace.Root, commonDir, item)
 	if err != nil {
 		return err
 	}
-	if len(entries) == 0 {
-		return errors.New("worktree: Git returned no checkouts during branch rollback")
-	}
-	for _, entry := range entries {
-		if entry.Branch == item.Branch {
-			return refusal(ErrBranchHeld, entry.Path)
+	if checkoutStarted(item) {
+		if err := s.rollbackCheckout(ctx, workspace.Root, commonDir, item, targets.checkout != nil); err != nil {
+			return err
 		}
 	}
+	return s.rollbackCreatedBranch(ctx, workspace.Root, commonDir, targets.ref, item.CreatedHead)
+}
+
+type rollbackTargets struct {
+	checkout *GitWorktree
+	ref      string
+}
+
+// Decide which artifacts belong to the creation before removing either one.
+// A failed list must leave a ready checkout available for another undo attempt.
+func (s *Service) creationRollbackTargets(
+	ctx context.Context, root, commonDir string, item Worktree,
+) (rollbackTargets, error) {
+	var targets rollbackTargets
+	if !creationInRepository(item, commonDir) {
+		return targets, errCheckoutReplaced
+	}
+	entries, err := s.readWorktreeList(ctx, root, commonDir)
+	if err != nil {
+		return targets, err
+	}
+	if len(entries) == 0 {
+		return targets, errors.New("worktree: Git returned no checkouts during rollback")
+	}
+	created := item.CreatedBranch && item.CreatedHead != ""
+	for i := range entries {
+		entry := &entries[i]
+		if canonicalComparablePath(entry.Path) != item.Path {
+			if created && entry.Branch == item.Branch {
+				return targets, fmt.Errorf("worktree: branch %s is checked out elsewhere: %w",
+					item.Branch, refusal(ErrBranchHeld, entry.Path))
+			}
+			continue
+		}
+		initializing := item.PendingPhase == PhaseCheckout && entry.Branch == "" &&
+			entry.Locked && entry.LockReason == gitAddLockReason
+		if !checkoutStarted(item) || targets.checkout != nil || entry.Main {
+			return targets, errCheckoutReplaced
+		}
+		if entry.Branch != item.Branch && !initializing {
+			return targets, fmt.Errorf(
+				"worktree: %s is checked out on another branch: %w",
+				item.Path,
+				errCheckoutReplaced,
+			)
+		}
+		targets.checkout = entry
+	}
+	if created {
+		targets.ref, err = s.createdBranchRef(ctx, root, commonDir, item)
+	}
+	return targets, err
+}
+
+// An absent ref needs no cleanup. A symbolic replacement belongs to another writer, even at the same commit.
+func (s *Service) createdBranchRef(ctx context.Context, root, commonDir string, item Worktree) (string, error) {
 	ref := "refs/heads/" + item.Branch
+	head, stderr, err := s.runner.Run(ctx, root, gitDirFlag, commonDir,
+		"for-each-ref", "--format=%(objectname) %(symref)", ref)
+	if err != nil {
+		return "", fmt.Errorf("worktree: read branch for creation rollback: %s: %w",
+			diagnostics.RedactAndBound(string(stderr), 2048), err)
+	}
+	switch strings.TrimSpace(string(head)) {
+	case "":
+		return "", nil
+	case item.CreatedHead:
+		return ref, nil
+	default:
+		return "", fmt.Errorf("worktree: branch %s changed after creation", item.Branch)
+	}
+}
+
+func (s *Service) rollbackCreatedBranch(ctx context.Context, root, commonDir, ref, head string) error {
+	if ref == "" {
+		return nil
+	}
 	if _, stderr, err := s.runner.Run(
-		ctx,
-		root,
-		gitDirFlag,
-		commonDir,
-		"update-ref",
-		"-d",
-		ref,
-		item.CreatedHead,
+		ctx, root, gitDirFlag, commonDir, "update-ref", "--no-deref", "-d", ref, head,
 	); err != nil {
 		return fmt.Errorf(
 			"worktree: roll back branch: %s: %w",
@@ -117,26 +174,20 @@ func checkoutStarted(item Worktree) bool {
 // interrupted `git worktree add` leaves the entry locked as "initializing", so
 // a pending creation passes the second --force Git requires for locked trees;
 // any other row keeps the single force a ready checkout's rollback uses.
-func (s *Service) rollbackCheckout(ctx context.Context, root, commonDir string, item Worktree) error {
+func (s *Service) rollbackCheckout(
+	ctx context.Context, root, commonDir string, item Worktree, registered bool,
+) error {
 	forces := 1
 	if item.State == StatePending {
 		forces = 2
 	}
 	removeErr := s.removeCreatedCheckout(ctx, root, commonDir, item.Path, forces)
-	if removeErr == nil || item.PendingPhase != PhaseCheckout || errors.Is(removeErr, procutil.ErrCommandNotReaped) {
+	if removeErr == nil || registered || item.PendingPhase != PhaseCheckout ||
+		errors.Is(removeErr, procutil.ErrCommandNotReaped) {
 		return removeErr
 	}
 	if _, err := os.Lstat(item.Path); err != nil {
 		return removeErr
-	}
-	entries, err := s.readWorktreeList(ctx, root, commonDir)
-	if err != nil {
-		return errors.Join(removeErr, err)
-	}
-	for _, entry := range entries {
-		if canonicalComparablePath(entry.Path) == item.Path || (item.CreatedBranch && entry.Branch == item.Branch) {
-			return removeErr
-		}
 	}
 	if err := s.removePartialCheckout(ctx, root, commonDir, item); err != nil {
 		return errors.Join(err, removeErr)
