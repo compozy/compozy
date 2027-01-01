@@ -17,6 +17,7 @@ const main: StorybookConfig = {
           "Request",
           "Sessions",
           "Session",
+          "Agent messages",
           "Transcript parts",
           "New session",
           "Computers",

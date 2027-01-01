@@ -1,6 +1,7 @@
 import type { PromptAttachmentRef, PromptSend, SendPromptResult } from "@compozy/client-core";
 
 import { ComputerApiError } from "./api-error";
+import { fixtureAlwaysOnSessions } from "./fixture-always-on";
 import { fixtureImageUri } from "./fixture-image";
 import {
   createFixtureSessionActions,
@@ -67,11 +68,19 @@ function runningTurn(turnId: string, startedAt: number): SessionSummary["activit
 function toToday(session: SessionSummary, startedAt: number): SessionSummary {
   const today = (time: string) => startedAt - (FIXTURE_NOW.getTime() - Date.parse(time));
   const updatedAt = today(session.updated_at);
+  // An agent without a check has an empty time.
+  const check = (time: string | null) => time && new Date(today(time)).toISOString();
+  const { instance_summary: instance } = session;
   return {
     ...session,
     created_at: new Date(today(session.created_at)).toISOString(),
     updated_at: new Date(updatedAt).toISOString(),
     available_commands: fixtureCommands,
+    instance_summary: instance && {
+      ...instance,
+      last_check_at: check(instance.last_check_at),
+      next_wake_at: check(instance.next_wake_at),
+    },
     activity: session.turn_running
       ? runningTurn(`turn_${session.id}`, updatedAt - TURN_AGE_MS)
       : undefined,
@@ -110,7 +119,7 @@ export function createFixtureSessionsApi(latencyMs: number): SessionsApi {
     return session;
   }
 
-  for (const session of fixtureStudioSessions) {
+  for (const session of [...fixtureStudioSessions, ...fixtureAlwaysOnSessions]) {
     add(toToday(session, startedAt), [...(fixtureTranscriptsBySession[session.id] ?? [])]);
   }
 
@@ -243,13 +252,15 @@ export function createFixtureSessionsApi(latencyMs: number): SessionsApi {
       queuedInput,
     }),
 
-    async list(computerId, { waiting, pinned } = {}) {
+    async list(computerId, { waiting, pinned, alwaysOn, profile } = {}) {
       await reach(computerId);
       const rows = [...sessions.values()]
         .map(item => item.summary)
         .filter(row => !row.archived_at && !row.later)
         .filter(row => !waiting || row.pending_interactions.length > 0)
-        .filter(row => !pinned || row.pinned_at);
+        .filter(row => !pinned || row.pinned_at)
+        .filter(row => !alwaysOn || row.instance_summary)
+        .filter(row => !profile || row.profile_name === profile);
       // One page holds every fixture session, so the list sorts and filters it on the phone.
       return { sessions: rows, nextCursor: null };
     },

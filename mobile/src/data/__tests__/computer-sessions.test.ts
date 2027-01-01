@@ -110,7 +110,11 @@ describe("createComputerSessionsApi", () => {
       await api.list(REF.computerId);
       await api.list(REF.computerId, { waiting: true });
       expect((await api.get(REF)).profile_name).toBe("work");
-      for (const request of [...sent("GET /api/sessions"), ...sent(`GET ${SESSION}`)]) {
+      await api.list(REF.computerId, { waiting: true, profile: "design" });
+      expect(sent("GET /api/sessions").at(-1)!.url.searchParams.get("profile")).toBe("design");
+      expect(sent("GET /api/sessions").at(-1)!.url.searchParams.has("all_profiles")).toBe(false);
+      const every = sent("GET /api/sessions").slice(0, -1);
+      for (const request of [...every, ...sent(`GET ${SESSION}`)]) {
         expect(request.url.searchParams.get("all_profiles")).toBe("true");
       }
       api.watchList(REF.computerId, { onEvent: jest.fn(), onError: jest.fn(), onClose: jest.fn() });

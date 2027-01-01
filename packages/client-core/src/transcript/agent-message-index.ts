@@ -16,8 +16,6 @@
 // - Answer (`sent_replies`): `answer:<message.id>`.
 // When a key is already in use, the thread message ID is appended.
 
-import { getLocale } from "@compozy/i18n";
-
 import {
   canReuseAssistantTail,
   hasIdenticalPrefix,
@@ -62,28 +60,6 @@ import {
 import { deriveTurnOutcomes } from "./session-turn-outcomes";
 import { steerProvenanceForMessages } from "./steer-provenance-cache";
 import { createThreadStableValue } from "./thread-stable-value";
-
-export { agentMessageSourcesById } from "./agent-message-equality";
-export { contextOf, itemOfRow, talkOfTurn } from "./agent-message-queries";
-export { parseTranscriptRowKey, transcriptRowKey } from "./agent-message-types";
-export type {
-  AgentMessageDerivedText,
-  AgentMessageIndex,
-  AgentMessageIndexOptions,
-  AgentMessageItem,
-  AgentMessageMark,
-  AgentMessageMoment,
-  AgentMessagePeer,
-  AgentMessageRow,
-  AgentMessageSection,
-  AgentMessageSource,
-  AgentMessageSourceMessage,
-  AgentMessageSteerReceipt,
-  AgentMessageSteerReceiptRef,
-  AgentMessageVerb,
-  ParsedTranscriptRowKey,
-  TranscriptRowKey,
-} from "./agent-message-types";
 
 export const EMPTY_AGENT_MESSAGE_INDEX: AgentMessageIndex = {
   marks: [],
@@ -141,7 +117,7 @@ export function agentMessageIndex(
   }
 
   const replyIndex = sessionMessageReplyIndex(messages);
-  const steerIndex = steerProvenanceForMessages(messages, getLocale());
+  const steerIndex = steerProvenanceForMessages(messages);
   const turnOutcomes = deriveTurnOutcomes(messages);
   const allFacts = messages.map(messageIndexFacts);
   const remoteTargets = remoteTargetsByWatch(allFacts);

@@ -7,10 +7,15 @@ import { FIXTURE_NOW, fixtureComputersByStatus } from "@/data/fixtures";
 import { createMemoryStore } from "@/data/key-value-store";
 import type { ComputerSnapshot } from "@/data/types";
 
-import { NO_FILTER, toggleFilter, type SessionListFilter } from "../session-list-filter";
+import {
+  ALL_PROFILES,
+  NO_FILTER,
+  toggleFilter,
+  type SessionListFilter,
+} from "../session-list-filter";
 import { selectedComputer, type ComputerSessions } from "../session-list-model";
 import { SessionViewStore } from "../session-view-store";
-import { SessionsList } from "../sessions-list";
+import { SessionsList, type SessionsListProps } from "../sessions-list";
 
 // The native gesture handler belongs to populated rows only.
 jest.mock("react-native-gesture-handler/ReanimatedSwipeable", () => () => null);
@@ -37,7 +42,8 @@ async function renderSaved(
   filter: SessionListFilter,
   snapshots: ComputerSnapshot[] = computers === "loading"
     ? []
-    : computers.map(entry => entry.computer)
+    : computers.map(entry => entry.computer),
+  shelfProps: Pick<SessionsListProps, "shelf" | "onShelfChange"> = {}
 ) {
   const storage = createMemoryStore();
   new SessionViewStore(storage).setFilter(filter);
@@ -57,6 +63,7 @@ async function renderSaved(
     filter: list.getFilter(),
     onFilterChange: list.setFilter,
     now: FIXTURE_NOW,
+    ...shelfProps,
   };
   await render(
     <LocaleProvider locale="en">
@@ -65,6 +72,8 @@ async function renderSaved(
   );
   return {
     preferredId,
+    /** The filter after a restart. */
+    saved: () => new SessionViewStore(storage).getFilter(),
     async clearFromStrip(name: string) {
       expect(screen.getByRole("button", { name: `Remove filter ${name}` })).toBeOnTheScreen();
       await fireEvent.press(screen.getByRole("button", { name: "Clear filters" }));
@@ -155,6 +164,45 @@ describe("empty session list", () => {
     const list = await renderSaved([emptyHome], project);
     expect(screen.getByRole("header", { name: "No computer is online." })).toBeOnTheScreen();
     await list.clearFromStrip("storefront");
+  });
+
+  it("Should name the other profiles when the default one has no session", async () => {
+    const entry = { ...studio, sessions: [], profiles: ["default", "design"] };
+    const list = await renderSaved([entry], NO_FILTER);
+    expect(
+      screen.getByRole("header", { name: "No sessions in the default profile" })
+    ).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole("button", { name: "Show all profiles" }));
+    expect(list.saved()).toEqual(toggleFilter(NO_FILTER, "profile", ALL_PROFILES));
+  });
+
+  it("Should explain a saved profile without sessions and keep it removable", async () => {
+    const design = toggleFilter(NO_FILTER, "profile", "design");
+    const list = await renderSaved([{ ...studio, sessions: [] }], design);
+    expect(
+      screen.getByRole("header", { name: "No sessions match these filters" })
+    ).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Remove filter design" })).toBeOnTheScreen();
+    await fireEvent.press(screen.getAllByRole("button", { name: "Clear filters" })[0]!);
+    expect(list.saved()).toEqual(NO_FILTER);
+  });
+
+  it("Should say that no agent is always on, and lead back to every session", async () => {
+    const onShelfChange = jest.fn();
+    await renderSaved([studio], NO_FILTER, [studio.computer], { shelf: true, onShelfChange });
+    expect(screen.getByRole("header", { name: "No always-on agents" })).toBeOnTheScreen();
+    await fireEvent.press(screen.getAllByRole("button", { name: "Show all sessions" })[0]!);
+    expect(onShelfChange).toHaveBeenCalledWith(false);
+  });
+
+  it("Should name a computer whose release cannot list its agents", async () => {
+    const { computer } = studio;
+    const old = {
+      ...studio,
+      computer: { ...computer, computer: { ...computer.computer, version: "0.8.5" } },
+    };
+    await renderSaved([old], NO_FILTER, [old.computer], { shelf: true });
+    expect(screen.getByText(/^Studio MacBook Pro runs an older CompozyOS\./)).toBeOnTheScreen();
   });
 
   it("Should ignore cached rows outside the selected computer", async () => {

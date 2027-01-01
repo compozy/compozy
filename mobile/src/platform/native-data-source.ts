@@ -21,6 +21,7 @@ import type { CompozyDataSource } from "@/data/data-source";
 import { expoBiometrics } from "@/data/expo-biometrics";
 import { createMemoryStore, type KeyValueStore } from "@/data/key-value-store";
 import { createReminderSettings } from "@/data/reminder-settings";
+import { forgetAgentFaces } from "@/features/agents/agent-faces-store";
 import { findInterruptedPick } from "@/features/sessions/composer/interrupted-pick";
 import { forgetOutboxes } from "@/features/sessions/session-outbox";
 
@@ -158,6 +159,7 @@ export function createNativeDataSource(): CompozyDataSource {
       computers.reset();
       notifications.reset();
       forgetOutboxes(sessions);
+      forgetAgentFaces(sessions);
       sessions.reset();
       reset();
     },

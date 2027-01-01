@@ -1,12 +1,9 @@
+import { parseTranscriptRowKey, type TranscriptRowKey } from "@compozy/client-core/transcript";
 import { type RefObject, use, useEffect, useEffectEvent } from "react";
 import { useSelector } from "@xstate/store-react";
 
 import { AgentMessagesDrawerContext } from "@/systems/session/contexts/agent-messages-context-value";
 import { sessionWindowDrawerLogic } from "@/systems/session/contexts/session-window-drawer-store";
-import {
-  parseTranscriptRowKey,
-  type TranscriptRowKey,
-} from "@/systems/session/lib/agent-message-types";
 import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-session-runtime-render-context";
 import { useSessionTranscriptThreadState, useTranscriptPageWindow } from "@/systems/session";
 

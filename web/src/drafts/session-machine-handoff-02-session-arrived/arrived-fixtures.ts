@@ -3,9 +3,10 @@
  * conversation is the MacBook transcript from the shared kit; the arrival turn, the move-back
  * targets and the kept worktree files are specific to this screen.
  */
+import type { SessionMoveCapture } from "@compozy/client-core/transcript";
+
 import type { SessionAttachmentItem } from "@/systems/session/lib/session-attachment-items";
 import type {
-  SessionMoveCapture,
   SessionMoveComputer,
   SessionMoveNote,
   SessionMoveTargetRow,

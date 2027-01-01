@@ -14,8 +14,8 @@ import {
 
 const session = (id: string, name = id) =>
   fixtureSessionSummary({ id, name, updated_at: minutesAgo(5) });
-const read = (text: string): SearchRead[] => [
-  { computerId: "cmp_studio", order: { sort: "name" }, query: { text } },
+const read = (text: string, profile: string | null = "default"): SearchRead[] => [
+  { computerId: "cmp_studio", profile, order: { sort: "name" }, query: { text } },
 ];
 
 function setup() {
@@ -54,6 +54,7 @@ describe("SessionSearchStore", () => {
 
     expect(list).toHaveBeenCalledTimes(1);
     expect(list.mock.calls[0]![1]).toMatchObject({
+      profile: "default",
       order: { sort: "name" },
       query: { text: "refund" },
     });
@@ -65,7 +66,7 @@ describe("SessionSearchStore", () => {
   });
 
   it("Should drop the answer to older words", async () => {
-    const { store, stop, answers, found } = setup();
+    const { store, stop, list, answers, found } = setup();
     store.search(read("refund"));
     await advance(SEARCH_DELAY_MS);
     store.search(read("ledger"));
@@ -75,6 +76,15 @@ describe("SessionSearchStore", () => {
     answers[0]!({ sessions: [session("refund")], nextCursor: null });
     await advance(0);
     expect(found()).toEqual(["ledger"]);
+
+    // The rows of the former profile leave at once. "All profiles" names none.
+    store.search(read("ledger", null));
+    expect(found()).toEqual([]);
+    await advance(SEARCH_DELAY_MS);
+    expect(list.mock.calls.at(-1)![1]).toMatchObject({ profile: undefined });
+    answers[2]!({ sessions: [session("design")], nextCursor: null });
+    await advance(0);
+    expect(found()).toEqual(["design"]);
 
     store.search([]);
     expect(found()).toEqual([]);

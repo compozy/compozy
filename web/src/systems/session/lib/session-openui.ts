@@ -1,6 +1,7 @@
 // Agent-authored `openui` fences (`_spec.md` "Agent origin"): the wire → view mapping of the
 // session component library, the fence snapshots of one message, and the resolver outcomes.
 
+import { isRecord, toTimelineParts } from "@compozy/client-core/transcript";
 import {
   scanOpenUIFences,
   type OpenUIComponentStatus,
@@ -15,7 +16,6 @@ import type {
 } from "../adapters/session-component-api";
 import { SessionApiError } from "../adapters/session-api-errors";
 import { componentNoticeCode, sessionComponentPart } from "./component-part";
-import { isRecord, toTimelineParts } from "./timeline-message-parts";
 
 /** An `openui` fence opener; text without one needs no library read. */
 const OPENUI_FENCE = /^ {0,3}(?:`{3,}|~{3,})[ \t]*openui\b/imu;

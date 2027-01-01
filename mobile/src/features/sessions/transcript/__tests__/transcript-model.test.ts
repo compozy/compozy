@@ -1,7 +1,9 @@
 import {
+  fixtureAgentEventsTranscript,
   fixtureCompactionTranscript,
   fixtureMovedTranscript,
   fixtureReceiptsTranscript,
+  fixtureReportTranscript,
   fixtureSessionMessagesTranscript,
   fixtureSteeredTranscript,
   fixtureStoppedTranscript,
@@ -281,38 +283,60 @@ describe("transcriptRows", () => {
     expect(only(rows, "notice")).toEqual([]);
   });
 
-  it("names the sender of a message that the user did not write", () => {
-    const rows = only(
-      transcriptRows(fixtureSessionMessagesTranscript, false, "en"),
-      "session-message"
-    );
+  it("keeps the message that opened the session, and puts the other agent messages behind a mark", () => {
+    const rows = transcriptRows(fixtureSessionMessagesTranscript, false, "en");
 
-    expect(rows.map(({ direction, facts }) => [direction, facts])).toEqual([
-      ["received", ["Reply requested"]],
-      ["sent", ["Replied"]],
-      ["sent", ["Waiting for reply"]],
-      ["reply", ["Completed"]],
-      ["automated", ["nightly-import"]],
+    expect(only(rows, "session-message").map(({ direction, facts }) => [direction, facts])).toEqual(
+      [
+        ["received", ["Reply requested"]],
+        ["automated", ["nightly-import"]],
+      ]
+    );
+    expect(
+      only(rows, "mark").map(({ summary }) => [
+        summary.total,
+        summary.visibleFaces.map(({ peer, count }) => [peer.sessionId, count]),
+      ])
+    ).toEqual([
+      [
+        3,
+        [
+          ["ses_checker", 2],
+          ["ses_docs", 1],
+        ],
+      ],
     ]);
+    // The wake of a monitor speaks to the user, so it stays outside of the mark.
+    expect(only(rows, "divider")[0]?.text).toContain("go test ./internal/partners");
   });
 
-  it("joins the messages of one session, but not of the same session ID on another computer", () => {
+  it("does not join the same session ID on two computers into one face", () => {
     const from = (id: string, computer: string) =>
       userMessage(id, `Update ${id}`, [], {
         origin: { kind: "session", session_id: "ses_same", computer_id: computer },
       });
-    const rows = only(
-      transcriptRows(
-        fixtureTranscript([from("msg_1", "cmp_b"), from("msg_2", "cmp_b"), from("msg_3", "cmp_c")]),
-        false,
-        "en"
-      ),
-      "session-message"
-    );
+    const entries = fixtureTranscript([
+      from("msg_1", "cmp_b"),
+      from("msg_2", "cmp_b"),
+      from("msg_3", "cmp_c"),
+    ]);
+    const faces = (atStart: boolean) =>
+      only(transcriptRows(entries, false, "en", "Studio", atStart), "mark").map(({ summary }) =>
+        summary.visibleFaces.map(({ peer, count }) => [peer.computerId, count])
+      );
 
-    expect(rows.map(({ text, earlier }) => [text, earlier.length])).toEqual([
-      ["Update msg_2", 1],
-      ["Update msg_3", 0],
+    expect(faces(true)).toEqual([
+      [
+        ["cmp_b", 1],
+        ["cmp_c", 1],
+      ],
+    ]);
+    // The phone cannot tell yet which message opened the session.
+    expect(faces(false)).toEqual([
+      [
+        ["cmp_b", 2],
+        ["cmp_c", 1],
+      ],
     ]);
   });
 
@@ -353,6 +377,27 @@ describe("transcriptRows", () => {
     expect(["done", "waiting", "unchecked"].flatMap(state => check(state))).toEqual([]);
     expect(check("needs_you")).toEqual(["The agent needs you"]);
     expect(check("blocked", "pt-BR")).toEqual(["O agente não conseguiu concluir esta solicitação"]);
+  });
+
+  it("says in words what stopped an always-on agent, and what the user chose", () => {
+    const rows = (locale: "en" | "pt-BR") =>
+      only(transcriptRows(fixtureAgentEventsTranscript, false, locale), "report");
+
+    expect(rows("en").map(({ title }) => title)).toEqual([
+      "The check-in made 2 changes",
+      "Paused until you're back",
+      "A wake-up didn't arrive",
+      "Didn't run",
+      "An agent's work stopped",
+      "I started a new conversation",
+    ]);
+    // A code of the computer is not a sentence for the user.
+    for (const locale of ["en", "pt-BR"] as const) {
+      const words = rows(locale).flatMap(({ title, text }) => [title, text]);
+      expect(words.join(" ")).not.toMatch(/wake_lost|unattended|daemon_restart/u);
+    }
+    const [report] = only(transcriptRows(fixtureReportTranscript, false, "en"), "report");
+    expect(report?.proposals.map(({ note }) => note)).toEqual([null, "You picked"]);
   });
 
   it("changes the line of a compaction in place of a new turn", () => {
@@ -463,9 +508,35 @@ describe("unreadCount", () => {
     expect(unreadCount(rowsOfPage("msg_1", "msg_2", "msg_3", "msg_4"), seen)).toBe(2);
   });
 
+  const sent = (id: string) =>
+    userMessage(id, `Update ${id}`, [], { origin: { kind: "session", session_id: "ses_peer" } });
+
+  it("counts a mark when it appears and when it gets a new message", () => {
+    const rowsWith = (...ids: string[]) =>
+      transcriptRows(
+        fixtureTranscript([userMessage("msg_user", "Start"), ...ids.map(sent)]),
+        false,
+        "en"
+      );
+    const unread = (before: string[], after: string[]) =>
+      unreadCount(rowsWith(...after), new Set(newsKeys(rowsWith(...before))));
+
+    expect(only(rowsWith("msg_1", "msg_2"), "mark")).toHaveLength(1);
+    expect(unread([], ["msg_1"])).toBe(1);
+    expect(unread(["msg_1"], ["msg_1"])).toBe(0);
+    expect(unread(["msg_1"], ["msg_1", "msg_2"])).toBe(1);
+  });
+
   it("does not count an older page", () => {
     const seen = new Set(newsKeys(rowsOfPage("msg_1")));
 
     expect(unreadCount(rowsOfPage("msg_0", "msg_1"), seen)).toBe(0);
+
+    // The older message joins the mark that starts the loaded part.
+    const marksOf = (...ids: string[]) =>
+      transcriptRows(fixtureTranscript(ids.map(sent)), false, "en", "Studio", false);
+    expect(only(marksOf("msg_0", "msg_1"), "mark")).toHaveLength(1);
+    const seenMark = new Set(newsKeys(marksOf("msg_1")));
+    expect(unreadCount(marksOf("msg_0", "msg_1"), seenMark)).toBe(0);
   });
 });

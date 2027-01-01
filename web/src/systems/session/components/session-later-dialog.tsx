@@ -1,3 +1,4 @@
+import { markdownLineToPlainText } from "@compozy/client-core/transcript";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_dialogs";
 import { useLocale } from "@compozy/i18n/react";
@@ -23,7 +24,6 @@ import {
 
 import type { SessionLaterConfirmation } from "../hooks/use-session-later-actions";
 import type { MoveSessionToLaterRequest } from "../adapters/session-later-api";
-import { markdownLineToPlainText } from "../lib/markdown-plain-text";
 import { laterReasonError, laterReturnAtFromDate, laterReturnPresets } from "../lib/session-later";
 import { useSessionTitleOf } from "../hooks/use-session-display-title";
 

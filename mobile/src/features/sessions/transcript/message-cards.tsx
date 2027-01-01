@@ -1,10 +1,8 @@
 import * as m from "@compozy/i18n/messages/mobile_transcript";
 import { useLocale } from "@compozy/i18n/react";
-import CornerDownRight from "lucide-react-native/icons/corner-down-right";
 import FileText from "lucide-react-native/icons/file-text";
 import MessageCircleQuestion from "lucide-react-native/icons/message-circle-question";
 import MessagesSquare from "lucide-react-native/icons/messages-square";
-import Send from "lucide-react-native/icons/send";
 import Zap from "lucide-react-native/icons/zap";
 import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
@@ -13,7 +11,7 @@ import Animated from "react-native-reanimated";
 import { Icon, Markdown, markdownText, Text, type IconComponent } from "@/components/ui";
 import type { SessionRef } from "@/data/sessions";
 
-import { Disclosure, Spinner } from "./activity-line";
+import { Disclosure } from "./activity-line";
 import { countText, type CountMessages } from "./messages";
 import { DETAIL_ENTER } from "./detail-enter";
 import { TranscriptFace } from "./transcript-face";
@@ -23,8 +21,6 @@ const CARD = "rounded-lg border border-line bg-card px-3.5 py-3";
 
 const DIRECTION_GLYPH: Record<SessionMessageRow["direction"], IconComponent> = {
   received: MessagesSquare,
-  sent: Send,
-  reply: CornerDownRight,
   automated: Zap,
 };
 
@@ -39,16 +35,9 @@ const EARLIER_MESSAGES: CountMessages = {
 };
 
 function MessageMark({ row, session }: { row: SessionMessageRow; session: SessionRef | null }) {
-  if (row.busy) return <Spinner />;
   if (row.agentName)
     return <TranscriptFace session={session} agentName={row.agentName} size={18} />;
-  return (
-    <Icon
-      icon={DIRECTION_GLYPH[row.direction]}
-      size={15}
-      color={row.failed ? "destructive" : "muted-foreground"}
-    />
-  );
+  return <Icon icon={DIRECTION_GLYPH[row.direction]} size={15} color="muted-foreground" />;
 }
 
 export interface SessionMessageCardProps {
@@ -58,7 +47,7 @@ export interface SessionMessageCardProps {
   onToggle(): void;
 }
 
-/** A message between this session and another one. It is not from the user, and the card says so. */
+/** A message that the user did not send, and the card says so. Marks hold the other agent messages. */
 export function SessionMessageCard({ row, session, open, onToggle }: SessionMessageCardProps) {
   const locale = useLocale();
   const preview = markdownText(row.text.slice(0, PREVIEW_LENGTH));
@@ -79,13 +68,7 @@ export function SessionMessageCard({ row, session, open, onToggle }: SessionMess
       >
         <View className="min-h-6 flex-row items-center gap-2.25">
           <MessageMark row={row} session={session} />
-          <Text
-            variant="meta"
-            weight="medium"
-            tone={row.failed ? "destructive" : "default"}
-            numberOfLines={1}
-            className="flex-1"
-          >
+          <Text variant="meta" weight="medium" numberOfLines={1} className="flex-1">
             {row.title}
           </Text>
           <Disclosure open={open} />
@@ -172,6 +155,11 @@ export function ReportCard({ row }: { row: ReportRow }) {
           {proposal.text !== "" && (
             <Text variant="caption" tone="muted">
               {proposal.text}
+            </Text>
+          )}
+          {proposal.note && (
+            <Text variant="caption" tone="subtle">
+              {proposal.note}
             </Text>
           )}
         </View>

@@ -83,12 +83,6 @@ export type AgentSpawnPayload = OperationResponse<"spawnAgentSession", 201>["spa
 
 export type SessionEventsResponse = OperationResponse<"listSessionEvents", 200>;
 export type SessionEventPayload = SessionEventsResponse["events"][number];
-/**
- * Actionable provider diagnostic attached to prompt-failure error events
- * (auth lapse, rate limit). Derived from the API contract; the session
- * survives these, so it is never a terminal failure.
- */
-export type ProviderErrorDiagnosticPayload = NonNullable<SessionEventPayload["provider_error"]>;
 export type FetchSessionEventsParams = OperationQuery<"listSessionEvents">;
 
 export type SessionHistoryResponse = OperationResponse<"getSessionHistory", 200>;

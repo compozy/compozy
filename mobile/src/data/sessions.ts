@@ -97,6 +97,13 @@ export interface SessionListOptions {
   pinned?: boolean;
   /** Reads only the sessions that need the user or work now. */
   active?: boolean;
+  /**
+   * Reads only the main sessions of the always-on agents. A computer with an earlier release
+   * ignores it and answers with every session.
+   */
+  alwaysOn?: boolean;
+  /** The name of the only profile to read. Without it, the page has every profile. */
+  profile?: string;
   query?: SessionListQuery;
 }
 
@@ -107,6 +114,8 @@ export interface CachedSessionList {
   sessions: SessionSummary[];
   /** The label groups, for a list that sorts or groups by one. */
   labelCatalog?: SessionLabelCatalog;
+  /** The names of the profiles of the computer that the phone knows. */
+  profiles?: string[];
   /** ISO time of the read. */
   savedAt: string;
 }
@@ -196,6 +205,8 @@ export interface SessionListChange {
    * the same. A computer with an earlier release never says it.
    */
   activityOnly?: boolean;
+  /** An always-on agent changed. Only a list read has its new state. */
+  alwaysOn?: boolean;
 }
 
 /**
@@ -206,7 +217,8 @@ export interface SessionListChange {
 export interface SessionsApi extends SessionActionsApi {
   /**
    * One page of a computer's sessions, in the order of `options.order`. Automation runs and
-   * subagents stay out, as in the desktop list. A text search finds them.
+   * subagents stay out, as in the desktop list. A text search also finds subagents, archived
+   * sessions, and sessions in Later. A computer without the named profile gives an empty page.
    */
   list(computerId: string, options?: SessionListOptions): Promise<SessionListPage>;
   /**

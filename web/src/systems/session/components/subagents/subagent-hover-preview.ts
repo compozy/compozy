@@ -1,4 +1,5 @@
-import { markdownLineToPlainText } from "../../lib/markdown-plain-text";
+import { markdownLineToPlainText } from "@compozy/client-core/transcript";
+
 import { collapseWhitespace, isSubagentLive } from "./subagent-format";
 import type { SubagentView } from "./types";
 

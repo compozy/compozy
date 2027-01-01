@@ -1,3 +1,4 @@
+import type { SessionMoveCapture } from "@compozy/client-core/transcript";
 import * as m from "@compozy/i18n/messages/session_moves";
 import { useLocale } from "@compozy/i18n/react";
 import { ChevronRight, MonitorUp } from "@compozy/ui/icons";
@@ -22,7 +23,6 @@ import {
 } from "@compozy/ui";
 
 import {
-  type SessionMoveCapture,
   type SessionMoveComputer,
   type SessionMoveNote,
   type SessionMoveProfileChoice,

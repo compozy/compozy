@@ -1,3 +1,7 @@
+import type {
+  AlwaysOnLineTone,
+  SessionInstanceSummaryPayload,
+} from "@compozy/client-core/always-on";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
@@ -22,10 +26,8 @@ import { ProfileOwnerTag } from "@/systems/profiles/components/profile-owner-tag
 import type { ProfileOwner } from "@/systems/profiles/lib/profile-scope";
 
 import {
-  formatNextCheckLabel,
-  type AlwaysOnLineTone,
   type AlwaysOnRowSummaryView,
-  type SessionInstanceSummaryPayload,
+  formatNextCheckLabel,
 } from "../../lib/always-on-session-view";
 import type { SessionRowComputerInfo } from "../../lib/session-list-computer";
 import type { SessionRowLocation } from "../../lib/session-row-location";

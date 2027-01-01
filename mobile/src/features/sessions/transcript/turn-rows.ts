@@ -5,18 +5,13 @@ import * as m from "@compozy/i18n/messages/mobile_transcript";
 import type { TranscriptMessage, TranscriptMessagePart } from "@/data/sessions";
 import { formatElapsed } from "@/lib/time";
 
-import {
-  compactionRow,
-  eventOf,
-  eventRow,
-  reportRow,
-  type Steer,
-  type TurnOutcome,
-} from "./event-model";
+import { markOfPart, type MarkedRows } from "./agent-messages";
+import { compactionRow, eventOf, eventRow, type Steer, type TurnOutcome } from "./event-model";
 import { countText, type CountMessages } from "./messages";
 import { planSteps } from "./plan-model";
 import { permissionReceipt } from "./receipt-model";
-import { sentRow, sentText, SESSION_MESSAGE_PART } from "./session-message-model";
+import { reportRow } from "./report-model";
+import { SESSION_MESSAGE_PART } from "./session-message-model";
 import { subagentOf, subagentsLabel } from "./subagent-model";
 import { isInterrupted, toolCallView, type ToolCallView, type TurnPhase } from "./tool-call-model";
 import { isToolPart } from "./tool-identity";
@@ -43,14 +38,15 @@ export interface Turn {
   computerName: string;
   locale: Locale;
   steerShown(steer: Steer): boolean;
-  replied(watchId: string): boolean;
+  /** The rows that the marks of the agent messages replace, by message ID. */
+  marked: ReadonlyMap<string, MarkedRows>;
 }
 
 type WorkItem = ToolRow | ThoughtRow;
 
 /** Calls that another row of the turn shows, by their ID. */
 interface OwnedCalls {
-  sent: ReadonlyMap<string, TranscriptMessagePart>;
+  sent: ReadonlySet<string>;
   agents: ReadonlySet<string>;
 }
 
@@ -62,12 +58,12 @@ const LIVE_CALLS: CountMessages = {
 const partsOf = (turn: Turn) => turn.messages.flatMap(message => message.parts);
 
 function ownedCalls(parts: readonly TranscriptMessagePart[]): OwnedCalls {
-  const sent = new Map<string, TranscriptMessagePart>();
+  const sent = new Set<string>();
   const agents = new Set<string>();
   for (const part of parts) {
     const id = textOf(asRecord(part.data).tool_call_id);
     if (!id) continue;
-    if (part.type === SESSION_MESSAGE_PART) sent.set(id, part);
+    if (part.type === SESSION_MESSAGE_PART) sent.add(id);
     if (part.type === "data-compozy-subagent") agents.add(id);
   }
   return { sent, agents };
@@ -216,10 +212,19 @@ function buildRows(turn: Turn, phase: TurnPhase): TurnRows {
     }
   };
 
+  const marks = new Set<string>();
   for (const message of turn.messages) {
+    const marked = turn.marked.get(message.id);
     message.parts.forEach((part, index) => {
       // A subagent's own work stays behind the call that started it.
       if (part.parentToolCallId) return;
+      const mark = markOfPart(marked, message.id, part, index);
+      if (mark !== undefined) {
+        // Hidden messages leave no gap, so the calls around them still join.
+        if (mark && !marks.has(mark.key)) built.add(mark);
+        if (mark) marks.add(mark.key);
+        return;
+      }
       const key = `${message.id}:${part.toolCallId || part.id || index}`;
       const last = message === turn.messages.at(-1) && index === message.parts.length - 1;
       addPart(part, part.type.startsWith("data-") ? `${key}:${part.type}` : key, last);
@@ -269,12 +274,6 @@ function dataRow(
       const onCall = receipt.toolCallId !== null && callParts.has(receipt.toolCallId);
       if (receipt.allowed && (onCall || receipt.automatic)) return null;
       return { ...receipt.row, key };
-    }
-    case SESSION_MESSAGE_PART: {
-      const callPart = callParts.get(textOf(asRecord(part.data).tool_call_id) ?? "");
-      const call = callPart && toolCallView(callPart, "settled", locale);
-      const text = callPart ? sentText(callPart) : "";
-      return sentRow(part, key, { call, text, replied: turn.replied, locale });
     }
     case "data-compozy-component": {
       const card = asRecord(part.data);

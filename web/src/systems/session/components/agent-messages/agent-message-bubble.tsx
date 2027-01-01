@@ -1,3 +1,10 @@
+import type {
+  AgentMessageContent,
+  AgentMessageItem,
+  AgentMessagePeer,
+  AgentMessageQuoteSpec,
+  AgentMessageVerb,
+} from "@compozy/client-core/transcript";
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_messages";
 import { useLocale } from "@compozy/i18n/react";
@@ -27,16 +34,9 @@ import {
 import { DisclosureOwner } from "@/systems/session/contexts/disclosure-owner";
 import type { MessagesDrawerTarget } from "@/systems/session/contexts/session-window-drawer-store";
 import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-session-runtime-render-context";
-import type { AgentMessageContent } from "@/systems/session/lib/agent-message-content";
-import type {
-  AgentMessageItem,
-  AgentMessagePeer,
-  AgentMessageVerb,
-} from "@/systems/session/lib/agent-message-types";
 import { userMessageAttachmentItems } from "@/systems/session/lib/session-attachment-items";
 
 import { AgentMessageQuote } from "./agent-message-quote";
-import type { AgentMessageQuoteSpec } from "./agent-message-rows";
 import {
   AgentMessageBodyContent,
   AgentMessageNoReplyNote,

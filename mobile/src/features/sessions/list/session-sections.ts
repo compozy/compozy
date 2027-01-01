@@ -11,8 +11,10 @@ import type { SessionSummary } from "@/data/sessions";
 
 import { needsYouLabel, projectName } from "../session-status";
 import { sharedLabelGroups, type SharedLabelGroup } from "./session-label-groups";
+import { listsAgents } from "./session-agent-rows";
 import type { ComputerSessions } from "./session-list-model";
 import {
+  agentThreads,
   listedSessions,
   sessionThreads,
   strongestSignal,
@@ -21,16 +23,17 @@ import {
   type SessionMatch,
   type SessionThread,
 } from "./session-threads";
-import { DEFAULT_VIEW, type SessionView } from "./session-view";
+import { DEFAULT_VIEW, type AlwaysOnPlacement, type SessionView } from "./session-view";
 
 export interface SessionSection {
   /** Stays the same while the section exists, so its fold does too. */
   key: string;
-  kind: "pinned" | "computer" | "group";
+  kind: "pinned" | "computer" | "group" | "agents";
   /** Null for the only section of a list without groups. */
   title: string | null;
   /** The color of a label. */
   color: string | null;
+  /** The threads that show as rows. The agents of `agents` have their own count. */
   count: number;
   /** The strongest state in the section. A folded header shows it. */
   signal: ChildSignal | null;
@@ -39,6 +42,13 @@ export interface SessionSection {
   sections: SessionSection[];
   /** Another section can have the same thread, because a session can have two labels of a group. */
   repeats: boolean;
+  /** The always-on agents that the view takes out of the rows. Null without one. */
+  agents: SectionAgents | null;
+}
+
+export interface SectionAgents {
+  placement: Exclude<AlwaysOnPlacement, "inline">;
+  section: SessionSection;
 }
 
 /** What the view menu can offer for the sessions on the phone. */
@@ -190,15 +200,54 @@ function groupingOf(
 const rowsOf = (threads: readonly SessionThread[]) =>
   threads.flatMap(({ root, children }) => [root, ...children]);
 
-function section(
-  input: Pick<SessionSection, "key" | "kind" | "title" | "threads"> & Partial<SessionSection>
+/** The view takes the agents out of the rows in this way. Null leaves every agent in its row. */
+interface AgentsApart {
+  placement: SectionAgents["placement"];
+  title: string;
+  has(thread: SessionThread): boolean;
+}
+
+/** Takes the agents of a section out of its rows. */
+function withAgentsApart(
+  input: SectionInput,
+  apart: AgentsApart | null,
+  count = (threads: readonly SessionThread[]) => threads.length
 ): SessionSection {
+  const agents = apart ? input.threads.filter(apart.has) : [];
+  const threads = apart ? input.threads.filter(thread => !apart.has(thread)) : input.threads;
+  return section({
+    ...input,
+    threads,
+    count: count(threads),
+    // A folded section also hides its agents.
+    signal: strongestSignal(rowsOf(input.threads)),
+    agents:
+      apart && agents.length > 0
+        ? {
+            placement: apart.placement,
+            section: section({
+              key: `${input.key}/always-on`,
+              kind: "agents",
+              title: apart.title,
+              threads: agents,
+              repeats: input.repeats,
+            }),
+          }
+        : null,
+  });
+}
+
+type SectionInput = Pick<SessionSection, "key" | "kind" | "title" | "threads"> &
+  Partial<SessionSection>;
+
+function section(input: SectionInput): SessionSection {
   return {
     color: null,
     count: input.threads.length,
     signal: strongestSignal(rowsOf(input.threads)),
     sections: [],
     repeats: false,
+    agents: null,
     ...input,
   };
 }
@@ -206,11 +255,17 @@ function section(
 function groupSections(
   threads: readonly SessionThread[],
   grouping: Grouping | null,
-  { prefix, view, title }: { prefix: string; view: SessionView; title: string | null }
+  {
+    prefix,
+    view,
+    title,
+    apart,
+  }: { prefix: string; view: SessionView; title: string | null; apart: AgentsApart | null }
 ): SessionSection[] {
   if (threads.length === 0) return [];
   if (!grouping) {
-    return [section({ key: `${prefix}all`, kind: "group", title, threads: [...threads] })];
+    const all = { key: `${prefix}all`, kind: "group" as const, title, threads: [...threads] };
+    return [withAgentsApart(all, apart)];
   }
   const axis = view.labelGroup ?? view.groupBy;
   const found = new Map<string, { group: Group; threads: SessionThread[] }>();
@@ -227,31 +282,43 @@ function groupSections(
         left.rank - right.rank || left.title.localeCompare(right.title)
     )
     .map(({ group, threads: own }) =>
-      section({
-        key: `${prefix}${axis}:${group.id}`,
-        kind: "group",
-        title: group.title,
-        color: group.color ?? null,
-        threads: own,
-        repeats: view.labelGroup !== null,
+      withAgentsApart(
+        {
+          key: `${prefix}${axis}:${group.id}`,
+          kind: "group",
+          title: group.title,
+          color: group.color ?? null,
+          threads: own,
+          repeats: view.labelGroup !== null,
+        },
+        apart,
         // "Working 3" counts the sessions that work, not the finished children that show with them.
-        ...(axis === "status"
-          ? { count: rowsOf(own).filter(row => attentionGroup(row) === group.id).length }
-          : {}),
-      })
+        axis === "status"
+          ? shown => rowsOf(shown).filter(row => attentionGroup(row) === group.id).length
+          : undefined
+      )
     );
+}
+
+interface SectionsInput {
+  view: SessionView;
+  computers: readonly ComputerSessions[];
+  choices: SessionViewChoices;
+  apart: AgentsApart | null;
+  /** The shelf has no "Pinned": an agent keeps its place in its group. */
+  shelf: boolean;
+  locale: Locale;
 }
 
 /** Pinned first, then the groups, inside their computers when the view separates them. */
 function sessionSections(
   threads: readonly SessionThread[],
-  view: SessionView,
-  computers: readonly ComputerSessions[],
-  choices: SessionViewChoices,
-  locale: Locale
+  { view, computers, choices, apart, shelf, locale }: SectionsInput
 ): SessionSection[] {
-  const pinned = threads.filter(({ root }) => root.session.pinned_at);
-  const others = threads.filter(({ root }) => !root.session.pinned_at);
+  const isPinned = (thread: SessionThread) =>
+    !shelf && Boolean(thread.root.session.pinned_at) && !apart?.has(thread);
+  const pinned = threads.filter(isPinned);
+  const others = threads.filter(thread => !isPinned(thread));
   const grouping = groupingOf(view, computers, choices, locale);
   const separate = choices.computers && view.computers === "separate";
   const first =
@@ -268,25 +335,46 @@ function sessionSections(
   if (!separate) {
     // Without groups, only the pinned sessions need a title that ends them.
     const title = first.length > 0 ? m.mobile_list_sessions({}, { locale }) : null;
-    return [...first, ...groupSections(others, grouping, { prefix: "", view, title })];
+    return [...first, ...groupSections(others, grouping, { prefix: "", view, title, apart })];
   }
   return [
     ...first,
     ...computers.flatMap(({ computer: { computer } }) => {
       const own = others.filter(({ root }) => root.ref.computerId === computer.id);
       if (own.length === 0) return [];
-      const options = { prefix: `${computer.id}/`, view, title: null };
+      const options = { prefix: `${computer.id}/`, view, title: null, apart };
       return [
         section({
           key: `computer:${computer.id}`,
           kind: "computer",
           title: computer.name,
           threads: own,
+          count: apart ? own.filter(thread => !apart.has(thread)).length : own.length,
           sections: groupSections(own, grouping, options),
         }),
       ];
     }),
   ];
+}
+
+/** Words also find sessions outside the list. They go last, each kind in a section of its own. */
+function foundOutside(threads: readonly SessionThread[], locale: Locale) {
+  const archived: SessionThread[] = [];
+  const later: SessionThread[] = [];
+  const listed: SessionThread[] = [];
+  for (const thread of threads) {
+    const rows = rowsOf([thread]);
+    if (rows.every(({ session }) => session.archived_at)) archived.push(thread);
+    else if (rows.every(({ session }) => session.later || session.archived_at)) later.push(thread);
+    else listed.push(thread);
+  }
+  const outside = [
+    { key: "later", title: m.mobile_list_later({}, { locale }), threads: later },
+    { key: "archived", title: m.mobile_list_archived_sessions({}, { locale }), threads: archived },
+  ]
+    .filter(({ threads: own }) => own.length > 0)
+    .map(input => section({ ...input, kind: "group" }));
+  return { listed, outside };
 }
 
 export interface SessionLayoutInput {
@@ -295,6 +383,10 @@ export interface SessionLayoutInput {
   /** Null keeps every session. */
   match: SessionMatch | null;
   view: SessionView;
+  /** The list shows only the always-on agents. */
+  shelf?: boolean;
+  /** The user typed words. */
+  searching?: boolean;
   now: Date;
   locale: Locale;
 }
@@ -304,11 +396,32 @@ export function sessionLayout({
   computers,
   match,
   view: chosen,
+  shelf = false,
+  searching = false,
   now,
   locale,
 }: SessionLayoutInput): SessionSection[] {
-  const choices = viewChoices(computers, locale);
+  const shown = shelf ? computers.filter(listsAgents) : computers;
+  const choices = viewChoices(shown, locale);
   const view = appliedView(chosen, choices);
-  const threads = sessionThreads(listedSessions(computers, now, locale), match, view);
-  return sessionSections(threads, view, computers, choices, locale);
+  const listed = listedSessions(shown, now, locale);
+  const input = { view, computers: shown, choices, shelf, locale };
+  if (shelf) {
+    return sessionSections(agentThreads(listed, match, view), { ...input, apart: null });
+  }
+  const threads = sessionThreads(listed, match, view);
+  // A match and a label group can name an agent, so its row stays with the others.
+  const placement = match || view.labelGroup ? "inline" : view.alwaysOn;
+  const withAgents = new Set(shown.filter(listsAgents).map(entry => entry.computer.computer.id));
+  const apart: AgentsApart | null =
+    placement === "inline"
+      ? null
+      : {
+          placement,
+          title: m.mobile_list_always_on_agents({}, { locale }),
+          has: ({ root }) => root.agent !== null && withAgents.has(root.ref.computerId),
+        };
+  if (!searching) return sessionSections(threads, { ...input, apart });
+  const { listed: own, outside } = foundOutside(threads, locale);
+  return [...sessionSections(own, { ...input, apart }), ...outside];
 }

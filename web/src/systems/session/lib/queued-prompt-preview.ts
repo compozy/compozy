@@ -1,7 +1,9 @@
+import {
+  sessionMoveArrivalBubbleText,
+  stripMarkdownLineMarkers,
+} from "@compozy/client-core/transcript";
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
-import { stripMarkdownLineMarkers } from "./markdown-plain-text";
-import { sessionMoveArrivalBubbleText } from "./session-move-arrival";
 
 /**
  * One-line preview of a queued follow-up (US-005.EC-3). Multi-line text shows

@@ -1,6 +1,5 @@
+import { deriveSteerProvenance } from "@compozy/client-core/transcript";
 import { describe, expect, it } from "vitest";
-
-import { deriveSteerProvenance } from "../steer-provenance";
 
 // Suite: steer provenance derivation (VC-07, BUG-20260906-injected-guidance-missing-history).
 // Invariant: every steer marker binds to the message identity the daemon named
@@ -50,7 +49,7 @@ describe("steer provenance", () => {
       kind: "receipt",
       provenance: {
         kind: "superseded",
-        sender: { source: "Swarm" },
+        sender: { source: "swarm" },
         authoredText: "Review the new messages.",
       },
     });

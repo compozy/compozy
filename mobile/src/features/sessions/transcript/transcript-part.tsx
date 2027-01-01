@@ -6,7 +6,9 @@ import { useOptionalDataSource } from "@/data/data-source-context";
 import type { SessionRef } from "@/data/sessions";
 import { recordError } from "@/features/diagnostics/last-error";
 
+import type { TalkTarget } from "../agent-messages/talk-target";
 import { isEqual } from "../share-equal";
+import { AgentMessageMark } from "../agent-messages/agent-message-mark";
 import { ActivityLine } from "./activity-line";
 import type { LoadAttachment } from "./attachment-thumbnail";
 import { ChangesCard } from "./changes-card";
@@ -35,6 +37,8 @@ export interface TranscriptView {
   /** A turn runs, so the conversation still changes. */
   forkDisabled: boolean;
   onOpenChanges?(): void;
+  /** Opens the messages between agents as one conversation, at one message. */
+  onOpenTalk?(target: TalkTarget): void;
 }
 
 export interface TranscriptPartProps {
@@ -109,6 +113,8 @@ function PartContent({ row, view }: TranscriptPartProps) {
           onToggle={view.toggle}
         />
       );
+    case "mark":
+      return <AgentMessageMark row={row} session={view.session} onOpen={view.onOpenTalk} />;
     case "session-message":
       return (
         <SessionMessageCard row={row} session={view.session} open={open} onToggle={onToggle} />

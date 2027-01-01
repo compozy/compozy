@@ -207,7 +207,7 @@ function moreChildrenText(count: number, computer: string, locale: Locale): stri
 
 function Head({ details }: { details: SessionDetails }) {
   const locale = useLocale();
-  const { ref, title, agentName, signal, workingSince } = details;
+  const { ref, title, subtitle, agentName, signal, workingSince } = details;
   const failed = signal.glyph === "failed";
   const counts = signal.glyph === "running" && workingSince !== null;
   return (
@@ -230,6 +230,11 @@ function Head({ details }: { details: SessionDetails }) {
         >
           {title}
         </Text>
+        {subtitle && (
+          <Text variant="meta" tone="secondary" numberOfLines={2} selectable>
+            {subtitle}
+          </Text>
+        )}
         <View className="flex-row items-center gap-1.5">
           <StateGlyph state={signal.glyph} size={12} />
           <Text

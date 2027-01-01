@@ -1,30 +1,11 @@
+import { computerReadsAlwaysOnShelf } from "@compozy/client-core/always-on";
+
 import type { AgentInstancePayload } from "@/systems/agent";
 import type { ComputerRead } from "@/systems/computers";
 import { isArchived, type ProfilePayload } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
 
 import { alwaysOnSignal, type AlwaysOnScopeSignal } from "./always-on-scope";
-
-/** The first release whose catalog honors `kind=always_on` (#2237). */
-const ALWAYS_ON_KIND_SINCE = [0, 8, 6] as const;
-
-/**
- * Whether a computer's catalog can list the Always-on shelf. An older daemon ignores an unknown
- * `kind` and would return its whole catalog, so it is never read (spec Key Decisions). A remote
- * computer that reports no version is unknown and is not read; a non-release version (a dev build)
- * is read, and so is a local daemon that reports none.
- */
-export function computerReadsAlwaysOnShelf(version: string | undefined, remote = true): boolean {
-  const trimmed = version?.trim() ?? "";
-  if (trimmed === "") return !remote;
-  const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(trimmed);
-  if (!match) return true;
-  for (let index = 0; index < ALWAYS_ON_KIND_SINCE.length; index += 1) {
-    const part = Number(match[index + 1]);
-    if (part !== ALWAYS_ON_KIND_SINCE[index]) return part > ALWAYS_ON_KIND_SINCE[index]!;
-  }
-  return true;
-}
 
 /**
  * The computers in view the Always-on shelf never reads (US-002 EC-2): their daemon cannot serve

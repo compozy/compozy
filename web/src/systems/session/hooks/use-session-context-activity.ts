@@ -1,8 +1,8 @@
-import { isAgentEventPayload, type AgentEventPayload } from "@compozy/client-core";
+import { type AgentEventPayload, isAgentEventPayload } from "@compozy/client-core";
+import { isRuntimeActivityEvent, toTimelineParts } from "@compozy/client-core/transcript";
 import { useLocale } from "@compozy/i18n/react";
 import { useSecondClock } from "@/hooks/use-second-clock";
 import { lastSettledTurn } from "@/systems/session/lib/session-thread-status";
-import { toTimelineParts } from "@/systems/session/lib/timeline-message-parts";
 import { useSessionTranscriptThreadMessages } from "@/systems/session/hooks/use-session-transcript-thread-messages";
 import { useSubagentRoster } from "@/systems/session/hooks/use-subagent-roster";
 import {
@@ -14,7 +14,6 @@ import {
   describeTotalWork,
   type SessionActivityView,
 } from "@/systems/session/lib/session-activity-view";
-import { isRuntimeActivityEvent } from "@/systems/session/lib/runtime-activity-notice";
 import type {
   SessionGoalSnapshot,
   SessionPayload,

@@ -1,6 +1,7 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/mobile_list";
 import { useLocale } from "@compozy/i18n/react";
+import Bot from "lucide-react-native/icons/bot";
 import CloudOff from "lucide-react-native/icons/cloud-off";
 import MessagesSquare from "lucide-react-native/icons/messages-square";
 import Monitor from "lucide-react-native/icons/monitor";
@@ -12,12 +13,16 @@ import type { ComputerSnapshot } from "@/data/types";
 
 import { presentComputerStatus } from "../../computers/computer-status";
 import {
+  ALL_PROFILES,
+  chosenProfile,
   facetChoice,
   filterCount,
   filteredComputers,
+  toggleFilter,
   type SessionListFilter,
 } from "./session-list-filter";
 import { staleLabelOf, type ComputerSessions, type SessionsListState } from "./session-list-model";
+import { DEFAULT_PROFILE } from "./session-profiles";
 import { SessionRowSkeleton } from "./session-row";
 
 export interface SessionsEmptyProps {
@@ -26,29 +31,27 @@ export interface SessionsEmptyProps {
   filter: SessionListFilter;
   search: string;
   searching: boolean;
+  /** The list shows only the always-on agents. */
+  shelf?: boolean;
   now: Date;
   refreshing: boolean;
   onRefresh?(): void;
   onClearFilter?(): void;
+  onFilterChange?(filter: SessionListFilter): void;
+  onShelfChange?(shelf: boolean): void;
   onNewSession?(): void;
   onShowComputers?(): void;
 }
 
 /** What the list shows without a row: loading, a failure, no match, or no session yet. */
 export function SessionsEmpty({
-  state,
   blockedComputer,
-  filter,
-  search,
-  searching,
-  now,
   refreshing,
   onRefresh,
-  onClearFilter,
-  onNewSession,
-  onShowComputers,
+  ...props
 }: SessionsEmptyProps) {
   const locale = useLocale();
+  const { state, searching, now, onShowComputers } = props;
   if (blockedComputer) {
     return (
       <ComputersEmpty
@@ -87,12 +90,33 @@ export function SessionsEmpty({
       />
     );
   }
-  // Automation runs only add sessions.
-  const count = filterCount(filter) - Number(filter.automation);
-  if (!state.computers.some(entry => entry.live)) {
+  return <NoRow {...props} computers={state.computers} />;
+}
+
+/** The computers answered, or none of them is online, and no row matches. */
+function NoRow({
+  computers,
+  filter,
+  search,
+  shelf = false,
+  now,
+  onClearFilter,
+  onFilterChange,
+  onShelfChange,
+  onNewSession,
+  onShowComputers,
+}: Omit<
+  SessionsEmptyProps,
+  "state" | "blockedComputer" | "searching" | "refreshing" | "onRefresh"
+> & { computers: readonly ComputerSessions[] }) {
+  const locale = useLocale();
+  const profile = chosenProfile(filter);
+  // Automation runs and "All profiles" only add sessions.
+  const count = filterCount(filter) - Number(filter.automation) - Number(profile === null);
+  if (!computers.some(entry => entry.live)) {
     return (
       <OfflineSessions
-        computers={filteredComputers(state.computers, filter)}
+        computers={filteredComputers(computers, filter)}
         filtered={count > 0}
         onClearFilter={onClearFilter}
         onShowComputers={onShowComputers}
@@ -103,9 +127,21 @@ export function SessionsEmpty({
   if (search.trim() !== "" || (count > 0 && !onlyComputer)) {
     return <NoMatch filtered={count > 0} onClearFilter={onClearFilter} />;
   }
-  const stale = onlyComputer ? staleComputer(state.computers, filter, now, locale) : null;
+  if (shelf) return <NoAgent onShowAll={() => onShelfChange?.(false)} />;
+  if (profile === DEFAULT_PROFILE && hasOtherProfiles(computers, filter)) {
+    const showAll = () => onFilterChange?.(toggleFilter(filter, "profile", ALL_PROFILES));
+    return <OtherProfiles onShowAll={showAll} />;
+  }
+  const stale = onlyComputer ? staleComputer(computers, filter, now, locale) : null;
   if (stale) return <ComputersEmpty {...stale} onShowComputers={onShowComputers} />;
   return <NoSessionYet onlyComputer={onlyComputer} onNewSession={onNewSession} />;
+}
+
+function hasOtherProfiles(computers: readonly ComputerSessions[], filter: SessionListFilter) {
+  return filteredComputers(computers, filter).some(
+    ({ profiles = [], moreProfiles = false }) =>
+      moreProfiles || profiles.some(name => name !== DEFAULT_PROFILE)
+  );
 }
 
 /** Only cached rows on the selected computers can explain a filter mismatch while offline. */
@@ -192,6 +228,45 @@ function NoMatch({
           label={m.mobile_list_clear_filters({}, { locale })}
           variant="secondary"
           onPress={onClearFilter}
+        />
+      }
+    />
+  );
+}
+
+/** The shelf has no agent on the computers and the profile in view. */
+function NoAgent({ onShowAll }: { onShowAll(): void }) {
+  const locale = useLocale();
+  return (
+    <EmptyState
+      icon={Bot}
+      title={m.mobile_list_no_always_on_agents({}, { locale })}
+      className="flex-1"
+      actions={
+        <Button
+          label={m.mobile_list_show_all_sessions({}, { locale })}
+          variant="secondary"
+          onPress={onShowAll}
+        />
+      }
+    />
+  );
+}
+
+/** Every session belongs to a profile that the list leaves out. */
+function OtherProfiles({ onShowAll }: { onShowAll(): void }) {
+  const locale = useLocale();
+  return (
+    <EmptyState
+      icon={MessagesSquare}
+      title={m.mobile_list_no_default_profile_sessions({}, { locale })}
+      description={m.mobile_list_sessions_in_other_profiles({}, { locale })}
+      className="flex-1"
+      actions={
+        <Button
+          label={m.mobile_list_show_all_profiles({}, { locale })}
+          variant="secondary"
+          onPress={onShowAll}
         />
       }
     />

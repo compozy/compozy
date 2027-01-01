@@ -1,17 +1,17 @@
 // Per-message typed facts, peer builders and deep-equality checks for the agent message index.
 // Cached per message object so a streaming delta to the live message only parses that one message.
 
-import { CLARIFY_EVENT_TYPE, isAgentEventPayload } from "@compozy/client-core";
-import { getLocale } from "@compozy/i18n";
-
+import { isRecord } from "../internal/records";
+import { CLARIFY_EVENT_TYPE } from "../interactions/clarify-event";
+import { isAgentEventPayload } from "../messages/message-parts";
 import type { AgentMessagePeer, AgentMessageSourceMessage } from "./agent-message-types";
 import {
   isRuntimeActivityEvent,
   isSessionErrorEvent,
   isSilentTranscriptMarker,
   isTranscriptMarkerEvent,
+  MCP_RELOADED_EVENT_TYPE,
 } from "./runtime-activity-notice";
-import { MCP_RELOADED_EVENT_TYPE } from "./session-mcp-reload-event";
 import {
   isOperatorPrompt,
   sessionMessageMetadata,
@@ -33,7 +33,7 @@ import type {
   SessionTimelineToolPart,
 } from "./session-timeline-parts";
 import type { SessionTurnOutcomes } from "./session-turn-outcomes";
-import { isRecord, partTurnId, stringField, toTimelineParts } from "./timeline-message-parts";
+import { partTurnId, stringField, toTimelineParts } from "./timeline-message-parts";
 
 export interface SentPartFact {
   part: SessionSentMessagePart;
@@ -166,7 +166,7 @@ function isInvisibleEventPart(part: SessionTimelineDataPart): boolean {
   if (!isAgentEventPayload(data)) return false;
   if (data.type === "runtime_progress") return true;
   if (data.type === CLARIFY_EVENT_TYPE || data.type === MCP_RELOADED_EVENT_TYPE) return false;
-  if (isTranscriptMarkerEvent(data)) return isSilentTranscriptMarker(data, getLocale());
+  if (isTranscriptMarkerEvent(data)) return isSilentTranscriptMarker(data);
   if (isSessionErrorEvent(data) || isRuntimeActivityEvent(data)) return false;
   return true;
 }

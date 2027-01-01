@@ -24,6 +24,8 @@ export interface SessionSnapshot {
   /** What happened to the last prompt, for a short time. */
   feedback: SendFeedback | null;
   loadingOlder: boolean;
+  /** The last read of an older page got no answer. */
+  olderFailed: boolean;
   /** The first message of the session is loaded. */
   atStart: boolean;
   stopping: boolean;
@@ -39,6 +41,7 @@ export const FIRST_SNAPSHOT: SessionSnapshot = {
   queued: [],
   feedback: null,
   loadingOlder: false,
+  olderFailed: false,
   atStart: false,
   stopping: false,
 };

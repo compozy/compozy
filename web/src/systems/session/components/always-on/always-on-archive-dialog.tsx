@@ -1,3 +1,4 @@
+import { alwaysOnInstanceRef } from "@compozy/client-core/always-on";
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -12,7 +13,6 @@ import {
   alwaysOnArchiveDialogStore,
   closeAlwaysOnArchiveDialog,
 } from "../../hooks/use-always-on-archive-dialog";
-import { alwaysOnInstanceRef } from "../../lib/always-on-session-view";
 import { invalidateSessionMutationQueries } from "../../lib/session-query-invalidation";
 
 /** Confirmation dialog for archiving an always-on agent from a Session List row or Kanban card. */

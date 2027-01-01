@@ -1,12 +1,19 @@
 import { CLARIFY_EVENT_TYPE, isAgentEventPayload } from "@compozy/client-core";
-import { type Locale, getLocale } from "@compozy/i18n";
 import {
   isInterruptedState,
+  isRuntimeActivityEvent,
+  isSessionErrorEvent,
+  isSilentTranscriptMarker,
+  isTranscriptMarkerEvent,
+  MCP_RELOADED_EVENT_TYPE,
+  type SessionTimelineDataPart,
   type SessionTimelinePart,
   type SessionTimelineReasoningPart,
   type SessionTimelineToolPart,
-  type SessionTimelineDataPart,
-} from "@/systems/session/lib/session-timeline-parts";
+  type SessionTurnOutcomes,
+  type SteerProvenanceIndex,
+} from "@compozy/client-core/transcript";
+import { type Locale, getLocale } from "@compozy/i18n";
 export {
   isInterruptedState,
   type SessionTimelinePart,
@@ -15,20 +22,10 @@ export {
   type SessionTimelineToolPart,
   type SessionTimelineDataPart,
   type SessionTimelineWorkingPart,
-} from "@/systems/session/lib/session-timeline-parts";
+} from "@compozy/client-core/transcript";
 // Pure transcript projection. Reasoning and tools share a same-turn work
 // segment; text, visible events, and deliberate terminal interactions bound it.
 // Persisted parts are never changed by presentation grouping.
-
-import type { SessionTurnOutcomes } from "@/systems/session/lib/session-turn-outcomes";
-import type { SteerProvenanceIndex } from "@/systems/session/lib/steer-provenance";
-import { MCP_RELOADED_EVENT_TYPE } from "@/systems/session/lib/session-mcp-reload-event";
-import {
-  isRuntimeActivityEvent,
-  isSessionErrorEvent,
-  isSilentTranscriptMarker,
-  isTranscriptMarkerEvent,
-} from "@/systems/session/lib/runtime-activity-notice";
 
 import { foldSettledTurns } from "./session-timeline-fold";
 import type { SessionWorkGroupAnchor } from "./session-timeline-group-identity";
@@ -150,8 +147,7 @@ function deriveSessionRowsCore(
     cards.flow,
     part =>
       part.kind === "data" &&
-      (isProgressTick(part, locale) ||
-        (isSessionMessageDataPart(part) && !isSessionMessagePart(part)))
+      (isProgressTick(part) || (isSessionMessageDataPart(part) && !isSessionMessagePart(part)))
   );
   const separated = new Set([...owned.boundaries, ...sent.boundaries, ...allowed.boundaries]);
   const rows = attachComponents(
@@ -277,7 +273,7 @@ function deriveBaseRows(
 ): SessionRow[] {
   const rows: SessionRow[] = [];
   const usedWorkGroupIds = new Set<string>();
-  const activeTail = activeTurnTail(parts, options.activeTurnId, locale);
+  const activeTail = activeTurnTail(parts, options.activeTurnId);
   let workCluster: SessionWorkEntry[] = [];
   let markerCluster: SessionTimelineDataPart[] = [];
   let markerKey: string | null = null;
@@ -305,7 +301,7 @@ function deriveBaseRows(
   for (const part of parts) {
     if (boundaries.has(part)) separated = true;
     if (operatorBoundaries.has(part)) operatorSeparated = true;
-    if (part.kind === "data" && isProgressTick(part, locale)) continue;
+    if (part.kind === "data" && isProgressTick(part)) continue;
     const joinsProse = !separated;
     const joinsMarkers = !operatorSeparated;
     separated = false;
@@ -404,14 +400,14 @@ function deriveBaseRows(
 // is what the reader sees: markers, errors, decision asks and runtime warnings.
 // Goal metadata attributes every event in a Goal turn; it does not make an
 // otherwise hidden receipt visible. The message owns the Goal prompt header.
-function isProgressTick(part: SessionTimelineDataPart, locale: Locale): boolean {
+function isProgressTick(part: SessionTimelineDataPart): boolean {
   if (part.name !== "data-compozy-event") return false;
   const data = part.data;
   if (!isAgentEventPayload(data)) return false;
   if (data.type === "runtime_progress") return true;
   if (data.type === CLARIFY_EVENT_TYPE) return false;
   if (data.type === MCP_RELOADED_EVENT_TYPE) return false;
-  if (isTranscriptMarkerEvent(data)) return isSilentTranscriptMarker(data, locale);
+  if (isTranscriptMarkerEvent(data)) return isSilentTranscriptMarker(data);
   if (isSessionErrorEvent(data)) return false;
   if (isRuntimeActivityEvent(data)) return false;
   return true;
@@ -459,13 +455,12 @@ export function dataRowFromCluster(parts: SessionTimelineDataPart[]): SessionDat
 /** The last visible part identifies the active cluster even when a receipt ends it. */
 function activeTurnTail(
   parts: readonly SessionTimelinePart[],
-  activeTurnId: string | undefined,
-  locale: Locale
+  activeTurnId: string | undefined
 ): SessionTimelinePart | undefined {
   if (!activeTurnId) return undefined;
   for (let index = parts.length - 1; index >= 0; index -= 1) {
     const part = parts[index]!;
-    if (part.kind === "working" || (part.kind === "data" && isProgressTick(part, locale))) continue;
+    if (part.kind === "working" || (part.kind === "data" && isProgressTick(part))) continue;
     return part.turnId === activeTurnId ? part : undefined;
   }
   return undefined;

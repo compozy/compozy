@@ -6,15 +6,16 @@
 // A part with no tool call in the flow is its own row. Agent-origin parts
 // belong to their `openui` fence and draw nothing here.
 
-import {
-  sessionComponentPart,
-  type SessionComponentPart,
-} from "@/systems/session/lib/component-part";
 import type {
   SessionTimelineDataPart,
   SessionTimelinePart,
   SessionTimelineToolPart,
-} from "@/systems/session/lib/session-timeline-parts";
+} from "@compozy/client-core/transcript";
+
+import {
+  sessionComponentPart,
+  type SessionComponentPart,
+} from "@/systems/session/lib/component-part";
 
 import type {
   SessionComponentRow,

@@ -1,6 +1,5 @@
+import { deriveTurnOutcomes } from "@compozy/client-core/transcript";
 import { describe, expect, it } from "vitest";
-
-import { deriveTurnOutcomes } from "../session-turn-outcomes";
 
 // Suite: turn outcomes across the loaded thread (task_07 US-022, US-027).
 // Invariant: a turn's end is read from the daemon's own records wherever they

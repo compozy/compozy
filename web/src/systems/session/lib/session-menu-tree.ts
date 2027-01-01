@@ -1,4 +1,5 @@
 import type { SessionAgentLabelOf } from "@compozy/client-core";
+import { isAlwaysOnSession } from "@compozy/client-core/always-on";
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 /**
@@ -13,7 +14,6 @@ import { ArrowRight, Clipboard, CopyPlus, FolderInput, GitBranch, Link2 } from "
 import { tidyMenuTree, type MenuTreeNode } from "@compozy/ui";
 
 import type { SessionFolderPayload, SessionPayload } from "../types";
-import { isAlwaysOnSession } from "./always-on-session-view";
 import {
   alwaysOnSessionMenuTree,
   sessionSeenNodes,

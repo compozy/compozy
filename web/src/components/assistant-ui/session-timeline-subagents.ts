@@ -8,16 +8,16 @@
 //   parent flow and render inside that card;
 // - adjacent cards of one turn form one group.
 
+import {
+  isRecord,
+  type SessionTimelineDataPart,
+  type SessionTimelinePart,
+  stringField,
+} from "@compozy/client-core/transcript";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_chat";
 import type { SubagentView } from "@/systems/session/components/subagents/types";
 import type { SubagentRoster } from "@/systems/session/lib/subagent-roster";
-import { isRecord, stringField } from "@/systems/session/lib/timeline-message-parts";
-
-import type {
-  SessionTimelineDataPart,
-  SessionTimelinePart,
-} from "@/systems/session/lib/session-timeline-parts";
 
 import type { SessionSubagentRow } from "./session-timeline.logic";
 

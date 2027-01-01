@@ -7,7 +7,7 @@ import type {
   SessionTimelineReasoningPart,
   SessionTimelineTextPart,
   SessionTimelineToolPart,
-} from "@/systems/session/lib/session-timeline-parts";
+} from "@compozy/client-core/transcript";
 
 import type { SessionToolGroupSummary } from "./session-timeline-summary";
 

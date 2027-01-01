@@ -1,3 +1,11 @@
+import {
+  type AgentMessageIndex,
+  type AgentMessageItem,
+  type AgentMessageMark,
+  type AgentMessageSection,
+  toTimelineParts,
+  transcriptRowKey,
+} from "@compozy/client-core/transcript";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
   AssistantRuntimeProvider,
@@ -113,7 +121,6 @@ import { normalizeTranscriptMessages } from "@/systems/session/lib/message-schem
 import { sessionSubagentRosterOptions } from "@/systems/session/lib/subagent-query-options";
 import { sessionKeys } from "@/systems/session/lib/query-keys";
 import { toThreadMessageLikes } from "@/systems/session/lib/session-thread-repository";
-import { toTimelineParts } from "@/systems/session/lib/timeline-message-parts";
 import { SessionActiveTurnContext } from "@/systems/session/lib/session-turn-outcomes-context-value";
 import type { SubagentRoster } from "@/systems/session/lib/subagent-roster";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
@@ -129,13 +136,6 @@ import {
   type SessionWindowDrawerStore,
 } from "@/systems/session/contexts/session-window-drawer-store";
 import { useTranscriptPageWindow } from "@/systems/session/hooks/use-transcript-page-window";
-import {
-  transcriptRowKey,
-  type AgentMessageIndex,
-  type AgentMessageItem,
-  type AgentMessageMark,
-  type AgentMessageSection,
-} from "@/systems/session/lib/agent-message-types";
 import type { SessionTranscriptData } from "@/systems/session/lib/session-transcript-query";
 import { SessionNativeSubagentActivity } from "../session-native-subagent-activity";
 import { SessionTranscriptThreadProvider } from "@/systems/session/lib/session-transcript-thread-context";

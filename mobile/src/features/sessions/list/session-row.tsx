@@ -22,24 +22,35 @@ import {
   Text,
   type TextTone,
 } from "@/components/ui";
-import { SessionAgentFace } from "@/features/agents/session-agent-face";
+import { SessionAgentFace, useAgentName } from "@/features/agents/session-agent-face";
 import { cn } from "@/lib/cn";
 import { pluralForm } from "@/lib/plural";
 
 import type { ChildBranch } from "./session-list-items";
 import { sessionMenu, sessionSwipes, type SessionAction } from "./session-menu";
-import { faceState, rowView, type RowDetail, type RowView } from "./session-row-model";
+import {
+  agentFaceState,
+  faceState,
+  rowView,
+  type RowDetail,
+  type RowView,
+} from "./session-row-model";
 import { SessionRowSwipe } from "./session-row-swipe";
 import type { ListedSession } from "./session-threads";
 
 const DETAIL_TONE: Record<RowDetail["tone"], TextTone> = {
   attention: "attn",
   failed: "destructive",
+  warning: "warning",
+  working: "brand",
   model: "secondary",
   quiet: "muted",
 };
 
 const FOLD = { duration: 180, easing: Easing.bezier(0.4, 0, 0.2, 1) } as const;
+const MODEL_SHRINK = { flexShrink: 1 } as const;
+/** The project gives way first. The state of the session is the last to shorten. */
+const STATE_SHRINK = { flexShrink: 0.25 } as const;
 const TOGGLE_SLOP = { top: 11, bottom: 11, left: 12, right: 16 } as const;
 
 /** Name of the screen reader action that folds a thread. The other names are session actions. */
@@ -75,7 +86,8 @@ export function SessionRow({
   const locale = useLocale();
   const { session, staleLabel } = row;
   const live = staleLabel === null;
-  const view = rowView(row, { child, branch, now, locale });
+  const agentName = useAgentName({ ...row.ref, agentName: row.agent ? session.agent_name : "" });
+  const view = rowView(row, { child, branch, now, locale, agentName });
   const menu = sessionMenu(session, live, locale);
   const act = (action: SessionAction) => onAction?.(action, row);
 
@@ -103,32 +115,117 @@ export function SessionRow({
         {child && (
           <View className="absolute -top-1.5 left-[21px] h-6 w-3.5 rounded-bl-md border-b-[1.5px] border-l-[1.5px] border-line" />
         )}
-        <View className={cn("items-center pt-[5px]", child ? "w-[34px]" : "w-[42px]")}>
-          <StateGlyph state={view.glyph} size={14} halo={view.needsYou} />
-        </View>
+        <StateCell row={row} view={view} child={child} />
         <View className="min-w-0 flex-1">
-          <View className="flex-row items-baseline gap-2.5">
-            <Text
-              variant="item"
-              weight={view.needsYou ? "medium" : "normal"}
-              tone={live ? (view.needsYou ? "strong" : "default") : "muted"}
-              numberOfLines={1}
-              className="flex-1"
-            >
-              {view.title}
-            </Text>
-            <Text variant="caption" tone="muted" tabular>
-              {view.time}
-            </Text>
-          </View>
+          <TitleLine view={view} live={live} />
           <View className="mt-0.5 flex-row items-center gap-[7px]">
-            <RowFacts row={row} view={view} live={live} />
+            {row.agent ? (
+              <AgentFacts view={view} />
+            ) : (
+              <RowFacts row={row} view={view} live={live} />
+            )}
             {branch && <FoldToggle branch={branch} live={live} onPress={onToggle} />}
           </View>
           <RowChips view={view} />
         </View>
       </Pressable>
     </SessionRowSwipe>
+  );
+}
+
+function StateCell({ row, view, child }: { row: ListedSession; view: RowView; child: boolean }) {
+  if (row.agent) return <AgentCell row={row} child={child} />;
+  return (
+    <View className={cn("items-center pt-[5px]", child ? "w-[34px]" : "w-[42px]")}>
+      <StateGlyph state={view.glyph} size={14} halo={view.needsYou} />
+    </View>
+  );
+}
+
+/** What the row is, then its time. The count of an agent that waits takes the place of the time. */
+function TitleLine({ view, live }: { view: RowView; live: boolean }) {
+  return (
+    <View className="flex-row items-baseline gap-2.5">
+      <Text
+        variant="item"
+        weight={view.needsYou ? "medium" : "normal"}
+        tone={live ? (view.needsYou ? "strong" : "default") : "muted"}
+        numberOfLines={1}
+        className="flex-1"
+      >
+        {view.title}
+      </Text>
+      {view.attentionCount > 0 ? (
+        <AttentionCount count={view.attentionCount} />
+      ) : (
+        <Text variant="caption" tone="muted" tabular>
+          {view.time}
+        </Text>
+      )}
+    </View>
+  );
+}
+
+/** The face of an always-on agent shows its state in the place of the glyph. */
+function AgentCell({ row, child }: { row: ListedSession; child: boolean }) {
+  const { ref, session, staleLabel } = row;
+  return (
+    <View
+      className={cn(
+        "items-center self-start pt-1.5",
+        child ? "w-[34px]" : "w-[42px]",
+        staleLabel !== null && "opacity-60"
+      )}
+    >
+      <SessionAgentFace
+        computerId={ref.computerId}
+        workspaceId={ref.workspaceId}
+        agentName={session.agent_name}
+        size={child ? 22 : 28}
+        state={agentFaceState(row)}
+        decorative
+      />
+    </View>
+  );
+}
+
+/** How many things wait for the user on one agent. */
+export function AttentionCount({ count }: { count: number }) {
+  return (
+    <View className="min-h-[18px] min-w-[18px] items-center justify-center rounded-pill bg-attn px-[5px]">
+      <Text variant="count" tone="inverse" tabular>
+        {count > 99 ? "99+" : count}
+      </Text>
+    </View>
+  );
+}
+
+/** The project, the state of the always-on agent in words, then the title of its session. */
+function AgentFacts({ view }: { view: RowView }) {
+  const { project, detail, notes, subtitle } = view;
+  return (
+    <>
+      {project && (
+        <Text variant="meta" tone="muted" numberOfLines={1} className="shrink">
+          {project}
+        </Text>
+      )}
+      <Text
+        variant="meta"
+        tone={DETAIL_TONE[detail.tone]}
+        weight={detail.tone === "warning" || detail.tone === "failed" ? "medium" : "normal"}
+        numberOfLines={1}
+        style={STATE_SHRINK}
+      >
+        {[detail.text, ...notes].join(" · ")}
+      </Text>
+      {/* It takes only the room that is left, so the state of the agent stays whole. */}
+      {subtitle && (
+        <Text variant="meta" tone="subtle" numberOfLines={1} className="min-w-0 flex-1">
+          {subtitle}
+        </Text>
+      )}
+    </>
   );
 }
 
@@ -159,8 +256,7 @@ function RowFacts({ row, view, live }: { row: ListedSession; view: RowView; live
         tone={DETAIL_TONE[detail.tone]}
         weight={detail.tone === "attention" ? "medium" : "normal"}
         numberOfLines={1}
-        // The project gives way first. The state of the session is the last to shorten.
-        style={{ flexShrink: detail.tone === "model" ? 1 : 0.25 }}
+        style={detail.tone === "model" ? MODEL_SHRINK : STATE_SHRINK}
       >
         {[detail.text, ...notes].join(" · ")}
       </Text>

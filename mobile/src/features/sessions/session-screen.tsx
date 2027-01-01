@@ -13,6 +13,7 @@ import { Button, EmptyState, Skeleton, Text, useAnnouncement } from "@/component
 import type { SessionRef } from "@/data/sessions";
 import { useThemeColor } from "@/theme/use-theme-color";
 
+import type { TalkTarget } from "./agent-messages/talk-target";
 import { Composer, type ComposerProps } from "./composer/composer";
 import { SessionHeader, type SessionHeaderProps } from "./session-header";
 import type { LoadAttachment } from "./transcript/attachment-thumbnail";
@@ -57,6 +58,8 @@ export interface SessionScreenProps {
   forkDisabled?: boolean;
   /** Absent while the computer does not answer. */
   onOpenChanges?(): void;
+  /** Opens the messages between agents as one conversation, at one message. */
+  onOpenTalk?(target: TalkTarget): void;
   /** The session that this one was forked from. */
   origin?: SessionTranscriptProps["origin"];
   loadAttachment: LoadAttachment;
@@ -149,6 +152,7 @@ function SessionBody(props: Omit<SessionScreenProps, "header"> & { session: Sess
               onFork: props.onFork,
               forkDisabled: props.forkDisabled,
               onOpenChanges: props.onOpenChanges,
+              onOpenTalk: props.onOpenTalk,
             })}
           </View>
           {props.passwords}

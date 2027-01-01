@@ -1,4 +1,4 @@
-import { createThreadStableValue } from "./thread-stable-value";
+import { createThreadStableValue } from "@compozy/client-core/transcript";
 
 export interface ThreadMessageLike {
   role?: string;

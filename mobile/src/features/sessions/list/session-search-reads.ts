@@ -5,10 +5,11 @@ import { labelKey } from "./session-label-groups";
 import {
   NO_LABEL,
   UNGROUPED,
+  chosenProfile,
   facetChoice,
-  filterCount,
   filteredComputers,
   isLabelFacet,
+  narrows,
   usedFacets,
   type FacetChoice,
   type FilterFacet,
@@ -91,8 +92,11 @@ function queryOn(
   text: string
 ): SessionListQuery | null {
   const labels: LabelQuery = { labelIds: [], excludedLabelIds: [], withoutLabelGroupIds: [] };
+  // Each profile has its own labels, so the computer refuses them in a read of every profile. The
+  // phone then filters the answers by itself.
+  const asksLabels = chosenProfile(filter) !== null;
   for (const [facet, choice] of usedFacets(filter)) {
-    if (isLabelFacet(facet) && !addLabels(labels, entry, facet, choice)) return null;
+    if (asksLabels && isLabelFacet(facet) && !addLabels(labels, entry, facet, choice)) return null;
   }
   const project = facetChoice(filter, "project");
   const ids = projectIds(entry, project.values);
@@ -109,7 +113,7 @@ function queryOn(
     labelIds: orNone(labels.labelIds),
     excludedLabelIds: orNone(labels.excludedLabelIds),
     withoutLabelGroupIds: orNone(labels.withoutLabelGroupIds),
-    unlabeled: filter.unlabeled || undefined,
+    unlabeled: (asksLabels && filter.unlabeled) || undefined,
     automation: filter.automation || undefined,
   };
 }
@@ -126,8 +130,8 @@ export function searchReads(
   order: ThreadOrder
 ): SearchRead[] {
   const text = search.trim();
-  const onComputer = facetChoice(filter, "computer").values.length > 0 ? 1 : 0;
-  if (!text && filterCount(filter) === onComputer) return [];
+  if (!text && !filter.automation && !narrows(filter)) return [];
+  const profile = chosenProfile(filter);
   // These reads also find sessions that the list itself leaves out.
   const wider = text !== "" || filter.automation || facetChoice(filter, "type").values.length > 0;
   return filteredComputers(computers, filter).flatMap(entry => {
@@ -135,6 +139,7 @@ export function searchReads(
     const query = queryOn(entry, filter, text);
     if (!query) return [];
     const { id } = entry.computer.computer;
-    return [{ computerId: id, order: listOrderOn(entry.labelCatalog, order), query }];
+    const listOrder = listOrderOn(entry.labelCatalog, order, profile);
+    return [{ computerId: id, profile, order: listOrder, query }];
   });
 }

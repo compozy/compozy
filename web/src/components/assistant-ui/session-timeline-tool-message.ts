@@ -1,5 +1,6 @@
 import { resolveToolResult } from "@compozy/client-core";
-import { toolMetadata } from "@/systems/session/lib/message-part-metadata";
+import { toolMetadata } from "@compozy/client-core/transcript";
+
 import { type UIMessage } from "@/systems/session";
 
 import type { SessionTimelineToolPart } from "./session-timeline.logic";

@@ -1,3 +1,4 @@
+import type { SessionMoveCapture } from "@compozy/client-core/transcript";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_moves";
 import { useLocale } from "@compozy/i18n/react";
@@ -24,7 +25,6 @@ import {
 } from "@/systems/computers/components/step-progress-list";
 
 import {
-  type SessionMoveCapture,
   type SessionMoveComputer,
   type SessionMoveNote,
   type SessionMovePermissionWarning,

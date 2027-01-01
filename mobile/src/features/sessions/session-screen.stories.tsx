@@ -5,6 +5,7 @@ import {
   type TranscriptEntry,
 } from "@compozy/client-core";
 import type { Locale } from "@compozy/i18n";
+import { session_status_count_needs_you_one } from "@compozy/i18n/messages/session_status";
 import { useLocale } from "@compozy/i18n/react";
 import type { Meta, StoryObj } from "@storybook/react-native";
 import { useState } from "react";
@@ -13,6 +14,12 @@ import { View } from "react-native";
 import { fixtureImageUri } from "@/data/fixture-image";
 import { createFixtureNeedsYou } from "@/data/fixture-needs-you";
 import { fixturePermission, fixtureQuestion, fixtureStudioSessions } from "@/data/fixture-sessions";
+import { createFixtureDataSource } from "@/data/fixture-data-source";
+import { DataSourceProvider } from "@/data/data-source-context";
+import {
+  fixtureAgentTalkTranscript,
+  fixtureReportTranscript,
+} from "@/data/fixture-transcript-events";
 import {
   fixtureFailedTranscript,
   fixtureImageTranscript,
@@ -201,6 +208,15 @@ function StoryScreen({ title, agentName, signal, waitingOn, state, ...props }: S
   );
 }
 
+function MarksScreen(props: StoryArgs) {
+  const [source] = useState(() => createFixtureDataSource({ signedIn: true, latencyMs: 0 }));
+  return (
+    <DataSourceProvider value={source}>
+      <StoryScreen {...props} />
+    </DataSourceProvider>
+  );
+}
+
 const meta = {
   title: "Screens/Session",
   args: {
@@ -216,6 +232,7 @@ const meta = {
     onQuote: noop,
     onFork: noop,
     onOpenChanges: noop,
+    onOpenTalk: noop,
     loadAttachment: async () => ({ uri: fixtureImageUri }),
   },
   parameters: { gallery: "screen" },
@@ -313,6 +330,27 @@ export const Forked: Story = {
     title: "Partner replay analysis, second try",
     origin: { text: "Forked from Partner replay analysis", onOpen: noop },
   },
+};
+
+/** An always-on session shows its agent, and not the title of the session. */
+export const AlwaysOnAgent: Story = {
+  args: {
+    title: "Merge Gate",
+    agentName: "merge-gate",
+    signal: locale => ({
+      glyph: "attention",
+      tone: "warning",
+      needsYou: true,
+      label: session_status_count_needs_you_one({ count: 1 }, { locale }),
+    }),
+    state: ready(fixtureReportTranscript),
+  },
+};
+
+/** The messages between agents stay behind marks. A mark takes the names from the computer. */
+export const AgentMarks: Story = {
+  args: { state: ready(fixtureAgentTalkTranscript) },
+  render: args => <MarksScreen {...args} />,
 };
 
 export const NewSession: Story = {

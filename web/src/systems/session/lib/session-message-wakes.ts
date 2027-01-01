@@ -1,11 +1,12 @@
-import { type Locale } from "@compozy/i18n";
-import * as m from "@compozy/i18n/messages/transcript_status";
 import {
+  isRecord,
   sessionMessageMetadata,
   sessionMonitorWakeMeta,
   sessionReplyMeta,
-} from "./session-message-payload";
-import { isRecord, stringField } from "./timeline-message-parts";
+  stringField,
+} from "@compozy/client-core/transcript";
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/transcript_status";
 
 export interface SessionChildWake {
   sessionId: string;

@@ -45,8 +45,16 @@ export interface SectionHeaderItem {
   open: boolean | null;
 }
 
+/** The faces of the always-on agents of a section, in one row that scrolls. */
+export interface AgentStripItem {
+  kind: "agents";
+  key: string;
+  rows: ListedSession[];
+}
+
 export type SessionListItem =
   | SectionHeaderItem
+  | AgentStripItem
   | {
       kind: "session";
       key: string;
@@ -81,7 +89,10 @@ export function sessionListItems(
     const content = (): SessionListItem[] =>
       section.sections.length > 0
         ? sessionListItems(section.sections, folds, searching)
-        : section.threads.flatMap(thread => threadItems(thread, section, folds));
+        : [
+            ...agentItems(section, folds),
+            ...section.threads.flatMap(thread => threadItems(thread, section, folds)),
+          ];
     if (section.title === null) return content();
     const header: SectionHeaderItem = {
       kind: "header",
@@ -91,6 +102,25 @@ export function sessionListItems(
     };
     return open ? [header, ...content()] : [header];
   });
+}
+
+/** The always-on agents above the rows of their section: a strip, or a drawer that starts closed. */
+function agentItems({ agents }: SessionSection, folds: SessionFolds): SessionListItem[] {
+  if (!agents) return [];
+  const { placement, section } = agents;
+  if (placement === "strip") {
+    const rows = section.threads.map(({ root }) => root);
+    // A face cannot open the sessions below its agent, so these threads also keep their row.
+    const parents = section.threads.filter(({ children }) => children.length > 0);
+    return [
+      { kind: "agents", key: `strip:${section.key}`, rows },
+      ...parents.flatMap(thread => threadItems(thread, section, folds)),
+    ];
+  }
+  const open = folds.open.get(section.key) ?? folds.depth === "expanded";
+  const header: SectionHeaderItem = { kind: "header", key: `header:${section.key}`, section, open };
+  if (!open) return [header];
+  return [header, ...section.threads.flatMap(thread => threadItems(thread, section, folds))];
 }
 
 function threadItems(

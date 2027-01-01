@@ -8,34 +8,27 @@ import {
   isCompactionItemData,
   isSessionReportData,
 } from "@compozy/client-core";
-import { getLocale, type Locale } from "@compozy/i18n";
-
-import type {
-  AgentMessageRow,
-  AgentMessageSourceMessage,
-  AgentMessageSteerReceipt,
-} from "@/systems/session/lib/agent-message-types";
 import {
+  type AgentMessageRow,
+  type AgentMessageSourceMessage,
+  type AgentMessageSteerReceipt,
+  emptySteerProvenance,
   isFileMutationUnverifiedEvent,
-  isSessionErrorEvent,
-} from "@/systems/session/lib/runtime-activity-notice";
-import { MCP_RELOADED_EVENT_TYPE } from "@/systems/session/lib/session-mcp-reload-event";
-import {
   isOperatorPrompt,
+  isRecord,
+  isSessionErrorEvent,
+  MCP_RELOADED_EVENT_TYPE,
   sessionMessageOrigin,
-  sessionSendKey,
-  sessionSentMessagePart,
-} from "@/systems/session/lib/session-message-payload";
-import {
   sessionMessageReplyIndex,
   type SessionMessageReplyIndex,
-} from "@/systems/session/lib/session-message-replies";
-import { sessionMessageWake } from "@/systems/session/lib/session-message-wakes";
-import {
-  emptySteerProvenance,
+  sessionSendKey,
+  sessionSentMessagePart,
   type SteerProvenanceIndex,
-} from "@/systems/session/lib/steer-provenance";
-import { isRecord, stringField } from "@/systems/session/lib/timeline-message-parts";
+  stringField,
+} from "@compozy/client-core/transcript";
+import { getLocale, type Locale } from "@compozy/i18n";
+
+import { sessionMessageWake } from "@/systems/session/lib/session-message-wakes";
 
 import { derivedAssistantRowsForIndex } from "./session-agent-message-parts";
 import type { ExpiredInteractionsMap } from "./session-assistant-message.logic";

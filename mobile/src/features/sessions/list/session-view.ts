@@ -1,14 +1,19 @@
 import type { SessionLabelCatalog } from "@/data/session-actions";
 import { SESSION_SORTS, type SessionListOrder, type SessionSort } from "@/data/sessions";
 
+import { DEFAULT_PROFILE } from "./session-profiles";
+
 /** `status` is the grouping of the phone: Needs you, Working, and Recent. */
 export const SESSION_GROUPINGS = ["none", "project", "profile", "status"] as const;
 export const COMPUTER_LAYOUTS = ["together", "separate"] as const;
+/** Where the list puts the always-on agents, as on the desktop. */
+export const ALWAYS_ON_PLACEMENTS = ["inline", "strip", "drawer"] as const;
 /** `groups` opens the groups and folds the threads, as "Expand groups" of the desktop does. */
 export const FOLD_DEPTHS = ["groups", "expanded", "collapsed"] as const;
 
 export type SessionGrouping = (typeof SESSION_GROUPINGS)[number];
 export type ComputerLayout = (typeof COMPUTER_LAYOUTS)[number];
+export type AlwaysOnPlacement = (typeof ALWAYS_ON_PLACEMENTS)[number];
 export type FoldDepth = (typeof FOLD_DEPTHS)[number];
 
 /** How the list shows the sessions. The phone keeps it, and the desktop has its own. */
@@ -20,6 +25,7 @@ export interface SessionView {
   /** Key of the label group that groups the list. It takes the place of `groupBy`. */
   labelGroup: string | null;
   computers: ComputerLayout;
+  alwaysOn: AlwaysOnPlacement;
   folds: FoldDepth;
 }
 
@@ -30,6 +36,7 @@ export const DEFAULT_VIEW: SessionView = {
   groupBy: "project",
   labelGroup: null,
   computers: "separate",
+  alwaysOn: "inline",
   folds: "groups",
 };
 
@@ -59,6 +66,7 @@ export function parseView(text: string | undefined): SessionView {
     groupBy: oneOf(SESSION_GROUPINGS, view.groupBy, DEFAULT_VIEW.groupBy),
     labelGroup: textOrNull(view.labelGroup),
     computers: oneOf(COMPUTER_LAYOUTS, view.computers, DEFAULT_VIEW.computers),
+    alwaysOn: oneOf(ALWAYS_ON_PLACEMENTS, view.alwaysOn, DEFAULT_VIEW.alwaysOn),
     folds: oneOf(FOLD_DEPTHS, view.folds, DEFAULT_VIEW.folds),
   };
 }
@@ -77,13 +85,15 @@ export const labelGroupIdOn = (
 
 /**
  * The order that one computer reads its pages in. A computer without the label group has nothing to
- * sort by it, so its sessions keep the second key of that order: the newest first.
+ * sort by it, so its sessions keep the second key of that order: the newest first. The catalog has
+ * the groups of the default profile, and the computer refuses them for another profile or for all.
  */
 export function listOrderOn(
   catalog: SessionLabelCatalog | null | undefined,
-  { sort, labelSort }: Pick<SessionView, "sort" | "labelSort">
+  { sort, labelSort }: Pick<SessionView, "sort" | "labelSort">,
+  profile: string | null
 ): SessionListOrder {
   if (labelSort === null) return { sort };
-  const labelGroupId = labelGroupIdOn(catalog, labelSort);
+  const labelGroupId = profile === DEFAULT_PROFILE ? labelGroupIdOn(catalog, labelSort) : undefined;
   return labelGroupId ? { labelGroupId } : { sort: "created" };
 }

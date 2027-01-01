@@ -1,4 +1,17 @@
 import { useAuiState } from "@assistant-ui/react";
+import {
+  isRecord,
+  type SessionMessageReplyIndex,
+  sessionPromptMessageText,
+  sessionReplyKey,
+  sessionSendKey,
+  type SessionSentCallState,
+  sessionSentMessagePart,
+  type SessionSentMessagePart,
+  sessionSentPeer,
+  type SessionTimelineToolPart,
+  stringField,
+} from "@compozy/client-core/transcript";
 import { use } from "react";
 
 import { AgentMessageMark } from "@/systems/session/components/agent-messages/agent-message-mark";
@@ -13,21 +26,7 @@ import { SessionMessageReplyTo } from "@/systems/session/components/session-mess
 import { useSessionSentTarget } from "@/systems/session/hooks/use-session-sent-target";
 import { useSessionMessageOpen } from "@/systems/session/components/session-messages/use-session-message-open";
 import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-session-runtime-render-context";
-import {
-  sessionPromptMessageText,
-  sessionSendKey,
-  sessionSentMessagePart,
-  type SessionSentCallState,
-  type SessionSentMessagePart,
-} from "@/systems/session/lib/session-message-payload";
-import {
-  sessionReplyKey,
-  sessionSentPeer,
-  type SessionMessageReplyIndex,
-} from "@/systems/session/lib/session-message-replies";
-import type { SessionTimelineToolPart } from "@/systems/session/lib/session-timeline-parts";
 import { SessionMessageReplyIndexContext } from "@/systems/session/lib/session-transcript-thread-context-value";
-import { isRecord, stringField } from "@/systems/session/lib/timeline-message-parts";
 
 import type { SessionSentMessageRow } from "./session-timeline-rows";
 

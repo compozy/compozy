@@ -8,6 +8,7 @@ import { ActivityIndicator, View } from "react-native";
 import type { SessionRef } from "@/data/sessions";
 import { useThemeColor } from "@/theme/use-theme-color";
 
+import type { TalkTarget } from "../agent-messages/talk-target";
 import { ActivityLine } from "./activity-line";
 import type { LoadAttachment } from "./attachment-thumbnail";
 import { DividerLine } from "./divider-line";
@@ -47,6 +48,8 @@ export interface SessionTranscriptProps {
   forkDisabled?: boolean;
   /** Opens the changes of the session. */
   onOpenChanges?(): void;
+  /** Opens the messages between agents as one conversation, at one message. */
+  onOpenTalk?(target: TalkTarget): void;
 }
 
 type Item = TranscriptRow | { kind: "outgoing"; key: string; prompt: OutgoingPrompt };
@@ -66,6 +69,7 @@ const LINES: ReadonlySet<Item["kind"]> = new Set([
   "subagents",
   "turn-end",
   "receipt",
+  "mark",
 ]);
 
 function rowSpacing(item: Item, previous: Item | undefined): string {
@@ -97,6 +101,7 @@ export function SessionTranscript({
   onFork,
   forkDisabled = false,
   onOpenChanges,
+  onOpenTalk,
 }: SessionTranscriptProps) {
   const locale = useLocale();
   const list = useRef<LegendListRef>(null);
@@ -151,6 +156,7 @@ export function SessionTranscript({
       onFork,
       forkDisabled: working || forkDisabled,
       onOpenChanges,
+      onOpenTalk,
     }),
     [
       open,
@@ -163,6 +169,7 @@ export function SessionTranscript({
       working,
       forkDisabled,
       onOpenChanges,
+      onOpenTalk,
     ]
   );
 

@@ -4,6 +4,7 @@ import {
   NO_FILTER,
   NO_LABEL,
   isLabelFacet,
+  isScopeFacet,
   parseModelValue,
   type SessionListFilter,
   type FilterFacet,
@@ -32,6 +33,7 @@ function validKeys(value: unknown): value is string[] {
 function validFacet(facet: string): facet is FilterFacet {
   return (
     facet === "computer" ||
+    facet === "profile" ||
     facet === "type" ||
     facet === "model" ||
     facet === "project" ||
@@ -55,7 +57,7 @@ export function parseFilter(text: string | undefined): SessionListFilter {
     if ((match !== "is" && match !== "is_not") || !validKeys(values)) return NO_FILTER;
     const unique = new Set(values);
     if (unique.size !== values.length) return NO_FILTER;
-    if (facet === "computer") {
+    if (isScopeFacet(facet)) {
       if (match !== "is" || values.length !== 1) return NO_FILTER;
     } else if (facet === "type") {
       if (!values.every(value => SESSION_KINDS.some(kind => kind === value))) return NO_FILTER;

@@ -1,10 +1,9 @@
 // Resolves the up-to-6 visible session faces for one agent message mark through `useSessionLabel`.
 
+import type { AgentMessageMarkFaceSummary } from "@compozy/client-core/transcript";
+
 import { useSessionLabel } from "../../session-messages/use-session-label";
-import type {
-  AgentMessageMarkFaceItem,
-  AgentMessageMarkFaceSummary,
-} from "../agent-message-mark-summary";
+import type { AgentMessageMarkFaceItem } from "../agent-message-mark-summary";
 
 const EMPTY_LABEL_INPUT = {
   sessionId: "",

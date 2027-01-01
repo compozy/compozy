@@ -1,3 +1,4 @@
+import { toTimelineParts } from "@compozy/client-core/transcript";
 import * as m from "@compozy/i18n/messages/web_chat";
 import { useLocale } from "@compozy/i18n/react";
 import type { ThreadMessage } from "@assistant-ui/react";
@@ -6,7 +7,6 @@ import { useEffect } from "react";
 import { useSelector, useStore } from "@xstate/store-react";
 import { Button } from "@compozy/ui";
 import { useSessionTranscriptThreadState } from "@/systems/session/hooks/use-session-transcript-thread-messages";
-import { toTimelineParts } from "@/systems/session/lib/timeline-message-parts";
 import { SessionThreadReadOnlyProvider } from "./session-thread-read-only-provider";
 import { TimelineRowContext, timelineRowLogic } from "./hooks/use-timeline-row-context";
 import { subagentPartData } from "./session-timeline-subagents";

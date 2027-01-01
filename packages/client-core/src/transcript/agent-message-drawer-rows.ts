@@ -2,14 +2,14 @@
 // Pure over the index: computes sticky moment deduplication, 4-minute continuation grouping,
 // and whether each item shows a recorded question box or an inferred context line.
 
-import { contextOf } from "@/systems/session/lib/agent-message-index";
+import { contextOf } from "./agent-message-queries";
 import type {
   AgentMessageIndex,
   AgentMessageItem,
   AgentMessageMoment,
   AgentMessagePeer,
   TranscriptRowKey,
-} from "@/systems/session/lib/agent-message-types";
+} from "./agent-message-types";
 
 export const CONTINUATION_WINDOW_MS = 4 * 60_000;
 export const OLDER_ROW_KEY = "agent-messages-older";

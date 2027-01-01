@@ -4,6 +4,7 @@
 // `Needs you` | `Pinned` top tabs suppress `Needs you` under `Sort by: Attention first` and
 // deduplicate lower rows per row; batch verbs refuse `Later`, `Stop`, and `Archive` for active always-on mains.
 // Owning layer: lib (systems/session/lib).
+import type { SessionInstanceSummaryPayload } from "@compozy/client-core/always-on";
 import { describe, expect, it } from "vitest";
 
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
@@ -13,11 +14,7 @@ import { SessionApiError, throwSessionRequestError } from "../../adapters/sessio
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import { primarySessionFixture } from "../../mocks/fixtures";
 import type { SessionPayload } from "../../types";
-import {
-  alwaysOnBoardStatusPill,
-  alwaysOnRowSummary,
-  type SessionInstanceSummaryPayload,
-} from "../always-on-session-view";
+import { alwaysOnBoardStatusPill, alwaysOnRowSummary } from "../always-on-session-view";
 import { batchSkipReason } from "../session-batch-eligibility";
 import { projectSessionGroups, withInstanceProjectGroups } from "../session-list-groups";
 import {

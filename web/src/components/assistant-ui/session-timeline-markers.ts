@@ -6,14 +6,17 @@
 // so only same-kind neighbors merge.
 
 import {
+  type AgentEventPayload,
   CLARIFY_EVENT_TYPE,
   isAgentEventPayload,
-  type AgentEventPayload,
 } from "@compozy/client-core";
-import { MCP_RELOADED_EVENT_TYPE } from "@/systems/session/lib/session-mcp-reload-event";
-import { isQuotaMarkerKind } from "@/systems/session/lib/session-quota-marker";
-import { sessionMessageOrigin } from "@/systems/session/lib/session-message-payload";
-import type { SteerProvenance, SteerProvenanceIndex } from "@/systems/session/lib/steer-provenance";
+import {
+  isQuotaMarkerKind,
+  MCP_RELOADED_EVENT_TYPE,
+  sessionMessageOrigin,
+  type SteerProvenance,
+  type SteerProvenanceIndex,
+} from "@compozy/client-core/transcript";
 
 import type { SessionTimelineDataPart } from "./session-timeline.logic";
 

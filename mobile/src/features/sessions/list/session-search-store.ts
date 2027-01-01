@@ -13,6 +13,8 @@ export const SEARCH_DELAY_MS = 250;
 
 export interface SearchRead {
   computerId: string;
+  /** The profile to look in. Null looks in every profile. */
+  profile: string | null;
   order: SessionListOrder;
   query: SessionListQuery;
 }
@@ -61,14 +63,17 @@ export class SessionSearchStore {
     const key = JSON.stringify(reads);
     if (key === this.key) return;
     this.clearTimer();
+    const sameProfile = reads[0]?.profile === this.reads[0]?.profile;
     this.key = key;
     this.reads = reads;
     if (reads.length === 0) {
       this.publish(IDLE);
       return;
     }
-    // The old answers stay until the new ones arrive. The screen filters them by the new words.
-    this.publish({ ...this.snapshot, searching: true, loadingMore: false });
+    // The old answers stay until the new ones arrive. The screen filters them by the new words, but
+    // not by profile.
+    const { matches } = sameProfile ? this.snapshot : IDLE;
+    this.publish({ matches, searching: true, loadingMore: false });
     this.timer = setTimeout(() => {
       this.timer = null;
       void this.readFirst(key);
@@ -118,7 +123,7 @@ export class SessionSearchStore {
   }
 
   private async page(
-    { computerId, order, query }: SearchRead,
+    { computerId, profile, order, query }: SearchRead,
     cursor: string | null
   ): Promise<ComputerMatches | null> {
     try {
@@ -128,6 +133,7 @@ export class SessionSearchStore {
         nextCursor,
       } = await this.api.list(computerId, {
         cursor,
+        profile: profile ?? undefined,
         order,
         query,
       });

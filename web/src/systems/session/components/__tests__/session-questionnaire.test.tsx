@@ -5,6 +5,13 @@
 // the same drafts.
 // Owning layer: component (systems/session/components) over the real query, store and right region.
 import type { ThreadMessage } from "@assistant-ui/react";
+import {
+  agentMessageIndex,
+  type AgentMessageIndex,
+  itemOfRow,
+  steerProvenanceForMessages,
+  transcriptRowKey,
+} from "@compozy/client-core/transcript";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -41,13 +48,7 @@ import {
   sessionWindowDrawerLogic,
   type SessionWindowDrawerStore,
 } from "@/systems/session/contexts/session-window-drawer-store";
-import { agentMessageIndex, itemOfRow } from "@/systems/session/lib/agent-message-index";
-import {
-  type AgentMessageIndex,
-  transcriptRowKey,
-} from "@/systems/session/lib/agent-message-types";
 import { toReadonlyThreadMessages } from "@/systems/session/lib/session-thread-repository";
-import { steerProvenanceForMessages } from "@/systems/session/lib/steer-provenance-cache";
 import { SessionQuestionsPanelContext } from "@/systems/session/lib/session-questions-panel-context";
 import { SessionTranscriptThreadProvider } from "@/systems/session/lib/session-transcript-thread-context";
 import {
@@ -138,7 +139,7 @@ function buildTalkTranscript(
   { startLoaded = true }: { startLoaded?: boolean } = {}
 ): { messages: ThreadMessage[]; agentIndex: AgentMessageIndex } {
   const messages = toReadonlyThreadMessages(rawMessages, "en");
-  const provenance = steerProvenanceForMessages(messages, "en");
+  const provenance = steerProvenanceForMessages(messages);
   const rowsOf = createAgentMessageRows(messages, {
     locale: "en",
     provenance,

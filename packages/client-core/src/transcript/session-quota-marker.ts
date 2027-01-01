@@ -1,4 +1,5 @@
-import type { TranscriptMarkerPayload } from "../types";
+import { isRecord } from "../internal/records";
+import type { TranscriptMarkerPayload } from "./payloads";
 
 const QUOTA_WAIT_MARKER = "transcript_marker.provider_quota_wait";
 const NOT_SENT_MARKER = "transcript_marker.prompt_not_sent";
@@ -52,10 +53,6 @@ export function isVisibleQuotaMarker(marker: TranscriptMarkerPayload | null | un
 interface ThreadMessageLike {
   role?: string;
   content?: unknown;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 const NO_TURNS: ReadonlySet<string> = new Set();

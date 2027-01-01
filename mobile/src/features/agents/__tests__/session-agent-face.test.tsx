@@ -10,6 +10,7 @@ import type { CompozyDataSource } from "@/data/data-source";
 import { DataSourceProvider } from "@/data/data-source-context";
 import { createFixtureDataSource } from "@/data/fixture-data-source";
 import { fixtureComputersByStatus } from "@/data/fixtures";
+import { createMemoryStore } from "@/data/key-value-store";
 import type { SessionOptions } from "@/data/sessions";
 import type { ComputerSnapshot } from "@/data/types";
 
@@ -57,7 +58,7 @@ afterEach(() => jest.restoreAllMocks());
 /** Lets the answer of a read reach the store. */
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
-function setup() {
+function setup(storage = createMemoryStore()) {
   let state: ComputersListState = { status: "loading" };
   const computerListeners = new Set<() => void>();
   const options = jest.fn(async (_computerId: string, _workspaceId?: string) =>
@@ -71,7 +72,8 @@ function setup() {
         computerListeners.add(listener);
         return () => computerListeners.delete(listener);
       },
-    }
+    },
+    storage
   );
   /** One update of the computers, as their poller sends every few seconds. */
   const update = async (...snapshots: ComputerSnapshot[]) => {
@@ -80,8 +82,8 @@ function setup() {
     await settle();
   };
   /** One visible face of a project. */
-  const show = (computerId: string, workspaceId = PLATFORM) =>
-    store.watch(computerId, workspaceId, () => undefined);
+  const show = (computerId: string, workspaceId = PLATFORM, agentName?: string) =>
+    store.watch(computerId, workspaceId, () => undefined, agentName);
   const face = (agentName: string, workspaceId = PLATFORM) =>
     store.appearance(STUDIO, workspaceId, agentName);
   return { store, options, update, show, face };
@@ -192,6 +194,67 @@ describe("AgentFacesStore", () => {
     await update(online);
     expect(options).toHaveBeenCalledTimes(3);
     expect(face("analyst")).toEqual(emoji("🦊"));
+  });
+
+  it("Should keep the name and the face of a shown agent after a restart without the computer", async () => {
+    const storage = createMemoryStore();
+    const first = setup(storage);
+    const { agents, projects } = answer({ analyst: "🦊", ledger: "📒", guard: "🛡️" });
+    const named = agents.map(agent =>
+      agent.name === "guard" ? { ...agent, displayName: "Night guard" } : agent
+    );
+    first.options.mockResolvedValue({ projects, agents: named });
+    first.show(STUDIO, PLATFORM, "guard");
+    await first.update(online);
+    first.show(STUDIO, PLATFORM, "analyst");
+
+    const next = setup(storage);
+    next.show(STUDIO, PLATFORM, "guard");
+    await next.update(studioOffline);
+    expect(next.options).not.toHaveBeenCalled();
+    expect(next.store.displayName(STUDIO, PLATFORM, "guard")).toBe("Night guard");
+    expect(next.face("guard")).toMatchObject(emoji("🛡️"));
+    expect(next.face("analyst")).toMatchObject(emoji("🦊"));
+    // A name that only repeats the slug is no name, and an agent without a row is not saved.
+    expect(next.store.displayName(STUDIO, PLATFORM, "analyst")).toBeNull();
+    expect(next.face("ledger")).toBeNull();
+  });
+
+  it("Should not save the agents of an account again after its data is deleted", async () => {
+    const storage = createMemoryStore();
+    const first = setup(storage);
+    first.show(STUDIO, PLATFORM, "analyst");
+    first.show(STUDIO, STORE, "ledger");
+    await first.update(online);
+
+    // This run loads both projects from the storage and shows one of them.
+    const { store, options, update, show, face } = setup(storage);
+    let send: (options: SessionOptions) => void = () => undefined;
+    options.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          send = resolve;
+        })
+    );
+    show(STUDIO, PLATFORM, "analyst");
+    await update(online);
+    expect(face("analyst")).toMatchObject(emoji("🦊"));
+
+    store.reset();
+    const set = jest.spyOn(storage, "set");
+    expect(face("analyst")).toBeNull();
+    send(answer({ analyst: "🦊" }));
+    await settle();
+    expect(set).not.toHaveBeenCalled();
+    expect(face("analyst")).toBeNull();
+
+    // The next account reads its own agents, and only these go to the storage.
+    options.mockResolvedValue(answer({ analyst: "🐙" }));
+    await update(online);
+    expect(face("analyst")).toMatchObject(emoji("🐙"));
+    const next = setup(storage);
+    expect(next.face("analyst")).toMatchObject(emoji("🐙"));
+    expect(next.face("ledger", STORE)).toBeNull();
   });
 
   it("Should forget the faces of a computer that left the account", async () => {

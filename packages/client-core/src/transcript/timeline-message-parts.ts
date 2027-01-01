@@ -1,4 +1,4 @@
-import { toolMetadata } from "./message-part-metadata";
+import { isRecord } from "../internal/records";
 // Shared converter from an assistant-ui message to the pure `SessionTimelinePart[]`
 // the derive layer consumes. Extracted so both the render hook
 // (`use-assistant-message-timeline.ts`) and the virtualizer's per-row-kind size
@@ -6,10 +6,7 @@ import { toolMetadata } from "./message-part-metadata";
 // source of truth for how the runtime's part shapes map onto the row model.
 
 import { isInterruptedState, type SessionTimelinePart } from "./session-timeline-parts";
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+import { toolMetadata } from "./tool-metadata";
 
 export function stringField(record: Record<string, unknown>, key: string): string | undefined {
   const value = record[key];

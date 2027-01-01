@@ -1,3 +1,8 @@
+import {
+  sessionMoveArrivalKey,
+  type SessionMoveArrivalLine,
+  type SessionMoveCapture,
+} from "@compozy/client-core/transcript";
 import * as m from "@compozy/i18n/messages/session_moves";
 import { useLocale } from "@compozy/i18n/react";
 /**
@@ -18,17 +23,9 @@ import type { ReactNode } from "react";
 
 import { Button, HelpTip, Marker } from "@compozy/ui";
 
-import { sessionMoveArrivalKey } from "../lib/session-move-arrival";
 import { ComputerPlatformIcon } from "@/systems/computers/components/computer-platform-icon";
 
-import type {
-  SessionMoveArrivalLine,
-  SessionMoveCapture,
-  SessionMoveComputer,
-  SessionMoveWriter,
-} from "../lib/session-move-view";
-
-export type { SessionMoveArrivalLine } from "../lib/session-move-view";
+import type { SessionMoveComputer, SessionMoveWriter } from "../lib/session-move-view";
 
 export interface SessionMoveArrivalNoticeProps {
   /** The computer the session left, for example "MacBook". */

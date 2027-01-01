@@ -2,6 +2,7 @@
 // Invariant: a drawer or strip counts the non-archived instances of its scope (`""` is User) and
 // reports needs you over working over none; a paused agent waiting on the operator is needs you.
 // Owning layer: session lib; the instance list is plain fixture data.
+import { computerReadsAlwaysOnShelf } from "@compozy/client-core/always-on";
 import { describe, expect, it } from "vitest";
 
 import { agentInstanceFixture } from "@/systems/agent/mocks";
@@ -21,7 +22,6 @@ import {
   alwaysOnRemoteShelfInstances,
   alwaysOnShelfInstances,
   alwaysOnShelfSignal,
-  computerReadsAlwaysOnShelf,
   readableProfileNames,
 } from "../always-on-shelf";
 

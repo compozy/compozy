@@ -6,12 +6,16 @@ import { AppState, type AppStateStatus, type NativeEventSubscription } from "rea
 import { ComputerApiError, SUSPENDED_CODE } from "@/data/api-error";
 import { DataSourceProvider } from "@/data/data-source-context";
 import { createFixtureDataSource } from "@/data/fixture-data-source";
+import { fixtureAgentTalkTranscript } from "@/data/fixture-transcript-events";
 import { agentMessage, fixtureTranscript, textPart, userMessage } from "@/data/fixture-transcripts";
 import { diagnosticsText } from "@/features/diagnostics/last-error";
 
 import { SubagentsRow } from "../subagents-row";
 import type { SessionsApi } from "@/data/sessions";
+import { AgentMessageBubble } from "../../agent-messages/agent-message-bubble";
+import { conversationOf } from "../../agent-messages/conversation-rows";
 import { ComposerImageChip } from "../../composer/composer-image-chip";
+import { agentMessagesOf } from "../agent-messages";
 import { OutgoingMessage } from "../outgoing-message";
 import { transcriptRows, type TranscriptRow } from "../transcript-model";
 import { TranscriptPart, type TranscriptView } from "../transcript-part";
@@ -215,6 +219,78 @@ describe("a row that cannot draw", () => {
     expect(screen.getByText("The plan is complete.")).toBeOnTheScreen();
     expect(screen.queryByText("This part can't be shown on the phone.")).toBeNull();
     report.mockRestore();
+  });
+});
+
+describe("messages between agents", () => {
+  const session = { computerId: "cmp_studio", workspaceId: "ws_platform", sessionId: "ses_replay" };
+  const messages = fixtureAgentTalkTranscript.map(({ message }) => message);
+  const talk = agentMessagesOf(messages, { atStart: true, running: false });
+
+  it("names an always-on agent in the mark, and opens the conversation at the pressed message", async () => {
+    const source = createFixtureDataSource({ signedIn: true, latencyMs: 0 });
+    const user = userEvent.setup();
+    const onOpenTalk = jest.fn();
+    const mark = transcriptRows(fixtureAgentTalkTranscript, false, "en").find(
+      row => row.kind === "mark"
+    );
+    await render(
+      <DataSourceProvider value={source}>
+        <TranscriptPart
+          row={mark!}
+          view={{
+            isOpen: () => false,
+            toggle: jest.fn(),
+            session,
+            loadAttachment: async () => ({ uri: "" }),
+            forkDisabled: false,
+            onOpenTalk,
+          }}
+        />
+      </DataSourceProvider>
+    );
+    await act(async () => jest.advanceTimersByTimeAsync(100));
+
+    const [first] = talk.index.marks[0]?.itemKeys ?? [];
+    await user.press(
+      screen.getByRole("button", { name: "Agent messages with Ledger, Triage, 3 messages" })
+    );
+    expect(onOpenTalk).toHaveBeenLastCalledWith({ itemKey: first, ring: false });
+
+    await user.press(screen.getByRole("button", { name: "Ledger, 2 messages" }));
+    expect(onOpenTalk).toHaveBeenLastCalledWith({ itemKey: first, ring: true });
+  });
+
+  it("shows each message one time, and says which one did not leave", async () => {
+    const { rows, read } = conversationOf(talk, messages, false);
+    const source = createFixtureDataSource({ signedIn: true, latencyMs: 0 });
+    await render(
+      <DataSourceProvider value={source}>
+        {rows
+          .map(row => read(row, "en"))
+          .map(
+            row =>
+              row.kind === "message" && (
+                <AgentMessageBubble
+                  key={row.key}
+                  row={row}
+                  self={{ session, agentName: "claude", label: "Claude", ink: null }}
+                  ring={false}
+                  loadAttachment={async () => ({ uri: "" })}
+                  onTarget={jest.fn()}
+                />
+              )
+          )}
+      </DataSourceProvider>
+    );
+    await act(async () => jest.advanceTimersByTimeAsync(100));
+
+    expect(rows.filter(row => row.kind === "item")).toHaveLength(talk.index.itemByKey.size);
+    expect(screen.getByText("Could not send")).toBeOnTheScreen();
+    expect(screen.getByText("The session no longer exists.")).toBeOnTheScreen();
+    expect(
+      screen.getAllByText("One more late capture arrived from Norte Pagos at 14:08.")
+    ).toHaveLength(1);
   });
 });
 

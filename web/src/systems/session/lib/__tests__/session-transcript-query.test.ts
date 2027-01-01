@@ -1,8 +1,9 @@
 import { applyTranscriptDelta } from "@compozy/client-core";
+import { isOperatorPrompt } from "@compozy/client-core/transcript";
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_tools";
 import { swarmAndOperatorTranscript } from "../../mocks/session-message-transcripts";
-import { extensionMessageSource, isOperatorPrompt } from "../session-message-payload";
+import { extensionMessageSource } from "../extension-message-source";
 import { describe, expect, it } from "vitest";
 
 import { flattenTranscriptMessages, type SessionTranscriptData } from "../session-transcript-query";

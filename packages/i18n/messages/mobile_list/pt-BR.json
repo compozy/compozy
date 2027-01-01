@@ -179,5 +179,16 @@
     "mobile_list_below_failed": "uma sessão filha falhou",
     "mobile_list_below_working": "uma sessão filha está trabalhando",
     "mobile_list_pull_request": "Pull request {number}",
-    "mobile_list_later_scheduled": "“{title}” para com tudo o que executa até {date} ou até você trazê-la de volta."
+    "mobile_list_later_scheduled": "“{title}” para com tudo o que executa até {date} ou até você trazê-la de volta.",
+    "mobile_list_all_profiles": "Todos os perfis",
+    "mobile_list_always_on_agents": "Agentes sempre ativos",
+    "mobile_list_always_on_agent": "Agente sempre ativo",
+    "mobile_list_only_always_on_agents": "Mostrar só agentes sempre ativos",
+    "mobile_list_show_all_sessions": "Mostrar todas as sessões",
+    "mobile_list_show_all_profiles": "Mostrar todos os perfis",
+    "mobile_list_no_always_on_agents": "Nenhum agente sempre ativo",
+    "mobile_list_no_default_profile_sessions": "Nenhuma sessão no perfil padrão",
+    "mobile_list_sessions_in_other_profiles": "Seus computadores têm sessões em outros perfis.",
+    "mobile_list_later": "Mais tarde",
+    "mobile_list_archived_sessions": "Arquivadas"
 }

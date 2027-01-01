@@ -3,6 +3,8 @@
  * MacBook, the session "Fix flaky checkout spec" and what its move carries. Shared by the
  * session-machine-handoff prototypes and the views' stories.
  */
+import type { SessionMoveCapture } from "@compozy/client-core/transcript";
+
 import type { StepProgressItem } from "@/systems/computers/components/step-progress-list";
 import {
   COMPUTERS_PRO,
@@ -15,7 +17,6 @@ import type { SessionDeriveCommittedChildModel } from "../hooks/use-session-deri
 import type { SessionDerivePreviewView } from "../lib/session-derive-view";
 import type {
   MoveChild,
-  SessionMoveCapture,
   SessionMoveComputer,
   SessionMoveIgnoredFacts,
   SessionMoveNote,

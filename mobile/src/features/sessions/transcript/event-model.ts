@@ -1,14 +1,11 @@
 import {
   clarifyAnsweredItems,
-  deliveryCheckAlert,
   isAgentEventPayload,
   isClarifyEventData,
   isCompactionItemData,
-  isDeliveryCheckPayload,
   parseClarifyEvent,
   parseProviderFailure,
   type AgentEventPayload,
-  type DeliveryCheckAlert,
 } from "@compozy/client-core";
 import type { Locale } from "@compozy/i18n";
 import { mobile_composer_worktree_missing } from "@compozy/i18n/messages/mobile_composer";
@@ -18,9 +15,9 @@ import * as transcript from "@compozy/i18n/messages/transcript";
 import { missingWorktreeError, providerNeedsLogin } from "@/data/api-error";
 import type { TranscriptMessagePart } from "@/data/sessions";
 
-import { countText, type CountMessages, type Message } from "./messages";
+import type { Message } from "./messages";
 import type { SteerNote, SteerStatus, TranscriptRow } from "./transcript-rows";
-import { asRecord, firstText, instantOf, isRecord, textOf } from "./values";
+import { asRecord, instantOf, textOf } from "./values";
 
 /** Where a row is read: on which computer, and in which language. */
 export interface Place {
@@ -335,55 +332,4 @@ export function compactionRow(data: unknown, key: string, locale: Locale): Trans
       return { ...line, tone: "default", text, detail: textOf(data.summary) };
     }
   }
-}
-
-const PROPOSALS: CountMessages = {
-  one: m.mobile_transcript_proposals_one,
-  other: m.mobile_transcript_proposals_other,
-};
-
-const DELIVERY_ALERTS: Record<DeliveryCheckAlert, { title: Message; text: Message }> = {
-  needs_you: {
-    title: m.mobile_transcript_delivery_needs_you_title,
-    text: m.mobile_transcript_delivery_needs_you_body,
-  },
-  blocked: {
-    title: m.mobile_transcript_delivery_blocked_title,
-    text: m.mobile_transcript_delivery_blocked_body,
-  },
-};
-
-/** The check of a finished turn. Null when the turn asks nothing of the user. */
-function deliveryRow(payload: unknown, key: string, locale: Locale): TranscriptRow | null {
-  const alert = deliveryCheckAlert(payload);
-  if (!alert) return null;
-  const { title, text } = DELIVERY_ALERTS[alert];
-  return {
-    kind: "report",
-    key,
-    title: title({}, { locale }),
-    text: text({}, { locale }),
-    proposals: [],
-  };
-}
-
-/** The report of an always-on agent. The phone shows it, and the computer keeps its choices. */
-export function reportRow(data: unknown, key: string, locale: Locale): TranscriptRow | null {
-  if (!isRecord(data) || typeof data.report_id !== "string") return null;
-  const payload = asRecord(data.payload);
-  if (isDeliveryCheckPayload(payload)) return deliveryRow(payload, key, locale);
-  const summary = asRecord(payload.summary);
-  const proposals = (Array.isArray(payload.proposals) ? payload.proposals : [])
-    .filter(isRecord)
-    .flatMap(item => {
-      const title = textOf(item.title);
-      return title ? [{ title, text: textOf(item.body) ?? "" }] : [];
-    });
-  const text = textOf(summary.body) ?? firstText(payload, "detail", "reason") ?? "";
-  const title =
-    textOf(summary.title) ??
-    (proposals.length > 0
-      ? countText(PROPOSALS, proposals.length, locale)
-      : m.mobile_transcript_report({}, { locale }));
-  return text || proposals.length > 0 ? { kind: "report", key, title, text, proposals } : null;
 }

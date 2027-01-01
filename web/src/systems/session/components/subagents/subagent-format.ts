@@ -1,8 +1,8 @@
+import { markdownLineToPlainText } from "@compozy/client-core/transcript";
 import * as statusCopy from "@compozy/i18n/messages/session_status";
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_subagents";
 import type { StateGlyphState } from "@compozy/ui";
-import { markdownLineToPlainText } from "../../lib/markdown-plain-text";
 import { quotaWaitWord } from "../../lib/session-quota-wait";
 import {
   subagentCountLabel,

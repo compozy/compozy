@@ -1,8 +1,9 @@
 import {
-  type ToolEntryRevision,
-  resolveToolResult,
   flattenTranscriptEntries,
+  resolveToolResult,
+  type ToolEntryRevision,
 } from "@compozy/client-core";
+import { isRecord } from "@compozy/client-core/transcript";
 import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { queryOptions, type Query, type QueryClient } from "@tanstack/react-query";
@@ -16,7 +17,6 @@ import { sessionKeys } from "./query-keys";
 import { sessionQueryEntry } from "./session-query-policy";
 import { toolPartSequence, type SessionTranscriptData } from "./session-transcript-query";
 import { toolPartResult } from "./tool-part-error";
-import { isRecord } from "./timeline-message-parts";
 
 /** An old daemon, or one that has not announced the feature yet, keeps inline results. */
 export function transcriptToolMode(

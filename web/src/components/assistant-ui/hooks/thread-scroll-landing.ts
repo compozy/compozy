@@ -8,8 +8,9 @@
  * owner's keyboard-gesture detection.
  */
 
+import type { TranscriptRowKey } from "@compozy/client-core/transcript";
+
 import { scrollsVertically } from "@/lib/scroll-owner";
-import type { TranscriptRowKey } from "@/systems/session/lib/agent-message-types";
 
 import type { NavigationKeyTarget } from "../timeline-scroll-anchoring";
 

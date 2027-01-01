@@ -4,19 +4,21 @@ import { useLocalSearchParams } from "expo-router";
 import { SessionLabelsSheet } from "@/features/sessions/list/session-labels-sheet";
 import {
   sessionRefOf,
-  type SessionRouteParams,
+  type TitledRouteParams,
 } from "@/features/sessions/list/session-sheet-routes";
+import { useRouteTitle } from "@/features/sessions/list/use-route-title";
 import { useSessionLabels } from "@/features/sessions/list/use-session-labels";
 import { untitledSession } from "@/features/sessions/session-status";
 
 /** "Labels" of one session. */
 export default function SessionLabelsRoute() {
   const locale = useLocale();
-  const params = useLocalSearchParams<SessionRouteParams & { title?: string }>();
+  const params = useLocalSearchParams<TitledRouteParams>();
+  const title = useRouteTitle(params);
   const { state, busy, failure, toggle, retry } = useSessionLabels(sessionRefOf(params));
   return (
     <SessionLabelsSheet
-      title={params.title ?? untitledSession(locale)}
+      title={title ?? untitledSession(locale)}
       state={state}
       busy={busy}
       failure={failure}

@@ -5,16 +5,21 @@ import { toComputerApiError } from "@/data/api-error";
 import type { CompozyDataSource } from "@/data/data-source";
 import type { SessionAgentOption, SessionsApi } from "@/data/sessions";
 
+import {
+  savedIdentities,
+  saveIdentities,
+  type AgentIdentity,
+  type Identities,
+  type IdentityStorage,
+} from "./agent-identity-cache";
 import { deriveComputerStatus } from "../computers/computer-status";
 import type { ComputersListState } from "../computers/computers-list";
 import { computersStoreFor } from "../computers/use-computers";
 
-type Faces = ReadonlyMap<string, AgentAppearance>;
-
 /** The reads that one computer answers at a time. A slow computer does not hold the others. */
 const MAX_READS = 2;
 
-const NO_FACES: Faces = new Map();
+const NO_AGENTS: Identities = new Map();
 
 interface WorkspaceFaces {
   computerId: string;
@@ -24,8 +29,10 @@ interface WorkspaceFaces {
    * computers update, so a computer that gives no answer is not asked in a loop.
    */
   state: "queued" | "reading" | "read" | "due";
-  /** The last answer. It stays while the computer is offline. */
-  faces: Faces;
+  /** The last answer. It stays while the computer is offline, and after a restart. */
+  agents: Identities;
+  /** The agents that a screen showed. Only these stay on the phone. */
+  shown: Set<string>;
   /** One for each visible face. */
   listeners: Set<() => void>;
 }
@@ -42,23 +49,36 @@ const entryKey = (computerId: string, workspaceId: string) => `${computerId}\n${
  * The saved face of every visible agent, with one read for each workspace of a computer, because a
  * workspace can replace a global agent. A workspace is read when its first face shows, when its
  * computer comes online, and when the app returns to the foreground. A read that got no answer runs
- * again after the next update of the computers.
+ * again after the next update of the computers. The storage keeps the faces and the names that showed,
+ * so the same agents have them before their computer answers.
  */
 export class AgentFacesStore {
   private readonly entries = new Map<string, WorkspaceFaces>();
   private online: ReadonlySet<string> = new Set();
   private watchers = 0;
   private stopListening: (() => void) | null = null;
+  private saved: Map<string, Identities> | null = null;
 
   constructor(
     private readonly sessions: Pick<SessionsApi, "options">,
-    private readonly computers: ComputersSource
+    private readonly computers: ComputersSource,
+    private readonly storage?: IdentityStorage
   ) {}
 
   /** Follows the faces of one workspace while one of them shows. */
-  watch(computerId: string, workspaceId: string, listener: () => void): () => void {
-    const { listeners } = this.entry(computerId, workspaceId);
+  watch(
+    computerId: string,
+    workspaceId: string,
+    listener: () => void,
+    agentName?: string
+  ): () => void {
+    const entry = this.entry(computerId, workspaceId);
+    const { listeners, shown } = entry;
     listeners.add(listener);
+    if (agentName && !shown.has(agentName)) {
+      shown.add(agentName);
+      if (entry.agents.has(agentName)) this.save(entry);
+    }
     this.watchers += 1;
     if (this.watchers === 1) this.start();
     else this.readNext();
@@ -74,18 +94,36 @@ export class AgentFacesStore {
    * its object, so a read renders only the faces that changed.
    */
   appearance(computerId: string, workspaceId: string, agentName: string): AgentAppearance | null {
-    return this.entries.get(entryKey(computerId, workspaceId))?.faces.get(agentName) ?? null;
+    return this.entry(computerId, workspaceId).agents.get(agentName)?.appearance ?? null;
+  }
+
+  /** The name that the user gave the agent, or null when the phone does not know one. */
+  displayName(computerId: string, workspaceId: string, agentName: string): string | null {
+    return this.entry(computerId, workspaceId).agents.get(agentName)?.displayName ?? null;
+  }
+
+  /**
+   * Sign-out: no face or name of this account stays in memory, and a read in progress keeps none.
+   * The next computers start the reads again.
+   */
+  reset(): void {
+    this.saved = new Map();
+    this.online = new Set();
+    for (const [key, entry] of this.entries) this.forget(key, entry);
   }
 
   private entry(computerId: string, workspaceId: string): WorkspaceFaces {
     const key = entryKey(computerId, workspaceId);
     const known = this.entries.get(key);
     if (known) return known;
+    if (this.storage) this.saved ??= savedIdentities(this.storage);
+    const agents = this.saved?.get(key) ?? NO_AGENTS;
     const entry: WorkspaceFaces = {
       computerId,
       workspaceId,
       state: "queued",
-      faces: NO_FACES,
+      agents,
+      shown: new Set(agents.keys()),
       listeners: new Set(),
     };
     this.entries.set(key, entry);
@@ -139,12 +177,13 @@ export class AgentFacesStore {
 
   /** The faces of another account go away with its computers. A late answer finds a new entry. */
   private forget(key: string, entry: WorkspaceFaces) {
+    this.saved?.delete(key);
     if (entry.listeners.size === 0) {
       this.entries.delete(key);
       return;
     }
-    this.entries.set(key, { ...entry, state: "queued", faces: NO_FACES });
-    if (entry.faces.size > 0) notify(entry);
+    this.entries.set(key, { ...entry, state: "queued", agents: NO_AGENTS });
+    if (entry.agents.size > 0) notify(entry);
   }
 
   private readNext() {
@@ -162,6 +201,13 @@ export class AgentFacesStore {
     }
   }
 
+  private save({ computerId, workspaceId, agents, shown }: WorkspaceFaces) {
+    if (!this.storage || !this.saved) return;
+    const kept = new Map([...agents].filter(([name]) => shown.has(name)));
+    this.saved.set(entryKey(computerId, workspaceId), kept);
+    saveIdentities(this.storage, this.saved);
+  }
+
   private async read(entry: WorkspaceFaces): Promise<void> {
     const { computerId, workspaceId } = entry;
     entry.state = "reading";
@@ -169,7 +215,8 @@ export class AgentFacesStore {
       const { agents } = await this.sessions.options(computerId, workspaceId);
       entry.state = "read";
       if (this.entries.get(entryKey(computerId, workspaceId)) !== entry) return;
-      entry.faces = savedFaces(agents, entry.faces);
+      entry.agents = identitiesOf(agents, entry.agents);
+      this.save(entry);
       notify(entry);
     } catch (error) {
       // A refusal does not change with a repeat. The next connection asks again.
@@ -184,14 +231,19 @@ function notify({ listeners }: WorkspaceFaces) {
   for (const listener of listeners) listener();
 }
 
-function savedFaces(agents: readonly SessionAgentOption[], before: Faces): Faces {
-  const faces = new Map<string, AgentAppearance>();
-  for (const { name, appearance } of agents) {
-    if (!appearance) continue;
-    const known = before.get(name);
-    faces.set(name, known && sameAppearance(known, appearance) ? known : appearance);
-  }
-  return faces;
+function identitiesOf(agents: readonly SessionAgentOption[], before: Identities): Identities {
+  return new Map(
+    agents.map(({ name, appearance, displayName }): [string, AgentIdentity] => {
+      const known = before.get(name)?.appearance;
+      return [
+        name,
+        {
+          appearance: known && appearance && sameAppearance(known, appearance) ? known : appearance,
+          displayName: displayName && displayName !== name ? displayName : null,
+        },
+      ];
+    })
+  );
 }
 
 /** `parseAgentAppearance` always writes the fields in one order. */
@@ -201,12 +253,19 @@ function sameAppearance(a: AgentAppearance, b: AgentAppearance): boolean {
 
 const stores = new WeakMap<SessionsApi, AgentFacesStore>();
 
+/** Sign-out: the store does not write the agents of this account again. */
+export function forgetAgentFaces(api: SessionsApi): void {
+  stores.get(api)?.reset();
+}
+
 /** Every screen of a data source shares one store. */
 export function agentFacesStoreFor({
   sessions,
   computers,
-}: Pick<CompozyDataSource, "sessions" | "computers">): AgentFacesStore {
-  const store = stores.get(sessions) ?? new AgentFacesStore(sessions, computersStoreFor(computers));
+  storage,
+}: Pick<CompozyDataSource, "sessions" | "computers" | "storage">): AgentFacesStore {
+  const store =
+    stores.get(sessions) ?? new AgentFacesStore(sessions, computersStoreFor(computers), storage);
   stores.set(sessions, store);
   return store;
 }

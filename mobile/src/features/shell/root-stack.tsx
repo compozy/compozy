@@ -72,6 +72,15 @@ export function RootStack({ state, appOpen }: { state: SessionState; appOpen: bo
             headerBackTitle: m.mobile_shell_session({}, { locale }),
           }}
         />
+        {/* The screen names the agent when its session loads. */}
+        <Stack.Screen
+          name="session-messages"
+          options={{
+            headerShown: true,
+            title: "",
+            headerBackTitle: m.mobile_shell_session({}, { locale }),
+          }}
+        />
         <Stack.Screen name="new-session" options={sheet} />
         <Stack.Screen name="session-runtime" options={sheet} />
         <Stack.Screen name="session-actions" options={sheet} />

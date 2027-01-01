@@ -2,14 +2,18 @@ import { AppState, type NativeEventSubscription } from "react-native";
 
 import { ComputerApiError } from "@/data/api-error";
 import { fixtureLabelCatalog } from "@/data/fixture-session-details";
+import { fixtureAgentSession } from "@/data/fixture-always-on";
 import {
   fixtureCommands,
   fixtureHomeSessions,
   fixtureLabels,
+  fixtureManySessions,
+  fixtureSessionSummary,
   fixtureStudioSessions,
 } from "@/data/fixture-sessions";
-import { FIXTURE_NOW, fixtureComputersByStatus } from "@/data/fixtures";
+import { FIXTURE_NOW, fixtureComputersByStatus, minutesAgo } from "@/data/fixtures";
 import type {
+  CachedSessionList,
   SessionListChange,
   SessionsApi,
   SessionSummary,
@@ -17,6 +21,7 @@ import type {
 } from "@/data/sessions";
 import type { ComputerSnapshot } from "@/data/types";
 
+import type { ComputerSessions } from "../session-list-model";
 import { listedSessions } from "../session-threads";
 import { DEFAULT_VIEW } from "../session-view";
 import { SESSION_READS } from "../session-list-reader";
@@ -72,8 +77,13 @@ function setup(rows: SessionSummary[] = fixtureStudioSessions, cached = [offline
     label_ids: (find(sessionId).session_labels ?? []).map(({ id }) => id),
   }));
   const labelCatalog = jest.fn(async () => computer.catalog);
+  // The read for the names of the profiles has its own mock, so `list` has only the reads of rows.
+  const profiles = jest.fn<ReturnType<List>, []>(async () => ({
+    sessions: computer.rows,
+    nextCursor: null,
+  }));
   const api: Partial<SessionsApi> = {
-    list,
+    list: (id, options) => (options?.limit && !options.alwaysOn ? profiles() : list(id, options)),
     get,
     labels,
     writeCache,
@@ -93,21 +103,43 @@ function setup(rows: SessionSummary[] = fixtureStudioSessions, cached = [offline
   const draw = jest.fn();
   const stop = store.subscribe(draw);
   const hide = store.show();
+  /** The order of each list page that the store read. */
+  const orders = () =>
+    list.mock.calls.flatMap(([, options]) => (readsEveryProfile(options) ? [] : [options?.order]));
   /** The list pages and the single sessions that the store read since the last call. */
   const reads = () => {
-    const counts = { list: list.mock.calls.length, sessions: get.mock.calls.length };
+    const counts = { list: orders().length, sessions: get.mock.calls.length };
     list.mockClear();
     get.mockClear();
     return counts;
   };
-  return { store, stop, hide, draw, reads, computer, watches, list, labelCatalog, writeCache };
+  return {
+    store,
+    stop,
+    hide,
+    draw,
+    reads,
+    orders,
+    computer,
+    watches,
+    list,
+    labelCatalog,
+    writeCache,
+    profiles,
+  };
 }
 
-/** The loaded sessions of the first computer, as the list holds them. */
-function sessionsOf(store: SessionsListStore): SessionSummary[] {
+/** The first computer, as the list holds it. */
+function firstOf(store: SessionsListStore): ComputerSessions | undefined {
   const { list } = store.getSnapshot();
-  return list.status === "ready" ? (list.computers[0]?.sessions ?? []) : [];
+  return list.status === "ready" ? list.computers[0] : undefined;
 }
+
+const sessionsOf = (store: SessionsListStore) => firstOf(store)?.sessions ?? [];
+
+/** The read of the active sessions of every profile. It goes with each read of the list. */
+const readsEveryProfile = (options: Parameters<List>[1]) =>
+  Boolean(options?.active && !options.profile);
 
 const advance = (ms: number) => jest.advanceTimersByTimeAsync(ms);
 
@@ -425,8 +457,8 @@ describe("SessionsListStore", () => {
       page_3: { sessions: [third!], nextCursor: null },
     };
     let gone = "";
-    list.mockImplementation(async (_id, { pinned, active, cursor } = {}) => {
-      if (pinned || active) return { sessions: [], nextCursor: null };
+    list.mockImplementation(async (_id, { pinned, active, alwaysOn, cursor } = {}) => {
+      if (pinned || active || alwaysOn) return { sessions: [], nextCursor: null };
       if (cursor && cursor === gone) throw new ComputerApiError({ status: 400 });
       return pages[cursor ?? ""]!;
     });
@@ -437,7 +469,7 @@ describe("SessionsListStore", () => {
     list.mockClear();
     await store.loadMore(null);
     expect(list.mock.calls).toEqual([
-      [online.computer.id, { cursor: "page_2", order: { sort: "created" } }],
+      [online.computer.id, { profile: "default", cursor: "page_2", order: { sort: "created" } }],
     ]);
     expect(ids()).toEqual([first!.id, second!.id]);
 
@@ -636,6 +668,252 @@ describe("SessionsListStore", () => {
     stop();
   });
 
+  it("Should keep every always-on agent past the loaded pages, and in the cache", async () => {
+    const { store, stop, list, watches, writeCache } = setup();
+    const agents = Array.from({ length: 3 }, (_, index) =>
+      fixtureAgentSession({ id: `ses_agent_${index}`, agent_name: `agent-${index}` })
+    );
+    const recent = fixtureManySessions.slice(0, 50);
+    list.mockImplementation(async (_id, { pinned, active, alwaysOn, cursor } = {}) => {
+      if (pinned || active) return { sessions: [], nextCursor: null };
+      if (!alwaysOn) return { sessions: recent, nextCursor: "page_2" };
+      // A computer that ignores the filter answers with its other sessions too.
+      return cursor
+        ? { sessions: [agents[2]!], nextCursor: null }
+        : { sessions: [recent[0]!, agents[0]!, agents[1]!], nextCursor: "agents_2" };
+    });
+    store.setComputers(ready(online));
+    await advance(1_000);
+    const agentIds = agents.map(({ id }) => id);
+    expect(Object.keys(rowsOf(store))).toEqual(expect.arrayContaining(agentIds));
+    expect(sessionsOf(store)).toHaveLength(53);
+    const [saved] = writeCache.mock.calls.at(-1)! as unknown as [CachedSessionList[]];
+    expect(saved[0]!.sessions.map(({ id }) => id)).toEqual(expect.arrayContaining(agentIds));
+
+    // The agent got a proposal. Only a read of the list has the new state.
+    agents[2] = fixtureAgentSession(
+      { id: "ses_agent_2", agent_name: "agent-2" },
+      { pending_proposals_count: 1 }
+    );
+    watches[0]!.onEvent({ ...changeOf(agents[2]), alwaysOn: true });
+    await advance(CHANGE_INTERVAL_MS);
+    const row = sessionsOf(store).find(({ id }) => id === "ses_agent_2");
+    expect(row?.instance_summary?.pending_proposals_count).toBe(1);
+    stop();
+  });
+
+  it("Should not ask an earlier release for its always-on agents", async () => {
+    const { store, stop, list } = setup();
+    list.mockResolvedValue({ sessions: [fixtureStudioSessions[0]!], nextCursor: "page_2" });
+    const computer = { ...online.computer, version: "0.8.5" };
+    store.setComputers(ready({ ...online, computer }));
+    await advance(0);
+    expect(list.mock.calls.some(([, options]) => options?.alwaysOn)).toBe(false);
+    stop();
+  });
+
+  it("Should list the default profile, then the chosen one, and keep the activity of the others", async () => {
+    const { store, stop, list, computer } = setup();
+    const own = fixtureSessionSummary({ id: "ses_own", updated_at: minutesAgo(5) });
+    const design = fixtureSessionSummary({
+      id: "ses_design",
+      profile_name: "design",
+      badge: "waiting-for-input",
+      updated_at: minutesAgo(1),
+    });
+    computer.rows = [own, design];
+    list.mockImplementation(async (_id, { profile, active } = {}) => ({
+      sessions: computer.rows
+        .filter(row => !profile || row.profile_name === profile)
+        .filter(row => !active || row.badge !== "idle"),
+      nextCursor: null,
+    }));
+    const first = () => {
+      const state = store.getSnapshot().list;
+      if (state.status !== "ready") throw new Error("The list is not ready.");
+      return state.computers[0]!;
+    };
+    store.setComputers(ready(online));
+    await advance(0);
+    expect(Object.keys(rowsOf(store))).toEqual(["ses_own"]);
+    expect(first().profiles).toEqual(["default", "design"]);
+    // The request still waits for the user, so the counts have it.
+    expect(first().otherProfiles?.map(({ id }) => id)).toEqual(["ses_design"]);
+
+    store.setProfile("design");
+    expect(rowsOf(store)).not.toHaveProperty("ses_own");
+    await advance(0);
+    expect(Object.keys(rowsOf(store))).toEqual(["ses_design"]);
+
+    store.setProfile(null);
+    await advance(0);
+    expect(Object.keys(rowsOf(store)).sort()).toEqual(["ses_design", "ses_own"]);
+    expect(first().otherProfiles ?? []).toEqual([]);
+    stop();
+  });
+
+  it("Should count a new session of a profile that the phone does not know yet", async () => {
+    const { store, stop, list, watches, computer, profiles } = setup();
+    const own = fixtureSessionSummary({ id: "ses_own", updated_at: minutesAgo(5) });
+    computer.rows = [own];
+    list.mockImplementation(async (_id, { profile } = {}) => ({
+      sessions: computer.rows.filter(row => !profile || row.profile_name === profile),
+      nextCursor: null,
+    }));
+    store.setComputers(ready(online));
+    await advance(0);
+    expect(firstOf(store)).toMatchObject({ profiles: ["default"], otherProfiles: [] });
+
+    const waiting = fixtureSessionSummary({
+      id: "ses_new",
+      profile_name: "design",
+      badge: "waiting-for-input",
+      updated_at: minutesAgo(0),
+    });
+    computer.rows = [own, waiting];
+    watches[0]!.onEvent(NEW_SESSION);
+    await advance(CHANGE_INTERVAL_MS);
+    expect(firstOf(store)?.otherProfiles?.map(({ id }) => id)).toEqual(["ses_new"]);
+    expect(firstOf(store)?.profiles).toEqual(["default", "design"]);
+    expect(Object.keys(rowsOf(store))).toEqual(["ses_own"]);
+    expect(profiles).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it("Should know the always-on agents of the other profiles, also without an active one", async () => {
+    const { store, stop, list, computer } = setup();
+    const own = fixtureSessionSummary({ id: "ses_own", updated_at: minutesAgo(5) });
+    const paused = fixtureAgentSession(
+      { id: "ses_paused", agent_name: "triage", profile_name: "design" },
+      { state: "paused", pause_reason: "manual" }
+    );
+    computer.rows = [own, paused];
+    list.mockImplementation(async (_id, { profile, active } = {}) => ({
+      sessions: active
+        ? []
+        : computer.rows.filter(row => !profile || (row.profile_name || "default") === profile),
+      nextCursor: null,
+    }));
+    store.setComputers(ready(online));
+    await advance(0);
+    expect(Object.keys(rowsOf(store))).toEqual(["ses_own"]);
+    expect(firstOf(store)?.otherProfiles?.map(({ id }) => id)).toEqual(["ses_paused"]);
+    stop();
+  });
+
+  it("Should give the rows of a profile back when no read of another one succeeds", async () => {
+    const { store, stop, computer } = setup([
+      fixtureSessionSummary({ id: "ses_own", updated_at: minutesAgo(5) }),
+    ]);
+    store.setComputers(ready(online));
+    await advance(0);
+
+    computer.reachable = false;
+    store.setProfile("design");
+    await advance(0);
+    expect(rowsOf(store)).toEqual({});
+    store.setProfile("default");
+    await advance(0);
+    expect(Object.keys(rowsOf(store))).toEqual(["ses_own"]);
+    stop();
+  });
+
+  it("Should keep the newest profiles when an older read answers last", async () => {
+    const { store, stop, profiles } = setup();
+    const own = fixtureSessionSummary({ id: "ses_own", updated_at: minutesAgo(5) });
+    const design = fixtureSessionSummary({
+      id: "ses_design",
+      profile_name: "design",
+      updated_at: minutesAgo(5),
+    });
+    let answerFirst: () => void = () => undefined;
+    profiles.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          answerFirst = () => resolve({ sessions: [own], nextCursor: null });
+        })
+    );
+    profiles.mockResolvedValue({ sessions: [own, design], nextCursor: null });
+    store.setComputers(ready(online));
+    await advance(0);
+    await store.refresh();
+    await advance(0);
+    answerFirst();
+    await advance(0);
+    expect(firstOf(store)?.profiles).toEqual(["default", "design"]);
+    stop();
+  });
+
+  it("Should keep a profile that a row names while the read of the profiles runs", async () => {
+    const { store, stop, list, watches, computer, profiles } = setup();
+    const own = fixtureSessionSummary({ id: "ses_own", updated_at: minutesAgo(5) });
+    const design = fixtureSessionSummary({
+      id: "ses_design",
+      profile_name: "design",
+      badge: "running",
+      updated_at: minutesAgo(1),
+    });
+    computer.rows = [own];
+    list.mockImplementation(async (_id, { profile } = {}) => ({
+      sessions: computer.rows.filter(row => !profile || row.profile_name === profile),
+      nextCursor: null,
+    }));
+    let answer: (rows: SessionSummary[]) => void = () => undefined;
+    const answerLater = () =>
+      new Promise<Awaited<ReturnType<List>>>(resolve => {
+        answer = sessions => resolve({ sessions, nextCursor: null });
+      });
+    profiles.mockImplementationOnce(answerLater);
+    store.setComputers(ready(online));
+    await advance(0);
+    computer.rows = [own, design];
+    watches[0]!.onEvent(NEW_SESSION);
+    await advance(CHANGE_INTERVAL_MS);
+    answer([own]);
+    await advance(0);
+    expect(firstOf(store)?.profiles).toEqual(["default", "design"]);
+
+    // The next read starts after the last session of the profile is gone, so it removes the name.
+    computer.rows = [own];
+    await store.refresh();
+    await advance(0);
+    expect(firstOf(store)?.profiles).toEqual(["default"]);
+    stop();
+  });
+
+  it("Should say when older sessions can have another profile, and learn its name from a row", async () => {
+    const { store, stop, list, profiles } = setup();
+    const own = fixtureSessionSummary({ id: "ses_own", updated_at: minutesAgo(5) });
+    const old = fixtureSessionSummary({
+      id: "ses_old",
+      profile_name: "design",
+      updated_at: minutesAgo(5),
+    });
+    profiles.mockResolvedValue({ sessions: [own], nextCursor: "older" });
+    const last = fixtureSessionSummary({
+      id: "ses_last",
+      profile_name: "atlas",
+      updated_at: minutesAgo(90),
+    });
+    list.mockImplementation(async (_id, { profile, active, pinned, alwaysOn, cursor } = {}) => {
+      if (active || pinned || alwaysOn) return { sessions: [], nextCursor: null };
+      if (profile) return { sessions: [own], nextCursor: null };
+      return cursor
+        ? { sessions: [last], nextCursor: null }
+        : { sessions: [own, old], nextCursor: "page_2" };
+    });
+    store.setComputers(ready(online));
+    await advance(0);
+    expect(firstOf(store)).toMatchObject({ profiles: ["default"], moreProfiles: true });
+
+    store.setProfile(null);
+    await advance(0);
+    expect(firstOf(store)).toMatchObject({ profiles: ["default", "design"], moreProfiles: true });
+    await store.loadMore(null);
+    expect(firstOf(store)?.profiles).toEqual(["atlas", "default", "design"]);
+    stop();
+  });
+
   it("Should read the label groups with each read of the list", async () => {
     const { store, stop, computer } = setup();
     const groups = () => {
@@ -679,7 +957,7 @@ describe("SessionsListStore", () => {
     const { store, stop, list } = setup();
     const [first, second] = fixtureStudioSessions;
     list.mockImplementation(async (_id, options) => {
-      if (options?.pinned) return { sessions: [], nextCursor: null };
+      if (options?.pinned || options?.alwaysOn) return { sessions: [], nextCursor: null };
       const row = options?.active ? second! : first!;
       return { sessions: [row], nextCursor: "page_2" };
     });
@@ -693,8 +971,7 @@ describe("SessionsListStore", () => {
   });
 
   it("Should read the pages in the chosen order and drop the answer of the old one", async () => {
-    const { store, stop, list } = setup();
-    const orders = () => list.mock.calls.map(([, options]) => options?.order);
+    const { store, stop, list, orders } = setup();
     store.setComputers(ready(online));
     await advance(0);
     expect(orders()).toEqual([{ sort: "created" }]);
@@ -719,21 +996,48 @@ describe("SessionsListStore", () => {
   });
 
   it("Should sort by a label group with the ID of the computer", async () => {
-    const { store, stop, list } = setup();
+    const { store, stop, orders } = setup();
     store.setOrder({ ...DEFAULT_VIEW, labelSort: "single:priority" });
     store.setComputers(ready(online));
     await advance(0);
-    expect(list.mock.calls.at(-1)![1]?.order).toEqual({ labelGroupId: "grp_priority" });
+    expect(orders().at(-1)).toEqual({ labelGroupId: "grp_priority" });
 
     // A computer without the group has nothing to sort by it.
     store.setOrder({ ...DEFAULT_VIEW, labelSort: "single:gone" });
     await advance(0);
-    expect(list.mock.calls.at(-1)![1]?.order).toEqual({ sort: "created" });
+    expect(orders().at(-1)).toEqual({ sort: "created" });
+    stop();
+  });
+
+  it("Should use the label groups only for the profile that has them", async () => {
+    const { store, stop, orders } = setup();
+    store.setOrder({ ...DEFAULT_VIEW, labelSort: "single:priority" });
+    store.setComputers(ready(online));
+    await advance(0);
+    expect(orders().at(-1)).toEqual({ labelGroupId: "grp_priority" });
+
+    // The computer refuses the group for another profile, and for all of them.
+    for (const profile of ["design", null]) {
+      const before = orders().length;
+      store.setProfile(profile);
+      await advance(0);
+      const next = orders().slice(before);
+      expect(next).toContainEqual({ sort: "created" });
+      expect(next).not.toContainEqual({ labelGroupId: "grp_priority" });
+    }
+    store.setProfile("design");
+    await advance(0);
+    expect(firstOf(store)?.labelCatalog).toBeNull();
+
+    store.setProfile("default");
+    await advance(0);
+    expect(orders().at(-1)).toEqual({ labelGroupId: "grp_priority" });
+    expect(firstOf(store)?.labelCatalog).toEqual(fixtureLabelCatalog);
     stop();
   });
 
   it("Should recover when the computer deletes the label group that sorts the list", async () => {
-    const { store, stop, list, computer } = setup();
+    const { store, stop, list, computer, orders } = setup();
     store.setOrder({ ...DEFAULT_VIEW, labelSort: "single:priority" });
     store.setComputers(ready(online));
     await advance(0);
@@ -747,7 +1051,7 @@ describe("SessionsListStore", () => {
     });
     await store.refresh();
     await store.refresh();
-    expect(list.mock.calls.at(-1)![1]?.order).toEqual({ sort: "created" });
+    expect(orders().at(-1)).toEqual({ sort: "created" });
     expect(rowsOf(store).ses_replay).not.toBe("Can't connect");
     stop();
   });

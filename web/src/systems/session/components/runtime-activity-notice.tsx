@@ -1,4 +1,16 @@
 import type { AgentEventPayload, RuntimeActivityPayload } from "@compozy/client-core";
+import {
+  isOperationalStatusEvent,
+  isQueueFailureMarker,
+  isQueueRemovalMarker,
+  isRuntimeActivityEvent,
+  isSessionErrorEvent,
+  isSessionMoveMarker,
+  isSilentTranscriptMarker,
+  isTranscriptMarkerEvent,
+  markerFromEvent,
+  quotaMarkerView,
+} from "@compozy/client-core/transcript";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript";
 import { useLocale } from "@compozy/i18n/react";
@@ -8,7 +20,6 @@ import { formatDuration as formatCanonicalDuration, Marker, MarkerMeta } from "@
 
 import { getToolLabel, resolveRegisteredToolName } from "../lib/tool-labels";
 import { steerMarkerView } from "../lib/steer-marker";
-import { quotaMarkerView } from "../lib/session-quota-marker";
 import { QuotaMarkerNotice } from "./quota-marker-notice";
 import { SteerMarkerRow } from "./steer-marker-notice";
 import { providerErrorView } from "../lib/provider-error";
@@ -18,18 +29,7 @@ import { ProviderErrorNotice } from "./provider-error-notice";
 import type { TranscriptMarkerPayload } from "../types";
 import { isMCPReloadEventData, parseMCPReloadEvent } from "../lib/session-mcp-reload-event";
 import { SessionMCPReloadMarker } from "./session-mcp-reload-marker";
-import { isSessionMoveMarker } from "../lib/session-move-arrival";
 import { SessionMoveMarker } from "./session-move-marker";
-import {
-  isOperationalStatusEvent,
-  isQueueFailureMarker,
-  isQueueRemovalMarker,
-  isRuntimeActivityEvent,
-  isSessionErrorEvent,
-  isSilentTranscriptMarker,
-  isTranscriptMarkerEvent,
-  markerFromEvent,
-} from "@/systems/session/lib/runtime-activity-notice";
 
 function formatDuration(seconds: number | undefined): string | null {
   if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 0) {
@@ -257,7 +257,7 @@ function TranscriptMarkerNotice({ event, count }: { event: AgentEventPayload; co
       </Marker>
     );
   }
-  if (isSilentTranscriptMarker(event, locale)) {
+  if (isSilentTranscriptMarker(event)) {
     return null;
   }
   const quota = quotaMarkerView(marker);

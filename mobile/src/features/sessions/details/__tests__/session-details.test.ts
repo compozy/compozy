@@ -1,5 +1,6 @@
 import type { Locale } from "@compozy/i18n";
 
+import { fixtureAgentSession } from "@/data/fixture-always-on";
 import { fixtureSessionSummary } from "@/data/fixture-sessions";
 import { FIXTURE_NOW, minutesAgo } from "@/data/fixtures";
 import type { SessionUsage } from "@/data/session-actions";
@@ -66,6 +67,20 @@ describe("sessionDetails", () => {
     fixtureSessionSummary({ id, name: id, updated_at: minutesAgo(5), ...change });
   const lineage = (kind: "spawn" | "fork") =>
     ({ kind, parent_session_id: "open" }) as SessionSummary["lineage"];
+
+  it("Should show an always-on session as its agent, with the title of the session below", () => {
+    const main = fixtureAgentSession(
+      { id: "ses_gate", agent_name: "merge-gate", name: "Run the daily command" },
+      { pending_proposals_count: 2 }
+    );
+    expect(read(main)).toMatchObject({
+      title: "Merge Gate",
+      subtitle: "Run the daily command",
+      signal: { glyph: "attention", label: "2 need you" },
+    });
+    // The read of one session has no summary of the agent, but it names the agent.
+    expect(read({ ...main, instance_summary: undefined }).title).toBe("Merge Gate");
+  });
 
   it("Should leave out each fact that the computer did not send", () => {
     expect(read(session("open"))).toMatchObject({

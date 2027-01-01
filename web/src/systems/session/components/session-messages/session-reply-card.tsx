@@ -1,8 +1,8 @@
+import type { SessionReplyOutcome } from "@compozy/client-core/transcript";
 import * as m from "@compozy/i18n/messages/transcript_messages";
 import { useLocale } from "@compozy/i18n/react";
 import { Scissors } from "@compozy/ui/icons";
 
-import type { SessionReplyOutcome } from "@/systems/session/lib/session-message-payload";
 import { Button, cn } from "@compozy/ui";
 
 import { MessageMarkdown } from "../message-markdown";

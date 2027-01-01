@@ -11,9 +11,10 @@ import type { FilterGroup, FilterOption } from "./session-filter-options";
 import {
   NO_FILTER,
   anyModel,
-  facetChoice,
   filterCount,
+  isChosen,
   isLabelFacet,
+  isScopeFacet,
   matchFilter,
   providerName,
   toggleAutomation,
@@ -27,6 +28,7 @@ import { SessionMenuTrigger } from "./session-menu-trigger";
 
 const FACET_SYMBOL = {
   computer: "desktopcomputer",
+  profile: "person.2",
   type: "square.stack.3d.up",
   agent: "person.crop.circle",
   model: "cpu",
@@ -83,7 +85,7 @@ function filterMenu(
     choice(
       `${facet}/value/${value}`,
       name,
-      facetChoice(filter, facet).values.includes(value),
+      isChosen(filter, facet, value),
       toggleFilter(filter, facet, value)
     );
 
@@ -148,9 +150,9 @@ function filterMenu(
     });
 
   const actions = [
-    ...facetActions(facet => facet === "computer"),
+    ...facetActions(isScopeFacet),
     ...labels(),
-    ...facetActions(facet => facet !== "computer"),
+    ...facetActions(facet => !isScopeFacet(facet)),
     choice(
       "automation",
       m.mobile_list_automation_runs({}, { locale }),

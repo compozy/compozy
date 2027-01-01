@@ -1,3 +1,10 @@
+import type {
+  SessionMessageOrigin,
+  SessionMonitorWakeMeta,
+  SessionMonitorWakeReason,
+  SessionReplyMeta,
+  SteerMarkerKind,
+} from "@compozy/client-core/transcript";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_chat";
 import { useLocale } from "@compozy/i18n/react";
@@ -20,14 +27,7 @@ import { useSessionLabel } from "@/systems/session/components/session-messages/u
 import { useSessionMessageOpen } from "@/systems/session/components/session-messages/use-session-message-open";
 import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-session-runtime-render-context";
 import { userMessageHasText } from "@/systems/session/lib/session-attachment-items";
-import type {
-  SessionMessageOrigin,
-  SessionMonitorWakeMeta,
-  SessionMonitorWakeReason,
-  SessionReplyMeta,
-} from "@/systems/session/lib/session-message-payload";
 import type { SessionChildWake } from "@/systems/session/lib/session-message-wakes";
-import type { SteerMarkerKind } from "@/systems/session/lib/steer-marker";
 
 import { useSessionAgentMessage, useSessionInputContent } from "./hooks/use-session-agent-message";
 import { deriveMessageActions } from "./message-actions.logic";

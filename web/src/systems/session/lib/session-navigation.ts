@@ -1,7 +1,8 @@
+import { componentMessageOrigin } from "@compozy/client-core/transcript";
 import { type Locale, getLocale } from "@compozy/i18n";
 import { transcript_status_extension } from "@compozy/i18n/messages/transcript_status";
 import * as m from "@compozy/i18n/messages/session_status";
-import { componentMessageOrigin, extensionMessageSource } from "./session-message-payload";
+import { extensionMessageSource } from "./extension-message-source";
 import { distinctNeedles, markNeedles, searchWords } from "./session-search-text";
 import type {
   SessionTranscriptOutlineEntry,

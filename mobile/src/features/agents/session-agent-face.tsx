@@ -1,10 +1,12 @@
-import type { AgentAppearance } from "@compozy/client-core/identity";
+import { humanizeAgentSlug, writerInk } from "@compozy/client-core/identity";
 import { memo, useCallback, useSyncExternalStore } from "react";
+import { useUniwind } from "uniwind";
 
 import { AgentFace, type AgentFaceProps } from "@/components/ui";
+import { agentColor } from "@/components/ui/agent-color";
 import { useOptionalDataSource } from "@/data/data-source-context";
 
-import { agentFacesStoreFor } from "./agent-faces-store";
+import { agentFacesStoreFor, type AgentFacesStore } from "./agent-faces-store";
 
 export interface SessionAgentFaceProps extends Pick<
   AgentFaceProps,
@@ -23,23 +25,43 @@ export interface SessionAgentFaceProps extends Pick<
 
 const NEVER = () => undefined;
 
-/** The saved appearance of an agent, or null until its computer answers. */
-function useAgentAppearance(
-  computerId: string,
-  workspaceId: string,
-  agentName: string
-): AgentAppearance | null {
+type AgentKey = Pick<SessionAgentFaceProps, "computerId" | "workspaceId" | "agentName">;
+
+/** One saved value of an agent, or null until its computer answers. */
+function useAgentValue<Value>(
+  { computerId, workspaceId, agentName }: AgentKey,
+  valueOf: (store: AgentFacesStore, ...agent: [string, string, string]) => Value | null
+): Value | null {
   const data = useOptionalDataSource();
-  const store = data && workspaceId ? agentFacesStoreFor(data) : null;
+  const store = data && workspaceId && agentName ? agentFacesStoreFor(data) : null;
   const watch = useCallback(
-    (listener: () => void) => store?.watch(computerId, workspaceId, listener) ?? NEVER,
-    [store, computerId, workspaceId]
-  );
-  const read = useCallback(
-    () => store?.appearance(computerId, workspaceId, agentName) ?? null,
+    (listener: () => void) => store?.watch(computerId, workspaceId, listener, agentName) ?? NEVER,
     [store, computerId, workspaceId, agentName]
   );
+  const read = useCallback(
+    () => (store ? valueOf(store, computerId, workspaceId, agentName) : null),
+    [store, valueOf, computerId, workspaceId, agentName]
+  );
   return useSyncExternalStore(watch, read);
+}
+
+const appearanceIn = (store: AgentFacesStore, ...agent: [string, string, string]) =>
+  store.appearance(...agent);
+
+const displayNameIn = (store: AgentFacesStore, ...agent: [string, string, string]) =>
+  store.displayName(...agent);
+
+/** The name of an agent for the user. Without a saved one, the slug makes it. */
+export function useAgentName(agent: AgentKey): string {
+  return useAgentValue(agent, displayNameIn) ?? humanizeAgentSlug(agent.agentName);
+}
+
+/** The color of the name of an agent that writes a message. Null means the color of the text. */
+export function useAgentInk(agent: AgentKey): string | null {
+  const { theme } = useUniwind();
+  const appearance = useAgentValue(agent, appearanceIn);
+  if (!agent.agentName) return null;
+  return writerInk(agentColor(agent.agentName, appearance), theme === "dark" ? "dark" : "light");
 }
 
 /**
@@ -54,7 +76,7 @@ export const SessionAgentFace = memo(function SessionAgentFace({
   state,
   decorative,
 }: SessionAgentFaceProps) {
-  const appearance = useAgentAppearance(computerId, workspaceId, agentName);
+  const appearance = useAgentValue({ computerId, workspaceId, agentName }, appearanceIn);
   return (
     <AgentFace
       agent={{ name: agentName, appearance }}

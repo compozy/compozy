@@ -1,4 +1,11 @@
 import { isAgentEventPayload } from "@compozy/client-core";
+import {
+  isRecord,
+  isSessionErrorEvent,
+  type SessionTurnOutcomes,
+  stringField,
+  toTimelineParts,
+} from "@compozy/client-core/transcript";
 import { useLocale } from "@compozy/i18n/react";
 import { useAuiState } from "@assistant-ui/react";
 import { useSelector } from "@xstate/store-react";
@@ -14,11 +21,6 @@ import {
   type SessionTimelineWorkingPart,
   type SessionWorkGroupAnchor,
 } from "../session-timeline.logic";
-import {
-  isRecord,
-  stringField,
-  toTimelineParts,
-} from "@/systems/session/lib/timeline-message-parts";
 import { useTimelineRowStore } from "./use-timeline-row-context";
 import { useSessionTurnOutcomes } from "@/systems/session/hooks/use-session-turn-outcomes";
 import { useSteerProvenance } from "@/systems/session/hooks/use-steer-provenance";
@@ -27,8 +29,6 @@ import {
   sessionOpenUIMessage,
   type SessionOpenUIMessage,
 } from "@/systems/session/lib/session-openui";
-import type { SessionTurnOutcomes } from "@/systems/session/lib/session-turn-outcomes";
-import { isSessionErrorEvent } from "@/systems/session/lib/runtime-activity-notice";
 import { useSubagentRosterContext } from "@/systems/session/hooks/use-subagent-roster-context";
 import { useSubagentRosterSelect } from "@/systems/session/hooks/use-subagent-roster";
 import { settledSubagentIds } from "@/systems/session/lib/subagent-roster";

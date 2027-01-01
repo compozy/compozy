@@ -1,15 +1,19 @@
 import * as m from "@compozy/i18n/messages/mobile_list";
+import * as sidebar from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import { memo, useMemo } from "react";
 import { ActivityIndicator, RefreshControl, ScrollView, View } from "react-native";
 import { Easing, LinearTransition } from "react-native-reanimated";
 
+import { Text } from "@/components/ui";
 import type { ComputerSnapshot } from "@/data/types";
 import { useStableHandler } from "@/lib/use-stable-handler";
 import { useThemeColor } from "@/theme/use-theme-color";
 
 import { isEqual } from "../share-equal";
+import { listsAgents } from "./session-agent-rows";
+import { SessionAgentStrip } from "./session-agent-strip";
 import { SessionFilterStrip } from "./session-filter-strip";
 import { filterGroups } from "./session-filter-options";
 import { SessionGroupHeader } from "./session-group-header";
@@ -17,6 +21,7 @@ import {
   NO_FILTER,
   filteredComputers,
   sessionMatcher,
+  withoutFacet,
   type SessionListFilter,
 } from "./session-list-filter";
 import {
@@ -43,6 +48,8 @@ export interface SessionsListProps {
   filter?: SessionListFilter;
   /** Text of the search field. */
   search?: string;
+  /** Shows only the always-on agents. */
+  shelf?: boolean;
   /** The computers look for more matches than the phone holds. */
   searching?: boolean;
   /** Reference time for relative times. */
@@ -57,6 +64,7 @@ export interface SessionsListProps {
   onMenu?(row: ListedSession): void;
   onAction?(action: SessionAction, row: ListedSession): void;
   onFilterChange?(filter: SessionListFilter): void;
+  onShelfChange?(shelf: boolean): void;
   onFoldsChange?(folds: SessionFolds): void;
   onNewSession?(): void;
   onShowComputers?(): void;
@@ -90,20 +98,26 @@ const SessionItem = memo(function SessionItem({ item, onToggle, ...props }: Sess
 /** The sessions of every computer, in threads, in the order and the groups of the view. */
 export function SessionsList(props: SessionsListProps) {
   const { state, filter = NO_FILTER, search = "", now, refreshing = false } = props;
-  const { loadingMore = false, searching = false } = props;
+  const { loadingMore = false, searching = false, shelf = false } = props;
   const { view = DEFAULT_VIEW, folds = DEFAULT_FOLDS } = props;
   const { blockedComputer } = props;
   const { onRefresh, onEndReached, onFoldsChange } = props;
   const locale = useLocale();
   const background = useThemeColor("background");
   const spinner = useThemeColor("muted-foreground");
-  const sections = useMemo(() => {
-    if (state.status !== "ready" || blockedComputer) return [];
-    const computers = filteredComputers(state.computers, filter);
-    const match = sessionMatcher(filter, search, locale);
-    return sessionLayout({ computers, match, view, now, locale });
-  }, [state, filter, search, view, now, locale, blockedComputer]);
   const typed = search.trim() !== "";
+  const computers = useMemo(
+    () =>
+      state.status === "ready" && !blockedComputer
+        ? filteredComputers(state.computers, filter)
+        : [],
+    [state, filter, blockedComputer]
+  );
+  const sections = useMemo(() => {
+    // The shelf already is one type, so the type of the filter does not apply to it.
+    const match = sessionMatcher(shelf ? withoutFacet(filter, "type") : filter, search, locale);
+    return sessionLayout({ computers, match, view, shelf, searching: typed, now, locale });
+  }, [computers, filter, search, typed, view, shelf, now, locale]);
   const items = useMemo(() => sessionListItems(sections, folds, typed), [sections, folds, typed]);
   const groups = useMemo(() => {
     if (state.status !== "ready" && !blockedComputer) return [];
@@ -126,8 +140,22 @@ export function SessionsList(props: SessionsListProps) {
       colors={[spinner]}
     />
   ) : undefined;
+  const older = shelf ? computers.filter(entry => entry.live && !listsAgents(entry)) : [];
   const strip = (
-    <SessionFilterStrip groups={groups} filter={filter} onFilterChange={props.onFilterChange} />
+    <>
+      <SessionFilterStrip
+        groups={groups}
+        filter={filter}
+        onFilterChange={props.onFilterChange}
+        shelf={shelf}
+        onShelfChange={props.onShelfChange}
+      />
+      {older.map(({ computer: { computer } }) => (
+        <Text key={computer.id} variant="meta" tone="muted" className="px-4 py-2">
+          {`${computer.name} ${sidebar.session_sidebar_always_on_shelf_older_computer({}, { locale })}`}
+        </Text>
+      ))}
+    </>
   );
 
   if (items.length === 0) {
@@ -147,6 +175,9 @@ export function SessionsList(props: SessionsListProps) {
           filter={filter}
           search={search}
           searching={searching}
+          shelf={shelf}
+          onShelfChange={props.onShelfChange}
+          onFilterChange={props.onFilterChange}
           now={now}
           refreshing={refreshing}
           onRefresh={onRefresh}
@@ -165,6 +196,16 @@ export function SessionsList(props: SessionsListProps) {
         <SessionGroupHeader
           item={item}
           onToggle={() => onFoldsChange?.(toggleFold(folds, section.key, open === true))}
+        />
+      );
+    }
+    if (item.kind === "agents") {
+      return (
+        <SessionAgentStrip
+          rows={item.rows}
+          now={now}
+          onOpen={openRow}
+          onMenu={props.onMenu && showMenu}
         />
       );
     }
