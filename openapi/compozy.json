@@ -2596,6 +2596,19 @@
           "state": {
             "type": "string"
           },
+          "team": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AgentInstanceTeam"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "triage_remediation": {
             "oneOf": [
               {
@@ -3177,6 +3190,32 @@
         "required": [
           "proposal",
           "until"
+        ],
+        "type": "object"
+      },
+      "AgentInstanceTeam": {
+        "properties": {
+          "limit": {
+            "type": "integer"
+          },
+          "live": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "swarm_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "limit",
+          "live",
+          "state"
         ],
         "type": "object"
       },
@@ -31698,6 +31737,409 @@
         ],
         "type": "object"
       },
+      "NativeAppActivity": {
+        "properties": {
+          "agent_name": {
+            "type": "string"
+          },
+          "app_id": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_name",
+          "app_id",
+          "display_name"
+        ],
+        "type": "object"
+      },
+      "NativeAppApp": {
+        "properties": {
+          "access": {
+            "type": "string"
+          },
+          "app_id": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "refusal": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "app_id",
+          "display_name"
+        ],
+        "type": "object"
+      },
+      "NativeAppElement": {
+        "properties": {
+          "element_id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "element_id",
+          "role"
+        ],
+        "type": "object"
+      },
+      "NativeAppError": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "details": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NativeAppProgress"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "effect_may_have_committed": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "retryable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "effect_may_have_committed",
+          "message",
+          "retryable"
+        ],
+        "type": "object"
+      },
+      "NativeAppGrant": {
+        "properties": {
+          "access": {
+            "type": "string"
+          },
+          "app_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "refusal": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "app_id",
+          "created_at",
+          "display_name"
+        ],
+        "type": "object"
+      },
+      "NativeAppInput": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "integer"
+          },
+          "app_id": {
+            "type": "string"
+          },
+          "direction": {
+            "type": "string"
+          },
+          "element_id": {
+            "type": "string"
+          },
+          "include_image": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "menu": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "snapshot_id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "window_id": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "NativeAppPermission": {
+        "properties": {
+          "granted": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "granted",
+          "name"
+        ],
+        "type": "object"
+      },
+      "NativeAppPermissionRequest": {
+        "properties": {
+          "access": {
+            "type": "string"
+          },
+          "app_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "access",
+          "app_id"
+        ],
+        "type": "object"
+      },
+      "NativeAppProgress": {
+        "properties": {
+          "characters_sent": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "characters_sent"
+        ],
+        "type": "object"
+      },
+      "NativeAppRelayClient": {
+        "properties": {
+          "desktop_client_id": {
+            "type": "string"
+          },
+          "product_wc_id": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "desktop_client_id",
+          "product_wc_id"
+        ],
+        "type": "object"
+      },
+      "NativeAppResult": {
+        "properties": {
+          "effect": {
+            "type": "string"
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NativeAppError"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "grants": {
+            "items": {
+              "$ref": "#/components/schemas/NativeAppGrant"
+            },
+            "type": "array"
+          },
+          "snapshot": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NativeAppSnapshot"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NativeAppStatus"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "windows": {
+            "items": {
+              "$ref": "#/components/schemas/NativeAppWindow"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "NativeAppSnapshot": {
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "elements": {
+            "items": {
+              "$ref": "#/components/schemas/NativeAppElement"
+            },
+            "type": "array"
+          },
+          "epoch": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "image": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer"
+          },
+          "process_started_at": {
+            "type": "string"
+          },
+          "snapshot_id": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "window_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "app_id",
+          "elements",
+          "epoch",
+          "pid",
+          "process_started_at",
+          "snapshot_id",
+          "window_id"
+        ],
+        "type": "object"
+      },
+      "NativeAppStatus": {
+        "properties": {
+          "active": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NativeAppActivity"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "apps": {
+            "items": {
+              "$ref": "#/components/schemas/NativeAppApp"
+            },
+            "type": "array"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "permissions": {
+            "items": {
+              "$ref": "#/components/schemas/NativeAppPermission"
+            },
+            "type": "array"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "refusals": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "platform",
+          "state"
+        ],
+        "type": "object"
+      },
+      "NativeAppTicket": {
+        "properties": {
+          "ticket": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket"
+        ],
+        "type": "object"
+      },
+      "NativeAppWindow": {
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "window_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "window_id"
+        ],
+        "type": "object"
+      },
       "NavigateRequest": {
         "properties": {
           "direction": {
@@ -51163,6 +51605,12 @@
           "routine_suggestions": {
             "type": "boolean"
           },
+          "swarm_enabled": {
+            "type": "boolean"
+          },
+          "swarm_max_live_members": {
+            "type": "integer"
+          },
           "triage_timeout": {
             "type": "string"
           },
@@ -51192,6 +51640,8 @@
           "repeat_limit",
           "rotation_threshold",
           "routine_suggestions",
+          "swarm_enabled",
+          "swarm_max_live_members",
           "triage_timeout",
           "unattended_turn_limit"
         ],
@@ -51279,6 +51729,14 @@
           "routine_suggestions": {
             "nullable": true,
             "type": "boolean"
+          },
+          "swarm_enabled": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "swarm_max_live_members": {
+            "nullable": true,
+            "type": "integer"
           },
           "triage_timeout": {
             "nullable": true,
@@ -52272,6 +52730,10 @@
           },
           "limits": {
             "$ref": "#/components/schemas/SettingsLimitsPayload"
+          },
+          "native_apps_enabled": {
+            "nullable": true,
+            "type": "boolean"
           },
           "permissions": {
             "$ref": "#/components/schemas/SettingsPermissionsPayload"
@@ -61959,8 +62421,11 @@
               "message_hop_limit",
               "message_rate_limited",
               "model_not_found",
+              "native_app_not_allowed",
+              "native_apps_unavailable",
               "operation_proof_required",
               "operation_uncertain",
+              "operator_active",
               "precheck_not_approved",
               "precheck_private_address",
               "profile_archived",
@@ -61980,6 +62445,7 @@
               "session_later_stop_failed",
               "session_worktree_conflict",
               "slow_consumer",
+              "stale_target",
               "subagent_later_follows_parent",
               "subscriber_limit_reached",
               "terminal_activity_changed",
@@ -62539,8 +63005,11 @@
               "message_hop_limit",
               "message_rate_limited",
               "model_not_found",
+              "native_app_not_allowed",
+              "native_apps_unavailable",
               "operation_proof_required",
               "operation_uncertain",
+              "operator_active",
               "precheck_not_approved",
               "precheck_private_address",
               "profile_archived",
@@ -62560,6 +63029,7 @@
               "session_later_stop_failed",
               "session_worktree_conflict",
               "slow_consumer",
+              "stale_target",
               "subagent_later_follows_parent",
               "subscriber_limit_reached",
               "terminal_activity_changed",
@@ -104093,6 +104563,975 @@
         "summary": "List provider model catalog source status across providers",
         "tags": [
           "providers"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/native-apps/act": {
+      "post": {
+        "operationId": "nativeAppAct",
+        "parameters": [
+          {
+            "description": "Project ID or @user",
+            "in": "query",
+            "name": "workspace_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Agent name",
+            "in": "query",
+            "name": "agent_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Daemon-issued active session id",
+            "in": "header",
+            "name": "X-Compozy-Session-ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Daemon-issued session agent name",
+            "in": "header",
+            "name": "X-Compozy-Agent",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeAppInput"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Desktop app result"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Permission required"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Input interrupted"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Desktop app unavailable"
+          }
+        },
+        "summary": "Act on the latest window snapshot",
+        "tags": [
+          "Desktop apps"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/native-apps/desktop-relay": {
+      "get": {
+        "operationId": "nativeAppDesktopRelay",
+        "parameters": [
+          {
+            "description": "Single-use relay ticket",
+            "in": "query",
+            "name": "ticket",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "Local desktop relay"
+          }
+        },
+        "summary": "Connect the local desktop app",
+        "tags": [
+          "Desktop apps"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-auth": {
+          "uds": "local_socket"
+        },
+        "x-compozy-transports": [
+          "uds"
+        ]
+      }
+    },
+    "/api/native-apps/desktop-relay/ticket": {
+      "post": {
+        "operationId": "nativeAppRelayTicket",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeAppRelayClient"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppTicket"
+                }
+              }
+            },
+            "description": "Local desktop relay"
+          }
+        },
+        "summary": "Connect the local desktop app",
+        "tags": [
+          "Desktop apps"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-auth": {
+          "uds": "local_socket"
+        },
+        "x-compozy-transports": [
+          "uds"
+        ]
+      }
+    },
+    "/api/native-apps/grants": {
+      "delete": {
+        "operationId": "nativeAppRevoke",
+        "parameters": [
+          {
+            "description": "Project ID or @user",
+            "in": "query",
+            "name": "workspace_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Agent name",
+            "in": "query",
+            "name": "agent_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "App bundle ID",
+            "in": "query",
+            "name": "app_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Desktop app result"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Permission required"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Input interrupted"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Desktop app unavailable"
+          }
+        },
+        "summary": "Remove one desktop app permission",
+        "tags": [
+          "Desktop apps"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      },
+      "get": {
+        "operationId": "nativeAppGrants",
+        "parameters": [
+          {
+            "description": "Project ID or @user",
+            "in": "query",
+            "name": "workspace_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Agent name",
+            "in": "query",
+            "name": "agent_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Daemon-issued active session id",
+            "in": "header",
+            "name": "X-Compozy-Session-ID",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Daemon-issued session agent name",
+            "in": "header",
+            "name": "X-Compozy-Agent",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Desktop app result"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Permission required"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Input interrupted"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Desktop app unavailable"
+          }
+        },
+        "summary": "List desktop app permissions",
+        "tags": [
+          "Desktop apps"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      },
+      "put": {
+        "operationId": "nativeAppAllow",
+        "parameters": [
+          {
+            "description": "Project ID or @user",
+            "in": "query",
+            "name": "workspace_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Agent name",
+            "in": "query",
+            "name": "agent_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeAppPermissionRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Desktop app result"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Permission required"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Input interrupted"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Desktop app unavailable"
+          }
+        },
+        "summary": "Permit a desktop app for one agent",
+        "tags": [
+          "Desktop apps"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/native-apps/open": {
+      "post": {
+        "operationId": "nativeAppOpen",
+        "parameters": [
+          {
+            "description": "Project ID or @user",
+            "in": "query",
+            "name": "workspace_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Agent name",
+            "in": "query",
+            "name": "agent_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Daemon-issued active session id",
+            "in": "header",
+            "name": "X-Compozy-Session-ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Daemon-issued session agent name",
+            "in": "header",
+            "name": "X-Compozy-Agent",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeAppInput"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Desktop app result"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Permission required"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Input interrupted"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Desktop app unavailable"
+          }
+        },
+        "summary": "Open a permitted desktop app",
+        "tags": [
+          "Desktop apps"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/native-apps/snapshot": {
+      "post": {
+        "operationId": "nativeAppSnapshot",
+        "parameters": [
+          {
+            "description": "Project ID or @user",
+            "in": "query",
+            "name": "workspace_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Agent name",
+            "in": "query",
+            "name": "agent_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Daemon-issued active session id",
+            "in": "header",
+            "name": "X-Compozy-Session-ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Daemon-issued session agent name",
+            "in": "header",
+            "name": "X-Compozy-Agent",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeAppInput"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Desktop app result"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Permission required"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Input interrupted"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Desktop app unavailable"
+          }
+        },
+        "summary": "Read a permitted window",
+        "tags": [
+          "Desktop apps"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/native-apps/status": {
+      "get": {
+        "operationId": "nativeAppStatus",
+        "parameters": [
+          {
+            "description": "Project ID or @user",
+            "in": "query",
+            "name": "workspace_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Agent name",
+            "in": "query",
+            "name": "agent_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Daemon-issued active session id",
+            "in": "header",
+            "name": "X-Compozy-Session-ID",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Daemon-issued session agent name",
+            "in": "header",
+            "name": "X-Compozy-Agent",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Each status.permissions item has a name and a granted flag. macOS reports accessibility, screen_recording and input_monitoring."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Permission required"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Input interrupted"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Desktop app unavailable"
+          }
+        },
+        "summary": "Read desktop app availability",
+        "tags": [
+          "Desktop apps"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/native-apps/stop": {
+      "post": {
+        "operationId": "nativeAppStop",
+        "parameters": [
+          {
+            "description": "Project ID or @user",
+            "in": "query",
+            "name": "workspace_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Agent name",
+            "in": "query",
+            "name": "agent_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Desktop app result"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Permission required"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Input interrupted"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Desktop app unavailable"
+          }
+        },
+        "summary": "Stop desktop input and clear the queue",
+        "tags": [
+          "Desktop apps"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/native-apps/windows": {
+      "get": {
+        "operationId": "nativeAppWindows",
+        "parameters": [
+          {
+            "description": "Project ID or @user",
+            "in": "query",
+            "name": "workspace_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Agent name",
+            "in": "query",
+            "name": "agent_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "App bundle ID",
+            "in": "query",
+            "name": "app_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Daemon-issued active session id",
+            "in": "header",
+            "name": "X-Compozy-Session-ID",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Daemon-issued session agent name",
+            "in": "header",
+            "name": "X-Compozy-Agent",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Desktop app result"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Permission required"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Input interrupted"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeAppResult"
+                }
+              }
+            },
+            "description": "Desktop app unavailable"
+          }
+        },
+        "summary": "List windows of a permitted app",
+        "tags": [
+          "Desktop apps"
         ],
         "x-compozy-app-access": "denied",
         "x-compozy-transports": [

@@ -66,6 +66,7 @@ type Config struct {
 	Desktop          DesktopConfig             `toml:"desktop"`
 	Attention        AttentionConfig           `toml:"attention"`
 	WindowManager    WindowManagerConfig       `toml:"window_manager"`
+	NativeApps       NativeAppsConfig          `toml:"native_apps"`
 	Browser          BrowserConfig             `toml:"browser"`
 	Terminal         TerminalConfig            `toml:"terminal"`
 	CmdPalette       CmdPaletteConfig          `toml:"cmd_palette"`

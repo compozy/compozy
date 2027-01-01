@@ -4,6 +4,14 @@ package contracts
 
 import "time"
 
+// InputPreSubmitPatch mutates or denies the submitted input.
+type InputPreSubmitPatch struct {
+	Deny          bool           `json:"deny,omitempty"`
+	DenyReason    string         `json:"deny_reason,omitempty"`
+	Message       *string        `json:"message,omitempty"`
+	ContextBlocks []ContextBlock `json:"context_blocks,omitempty"`
+}
+
 // InputPreSubmitPayload is delivered before prompt submission.
 type InputPreSubmitPayload struct {
 	Event           HookEvent                 `json:"event"`
@@ -316,23 +324,4 @@ type LoopExecutionLeaseExpiredPayload struct {
 	ExpiredAt          time.Time `json:"expired_at"`
 	RecoveryCount      int64     `json:"recovery_count"`
 	Reason             string    `json:"reason,omitempty"`
-}
-
-// LoopExecutionLeaseExtendedPayload is delivered after a Loop execution lease heartbeat commits.
-type LoopExecutionLeaseExtendedPayload struct {
-	Event       HookEvent `json:"event"`
-	Timestamp   time.Time `json:"timestamp"`
-	ProfileID   string    `json:"profile_id"`
-	WorkspaceID string    `json:"workspace_id"`
-	ExecutionID string    `json:"execution_id"`
-	LoopRunID   string    `json:"loop_run_id"`
-	LoopName    string    `json:"loop_name"`
-	NodeID      string    `json:"node_id"`
-	Kind        string    `json:"kind"`
-	Attempt     int64     `json:"attempt"`
-	SessionID   string    `json:"session_id"`
-	AgentName   string    `json:"agent_name,omitempty"`
-	Status      string    `json:"status"`
-	LeaseUntil  time.Time `json:"lease_until"`
-	TokensUsed  int64     `json:"tokens_used"`
 }

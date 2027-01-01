@@ -71,6 +71,10 @@ func alwaysOnPatch(p contract.SettingsAlwaysOnPatch) (*settingspkg.AlwaysOnPatch
 		MaxProposals:         p.MaxProposals,
 		MaxActiveInstances:   p.MaxActiveInstances,
 		RepeatLimit:          p.RepeatLimit,
+		Swarm: compozyconfig.AlwaysOnSwarmOverlay{
+			Enabled:        p.SwarmEnabled,
+			MaxLiveMembers: p.SwarmMaxLiveMembers,
+		},
 	}}
 	for _, field := range []struct {
 		raw  *string
@@ -135,7 +139,8 @@ func settingsAlwaysOnResponse(envelope settingspkg.SectionEnvelope) (any, error)
 			TriageTimeout:         c.TriageTimeout.String(),
 			MaxActiveInstances:    c.MaxActiveInstances,
 			RepeatLimit:           c.RepeatLimit,
-			Inspection:            patterns,
+			SwarmEnabled:          c.Swarm.Enabled, SwarmMaxLiveMembers: c.Swarm.MaxLiveMembers,
+			Inspection: patterns,
 		},
 	}, nil
 }

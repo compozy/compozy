@@ -18,6 +18,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/loop/execution"
+	"github.com/compozy/compozy/internal/nativeapps"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
@@ -1693,6 +1694,12 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 		{id: toolspkg.ToolIDCredentialList, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDCredentialRequest, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDCredentialStatus, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDNativeAppStatus, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDNativeAppList, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDNativeAppWindows, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDNativeAppSnapshot, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDNativeAppOpen, risk: toolspkg.RiskOpenWorld, openWorld: true},
+		{id: toolspkg.ToolIDNativeAppAct, risk: toolspkg.RiskOpenWorld, openWorld: true},
 		{id: toolspkg.ToolIDBrowserAct, risk: toolspkg.RiskOpenWorld, openWorld: true},
 		{id: toolspkg.ToolIDBrowserClose, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDBrowserReopen, risk: toolspkg.RiskMutating},
@@ -4534,6 +4541,8 @@ func TestCheckInWritableInventory(t *testing.T) {
 			"compozy__automation_triggers_disable":            false,
 			"compozy__automation_triggers_enable":             false,
 			"compozy__automation_triggers_update":             false,
+			"compozy__native_app_act":                         false,
+			"compozy__native_app_open":                        false,
 			"compozy__browser_act":                            false,
 			"compozy__browser_close":                          false,
 			"compozy__browser_reopen":                         false,
@@ -4951,4 +4960,44 @@ func TestComputerMoveToolScopes(t *testing.T) {
 			}
 		}
 	})
+}
+
+// UT-026. No desktop operation has a linked computer route.
+func TestNativeAppAvailability(t *testing.T) {
+	t.Parallel()
+	cfg := compozyconfig.DefaultWithHome(compozyconfig.HomePaths{}).NativeApps
+	if cfg.Enabled {
+		t.Fatal("Desktop apps must start disabled.")
+	}
+	for _, d := range nativeAppDescriptors() {
+		if _, ok := RemoteToolScope(d.ID.String()); ok || d.ExecutionMetadata().RemoteScope != "" {
+			t.Fatal(d.ID)
+		}
+	}
+	for _, tc := range []struct {
+		state                   string
+		enabled, legacy, remote bool
+	}{
+		{"off", false, false, false}, {"desktop_app_required", true, false, false},
+		{"desktop_app_update_required", true, true, false}, {"remote_session", true, true, true},
+	} {
+		t.Run("Should report "+tc.state, func(t *testing.T) {
+			t.Parallel()
+			svc := nativeapps.New(
+				nil,
+				"darwin",
+				func() nativeapps.Config { return nativeapps.Config{Enabled: tc.enabled} },
+				func(string, string) bool { return tc.legacy },
+			)
+			a := nativeapps.Scope{Remote: tc.remote}
+			if got := svc.Status(t.Context(), a); got.State != tc.state {
+				t.Fatalf("status = %+v", got)
+			}
+			if tc.remote {
+				if err := svc.Authorize(t.Context(), a, "status", nativeapps.Input{}); err == nil {
+					t.Fatal("remote session accepted")
+				}
+			}
+		})
+	}
 }

@@ -89,6 +89,7 @@ func (s *bootState) configureRuntime(cfg *browser.ServiceConfig) *browserLogins 
 		s.logger.WarnContext(ctx, "Cannot recover desktop partition purges. Desktop access is disabled.", "error", err)
 		return logins
 	}
+	s.nativeApps = newNativeApps(s, db, desktop)
 	r.Desktop = desktop
 	return logins
 }

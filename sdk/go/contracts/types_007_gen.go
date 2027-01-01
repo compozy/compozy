@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+type CloseReason string
+
 // CmdPaletteAction is the closed extension action union.
 type CmdPaletteAction struct {
 	Kind string         `json:"kind"`
@@ -186,9 +188,4 @@ type ContextBlock struct {
 	Kind     string            `json:"kind,omitempty"`
 	Text     string            `json:"text,omitempty"`
 	Metadata map[string]string `json:"metadata,omitempty"`
-}
-
-// ContextCompactionPatch annotates observed compaction.
-type ContextCompactionPatch struct {
-	Labels map[string]string `json:"labels,omitempty"`
 }

@@ -141,3 +141,13 @@ func mapSessionAnnotationConstraint(err error) error {
 	}
 	return err
 }
+
+func (g *SessionRepo) CountLiveInstanceChildren(ctx context.Context, id string) (int64, error) {
+	return g.readQueries.CountLiveInstanceChildren(ctx, id)
+}
+
+func (g *SessionRepo) ChildWorktreeOccupied(ctx context.Context, workspaceID, id string) (bool, error) {
+	return g.readQueries.ChildWorktreeOccupied(ctx, sqlcgen.ChildWorktreeOccupiedParams{
+		WorkspaceID: workspaceID, WorktreeID: sql.NullString{String: id, Valid: true},
+	})
+}

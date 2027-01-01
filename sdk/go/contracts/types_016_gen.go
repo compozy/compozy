@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+// LoopObservationPatch captures optional labels for committed autonomy lifecycle events.
+type LoopObservationPatch struct {
+	Labels map[string]string `json:"labels,omitempty"`
+}
+
 // LoopRunUsage is the measured token usage of one loop run.
 type LoopRunUsage struct {
 	RunID      string `json:"run_id"`
@@ -326,11 +331,3 @@ type ModelSourceOptionDescriptor struct {
 	CurrentBool    *bool                    `json:"current_bool,omitempty"`
 	Values         []ModelSourceOptionValue `json:"values,omitempty"`
 }
-
-// ModelSourceOptionKind identifies the value shape of an extension-provided model option.
-type ModelSourceOptionKind string
-
-const (
-	ModelSourceOptionKindSelect  ModelSourceOptionKind = "select"
-	ModelSourceOptionKindBoolean ModelSourceOptionKind = "boolean"
-)

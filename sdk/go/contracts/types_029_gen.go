@@ -7,6 +7,28 @@ import (
 	"time"
 )
 
+// TaskStatusChangedPayload is delivered after a task status transition is committed.
+type TaskStatusChangedPayload struct {
+	Event          HookEvent `json:"event"`
+	Timestamp      time.Time `json:"timestamp"`
+	ProfileID      string    `json:"profile_id,omitempty"`
+	TaskID         string    `json:"task_id,omitempty"`
+	ParentTaskID   string    `json:"parent_task_id,omitempty"`
+	WorkspaceID    string    `json:"workspace_id,omitempty"`
+	WorkflowID     string    `json:"workflow_id,omitempty"`
+	AgentName      string    `json:"agent_name,omitempty"`
+	ActorKind      string    `json:"actor_kind,omitempty"`
+	ActorID        string    `json:"actor_id,omitempty"`
+	OriginKind     string    `json:"origin_kind,omitempty"`
+	OriginRef      string    `json:"origin_ref,omitempty"`
+	TaskStatus     string    `json:"task_status,omitempty"`
+	RunID          string    `json:"run_id,omitempty"`
+	ReleaseReason  string    `json:"release_reason,omitempty"`
+	ClaimTokenHash string    `json:"claim_token_hash,omitempty"`
+	FromStatus     string    `json:"from_status"`
+	ToStatus       string    `json:"to_status"`
+}
+
 // TaskUnblockedPayload is shared by task block and unblock hooks.
 type TaskUnblockedPayload struct {
 	Event          HookEvent       `json:"event"`
@@ -340,37 +362,4 @@ type ToolPostErrorPatch struct {
 	Title      *string         `json:"title,omitempty"`
 	ToolResult json.RawMessage `json:"tool_result,omitempty"`
 	Error      *string         `json:"error,omitempty"`
-}
-
-// ToolPostErrorPayload is delivered after a tool fails.
-type ToolPostErrorPayload struct {
-	Event            HookEvent         `json:"event"`
-	Timestamp        time.Time         `json:"timestamp"`
-	LineageKind      string            `json:"lineage_kind,omitempty"`
-	ParentSessionID  string            `json:"parent_session_id,omitempty"`
-	ProfileID        string            `json:"profile_id,omitempty"`
-	SessionID        string            `json:"session_id,omitempty"`
-	SessionName      string            `json:"session_name,omitempty"`
-	SessionType      string            `json:"session_type,omitempty"`
-	AgentName        string            `json:"agent_name,omitempty"`
-	WorkspaceID      string            `json:"workspace_id,omitempty"`
-	Workspace        string            `json:"workspace,omitempty"`
-	WorktreeID       string            `json:"worktree_id,omitempty"`
-	ACPSessionID     string            `json:"acp_session_id,omitempty"`
-	State            string            `json:"state,omitempty"`
-	SoulSnapshotID   string            `json:"soul_snapshot_id,omitempty"`
-	SoulDigest       string            `json:"soul_digest,omitempty"`
-	CreatedAt        time.Time         `json:"created_at"`
-	UpdatedAt        time.Time         `json:"updated_at"`
-	TurnID           string            `json:"turn_id,omitempty"`
-	RemoteCaller     *ToolRemoteCaller `json:"remote_caller,omitempty"`
-	ComputerID       string            `json:"computer_id,omitempty"`
-	ToolCallID       string            `json:"tool_call_id,omitempty"`
-	ToolID           string            `json:"tool_id,omitempty"`
-	ReadOnly         bool              `json:"read_only,omitempty"`
-	HasResultViews   bool              `json:"has_result_views,omitempty"`
-	PinnedResultView string            `json:"pinned_result_view,omitempty"`
-	Title            string            `json:"title,omitempty"`
-	ToolInput        json.RawMessage   `json:"tool_input,omitempty"`
-	Error            string            `json:"error,omitempty"`
 }

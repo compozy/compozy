@@ -32,6 +32,9 @@ const BLOCKER = (locale: Locale): Record<string, string> => ({
   get prompt_admission() {
     return m.transcript_status_a_message_is_still_on_its_way_to({}, { locale });
   },
+  get open_swarm() {
+    return m.transcript_status_a_swarm_is_still_open({}, { locale });
+  },
   get active_goal() {
     return m.transcript_status_a_goal_is_still_running_here({}, { locale });
   },

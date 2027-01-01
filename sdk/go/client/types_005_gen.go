@@ -7,6 +7,15 @@ import (
 	"time"
 )
 
+// AttachSessionRequest is a daemon API value.
+type AttachSessionRequest struct {
+	AttachedTo string `json:"attached_to,omitempty"`
+	TTLSeconds int    `json:"ttl_seconds,omitzero"`
+}
+
+// AttentionClass is a daemon API value.
+type AttentionClass string
+
 // AttentionNotificationPayload is a daemon API value.
 type AttentionNotificationPayload struct {
 	ID               string                `json:"id"`
@@ -435,16 +444,4 @@ type BrowserServersResult struct {
 type BrowserSessionRequest struct {
 	Code         string `json:"code"`
 	CodeVerifier string `json:"code_verifier"`
-}
-
-// BrowserSessionResponse is a daemon API value.
-type BrowserSessionResponse struct {
-	SessionID string  `json:"session_id"`
-	ExpiresAt int64   `json:"expires_at"`
-	Scopes    []Scope `json:"scopes"`
-}
-
-// BrowserStatus is a daemon API value.
-type BrowserStatus struct {
-	State string `json:"state"`
 }

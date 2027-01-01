@@ -4,6 +4,9 @@ package contracts
 
 import "time"
 
+// SessionRuntimeStatus is the persisted lifecycle of a logical session's ACP binding.
+type SessionRuntimeStatus string
+
 // SessionRuntimeTransition identifies the most recent successful binding strategy.
 type SessionRuntimeTransition string
 
@@ -23,18 +26,19 @@ type SessionSoulRefreshRequest struct {
 
 // SessionStatus is the detailed host-visible session status shape.
 type SessionStatus struct {
-	SessionID   string                `json:"session_id"`
-	Name        string                `json:"name,omitempty"`
-	Agent       string                `json:"agent"`
-	Runtime     SessionRuntimePayload `json:"runtime"`
-	WorkspaceID string                `json:"workspace_id,omitempty"`
-	Workspace   string                `json:"workspace,omitempty"`
-	State       State                 `json:"state"`
-	ArchivedAt  *time.Time            `json:"archived_at"`
-	StopReason  StopReason            `json:"stop_reason,omitempty"`
-	StopDetail  string                `json:"stop_detail,omitempty"`
-	CreatedAt   time.Time             `json:"created_at"`
-	UpdatedAt   time.Time             `json:"updated_at"`
+	InstanceTeam *AgentInstanceTeam    `json:"instance_team,omitempty"`
+	SessionID    string                `json:"session_id"`
+	Name         string                `json:"name,omitempty"`
+	Agent        string                `json:"agent"`
+	Runtime      SessionRuntimePayload `json:"runtime"`
+	WorkspaceID  string                `json:"workspace_id,omitempty"`
+	Workspace    string                `json:"workspace,omitempty"`
+	State        State                 `json:"state"`
+	ArchivedAt   *time.Time            `json:"archived_at"`
+	StopReason   StopReason            `json:"stop_reason,omitempty"`
+	StopDetail   string                `json:"stop_detail,omitempty"`
+	CreatedAt    time.Time             `json:"created_at"`
+	UpdatedAt    time.Time             `json:"updated_at"`
 }
 
 // SessionStatusGetParams identifies an existing session.
@@ -134,6 +138,7 @@ type SessionUsageWindow struct {
 }
 
 type SessionsAnnotateParams struct {
+	RequiredChildTools   []string                  `json:"required_child_tools,omitempty"`
 	RequireChildEligible bool                      `json:"require_child_eligible,omitempty"`
 	InvocationID         string                    `json:"invocation_id"`
 	WorkspaceID          string                    `json:"workspace_id,omitempty"`
@@ -219,16 +224,4 @@ type SessionsUsageSummaryResult struct {
 	Sessions []SessionUsageRow  `json:"sessions"`
 	Complete bool               `json:"complete"`
 	Turns    []SessionTurnUsage `json:"turns,omitempty"`
-}
-
-// SessionsVerdictParams runs one isolated verdict turn.
-type SessionsVerdictParams struct {
-	Workspace    string                         `json:"workspace,omitempty"`
-	Agent        string                         `json:"agent"`
-	Prompt       string                         `json:"prompt"`
-	Contract     string                         `json:"contract,omitempty"`
-	Runtime      *PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
-	TimeoutMS    int64                          `json:"timeout_ms,omitempty"`
-	MaxTokens    int64                          `json:"max_tokens,omitempty"`
-	InvocationID string                         `json:"invocation_id,omitempty"`
 }

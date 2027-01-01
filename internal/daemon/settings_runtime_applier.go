@@ -120,7 +120,11 @@ func (a daemonSettingsRuntimeApplier) commitActiveConfigSnapshot(
 	if a.state.logLevel != nil {
 		a.state.logLevel.Set(level)
 	}
+	changedApps := a.state.nativeApps != nil && a.state.currentConfig().NativeApps != next.NativeApps
 	a.state.activeCfg.Store(next)
+	if changedApps {
+		a.state.nativeApps.Reset()
+	}
 	a.daemon.config = *next
 	a.daemon.localComputers.Store(new(next.Computers))
 	return a.daemon.providerPreStarter, a.state.worktrees

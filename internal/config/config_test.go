@@ -3963,6 +3963,24 @@ func TestAlwaysOnApprovalTimeout(t *testing.T) {
 }
 
 func TestAlwaysOnTriageConfiguration(t *testing.T) {
+	t.Run("Should permit one to sixteen live members and preserve an explicit disable", func(t *testing.T) {
+		t.Parallel()
+		cfg := DefaultWithHome(HomePaths{})
+		if got := cfg.Agents.AlwaysOn.Swarm; !got.Enabled || got.MaxLiveMembers != 4 {
+			t.Fatalf("default team: %+v", got)
+		}
+		for _, limit := range []int{0, 1, 16, 17} {
+			AlwaysOnOverlay{
+				Swarm: AlwaysOnSwarmOverlay{Enabled: new(false), MaxLiveMembers: &limit},
+			}.Apply(
+				&cfg.Agents.AlwaysOn,
+			)
+			err := cfg.Agents.Validate()
+			if cfg.Agents.AlwaysOn.Swarm.Enabled || (err == nil) != (limit >= 1 && limit <= 16) {
+				t.Fatalf("limit %d: %v", limit, err)
+			}
+		}
+	})
 	t.Run("Should default the unattended brake and preserve an explicit disabled overlay", func(t *testing.T) {
 		t.Parallel()
 		cfg := DefaultWithHome(HomePaths{})

@@ -43,6 +43,8 @@ func alwaysOnValues(c compozyconfig.AlwaysOnConfig) map[string]any {
 		"max_proposals":            c.MaxProposals,
 		"triage_timeout":           c.TriageTimeout.String(),
 		"max_active_instances":     c.MaxActiveInstances,
+		"swarm.enabled":            c.Swarm.Enabled,
+		"swarm.max_live_members":   c.Swarm.MaxLiveMembers,
 		"repeat_limit":             c.RepeatLimit,
 	}
 }

@@ -4107,6 +4107,161 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/native-apps/act": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Act on the latest window snapshot */
+    post: operations["nativeAppAct"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/native-apps/desktop-relay": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Connect the local desktop app */
+    get: operations["nativeAppDesktopRelay"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/native-apps/desktop-relay/ticket": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Connect the local desktop app */
+    post: operations["nativeAppRelayTicket"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/native-apps/grants": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List desktop app permissions */
+    get: operations["nativeAppGrants"];
+    /** Permit a desktop app for one agent */
+    put: operations["nativeAppAllow"];
+    post?: never;
+    /** Remove one desktop app permission */
+    delete: operations["nativeAppRevoke"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/native-apps/open": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Open a permitted desktop app */
+    post: operations["nativeAppOpen"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/native-apps/snapshot": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Read a permitted window */
+    post: operations["nativeAppSnapshot"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/native-apps/status": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read desktop app availability */
+    get: operations["nativeAppStatus"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/native-apps/stop": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Stop desktop input and clear the queue */
+    post: operations["nativeAppStop"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/native-apps/windows": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List windows of a permitted app */
+    get: operations["nativeAppWindows"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/notifications/attention": {
     parameters: {
       query?: never;
@@ -12618,6 +12773,7 @@ export interface components {
       skill_auto_approve: boolean;
       sources: components["schemas"]["HeartbeatSourceStatus"][];
       state: string;
+      team?: components["schemas"]["AgentInstanceTeam"] | null;
       triage_remediation?: components["schemas"]["TriageRemediation"] | null;
       /** Format: int64 */
       unattended_turn_limit: number;
@@ -12759,6 +12915,14 @@ export interface components {
     AgentInstanceSnoozeRequest: {
       proposal: number | null;
       until: string;
+    };
+    AgentInstanceTeam: {
+      limit: number;
+      /** Format: int64 */
+      live: number;
+      reason?: string;
+      state: string;
+      swarm_id?: string;
     };
     AgentInstanceUnsnoozeResponse: {
       cleared: boolean;
@@ -20647,6 +20811,104 @@ export interface components {
       /** Format: date-time */
       started_at?: string;
     };
+    NativeAppActivity: {
+      agent_name: string;
+      app_id: string;
+      display_name: string;
+    };
+    NativeAppApp: {
+      access?: string;
+      app_id: string;
+      display_name: string;
+      refusal?: string;
+    };
+    NativeAppElement: {
+      element_id: string;
+      label?: string;
+      role: string;
+      value?: string;
+    };
+    NativeAppError: {
+      code: string;
+      details?: components["schemas"]["NativeAppProgress"] | null;
+      effect_may_have_committed: boolean;
+      message: string;
+      reason?: string;
+      retryable: boolean;
+    };
+    NativeAppGrant: {
+      access?: string;
+      app_id: string;
+      /** Format: int64 */
+      created_at: number;
+      display_name: string;
+      refusal?: string;
+    };
+    NativeAppInput: {
+      action?: string;
+      amount?: number;
+      app_id?: string;
+      direction?: string;
+      element_id?: string;
+      include_image?: boolean;
+      key?: string;
+      menu?: string[];
+      snapshot_id?: string;
+      text?: string;
+      window_id?: string;
+    };
+    NativeAppPermission: {
+      granted: boolean;
+      name: string;
+    };
+    NativeAppPermissionRequest: {
+      access: string;
+      app_id: string;
+    };
+    NativeAppProgress: {
+      characters_sent: number;
+    };
+    NativeAppRelayClient: {
+      desktop_client_id: string;
+      product_wc_id: number;
+    };
+    NativeAppResult: {
+      effect?: string;
+      error?: components["schemas"]["NativeAppError"] | null;
+      grants?: components["schemas"]["NativeAppGrant"][];
+      snapshot?: components["schemas"]["NativeAppSnapshot"] | null;
+      status?: components["schemas"]["NativeAppStatus"] | null;
+      windows?: components["schemas"]["NativeAppWindow"][];
+    };
+    NativeAppSnapshot: {
+      app_id: string;
+      elements: components["schemas"]["NativeAppElement"][];
+      /** Format: uint64 */
+      epoch: number;
+      image?: string;
+      pid: number;
+      process_started_at: string;
+      snapshot_id: string;
+      truncated?: boolean;
+      window_id: string;
+    };
+    NativeAppStatus: {
+      active?: components["schemas"]["NativeAppActivity"] | null;
+      apps?: components["schemas"]["NativeAppApp"][];
+      enabled: boolean;
+      permissions?: components["schemas"]["NativeAppPermission"][];
+      platform: string;
+      /** Format: uint64 */
+      refusals?: number;
+      state: string;
+    };
+    NativeAppTicket: {
+      ticket: string;
+    };
+    NativeAppWindow: {
+      title: string;
+      window_id: string;
+    };
     NavigateRequest: {
       /** @enum {string} */
       direction: "" | "back" | "forward" | "stop";
@@ -25835,6 +26097,8 @@ export interface components {
       /** Format: double */
       rotation_threshold: number;
       routine_suggestions: boolean;
+      swarm_enabled: boolean;
+      swarm_max_live_members: number;
       triage_timeout: string;
       /** Format: int64 */
       unattended_turn_limit: number;
@@ -25861,6 +26125,8 @@ export interface components {
       /** Format: double */
       rotation_threshold?: number | null;
       routine_suggestions?: boolean | null;
+      swarm_enabled?: boolean | null;
+      swarm_max_live_members?: number | null;
       triage_timeout?: string | null;
       /** Format: int64 */
       unattended_turn_limit?: number | null;
@@ -26187,6 +26453,7 @@ export interface components {
       /** @description Idle time before a resumable idle session's agent process is released (session.supervision.idle_release_after); 0s disables it. Omit on update to keep the current value. */
       idle_release_after?: string;
       limits: components["schemas"]["SettingsLimitsPayload"];
+      native_apps_enabled?: boolean | null;
       permissions: components["schemas"]["SettingsPermissionsPayload"];
       redact: components["schemas"]["SettingsRedactPayload"];
       /**
@@ -29133,8 +29400,11 @@ export interface components {
         | "message_hop_limit"
         | "message_rate_limited"
         | "model_not_found"
+        | "native_app_not_allowed"
+        | "native_apps_unavailable"
         | "operation_proof_required"
         | "operation_uncertain"
+        | "operator_active"
         | "precheck_not_approved"
         | "precheck_private_address"
         | "profile_archived"
@@ -29154,6 +29424,7 @@ export interface components {
         | "session_later_stop_failed"
         | "session_worktree_conflict"
         | "slow_consumer"
+        | "stale_target"
         | "subagent_later_follows_parent"
         | "subscriber_limit_reached"
         | "terminal_activity_changed"
@@ -29412,8 +29683,11 @@ export interface components {
         | "message_hop_limit"
         | "message_rate_limited"
         | "model_not_found"
+        | "native_app_not_allowed"
+        | "native_apps_unavailable"
         | "operation_proof_required"
         | "operation_uncertain"
+        | "operator_active"
         | "precheck_not_approved"
         | "precheck_private_address"
         | "profile_archived"
@@ -29433,6 +29707,7 @@ export interface components {
         | "session_later_stop_failed"
         | "session_worktree_conflict"
         | "slow_consumer"
+        | "stale_target"
         | "subagent_later_follows_parent"
         | "subscriber_limit_reached"
         | "terminal_activity_changed"
@@ -56221,6 +56496,592 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  nativeAppAct: {
+    parameters: {
+      query?: {
+        /** @description Project ID or @user */
+        workspace_id?: string;
+        /** @description Agent name */
+        agent_name?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header: {
+        /** @description Daemon-issued active session id */
+        "X-Compozy-Session-ID": string;
+        /** @description Daemon-issued session agent name */
+        "X-Compozy-Agent": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NativeAppInput"];
+      };
+    };
+    responses: {
+      /** @description Desktop app result */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+      /** @description Permission required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+      /** @description Input interrupted */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+      /** @description Desktop app unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+    };
+  };
+  nativeAppDesktopRelay: {
+    parameters: {
+      query: {
+        /** @description Single-use relay ticket */
+        ticket: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Local desktop relay */
+      101: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  nativeAppRelayTicket: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NativeAppRelayClient"];
+      };
+    };
+    responses: {
+      /** @description Local desktop relay */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppTicket"];
+        };
+      };
+    };
+  };
+  nativeAppGrants: {
+    parameters: {
+      query?: {
+        /** @description Project ID or @user */
+        workspace_id?: string;
+        /** @description Agent name */
+        agent_name?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: {
+        /** @description Daemon-issued active session id */
+        "X-Compozy-Session-ID"?: string;
+        /** @description Daemon-issued session agent name */
+        "X-Compozy-Agent"?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Desktop app result */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+      /** @description Permission required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+      /** @description Input interrupted */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+      /** @description Desktop app unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+    };
+  };
+  nativeAppAllow: {
+    parameters: {
+      query?: {
+        /** @description Project ID or @user */
+        workspace_id?: string;
+        /** @description Agent name */
+        agent_name?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NativeAppPermissionRequest"];
+      };
+    };
+    responses: {
+      /** @description Desktop app result */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+      /** @description Permission required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+      /** @description Input interrupted */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+      /** @description Desktop app unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+    };
+  };
+  nativeAppRevoke: {
+    parameters: {
+      query: {
+        /** @description Project ID or @user */
+        workspace_id?: string;
+        /** @description Agent name */
+        agent_name?: string;
+        /** @description App bundle ID */
+        app_id: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Desktop app result */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+      /** @description Permission required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+      /** @description Input interrupted */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+      /** @description Desktop app unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+    };
+  };
+  nativeAppOpen: {
+    parameters: {
+      query?: {
+        /** @description Project ID or @user */
+        workspace_id?: string;
+        /** @description Agent name */
+        agent_name?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header: {
+        /** @description Daemon-issued active session id */
+        "X-Compozy-Session-ID": string;
+        /** @description Daemon-issued session agent name */
+        "X-Compozy-Agent": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NativeAppInput"];
+      };
+    };
+    responses: {
+      /** @description Desktop app result */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+      /** @description Permission required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+      /** @description Input interrupted */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+      /** @description Desktop app unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+    };
+  };
+  nativeAppSnapshot: {
+    parameters: {
+      query?: {
+        /** @description Project ID or @user */
+        workspace_id?: string;
+        /** @description Agent name */
+        agent_name?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header: {
+        /** @description Daemon-issued active session id */
+        "X-Compozy-Session-ID": string;
+        /** @description Daemon-issued session agent name */
+        "X-Compozy-Agent": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NativeAppInput"];
+      };
+    };
+    responses: {
+      /** @description Desktop app result */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+      /** @description Permission required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+      /** @description Input interrupted */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+      /** @description Desktop app unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+    };
+  };
+  nativeAppStatus: {
+    parameters: {
+      query?: {
+        /** @description Project ID or @user */
+        workspace_id?: string;
+        /** @description Agent name */
+        agent_name?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: {
+        /** @description Daemon-issued active session id */
+        "X-Compozy-Session-ID"?: string;
+        /** @description Daemon-issued session agent name */
+        "X-Compozy-Agent"?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Each status.permissions item has a name and a granted flag. macOS reports accessibility, screen_recording and input_monitoring. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+      /** @description Permission required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+      /** @description Input interrupted */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+      /** @description Desktop app unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+    };
+  };
+  nativeAppStop: {
+    parameters: {
+      query?: {
+        /** @description Project ID or @user */
+        workspace_id?: string;
+        /** @description Agent name */
+        agent_name?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Desktop app result */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+      /** @description Permission required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+      /** @description Input interrupted */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+      /** @description Desktop app unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+    };
+  };
+  nativeAppWindows: {
+    parameters: {
+      query: {
+        /** @description Project ID or @user */
+        workspace_id?: string;
+        /** @description Agent name */
+        agent_name?: string;
+        /** @description App bundle ID */
+        app_id: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: {
+        /** @description Daemon-issued active session id */
+        "X-Compozy-Session-ID"?: string;
+        /** @description Daemon-issued session agent name */
+        "X-Compozy-Agent"?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Desktop app result */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+      /** @description Permission required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+      /** @description Input interrupted */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
+        };
+      };
+      /** @description Desktop app unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeAppResult"];
         };
       };
     };

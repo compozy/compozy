@@ -42,6 +42,7 @@ import (
 	"github.com/compozy/compozy/internal/api/httpapi"
 	apitest "github.com/compozy/compozy/internal/api/testutil"
 	"github.com/compozy/compozy/internal/api/udsapi"
+	"github.com/compozy/compozy/internal/apptoken"
 	attachmentspkg "github.com/compozy/compozy/internal/attachments"
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/driver/headless"
@@ -63,6 +64,7 @@ import (
 	"github.com/compozy/compozy/internal/mobilepush"
 	"github.com/compozy/compozy/internal/modelcatalog"
 	monitorpkg "github.com/compozy/compozy/internal/monitor"
+	"github.com/compozy/compozy/internal/nativeapps"
 	"github.com/compozy/compozy/internal/observe"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/projectfiles"
@@ -13765,6 +13767,7 @@ func newDaemonNativeRegistryWithPolicyResolverAndWorkspaceAccess(
 		workspaceAccess,
 		deps.WorkspaceAccessPrompter,
 	)
+	workspaceBinder.nativeApps = deps.NativeApps
 	workspaceBinder.profiles = deps.Profiles
 	registryOptions := []toolspkg.RegistryOption{
 		toolspkg.WithProviders(provider),
@@ -22704,5 +22707,229 @@ func TestNativeRemoteMonitorAdmission(t *testing.T) {
 				}
 			},
 		)
+	}
+}
+
+type nativeAppBlockingDriver struct {
+	started chan struct{}
+	stopped chan struct{}
+}
+
+func (d *nativeAppBlockingDriver) Exchange(ctx context.Context, cmd nativeapps.Command) (nativeapps.Result, error) {
+	if cmd.Op == "status" {
+		return nativeapps.Result{Status: &nativeapps.Status{State: "ready"}}, nil
+	}
+	close(d.started)
+	select {
+	case <-ctx.Done():
+		return nativeapps.Result{}, ctx.Err()
+	case <-d.stopped:
+		return nativeapps.Result{}, context.Canceled
+	}
+}
+func (d *nativeAppBlockingDriver) Stop() {
+	select {
+	case <-d.stopped:
+	default:
+		close(d.stopped)
+	}
+}
+
+// IT-026. Neither an approval nor another agent's grant expands the active session's authority.
+func TestNativeAppPermissions(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), store.GlobalDatabaseName)
+	db, err := openDaemonTestGlobalDBAtPath(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := db.Close(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
+	cfg := func() nativeapps.Config {
+		return nativeapps.Config{Enabled: true, OperatorQuiet: time.Second, ActionTimeout: 5 * time.Second}
+	}
+	svc := nativeapps.New(db, "darwin", cfg, nil)
+	router := gin.New()
+	core.RegisterNativeAppRoutes(router, &core.BaseHandlers{NativeApps: svc}, true)
+	for _, identity := range []string{agentidentity.HeaderSessionID, agentidentity.HeaderAgent,
+		agentidentity.HeaderShellSession, "app", "remote"} {
+		for _, method := range []string{http.MethodPut, http.MethodDelete, http.MethodPost} {
+			path := "/native-apps/grants"
+			if method == http.MethodPost {
+				path = "/native-apps/stop"
+			}
+			req := httptest.NewRequestWithContext(ctx, method, path, nil)
+			switch identity {
+			case "app":
+				req = req.WithContext(core.ContextWithAppToken(ctx, apptoken.Token{ID: "app"}))
+			case "remote":
+				req = req.WithContext(
+					session.WithToolActor(ctx, toolspkg.Scope{RemoteCaller: &toolspkg.RemoteCaller{}}),
+				)
+			default:
+				req.Header.Set(identity, "agent")
+			}
+			reply := httptest.NewRecorder()
+			router.ServeHTTP(reply, req)
+			if reply.Code != http.StatusForbidden {
+				t.Fatalf("%s with %s returned %d", method, identity, reply.Code)
+			}
+		}
+	}
+	const ws = "ws-1"
+	if err := db.InsertWorkspace(ctx, workspacepkg.Workspace{ID: ws, Name: "site", RootDir: t.TempDir(),
+		CreatedAt: time.Now(), UpdatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	operator := nativeapps.Scope{ProfileID: store.DefaultProfileID, WorkspaceID: ws, AgentName: "coder", Operator: true}
+	app := nativeapps.App{AppID: "com.apple.TextEdit", Access: "control"}
+	agent := operator
+	agent.Operator = false
+	agent.SessionID = "sess-1"
+	if err := svc.Change(ctx, agent, app, false); err == nil {
+		t.Fatal("agent granted itself access")
+	}
+	for _, id := range []string{"com.apple.Terminal", "com.apple.Safari", "com.1password.1password",
+		"com.apple.systempreferences", "COM.COMPOZY.OS", "com.googlecode.iterm2", "com.bitwarden.desktop",
+		"com.apple.ScriptEditor2", "com.apple.Automator", "com.apple.shortcuts", "com.kagi.kagimacOS",
+		"ai.perplexity.comet", "com.operasoftware.OperaGX"} {
+		if err := svc.Change(ctx, operator, nativeapps.App{AppID: id, Access: "read"}, false); err == nil {
+			t.Fatalf("permitted %s", id)
+		}
+	}
+	sessions := nativeTestSessionManager(ws)
+	sessions.ActivePromptRunFn = func(context.Context, string) (session.PromptRunIdentity, error) {
+		return session.PromptRunIdentity{
+			SessionID:   agent.SessionID,
+			ProfileID:   agent.ProfileID,
+			WorkspaceID: ws,
+			RunID:       "run",
+			Generation:  1,
+		}, nil
+	}
+	deps := &daemonNativeToolsDeps{NativeApps: svc, Sessions: sessions, Workspaces: nativeTestWorkspaceService(t)}
+	for _, raw := range []string{
+		`{"app_id":"com.apple.TextEdit","element_id":"e","text":"é😀","action":"type_text"}`,
+		`{"app_id":"com.apple.TextEdit","key":"return","action":"press_key"}`,
+		`{"app_id":"com.apple.TextEdit","menu":["File","Save"],"action":"menu"}`,
+	} {
+		call := toolspkg.CallRequest{ToolID: toolspkg.ToolIDNativeAppAct, Input: json.RawMessage(raw)}
+		review, err := call.ReviewInput()
+		if err != nil || bytes.Contains(review, []byte("é😀")) ||
+			!bytes.Contains(review, []byte("com.apple.TextEdit")) ||
+			strings.Contains(raw, "type_text") &&
+				(!bytes.Contains(review, []byte(`"character_count":2`)) || !bytes.Contains(review, []byte(`"element_id":"e"`))) ||
+			strings.Contains(raw, "return") && !bytes.Contains(review, []byte("return")) ||
+			strings.Contains(raw, "Save") && !bytes.Contains(review, []byte("Save")) {
+			t.Fatal("wrong approval payload")
+		}
+		if hook := string(
+			nativeHookInput(call),
+		); strings.Contains(hook, "é😀") || strings.Contains(hook, "return") ||
+			strings.Contains(hook, "Save") {
+			t.Fatal("private hook input")
+		}
+	}
+	registry := newDaemonNativeRegistry(t, deps, nativeApproveAllPolicyInputs())
+	scope := toolspkg.Scope{
+		ProfileID:   agent.ProfileID,
+		WorkspaceID: ws,
+		AgentName:   agent.AgentName,
+		SessionID:   agent.SessionID,
+		RunID:       "run",
+		Generation:  1,
+	}
+	call := toolspkg.CallRequest{
+		ToolID: toolspkg.ToolIDNativeAppOpen,
+		Input:  json.RawMessage(`{"app_id":"com.apple.TextEdit"}`),
+	}
+	refuse := func() {
+		t.Helper()
+		_, err := registry.Call(ctx, scope, call)
+		requireToolCode(t, err, toolspkg.ErrorCode(nativeapps.NotAllowed))
+	}
+	refuse()
+	remembered, err := (toolspkg.ApprovalGrantSetRequest{ToolID: call.ToolID, AgentName: agent.AgentName,
+		Decision: toolspkg.ApprovalGrantAllow, Scope: toolspkg.ApprovalGrantScopeAgent}).BuildGrant(agent.ProfileID, ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.PutApprovalGrant(ctx, remembered); err != nil {
+		t.Fatal(err)
+	}
+	call.ApprovalGranted = true
+	refuse()
+	other := operator
+	other.AgentName = "other"
+	if err := svc.Change(ctx, other, app, false); err != nil {
+		t.Fatal(err)
+	}
+	refuse()
+	app.Access = "read"
+	if err := svc.Change(ctx, operator, app, false); err != nil {
+		t.Fatal(err)
+	}
+	refuse()
+	app.Access = "control"
+	if err := svc.Change(ctx, operator, app, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := openDaemonTestGlobalDBAtPath(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db = reopened
+	svc = nativeapps.New(db, "darwin", cfg, nil)
+	actor, _, _, err := nativeAppRequest(ctx, svc, sessions, scope, toolspkg.CallRequest{
+		ToolID: toolspkg.ToolIDNativeAppList, SessionID: scope.SessionID, RunID: scope.RunID,
+		Generation: scope.Generation, Input: json.RawMessage(`{}`),
+	})
+	if err != nil || actor.RunID != scope.RunID {
+		t.Fatalf("active run: %v", err)
+	}
+	driver := &nativeAppBlockingDriver{started: make(chan struct{}), stopped: make(chan struct{})}
+	detach := svc.Attach(driver)
+	if err := svc.Authorize(ctx, actor, "windows", nativeapps.Input{AppID: app.AppID}); err != nil {
+		t.Fatal(err)
+	}
+	svc.Stop()
+	if err := svc.Authorize(
+		ctx,
+		actor,
+		"open",
+		nativeapps.Input{AppID: app.AppID},
+	); nativeapps.Failure(
+		err,
+	).Reason != "stopped_by_person" {
+		t.Fatal("Stop did not hold for this run")
+	}
+	detach()
+	driver = &nativeAppBlockingDriver{started: make(chan struct{}), stopped: make(chan struct{})}
+	defer svc.Attach(driver)()
+	agent.RunID = "new-run"
+	done := make(chan error, 1)
+	go func() { _, err := svc.Execute(ctx, agent, "open", nativeapps.Input{AppID: app.AppID}); done <- err }()
+	select {
+	case err := <-done:
+		t.Fatalf("persisted permission failed: %v", err)
+	case <-driver.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("input did not start")
+	}
+	if err := svc.Change(ctx, operator, app, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; !nativeapps.Failure(err).EffectMayHaveCommitted {
+		t.Fatal(err)
+	}
+	if err := svc.Authorize(ctx, agent, "open", nativeapps.Input{AppID: app.AppID}); err == nil {
+		t.Fatal("revoked access still works")
 	}
 }

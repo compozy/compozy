@@ -50,6 +50,8 @@ func currentPause(f pauseFacts) pauseState {
 	case !f.leadAvailable:
 		return pauseState{pauseLeadUnavailable, "swarm_paused_unavailable", "swarm_pause_lead_unavailable",
 			[]recoveryAction{recoverClose}}
+	case f.storedCause == agentDailyLimit || f.storedCause == agentDailyRecovery:
+		return pauseState{agentDailyLimit, "swarm_paused", "swarm_pause_daily_budget", nil}
 	case f.limitReached:
 		return pauseState{pauseLimit, "swarm_paused_spend", "swarm_pause_limit", []recoveryAction{recoverRaiseLimit}}
 	case f.limitUnknown:
