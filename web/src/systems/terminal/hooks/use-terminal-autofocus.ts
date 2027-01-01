@@ -7,14 +7,22 @@ function keyboardIsFree(element: HTMLElement): boolean {
   return active === null || (active !== element && active.contains(element));
 }
 
-/** Gives one control the keyboard when its window has the focus and nothing else holds it. */
-export function useWindowAutofocus<T extends HTMLElement>(focused: boolean): RefObject<T | null> {
+/**
+ * Gives one control the keyboard when its window has the focus and nothing else holds it.
+ *
+ * `quiet` leaves the focus ring out. A screen that fills its window needs no ring to say where the
+ * keyboard is, until the person moves there with the keyboard.
+ */
+export function useWindowAutofocus<T extends HTMLElement>(
+  focused: boolean,
+  { quiet = false }: { quiet?: boolean } = {}
+): RefObject<T | null> {
   const ref = useRef<T | null>(null);
   useEffect(() => {
     if (focused && ref.current && keyboardIsFree(ref.current)) {
-      ref.current.focus({ preventScroll: true });
+      ref.current.focus({ preventScroll: true, ...(quiet ? { focusVisible: false } : {}) });
     }
-  }, [focused]);
+  }, [focused, quiet]);
   return ref;
 }
 

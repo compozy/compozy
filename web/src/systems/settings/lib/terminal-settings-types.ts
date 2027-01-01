@@ -10,6 +10,7 @@ export const TERMINAL_SETTINGS_KEYS = [
   "detached_ttl",
   "exit_retention",
   "agent_idle_ttl",
+  "save_output",
   "recording",
   "recording_retention_days",
   "max_per_workspace",
@@ -28,6 +29,8 @@ export interface TerminalSettingsConfig {
   exit_retention: string;
   /** Absent from an older daemon. */
   agent_idle_ttl?: string;
+  /** Absent from an older daemon. */
+  save_output?: boolean;
   recording: boolean;
   recording_retention_days: number;
   max_per_workspace: number;

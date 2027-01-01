@@ -18,8 +18,15 @@ import {
   terminalScope,
   type TerminalProfileQueryScope,
 } from "../lib/query-options";
+import { terminalRun } from "../lib/terminal-run";
 import { terminalInstanceKey } from "../lib/terminal-scope-key";
-import type { TerminalInfo, TerminalInputRequest, TerminalResolvedInputRequest } from "../types";
+import type {
+  TerminalEnded,
+  TerminalInfo,
+  TerminalInputRequest,
+  TerminalResolvedInputRequest,
+} from "../types";
+import { TerminalEndedPane } from "./terminal-ended-pane";
 import { TerminalExpiredState, TerminalNotFoundState } from "./terminal-empty-states";
 import {
   TerminalHeader,
@@ -29,6 +36,7 @@ import {
 import { TerminalInputRequestStack } from "./terminal-input-request-stack";
 import { TerminalPane, type TerminalPaneSelectionActions } from "./terminal-pane";
 import { TerminalPipeLogPane } from "./terminal-pipe-log-pane";
+import { TerminalEarlierOutput } from "./terminal-saved-output";
 import { TerminalPipeLogSkeleton } from "./terminal-skeletons";
 import {
   terminalWorktreeLabel,
@@ -57,6 +65,8 @@ export interface TerminalWindowBodyProps {
   recording: TerminalRecordingState | null;
   pipeOutput?: { lines: readonly string[]; firstLineNumber: number };
   actions: TerminalWindowActions;
+  /** Opens the limit dialog when Run again finds the project at its cap. */
+  onLimitReached?: () => void;
   /** Opens the pinned journal tab, for a terminal that is no longer there. */
   onViewJournal: () => void;
   socketFactory?: TerminalAttachmentSocketFactory;
@@ -79,10 +89,63 @@ export interface TerminalWindowBodyProps {
  * The head, grid, and questions pinned under it all share one connection.
  */
 export function TerminalWindowBody(props: TerminalWindowBodyProps) {
+  const { ended } = props.terminal;
+  if (ended) return <TerminalEndedWindowBody {...props} ended={ended} />;
   return props.terminal.mode === "pipe" ? (
     <TerminalPipeWindowBody {...props} />
   ) : (
     <TerminalInteractiveWindowBody {...props} />
+  );
+}
+
+/** A terminal that a restart ended. It has no process, so nothing attaches to it. */
+function TerminalEndedWindowBody({
+  terminal,
+  ended,
+  workspaceId,
+  profile,
+  computerId,
+  headerStatusExtra,
+  readOnly = false,
+  actions,
+  onLimitReached,
+  onViewJournal,
+  hostChrome = false,
+  narrow = false,
+  owner,
+  terminalCount,
+  limit,
+}: TerminalWindowBodyProps & { ended: TerminalEnded }) {
+  const { directory } = useTerminalDirectory({ terminal, actions, profile, readOnly });
+  return (
+    <>
+      <TerminalHeader
+        hostChrome={hostChrome}
+        limit={limit}
+        {...terminalNewTerminalProps(actions, readOnly)}
+        worktree={terminalWorktreeLabel(terminal, actions.terminalWorktrees)}
+        // Run again keeps this terminal. Restart shell would leave its record behind.
+        directory={{ ...directory, onRestart: undefined }}
+        narrow={narrow}
+        owner={owner}
+        onViewJournal={onViewJournal}
+        statusExtra={headerStatusExtra}
+        terminal={terminal}
+        terminalCount={terminalCount}
+      />
+      <TerminalEndedPane
+        computerId={computerId}
+        ended={ended}
+        focused={actions.focused === true}
+        onClose={actions.onCloseWindow}
+        onLimitReached={onLimitReached}
+        onOpenSettings={actions.onOpenSettings}
+        profile={profile}
+        readOnly={readOnly}
+        terminal={terminal}
+        workspaceId={workspaceId}
+      />
+    </>
   );
 }
 
@@ -138,6 +201,13 @@ function TerminalInteractiveWindowBody({
     asksForSecret: inputRequests.some(request => request.redacted),
     actions,
   });
+  const instanceId = terminalInstanceKey(
+    workspaceId,
+    profile,
+    terminal.id,
+    computerId,
+    terminalRun(terminal)
+  );
   const { connection } = controller;
   const { pane, attachment, handleRef } = connection;
   const newTerminal = terminalNewTerminalProps(actions, readOnly);
@@ -198,12 +268,16 @@ function TerminalInteractiveWindowBody({
         terminal={{ ...terminal, viewers: pane?.viewers ?? terminal.viewers }}
         terminalCount={terminalCount}
       />
+      <TerminalEarlierOutput
+        scope={terminalScope(workspaceId, profile, false, computerId)}
+        terminal={terminal}
+      />
       <TerminalPane
         visible={actions.visible}
         focused={actions.focused === true}
         holdingInput={controller.holdingInput}
         onClose={actions.onCloseWindow}
-        key={terminalInstanceKey(workspaceId, profile, terminal.id, computerId)}
+        key={instanceId}
         files={controller.files}
         directory={controller.directory}
         onBell={controller.bell.onBell}
@@ -218,7 +292,7 @@ function TerminalInteractiveWindowBody({
         engineLoader={engineLoader}
         exitRetentionMs={exitRetentionMs}
         handleRef={handleRef}
-        instanceId={terminalInstanceKey(workspaceId, profile, terminal.id, computerId)}
+        instanceId={instanceId}
         isHostShortcut={isHostShortcut}
         readOnly={readOnly}
         onReconnect={connection.reconnect}
@@ -289,6 +363,7 @@ function TerminalPipeWindowBody({
         terminal={terminal}
         terminalCount={terminalCount}
       />
+      <TerminalEarlierOutput scope={scope} terminal={terminal} />
       {pipeOutput ? (
         <TerminalPipeLogPane
           exit={exitNoticeFromTerminal(terminal)}
@@ -316,7 +391,7 @@ function TerminalPipeFetchedOutput({
 }) {
   const locale = useLocale();
 
-  const output = useQuery(terminalRetainedOutputQuery(scope, terminal.id));
+  const output = useQuery(terminalRetainedOutputQuery(scope, terminal.id, terminalRun(terminal)));
 
   // Waiting and failing must never read as an empty log — an empty log is a
   // real state that means the command printed nothing.

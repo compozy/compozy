@@ -1785,6 +1785,33 @@ describe("marker clustering", () => {
       ["r2", 1],
     ]);
   });
+
+  it("Should tell a restart once for each turn, outside the fold of the turn", () => {
+    const restart = (id: string, type: string, turnId = "turn-1"): SessionTimelinePart => ({
+      kind: "data",
+      id,
+      name: "data-compozy-event",
+      data: { type: `session.restart_${type}`, turn_id: turnId, goal: { id: "goal-1" } },
+      turnId,
+      timestamp: "2026-07-07T12:00:00Z",
+      state: "done",
+    });
+
+    const rows = deriveSessionRows(
+      [
+        restart("i1", "interrupted"),
+        // A checkpoint of the daemon says nothing to the reader.
+        restart("a1", "attempt"),
+        restart("s1", "skipped"),
+        restart("i2", "interrupted", "turn-2"),
+      ],
+      { foldSettledTurns: true }
+    );
+
+    expect(
+      rows.map(row => (row.kind === "data" ? row.parts.map(part => part.id) : row.kind))
+    ).toEqual([["i1", "s1"], ["i2"]]);
+  });
 });
 
 // Suite extension: subagent projection (`_uiux.md` S1, S2, S6, S8). Invariant: card-owned tool

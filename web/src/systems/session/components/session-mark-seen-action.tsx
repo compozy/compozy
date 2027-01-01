@@ -15,7 +15,7 @@ export function SessionMarkSeenAction({ session }: { session: SessionPayload }) 
   const locale = useLocale();
 
   const { pending, onMarkSeen, onMarkFamilySeen } = useMarkSessionSeenAction();
-  const reason = namesTurnEnd(session.attention)
+  const reason = namesTurnEnd(session)
     ? sessionAttentionReason(session, sessionBadgeOf(session), locale)
     : null;
   const reasons = reason?.detail.split("\n") ?? [];

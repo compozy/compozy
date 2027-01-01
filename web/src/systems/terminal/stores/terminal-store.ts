@@ -19,6 +19,8 @@ export interface TerminalGapNotice {
 
 export interface TerminalPaneState {
   terminalId: string;
+  /** The run that this state describes. A later run starts with an empty pane. */
+  run: number;
   status: TerminalStreamStatus;
   mode: TerminalMode | null;
   cols: number | null;
@@ -49,7 +51,7 @@ type TerminalStoreEvents = {
   /** Rebinds after any workspace, profile, or aggregate-scope change. */
   scopeBound: { scopeKey: string | null };
   panesReconciled: { scopeKey: string; terminalIds: readonly string[] };
-  paneOpened: { terminalId: string };
+  paneOpened: { terminalId: string; run?: number };
   statusChanged: { terminalId: string; status: TerminalStreamStatus };
   attached: {
     terminalId: string;
@@ -66,9 +68,10 @@ type TerminalStoreEvents = {
   streamErrored: { terminalId: string; code: string; message: string | null };
 };
 
-function emptyPane(terminalId: string): TerminalPaneState {
+function emptyPane(terminalId: string, run: number): TerminalPaneState {
   return {
     terminalId,
+    run,
     status: "idle",
     mode: null,
     cols: null,
@@ -110,13 +113,10 @@ export const terminalStoreLogic = createStoreLogic<TerminalStoreState, TerminalS
       if (live.length === entries.length) return undefined;
       return { ...context, panes: Object.fromEntries(live) };
     },
-    paneOpened: (context, event) =>
-      context.panes[event.terminalId]
+    paneOpened: (context, { terminalId, run = 1 }) =>
+      context.panes[terminalId]?.run === run
         ? undefined
-        : {
-            ...context,
-            panes: { ...context.panes, [event.terminalId]: emptyPane(event.terminalId) },
-          },
+        : { ...context, panes: { ...context.panes, [terminalId]: emptyPane(terminalId, run) } },
     statusChanged: (context, event) =>
       updatePane(context, event.terminalId, pane => ({ ...pane, status: event.status })),
     attached: (context, event) =>

@@ -26,6 +26,8 @@ import { STABILITY_SESSION, STABILITY_WORKSPACE_ID } from "./sessions-stability-
 export interface StabilityThreadHostProps {
   /** The session of the window; defaults to the settled fixture. */
   session?: SessionPayload;
+  /** The session that the runtime reads, for stories whose transcript depends on its live state. */
+  runtimeSession?: SessionPayload;
   /** The session resource the status row reads; defaults to the session of the window. */
   statusSession?: SessionThreadStatusSession | null;
   isSessionRunning?: boolean;
@@ -65,6 +67,7 @@ function TransportScope({
  */
 export function StabilityThreadHost({
   session = STABILITY_SESSION,
+  runtimeSession,
   statusSession = session,
   isSessionRunning = false,
   liveDataEnabled = true,
@@ -77,6 +80,7 @@ export function StabilityThreadHost({
 }: StabilityThreadHostProps) {
   return (
     <SessionChatRuntimeProvider
+      session={runtimeSession}
       sessionId={session.id}
       workspaceId={session.workspace_id ?? STABILITY_WORKSPACE_ID}
       liveTailEnabled={false}

@@ -10,10 +10,14 @@ import * as m from "@compozy/i18n/messages/session_status";
 // is read here, never inferred.
 
 import type { SessionPayload, SessionWorkSignalKind } from "../types";
+import { isInterruptedByRestart } from "./session-badge";
+import { restartReasonPhrase } from "./session-restart";
 import { sessionStopAttention } from "./session-stop-attention";
 
 type AttentionSource = Pick<SessionPayload, "attention" | "state" | "supervision"> &
-  Partial<Pick<SessionPayload, "returned_from_later_at" | "attention_acknowledged">>;
+  Partial<
+    Pick<SessionPayload, "returned_from_later_at" | "attention_acknowledged" | "badge" | "restart">
+  >;
 
 /** A session the daemon brought back from Later on its return date (issue #1076). */
 export const getBackFromLaterReason = m.session_status_back_from_later;
@@ -71,9 +75,13 @@ export const TURN_FAILED_ATTENTION = "turn_failed";
 
 /** How the last turn ended, when the daemon names it as the cause. */
 function turnEndReason(
-  attention: string | undefined,
+  { attention, badge, restart }: AttentionSource,
   locale: Locale
 ): SessionAttentionReason | null {
+  if (restart && isInterruptedByRestart({ badge, restart })) {
+    const phrase = restartReasonPhrase(restart, locale);
+    return { summary: phrase, detail: phrase };
+  }
   if (attention === ENDED_EARLY_ATTENTION) {
     return {
       summary: m.session_status_stopped_before_delivering({}, { locale }),
@@ -90,9 +98,13 @@ function turnEndReason(
   return null;
 }
 
-/** Whether the attention names how the last turn ended, so Mark seen can clear it. */
-export function namesTurnEnd(attention: string | undefined): boolean {
-  return attention === ENDED_EARLY_ATTENTION || attention === TURN_FAILED_ATTENTION;
+/** Whether the daemon names how the last turn ended, so Mark seen can clear it. */
+export function namesTurnEnd(session: AttentionSource): boolean {
+  return (
+    session.attention === ENDED_EARLY_ATTENTION ||
+    session.attention === TURN_FAILED_ATTENTION ||
+    isInterruptedByRestart(session)
+  );
 }
 
 function capitalize(text: string): string {
@@ -139,7 +151,7 @@ export function sessionAttentionReason(
     const summary = m.session_status_answer_pending({}, { locale });
     return { summary, detail: summary };
   }
-  const turnEnd = badge === "needs-attention" ? turnEndReason(session.attention, locale) : null;
+  const turnEnd = badge === "needs-attention" ? turnEndReason(session, locale) : null;
   if (session.returned_from_later_at) {
     if (turnEnd) {
       return {

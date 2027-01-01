@@ -258,5 +258,18 @@
     "session_status_answer_pending": "Ainda espera uma resposta",
     "session_status_waiting_for_quota": "Aguardando cota",
     "session_status_waiting_for_quota_time": "Aguardando cota · {time}",
-    "session_status_waiting_for_quota_until": "Aguardando cota até {time}"
+    "session_status_waiting_for_quota_until": "Aguardando cota até {time}",
+    "session_status_restart_continuing": "Continuando",
+    "session_status_restart_interruption_too_old": "Há mais de 24 horas",
+    "session_status_restart_operator_stop": "Você parou o CompozyOS",
+    "session_status_restart_crash_loop": "O CompozyOS parou inesperadamente",
+    "session_status_restart_attempt_limit": "Tentativas demais",
+    "session_status_restart_disabled": "Continuação automática desativada",
+    "session_status_restart_archived": "A sessão está arquivada",
+    "session_status_restart_permissions_changed": "As permissões mudaram",
+    "session_status_restart_directory_missing": "A pasta do projeto não existe",
+    "session_status_restart_worktree_missing": "A worktree não existe",
+    "session_status_restart_provider_unavailable": "O provedor não está disponível",
+    "session_status_restart_question_expired": "Uma pergunta expirou",
+    "session_status_restart_unknown": "O agente não conseguiu continuar"
 }

@@ -426,6 +426,8 @@
     "settings_forms_terminal_ratio": "{value} to 1",
     "settings_forms_close_idle_agent_terminals_after": "Close idle agent terminals after",
     "settings_forms_close_idle_agent_terminals_never": "0s keeps them open.",
+    "settings_forms_save_output_when_a_restart_ends_a_terminal": "Save output when a restart ends a terminal",
+    "settings_forms_keeps_the_last_64_kib_for_7_days": "Keeps the last 64 KiB for 7 days.",
     "settings_forms_e_g_10m": "e.g. 10m",
     "settings_forms_enter_a_duration_or_zero": "Enter a duration such as 10m, or 0s for never."
 }

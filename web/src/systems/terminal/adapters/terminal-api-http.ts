@@ -16,7 +16,7 @@ import {
   type TerminalErrorCode,
   type TerminalErrorDetails,
 } from "../lib/terminal-contract-schema";
-import type { TerminalScopeParams, TerminalViewerIdentity } from "../types";
+import type { TerminalRunScopeParams, TerminalScopeParams, TerminalViewerIdentity } from "../types";
 
 /**
  * Carries the daemon's machine code beside the message.
@@ -92,6 +92,28 @@ export function terminalContextQuery(scope: TerminalScopeParams): URLSearchParam
 export function withTerminalCleanup(query: URLSearchParams): URLSearchParams {
   query.set("include_cleanup", "true");
   return query;
+}
+
+/**
+ * Asks for the run numbers and for the terminals that a restart ended. An older
+ * daemon ignores the parameter and answers without them.
+ */
+export function withTerminalRuns(query: URLSearchParams): URLSearchParams {
+  query.set("include_run", "true");
+  return query;
+}
+
+/** Every optional field of a terminal row. */
+export function terminalInfoQuery(scope: TerminalScopeParams): URLSearchParams {
+  return withTerminalRuns(withTerminalCleanup(terminalContextQuery(scope)));
+}
+
+/**
+ * The run that a request addresses. The daemon reads an absent run as the first
+ * one, and an older daemon rejects an unknown field, so only a later run is sent.
+ */
+export function terminalRunField({ run }: TerminalRunScopeParams): { run?: number } {
+  return run !== undefined && run > 1 ? { run } : {};
 }
 
 export function withTerminalQuery(url: string, query: URLSearchParams): string {

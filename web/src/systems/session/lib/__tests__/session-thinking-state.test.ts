@@ -55,6 +55,16 @@ describe("thinking state", () => {
     expect(assistantMessageHasRenderableContent(content)).toBe(true);
   });
 
+  it.each([
+    ["session.restart_interrupted", true],
+    ["session.restart_resumed", false],
+    ["session.restart_skipped", false],
+  ])("Should not treat a standalone %s as the reply, and draw it: %s", (type, drawn) => {
+    const content = [{ type: "data-compozy-event", data: { type, turn_id: "turn-1" } }];
+    expect(assistantMessageHasContent(content)).toBe(false);
+    expect(assistantMessageHasRenderableContent(content)).toBe(drawn);
+  });
+
   it("Should mount a report without counting it as the agent's reply", () => {
     const content = [{ type: "data-compozy-report", data: { report_id: "arpt-1" } }];
     expect(assistantMessageHasContent(content)).toBe(false);

@@ -9,6 +9,7 @@ import type { ComputerId } from "@/lib/computer-scope";
 
 import { terminalRetainedOutputQuery, terminalScope } from "../lib/query-options";
 import { takePendingTerminalCommand } from "../lib/terminal-pending-command";
+import { terminalRun } from "../lib/terminal-run";
 import { terminalScopeKey } from "../lib/terminal-scope-key";
 import type { TerminalPaneState } from "../stores/terminal-store";
 import type { TerminalInfo } from "../types";
@@ -59,9 +60,11 @@ export function useTerminalWindowConnection({
   // Pane state is only readable once the store agrees which scope it holds. A
   // terminal id can repeat across profiles, so reading a pane before the rebind
   // lands would show the previous profile's keyboard state for a frame.
-  const pane = useSelector(store, snapshot =>
-    snapshot.context.scopeKey === scopeKey ? snapshot.context.panes[terminal.id] : undefined
-  );
+  const run = terminalRun(terminal);
+  const pane = useSelector(store, ({ context }) => {
+    const current = context.scopeKey === scopeKey ? context.panes[terminal.id] : undefined;
+    return current?.run === run ? current : undefined;
+  });
   // The client reconnects on its own with backoff; this is how a person asks
   // for it now rather than waiting the delay out.
   const [restartKey, setRestartKey] = useState(0);
@@ -75,7 +78,8 @@ export function useTerminalWindowConnection({
   const output = useQuery({
     ...terminalRetainedOutputQuery(
       terminalScope(workspaceId, profile, false, computerId),
-      terminal.id
+      terminal.id,
+      run
     ),
     enabled: needsRetainedOutput,
     staleTime: Infinity,
@@ -83,6 +87,7 @@ export function useTerminalWindowConnection({
   const attachment = useTerminalAttachment({
     workspaceId,
     terminalId: terminal.id,
+    run,
     computerId,
     scope: { profile },
     mode: readOnly ? "read" : "write",
@@ -109,6 +114,7 @@ export function useTerminalWindowConnection({
         ? {
             ...pane,
             terminalId: terminal.id,
+            run,
             status: "closed",
             mode: terminal.mode,
             cols: null,

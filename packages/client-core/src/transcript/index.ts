@@ -76,6 +76,14 @@ export {
   MCP_RELOADED_EVENT_TYPE,
 } from "./runtime-activity-notice";
 export {
+  isRestartEvent,
+  isRestartInterruption,
+  type RestartOutcomes,
+  restartOutcomes,
+  type RestartRecord,
+  restartRecord,
+} from "./restart-event";
+export {
   componentMessageOrigin,
   extensionMessageHost,
   isOperatorPrompt,

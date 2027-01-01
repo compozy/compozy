@@ -12,9 +12,11 @@ import {
 } from "../../lib/terminal-catalog-stream";
 import {
   DEV_SERVER_TERMINAL,
+  endedByRestart,
   JOURNAL_FIXTURES,
   REMOTE_AGENT_TERMINAL,
   SSH_STAGING_TERMINAL,
+  startedAgain,
 } from "../../mocks/terminal-fixtures";
 import {
   TerminalApiError,
@@ -39,6 +41,7 @@ import {
   terminalStreamPath,
   waitTerminal,
 } from "../terminal-api";
+import { dismissTerminalRecord, runTerminalAgain } from "../terminal-runs-api";
 
 const WORKSPACE_ID = "ws/atlas";
 const TERMINAL_ID = "term/one";
@@ -265,6 +268,56 @@ describe("terminal REST requests", () => {
     });
   });
 
+  it("Should name the run that a request is meant for, and omit the first one", async () => {
+    const SECOND = { ...PROFILE, run: 2 };
+    respond({ exit: null });
+    await closeTerminal(WORKSPACE_ID, TERMINAL_ID, SECOND, "HUP");
+    expect(lastRequest().init?.body).toBe(JSON.stringify({ signal: "HUP", run: 2 }));
+
+    respond({ delivered: true });
+    await signalTerminal(WORKSPACE_ID, TERMINAL_ID, "INT", SECOND);
+    expect(lastRequest().init?.body).toBe(JSON.stringify({ signal: "INT", run: 2 }));
+
+    respond({ reason: "exit", screen: "", untrusted: true, exit_code: 0 });
+    await waitTerminal(WORKSPACE_ID, TERMINAL_ID, { until: "exit" }, SECOND);
+    expect(lastRequest().init?.body).toBe(JSON.stringify({ until: "exit", run: 2 }));
+
+    // An older daemon rejects an unknown field, and it has only first runs.
+    respond({ delivered: true });
+    await signalTerminal(WORKSPACE_ID, TERMINAL_ID, "INT", { ...PROFILE, run: 1 });
+    expect(lastRequest().init?.body).toBe(JSON.stringify({ signal: "INT" }));
+  });
+
+  it("Should run an ended terminal again and dismiss the record of one run", async () => {
+    const again = startedAgain(endedByRestart());
+    respond({ terminal: again });
+    await expect(runTerminalAgain(WORKSPACE_ID, TERMINAL_ID, 1, PROFILE)).resolves.toEqual(again);
+    expect(lastRequest()).toMatchObject({
+      url: expect.stringContaining("/term%2Fone/run-again?profile=work+profile"),
+      init: expect.objectContaining({ method: "POST", body: JSON.stringify({ run: 1 }) }),
+    });
+
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await dismissTerminalRecord(WORKSPACE_ID, TERMINAL_ID, 2, PROFILE);
+    expect(lastRequest()).toMatchObject({
+      url: expect.stringContaining("/term%2Fone/record?profile=work+profile&run=2"),
+      init: expect.objectContaining({ method: "DELETE" }),
+    });
+  });
+
+  it.each([
+    ["terminal_run_changed", { run: 2 }],
+    ["terminal_running", undefined],
+    ["run_again_unavailable", { reason: "a_reason_of_a_later_daemon" }],
+  ])("Should keep the code and details of a refused run: %s", async (code, details) => {
+    respond({ error: { code, message: "Refused", details } }, 409);
+    await expect(runTerminalAgain(WORKSPACE_ID, TERMINAL_ID, 1, PROFILE)).rejects.toMatchObject({
+      status: 409,
+      domainCode: code,
+      ...(details ? { details } : {}),
+    });
+  });
+
   it("Should encode attach and bounded-read parameters", async () => {
     respond({ ticket: "tkt-1", expires_at: "2026-08-25T12:00:30Z" });
     await mintTerminalAttachTicket(WORKSPACE_ID, TERMINAL_ID, "write", PROFILE, VIEWER);
@@ -291,7 +344,7 @@ describe("terminal REST requests", () => {
       )
     ).resolves.toMatchObject({ seq: 12n });
     expect(lastRequest().url).toContain(
-      "/read?profile=work+profile&view=lines&max_bytes=512&since_seq=7&from=2&to=4&grep=ok"
+      "/read?profile=work+profile&include_run=true&view=lines&max_bytes=512&since_seq=7&from=2&to=4&grep=ok"
     );
   });
 
@@ -619,12 +672,22 @@ describe("terminal REST failures", () => {
 
 describe("terminal REST and SSE contract parity", () => {
   it("Should accept the same exact terminal projection", async () => {
-    respond({ terminals: [DEV_SERVER_TERMINAL] });
+    // The first one is the row of a daemon that does not number the runs.
+    const terminals = [
+      DEV_SERVER_TERMINAL,
+      endedByRestart({ clipped: true }),
+      endedByRestart({
+        reason: "a_reason_of_a_later_daemon",
+        output: "not_saved",
+        can_run_again: false,
+        not_runnable_reason: "another_later_reason",
+      }),
+    ];
+    respond({ terminals });
 
     const rest = await fetchTerminals(WORKSPACE_ID, PROFILE);
-    const sse = parseTerminalCatalogEvent("terminal.snapshot", {
-      terminals: [DEV_SERVER_TERMINAL],
-    });
+    const sse = parseTerminalCatalogEvent("terminal.snapshot", { terminals });
+    expect(rest).toEqual(terminals);
 
     expect(sse).toEqual({ name: "terminal.snapshot", terminals: rest });
   });

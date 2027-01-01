@@ -15,6 +15,7 @@ import {
   pendingInteractionReason,
   resolveRegisteredToolName,
   sessionBadgeSignal,
+  sessionSignal,
   toSessionBadge,
 } from "@/systems/session";
 import type { SessionBadgeToken, SessionPayload } from "@/systems/session";
@@ -160,6 +161,7 @@ function activityOf(row: SessionPayload, state: FleetSessionState, locale: Local
   if (failure) return failure;
   // The state of an agent can come from its reviews or its checks, and not from the badge.
   const said = STATE_OF_BADGE[badge] === state || state === "asleep" ? badge : BADGE_OF[state];
+  if (said === badge) return sessionSignal(row, locale).displayLabel;
   return sessionBadgeSignal(said ?? badge, sessionWaitingOn(row), locale).displayLabel;
 }
 

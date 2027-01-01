@@ -16,7 +16,7 @@ import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lif
 import type { SessionDragHandlers, SessionRowDropEdge } from "../../hooks/use-session-list-dnd";
 import type { SessionDescendantsEscalation, SessionRuntimeLabel } from "../../types";
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
-import { sessionBadgeSignal } from "../../lib/session-badge";
+import { sessionSignal } from "../../lib/session-badge";
 import { useSessionDisplayTitle } from "../../hooks/use-session-display-title";
 import { useSessionRowPlace } from "../../hooks/use-session-row-place";
 import { annotatedGroupSummary } from "../../lib/session-annotated-fold";
@@ -30,7 +30,6 @@ import {
   type SessionRowComputerInfo,
 } from "../../lib/session-list-computer";
 import type { SessionRowLayoutMenu } from "../../lib/session-menu-tree";
-import { sessionWaitingOn } from "../../lib/session-pull-request";
 import { rowMeta } from "../../lib/session-row-meta";
 import { SessionListRowOccurrenceContext } from "../../contexts/session-list-row-occurrence-context-value";
 import { sessionListOccurrenceRowKey } from "../../lib/session-list-label-occurrence";
@@ -300,7 +299,7 @@ function SessionListRowBody({
   const locale = useLocale();
 
   const title = useSessionDisplayTitle(session);
-  const signal = sessionBadgeSignal(session.badge, sessionWaitingOn(session), locale);
+  const signal = sessionSignal(session, locale);
   const group = annotatedGroupSummary(session, undefined, locale);
   const modelView =
     containerModelView ?? resolveSessionRowModelView(runtime, descendantsEscalation, group);

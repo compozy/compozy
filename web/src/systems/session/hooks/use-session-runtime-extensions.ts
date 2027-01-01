@@ -281,6 +281,7 @@ export function useSessionRuntimeExtensions({
     profileName: sessionData?.profile_name,
     sessionInstanceId: sessionData?.instance_id,
     sessionArchived: Boolean(sessionData?.archived_at),
+    sessionRestart: sessionData?.restart,
     sessionResolved: sessionData !== undefined,
     transcript,
   };
