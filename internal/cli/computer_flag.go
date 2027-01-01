@@ -16,8 +16,10 @@ import (
 )
 
 const (
-	computerFlagName = "computer"
-	localComputer    = "local"
+	computerFlagName     = "computer"
+	localComputer        = "local"
+	automaticComputer    = "auto"
+	computerNotFoundCode = "computer_not_found"
 )
 
 func configureRootComputerFlag(root *cobra.Command, deps *commandDeps) {
@@ -125,7 +127,7 @@ func resolveComputer(ctx context.Context, client computerListClient, selection s
 		return *found, nil
 	}
 	return contract.Computer{}, &daemonAPIError{statusCode: http.StatusNotFound, payload: contract.ErrorPayload{
-		Code: "computer_not_found", Error: "Computer not found.",
+		Code: computerNotFoundCode, Error: "Computer not found.",
 	}}
 }
 
@@ -138,7 +140,7 @@ func renderComputerExecutionError(err error) (string, bool) {
 	}
 	if failure, ok := errors.AsType[*daemonAPIError](err); ok {
 		switch failure.payload.Code {
-		case "computer_ambiguous", "computer_not_found", "computer_route_not_found", "computer_offline",
+		case "computer_ambiguous", computerNotFoundCode, "computer_route_not_found", "computer_offline",
 			"computer_response_timeout", "computer_request_failed", "hosted_route_tls_failed", "remote_session_expired",
 			"computer_disabled", "plan_required", "route_identity_mismatch", "tls_pin_mismatch", "computer_incompatible",
 			"claim_token_not_remote", "route_not_remote", sshsetup.CodeAuthFailed:

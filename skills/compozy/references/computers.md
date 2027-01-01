@@ -48,6 +48,17 @@ errors: `references/runtime-operations-rewind-fork-move.md` "Continue on another
 
 ## Automatic session placement
 
+Run `compozy computer placement --workspace <name|id>`. A preview reserves no slot.
+Auto chooses the highest preference with a free slot. Ties favor this computer, then the lowest occupied share.
+When all candidates are full, Auto uses normal admission here or on the candidate with the lowest share.
+Auto skips a linked computer without `placement/1` or without a capacity response in two seconds.
+
+Send the same profile, project, agent, runtime and worktree options to the preview and create routes.
+Read `reason`, optional `cause` and `message` in the preview and in `session.placement`.
+For `new_worktree`, the selected computer fetches origin. A failed fetch uses the last fetched default branch and returns a warning.
+After `session_create_unconfirmed`, repeat the create with the same `idempotency_key` within ten minutes. A daemon restart ends this guarantee.
+Without a key, inspect existing sessions before another attempt. An invalid reservation returns `403 invalid_reservation`.
+
 - Read `GET /api/host/resources` locally or through a computer's bridge. It reports CPUs, load, memory, sample time, agent slots, battery use, and free disk bytes.
 - New linked computers start at **Manual only**. This computer defaults to **Normal**. Existing preferences stay the same.
 - Use `POST /api/host/capacity` as the local operator or a linked controller with `sessions:operate`. Supply the repository key and runtime requirements.

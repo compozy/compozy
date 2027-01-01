@@ -1,4 +1,5 @@
 {
+    "native_placement_disabled": "Load balancing is off. Turn it on in Settings → Computers or set computers.load_balancing.",
     "native_placement_local_available": "This computer has room ({occupied} of {limit} agents).",
     "native_placement_preferred_computer": "{computer} is set to Prefer.",
     "native_placement_local_full": "This computer is at its automatic limit ({occupied} of {limit} agents).",

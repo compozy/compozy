@@ -2649,6 +2649,10 @@ O daemon divide o número de CPUs lógicas por dois. Ele também subtrai 4 GiB d
 Ele arredonda os resultados para baixo e usa o menor valor, entre 1 e 12. Se a memória for desconhecida, só a CPU entra no cálculo.
 Um valor positivo de `limits.max_concurrent_agents` limita o resultado e o valor configurado. A mudança de `automatic_limit` tem efeito imediato.
 
+Com a mesma preferência, o modo automático usa este computador enquanto houver vagas.
+Se todos estiverem cheios, a sessão entra na fila normal. Escolher um computador pelo nome também usa a fila normal.
+Consulte `compozy computer placement --workspace <nome-ou-id>` antes de criar a sessão.
+
 Gerencie o peso de um computador vinculado na entrada dele no controlador. Consulte [Alocação automática de novas sessões](/docs/computers/controller#place-new-sessions-automatically).
 
 ## `[remote.push]`

@@ -60,6 +60,7 @@ func TestSessionPlacementTransportParity(t *testing.T) {
 		http.StatusConflict,
 		"no_eligible_computer",
 		"load_balancing_disabled",
+		"Load balancing is off.",
 	)
 	p.both(
 		http.MethodPost,
@@ -69,6 +70,7 @@ func TestSessionPlacementTransportParity(t *testing.T) {
 		http.StatusConflict,
 		"no_eligible_computer",
 		"load_balancing_disabled",
+		"Load balancing is off.",
 	)
 }
 

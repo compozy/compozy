@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"crypto/rand"
+	"errors"
 	"strings"
 
 	"github.com/compozy/compozy/internal/agentidentity"
@@ -111,6 +113,22 @@ func (flags *sessionCreateCommandFlags) run(cmd *cobra.Command, deps commandDeps
 	if fromSessionFlagIsBlank(cmd, flags.fromSession) {
 		return errFromSessionBlank
 	}
+	auto := false
+	if deps.computerTarget != nil {
+		if selection, explicit := deps.computerTarget(); explicit && selection == automaticComputer {
+			registry, err := computerClientFromDeps(deps)
+			if err != nil {
+				return err
+			}
+			_, err = resolveComputer(cmd.Context(), registry, selection)
+			if failure, ok := errors.AsType[*daemonAPIError](err); ok && failure.payload.Code == computerNotFoundCode {
+				auto = true
+				deps.computerTarget = nil
+			} else if err != nil {
+				return err
+			}
+		}
+	}
 	client, err := clientFromDeps(deps)
 	if err != nil {
 		return err
@@ -137,6 +155,10 @@ func (flags *sessionCreateCommandFlags) run(cmd *cobra.Command, deps commandDeps
 		LineageKind:     strings.TrimSpace(flags.lineageKind),
 		FolderID:        strings.TrimSpace(flags.folderID),
 		NewWorktree:     sessionNewWorktreeRequest(cmd.Flags().Changed("new-worktree"), flags.newWorktree),
+	}
+	if auto {
+		request.Computer = automaticComputer
+		request.IdempotencyKey = rand.Text()
 	}
 	// Only the create request carries the identity, so the lookups before it keep the access of the operator.
 	created, err := client.CreateSession(withClientAgentCredentials(cmd.Context(), creator), request)

@@ -1,4 +1,6 @@
 {
+    "Preview the computer for a new session": "Ver qual computador receberá uma nova sessão",
+    "Project name or ID": "Nome ou ID do projeto",
     "Manage the provider proxy (experimental)": "Gerenciar o proxy dos provedores (experimental)",
     "Check and save the provider proxy": "Verificar e salvar o proxy dos provedores",
     "Show the provider proxy state": "Mostrar o estado do proxy dos provedores",
