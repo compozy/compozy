@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/fileutil"
 )
 
 func packFixture(t *testing.T) (moveFixture, *Service, PackInput) {
@@ -224,9 +225,25 @@ func TestInstallFiles(t *testing.T) {
 		}
 		if runtime.GOOS != "windows" {
 			outside := t.TempDir()
+			// Simulate a parent replacement between exclusive creation and the final handle check.
+			f.write(f.target, "logs/a", "ok")
+			target, err := fileutil.OpenDirectoryForMutation(f.target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer target.Close()
+			created, err := fileutil.OpenRegularFile(filepath.Join(f.target, "logs", "a"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer created.Close()
+			if err = os.Rename(filepath.Join(f.target, "logs"), filepath.Join(f.target, "moved")); err != nil {
+				t.Fatal(err)
+			}
 			if err = os.Symlink(outside, filepath.Join(f.target, "logs")); err != nil {
 				t.Fatal(err)
 			}
+			requirePackError(t, verifyInstalledFile(target, pack.Files[0], created), "file_not_allowed")
 			if err = s.InstallFiles(t.Context(), f.target, pack); err == nil {
 				t.Fatal("installed through a link")
 			}

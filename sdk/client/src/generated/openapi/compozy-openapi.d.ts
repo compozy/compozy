@@ -27774,6 +27774,17 @@ export interface components {
     SubagentCancelRequest: {
       reason: string;
     };
+    SubagentFileReturnPayload: {
+      /** Format: int64 */
+      bytes: number;
+      /** Format: date-time */
+      expires_at?: string | null;
+      files?: string[];
+      files_total: number;
+      path?: string;
+      skipped?: components["schemas"]["SubagentSkippedFilePayload"][];
+      state: string;
+    };
     SubagentListPayload: {
       next_cursor: string | null;
       subagents: components["schemas"]["SubagentPayload"][];
@@ -27793,7 +27804,9 @@ export interface components {
       depth: number;
       error: string | null;
       failure_seen?: boolean;
+      file_return?: components["schemas"]["SubagentFileReturnPayload"] | null;
       hint?: string;
+      hints?: string[];
       isolation: string;
       labels?: {
         [key: string]: string;
@@ -27844,6 +27857,10 @@ export interface components {
       provider: string;
       reasoning_effort: string;
       speed: string;
+    };
+    SubagentSkippedFilePayload: {
+      path: string;
+      reason: string;
     };
     SubagentSummaryPayload: {
       attention: number;

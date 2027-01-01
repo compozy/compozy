@@ -17,6 +17,16 @@ const (
 	MaxPackPaths = 64
 	MaxPackFiles = 500
 	MaxPackBytes = 50 << 20
+
+	packLink        = "link"
+	packOutside     = "outside"
+	packAgentConfig = "agent_configuration"
+	packCredential  = "credential"
+	packInvalidType = "type"
+	packNotIgnored  = "not_ignored"
+	packFileUnit    = "files"
+	packByteUnit    = "bytes"
+	packPathUnit    = "paths"
 )
 
 type PackInput struct {
@@ -33,6 +43,7 @@ type CollectInput struct {
 
 type FilePack struct {
 	Commit         string       `json:"commit"`
+	Requested      bool         `json:"requested,omitempty"`
 	Path           string       `json:"path"`
 	Files          []PackedFile `json:"files"`
 	ReturnFiles    []string     `json:"return_files,omitempty"`
@@ -57,24 +68,45 @@ func (e *FileError) Error() string { return e.Message }
 
 func fileLimit(value, limit int64, unit string) error {
 	return &FileError{
-		"files_too_large",
-		fmt.Sprintf("The files need %d %s and the limit is %d %s. Nothing was started.", value, unit, limit, unit),
+		Code: "files_too_large",
+		Message: fmt.Sprintf(
+			"The files need %d %s and the limit is %d %s. Nothing was started.",
+			value,
+			unit,
+			limit,
+			unit,
+		),
 	}
 }
 
 func fileConflict(a, b string) error {
-	return &FileError{"file_path_conflict", fmt.Sprintf("%s and %s go to the same path. Nothing was started.", a, b)}
+	return &FileError{
+		Code:    "file_path_conflict",
+		Message: fmt.Sprintf("%s and %s go to the same path. Nothing was started.", a, b),
+	}
 }
 
 func fileDenied(name, reason string) error {
-	message := map[string]string{"credential": "it can contain credentials", "link": "it is a link", "agent_configuration": "an agent loads it as instructions", "outside": "it is outside this project", "type": "it is not a regular file"}[reason]
-	if reason == "not_ignored" {
+	message := map[string]string{
+		packCredential:  "it can contain credentials",
+		packLink:        "it is a link",
+		packAgentConfig: "an agent loads it as instructions",
+		packOutside:     "it is outside this project",
+		packInvalidType: "it is not a regular file",
+	}[reason]
+	if reason == packNotIgnored {
 		return &FileError{
-			"file_not_ignored",
-			fmt.Sprintf("%s is not ignored by Git. Commit it, and the subagent gets it with the commit.", name),
+			Code: "file_not_ignored",
+			Message: fmt.Sprintf(
+				"%s is not ignored by Git. Commit it, and the subagent gets it with the commit.",
+				name,
+			),
 		}
 	}
-	return &FileError{"file_not_allowed", fmt.Sprintf("%s cannot be sent: %s. Nothing was started.", name, message)}
+	return &FileError{
+		Code:    "file_not_allowed",
+		Message: fmt.Sprintf("%s cannot be sent: %s. Nothing was started.", name, message),
+	}
 }
 
 func safePackName(name string) bool {
@@ -88,10 +120,10 @@ func safePackName(name string) bool {
 
 func packExclusion(name string) string {
 	if !safePackName(name) {
-		return "outside"
+		return packOutside
 	}
 	if fileutil.Sensitive(name) {
-		return "credential"
+		return packCredential
 	}
 	prev := ""
 	for part := range strings.SplitSeq(strings.ToLower(name), "/") {
@@ -110,10 +142,10 @@ func packExclusion(name string) string {
 			".gemini",
 			".opencode",
 			".agents":
-			return "agent_configuration"
+			return packAgentConfig
 		case "agents", "skills", "profiles", "config.toml":
 			if prev == ".compozy" {
-				return "agent_configuration"
+				return packAgentConfig
 			}
 		}
 		prev = part
@@ -128,7 +160,7 @@ func (p packSource) absolute() string { return filepath.Join(p.root, filepath.Fr
 func (in *PackInput) locate(raw string) (packSource, error) {
 	name := filepath.FromSlash(raw)
 	if raw == "" || slices.Contains(strings.Split(filepath.ToSlash(name), "/"), "..") {
-		return packSource{}, fileDenied(raw, "outside")
+		return packSource{}, fileDenied(raw, packOutside)
 	}
 	for _, base := range []string{in.WorkingDir, in.CheckoutRoot, in.ProjectRoot} {
 		if base == "" {
@@ -139,18 +171,18 @@ func (in *PackInput) locate(raw string) (packSource, error) {
 			full = filepath.Join(base, name)
 		}
 		root := in.CheckoutRoot
-		if ok, _ := fileutil.PathWithinRoot(root, full); !ok {
+		if ok, err := fileutil.PathWithinRoot(root, full); err != nil || !ok {
 			root = in.ProjectRoot
 		}
 		rel, err := filepath.Rel(root, full)
 		if root == "" || err != nil || !safePackName(filepath.ToSlash(rel)) {
-			return packSource{}, fileDenied(raw, "outside")
+			return packSource{}, fileDenied(raw, packOutside)
 		}
 		if in.AllowedRoots != nil && !slices.ContainsFunc(in.AllowedRoots, func(limit string) bool {
 			ok, err := fileutil.PathWithinRoot(limit, full)
 			return err == nil && ok
 		}) {
-			return packSource{}, fileDenied(raw, "outside")
+			return packSource{}, fileDenied(raw, packOutside)
 		}
 		src := packSource{root, filepath.ToSlash(rel)}
 		f, err := fileutil.OpenRegularFile(full)
@@ -167,14 +199,17 @@ func (in *PackInput) locate(raw string) (packSource, error) {
 			break
 		}
 	}
-	return packSource{}, &FileError{"file_not_found", fmt.Sprintf("%s does not exist. Nothing was started.", raw)}
+	return packSource{}, &FileError{
+		Code:    "file_not_found",
+		Message: fmt.Sprintf("%s does not exist. Nothing was started.", raw),
+	}
 }
 
 func sourceError(name string, err error) error {
 	if errors.Is(err, fileutil.ErrSymlink) {
-		return fileDenied(name, "link")
+		return fileDenied(name, packLink)
 	}
-	return fileDenied(name, "type")
+	return fileDenied(name, packInvalidType)
 }
 
 type selection struct {
@@ -188,13 +223,17 @@ func (sel *selection) reject(name, reason string) error {
 	if !sel.returning {
 		return fileDenied(name, reason)
 	}
-	if reason == "outside" || reason == "type" {
-		reason = "link"
+	if reason == packOutside || reason == packInvalidType {
+		reason = packLink
 	}
+	sel.skip(name, reason)
+	return nil
+}
+
+func (sel *selection) skip(name, reason string) {
 	if len(sel.skipped) < 20 {
 		sel.skipped = append(sel.skipped, SkippedFile{name, reason})
 	}
-	return nil
 }
 
 func (sel *selection) add(ctx context.Context, src packSource, recursive bool) error {
@@ -202,7 +241,7 @@ func (sel *selection) add(ctx context.Context, src packSource, recursive bool) e
 		return err
 	}
 	reason := packExclusion(src.name)
-	if reason == "outside" || reason != "" && !sel.returning {
+	if reason == packOutside || reason != "" && !sel.returning {
 		return sel.reject(src.name, reason)
 	}
 	file, err := fileutil.OpenRegularFile(src.absolute())
@@ -210,28 +249,14 @@ func (sel *selection) add(ctx context.Context, src packSource, recursive bool) e
 		if !recursive {
 			return nil
 		}
-		d, err := fileutil.OpenDirectory(src.absolute())
-		if err != nil {
-			return sourceError(src.name, err)
-		}
-		children, err := d.ReadDir()
-		if err = errors.Join(err, d.Close()); err != nil {
-			return err
-		}
-		slices.Sort(children)
-		for _, child := range children {
-			if err := sel.add(ctx, packSource{src.root, path.Join(src.name, child)}, true); err != nil {
-				return err
-			}
-		}
-		return nil
+		return sel.addDirectory(ctx, src)
 	}
 	if err != nil {
 		if sel.returning && errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
 		if errors.Is(err, fileutil.ErrSymlink) || errors.Is(err, fileutil.ErrNotRegular) {
-			return sel.reject(src.name, "link")
+			return sel.reject(src.name, packLink)
 		}
 		return err
 	}
@@ -243,7 +268,7 @@ func (sel *selection) add(ctx context.Context, src packSource, recursive bool) e
 		return sel.reject(src.name, reason)
 	}
 	if linked {
-		return sel.reject(src.name, "link")
+		return sel.reject(src.name, packLink)
 	}
 	key := strings.ToLower(src.name)
 	if prior, ok := sel.seen[key]; ok {
@@ -255,7 +280,25 @@ func (sel *selection) add(ctx context.Context, src packSource, recursive bool) e
 	sel.seen[key] = src
 	sel.names = append(sel.names, src.name)
 	if !sel.returning && len(sel.names) > MaxPackFiles {
-		return fileLimit(int64(len(sel.names)), MaxPackFiles, "files")
+		return fileLimit(int64(len(sel.names)), MaxPackFiles, packFileUnit)
+	}
+	return nil
+}
+
+func (sel *selection) addDirectory(ctx context.Context, src packSource) error {
+	d, err := fileutil.OpenDirectory(src.absolute())
+	if err != nil {
+		return sourceError(src.name, err)
+	}
+	children, err := d.ReadDir()
+	if err = errors.Join(err, d.Close()); err != nil {
+		return err
+	}
+	slices.Sort(children)
+	for _, child := range children {
+		if err := sel.add(ctx, packSource{src.root, path.Join(src.name, child)}, true); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -263,13 +306,13 @@ func (sel *selection) add(ctx context.Context, src packSource, recursive bool) e
 // PackFiles snapshots the selected ignored files before the caller enters the queue.
 func (s *Service) PackFiles(ctx context.Context, in PackInput) (FilePack, error) {
 	if n := max(len(in.Files), len(in.ReturnFiles)); n > MaxPackPaths {
-		return FilePack{}, fileLimit(int64(n), MaxPackPaths, "paths")
+		return FilePack{}, fileLimit(int64(n), MaxPackPaths, packPathUnit)
 	}
-	pack := FilePack{Commit: in.Commit, Path: in.Destination}
+	pack := FilePack{Commit: in.Commit, Path: in.Destination, Requested: in.Files != nil || in.ReturnFiles != nil}
 	for _, raw := range in.ReturnFiles {
 		name := strings.TrimSuffix(filepath.ToSlash(raw), "/")
 		if !safePackName(name) {
-			return FilePack{}, fileDenied(raw, "outside")
+			return FilePack{}, fileDenied(raw, packOutside)
 		}
 		pack.ReturnFiles = append(pack.ReturnFiles, name)
 	}
@@ -304,7 +347,7 @@ func (s *Service) PackFiles(ctx context.Context, in PackInput) (FilePack, error)
 	}
 	for _, name := range sel.names {
 		if !ignored[name] {
-			return FilePack{}, fileDenied(name, "not_ignored")
+			return FilePack{}, fileDenied(name, packNotIgnored)
 		}
 	}
 	if err = sel.save(ctx, &pack, nil); err != nil {
@@ -326,15 +369,15 @@ func (p *FilePack) includes(name string) bool {
 func (s *Service) CollectFiles(ctx context.Context, in CollectInput) (FilePack, []SkippedFile, error) {
 	pack := FilePack{Commit: in.Input.Commit, Path: in.Destination}
 	sel := selection{returning: true, seen: make(map[string]packSource)}
-	if len(in.Input.Files) > MaxPackFiles {
-		return FilePack{}, nil, fileLimit(int64(len(in.Input.Files)), MaxPackFiles, "files")
+	if err := validateFilePack(&in.Input); err != nil {
+		return FilePack{}, nil, err
 	}
 	if len(in.Input.ReturnFiles) > MaxPackPaths {
-		return FilePack{}, nil, fileLimit(int64(len(in.Input.ReturnFiles)), MaxPackPaths, "paths")
+		return FilePack{}, nil, fileLimit(int64(len(in.Input.ReturnFiles)), MaxPackPaths, packPathUnit)
 	}
 	for _, name := range in.Input.ReturnFiles {
 		if !safePackName(name) {
-			return FilePack{}, nil, fileDenied(name, "outside")
+			return FilePack{}, nil, fileDenied(name, packOutside)
 		}
 		if err := sel.add(ctx, packSource{in.WorktreePath, name}, true); err != nil {
 			return FilePack{}, sel.skipped, err
@@ -342,9 +385,6 @@ func (s *Service) CollectFiles(ctx context.Context, in CollectInput) (FilePack, 
 	}
 	unchanged := make(map[string]string)
 	for _, entry := range in.Input.Files {
-		if reason := packExclusion(entry.Path); reason != "" {
-			return FilePack{}, nil, fileDenied(entry.Path, reason)
-		}
 		if _, explicit := sel.seen[strings.ToLower(entry.Path)]; explicit {
 			continue
 		}
@@ -372,9 +412,9 @@ func (s *Service) CollectFiles(ctx context.Context, in CollectInput) (FilePack, 
 	for _, name := range sel.names {
 		switch {
 		case committed[name]:
-			_ = sel.reject(name, "committed")
+			sel.skip(name, "committed")
 		case !ignored[name]:
-			_ = sel.reject(name, "not_ignored")
+			sel.skip(name, packNotIgnored)
 		default:
 			keep = append(keep, name)
 		}
@@ -402,7 +442,7 @@ func (s *Service) ResolvePackInput(
 			return PackInput{}, err
 		}
 		in.CheckoutRoot = wt.Path
-		if inside, _ := fileutil.PathWithinRoot(wt.Path, cwd); !inside {
+		if inside, err := fileutil.PathWithinRoot(wt.Path, cwd); err != nil || !inside {
 			in.WorkingDir = wt.Path
 		}
 	}

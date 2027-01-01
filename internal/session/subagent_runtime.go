@@ -30,6 +30,9 @@ func (r managerSubagentRuntime) Snapshot(ctx context.Context, id string) (subage
 	snap.Delivering = r.m.worktreeDeliveryFences[info.WorkspaceID+"\x00"+info.WorktreeID]
 	r.m.lifecycleMu.Unlock()
 	if child, ok := r.m.Get(id); ok {
+		child.mu.RLock()
+		snap.CWD = child.CWD
+		child.mu.RUnlock()
 		snap.Active = info.Liveness != nil && info.Liveness.Activity != nil && info.Liveness.Activity.TurnID != ""
 		snap.TurnID = child.CurrentTurnID()
 		if proc := child.processHandle(); proc != nil {

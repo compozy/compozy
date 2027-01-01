@@ -165,6 +165,19 @@ you. CLI and HTTP/UDS fallback for reads, cancel and delete: `compozy session su
 subagent and its child session transcript/history; provider-native rows refuse with
 `subagent_not_deletable`.
 
+## Ignored files in a worktree
+
+Use `isolation: "worktree"` with `files` or `return_files`. The field `handoff.files` sends names only.
+List ignored inputs in `files`. CompozyOS searches the session directory, checkout root and project root in order.
+The first match keeps its path relative to the checkout root. The starting commit determines the ignore rules.
+CompozyOS copies inputs before queuing and installs them after setup. Commit code separately.
+Exclude links, credentials, instructions and agent configuration. Check file contents for secrets before delegation.
+Each direction permits 64 listed paths, 500 regular files and 50 MiB.
+
+List `return_files` relative to the new worktree. Missing outputs are optional. Changed input files also return.
+Read `file_return.path` and `file_return.skipped` in the result. Returned files stay separate from your checkout.
+For `too_large`, inspect the child worktree. Deleting the subagent removes its returned files.
+
 ## Corrective Rounds
 
 For a corrective round, call `compozy__subagent_delegate` with a fresh `task` and the

@@ -92,6 +92,10 @@ type SubagentHandoff struct {
 
 // SubagentRequest is one delegation request.
 type SubagentRequest struct {
+	Files        []string `json:",omitzero"`
+	ReturnFiles  []string `json:",omitzero"`
+	fileManifest string
+
 	SignalKeys []string `json:"-"`
 	// Isolation and BaseRef are omitted from the idempotency fingerprint when zero, so a shared
 	// delegation keeps the fingerprint it had before isolation existed (subagentFingerprint).

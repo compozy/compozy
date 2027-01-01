@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -26,11 +27,21 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/transcript"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 // Invariant: delegation validates its semantic request before any effect; owner: session service.
 func TestSubagentRequest(t *testing.T) {
 	t.Parallel()
+	t.Run("Should require worktree isolation for either file list UT-034", func(t *testing.T) {
+		t.Parallel()
+		for _, req := range []SubagentRequest{{Files: []string{"one"}}, {ReturnFiles: []string{"two"}}} {
+			err := normalizeIsolation(&req)
+			if detail, ok := errors.AsType[*SubagentError](err); !ok || detail.Code != "files_require_worktree" {
+				t.Fatal(err)
+			}
+		}
+	})
 	for _, tc := range []struct {
 		name, task string
 		valid      bool
@@ -570,6 +581,174 @@ func TestSubagentStartAdmission(t *testing.T) {
 		return s, runtime, parent
 	}
 
+	for _, action := range []string{"start", "restart", "restart without files", "cancel", "delete", "too large", "return failure"} {
+		t.Run("Should preserve the file snapshot and clean the queue on "+action+" UT-053", func(t *testing.T) {
+			t.Parallel()
+			s, runtime, _ := newService(t, 1)
+			// Hold the queue until the test supplies the next scheduling or boot event.
+			s.starts.running = true
+			root, child, home := t.TempDir(), t.TempDir(), t.TempDir()
+			runner, err := worktree.NewRealGitRunner(10 * time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			git := func(args ...string) string { return runMoveRecoveryGit(t, runner, root, args...) }
+			git("init", "-b", "main")
+			if err = os.WriteFile(filepath.Join(root, ".gitignore"), []byte("report\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			git("add", ".gitignore")
+			git(
+				"-c",
+				"user.name=Tester",
+				"-c",
+				"user.email=test@example.test",
+				"-c",
+				"commit.gpgsign=false",
+				"commit",
+				"-m",
+				"ignore report",
+			)
+			sha := git("rev-parse", "HEAD")
+			git("worktree", "add", "--detach", child, sha)
+			service := worktree.NewService(
+				nil,
+				runner,
+				worktree.WithWorkspaceResolver(moveRecoveryResolver{worktree.Workspace{ID: "ws", Root: root}}),
+			)
+			t.Cleanup(service.Close)
+			WithSubagentFiles(home, func() *worktree.Service { return service })(s)
+			parent := runtime.snapshots["parent"]
+			parent.Info.Workspace = root
+			parent.CWD = filepath.Join(root, "pkg")
+			if err = os.Mkdir(parent.CWD, 0700); err != nil {
+				t.Fatal(err)
+			}
+			runtime.snapshots["parent"] = parent
+			wt := &subagentWorktreeStub{}
+			s.worktrees = wt
+			req := subagentTestRequest()
+			req.Isolation = SubagentIsolationWorktree
+			if action != "restart without files" {
+				req.Files = []string{"report"}
+			}
+			src := filepath.Join(parent.CWD, "report")
+			if err = os.WriteFile(src, []byte("first"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			row := requireSubagent(t, s, req)
+			if row.Status != store.SubagentStatusQueued || len(s.starts.pending) != 1 {
+				t.Fatal(row)
+			}
+			folder := filepath.Join(home, "subagents", row.ID)
+			if req.Files != nil {
+				assertMoveRecoveryFile(t, filepath.Join(folder, "in", "pkg", "report"), "first")
+			}
+			if err = os.Remove(src); err != nil {
+				t.Fatal(err)
+			}
+			if again := requireSubagent(t, s, req); again.ID != row.ID {
+				t.Fatal(again)
+			}
+			actor := SubagentActor{Kind: SubagentActorOperator}
+			switch action {
+			case "restart", "restart without files":
+				s.starts.remove(row.ID)
+				orphan := filepath.Join(home, "subagents", "sub-0000000000000000")
+				if err = os.MkdirAll(filepath.Join(orphan, "in"), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err = s.Recover(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				if _, err = os.Stat(orphan); !errors.Is(err, os.ErrNotExist) {
+					t.Fatal("orphaned pack survived recovery", err)
+				}
+				got, err := s.store.GetSubagentByID(t.Context(), row.ID)
+				if err != nil || got.Status != store.SubagentStatusFailed || got.Error == nil ||
+					*got.Error != "delegation interrupted" ||
+					got.Delivery == store.SubagentDeliveryNone {
+					t.Fatal(got, err)
+				}
+			case "cancel":
+				if _, err = s.Cancel(t.Context(), actor, row.ID, ""); err != nil {
+					t.Fatal(err)
+				}
+			case "delete":
+				if err = s.Delete(t.Context(), actor, "ws", row.ID, SubagentDeleteOptions{}); err != nil {
+					t.Fatal(err)
+				}
+			default:
+				wt.worktree = SubagentWorktree{ID: "wt", Path: child, BaseSHA: sha, Branch: "files", BaseRef: sha}
+				start := s.starts.pending[0]
+				s.starts.pending = nil
+				s.runQueuedSubagent(start, nil)
+				running, err := s.Get(t.Context(), "ws", row.ID)
+				if err != nil || running.ChildSessionID == nil || len(wt.requests) != 1 ||
+					wt.requests[0].BaseRef != sha ||
+					!strings.Contains(runtime.admitted[row.ID], "report") {
+					t.Fatal(running, err)
+				}
+				dest := filepath.Join(child, "pkg", "report")
+				assertMoveRecoveryFile(t, dest, "first")
+				if err = s.Recover(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				if err = os.WriteFile(dest, []byte("after"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				if action == "too large" {
+					if err = os.Truncate(dest, worktree.MaxPackBytes+1); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if action == "return failure" {
+					if err = os.WriteFile(filepath.Join(folder, "files"), []byte("existing"), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				settleTestChild(t, s, runtime, &running)
+				got, err := s.store.GetSubagentByID(t.Context(), row.ID)
+				if err != nil || got.Status != store.SubagentStatusCompleted {
+					t.Fatal(got, err)
+				}
+				files := SubagentFileReturn(&got)
+				if action == "return failure" {
+					if files == nil || files.State != "failed" || files.ExpiresAt == nil || got.SettledAt == nil ||
+						files.ExpiresAt.Sub(*got.SettledAt) < 14*24*time.Hour-time.Minute {
+						t.Fatal(files)
+					}
+					assertMoveRecoveryFile(t, filepath.Join(folder, "files"), "existing")
+					break
+				}
+				if files == nil || files.ExpiresAt != nil {
+					t.Fatal(files)
+				}
+				if action == "too large" {
+					if files.State != "too_large" || files.Path != child {
+						t.Fatal(files)
+					}
+					if _, err = os.Stat(filepath.Join(folder, "files")); !errors.Is(err, os.ErrNotExist) {
+						t.Fatal(err)
+					}
+				} else {
+					if files.State != "returned" || files.FilesTotal != 1 || files.Bytes != 5 {
+						t.Fatal(files)
+					}
+					assertMoveRecoveryFile(t, filepath.Join(folder, "files", "pkg", "report"), "after")
+					if err = s.Delete(t.Context(), actor, "ws", row.ID, SubagentDeleteOptions{}); err != nil {
+						t.Fatal(err)
+					}
+					if _, err = os.Stat(folder); !errors.Is(err, os.ErrNotExist) {
+						t.Fatal(err)
+					}
+				}
+			}
+			if _, err = os.Stat(filepath.Join(folder, "in")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatal(err)
+			}
+		})
+	}
 	t.Run("Should retain 50 requests in order across a parent turn and skip canceled requests", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {

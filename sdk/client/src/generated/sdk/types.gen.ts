@@ -15962,6 +15962,16 @@ export type SubagentCancelRequest = {
   reason: string;
 };
 
+export type SubagentFileReturnPayload = {
+  bytes: number;
+  expires_at?: string | null;
+  files?: Array<string>;
+  files_total: number;
+  path?: string;
+  skipped?: Array<SubagentSkippedFilePayload>;
+  state: string;
+};
+
 export type SubagentListPayload = {
   next_cursor: string | null;
   subagents: Array<SubagentPayload>;
@@ -15979,7 +15989,9 @@ export type SubagentPayload = {
   depth: number;
   error: string | null;
   failure_seen?: boolean;
+  file_return?: SubagentFileReturnPayload | null;
   hint?: string;
+  hints?: Array<string>;
   isolation: string;
   labels?: {
     [key: string]: string;
@@ -16025,6 +16037,11 @@ export type SubagentRuntimePayload = {
   provider: string;
   reasoning_effort: string;
   speed: string;
+};
+
+export type SubagentSkippedFilePayload = {
+  path: string;
+  reason: string;
 };
 
 export type SubagentSummaryPayload = {

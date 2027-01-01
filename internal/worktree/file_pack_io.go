@@ -60,18 +60,18 @@ func readPackFile(root *fileutil.Directory, name string, used int64) (data []byt
 		return nil, err
 	}
 	if linked {
-		return nil, fileDenied(name, "link")
+		return nil, fileDenied(name, packLink)
 	}
 	info, err := f.Stat()
 	if err != nil {
 		return nil, err
 	}
 	if info.Size() > MaxPackBytes-used {
-		return nil, fileLimit(used+info.Size(), MaxPackBytes, "bytes")
+		return nil, fileLimit(used+info.Size(), MaxPackBytes, packByteUnit)
 	}
 	data, err = io.ReadAll(io.LimitReader(f, MaxPackBytes-used+1))
 	if used+int64(len(data)) > MaxPackBytes {
-		return nil, fileLimit(used+int64(len(data)), MaxPackBytes, "bytes")
+		return nil, fileLimit(used+int64(len(data)), MaxPackBytes, packByteUnit)
 	}
 	return data, err
 }
@@ -113,10 +113,10 @@ func (sel *selection) save(ctx context.Context, pack *FilePack, unchanged map[st
 		}
 		total += int64(len(data))
 		if total > MaxPackBytes {
-			return fileLimit(total, MaxPackBytes, "bytes")
+			return fileLimit(total, MaxPackBytes, packByteUnit)
 		}
 		if len(contents) >= MaxPackFiles {
-			return fileLimit(int64(len(contents)+1), MaxPackFiles, "files")
+			return fileLimit(int64(len(contents)+1), MaxPackFiles, packFileUnit)
 		}
 		contents = append(contents, data)
 		pack.Files = append(pack.Files, PackedFile{name, int64(len(data)), digest})
@@ -124,13 +124,17 @@ func (sel *selection) save(ctx context.Context, pack *FilePack, unchanged map[st
 	if len(contents) == 0 {
 		return nil
 	}
+	return writeFilePack(ctx, pack, contents, sel.returning)
+}
+
+func writeFilePack(ctx context.Context, pack *FilePack, contents [][]byte, returning bool) (err error) {
 	parent, base, err := fileutil.OpenOrCreateParentDirectory(pack.Path, 0700)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, parent.Close()) }()
 	out, err := parent.CreateDirectory(base, 0700)
-	if errors.Is(err, os.ErrExist) && sel.returning {
+	if errors.Is(err, os.ErrExist) && returning {
 		// A crash can leave the output before the terminal database write.
 		// Reuse only identical files, without replacing a previous result.
 		existing, openErr := parent.OpenDirectory(base)
@@ -178,58 +182,90 @@ func (s *Service) InstallFiles(ctx context.Context, worktreePath string, pack Fi
 	if len(pack.Files) == 0 {
 		return nil
 	}
+	if err := validateFilePack(&pack); err != nil {
+		return err
+	}
+	names := make([]string, len(pack.Files))
+	for i, file := range pack.Files {
+		names[i] = file.Path
+	}
+	contents, err := s.loadPack(ctx, worktreePath, &pack, names)
+	if err != nil {
+		return err
+	}
+	return installPack(ctx, worktreePath, &pack, names, contents)
+}
+
+func validateFilePack(pack *FilePack) error {
 	if len(pack.Listed) > MaxPackPaths {
-		return fileLimit(int64(len(pack.Listed)), MaxPackPaths, "paths")
+		return fileLimit(int64(len(pack.Listed)), MaxPackPaths, packPathUnit)
 	}
 	for _, name := range pack.Listed {
 		if !safePackName(name) {
-			return fileDenied(name, "outside")
+			return fileDenied(name, packOutside)
 		}
 	}
 	if len(pack.Files) > MaxPackFiles {
-		return fileLimit(int64(len(pack.Files)), MaxPackFiles, "files")
+		return fileLimit(int64(len(pack.Files)), MaxPackFiles, packFileUnit)
 	}
-	names := make([]string, 0, len(pack.Files))
 	seen := make(map[string]string)
 	for _, entry := range pack.Files {
 		if reason := packExclusion(entry.Path); reason != "" {
 			return fileDenied(entry.Path, reason)
 		}
 		if !pack.includes(entry.Path) {
-			return fileDenied(entry.Path, "outside")
+			return fileDenied(entry.Path, packOutside)
 		}
 		key := strings.ToLower(entry.Path)
 		if first, ok := seen[key]; ok {
 			return fileConflict(first, entry.Path)
 		}
 		seen[key] = entry.Path
-		names = append(names, entry.Path)
 	}
+	return nil
+}
+
+func (s *Service) loadPack(
+	ctx context.Context,
+	worktreePath string,
+	pack *FilePack,
+	names []string,
+) (contents [][]byte, err error) {
 	ignored, err := s.ignoredAt(ctx, worktreePath, pack.Commit, names)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	root, err := fileutil.OpenDirectory(pack.Path)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
-	contents := make([][]byte, len(names))
+	contents = make([][]byte, len(names))
 	var total int64
 	for i, name := range names {
 		if !ignored[name] {
-			return fileDenied(name, "not_ignored")
+			return nil, fileDenied(name, packNotIgnored)
 		}
 		data, err := readPackFile(root, name, total)
 		if err != nil {
-			return installPathError(name, err)
+			return nil, installPathError(name, err)
 		}
 		if int64(len(data)) != pack.Files[i].Size || fmt.Sprintf("%x", sha256.Sum256(data)) != pack.Files[i].Digest {
-			return fmt.Errorf("worktree: packed file %s changed", name)
+			return nil, fmt.Errorf("worktree: packed file %s changed", name)
 		}
 		contents[i] = data
 		total += int64(len(data))
 	}
+	return contents, nil
+}
+
+func installPack(
+	ctx context.Context,
+	worktreePath string,
+	pack *FilePack,
+	names []string,
+	contents [][]byte,
+) (err error) {
 	target, err := fileutil.OpenDirectoryForMutation(worktreePath)
 	if err != nil {
 		return err
@@ -287,7 +323,7 @@ func installPathError(name string, err error) error {
 		return fileConflict(name, "an existing path")
 	}
 	if errors.Is(err, fileutil.ErrSymlink) || errors.Is(err, fileutil.ErrNotRegular) {
-		return fileDenied(name, "link")
+		return fileDenied(name, packLink)
 	}
 	return fmt.Errorf("worktree: install %s: %w", name, err)
 }
@@ -308,7 +344,7 @@ func verifyInstalledFile(root *fileutil.Directory, entry PackedFile, created *os
 		return err
 	}
 	if linked {
-		return fileDenied(entry.Path, "link")
+		return fileDenied(entry.Path, packLink)
 	}
 	info, err := f.Stat()
 	if err != nil {

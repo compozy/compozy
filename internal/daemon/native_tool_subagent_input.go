@@ -44,6 +44,8 @@ type nativeSubagentHandoffInput struct {
 }
 
 type nativeSubagentDelegateInput struct {
+	Files           []string                    `json:"files"`
+	ReturnFiles     []string                    `json:"return_files"`
 	PriorSubagentID string                      `json:"prior_subagent_id"`
 	SignalKeys      []string                    `json:"signal_keys"`
 	Handoff         *nativeSubagentHandoffInput `json:"handoff"`
@@ -103,6 +105,7 @@ func (in nativeSubagentDelegateInput) request(caller session.SubagentCaller) (se
 		}
 	}
 	return session.SubagentRequest{
+		Files: in.Files, ReturnFiles: in.ReturnFiles,
 		SignalKeys:      in.SignalKeys,
 		PriorSubagentID: strings.TrimSpace(in.PriorSubagentID),
 		Handoff:         handoff,

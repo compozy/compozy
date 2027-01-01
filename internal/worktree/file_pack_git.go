@@ -16,9 +16,8 @@ import (
 // Check only committed rules. An empty repository excludes the caller's index,
 // worktree rules, .git/info/exclude and global excludes from check-ignore.
 func (s *Service) ignoredAt(ctx context.Context, root, commit string, names []string) (map[string]bool, error) {
-	ignored := make(map[string]bool)
 	if len(names) == 0 {
-		return ignored, nil
+		return nil, nil
 	}
 	tracked, rules, err := s.packTree(ctx, root, commit, names)
 	if err != nil {
@@ -52,6 +51,16 @@ func (s *Service) ignoredAt(ctx context.Context, root, commit string, names []st
 			return nil, err
 		}
 	}
+	return s.checkIgnore(ctx, dir, names, tracked)
+}
+
+func (s *Service) checkIgnore(
+	ctx context.Context,
+	dir string,
+	names []string,
+	tracked map[string]bool,
+) (map[string]bool, error) {
+	ignored := make(map[string]bool)
 	runner, ok := s.runner.(GitInputRunner)
 	if !ok {
 		return nil, errors.New("worktree: Git input is unavailable")
@@ -110,7 +119,7 @@ func (s *Service) packTree(
 	dirs := make(map[string]bool)
 	for _, name := range names {
 		if !safePackName(name) {
-			return nil, nil, fileDenied(name, "outside")
+			return nil, nil, fileDenied(name, packOutside)
 		}
 		for p := name; p != "."; p = path.Dir(p) {
 			wanted[strings.ToLower(p)] = true

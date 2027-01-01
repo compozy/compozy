@@ -14876,6 +14876,40 @@ func isInvalidSubagentRequest(err error) bool {
 
 // The native binding suite owns caller resolution, request translation, and public error mapping.
 func TestNativeSubagentBindings(t *testing.T) {
+	t.Run("Should keep file selections separate from handoff names UT-034", func(t *testing.T) {
+		t.Parallel()
+		var in nativeSubagentDelegateInput
+		if err := json.Unmarshal(
+			[]byte(
+				`{"task":"work","isolation":"worktree","files":["spec"],"return_files":["qa"],"handoff":{"files":["notes"]}}`,
+			),
+			&in,
+		); err != nil {
+			t.Fatal(err)
+		}
+		req, err := in.request(session.SubagentCaller{ToolCallID: "call"})
+		if err != nil || !reflect.DeepEqual(req.Files, []string{"spec"}) ||
+			!reflect.DeepEqual(req.ReturnFiles, []string{"qa"}) ||
+			req.Handoff == nil ||
+			!reflect.DeepEqual(req.Handoff.Files, []string{"notes"}) {
+			t.Fatal(req, err)
+		}
+		row := session.Subagent{
+			SessionSubagent: store.SessionSubagent{
+				FileReturnJSON: `{"state":"pending"}`,
+				FilesJSON:      `{"missing_handoff":["notes"]}`,
+			},
+		}
+		got := subagentPayload(&row)
+		if got["file_return"] == nil || got["hint"] != "These files did not travel: notes. Add them to files." {
+			t.Fatal(got)
+		}
+		row.ResultTruncated = true
+		truncated := subagentPayload(&row)
+		if !reflect.DeepEqual(truncated["hints"], []string{truncated["hint"].(string), got["hint"].(string)}) {
+			t.Fatal(truncated)
+		}
+	})
 	t.Run("Should validate and normalize delegation labels", func(t *testing.T) {
 		t.Parallel()
 		label := func(value string) *string { return &value }

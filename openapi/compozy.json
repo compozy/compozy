@@ -58085,6 +58085,46 @@
         ],
         "type": "object"
       },
+      "SubagentFileReturnPayload": {
+        "properties": {
+          "bytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "files_total": {
+            "type": "integer"
+          },
+          "path": {
+            "type": "string"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/SubagentSkippedFilePayload"
+            },
+            "type": "array"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "bytes",
+          "files_total",
+          "state"
+        ],
+        "type": "object"
+      },
       "SubagentListPayload": {
         "properties": {
           "next_cursor": {
@@ -58149,8 +58189,27 @@
           "failure_seen": {
             "type": "boolean"
           },
+          "file_return": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubagentFileReturnPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "hint": {
             "type": "string"
+          },
+          "hints": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "isolation": {
             "type": "string"
@@ -58359,6 +58418,21 @@
           "provider",
           "reasoning_effort",
           "speed"
+        ],
+        "type": "object"
+      },
+      "SubagentSkippedFilePayload": {
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "reason"
         ],
         "type": "object"
       },
