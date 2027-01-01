@@ -118,3 +118,14 @@ See the [shared pause comparison](../reports/2026-12-17-bugfix-verification.md#s
 The [checkpoint measurements](../reports/2026-12-17-bugfix-verification.md#session-checkpoint-timing-under-synchronized-writes) include the original failure and both local comparisons.
 
 QA impact 2026-12-24: queued Loop worker steps start again after undrain and after a required sign-in, without a daemon restart. Drain while a Loop has a queued worker step, undrain, and confirm that the step starts within one minute.
+
+## Scheduled handoff
+
+1. Schedule a runtime update with a running turn. During download and verification, start another turn.
+2. Drain as the operator. Finish both turns. Confirm that the schedule reports `drain_active` and leaves the operator drain intact.
+3. Remove the drain. During the replacement preflight, remove the schedule drain and start work.
+4. Confirm that the binary and daemon PID stay unchanged. Finish the work and confirm one swap.
+5. Repeat with a failed replacement preflight. Confirm the failure text and open admission.
+6. In a disposable home, terminate the update executor before and after its final idle check, before the swap.
+7. Confirm that the daemon accepts work again and reports the failed operation.
+8. Schedule an app-only update. Confirm that admission stays open and the daemon PID stays the same.
