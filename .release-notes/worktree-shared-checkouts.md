@@ -10,8 +10,8 @@ Before, only Swarm members with their own working copy did this. Each other work
   Existing and adopted worktrees do not change.
 - **Where it works.** macOS with APFS, and Linux with btrfs or XFS with reflink. Linux sharing was not measured. Other systems keep the plain
   Git checkout.
-- **What you get.** The same paths, content and file modes as a plain Git checkout. Uncommitted changes and untracked files of the other
-  checkout never reach the new worktree.
+- **What you get.** The same paths, content and file modes as a plain Git checkout. Sharing never brings uncommitted changes,
+  untracked files or ignored files from the other checkout. `copy_list` can still copy ignored files from the workspace root.
 - **Builds.** All shared files get the start time of the new checkout, not the time of the other checkout.
 - **Disk use.** `du` and Finder count the full size of each worktree. Compare the free space of the volume instead.
 - **Off switch.** Run `compozy config set worktrees.clone_checkouts false --scope user`. The key applies live to later creations only.

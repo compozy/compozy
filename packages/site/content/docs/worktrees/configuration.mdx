@@ -112,10 +112,13 @@ fail for this reason.
 | Linux with btrfs or XFS with reflink | Shares unchanged files. Not measured on Linux yet. |
 | Other systems and filesystems        | Uses a plain Git checkout.                         |
 
-Both checkouts must be on the same volume. Uncommitted changes and untracked files of the other checkout
-never reach the new Worktree. You can remove the other checkout later, and the new Worktree keeps all its
-files. `copy_list` still runs after the checkout, except for child checkouts that an extension creates,
-such as `own` Swarm members.
+Both checkouts must be on the same volume. Sharing supplies only files of the new commit. It never brings
+uncommitted changes, untracked files or ignored files from the other checkout. You can remove the other
+checkout later, and the new Worktree keeps all its files.
+
+`copy_list` is a separate step that runs after the checkout. It can copy matching ignored files from the
+workspace root, also when the workspace root is the other checkout. It does not run for child checkouts
+that an extension creates, such as `own` Swarm members.
 
 The Git `post-checkout` hook runs once for each checkout. With sharing on, the hook can receive
 `GIT_DIR`, which `git worktree add` does not set. If your hook runs Git in another repository, unset
@@ -223,6 +226,10 @@ compozy config unset worktrees.clone_checkouts --scope workspace
 # For each named profile that has the key:
 compozy --profile <name> config unset worktrees.clone_checkouts --scope profile
 ```
+
+`compozy config` cannot edit `worktrees` if the file writes it as an inline table, such as
+`worktrees = { clone_checkouts = false }`. `unset` then reports that it deleted nothing, and the key stays
+in the file. Remove the key in an editor before you downgrade.
 
 Run the workspace command in each workspace that has the key. No command writes the profile file inside a
 workspace, `<workspace>/.compozy/profiles/<name>/config.toml`. If you added the key there, remove it in an
