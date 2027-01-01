@@ -6,6 +6,7 @@ import { useAutomationComputerStep } from "../../hooks/use-automation-computer-s
 import { useAutomationTemplates } from "../../hooks/use-automation-checks";
 import { useAutomationForm, type AutomationFormModel } from "../../hooks/use-automation-form";
 import { useAutomationOptionsFold } from "../../hooks/use-automation-options-fold";
+import { useGithubTriggerMissing } from "../../hooks/use-github-trigger-source";
 import {
   automationFormEntity,
   type AutomationEditorSection,
@@ -184,6 +185,7 @@ function AutomationFormFields({
     profile: form.profile,
     computerId: draft.computerId,
   });
+  const githubMissing = useGithubTriggerMissing(draft.start === "event", draft.computerId);
   const { suggestionID } = formProps;
   const showWhere = !suggestionID && hasComputerStep && draft.start === "schedule";
   const startsNumber = showWhere ? 3 : 2;
@@ -206,6 +208,7 @@ function AutomationFormFields({
         form={form}
         mode={mode}
         number={startsNumber}
+        githubMissing={githubMissing}
         readyTriggers={checks.supported}
       />
       {step === "only-if" ? (

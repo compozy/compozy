@@ -66,6 +66,8 @@ interface StartsSectionProps {
   number: number;
   /** False for an older CompozyOS, which has only the plain events. */
   readyTriggers: boolean;
+  /** True when the extension that reads the issues is not on. */
+  githubMissing?: boolean;
 }
 
 /** Starts: three start cards decide the entity; the chosen one opens its settings. */
@@ -75,6 +77,7 @@ export function StartsSection({
   mode,
   number,
   readyTriggers,
+  githubMissing = false,
   routine,
 }: StartsSectionProps) {
   const locale = useLocale();
@@ -114,7 +117,12 @@ export function StartsSection({
       >
         {draft.start === "schedule" ? <ScheduleStart draft={draft} form={form} /> : null}
         {draft.start === "event" ? (
-          <EventStart draft={draft} form={form} readyTriggers={readyTriggers} />
+          <EventStart
+            draft={draft}
+            form={form}
+            githubMissing={githubMissing}
+            readyTriggers={readyTriggers}
+          />
         ) : null}
         {draft.start === "webhook" ? <WebhookStart draft={draft} form={form} /> : null}
       </div>
