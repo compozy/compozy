@@ -40,10 +40,8 @@ func newComputerPlacementCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			// Keep an unknown project on the placement route so its refusal includes candidate states.
-			if _, err := resolveProfileForWorkspaceWithArchived(
-				cmd.Context(), cmd, deps, profiles, workspaceResolution{}, false, false,
-			); err != nil {
+			project, err := placementWorkspace(cmd, deps, profiles, client, strings.TrimSpace(workspace))
+			if err != nil {
 				return err
 			}
 			preview, ok := client.(placementClient)
@@ -52,7 +50,7 @@ func newComputerPlacementCommand(deps commandDeps) *cobra.Command {
 			}
 			result, err := preview.PreviewComputerPlacement(
 				cmd.Context(),
-				contract.ComputerPlacementRequest{Workspace: strings.TrimSpace(workspace)},
+				contract.ComputerPlacementRequest{Workspace: project},
 			)
 			if err != nil {
 				if api, ok := errors.AsType[*daemonAPIError](err); ok && api.payload.Code == "no_eligible_computer" {
@@ -83,9 +81,28 @@ func newComputerPlacementCommand(deps commandDeps) *cobra.Command {
 				outputBundle{jsonValue: result, human: func() (string, error) { return placementTable(result), nil }},
 			)
 		}}
-	cmd.Flags().StringVar(&workspace, "workspace", "", "Project name or ID")
-	mustMarkFlagRequired(cmd, "workspace")
+	cmd.Flags().StringVar(&workspace, workspaceFlagName, "", "Override workspace (ID, name, or path)")
 	return cmd
+}
+
+func placementWorkspace(
+	cmd *cobra.Command,
+	deps commandDeps,
+	profiles profileResolutionClient,
+	client workspaceLookupClient,
+	ref string,
+) (string, error) {
+	// The placement route returns candidate states even for an unknown project name or ID.
+	if ref != "" && !workspaceRefLooksLikePath(ref) {
+		_, err := resolveProfileForWorkspaceWithArchived(
+			cmd.Context(), cmd, deps, profiles, workspaceResolution{}, false, false,
+		)
+		return ref, err
+	}
+	project, err := resolveCommandWorkspace(
+		cmd.Context(), cmd, deps, client, workspaceResolutionRequest{FlagRef: ref},
+	)
+	return project.ID, err
 }
 
 func placementTable(p contract.ComputerPlacementResponse) string {

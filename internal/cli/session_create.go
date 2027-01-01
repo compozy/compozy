@@ -16,6 +16,9 @@ import (
 const sessionCreateExample = `  # Start a session in the current workspace using the configured default agent
   compozy session new
 
+  # Let Auto select a computer for the current workspace
+  compozy session new --computer auto
+
   # Start a named session for a specific registered workspace and agent
   compozy session new --workspace checkout-api --agent reviewer --name review-api
 
@@ -113,24 +116,11 @@ func (flags *sessionCreateCommandFlags) run(cmd *cobra.Command, deps commandDeps
 	if fromSessionFlagIsBlank(cmd, flags.fromSession) {
 		return errFromSessionBlank
 	}
-	auto := false
-	if deps.computerTarget != nil {
-		if selection, explicit := deps.computerTarget(); explicit && selection == automaticComputer {
-			registry, err := computerClientFromDeps(deps)
-			if err != nil {
-				return err
-			}
-			_, err = resolveComputer(cmd.Context(), registry, selection)
-			if failure, ok := errors.AsType[*daemonAPIError](err); ok && failure.payload.Code == computerNotFoundCode {
-				auto = true
-				deps.computerTarget = nil
-			} else if err != nil {
-				return err
-			}
-		}
-	}
-	client, err := clientFromDeps(deps)
+	client, auto, err := sessionCreateClient(deps)
 	if err != nil {
+		return err
+	}
+	if err := prepareProfileReadSelection(cmd, deps, optionalProfileResolutionClient(client), client); err != nil {
 		return err
 	}
 	workspaceRef := flags.workspaceRef
@@ -166,6 +156,23 @@ func (flags *sessionCreateCommandFlags) run(cmd *cobra.Command, deps commandDeps
 		return sessionCreatorRefusal(err)
 	}
 	return writeCommandOutput(cmd, sessionBundle(&created, deps.now))
+}
+
+// A linked computer named auto takes precedence until v0.10.0. Only session creation
+// interprets a missing computer with that name as a request for automatic placement.
+func sessionCreateClient(deps commandDeps) (DaemonClient, bool, error) {
+	client, err := clientFromDeps(deps)
+	if err == nil || deps.computerTarget == nil {
+		return client, false, err
+	}
+	selection, explicit := deps.computerTarget()
+	failure, ok := errors.AsType[*daemonAPIError](err)
+	if !explicit || selection != automaticComputer || !ok || failure.payload.Code != computerNotFoundCode {
+		return nil, false, err
+	}
+	deps.computerTarget = nil
+	client, err = clientFromDeps(deps)
+	return client, true, err
 }
 
 // creatorCredentials uses the calling session by default. A refused identity must

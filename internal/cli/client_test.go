@@ -124,6 +124,8 @@ func TestComputerPlacementPreview(t *testing.T) {
 				), nil
 			case "/api/profiles/selection":
 				return newHTTPResponse(http.StatusOK, "[]"), nil
+			case "/api/workspaces/current-project":
+				return newHTTPResponse(http.StatusOK, `{"workspace":{"id":"compozy"}}`), nil
 			}
 			var req contract.ComputerPlacementRequest
 			if err := json.NewDecoder(r.Body).
@@ -147,6 +149,19 @@ func TestComputerPlacementPreview(t *testing.T) {
 		})},
 	}
 	args := []string{"computer", "placement", "--workspace", "compozy"}
+	t.Run("Should infer the preview workspace from the environment [UT-032]", func(t *testing.T) {
+		deps := newTestDeps(t, client)
+		deps.getenv = func(key string) string {
+			if key == workspaceEnvName {
+				return "current-project"
+			}
+			return ""
+		}
+		out, _, err := executeRootCommand(t, deps, "computer", "placement")
+		if err != nil || !strings.Contains(out, "Auto: ctrl-1") {
+			t.Fatalf("inferred preview = %q, %v", out, err)
+		}
+	})
 	t.Run("Should print the selected computer and all candidate states [UT-032]", func(t *testing.T) {
 		out, _, err := executeRootCommand(t, newTestDeps(t, client), args...)
 		want := "Auto: ctrl-1 This computer is at its automatic limit (12 of 12 agents). " +
@@ -6446,6 +6461,28 @@ func TestComputerAddProject(t *testing.T) {
 	const older = fields + `"preference":50,"created":null,"missing":null}`
 	const scopeMessage = "This device cannot add projects on ctrl-2: settings:write is missing."
 	const gitMessage = "ctrl-2 could not clone compozy: access denied."
+	t.Run("Should add the project of the current directory [UT-039]", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		client := computerProjectFixtureClient(t, http.StatusCreated, success)
+		transport := client.httpClient.Transport
+		client.httpClient.Transport = roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+			switch r.URL.Path {
+			case "/api/workspaces":
+				return newHTTPResponse(200, fmt.Sprintf(`{"workspaces":[{"id":"ws_local","root_dir":%q}]}`, dir)), nil
+			case "/api/workspaces/ws_local":
+				return newHTTPResponse(200, `{"workspace":{"id":"ws_local","name":"compozy"}}`), nil
+			default:
+				return transport.RoundTrip(r)
+			}
+		})
+		deps := newTestDeps(t, client)
+		deps.getwd = func() (string, error) { return dir, nil }
+		out, _, err := executeRootCommand(t, deps, "computer", "add-project", "ctrl-2")
+		if err != nil || !strings.Contains(out, "Added compozy to ctrl-2") {
+			t.Fatalf("inferred project = %q, %v", out, err)
+		}
+	})
 	args := []string{"computer", "add-project", "ctrl-2", "--workspace", "compozy"}
 	for _, tc := range []struct {
 		name       string
