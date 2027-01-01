@@ -127,17 +127,7 @@ func (h *BaseHandlers) placeAutoSession(
 	}
 	for {
 		if d.Chosen.ComputerID == "" {
-			project := in.request.ProjectComputerID
-			if project != "" && project != computers.LocalID && in.reach != nil && !in.reach(project) {
-				return computers.NoEligibleComputer(map[string]string{string(project): hostNotPermitted})
-			}
-			r, err := h.SessionPlacementRequest(ctx, &in.request, profile)
-			if err != nil {
-				return err
-			}
-			binding.input = r
-			r.Reach = in.reach
-			d, grant, err = service.Reserve(ctx, r)
+			d, grant, err = h.reserveAutoSession(ctx, service, binding, &in, profile)
 			if err != nil {
 				return err
 			}
@@ -158,23 +148,56 @@ func (h *BaseHandlers) placeAutoSession(
 		if result.refusal == "" {
 			return nil
 		}
-		if replay && in.reach != nil {
-			// A replay can have narrower access than the original sample.
-			for i := range d.Candidates {
-				if !in.reach(d.Candidates[i].ComputerID) {
-					d.Candidates[i].State = hostNotPermitted
-				}
-			}
-		}
+		d, grant, err = binding.retryAutoSession(ctx, service, d, result.refusal, replay, in.reach)
 		replay = false
-		if d.Chosen.State != computers.Available && result.refusal == computers.AutomaticLimitReached {
-			return computers.NoEligibleComputer(map[string]string{string(d.Chosen.ComputerID): string(result.refusal)})
-		}
-		d, grant, err = service.Retry(ctx, binding.input, d, result.refusal)
 		if err != nil {
 			return err
 		}
 	}
+}
+
+func (h *BaseHandlers) reserveAutoSession(
+	ctx context.Context,
+	service computers.PlacementService,
+	binding *placementBinding,
+	in *autoSessionRequest,
+	profile string,
+) (computers.PlacementDecision, computers.Reservation, error) {
+	project := in.request.ProjectComputerID
+	if project != "" && project != computers.LocalID && in.reach != nil && !in.reach(project) {
+		err := computers.NoEligibleComputer(map[string]string{string(project): hostNotPermitted})
+		return computers.PlacementDecision{}, computers.Reservation{}, err
+	}
+	r, err := h.SessionPlacementRequest(ctx, &in.request, profile)
+	if err != nil {
+		return computers.PlacementDecision{}, computers.Reservation{}, err
+	}
+	binding.input = r
+	r.Reach = in.reach
+	return service.Reserve(ctx, r)
+}
+
+func (b *placementBinding) retryAutoSession(
+	ctx context.Context,
+	service computers.PlacementService,
+	d computers.PlacementDecision,
+	refusal computers.CandidateState,
+	replay bool,
+	reach func(remoteproto.ComputerID) bool,
+) (computers.PlacementDecision, computers.Reservation, error) {
+	if replay && reach != nil {
+		// A replay can have narrower access than the original sample.
+		for i := range d.Candidates {
+			if !reach(d.Candidates[i].ComputerID) {
+				d.Candidates[i].State = hostNotPermitted
+			}
+		}
+	}
+	if d.Chosen.State != computers.Available && refusal == computers.AutomaticLimitReached {
+		err := computers.NoEligibleComputer(map[string]string{string(d.Chosen.ComputerID): string(refusal)})
+		return computers.PlacementDecision{}, computers.Reservation{}, err
+	}
+	return service.Retry(ctx, b.input, d, refusal)
 }
 
 func sendPlacedSession(
