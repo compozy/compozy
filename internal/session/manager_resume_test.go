@@ -475,7 +475,7 @@ func TestResumeInterruptedSession(t *testing.T) {
 		{name: "Should honor automatic continuation opt-out", restart: true, disabled: true},
 		{name: "Should refuse a changed tool policy", restart: true, changed: "policy"},
 		{name: "Should refuse a changed provider command", restart: true, changed: "route"},
-		{name: "Should require a new permission decision", restart: true, interaction: store.PendingInteractionKindPermission},
+		{name: "Should require a new permission decision", restart: true, interaction: store.PendingInteractionKindPermission, wantResume: true},
 		{name: "Should require a new clarification answer", restart: true, interaction: store.PendingInteractionKindClarify},
 		{name: "Should not continue a turn that completed during drain", restart: true, completed: true},
 		{name: "Should not continue a turn the user canceled during shutdown", restart: true, canceled: true},
@@ -523,6 +523,9 @@ func TestResumeInterruptedSession(t *testing.T) {
 				}
 			}
 			registerManagerInputQueueSession(t, admissions, h, target)
+			if tc.interaction != "" {
+				h.manager.attentionStore = admissions
+			}
 			t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
 			instanceID := ""
 			if tc.instance != "" {
@@ -561,7 +564,6 @@ func TestResumeInterruptedSession(t *testing.T) {
 				}
 			}
 			if tc.interaction != "" {
-				h.manager.attentionStore = admissions
 				if _, err := admissions.CreatePendingInteraction(t.Context(), store.PendingInteractionCreate{
 					InteractionID: "restart-decision", SessionID: target.ID, Kind: tc.interaction,
 					ProviderRequestID: "provider-decision", TurnID: target.CurrentTurnID(),
@@ -623,6 +625,10 @@ func TestResumeInterruptedSession(t *testing.T) {
 			h.driver.mu.Lock()
 			h.driver.promptHook = nil
 			h.driver.mu.Unlock()
+			var approved atomic.Int32
+			if tc.interaction == store.PendingInteractionKindPermission {
+				requestFreshPermission(t, h, &approved)
+			}
 			if tc.disabled || tc.changed != "" {
 				h.resolver.mu.Lock()
 				for key, workspace := range h.resolver.byRef {
@@ -758,6 +764,9 @@ func TestResumeInterruptedSession(t *testing.T) {
 					t.Fatalf("interruption settled after recovery = %t, %v, want settled", settled, err)
 				}
 			}
+			if tc.interaction == store.PendingInteractionKindPermission {
+				assertRestartPermission(t, h, target.ID, &approved)
+			}
 			if tc.instance != "" && tc.wantResume {
 				assertInstanceRestartContinuation(t, h, admissions, target.ID, instanceID, tc.instance == "paused")
 			}
@@ -771,6 +780,10 @@ func TestResumeInterruptedSession(t *testing.T) {
 					t.Fatal(err)
 				}
 				calls := managerPromptCalls(h)
+				origin, _, request, err := h.manager.DeliveryRequest(t.Context(), target.ID, calls[1].TurnID)
+				if err != nil || origin != target.ID || request != "finish the work" {
+					t.Fatalf("original request for continuation = %q, %q, %v", origin, request, err)
+				}
 				for index, text := range []string{"The daemon restarted", "first follow-up", "second follow-up"} {
 					if !strings.Contains(calls[index+1].Message, text) {
 						t.Fatalf("prompt %d = %q, want %q", index+1, calls[index+1].Message, text)
@@ -1005,6 +1018,71 @@ func providerMismatchLoadError(opts acp.StartOpts) error {
 	))
 }
 
+// The provider must receive a fresh decision before it runs the action.
+func requestFreshPermission(t *testing.T, h *harness, approved *atomic.Int32) {
+	t.Helper()
+	stream := make(chan acp.AgentEvent, 3)
+	finish := sync.OnceFunc(func() { close(stream) })
+	t.Cleanup(finish)
+	h.driver.mu.Lock()
+	defer h.driver.mu.Unlock()
+	h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+		stream <- acp.AgentEvent{Type: acp.EventTypePermission, TurnID: req.TurnID,
+			Title: "Review this action", Timestamp: h.manager.now()}.WithRequestID("fresh-decision")
+		return stream, nil
+	}
+	h.driver.approveHook = func(_ *fakeProcess, decision acp.ApproveRequest) error {
+		if decision.RequestID != "fresh-decision" || decision.Decision != "allow-once" {
+			return errors.New("unexpected approval")
+		}
+		if approved.Add(1) == 1 {
+			stream <- acp.AgentEvent{Type: acp.EventTypePermission, Decision: decision.Decision}.WithRequestID(decision.RequestID)
+			stream <- acp.AgentEvent{Type: acp.EventTypeDone, PromptStopReason: acp.PromptStopReasonEndTurn}
+			finish()
+		}
+		return nil
+	}
+}
+
+func assertRestartPermission(t *testing.T, h *harness, id string, approved *atomic.Int32) {
+	t.Helper()
+	ctx := t.Context()
+	waitForCondition(t, "new permission request", func() bool {
+		rows, err := h.manager.PendingInteractions(ctx, id, []string{store.PendingInteractionStatusPending})
+		return err == nil && len(rows) == 1 && rows[0].ProviderRequestID == "fresh-decision"
+	})
+	_, err := h.manager.ApprovePermission(
+		ctx,
+		id,
+		acp.ApproveRequest{RequestID: "provider-decision", Decision: "allow-once"},
+	)
+	if !errors.Is(err, ErrPendingPermissionCanceled) || approved.Load() != 0 {
+		t.Fatalf("late approval = %v, actions = %d", err, approved.Load())
+	}
+	_, err = h.manager.ApprovePermission(
+		ctx,
+		id,
+		acp.ApproveRequest{RequestID: "fresh-decision", Decision: "allow-once"},
+	)
+	if err != nil || approved.Load() != 1 {
+		t.Fatalf("new approval = %v, actions = %d", err, approved.Load())
+	}
+	drainDelivery(t, h.manager)
+	old, err := h.manager.interactionForResolution(ctx, id, store.PendingInteractionKindPermission, "restart-decision")
+	if err != nil || old.Status != store.PendingInteractionStatusCanceled {
+		t.Fatalf("old permission = %+v, %v", old, err)
+	}
+}
+
+func claimedRestartMessageID(t *testing.T, db *globaldb.GlobalDB, sessionID string) string {
+	t.Helper()
+	row, err := db.SessionInterruption(t.Context(), sessionID, "")
+	if err != nil || row == nil || row.State != store.InterruptionClaimed || row.ID == "" {
+		t.Fatalf("claimed interruption = %+v, %v", row, err)
+	}
+	return "interruption:" + row.ID
+}
+
 // assertInstanceRestartContinuation proves an instance lineage's continuation runs through the durable
 // selector: held while paused (Paused Outcomes: restart continuation) and counted once when it runs.
 func assertInstanceRestartContinuation(
@@ -1023,7 +1101,7 @@ func assertInstanceRestartContinuation(
 		}
 		entries, err := h.manager.inputQueue.List(ctx, sessionID)
 		if err != nil || len(entries) != 1 || entries[0].OwnerKind != store.SessionInputOwnerSynthetic ||
-			!strings.HasPrefix(entries[0].MessageID, "restart:") ||
+			entries[0].MessageID != claimedRestartMessageID(t, database, sessionID) ||
 			entries[0].Status != store.SessionInputQueueStatusQueued {
 			t.Fatalf("held continuation = %+v, %v", entries, err)
 		}
@@ -1520,7 +1598,7 @@ func testQueuedChildContinuation(t *testing.T) {
 	}
 	drainDelivery(t, h.manager)
 	held, err := h.manager.ListPendingInputs(ctx, child.ID)
-	if err != nil || len(held) != 1 || !strings.HasPrefix(held[0].MessageID, "restart:") {
+	if err != nil || len(held) != 1 || held[0].MessageID != claimedRestartMessageID(t, db, child.ID) {
 		t.Fatalf("held continuation = %+v, %v", held, err)
 	}
 	if err := h.manager.StopWithCause(ctx, child.ID, CauseShutdown, "second restart"); err != nil {
