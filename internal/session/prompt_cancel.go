@@ -98,7 +98,7 @@ func (m *Manager) emitPromptCancelMarker(ctx context.Context, target *Session, t
 	}
 	if m.RepeatBlocked(target.ID, turnID) {
 		m.emitTranscriptMarker(ctx, target, turnID, transcript.MarkerPromptInterrupted, repeatDetail, map[string]any{
-			transcriptMarkerEvidenceSourceKey: "repeat_stopped",
+			transcriptMarkerEvidenceSourceKey: repeatStoppedSource,
 			jsonReasonFieldReason:             repeatReason,
 			"state":                           repeatBlockedState,
 		})
