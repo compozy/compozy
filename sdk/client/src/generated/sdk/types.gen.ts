@@ -1707,6 +1707,7 @@ export type AutomationSuggestionPayload = {
   evidence?: Array<SuggestionEvidence>;
   id: string;
   payload: JobPayload;
+  person_only?: boolean;
   profile_id: string;
   resolved_at?: string | null;
   source: string;
@@ -5010,6 +5011,40 @@ export type FinishedSessionsSummaryResponse = {
 export type FireLimitConfig = {
   max: number;
   window: string;
+};
+
+export type FirstTaskCatalog = {
+  alternate_providers: Array<string>;
+  credit_notice: string;
+  file_bytes: number;
+  model: string;
+  provider: string;
+  read_only_supported: boolean;
+  tasks: Array<FirstTaskOption>;
+  workspace: string;
+};
+
+export type FirstTaskOption = {
+  goal: string;
+  goal_title: string;
+  id: string;
+  input: string;
+  preview_id: string;
+  reads: Array<string>;
+  title: string;
+};
+
+export type FirstTaskRun = {
+  failure_code?: string;
+  id: string;
+  model: string;
+  profile_id: string;
+  provider: string;
+  reads: Array<string>;
+  result?: string;
+  state: string;
+  task_id: string;
+  workspace_id: string;
 };
 
 export type FollowUpResponse = {
@@ -15867,6 +15902,17 @@ export type StartComputerMoveResponse = {
   move_id: string;
   phase: string;
   status_url: string;
+};
+
+export type StartFirstTaskRequest = {
+  idempotency_key: string;
+  input?: string;
+  locale?: string;
+  model: string;
+  preview_id: string;
+  provider: string;
+  task_id: string;
+  workspace: string;
 };
 
 export type StatusPayload = {
@@ -33570,6 +33616,305 @@ export type ReadFilePreviewResponses = {
 };
 
 export type ReadFilePreviewResponse = ReadFilePreviewResponses[keyof ReadFilePreviewResponses];
+
+export type ListFirstTasksData = {
+  body?: never;
+  path?: never;
+  query: {
+    /**
+     * Project ID or name
+     */
+    workspace: string;
+    /**
+     * Catalog language (en or pt-BR)
+     */
+    locale?: string;
+    /**
+     * Configured provider
+     */
+    provider?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/first-tasks";
+};
+
+export type ListFirstTasksErrors = {
+  /**
+   * Invalid task or input
+   */
+  400: ErrorPayload;
+  /**
+   * Only a person can use first tasks
+   */
+  403: ErrorPayload;
+  /**
+   * Unknown project or run
+   */
+  404: ErrorPayload;
+  /**
+   * Active run, changed preview or pending limit
+   */
+  409: ErrorPayload;
+  /**
+   * The provider cannot enforce read-only access
+   */
+  422: ErrorPayload;
+  /**
+   * First tasks are unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListFirstTasksError = ListFirstTasksErrors[keyof ListFirstTasksErrors];
+
+export type ListFirstTasksResponses = {
+  /**
+   * OK
+   */
+  200: FirstTaskCatalog;
+};
+
+export type ListFirstTasksResponse = ListFirstTasksResponses[keyof ListFirstTasksResponses];
+
+export type StartFirstTaskData = {
+  /**
+   * JSON request body
+   */
+  body: StartFirstTaskRequest;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/first-tasks/runs";
+};
+
+export type StartFirstTaskErrors = {
+  /**
+   * Invalid task or input
+   */
+  400: ErrorPayload;
+  /**
+   * Only a person can use first tasks
+   */
+  403: ErrorPayload;
+  /**
+   * Unknown project or run
+   */
+  404: ErrorPayload;
+  /**
+   * Active run, changed preview or pending limit
+   */
+  409: ErrorPayload;
+  /**
+   * The provider cannot enforce read-only access
+   */
+  422: ErrorPayload;
+  /**
+   * First tasks are unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type StartFirstTaskError = StartFirstTaskErrors[keyof StartFirstTaskErrors];
+
+export type StartFirstTaskResponses = {
+  /**
+   * Accepted
+   */
+  202: FirstTaskRun;
+};
+
+export type StartFirstTaskResponse = StartFirstTaskResponses[keyof StartFirstTaskResponses];
+
+export type GetFirstTaskRunData = {
+  body?: never;
+  path: {
+    /**
+     * First task run ID
+     */
+    id: string;
+  };
+  query: {
+    /**
+     * Project ID or name
+     */
+    workspace: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/first-tasks/runs/{id}";
+};
+
+export type GetFirstTaskRunErrors = {
+  /**
+   * Invalid task or input
+   */
+  400: ErrorPayload;
+  /**
+   * Only a person can use first tasks
+   */
+  403: ErrorPayload;
+  /**
+   * Unknown project or run
+   */
+  404: ErrorPayload;
+  /**
+   * Active run, changed preview or pending limit
+   */
+  409: ErrorPayload;
+  /**
+   * The provider cannot enforce read-only access
+   */
+  422: ErrorPayload;
+  /**
+   * First tasks are unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetFirstTaskRunError = GetFirstTaskRunErrors[keyof GetFirstTaskRunErrors];
+
+export type GetFirstTaskRunResponses = {
+  /**
+   * OK
+   */
+  200: FirstTaskRun;
+};
+
+export type GetFirstTaskRunResponse = GetFirstTaskRunResponses[keyof GetFirstTaskRunResponses];
+
+export type CancelFirstTaskRunData = {
+  body?: never;
+  path: {
+    /**
+     * First task run ID
+     */
+    id: string;
+  };
+  query: {
+    /**
+     * Project ID or name
+     */
+    workspace: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/first-tasks/runs/{id}/cancel";
+};
+
+export type CancelFirstTaskRunErrors = {
+  /**
+   * Invalid task or input
+   */
+  400: ErrorPayload;
+  /**
+   * Only a person can use first tasks
+   */
+  403: ErrorPayload;
+  /**
+   * Unknown project or run
+   */
+  404: ErrorPayload;
+  /**
+   * Active run, changed preview or pending limit
+   */
+  409: ErrorPayload;
+  /**
+   * The provider cannot enforce read-only access
+   */
+  422: ErrorPayload;
+  /**
+   * First tasks are unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type CancelFirstTaskRunError = CancelFirstTaskRunErrors[keyof CancelFirstTaskRunErrors];
+
+export type CancelFirstTaskRunResponses = {
+  /**
+   * OK
+   */
+  200: FirstTaskRun;
+};
+
+export type CancelFirstTaskRunResponse =
+  CancelFirstTaskRunResponses[keyof CancelFirstTaskRunResponses];
+
+export type SuggestFirstTaskRoutineData = {
+  body?: never;
+  path: {
+    /**
+     * First task run ID
+     */
+    id: string;
+  };
+  query: {
+    /**
+     * Project ID or name
+     */
+    workspace: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+    /**
+     * Catalog language (en or pt-BR)
+     */
+    locale?: string;
+  };
+  url: "/api/first-tasks/runs/{id}/routine";
+};
+
+export type SuggestFirstTaskRoutineErrors = {
+  /**
+   * Invalid task or input
+   */
+  400: ErrorPayload;
+  /**
+   * Only a person can use first tasks
+   */
+  403: ErrorPayload;
+  /**
+   * Unknown project or run
+   */
+  404: ErrorPayload;
+  /**
+   * Active run, changed preview or pending limit
+   */
+  409: ErrorPayload;
+  /**
+   * The provider cannot enforce read-only access
+   */
+  422: ErrorPayload;
+  /**
+   * First tasks are unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type SuggestFirstTaskRoutineError =
+  SuggestFirstTaskRoutineErrors[keyof SuggestFirstTaskRoutineErrors];
+
+export type SuggestFirstTaskRoutineResponses = {
+  /**
+   * OK
+   */
+  200: AutomationSuggestionResponse;
+};
+
+export type SuggestFirstTaskRoutineResponse =
+  SuggestFirstTaskRoutineResponses[keyof SuggestFirstTaskRoutineResponses];
 
 export type BrowseDirectoryData = {
   body?: never;

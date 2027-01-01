@@ -241,6 +241,32 @@ func (c *Client) CancelCredentialRequest(ctx context.Context, params CancelCrede
 	return &out, nil
 }
 
+// CancelFirstTaskRunParams carries the path, query, and header parameters.
+type CancelFirstTaskRunParams struct {
+	ID        string  `url:"id"`
+	Workspace string  `url:"workspace"`
+	Profile   *string `url:"profile"`
+}
+
+// CancelFirstTaskRun Cancel a first task
+func (c *Client) CancelFirstTaskRun(ctx context.Context, params CancelFirstTaskRunParams) (*FirstTaskRun, error) {
+	path := "/api/first-tasks/runs/{id}/cancel"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	query.Set("workspace", params.Workspace)
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out FirstTaskRun
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // CancelLoopNodeParams carries the path, query, and header parameters.
 type CancelLoopNodeParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -405,41 +431,5 @@ func (c *Client) CancelSessionPrompt(ctx context.Context, params CancelSessionPr
 type CancelSessionQuotaWaitParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
-}
-
-// CancelSessionQuotaWait Cancel a pending provider quota wait (experimental) Experimental: pin the exact SDK version.
-func (c *Client) CancelSessionQuotaWait(ctx context.Context, params CancelSessionQuotaWaitParams) (*SessionQuotaWaitCancelResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/quota-wait/cancel"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionQuotaWaitCancelResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CancelSettingsUpdate Cancel and archive a dormant software update operation
-func (c *Client) CancelSettingsUpdate(ctx context.Context) (*SettingsUpdateCancelResponse, error) {
-	path := "/api/settings/update/cancel"
-	var out SettingsUpdateCancelResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CancelSubagentParams carries the path, query, and header parameters.
-type CancelSubagentParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SubagentID  string  `url:"subagent_id"`
 	Profile     *string `url:"profile"`
 }

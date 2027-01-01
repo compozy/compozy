@@ -9,6 +9,38 @@ import (
 	"strings"
 )
 
+// ListAgentInstanceProposalKinds List pick rates and active holds for each proposal kind
+func (c *Client) ListAgentInstanceProposalKinds(ctx context.Context, params ListAgentInstanceProposalKindsParams) (*AgentInstanceProposalKindsResponse, error) {
+	path := "/api/agent-instances/{id}/proposal-kinds"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentInstanceProposalKindsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListAgentInstanceQuietCheckInsParams carries the path, query, and header parameters.
+type ListAgentInstanceQuietCheckInsParams struct {
+	Instance    *string `url:"instance"`
+	Workspace   *string `url:"workspace"`
+	Since       *string `url:"since"`
+	Until       *string `url:"until"`
+	Reason      *string `url:"reason"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
 // ListAgentInstanceQuietCheckIns Read quiet groups and failed sources across recorded check-ins
 func (c *Client) ListAgentInstanceQuietCheckIns(ctx context.Context, params ListAgentInstanceQuietCheckInsParams) (*QuietCheckInsResponse, error) {
 	path := "/api/agent-instances/quiet-check-ins"
@@ -412,14 +444,4 @@ func (c *Client) ListAppTokens(ctx context.Context, params ListAppTokensParams) 
 		return nil, err
 	}
 	return &out, nil
-}
-
-// ListAttentionNotificationsParams carries the path, query, and header parameters.
-type ListAttentionNotificationsParams struct {
-	ReceiptProfile *string `url:"receipt_profile"`
-	Workspace      *string `url:"workspace"`
-	AllWorkspaces  *bool   `url:"all_workspaces"`
-	Profile        *string `url:"profile"`
-	AllProfiles    *bool   `url:"all_profiles"`
-	BellPage       *int    `url:"bell_page"`
 }
