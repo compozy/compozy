@@ -132,17 +132,17 @@ func (m *Manager) dispatchSubagentWake(parent *Info) {
 		if m.daemonShuttingDown() || m.restartBoot.paused || m.restartBoot.stopped(parent.UpdatedAt) {
 			return
 		}
-		ctx, cancel := context.WithTimeout(m.fallbackLifecycleContext(), m.restartInputHoldLimit())
-		defer cancel()
-		// The boot pool owns queued wakes until the daemon admits new work.
-		if m.checkNewWorkAdmission(ctx) != nil {
+		// Delegated recovery runs before the boot pool publishes checkout exclusions.
+		// Leave the queued wake for that pool until its filter is available.
+		filter := m.actRestartFilter.Load()
+		if filter == nil {
 			return
 		}
-		if filter := m.actRestartFilter.Load(); filter != nil {
-			ctx = filter.WithContext(ctx)
-			if RestartResumeBlocked(ctx, parent.ID) || m.restartAncestorBlocked(ctx, parent.Lineage) {
-				return
-			}
+		ctx, cancel := context.WithTimeout(filter.WithContext(m.fallbackLifecycleContext()), m.restartInputHoldLimit())
+		defer cancel()
+		if RestartResumeBlocked(ctx, parent.ID) || m.restartAncestorBlocked(ctx, parent.Lineage) ||
+			m.checkNewWorkAdmission(ctx) != nil {
+			return
 		}
 		if err := m.ResumeIdleSessionAfterRestart(ctx, parent.ID); err != nil {
 			m.logger.WarnContext(ctx, "session: cannot resume parent for subagent wake",

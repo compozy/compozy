@@ -2324,10 +2324,11 @@ func (h *subagentTestHook) DispatchSubagentSettled(context.Context, *store.Sessi
 func TestSubagentRecovery(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name                      string
-		paused, blocked, archived bool
+		name                                  string
+		paused, blocked, archived, beforeBoot bool
 	}{
 		{name: "Should reopen an idle parent for a late result and deliver its wake once"},
+		{name: "Should defer a recovered wake until the boot pool applies checkout exclusions", beforeBoot: true},
 		{name: "Should retain a late wake while automatic recovery is paused", paused: true},
 		{name: "Should retain a late wake while the parent checkout is blocked", blocked: true},
 		{name: "Should leave an archived parent stopped after a late wake", archived: true},
@@ -2343,11 +2344,13 @@ func TestSubagentRecovery(t *testing.T) {
 			if tc.paused {
 				h.manager.SetRestartPolicy(h.manager.now(), time.Time{}, true)
 			}
-			if err := h.manager.ResumeInterruptedSessions(ctx, *filter); err != nil {
-				t.Fatal(err)
-			}
-			if _, live := h.manager.Get(parent.ID); live {
-				t.Fatal("boot reopened a parent without work")
+			if !tc.beforeBoot {
+				if err := h.manager.ResumeInterruptedSessions(ctx, *filter); err != nil {
+					t.Fatal(err)
+				}
+				if _, live := h.manager.Get(parent.ID); live {
+					t.Fatal("boot reopened a parent without work")
+				}
 			}
 			row := reserveRestartDelegate(t, h, parent.ID)
 			if _, _, err := h.db.FinalizeSubagent(ctx, store.SubagentFinalize{
@@ -2364,12 +2367,23 @@ func TestSubagentRecovery(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			for range 2 {
+			for pass := range 2 {
 				if err := service.Recover(ctx); err != nil {
 					t.Fatal(err)
 				}
 				if err := h.manager.WaitForPromptDrains(ctx); err != nil {
 					t.Fatal(err)
+				}
+				if tc.beforeBoot && pass == 0 {
+					if _, live := h.manager.Get(parent.ID); live {
+						t.Fatal("delegated recovery reopened the parent before checkout admission")
+					}
+					if err := h.manager.ResumeInterruptedSessions(ctx, *filter); err != nil {
+						t.Fatal(err)
+					}
+					if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+						t.Fatal(err)
+					}
 				}
 			}
 			got, err := h.db.GetSubagent(ctx, h.workspaceID, row.ID)
