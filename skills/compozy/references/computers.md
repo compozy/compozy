@@ -31,6 +31,18 @@ Read `references/agent-reach.md` to message a session or run a command in anothe
 
 Call native tools with a declared `remote_scope` using an optional `computer` name or ID. `compozy__session_list` with `{"computer":"devbox"}` lists sessions in User on the destination. Supply the destination's workspace name or ID in `workspace` to list a project. The source session policy, pre-call hooks and approvals apply before the destination checks the device's scopes and its own operator policy. The result is the destination's result and `_meta.computer_id` identifies where it ran. A session confined to workspace paths receives `tool_forward_denied`. Session-bound Goal reports and controller-local tools return `tool_not_forwardable` when given `computer`.
 
+## Add a project to another computer
+
+Report `project_not_found` to the operator. Only the local operator can add the project.
+Auto never clones a repository. There is no native tool for this action.
+
+The operator can run `compozy computer add-project <computer> --workspace <project>` on any plan.
+The target needs Git access to the origin and permission to run agents.
+The device needs `sessions:operate`, `settings:write` and `files:write`.
+The action preserves the preference. Read `missing` for the default agent, provider and model.
+Without `project-add/1`, the target cannot confirm `created` or `missing`. Both are null.
+Check that computer before a retry after an interruption. An older version can make a second clone.
+
 ## Move a session to another computer
 
 The controller moves a running session, with its conversation and code, between any two linked

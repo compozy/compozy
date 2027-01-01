@@ -12180,6 +12180,7 @@ export interface components {
       origin_url: string;
       profile_id?: string;
       protocol: string;
+      report_created?: boolean;
       repository_key: string;
     };
     AdmitRequest: {
@@ -14863,6 +14864,7 @@ export interface components {
       prepare_step: string;
     };
     ComputerMoveProject: {
+      created?: boolean | null;
       path: string;
       workspace_id: string;
     };

@@ -2,6 +2,8 @@ package contract
 
 import "github.com/compozy/compozy/internal/remoteproto"
 
+const CapabilityProjectAdd = "project-add/1"
+
 type AddComputerProjectRequest struct {
 	WorkspaceID string `json:"workspace_id"`
 }

@@ -2,15 +2,18 @@ package sessionmove
 
 import (
 	"context"
+	"errors"
 	"io"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 type AddProjectRequest struct {
 	PeerRequest
+	ReportCreated bool   `json:"report_created,omitempty"`
 	RepositoryKey string `json:"repository_key"`
 	OriginURL     string `json:"origin_url"`
 	ProfileID     string `json:"profile_id,omitempty"`
@@ -23,8 +26,19 @@ func (p *Peer) addProject(ctx context.Context, body io.Reader) (contract.Compute
 	if err != nil {
 		return contract.ComputerMoveProject{}, err
 	}
-	project, err := p.Service.AddProject(ctx, in.RepositoryKey, in.OriginURL, in.ProfileID)
-	return contract.ComputerMoveProject{WorkspaceID: project.WorkspaceID, Path: project.WorkspacePath}, err
+	if in.ReportCreated {
+		// Keep the bounded target operation under its repository lock if the controller disconnects.
+		ctx = context.WithoutCancel(ctx)
+	}
+	project, created, err := p.Service.AddProject(ctx, in.RepositoryKey, in.OriginURL, in.ProfileID)
+	reply := contract.ComputerMoveProject{WorkspaceID: project.WorkspaceID, Path: project.WorkspacePath}
+	if in.ReportCreated {
+		if clone, ok := errors.AsType[*worktree.ErrMoveCloneFailed](err); ok {
+			return reply, refusal(projectCloneFailed, clone.Diagnostic)
+		}
+		reply.Created = &created
+	}
+	return reply, err
 }
 
 func (c *Coordinator) missingProject(

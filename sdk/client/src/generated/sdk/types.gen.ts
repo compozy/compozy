@@ -345,6 +345,7 @@ export type AddProjectRequest = {
   origin_url: string;
   profile_id?: string;
   protocol: string;
+  report_created?: boolean;
   repository_key: string;
 };
 
@@ -3064,6 +3065,7 @@ export type ComputerMoveProgress = {
 };
 
 export type ComputerMoveProject = {
+  created?: boolean | null;
   path: string;
   workspace_id: string;
 };

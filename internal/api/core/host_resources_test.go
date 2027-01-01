@@ -2,15 +2,20 @@ package core
 
 import (
 	"context"
+	"encoding/json/v2"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/gin-gonic/gin"
+
 	"github.com/compozy/compozy/internal/admission"
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/computers"
 	"github.com/compozy/compozy/internal/config"
@@ -18,6 +23,7 @@ import (
 	"github.com/compozy/compozy/internal/modelcatalog"
 	"github.com/compozy/compozy/internal/providerusage"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/sessionmove"
 	"github.com/compozy/compozy/internal/settings"
 	"github.com/compozy/compozy/internal/skills"
 	"github.com/compozy/compozy/internal/uilocale"
@@ -336,6 +342,76 @@ func TestPlacementProtocol(t *testing.T) {
 		if english.Cause != hostMemoryBusy || english.Message != "This computer is low on memory." ||
 			portuguese.Message != "Este computador tem pouca memória livre." {
 			t.Fatal(english, portuguese)
+		}
+	})
+}
+
+func TestProjectCapacity(t *testing.T) {
+	t.Parallel()
+	t.Run("Should return each missing runtime name and preserve Manual only [UT-038]", func(t *testing.T) {
+		t.Parallel()
+		handlers := &BaseHandlers{
+			Computers: remoteComputerStub{roundTrip: func(req *http.Request) (*http.Response, error) {
+				if req.URL.Path != contract.HostCapacityPath || req.Method != http.MethodPost {
+					t.Fatalf("unexpected request %v", req)
+				}
+				return &http.Response{
+					StatusCode: 200,
+					Body: io.NopCloser(
+						strings.NewReader(`{"workspace_id":"remote","state":"agent_unavailable","missing":[
+    {"state":"agent_unavailable","name":"reviewer"},{"state":"provider_unavailable","name":"claude"},
+    {"state":"model_unavailable","name":"sonnet"},{"state":"low_disk"}]}`),
+					),
+				}, nil
+			}},
+		}
+		result := contract.AddComputerProjectResponse{ComputerID: "cmp_two", WorkspaceID: "remote"}
+		want := []contract.ComputerProjectMissing{
+			{State: hostAgentMissing, Name: "reviewer"},
+			{State: hostProviderMissing, Name: "claude"},
+			{State: hostModelMissing, Name: "sonnet"},
+		}
+		if !handlers.readProjectCapacity(t.Context(), "example.test/org/repo", &result) || result.Preference != 0 ||
+			result.Missing == nil || !slices.Equal(*result.Missing, want) {
+			t.Fatalf("capacity result = %+v", result)
+		}
+	})
+}
+
+func TestComputerProjectOperator(t *testing.T) {
+	t.Parallel()
+	t.Run("Should refuse a shell session before project lookup", func(t *testing.T) {
+		t.Parallel()
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/computers/cmp_B/projects", nil)
+		c.Request.Header.Set(agentidentity.HeaderShellSession, "sess_agent")
+		new(BaseHandlers).AddComputerProject(c)
+		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "operator_only") {
+			t.Fatalf("session result = %d, %s", w.Code, w.Body)
+		}
+	})
+	t.Run("Should keep the original Git message in both languages", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct{ locale, prefix string }{
+			{"en", "devbox could not clone demo"},
+			{"pt-BR", "devbox não conseguiu clonar demo"},
+		} {
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Request = httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", nil)
+			c.Request.Header.Set("Accept-Language", tc.locale)
+			failure := &sessionmove.Error{
+				Status:  http.StatusBadGateway,
+				Code:    "move_clone_failed",
+				Message: "Git error",
+			}
+			respondProjectError(c, failure, "devbox", "demo")
+			var result contract.ErrorPayload
+			if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil ||
+				w.Code != http.StatusBadGateway || result.Error != tc.prefix+": Git error" {
+				t.Fatalf("clone result = %d, %s, %v", w.Code, w.Body, err)
+			}
 		}
 	})
 }

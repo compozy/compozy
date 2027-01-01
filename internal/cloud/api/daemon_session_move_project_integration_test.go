@@ -8,14 +8,21 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/testutil/acpmock"
 )
 
 // IT-010: clone and register through the target peer before admitting the source move.
@@ -101,4 +108,183 @@ func TestDaemonSessionMoveAddProject(t *testing.T) {
 			t.Fatalf("existing root branch = %q, want main", branch)
 		}
 	})
+}
+
+func TestDaemonAddComputerProject(t *testing.T) {
+	t.Parallel()
+	t.Run("Should clone once across a slow CLI request, concurrent HTTP and UDS replay [IT-014]", func(t *testing.T) {
+		t.Parallel()
+		root := filepath.Join(t.TempDir(), "Code")
+		lab := newMoveDaemonLab(t, t.TempDir(), nil, projectLabOptions(root))
+		preferPlacementTarget(t, &lab)
+		lab.source.uds(t, http.MethodPatch, computerAPI(lab.targetID), contract.PatchComputerRequest{Weight: new(50)}).
+			expect(t, 200, `"load_balancing_weight":50`)
+		done := startSlowProjectClone(t, &lab)
+		path := computerAPI(lab.targetID) + "/projects"
+		req := contract.AddComputerProjectRequest{WorkspaceID: lab.sourceWorkspace}
+		lab.source.uds(t, http.MethodPost, path, map[string]string{
+			"workspace_id": lab.sourceWorkspace, "origin_url": "https://example.test/org/repo.git",
+		}).expect(t, http.StatusBadRequest, "invalid_computer_request")
+		client := *lab.source.httpClient
+		client.Timeout = 90 * time.Second
+		concurrent := accountDaemonRequest(t, &client, http.MethodPost, lab.source.httpBase+path, req)
+		concurrent.expect(t, http.StatusOK, `"created":false`)
+		cli := testutil.Receive(t, "the CLI kept its connection", 30*time.Second, done)
+		var added contract.AddComputerProjectResponse
+		if err := json.Unmarshal(
+			[]byte(cli.out),
+			&added,
+		); err != nil || cli.code != 0 || added.Created == nil || !*added.Created ||
+			added.Missing == nil || added.Preference != 50 ||
+			added.WorkspaceID == "" {
+			t.Fatalf("CLI exit %d, response %s, stderr %s, error %v", cli.code, cli.out, cli.stderr, err)
+		}
+		replay := lab.source.uds(t, http.MethodPost, path, req)
+		replay.expect(t, http.StatusOK, `"created":false`)
+		for _, reply := range []authReply{concurrent, replay} {
+			existing := authJSON[contract.AddComputerProjectResponse](t, reply)
+			if existing.WorkspaceID != added.WorkspaceID || existing.Path != added.Path || existing.Preference != 50 {
+				t.Fatalf("repeated project = %+v, first = %+v", existing, added)
+			}
+		}
+		assertAddedProject(t, &lab, root, added.WorkspaceID)
+	})
+	t.Run("Should reuse the registered checkout after a lost response [IT-014]", lostProjectResponse)
+	t.Run("Should name each missing device permission [IT-014]", func(t *testing.T) {
+		t.Parallel()
+		lab := newMoveDaemonLab(t, t.TempDir(), nil)
+		for _, tc := range []struct {
+			scopes  []remoteproto.Scope
+			missing remoteproto.Scope
+		}{
+			{[]remoteproto.Scope{remoteproto.ScopeSessions, remoteproto.ScopeSettings}, remoteproto.ScopeFilesW},
+			{[]remoteproto.Scope{remoteproto.ScopeSessions}, remoteproto.ScopeSettings},
+			{[]remoteproto.Scope{remoteproto.ScopeFilesR}, remoteproto.ScopeSessions},
+		} {
+			lab.target.uds(t, http.MethodPatch, contract.RemotePath+"/devices/"+string(lab.sourceDevice),
+				map[string]any{"scopes": tc.scopes}).expect(t, http.StatusOK, string(tc.scopes[0]))
+			waitMoveFixtureScopes(t, lab, tc.scopes...)
+			reply := lab.source.uds(
+				t,
+				http.MethodPost,
+				computerAPI(lab.targetID)+"/projects",
+				contract.AddComputerProjectRequest{WorkspaceID: lab.sourceWorkspace},
+			)
+			reply.expect(t, http.StatusForbidden, "remote_scope_denied")
+			if !strings.Contains(authJSON[contract.ErrorPayload](t, reply).Error, string(tc.missing)) {
+				t.Fatalf("permission error = %s", reply.body)
+			}
+		}
+	})
+}
+
+type addProjectCLIReply struct {
+	code        int
+	out, stderr string
+}
+
+func startSlowProjectClone(t *testing.T, lab *moveDaemonLab) <-chan addProjectCLIReply {
+	t.Helper()
+	started := make(chan struct{})
+	var delayed atomic.Bool
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !delayed.Swap(true) {
+			close(started)
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(40 * time.Second):
+			}
+		}
+		lab.origin.Config.Handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(slow.Close)
+	runMoveGit(t, lab.sourceProject, "remote", "set-url", "origin", slow.URL+fixtureMoveOriginPath)
+	done := make(chan addProjectCLIReply, 1)
+	go func() {
+		code, out, stderr := runAccountFixtureCLI(
+			t,
+			lab.source.home,
+			"computer",
+			"add-project",
+			string(lab.targetID),
+			"--workspace",
+			lab.sourceWorkspace,
+			"-o",
+			"json",
+		)
+		done <- addProjectCLIReply{code, out, stderr}
+	}()
+	testutil.Receive(t, "the target started the clone", 30*time.Second, started)
+	return done
+}
+
+func assertAddedProject(t *testing.T, lab *moveDaemonLab, root, workspaceID string) {
+	t.Helper()
+	entries, err := os.ReadDir(root)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "origin" {
+		t.Fatalf("clone root = %v, %v", entries, err)
+	}
+	projects := lab.target.uds(t, http.MethodGet, "/api/workspaces", nil)
+	projects.expect(t, 200, workspaceID)
+	if rows := authJSON[contract.WorkspacesResponse](t, projects).Workspaces; len(rows) != 1 {
+		t.Fatalf("registered projects = %v", rows)
+	}
+	preview := lab.source.uds(
+		t,
+		http.MethodPost,
+		contract.ComputersPath+"/placement",
+		contract.ComputerPlacementRequest{
+			Workspace:        lab.sourceWorkspace,
+			AgentName:        computerFixtureAgent,
+			PlacementRuntime: &contract.PlacementRuntime{Provider: acpmock.ProviderName},
+		},
+	)
+	preview.expect(t, 200, string(lab.targetID))
+	candidates := authJSON[contract.ComputerPlacementResponse](t, preview).Candidates
+	if !slices.ContainsFunc(candidates, func(item contract.ComputerPlacementCandidate) bool {
+		return item.ComputerID == lab.targetID && (item.State == "available" || item.State == "selected")
+	}) {
+		t.Fatalf("placement after clone = %+v", candidates)
+	}
+}
+
+func projectLabOptions(root string) moveLabOptions {
+	options := placementLabOptions()
+	options.targetUnregistered = true
+	options.targetEdit = func(editor *config.OverlayEditor) error {
+		return editor.SetValue([]string{"session", "move", "clone_root"}, root)
+	}
+	return options
+}
+
+func lostProjectResponse(t *testing.T) {
+	t.Parallel()
+	root := filepath.Join(t.TempDir(), "Code")
+	var lost atomic.Bool
+	wrap := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != fixtureMovePath+"/peer/add-project" || lost.Swap(true) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			res := httptest.NewRecorder()
+			next.ServeHTTP(res, r)
+			if res.Code != http.StatusOK {
+				t.Errorf("target clone status = %d", res.Code)
+			}
+			w.WriteHeader(http.StatusBadGateway)
+		})
+	}
+	lab := newMoveDaemonLab(t, t.TempDir(), wrap, projectLabOptions(root))
+	preferPlacementTarget(t, &lab)
+	path := computerAPI(lab.targetID) + "/projects"
+	req := contract.AddComputerProjectRequest{WorkspaceID: lab.sourceWorkspace}
+	first := lab.source.uds(t, http.MethodPost, path, req)
+	if !lost.Load() || first.StatusCode != http.StatusBadGateway {
+		t.Fatalf("lost response status = %d", first.StatusCode)
+	}
+	retry := lab.source.uds(t, http.MethodPost, path, req)
+	retry.expect(t, http.StatusOK, `"created":false`)
+	assertAddedProject(t, &lab, root, authJSON[contract.AddComputerProjectResponse](t, retry).WorkspaceID)
 }

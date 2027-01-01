@@ -148,6 +148,25 @@ Uma reserva inválida para o dispositivo retorna `403 invalid_reservation`.
 
 Quando não há computador elegível no modo automático, a seleção retorna `409 no_eligible_computer` com os códigos dos motivos em `details`. Se o controlador puder avaliar o projeto, cada código terá como chave o ID do computador.
 
+### Adicione um projeto pela CLI ou API
+
+Em qualquer plano, o operador local pode executar `compozy computer add-project devbox --workspace my-project -o json`.
+Vincule os dois computadores à mesma conta. Permita agentes locais no destino.
+Conceda a este dispositivo as permissões `sessions:operate`, `settings:write` e `files:write` no destino.
+
+Por HTTP ou UDS, envie `POST /api/computers/{id}/projects` com o ID do workspace local, por exemplo `{"workspace_id":"ws_example"}`.
+O destino usa as próprias credenciais do Git e a pasta definida em `session.move.clone_root`.
+O controlador envia o origin sem credenciais. Ele não envia as alterações locais.
+
+Um novo clone retorna `201` e `created: true`. Um projeto existente retorna `200` e `created: false`.
+As duas respostas incluem o ID do workspace de destino, o caminho e a preferência.
+Cada item de `missing` indica o estado e o nome do agente padrão, do provedor ou do modelo indisponível.
+A preferência zero mantém o computador em **Somente manual**.
+
+Se a resposta se perder, repita a solicitação. Solicitações simultâneas usam o mesmo clone.
+Um destino antigo sem `project-add/1` retorna `200` com `created` e `missing` iguais a `null`.
+Atualize esse computador antes de tentar de novo. Após uma interrupção, uma versão antiga pode clonar o projeto duas vezes.
+
 ### Ferramentas nativas
 
 Use `compozy__computer_list` para listar os computadores do controlador e `compozy__computer_status` com `id` para consultar um deles. Gerencie entradas com `compozy__computer_add` ou `compozy__computer_remove`. A ferramenta `compozy__computer_rename` recebe `id` e `name`. Para este computador, use `local` como `id`. As ferramentas `compozy__account_device_list` e `compozy__account_device_rename` listam e renomeiam os dispositivos conectados à conta. Use `compozy__remote_status` e `compozy__account_status` para consultar o estado do acesso remoto e da conta nesta instalação.

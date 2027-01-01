@@ -29,6 +29,7 @@ func (h *BaseHandlers) GetRuntimeIdentity(c *gin.Context) {
 			capabilities,
 			remoteproto.SessionMoveProtocol,
 			remoteproto.SessionMoveAddDirTokensCapability,
+			contract.CapabilityProjectAdd,
 		)
 	}
 	capabilities = append(capabilities, computers.PlacementProtocol)

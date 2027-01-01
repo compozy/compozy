@@ -7,17 +7,27 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/fileutil"
 )
 
 type ErrMoveCloneFailed struct{ Diagnostic string }
 
 func (e *ErrMoveCloneFailed) Error() string { return "move_clone_failed: " + e.Diagnostic }
 
+// Git can print a token as the only user information in a rewritten URL.
+var cloneURLLogin = regexp.MustCompile(`(://)[^/@\s]+@`)
+
+// CloneDiagnostic removes URL credentials before the diagnostic crosses a computer boundary.
+func CloneDiagnostic(message string) string {
+	return diagnostics.RedactAndBound(cloneURLLogin.ReplaceAllString(message, "$1"), setupDiagnosticLimit)
+}
+
 func moveCloneFailure(err error) error {
-	return &ErrMoveCloneFailed{Diagnostic: diagnostics.RedactAndBound(err.Error(), setupDiagnosticLimit)}
+	return &ErrMoveCloneFailed{Diagnostic: CloneDiagnostic(err.Error())}
 }
 
 // PublicMoveOrigin strips credentials while retaining the SSH login name.
@@ -38,7 +48,9 @@ func PublicMoveOrigin(origin string) (string, error) {
 }
 
 // CloneOrigin creates a normal project checkout with no branch held at its root.
-func (s *Service) CloneOrigin(ctx context.Context, root, origin string) (_ string, err error) {
+func (s *Service) CloneOrigin(
+	ctx context.Context, stage *fileutil.Directory, root, origin string,
+) (_ string, err error) {
 	protocols, err := moveOriginProtocols(origin, s.allowMoveLoopbackHTTP)
 	if err != nil {
 		return "", err
@@ -62,23 +74,30 @@ func (s *Service) CloneOrigin(ctx context.Context, root, origin string) (_ strin
 	if err != nil {
 		return "", moveCloneFailure(err)
 	}
-	if err := os.MkdirAll(root, 0o700); err != nil {
+	parent, err := stage.ReopenForMutation(root)
+	if err != nil {
 		return "", moveCloneFailure(err)
 	}
+	defer parent.Close()
 	effective, err := s.resolveMoveCloneURL(ctx, &git, origin, key, protocols)
 	if err != nil {
 		return "", err
 	}
-	path, err := reserveMoveClonePath(ctx, root, name)
+	base, checkout, err := reserveMoveClonePath(ctx, parent, name)
 	if err != nil {
 		return "", moveCloneFailure(err)
 	}
+	defer checkout.Close()
+	path := filepath.Join(root, base)
 	defer func() {
 		if err != nil {
-			err = moveCloneFailure(errors.Join(err, os.RemoveAll(path)))
+			err = moveCloneFailure(errors.Join(err, checkout.RemoveBoundTree()))
 		}
 	}()
 
+	if err := checkClonePath(checkout, path); err != nil {
+		return "", err
+	}
 	git.options.timeout = moveOriginTimeout
 	args := []string{"clone", "--no-checkout", "--no-recurse-submodules", "--", origin, path}
 	if strings.HasPrefix(effective, "http://") {
@@ -87,11 +106,14 @@ func (s *Service) CloneOrigin(ctx context.Context, root, origin string) (_ strin
 	if err := git.command(ctx, args...); err != nil {
 		return "", err
 	}
+	if err := checkClonePath(checkout, path); err != nil {
+		return "", err
+	}
 	git.path, git.options.timeout = path, moveCommandTimeout
 	if err := git.command(ctx, "switch", "--detach", "refs/remotes/origin/HEAD"); err != nil {
 		return "", err
 	}
-	return path, nil
+	return path, checkClonePath(checkout, path)
 }
 
 func (s *Service) resolveMoveCloneURL(
@@ -120,17 +142,44 @@ func (s *Service) ValidateMoveOrigin(origin string) error {
 	return err
 }
 
-func reserveMoveClonePath(ctx context.Context, root, name string) (string, error) {
+func checkClonePath(held *fileutil.Directory, path string) error {
+	current, err := held.ReopenForMutation(path)
+	if err != nil {
+		return err
+	}
+	return current.Close()
+}
+
+func reserveMoveClonePath(
+	ctx context.Context, parent *fileutil.Directory, name string,
+) (string, *fileutil.Directory, error) {
 	candidate := name
 	for suffix := 2; ; suffix++ {
 		if err := ctx.Err(); err != nil {
-			return "", err
+			return "", nil, err
 		}
-		path := filepath.Join(root, candidate)
-		err := os.Mkdir(path, 0o700)
-		if !errors.Is(err, os.ErrExist) {
-			return path, err
+		created, err := parent.CreateDirectory(candidate, 0o700)
+		if errors.Is(err, os.ErrExist) {
+			candidate = fmt.Sprintf("%s-%d", name, suffix)
+			continue
 		}
-		candidate = fmt.Sprintf("%s-%d", name, suffix)
+		if err != nil {
+			return "", nil, err
+		}
+		return bindCloneDirectory(parent, created, candidate)
 	}
+}
+
+func bindCloneDirectory(parent, created *fileutil.Directory, candidate string) (string, *fileutil.Directory, error) {
+	defer created.Close()
+	held, err := parent.OpenDirectoryForMove(candidate)
+	if err != nil {
+		return "", nil, err
+	}
+	before, beforeErr := created.Stat()
+	after, afterErr := held.Stat()
+	if beforeErr != nil || afterErr != nil || !os.SameFile(before, after) {
+		return "", nil, errors.Join(fileutil.ErrInvalidPath, beforeErr, afterErr, held.Close())
+	}
+	return candidate, held, nil
 }

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/fileutil"
 )
 
 func TestCloneMoveOrigin(t *testing.T) {
@@ -27,7 +28,7 @@ func TestCloneMoveOrigin(t *testing.T) {
 			{"http://127.0.0.1/org/mugshot.git", "http"},
 		} {
 			s := f.service(f.runner, config.DefaultWorktreesConfig())
-			_, err := s.CloneOrigin(t.Context(), root, tc.origin)
+			_, err := s.CloneOrigin(t.Context(), nil, root, tc.origin)
 			refusal, ok := errors.AsType[*ErrMoveOriginTransportUnsupported](err)
 			if !ok || refusal.Scheme != tc.scheme {
 				t.Fatalf("clone %s: %v, want unsupported %s", tc.origin, err, tc.scheme)
@@ -58,7 +59,7 @@ exit 1
 			t.Fatal(err)
 		}
 		s := f.service(f.runner, config.DefaultWorktreesConfig())
-		_, err := s.CloneOrigin(t.Context(), root, "https://example.test/org/mugshot.git")
+		_, err := cloneFixtureOrigin(t, s, root, "https://example.test/org/mugshot.git")
 		if _, ok := errors.AsType[*ErrMoveCloneFailed](
 			err,
 		); !ok || !strings.Contains(err.Error(), "Authentication failed") ||
@@ -79,7 +80,7 @@ exit 1
 		f.git(f.root, "init", "-b", "main", occupied)
 		f.write(occupied, "keep", "existing project")
 		s := f.service(f.runner, config.DefaultWorktreesConfig(), WithMoveLoopbackHTTPForTests())
-		path, err := s.CloneOrigin(t.Context(), root, origin)
+		path, err := cloneFixtureOrigin(t, s, root, origin)
 		if err != nil || path != occupied+"-2" {
 			t.Fatalf("clone = %q, %v; want %q", path, err, occupied+"-2")
 		}
@@ -91,7 +92,7 @@ exit 1
 		f := newMoveFixture(t)
 		origin := serveMoveCloneFixture(t, f)
 		s := f.service(f.runner, config.DefaultWorktreesConfig(), WithMoveLoopbackHTTPForTests())
-		path, err := s.CloneOrigin(t.Context(), filepath.Join(f.root, "clones"), origin)
+		path, err := cloneFixtureOrigin(t, s, filepath.Join(f.root, "clones"), origin)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -127,4 +128,22 @@ func serveMoveCloneFixture(t *testing.T, f moveFixture) string {
 	)
 	t.Cleanup(server.Close)
 	return server.URL + "/fixtures/mugshot.git"
+}
+
+func cloneFixtureOrigin(t *testing.T, service *Service, root, origin string) (string, error) {
+	t.Helper()
+	canonical, err := fileutil.CanonicalPathWithExistingPrefix(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage, err := fileutil.OpenOrCreateDirectory(canonical, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stage.Close()
+	path, err := service.CloneOrigin(t.Context(), stage, canonical, origin)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(root, filepath.Base(path)), nil
 }

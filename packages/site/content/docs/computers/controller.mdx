@@ -165,6 +165,25 @@ A reservation that does not belong to the device returns `403 invalid_reservatio
 
 When Auto has no eligible computer, placement returns `409 no_eligible_computer` with reason codes in `details`, keyed by computer ID when the controller can evaluate the project.
 
+### Add a project with the CLI or API
+
+On any plan, the local operator can run `compozy computer add-project devbox --workspace my-project -o json`.
+Link both computers to the same account. Allow local agents on the destination.
+Grant this device `sessions:operate`, `settings:write` and `files:write` there.
+
+For HTTP or UDS, send `POST /api/computers/{id}/projects` with the local workspace ID, for example `{"workspace_id":"ws_example"}`.
+The destination uses its Git credentials and its `session.move.clone_root` folder.
+The controller sends the origin without credentials. It does not send local changes.
+
+A new clone returns `201` and `created: true`. An existing project returns `200` and `created: false`.
+Both responses include the destination workspace ID, path and preference.
+Each item in `missing` gives the state and name of an unavailable default agent, provider or model.
+A preference of zero keeps the computer on **Manual only**.
+
+If the response is lost, repeat the request. Concurrent requests share the clone.
+An older destination without `project-add/1` returns `200` with `created` and `missing` set to `null`.
+Update that computer before a retry. After an interruption, an older version can clone the project twice.
+
 ### Native tools
 
 Use `compozy__computer_list` to list the controller's computers, `compozy__computer_status` with `id` to inspect one, and `compozy__computer_add` or `compozy__computer_remove` to manage entries. `compozy__computer_rename` takes `id` and `name`; use `id` `local` for this computer. `compozy__account_device_list` and `compozy__account_device_rename` list and rename the devices signed in to your account. `compozy__remote_status` and `compozy__account_status` report this installation's remote and account state.

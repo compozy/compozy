@@ -400,6 +400,7 @@ type AddMarketplaceSourceRequest struct {
 type AddProjectRequest struct {
 	Protocol      string `json:"protocol"`
 	ControllerID  string `json:"controller_computer_id"`
+	ReportCreated bool   `json:"report_created,omitempty"`
 	RepositoryKey string `json:"repository_key"`
 	OriginURL     string `json:"origin_url"`
 	ProfileID     string `json:"profile_id,omitempty"`
@@ -441,10 +442,4 @@ type AgentActivityResponse struct {
 	ReportsByDay  []ActivityDay  `json:"reports_by_day"`
 	CostByProject []ActivityCost `json:"cost_by_project"`
 	BusyByHour    []ActivityHour `json:"busy_by_hour"`
-}
-
-// AgentActivitySelection is a daemon API value.
-type AgentActivitySelection struct {
-	Name       string   `json:"name"`
-	Workspaces []string `json:"workspaces"`
 }

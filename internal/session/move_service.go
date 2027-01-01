@@ -16,6 +16,7 @@ import (
 
 	"github.com/compozy/compozy/internal/attachments"
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/store"
@@ -69,6 +70,11 @@ func (e *MoveError) Unwrap() error { return e.Cause }
 func moveError(code string) error { return &MoveError{Code: code} }
 
 type MoveJournal interface {
+	ListProjectCloneKeys(context.Context) ([]string, error)
+	ProjectClone(context.Context, string) (store.ProjectClone, bool, error)
+	StartProjectClone(context.Context, store.ProjectClone) error
+	CompleteProjectClone(context.Context, store.ProjectClone) error
+	ForgetProjectClone(context.Context, store.ProjectClone) error
 	HasPreparedRetainedCheckout(context.Context, string, string) (bool, error)
 	LatestSessionMove(context.Context, string) (store.SessionMove, bool, error)
 	ListMovedCheckoutMaintenance(context.Context, time.Time) ([]store.SessionMove, error)
@@ -101,7 +107,7 @@ type MoveWorktrees interface {
 	Get(context.Context, string, string) (*worktree.Worktree, error)
 	MoveOrigin(context.Context, string) (string, error)
 	ValidateMoveOrigin(string) error
-	CloneOrigin(context.Context, string, string) (string, error)
+	CloneOrigin(context.Context, *fileutil.Directory, string, string) (string, error)
 	CheckMoveHistory(context.Context, worktree.Worktree, []string) error
 	EstimateMove(context.Context, worktree.Worktree, int64, []string) (worktree.MoveEstimate, error)
 	CountMoveIgnored(context.Context, worktree.Worktree, []string) (*worktree.IgnoredMoveInventory, error)

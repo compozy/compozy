@@ -2713,6 +2713,15 @@ type ProfileSelection struct {
 	UpdatedAt   string `json:"updated_at"`
 }
 
+type ProjectClone struct {
+	RepositoryKey string `json:"repository_key"`
+	CloneID       string `json:"clone_id"`
+	StagingPath   string `json:"staging_path"`
+	FinalPath     string `json:"final_path"`
+	State         string `json:"state"`
+	UpdatedAt     string `json:"updated_at"`
+}
+
 type ProjectDeclarationApproval struct {
 	ProfileID   string `json:"profile_id"`
 	WorkspaceID string `json:"workspace_id"`

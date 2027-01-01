@@ -316,6 +316,7 @@ type ComputerMoveProgress struct {
 
 // ComputerMoveProject is a daemon API value.
 type ComputerMoveProject struct {
+	Created     *bool  `json:"created,omitempty"`
 	WorkspaceID string `json:"workspace_id"`
 	Path        string `json:"path"`
 }

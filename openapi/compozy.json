@@ -1263,6 +1263,9 @@
           "protocol": {
             "type": "string"
           },
+          "report_created": {
+            "type": "boolean"
+          },
           "repository_key": {
             "type": "string"
           }
@@ -11594,6 +11597,10 @@
       },
       "ComputerMoveProject": {
         "properties": {
+          "created": {
+            "nullable": true,
+            "type": "boolean"
+          },
           "path": {
             "type": "string"
           },

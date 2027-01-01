@@ -1,4 +1,11 @@
 {
+    "%s is on %s at %s. Update CompozyOS on %s to see what is missing.": "%s está em %s na pasta %s. Atualize o CompozyOS em %s para ver o que falta.",
+    "Added %s to %s at %s.": "Adicionei %s a %s na pasta %s.",
+    "%s already has %s at %s.": "%s já tem %s na pasta %s.",
+    "Still missing: agent %s is unavailable on %s.": "Ainda falta o agent %s em %s.",
+    "Still missing: %s is not signed in on %s.": "Ainda falta fazer login em %s no computador %s.",
+    "Still missing: model %s is unavailable on %s.": "Ainda falta o modelo %s em %s.",
+    "%s is set to Manual only. Auto does not use it.": "%s está em Somente manual. O modo Auto não usa esse computador.",
     "COMPUTER": "COMPUTADOR",
     "AGENTS": "AGENTS",
     "PREFERENCE": "PREFERÊNCIA",

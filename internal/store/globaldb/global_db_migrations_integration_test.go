@@ -723,6 +723,14 @@ func TestGlobalDBNativeSubagentRunIdentityMigration(t *testing.T) {
 	})
 }
 
+func TestGlobalDBProjectCloneMigration(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve sessions and subagents before the first project clone (IT-024)", func(t *testing.T) {
+		t.Parallel()
+		assertPreserveNativeSubagentMigration(t.Context(), t, "00296_schema.sql")
+	})
+}
+
 func TestGlobalDBSessionPlacementMigration(t *testing.T) {
 	t.Parallel()
 	t.Run("Should preserve sessions without a placement reason (IT-020)", func(t *testing.T) {

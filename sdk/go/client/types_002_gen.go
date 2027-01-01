@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// AgentActivitySelection is a daemon API value.
+type AgentActivitySelection struct {
+	Name       string   `json:"name"`
+	Workspaces []string `json:"workspaces"`
+}
+
 // AgentCapabilityPayload is a daemon API value.
 type AgentCapabilityPayload struct {
 	ID      string `json:"id"`
