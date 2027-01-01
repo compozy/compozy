@@ -270,7 +270,7 @@ func (s *replyWatchService) reconcileConsumedTurn(
 		return activeErr
 	}
 	if activeErr == nil && active.TurnID == turn {
-		return nil
+		return s.replyToOpenInteractions(ctx, &w, turn)
 	}
 	if turn != w.TurnID || queueID != w.QueueEntryID {
 		if err := s.store.BindReplyWatch(ctx, w.ID, turn, queueID); err != nil {

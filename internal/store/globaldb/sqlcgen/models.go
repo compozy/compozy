@@ -3439,6 +3439,7 @@ type SessionPromptReplyWatch struct {
 	FromProfileID     string         `json:"from_profile_id"`
 	FromAgentName     string         `json:"from_agent_name"`
 	FromTitle         string         `json:"from_title"`
+	InteractionsJson  string         `json:"interactions_json"`
 }
 
 type SessionReplacement struct {
