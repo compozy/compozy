@@ -257,14 +257,16 @@ export class SessionListReader {
     entry.profilesAt = Date.now();
     entry.profileReads += 1;
     const read = entry.profileReads;
+    const known = entry.profiles;
     const found = await readProfiles(this.api, entry.id).catch(() => null);
     // A later read has newer names, also when this one answers last.
     if (!found || !this.host.has(entry) || entry.profileReads !== read) return;
     const profile = this.host.profile();
     const hadOthers = hasOtherProfiles(entry, profile);
     const { profiles: former, moreProfiles: hadMore } = entry;
-    const names = found.more ? profileNames([], [...former, ...found.names]) : found.names;
-    entry.profiles = shareEqual(former, names);
+    // This answer can be older than a name that came with the rows during the read.
+    const kept = found.more ? former : former.filter(name => !known.includes(name));
+    entry.profiles = shareEqual(former, profileNames([], [...found.names, ...kept]));
     entry.moreProfiles = found.more;
     if (entry.profiles === former && found.more === hadMore) return;
     this.host.publish();

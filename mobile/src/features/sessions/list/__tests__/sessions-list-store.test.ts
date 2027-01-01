@@ -844,6 +844,43 @@ describe("SessionsListStore", () => {
     stop();
   });
 
+  it("Should keep a profile that a row names while the read of the profiles runs", async () => {
+    const { store, stop, list, watches, computer, profiles } = setup();
+    const own = fixtureSessionSummary({ id: "ses_own", updated_at: minutesAgo(5) });
+    const design = fixtureSessionSummary({
+      id: "ses_design",
+      profile_name: "design",
+      badge: "running",
+      updated_at: minutesAgo(1),
+    });
+    computer.rows = [own];
+    list.mockImplementation(async (_id, { profile } = {}) => ({
+      sessions: computer.rows.filter(row => !profile || row.profile_name === profile),
+      nextCursor: null,
+    }));
+    let answer: (rows: SessionSummary[]) => void = () => undefined;
+    const answerLater = () =>
+      new Promise<Awaited<ReturnType<List>>>(resolve => {
+        answer = sessions => resolve({ sessions, nextCursor: null });
+      });
+    profiles.mockImplementationOnce(answerLater);
+    store.setComputers(ready(online));
+    await advance(0);
+    computer.rows = [own, design];
+    watches[0]!.onEvent(NEW_SESSION);
+    await advance(CHANGE_INTERVAL_MS);
+    answer([own]);
+    await advance(0);
+    expect(firstOf(store)?.profiles).toEqual(["default", "design"]);
+
+    // The next read starts after the last session of the profile is gone, so it removes the name.
+    computer.rows = [own];
+    await store.refresh();
+    await advance(0);
+    expect(firstOf(store)?.profiles).toEqual(["default"]);
+    stop();
+  });
+
   it("Should say when older sessions can have another profile, and learn its name from a row", async () => {
     const { store, stop, list, profiles } = setup();
     const own = fixtureSessionSummary({ id: "ses_own", updated_at: minutesAgo(5) });
