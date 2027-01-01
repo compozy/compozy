@@ -1,6 +1,6 @@
 # SC-010 desktop input and package proof
 
-The desktop app does not start the driver in this slice. Do not release app control on a system without both input results.
+The desktop app starts the driver only when desktop app access is enabled on macOS. Do not release app control on a system without both input results.
 The Mac also needs a valid notarization ticket and a release that accepts both Apple teams.
 
 ## Physical input
