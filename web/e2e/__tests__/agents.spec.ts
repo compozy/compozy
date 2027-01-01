@@ -808,6 +808,13 @@ test.describe("always-on agent vocabulary", () => {
         }
       });
     } finally {
+      // The Sessions dialog covers the menubar, so a reload closes it and any open menu first.
+      await appPage.reload({ waitUntil: "domcontentloaded" });
+      await completeOnboardingIfPrompted(sessionLifecycleSelectors(appPage));
+      await expect(appPage.getByTestId("os-global-scope-toggle")).toHaveAttribute(
+        "aria-pressed",
+        "true"
+      );
       // Narrow again so the persisted breadth returns to its default for the tests that follow.
       await setGlobalScope(appPage, false);
     }
