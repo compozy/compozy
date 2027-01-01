@@ -76,10 +76,7 @@ func (h *HostAPIHandler) listAnnotatedSessions(
 		summary := annotatedSessionSummary(info)
 		summary.CreatedByExtension = summary.CreatedByExtension ||
 			extensionChildReceiptMatches(receipts[info.ID], info.Lineage, info.Annotation.Namespace)
-		if err := h.populateSessionSummaryFacts(ctx, info, &summary.SessionSummary); err != nil {
-			return extensioncontract.SessionsAnnotatedListResult{}, err
-		}
-		if err := h.annotateShutdownActivity(ctx, info, &summary); err != nil {
+		if err := h.populateAnnotatedSessionFacts(ctx, info, &summary); err != nil {
 			return extensioncontract.SessionsAnnotatedListResult{}, err
 		}
 		if summary.Workspace == "" {
@@ -160,11 +157,14 @@ func isReleasedSession(info *session.Info) bool {
 		info.RuntimeGeneration > 0
 }
 
-func (h *HostAPIHandler) annotateShutdownActivity(
+func (h *HostAPIHandler) populateAnnotatedSessionFacts(
 	ctx context.Context,
 	info *session.Info,
 	summary *extensioncontract.AnnotatedSessionSummary,
 ) error {
+	if err := h.populateSessionSummaryFacts(ctx, info, &summary.SessionSummary); err != nil {
+		return err
+	}
 	if info.State == session.StateStopped && info.StopReason == store.StopShutdown && info.StopActor == "daemon" {
 		outcome, err := session.ReadShutdownOutcome(ctx, h.sessions, info.ID)
 		if err != nil {
