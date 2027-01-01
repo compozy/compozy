@@ -3,6 +3,8 @@ package redact
 import (
 	"regexp"
 	"strings"
+
+	"mvdan.cc/sh/v3/syntax"
 )
 
 // sensitiveAssignmentStemPattern is the mandatory part of sensitiveAssignmentKeyPattern.
@@ -139,4 +141,44 @@ func trimRegexpSpaceBefore(value string, from, end int) int {
 		end--
 	}
 	return end
+}
+
+func isShellCommandFlag(arg string) bool {
+	flags, ok := strings.CutPrefix(arg, "-")
+	return ok && !strings.HasPrefix(flags, "-") && strings.Contains(flags, "c")
+}
+
+// Shell words can join escaped, quoted and literal fragments in one value.
+// Parse the source without expanding it, then keep the following commands intact.
+func maskShellAssignments(script string) string {
+	file, err := syntax.NewParser().Parse(strings.NewReader(script), "")
+	if err != nil {
+		return Marker
+	}
+	var out strings.Builder
+	copied := 0
+	syntax.Walk(file, func(node syntax.Node) bool {
+		switch node.(type) {
+		case *syntax.Assign, *syntax.Word:
+		default:
+			return true
+		}
+		start, end := int(node.Pos().Offset()), int(node.End().Offset())
+		if start < copied || end > len(script) || end <= start {
+			return true
+		}
+		key, _, ok := strings.Cut(script[start:end], "=")
+		if !ok || assignmentKeyStart(key, 0, len(key)) != 0 || !IsSensitiveKey(key) {
+			return true
+		}
+		out.WriteString(script[copied : start+len(key)+1])
+		out.WriteString(Marker)
+		copied = end
+		return false
+	})
+	if copied == 0 {
+		return script
+	}
+	out.WriteString(script[copied:])
+	return out.String()
 }

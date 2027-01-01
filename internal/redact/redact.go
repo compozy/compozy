@@ -30,6 +30,8 @@ func Args(args []string) []string {
 		switch {
 		case sensitive:
 			result[i] = Marker
+		case inline && i > 0 && isShellCommandFlag(args[i-1]) && containsSensitiveAssignmentStem(arg):
+			result[i] = String(maskShellAssignments(arg))
 		case inline && (isFlag || assignmentKeyStart(name, 0, len(name)) == 0) && IsSensitiveKey(name):
 			// The whole inline value is secret, even when it holds spaces or commas.
 			key, _, _ := strings.Cut(arg, "=")

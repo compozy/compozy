@@ -1406,6 +1406,19 @@ func BenchmarkDynamicSecretReferences(b *testing.B) {
 
 func TestArgs(t *testing.T) {
 	t.Parallel()
+	for name, script := range map[string]string{
+		"escaped quote":      `export PASSWORD="first\"second"open; make test`,
+		"adjacent fragments": `export PASSWORD="first part"open-sesame; make test`,
+	} {
+		t.Run("Should mask a script assignment with "+name, func(t *testing.T) {
+			t.Parallel()
+			got := Args([]string{"sh", "-c", script})
+			want := []string{"sh", "-c", "export PASSWORD=" + Marker + "; make test"}
+			if !slices.Equal(got, want) {
+				t.Fatalf("Args = %q, want %q", got, want)
+			}
+		})
+	}
 	t.Run("Should redact flag values without changing argument boundaries", func(t *testing.T) {
 		t.Parallel()
 		args := []string{

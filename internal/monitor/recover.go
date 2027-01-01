@@ -49,14 +49,13 @@ func (s *Service) Recover(ctx context.Context) error {
 	}
 	touched := make(map[string]struct{})
 	restored := make(map[string]struct{})
-	var occupying []*entry
+	var occupying, history []*entry
 	for _, record := range records {
 		item, cursorErr := s.entryFromRecord(record)
 		if !item.occupies() {
-			if s.restoreHistory(item) {
-				if record.AwaitingTurn {
-					s.reportInterruption(ctx, item, record.Monitor)
-				}
+			if item.state.Status != StatusCanceled &&
+				(item.awaitingTurn || s.now().Sub(item.state.FiredAt) <= finishedRetention) {
+				history = append(history, item)
 				restored[record.Monitor.SessionID] = struct{}{}
 			}
 			continue
@@ -71,9 +70,17 @@ func (s *Service) Recover(ctx context.Context) error {
 		touched[item.state.SessionID] = struct{}{}
 		occupying = append(occupying, item)
 	}
-	// Every record is registered before the first owner check, so an owner stopped at any point of the
-	// recovery cancels all of its monitors through the normal stop path instead of racing the pass.
-	retryCtxs := s.registerRecovering(occupying)
+	// Publish active watches and retained history together before any owner callback.
+	// A stop during a notice can then cancel the entire bucket.
+	retryCtxs := s.registerRecovering(occupying, history)
+	for _, item := range history {
+		s.mu.Lock()
+		pending, mon := item.noticePending, item.state
+		s.mu.Unlock()
+		if pending {
+			s.reportInterruption(ctx, item, mon)
+		}
+	}
 	s.recoverOwners(ctx, occupying, retryCtxs)
 	s.capRestoredHistory(restored)
 	s.pruneStore()
@@ -120,19 +127,6 @@ func (s *Service) entryFromRecord(record Record) (*entry, error) {
 		return item, err
 	}
 	return item, nil
-}
-
-// restoreHistory keeps interrupted and delivered outcomes inspectable until retention ends and
-// reports whether the entry was restored.
-func (s *Service) restoreHistory(item *entry) bool {
-	if item.state.Status == StatusCanceled ||
-		(!item.awaitingTurn && s.now().Sub(item.state.FiredAt) > finishedRetention) {
-		return false
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.bucketLocked(item.state.SessionID)[item.state.ID] = item
-	return true
 }
 
 // capRestoredHistory applies the per-session history cap to every session restored from the store.
@@ -214,12 +208,15 @@ func (s *Service) noteOwnerCheckFailed(item *entry) {
 // registerRecovering registers every occupying record in one pass under the service lock: listed,
 // counted, and cancelable with a per-monitor context, before any owner is checked. A stopped service
 // registers nothing.
-func (s *Service) registerRecovering(items []*entry) map[*entry]context.Context {
+func (s *Service) registerRecovering(items, history []*entry) map[*entry]context.Context {
 	ctxs := make(map[*entry]context.Context, len(items))
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.stopped {
 		return ctxs
+	}
+	for _, item := range history {
+		s.bucketLocked(item.state.SessionID)[item.state.ID] = item
 	}
 	for _, item := range items {
 		retryCtx, cancel := context.WithCancel(s.ctx)
