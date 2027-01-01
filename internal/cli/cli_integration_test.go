@@ -4119,6 +4119,31 @@ func (restartImpactFixture) RestartImpact(context.Context, tools.Scope) (contrac
 	}, nil
 }
 
+func TestRestartReportLanguage(t *testing.T) {
+	t.Run("Should translate the relaunch reason only in human output (IT-050)", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			writeRemoteCLIJSON(w, http.StatusOK, contract.RestartReport{
+				Items: []contract.RestartReportItem{
+					{Kind: "terminal", Label: "bun dev", Outcome: "ended", Reason: "port_in_use"},
+				},
+			})
+		}))
+		t.Cleanup(server.Close)
+		deps := newTestDeps(t, testDaemonHTTPClient(t, server))
+		out, _, err := executeRootCommand(t, deps, "daemon", "restarts", "rst-test")
+		if err != nil || !strings.Contains(out, "Outro processo usa a porta.") || !strings.Contains(out, "bun dev") {
+			t.Fatalf("human report=%q err=%v", out, err)
+		}
+		out, _, err = executeRootCommand(t, deps, "daemon", "restarts", "rst-test", "-o", "json")
+		var report contract.RestartReport
+		if err != nil || json.Unmarshal([]byte(out), &report) != nil || len(report.Items) != 1 ||
+			report.Items[0].Reason != "port_in_use" {
+			t.Fatalf("JSON report=%q err=%v", out, err)
+		}
+	})
+}
+
 func TestRestartCLIIntegration(t *testing.T) {
 	t.Parallel()
 	t.Run("Should print the HTTP impact without changing its scope or counts (IT-040)", func(t *testing.T) {

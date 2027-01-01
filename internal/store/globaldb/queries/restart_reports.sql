@@ -33,6 +33,7 @@ SELECT sqlc.arg(restart_id),'terminal',t.terminal_id,t.session_id,t.workspace_id
     CASE WHEN t.restartable THEN 'pending' ELSE 'ended' END, '',sqlc.arg(stamp)
 FROM terminal_records t
 WHERE t.state IN ('launching','live')
+    OR (t.state = 'ended' AND t.relaunch = 'pending')
     OR (t.state = 'ended' AND t.end_reason <> 'did_not_start' AND t.ended_at >= sqlc.arg(previous_start))
 ON CONFLICT DO NOTHING;
 

@@ -60,6 +60,7 @@ SELECT ?1,'terminal',t.terminal_id,t.session_id,t.workspace_id,t.profile_id,
     CASE WHEN t.restartable THEN 'pending' ELSE 'ended' END, '',?2
 FROM terminal_records t
 WHERE t.state IN ('launching','live')
+    OR (t.state = 'ended' AND t.relaunch = 'pending')
     OR (t.state = 'ended' AND t.end_reason <> 'did_not_start' AND t.ended_at >= ?3)
 ON CONFLICT DO NOTHING
 `

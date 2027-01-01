@@ -3092,6 +3092,41 @@ func TestRestartReportNotices(t *testing.T) {
 			t.Fatalf("history=%+v err=%v", history, err)
 		}
 	})
+	t.Run("Should wait for a retry that survived a second boot (UT-050)", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openReportStore(t, testHomePaths(t))
+		now := time.Now().UTC()
+		const id = "rst-retry"
+		openReport(t, db, id)
+		// The previous daemon stopped between attempts, before it started the next run.
+		_, err := db.DB().ExecContext(ctx, `INSERT INTO terminal_records
+			(terminal_id,profile_id,mode,owner_kind,instance_id,state,end_reason,ended_at,restartable,relaunch,run)
+			VALUES ('term-retry',?1,'pipe','operator','old','ended','did_not_start',?2,1,'pending',2),
+			       ('term-closed',?1,'pipe','operator','old','ended','did_not_start',?2,0,'none',1)`,
+			store.DefaultProfileID, store.FormatTimestamp(now.Add(-2*time.Hour)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.CaptureRestartResources(ctx, id, now.Add(-time.Hour), now, false); err != nil {
+			t.Fatal(err)
+		}
+		settleReport(t, db, id, now)
+		data, err := db.ReadRestartReport(ctx, id, nil)
+		if err != nil || len(data.History) != 1 || !data.History[0].SettledAt.IsZero() ||
+			len(data.Entries) != 1 || data.Entries[0].ItemID != "term-retry" ||
+			data.Entries[0].Outcome != store.RestartItemPending {
+			t.Fatalf("retry report=%+v err=%v", data, err)
+		}
+		reportNotices(t, db, store.DefaultProfileID, 0)
+		putReportItem(t, db, id, store.DefaultProfileID, "terminal", "term-retry", "ended", "attempt_limit")
+		data, err = db.ReadRestartReport(ctx, id, nil)
+		if err != nil || len(data.History) != 1 || data.History[0].SettledAt.IsZero() ||
+			len(data.Entries) != 1 || data.Entries[0].Outcome != "ended" || data.Entries[0].Reason != "attempt_limit" {
+			t.Fatalf("settled report=%+v err=%v", data, err)
+		}
+		reportNotices(t, db, store.DefaultProfileID, 0)
+	})
 	t.Run("Should decide at five minutes and let a pending item settle later (UT-050)", func(t *testing.T) {
 		t.Parallel()
 		db := openReportStore(t, testHomePaths(t))
