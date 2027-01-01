@@ -92,7 +92,7 @@ func terminalRestartReporter(state *bootState) func(context.Context, terminal.Ru
 	return func(ctx context.Context, ref terminal.RunRef, sessionID string, result terminal.RelaunchInfo) {
 		item := store.DaemonRestartItem{
 			RestartID:   state.restartID,
-			Kind:        "terminal",
+			Kind:        restartTerminalKind,
 			ItemID:      string(ref.ID),
 			ProfileID:   ref.ProfileID,
 			WorkspaceID: ref.WorkspaceID,
