@@ -195,12 +195,14 @@ func newCreateTestFixture(t *testing.T, worktreesConfig config.WorktreesConfig) 
 			return gitResponse{stdout: []byte("refs/heads/main \n")}
 		case strings.HasPrefix(command, "for-each-ref --format=%(refname) %(symref) refs/heads/"):
 			return gitResponse{}
-		case call.dir == root && strings.HasPrefix(command, fixture.pinnedCommand("for-each-ref --format=%(objectname) %(symref) refs/heads/")):
-			branch := strings.TrimPrefix(call.args[len(call.args)-1], "refs/heads/")
+		case call.dir == root && strings.HasPrefix(command,
+			fixture.pinnedCommand("for-each-ref --format=%(refname) %(objectname) %(symref) refs/heads/")):
+			ref := call.args[len(call.args)-1]
+			branch := strings.TrimPrefix(ref, "refs/heads/")
 			rows, err := fixture.store.List(call.ctx, fixture.workspace.ID)
 			for _, row := range rows {
 				if row.Branch == branch {
-					return gitResponse{stdout: []byte(row.CreatedHead + " \n")}
+					return gitResponse{stdout: []byte(ref + " " + row.CreatedHead + " \n")}
 				}
 			}
 			return gitResponse{err: err}

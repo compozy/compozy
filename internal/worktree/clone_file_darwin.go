@@ -15,7 +15,9 @@ func cloneBlocksChanges(path string) bool {
 	if err := unix.Lstat(path, &stat); err != nil {
 		return true
 	}
-	return stat.Flags&(unix.UF_IMMUTABLE|unix.SF_IMMUTABLE|unix.UF_APPEND|unix.SF_APPEND|unix.SF_NOUNLINK) != 0
+	const excluded = unix.UF_IMMUTABLE | unix.SF_IMMUTABLE | unix.UF_APPEND | unix.SF_APPEND |
+		unix.SF_NOUNLINK | unix.UF_HIDDEN
+	return stat.Flags&excluded != 0
 }
 func readIndexStat(file *os.File) (indexStat, error) {
 	var stat unix.Stat_t

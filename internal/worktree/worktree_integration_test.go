@@ -6389,7 +6389,13 @@ func TestCheckoutBranchInUseIntegration(t *testing.T) {
 			_, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
 				ProfileID: testWorktreeProfileID, Name: "winner", BaseRef: "main", Path: filepath.Join(parent, "child"),
 			})
-			if err == nil || (!blocked && !errors.Is(err, ErrBaseRefNotFound)) {
+			if blocked {
+				failure, ok := errors.AsType[*RefusalError](err)
+				if !ok || !errors.Is(failure, ErrConfigInvalid) ||
+					failure.Detail != "worktree path cannot be canonicalized" {
+					t.Fatalf("placement error=%v", err)
+				}
+			} else if !errors.Is(err, ErrBaseRefNotFound) {
 				t.Fatalf("creation error=%v", err)
 			}
 			if got := f.git(root, "rev-parse", "--verify", "refs/heads/winner"); got != base {
@@ -6397,6 +6403,35 @@ func TestCheckoutBranchInUseIntegration(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("Should complete rollback when only a nested branch remains", func(t *testing.T) {
+		t.Parallel()
+		f, _ := newCloneIntegrationFixture(t)
+		root := f.workspace.Root
+		head := f.emptyCommit("main", "nested branch")
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		f.service.cloneFile = func(src, dst string) error {
+			if filepath.Base(dst) == "probe" {
+				f.git(root, "update-ref", "-d", "refs/heads/foo")
+				f.git(root, "branch", "foo/bar", head)
+				cancel()
+			}
+			return copyCloneFixture(src, dst)
+		}
+		_, err := f.service.Create(ctx, f.workspace.ID, CreateOptions{
+			ProfileID: testWorktreeProfileID, Name: "foo", BaseRef: "main",
+		})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("creation error=%v", err)
+		}
+		if _, err := f.store.Get(t.Context(), f.workspace.ID, "foo"); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("reservation after rollback=%v", err)
+		}
+		if got := f.git(root, "rev-parse", "--verify", "refs/heads/foo/bar"); got != head {
+			t.Fatalf("nested branch=%s want %s", got, head)
+		}
+	})
 
 	t.Run("Should preserve a symbolic replacement and its target on cancellation and recovery", func(t *testing.T) {
 		t.Parallel()
@@ -6497,8 +6532,9 @@ func TestCheckoutBranchInUseIntegration(t *testing.T) {
 			if _, err := os.Stat(item.Path); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("folder after retry=%v", err)
 			}
-			if got := f.git(f.workspace.Root, "for-each-ref", ref); got != "" {
-				t.Fatalf("branch after retry=%s", got)
+			_, _, lookupErr := f.runner.Run(ctx, f.workspace.Root, "show-ref", "--verify", "--quiet", ref)
+			if !gitExitedWithCode(lookupErr, 1) {
+				t.Fatalf("branch lookup after retry=%v", lookupErr)
 			}
 		})
 	}
