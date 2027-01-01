@@ -44,6 +44,9 @@ func automationJobHumanValues(item JobRecord) []keyValue {
 		{Label: automationCreatedValue, Value: stringOrDash(humanTime(item.CreatedAt))},
 		{Label: automationUpdatedValue, Value: stringOrDash(humanTime(item.UpdatedAt))},
 	}
+	if item.Precheck != nil {
+		values = append(values, keyValue{Label: "Precheck", Value: item.Precheck.Kind})
+	}
 	if item.Schedule != nil && item.Schedule.Timezone != "" {
 		values = append(values, keyValue{Label: "Time zone", Value: item.Schedule.Timezone})
 	}

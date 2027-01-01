@@ -28,6 +28,9 @@ func WithDeliveryDefault(input, created Job) Job {
 }
 
 func (m *Manager) setJobAuthor(ctx context.Context, job *Job, previous *Job) error {
+	if err := authorizePrecheck(ctx, job, previous); err != nil {
+		return err
+	}
 	newInstruction := previous == nil || previous.Prompt != job.Prompt
 	prior := ""
 	if !newInstruction && previous.AuthorWordsJSON != "[]" {

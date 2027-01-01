@@ -2,6 +2,7 @@ package globaldb
 
 import (
 	"database/sql"
+	"encoding/json/v2"
 	"fmt"
 	"strings"
 	"time"
@@ -118,22 +119,31 @@ func automationTriggerParams(trigger automation.Trigger) (sqlcgen.InsertAutomati
 	if err != nil {
 		return sqlcgen.InsertAutomationTriggerParams{}, err
 	}
+	rules, err := json.Marshal(trigger.FilterRules)
+	if err != nil {
+		return sqlcgen.InsertAutomationTriggerParams{}, fmt.Errorf("encode filter rules: %w", err)
+	}
 	return sqlcgen.InsertAutomationTriggerParams{
-		GrantCeiling: trigger.GrantCeiling,
-		ProfileID:    trigger.ProfileID,
-		ID:           trigger.ID,
-		Scope:        string(trigger.Scope),
-		Name:         trigger.Name,
-		AgentName:    trigger.AgentName,
-		WorkspaceID:  nullableAutomationString(trigger.WorkspaceID),
-		Prompt:       trigger.Prompt,
-		Event:        trigger.Event,
-		Filter:       filter,
-		Enabled:      trigger.Enabled,
-		Retry:        retryJSON,
-		FireLimit:    fireLimitJSON,
-		Source:       string(trigger.Source),
-		WebhookID:    nullableAutomationString(trigger.WebhookID),
+		FilterRulesJson: string(
+			rules,
+		),
+		TemplateID:         trigger.TemplateID,
+		TemplateConfigJson: string(trigger.TemplateConfig),
+		GrantCeiling:       trigger.GrantCeiling,
+		ProfileID:          trigger.ProfileID,
+		ID:                 trigger.ID,
+		Scope:              string(trigger.Scope),
+		Name:               trigger.Name,
+		AgentName:          trigger.AgentName,
+		WorkspaceID:        nullableAutomationString(trigger.WorkspaceID),
+		Prompt:             trigger.Prompt,
+		Event:              trigger.Event,
+		Filter:             filter,
+		Enabled:            trigger.Enabled,
+		Retry:              retryJSON,
+		FireLimit:          fireLimitJSON,
+		Source:             string(trigger.Source),
+		WebhookID:          nullableAutomationString(trigger.WebhookID),
 		EndpointSlug: nullableAutomationString(
 			trigger.EndpointSlug,
 		),
@@ -156,21 +166,39 @@ func automationTriggerUpdateParams(trigger automation.Trigger) (sqlcgen.UpdateAu
 		return sqlcgen.UpdateAutomationTriggerParams{}, err
 	}
 	return sqlcgen.UpdateAutomationTriggerParams{
-		GrantCeiling: insert.GrantCeiling,
-		Scope:        insert.Scope, Name: insert.Name, AgentName: insert.AgentName, WorkspaceID: insert.WorkspaceID,
-		Prompt: insert.Prompt, Event: insert.Event, Filter: insert.Filter, Enabled: insert.Enabled,
-		Retry: insert.Retry, FireLimit: insert.FireLimit, Source: insert.Source, WebhookID: insert.WebhookID,
-		EndpointSlug: insert.EndpointSlug, WebhookSecretRef: insert.WebhookSecretRef, TargetKind: insert.TargetKind,
+		FilterRulesJson:     insert.FilterRulesJson,
+		TemplateID:          insert.TemplateID,
+		TemplateConfigJson:  insert.TemplateConfigJson,
+		GrantCeiling:        insert.GrantCeiling,
+		Scope:               insert.Scope,
+		Name:                insert.Name,
+		AgentName:           insert.AgentName,
+		WorkspaceID:         insert.WorkspaceID,
+		Prompt:              insert.Prompt,
+		Event:               insert.Event,
+		Filter:              insert.Filter,
+		Enabled:             insert.Enabled,
+		Retry:               insert.Retry,
+		FireLimit:           insert.FireLimit,
+		Source:              insert.Source,
+		WebhookID:           insert.WebhookID,
+		EndpointSlug:        insert.EndpointSlug,
+		WebhookSecretRef:    insert.WebhookSecretRef,
+		TargetKind:          insert.TargetKind,
 		TargetInstanceScope: insert.TargetInstanceScope,
-		LoopWorkspaceID:     insert.LoopWorkspaceID, LoopName: insert.LoopName, LoopInputs: insert.LoopInputs,
-		LoopInputMapping: insert.LoopInputMapping,
-		LoopInputCommand: insert.LoopInputCommand,
-		UpdatedAt:        insert.UpdatedAt, ID: trigger.ID,
+		LoopWorkspaceID:     insert.LoopWorkspaceID,
+		LoopName:            insert.LoopName,
+		LoopInputs:          insert.LoopInputs,
+		LoopInputMapping:    insert.LoopInputMapping,
+		LoopInputCommand:    insert.LoopInputCommand,
+		UpdatedAt:           insert.UpdatedAt,
+		ID:                  trigger.ID,
 	}, nil
 }
 
 func automationTriggerFromGenerated(row sqlcgen.AutomationTrigger) (automation.Trigger, error) {
 	trigger := automation.Trigger{
+		TemplateID: row.TemplateID, TemplateConfig: []byte(row.TemplateConfigJson),
 		GrantCeiling:        row.GrantCeiling,
 		TargetInstanceScope: row.TargetInstanceScope,
 		ID:                  row.ID,
@@ -187,6 +215,9 @@ func automationTriggerFromGenerated(row sqlcgen.AutomationTrigger) (automation.T
 		EndpointSlug:        automationNullStringValue(row.EndpointSlug),
 		WebhookSecretRef:    automationNullStringValue(row.WebhookSecretRef),
 		TargetKind:          automation.TargetKind(strings.TrimSpace(row.TargetKind)),
+	}
+	if err := decodeAutomationJSON(row.FilterRulesJson, &trigger.FilterRules, "trigger.filter_rules"); err != nil {
+		return automation.Trigger{}, err
 	}
 	if err := decodeAutomationFilter(row.Filter, &trigger.Filter); err != nil {
 		return automation.Trigger{}, err
@@ -319,6 +350,7 @@ func automationTriggerFromHydrated(row sqlcgen.HydrateAutomationTriggerCatalogRo
 		return automation.Trigger{}, err
 	}
 	return automationTriggerFromGenerated(sqlcgen.AutomationTrigger{
+		TemplateID: row.TemplateID, TemplateConfigJson: row.TemplateConfigJson, FilterRulesJson: row.FilterRulesJson,
 		TargetInstanceScope: row.TargetInstanceScope,
 		GrantCeiling:        row.GrantCeiling, ProfileID: row.ProfileID,
 		ID: row.ID, Scope: row.Scope, Name: row.Name, AgentName: row.AgentName,

@@ -58,6 +58,12 @@ type GoalVerdictSummary struct {
 
 // GoalSnapshot is the canonical newest session-origin Goal projection.
 type GoalSnapshot struct {
+	GoalSessionID   string
+	InstanceID      string
+	WorktreeID      string
+	Branch          string
+	LinkState       string
+	SharedFolder    bool
 	RunID           string
 	NodeID          string
 	Objective       string

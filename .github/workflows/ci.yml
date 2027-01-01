@@ -146,7 +146,7 @@ jobs:
               git fetch --no-tags --depth=1 origin "$base_sha"
             fi
             cloud_paths=$(git diff --name-only "$base_sha" "$head_sha" -- \
-              cmd/compozy-cloud internal/cloud internal/remoteproto infra/cloud-edge Dockerfile \
+              cmd/compozy-cloud internal/cloud internal/remoteproto infra/cloud-edge infra/app-links Dockerfile \
               .github/workflows/cloud-deploy.yml .github/scripts/cloud-deploy.sh \
               .github/scripts/cloud-deploy-target.sh .github/scripts/cloud-smoke.ts)
             if [[ -n "$cloud_paths" ]]; then cloud=true; fi

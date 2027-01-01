@@ -9,4 +9,6 @@ Use a test device and fresh proofs. A device with a revoked session must sign in
 
 Keep current signing secrets and any emergency retirements. Keep the current Goose migration history. A version that cannot use the expanded schema requires a forward compatibility fix or a different prior tag. Record the failed and restored revisions in the incident, then check activation and existing computer reconnects.
 
+A tag without the `app.compozy.com` route removes the DNS record of the phone app links. Before you select such a tag, read [Move the app links](deploy.md#move-the-app-links).
+
 Use the [deployment checks](deploy.md#deployment-checks) to confirm the revision and settings on both instances. For emergency changes, [hold ingress](restore.md#hold-ingress) until the smoke checks pass.

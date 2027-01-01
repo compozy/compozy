@@ -7,6 +7,93 @@ import (
 	"time"
 )
 
+// NodeClass is a daemon API value.
+type NodeClass string
+
+// NodeID is a daemon API value.
+type NodeID string
+
+// NodeKind is a daemon API value.
+type NodeKind string
+
+// NodeState is a daemon API value.
+type NodeState string
+
+// NodeType is a daemon API value.
+type NodeType string
+
+const (
+	NodeTypeCard      NodeType = "card"
+	NodeTypeStack     NodeType = "stack"
+	NodeTypeText      NodeType = "text"
+	NodeTypeMarkdown  NodeType = "markdown"
+	NodeTypeBadge     NodeType = "badge"
+	NodeTypeMetadata  NodeType = "metadata"
+	NodeTypeTable     NodeType = "table"
+	NodeTypeStat      NodeType = "stat"
+	NodeTypeProgress  NodeType = "progress"
+	NodeTypeImage     NodeType = "image"
+	NodeTypeActions   NodeType = "actions"
+	NodeTypeChart     NodeType = "chart"
+	NodeTypeBreakdown NodeType = "breakdown"
+	NodeTypeList      NodeType = "list"
+	NodeTypeTimeline  NodeType = "timeline"
+	NodeTypeGallery   NodeType = "gallery"
+	NodeTypeDraft     NodeType = "draft"
+	NodeTypeSources   NodeType = "sources"
+	NodeTypeChoice    NodeType = "choice"
+)
+
+// NodeUsage is a daemon API value.
+type NodeUsage struct {
+	Tokens int64 `json:"tokens"`
+}
+
+// OTelSignalStatusPayload is a daemon API value.
+type OTelSignalStatusPayload struct {
+	Enabled        bool      `json:"enabled"`
+	LastExportAt   time.Time `json:"last_export_at,omitzero"`
+	LastErrorClass string    `json:"last_error_class,omitempty"`
+	FailedExports  int64     `json:"failed_exports"`
+}
+
+// OTelStatusPayload is a daemon API value.
+type OTelStatusPayload struct {
+	State              string                  `json:"state"`
+	Protocol           string                  `json:"protocol,omitempty"`
+	EndpointHost       string                  `json:"endpoint_host,omitempty"`
+	SampleRatio        float64                 `json:"sample_ratio"`
+	ForwardToProviders bool                    `json:"forward_to_providers"`
+	Traces             OTelSignalStatusPayload `json:"traces"`
+	Metrics            OTelSignalStatusPayload `json:"metrics"`
+	DroppedSpans       int64                   `json:"dropped_spans"`
+}
+
+// ObserveFailureHealthPayload is a daemon API value.
+type ObserveFailureHealthPayload struct {
+	Status string                        `json:"status"`
+	Total  int                           `json:"total"`
+	ByKind map[FailureKind]int           `json:"by_kind,omitempty"`
+	Recent []SessionFailureHealthPayload `json:"recent,omitempty"`
+}
+
+// ObserveHealthPayload is a daemon API value.
+type ObserveHealthPayload struct {
+	Status             string                          `json:"status"`
+	Reasons            []ObserveHealthReasonPayload    `json:"reasons,omitempty"`
+	UptimeSeconds      int64                           `json:"uptime_seconds"`
+	ActiveSessions     int                             `json:"active_sessions"`
+	ActiveAgents       int                             `json:"active_agents"`
+	GlobalDBSizeBytes  int64                           `json:"global_db_size_bytes"`
+	SessionDBSizeBytes int64                           `json:"session_db_size_bytes"`
+	Persistence        ObservePersistenceHealthPayload `json:"persistence"`
+	Retention          ObserveRetentionHealthPayload   `json:"retention"`
+	Failures           ObserveFailureHealthPayload     `json:"failures"`
+	AgentProbes        []AgentProbeHealthPayload       `json:"agent_probes,omitempty"`
+	Activities         []SessionActivityHealthPayload  `json:"activities,omitempty"`
+	Version            string                          `json:"version"`
+}
+
 // ObserveHealthReasonPayload is a daemon API value.
 type ObserveHealthReasonPayload struct {
 	Code     string     `json:"code"`
@@ -354,63 +441,4 @@ type Panel struct {
 	Warnings        []string          `json:"warnings,omitempty"`
 	Detail          *PanelPart        `json:"detail,omitempty"`
 	Part            *PanelPart        `json:"part,omitempty"`
-}
-
-// PanelAction is a daemon API value.
-type PanelAction struct {
-	ID      string                     `json:"id"`
-	Label   string                     `json:"label"`
-	Tool    string                     `json:"tool"`
-	Input   map[string]json.RawMessage `json:"input"`
-	Fields  []string                   `json:"fields,omitempty"`
-	Confirm *PanelConfirmation         `json:"confirm,omitempty"`
-	Tone    string                     `json:"tone,omitempty"`
-}
-
-// PanelActionRequest is a daemon API value.
-type PanelActionRequest struct {
-	Revision       string                     `json:"revision"`
-	ActionID       string                     `json:"action_id"`
-	Fields         map[string]json.RawMessage `json:"fields,omitempty"`
-	Confirmed      bool                       `json:"confirmed,omitzero"`
-	IdempotencyKey string                     `json:"idempotency_key"`
-}
-
-// PanelActionResponse is a daemon API value.
-type PanelActionResponse struct {
-	Result ToolResult `json:"result"`
-}
-
-// PanelActor is a daemon API value.
-type PanelActor struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Status    string `json:"status"`
-	Done      int    `json:"done"`
-	Total     int    `json:"total"`
-	Role      string `json:"role,omitempty"`
-	Step      string `json:"step,omitempty"`
-	SessionID string `json:"session_id,omitempty"`
-}
-
-// PanelAttention is a daemon API value.
-type PanelAttention struct {
-	Pending             []PanelAttentionItem `json:"pending,omitempty"`
-	UnavailableSessions int                  `json:"unavailable_sessions,omitzero"`
-}
-
-// PanelAttentionItem is a daemon API value.
-type PanelAttentionItem struct {
-	SessionID     string   `json:"session_id"`
-	InteractionID string   `json:"interaction_id"`
-	Kind          string   `json:"kind"`
-	Text          string   `json:"text,omitempty"`
-	Choices       []string `json:"choices,omitempty"`
-}
-
-// PanelBadge is a daemon API value.
-type PanelBadge struct {
-	Count    int    `json:"count"`
-	Tone     string `json:"tone"`
-	OpenOnce bool   `json:"open_once,omitzero"`
 }

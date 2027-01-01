@@ -1,4 +1,4 @@
 {
     "title": "Automation",
-    "pages": ["index", "jobs", "runs", "suggestions", "triggers"]
+    "pages": ["index", "discarded", "jobs", "runs", "suggestions", "triggers"]
 }

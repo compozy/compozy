@@ -12,6 +12,7 @@ import (
 )
 
 type automationClientAPI interface {
+	automationCheckClient
 	ListAutomationSuggestions(
 		ctx context.Context,
 		workspaceID string,

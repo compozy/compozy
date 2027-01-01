@@ -371,3 +371,25 @@ CREATE TABLE agent_instance_job_read_status (
 );
 CREATE INDEX idx_agent_instance_job_read_status_instance
     ON agent_instance_job_read_status(instance_id, updated_at DESC);
+
+CREATE TABLE agent_instance_goals (
+    id TEXT PRIMARY KEY,
+    instance_id TEXT NOT NULL REFERENCES agent_instances(id) ON DELETE CASCADE,
+    request_key TEXT NOT NULL CHECK (length(request_key) > 0),
+    session_id TEXT NOT NULL UNIQUE,
+    run_id TEXT NOT NULL DEFAULT '',
+    objective_digest TEXT NOT NULL,
+    start_json TEXT NOT NULL DEFAULT '' CHECK (start_json = '' OR json_valid(start_json)),
+    start_attempts INTEGER NOT NULL DEFAULT 0 CHECK (start_attempts >= 0),
+    cleared INTEGER NOT NULL DEFAULT 0 CHECK (cleared IN (0,1)),
+    worktree_id TEXT NOT NULL DEFAULT '',
+    branch TEXT NOT NULL DEFAULT '',
+    state TEXT NOT NULL CHECK (state IN ('reserved', 'active', 'settled', 'failed')),
+    result_report_id TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    settled_at TEXT NOT NULL DEFAULT '',
+    UNIQUE (instance_id, request_key)
+);
+CREATE UNIQUE INDEX uq_instance_open_goal ON agent_instance_goals(instance_id)
+    WHERE state IN ('reserved', 'active');
+CREATE INDEX idx_instance_goal_history ON agent_instance_goals(instance_id, created_at, id);

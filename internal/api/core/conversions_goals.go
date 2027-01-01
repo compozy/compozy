@@ -21,6 +21,9 @@ func GoalSnapshotPayloadFromSession(snapshot *session.GoalSnapshot) (*contract.G
 		return nil, err
 	}
 	payload := &contract.GoalSnapshot{
+		GoalSessionID: snapshot.GoalSessionID, InstanceID: snapshot.InstanceID,
+		WorktreeID: snapshot.WorktreeID, Branch: snapshot.Branch,
+		LinkState: snapshot.LinkState, SharedFolder: snapshot.SharedFolder,
 		RunID: snapshot.RunID, NodeID: snapshot.NodeID, Objective: snapshot.Objective,
 		OriginSessionID: snapshot.OriginSessionID, BoundSessionID: snapshot.BoundSessionID,
 		Status: status, RunStatus: contract.LoopRunStatus(snapshot.RunStatus),

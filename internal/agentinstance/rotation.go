@@ -48,3 +48,14 @@ func (s *Service) rotateMain(ctx context.Context, instance Instance) error {
 	}
 	return s.rotator.Rotate(ctx, instance, decision)
 }
+
+// CleanupPredecessors stops only superseded mains. The caller supplies the store's exact rotation set.
+func CleanupPredecessors(ctx context.Context, ids []string, stop func(context.Context, string) error) error {
+	var failures []error
+	for _, id := range ids {
+		if err := stop(ctx, id); err != nil {
+			failures = append(failures, err)
+		}
+	}
+	return errors.Join(failures...)
+}

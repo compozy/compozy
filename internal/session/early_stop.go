@@ -378,6 +378,9 @@ func (m *Manager) earlyStopExempt(ctx context.Context, info *Info) (bool, error)
 	if info == nil {
 		return false, nil
 	}
+	if linked, err := m.isInstanceGoal(ctx, info); err != nil || linked {
+		return linked, err
+	}
 	if info.Lineage != nil && info.Lineage.Kind.Derivation() {
 		return true, nil
 	}

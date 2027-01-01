@@ -26,6 +26,7 @@ const (
 	HookEventEventPreRecord                  HookEvent = "event.pre_record"
 	HookEventEventPostRecord                 HookEvent = "event.post_record"
 	HookEventAutomationJobPreFire            HookEvent = "automation.job.pre_fire"
+	HookEventAutomationJobPrechecked         HookEvent = "automation.job.prechecked"
 	HookEventAutomationJobPostFire           HookEvent = "automation.job.post_fire"
 	HookEventAutomationTriggerPreFire        HookEvent = "automation.trigger.pre_fire"
 	HookEventAutomationTriggerPostFire       HookEvent = "automation.trigger.post_fire"

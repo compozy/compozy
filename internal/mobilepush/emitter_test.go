@@ -35,6 +35,7 @@ type durableSessions struct {
 	mu           sync.Mutex
 	sessions     map[string]store.SessionInfo
 	interactions []store.PendingInteraction
+	held         map[string]bool
 	changes      chan string
 	hangup       chan struct{}
 	failures     map[string]error
@@ -48,6 +49,7 @@ func newDurableSessions() *durableSessions {
 			pushSession: {ID: pushSession, WorkspaceID: "ws-1", Name: "Fix login"},
 			"sess-2":    {ID: "sess-2", WorkspaceID: "ws-1", Name: "Other work"},
 		},
+		held:     make(map[string]bool),
 		changes:  make(chan string, 16),
 		hangup:   make(chan struct{}),
 		failures: make(map[string]error),
@@ -99,6 +101,19 @@ func (d *durableSessions) Interactions(
 	return slices.DeleteFunc(slices.Clone(d.interactions), func(item store.PendingInteraction) bool {
 		return item.SessionID != sessionID
 	}), nil
+}
+
+func (d *durableSessions) HeldAction(_ context.Context, sessionID string) (bool, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.held[sessionID], nil
+}
+
+// hold commits the state of an action that waits for a decision, without a live change.
+func (d *durableSessions) hold(sessionID string, waits bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.held[sessionID] = waits
 }
 
 // ask commits a permission request without a live change.
@@ -464,6 +479,28 @@ func TestEmitterTransitions(t *testing.T) {
 			}
 			if first.Seq >= second.Seq || second.Seq >= third.Seq {
 				t.Fatalf("sequences = %d %d %d, want increasing", first.Seq, second.Seq, third.Seq)
+			}
+		})
+	})
+
+	t.Run("Should keep the alert of a held action when its turn ends", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			f := newPushFixture()
+			f.run(t)
+			f.state.hold(pushSession, true)
+			f.state.finish(pushSession, store.DefaultProfileID, 1, time.Now())
+			f.commit(pushSession)
+			if sent := f.relay.requests(); len(sent) != 0 {
+				t.Fatalf("requests = %+v, want no finished alert above the decision", sent)
+			}
+
+			time.Sleep(time.Second)
+			f.state.hold(pushSession, false)
+			f.state.finish(pushSession, store.DefaultProfileID, 2, time.Now())
+			f.commit(pushSession)
+			if sent := f.relay.requests(); len(sent) != 1 || sent[0].Kind != "finished" {
+				t.Fatalf("requests = %+v, want the finished turn after the decision", sent)
 			}
 		})
 	})

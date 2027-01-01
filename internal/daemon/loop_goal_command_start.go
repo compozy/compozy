@@ -12,6 +12,7 @@ import (
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
 )
 
 func (s *daemonLoopAPIService) startSessionGoal(
@@ -21,6 +22,7 @@ func (s *daemonLoopAPIService) startSessionGoal(
 	objective string,
 	runtime *looppkg.RuntimeSpec,
 	actor actorpkg.Context,
+	link *globaldb.InstanceGoal,
 ) (session.GoalDispatchDecision, error) {
 	ctx, releaseMove, err := session.GuardMoveWrite(ctx, s.sessionStatus, sessionID)
 	if err != nil {
@@ -49,6 +51,11 @@ func (s *daemonLoopAPIService) startSessionGoal(
 	)
 	if err != nil {
 		return s.commandErrorDecision(ctx, workspaceID, sessionID, err)
+	}
+	if link != nil {
+		prepared.origin.GoalLinkID = link.ID
+		prepared.origin.GoalRequestKey = link.RequestKey
+		prepared.origin.GoalObjectiveDigest = link.ObjectiveDigest
 	}
 	definition := buildSessionGoalDefinition(
 		contract,
@@ -82,6 +89,7 @@ func (s *daemonLoopAPIService) replaceSessionGoal(
 	objective string,
 	runtime *looppkg.RuntimeSpec,
 	actor actorpkg.Context,
+	link *globaldb.InstanceGoal,
 ) (session.GoalDispatchDecision, error) {
 	contract, err := session.ParseGoalObjective(objective)
 	if err != nil {
@@ -105,6 +113,11 @@ func (s *daemonLoopAPIService) replaceSessionGoal(
 	)
 	if err != nil {
 		return s.commandErrorDecision(ctx, workspaceID, sessionID, err)
+	}
+	if link != nil {
+		prepared.origin.GoalLinkID = link.ID
+		prepared.origin.GoalRequestKey = link.RequestKey
+		prepared.origin.GoalObjectiveDigest = link.ObjectiveDigest
 	}
 	definition := buildSessionGoalDefinition(
 		contract,
@@ -160,11 +173,6 @@ func (s *daemonLoopAPIService) prepareSessionGoalDefinition(
 	session.GoalDispatchDecision,
 	error,
 ) {
-	if main, err := s.goalOnInstanceMain(ctx, sessionID); err != nil {
-		return sessionGoalDefinitionInput{}, session.GoalDispatchDecision{}, err
-	} else if main {
-		return sessionGoalDefinitionInput{}, goalCommandErrorDecision(session.GoalReasonOnInstanceMain, nil), nil
-	}
 	details, reason, err := s.sessionGoalOrigin(ctx, workspaceID, sessionID)
 	if err != nil {
 		return sessionGoalDefinitionInput{}, session.GoalDispatchDecision{}, err
@@ -409,29 +417,4 @@ func (s *daemonLoopAPIService) requireSessionGoalSnapshot(
 		return nil, fmt.Errorf("%w: post-operation Goal snapshot is unavailable", looppkg.ErrTransitionConflict)
 	}
 	return snapshot, nil
-}
-
-func (s *daemonLoopAPIService) goalOnInstanceMain(ctx context.Context, sessionID string) (bool, error) {
-	if s.sessionStatus == nil {
-		return false, nil
-	}
-	info, err := s.sessionStatus.Status(ctx, strings.TrimSpace(sessionID))
-	if errors.Is(err, store.ErrSessionNotFound) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	if info == nil || info.InstanceID == "" {
-		return false, nil
-	}
-	provider, ok := s.creationStore.(instanceRepositoryProvider)
-	if !ok {
-		return false, errors.New("daemon: Goal instance reader is unavailable")
-	}
-	instance, err := provider.Instances().Get(ctx, info.InstanceID)
-	if err != nil {
-		return false, err
-	}
-	return instance.MainSessionID == sessionID, nil
 }

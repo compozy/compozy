@@ -186,6 +186,13 @@ func (r *recordingAutomationHooks) DispatchAutomationJobPreFire(
 	return payload, nil
 }
 
+func (r *recordingAutomationHooks) DispatchAutomationJobPrechecked(
+	_ context.Context,
+	payload hookspkg.AutomationJobPrecheckedPayload,
+) (hookspkg.AutomationJobPrecheckedPayload, error) {
+	return payload, nil
+}
+
 func (r *recordingAutomationHooks) DispatchAutomationJobPostFire(
 	_ context.Context,
 	payload hookspkg.AutomationJobPostFirePayload,

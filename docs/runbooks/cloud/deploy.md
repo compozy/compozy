@@ -25,6 +25,26 @@ When another relay change requires a newer Cloud revision, update the required c
 
 Deploy the cloud to production before you publish the first CompozyOS release that contains the mobile gate (`mobile_gate.v1`). A computer with the gate treats a device without a `kind` as a phone, and an older cloud sends no `kind`, so the opposite order locks out desktop devices.
 
+## Move the app links
+
+The edge Worker serves the link files of the phone app on `app.compozy.com` ([source](../../../infra/app-links/README.md)). Before this change, a Vercel project served the same files. The first production deploy with the route replaces the DNS record of `app.compozy.com` without a question, because Wrangler accepts the change when it has no terminal.
+
+1. Before the deploy, write down the present DNS record of `app.compozy.com`. Keep the Vercel project.
+2. Make sure that the deploy token can edit the DNS records of the `compozy.com` zone.
+3. Deploy production with the usual steps.
+4. Compare each file with the repository. Each command must print nothing.
+
+   ```sh
+   for file in apple-app-site-association assetlinks.json; do
+     curl -fsS "https://app.compozy.com/.well-known/$file" | cmp - "infra/app-links/.well-known/$file"
+   done
+   ```
+
+5. Sign in on a real iPhone and a real Android phone. The browser must return to the app.
+6. Remove the domain from the Vercel project only after these checks pass.
+
+To go back to Vercel, remove the `app.compozy.com` route from `wrangler.toml`, deploy, and add the earlier DNS record again. A rollback to a release without the route also removes the record. Add the earlier record again immediately after that rollback, or sign-in on phones stops.
+
 ## Runtime bindings
 
 Set these secrets in each GitHub deploy environment. Wrangler stores them separately on each Cloudflare Worker version and the Worker passes them to its containers. Store deploy credentials only in GitHub Actions.

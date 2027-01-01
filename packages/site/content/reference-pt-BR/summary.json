@@ -43,6 +43,7 @@
     "Ensure the main session exists": "Garantir que a sessão principal exista",
     "Read an instance check occurrence": "Consultar uma ocorrência de verificação da instância",
     "Pause an agent instance": "Pausar uma instância de agente",
+    "List Goals from the main chat of an always-on agent": "Listar as metas do chat principal de um agente sempre ativo",
     "List durable instance reports": "Listar relatórios persistentes da instância",
     "Dismiss an instance proposal": "Dispensar uma proposta da instância",
     "Pick an instance proposal": "Selecionar uma proposta da instância",
@@ -800,5 +801,10 @@
     "Run a confirmed first task": "Executar uma primeira tarefa confirmada",
     "Read a first task result": "Ler o resultado de uma primeira tarefa",
     "Cancel a first task": "Cancelar uma primeira tarefa",
-    "Create a pending routine from a completed task": "Criar uma rotina pendente a partir de uma tarefa concluída"
+    "Create a pending routine from a completed task": "Criar uma rotina pendente a partir de uma tarefa concluída",
+    "Run a saved event once or return its previous run. Only the operator can use this operation.": "Executar um evento salvo uma vez ou retornar a execução anterior. Somente o operador pode usar esta operação.",
+    "List discarded events for a job": "Listar eventos descartados de um job",
+    "Test a saved precheck without changing its position": "Testar uma verificação salva sem alterar sua posição",
+    "List trigger templates and their filter fields": "Listar modelos de gatilho e seus campos de filtro",
+    "List discarded events for a trigger": "Listar eventos descartados de um gatilho"
 }

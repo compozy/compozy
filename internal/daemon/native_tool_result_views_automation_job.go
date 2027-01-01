@@ -9,6 +9,7 @@ import (
 )
 
 type compactJobRecord struct {
+	Precheck            *automationpkg.Precheck            `json:"precheck,omitempty"`
 	Warning             string                             `json:"warning,omitempty"`
 	AuthoredBy          string                             `json:"authored_by,omitempty"`
 	AuthorLevel         string                             `json:"author_level,omitempty"`
@@ -39,6 +40,7 @@ type compactJobRecord struct {
 
 func compactJob(p contract.JobPayload) compactJobRecord {
 	result := compactJobRecord{
+		Precheck:            p.Precheck,
 		Warning:             p.Warning,
 		AuthoredBy:          p.AuthoredBy,
 		AuthorLevel:         p.AuthorLevel,

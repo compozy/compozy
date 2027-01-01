@@ -38,6 +38,7 @@
         "extensions/open-design/lint.gen.mjs",
         "internal/api/mcpoauthpage/assets/**",
         "internal/acpadapter/baselines/**",
+        "infra/app-links/.well-known/**",
         ".compozy/tasks/**",
         "docs/**",
         "packages/launch-video/.agents/**",

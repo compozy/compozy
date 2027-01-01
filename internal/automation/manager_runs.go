@@ -75,6 +75,20 @@ func (m *Manager) Status(ctx context.Context) (ManagerStatus, error) {
 		},
 	}
 
+	if repo, ok := m.store.(interface {
+		FailingPrechecks(context.Context) (int, error)
+	}); ok {
+		count, err := repo.FailingPrechecks(ctx)
+		if err != nil {
+			return ManagerStatus{}, err
+		}
+		status.FailingPrechecks = count
+	}
+	if m.dispatcher != nil {
+		if checks, ok := m.dispatcher.checks.(*SourceChecks); ok {
+			status.PrecheckResults = checks.counts()
+		}
+	}
 	scheduler := m.schedulerSnapshot()
 	if scheduler != nil {
 		status.SchedulerRunning = status.Running

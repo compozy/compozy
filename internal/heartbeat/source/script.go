@@ -35,9 +35,13 @@ type ScriptRunner struct {
 
 var _ Runner = (*ScriptRunner)(nil)
 
-func ReadScript(dir, name string) ([]byte, string, error)    { return readScript(dir, name, true) }
-func InspectScript(dir, name string) ([]byte, string, error) { return readScript(dir, name, false) }
-func readScript(dir, name string, executable bool) ([]byte, string, error) {
+func ReadScript(dir, name string) ([]byte, string, error) {
+	return readScript(dir, "sources", name, true)
+}
+func InspectScript(dir, name string) ([]byte, string, error) {
+	return readScript(dir, "sources", name, false)
+}
+func readScript(dir, folder, name string, executable bool) ([]byte, string, error) {
 	if !ValidScript(name) {
 		return nil, "", Failure("source_script_invalid", "invalid script name")
 	}
@@ -45,7 +49,7 @@ func readScript(dir, name string, executable bool) ([]byte, string, error) {
 	if err != nil {
 		return nil, "", Failure("source_script_invalid", "definition directory is invalid")
 	}
-	root, err := filepath.EvalSymlinks(filepath.Join(definition, "sources"))
+	root, err := filepath.EvalSymlinks(filepath.Join(definition, folder))
 	if err != nil {
 		return nil, "", Failure("source_script_missing", "sources folder is missing")
 	}
@@ -92,6 +96,10 @@ func (s *ScriptRunner) Poll(ctx context.Context, ref Ref, req Request) (Result, 
 	if err != nil {
 		return Result{}, err
 	}
+	return s.runScript(ctx, ref, req, data)
+}
+
+func (s *ScriptRunner) runScript(ctx context.Context, ref Ref, req Request, data []byte) (Result, error) {
 	private, err := os.MkdirTemp("", "compozy-source-")
 	if err != nil {
 		return Result{}, err

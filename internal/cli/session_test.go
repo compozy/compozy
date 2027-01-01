@@ -211,6 +211,37 @@ func TestSessionGoalCommandForwardsTypedMutation(t *testing.T) {
 		}
 	})
 
+	t.Run("Should show the linked session and branch for a Goal from the main chat", func(t *testing.T) {
+		t.Parallel()
+		deps := newWorkspaceTestDeps(t, &stubClient{
+			mutateSessionGoalFn: func(
+				_ context.Context, id string, request contract.SessionGoalCommandRequest,
+			) (contract.GoalCommandResult, error) {
+				if id != "main" || request.Operation != contract.SessionGoalOperationSet ||
+					request.RequestID != "req-1" {
+					t.Fatalf("set = %s %#v", id, request)
+				}
+				return contract.GoalCommandResult{
+					Outcome: contract.GoalOutcomeStarted,
+					Snapshot: &contract.GoalSnapshot{
+						GoalSessionID: "linked-session", InstanceID: "ainst-test", WorktreeID: "wt-1",
+						LinkState: "active", Branch: "goal/billing", Objective: request.Objective,
+					},
+				}, nil
+			},
+		})
+		stdout, _, err := executeRootCommand(t, deps, "session", "goal", "set", "main", "Ship billing",
+			"--request-id", " req-1 ", "-o", "human")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"linked-session", "ainst-test", "wt-1", "goal/billing", "Ship billing"} {
+			if !strings.Contains(stdout, want) {
+				t.Fatalf("Goal output %q lacks %q", stdout, want)
+			}
+		}
+	})
+
 	t.Run("Should forward a typed Goal replacement mutation", func(t *testing.T) {
 		t.Parallel()
 
@@ -232,7 +263,7 @@ func TestSessionGoalCommandForwardsTypedMutation(t *testing.T) {
 			t,
 			deps,
 			"session", "goal", "replace", "sess-1", "Ship the replacement",
-			"--expected-run-id", "run-1",
+			"--expected-run-id", "run-1", "--request-id", "req-42",
 			"--provider", "cursor",
 			"--model", "grok-4.5",
 			"--reasoning-effort", "high",
@@ -245,7 +276,8 @@ func TestSessionGoalCommandForwardsTypedMutation(t *testing.T) {
 			t.Fatalf("executeRootCommand(session goal replace) error = %v", err)
 		}
 		if gotID != "sess-1" || gotRequest.Operation != contract.SessionGoalOperationReplace ||
-			gotRequest.Objective != "Ship the replacement" || gotRequest.ExpectedRunID != "run-1" ||
+			gotRequest.RequestID != "req-42" || gotRequest.Objective != "Ship the replacement" ||
+			gotRequest.ExpectedRunID != "run-1" ||
 			gotRequest.Runtime == nil {
 			t.Fatalf("MutateSessionGoal() = %q/%#v", gotID, gotRequest)
 		}
@@ -4745,7 +4777,10 @@ func TestSessionGoalLanguage(t *testing.T) {
 	t.Run("Should localize Goal results from commands and prompts without modifying the objective", func(t *testing.T) {
 		result := contract.GoalCommandResult{
 			Outcome: contract.GoalOutcomePaused, ReasonCode: new(contract.GoalReasonWaitTimeout),
-			Snapshot: &contract.GoalSnapshot{Status: "paused", Objective: "started", TurnsUsed: 2, TurnLimit: 1200},
+			Snapshot: &contract.GoalSnapshot{
+				Status: "paused", Objective: "started", TurnsUsed: 2, TurnLimit: 1200,
+				GoalSessionID: "linked", InstanceID: "ainst-test", SharedFolder: true,
+			},
 		}
 		for _, bundle := range []outputBundle{sessionGoalBundle(result), goalCommandBundle(SessionPromptResultRecord{}, result)} {
 			t.Setenv("COMPOZY_LANG", "")
@@ -4756,7 +4791,8 @@ func TestSessionGoalLanguage(t *testing.T) {
 			t.Setenv("COMPOZY_LANG", cliPortuguese)
 			text, err := bundle.human()
 			if err != nil || !strings.Contains(text, "pausada") || !strings.Contains(text, "started") ||
-				!strings.Contains(text, "tempo de espera esgotado") || !strings.Contains(text, "2/1.200") {
+				!strings.Contains(text, "tempo de espera esgotado") || !strings.Contains(text, "2/1.200") ||
+				!strings.Contains(text, "Pasta compartilhada") || !strings.Contains(text, "linked") {
 				t.Fatalf("Goal output = %q, %v", text, err)
 			}
 			if got, err := bundle.toon(); err != nil || got != before {

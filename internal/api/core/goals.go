@@ -1,17 +1,69 @@
 package core
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
 
+	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	sessionpkg "github.com/compozy/compozy/internal/session"
 	"github.com/gin-gonic/gin"
 )
+
+type instanceGoalReader interface {
+	ListInstanceGoals(ctx context.Context, instanceID string, limit, offset int) ([]sessionpkg.GoalSnapshot, error)
+}
+
+func (h *BaseHandlers) ListAgentInstanceGoals(c *gin.Context) {
+	instance, ok := h.instanceTarget(c, "reports")
+	if !ok {
+		return
+	}
+	reader, ok := h.Loops.(instanceGoalReader)
+	if !ok {
+		h.respondError(c, http.StatusServiceUnavailable, errors.New("the Goal service is unavailable"))
+		return
+	}
+	limit, err := strconv.Atoi(c.DefaultQuery("limit", "50"))
+	if err != nil || limit < 1 || limit > 100 {
+		h.respondError(c, http.StatusUnprocessableEntity, errors.New("limit must be from 1 to 100"))
+		return
+	}
+	offset, err := strconv.Atoi(c.DefaultQuery("offset", "0"))
+	if err != nil || offset < 0 || offset > math.MaxInt-limit {
+		h.respondError(c, http.StatusUnprocessableEntity, errors.New("invalid Goal offset"))
+		return
+	}
+	rows, err := reader.ListInstanceGoals(c.Request.Context(), instance.ID, limit+1, offset)
+	if err != nil {
+		h.instanceError(c, err)
+		return
+	}
+	page := contract.AgentInstanceGoalsResponse{Goals: make([]contract.GoalSnapshot, 0, min(len(rows), limit))}
+	if len(rows) > limit {
+		page.NextOffset = new(offset + limit)
+		rows = rows[:limit]
+	}
+	for i := range rows {
+		if rows[i].InstanceID != instance.ID {
+			h.instanceError(c, agentinstance.ErrForbidden)
+			return
+		}
+		goal, err := GoalSnapshotPayloadFromSession(&rows[i])
+		if err != nil {
+			h.respondLoopError(c, err)
+			return
+		}
+		page.Goals = append(page.Goals, *goal)
+	}
+	c.JSON(http.StatusOK, page)
+}
 
 // GetSessionGoal returns the newest visible session-origin Goal or an explicit null projection.
 func (h *BaseHandlers) GetSessionGoal(c *gin.Context) {

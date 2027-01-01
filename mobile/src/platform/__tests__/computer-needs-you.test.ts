@@ -6,6 +6,7 @@ import { createComputerCalls } from "@/data/computer-calls";
 import { fixturePermission, fixtureQuestion, fixtureStudioSessions } from "@/data/fixture-sessions";
 import { fixturePermissionTranscript } from "@/data/fixture-transcripts";
 import { fixtureComputersByStatus } from "@/data/fixtures";
+import { ALL_PROJECTS_ID } from "@/data/session-summary";
 import type {
   SessionListChange,
   SessionRef,
@@ -90,6 +91,23 @@ describe("createComputerNeedsYouApi", () => {
       held: { approval },
       read: { status: "approved", resolved_by: "human" },
     });
+  });
+
+  it("Should name the session of a held action in All projects, which has no workspace ID", async () => {
+    const { deps, respond } = setup();
+    const approval = {
+      approval_id: "apr_mail",
+      session_id: "ses_always_on",
+      approval_status: "pending",
+      origin: "hosted_tool",
+      requested_at: "2026-12-28T13:00:00Z",
+    };
+    respond.mockImplementation(async path =>
+      json(path.includes("/operations") ? { operations: [] } : { approvals: [approval] })
+    );
+    const api = createComputerNeedsYouApi({ ...deps, held: computerHeldActions(deps.calls) });
+    const [studio] = await api.list();
+    expect(studio?.sessions?.get("ses_always_on")?.workspace_id).toBe(ALL_PROJECTS_ID);
   });
 
   it("Should open a linked operation only for its original session", async () => {

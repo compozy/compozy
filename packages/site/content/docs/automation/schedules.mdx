@@ -95,6 +95,43 @@ the job has never run. The human table shows it as the **Last Run** column, for 
 | `fire_limit`                 | No                  | Defaults to `max = 12`, `window = "1h"` unless the automation default is changed.                                                                                                           |
 | `failure_limit`              | No                  | Failed scheduled runs in a row that pause the job. `0` never pauses it. See [Failure limit](#failure-limit).                                                                                |
 
+## Start a job only when a source changes
+
+Save this precheck in `watch.json`. Replace the URL and the JSON pointer with values for your source.
+
+```json
+{
+  "kind": "http",
+  "with": { "url": "https://docs.example.com/changelog.json", "pointer": "/latest/id" }
+}
+```
+
+Use `--precheck-file` on a new job or update a dynamic job. Replace `job_31` with its ID.
+
+```bash
+compozy automation jobs update job_31 --precheck-file ./watch.json
+compozy automation jobs precheck test job_31
+compozy automation jobs history job_31
+```
+
+The test reads the source without changing the saved position or starting the job.
+The first successful scheduled read sets a baseline. Set `run_on_first` to `true` to start the job on that read.
+Later scheduled runs start the target only for changes that match all rules in `precheck.filter`.
+Manual runs bypass the precheck. A retry uses the saved changes until the target confirms delivery.
+An Act job receives only the change count.
+
+History combines consecutive quiet checks in one row. Read `quiet_count` and `quiet_since` for the number of checks and the start time.
+The run and `last_run` include the applicable `precheck_result` and `change_count`.
+See [filter rules and discarded events](/docs/automation/events#filter-rules-and-discarded-events).
+
+Use `file` for a project path or pattern, `http` for public HTTPS, or `extension/kind` for an extension reader.
+Only the operator can save a script with `approved_digest`, an MCP tool with fixed arguments and `read_only: true`, or an HTTP `vault_ref`.
+Use a Vault reference for a secret. Private addresses return `precheck_private_address`.
+If the script changes, review the new bytes before you approve a new digest.
+
+HTTP, UDS and native tools accept the JSON object as `precheck`. An update that omits it keeps the saved check.
+Use `--clear-precheck` or send `"clear_precheck": true` to remove it.
+
 ## Schedule a check for an always-on agent
 
 Use the same profile and scope as the instance. A global job targets the agent in User scope.

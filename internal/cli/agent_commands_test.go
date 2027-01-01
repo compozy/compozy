@@ -1662,6 +1662,8 @@ func TestAgentInstanceCommands(t *testing.T) {
 	}{
 		{"create", []string{"create", "triage"}, "Triage Lead is always-on in Global\nMain session: sess-main\n"},
 		{"adopt", []string{"adopt", "triage", "--session", "sess-main"}, "Triage Lead is always-on in Global\nMain session: sess-main\n"},
+		{"Should page linked Goals", []string{"goals", "ainst-test", "--limit", "10", "--offset", "20", "--json"},
+			"{\"goals\":[],\"next_offset\":null}\n"},
 		{"operations", []string{"operations", "ainst-test", "--state", "uncertain"}, "No external actions.\n"},
 		{"decisions", []string{"decisions", "ainst-test", "--since", "24h"}, "No action decisions.\n"},
 		{"add rule", []string{"always-ask", "add", "ainst-test", "command:git push"}, "command:git push\n"},
@@ -1764,6 +1766,12 @@ func TestAgentInstanceCommands(t *testing.T) {
 					body = `{"occurrence_id":"occ-test"}`
 				case "/api/agent-instances/ainst-test/occurrences/occ-test":
 					body = `{"state":"finished","result":"reported","reason":"reported","report_id":"report-test"}`
+				case "/api/agent-instances/ainst-test/goals":
+					if r.Method != http.MethodGet || r.URL.Query().Get("limit") != "10" ||
+						r.URL.Query().Get("offset") != "20" {
+						t.Errorf("wrong Goals query: %s", r.URL)
+					}
+					body = `{"goals":[],"next_offset":null}`
 				case "/api/agent-instances/ainst-test/operations":
 					if r.Method != http.MethodGet || r.URL.Query().Get("state") != "uncertain" {
 						t.Errorf("wrong operations query: %s", r.URL)

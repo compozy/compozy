@@ -42,6 +42,7 @@ extension secrets
 extension setup
 extension status
 extension update
+first-task
 hooks
 layout
 layout-profile

@@ -16,6 +16,7 @@ compozy automation jobs update <id> [flags]
 ```
       --catch-up-policy string      Catch-up policy for recurring schedules: default, skip_missed, coalesce, replay, or run_once_on_catchup
       --clear-expires-at            Remove the expiration time
+      --clear-precheck              Remove the precheck
       --clear-require-reads         Remove all required reads
       --clear-timezone              Use the daemon time zone
       --delivery-mode string        Instance delivery mode (act, check or report_always)
@@ -27,6 +28,7 @@ compozy automation jobs update <id> [flags]
       --loop-input-command string   Resolve Loop inputs at each fire by running a shell command in the workspace; empty clears it
       --misfire-grace-seconds int   Missed-fire grace in seconds for recurring schedules; 0 uses the daemon jitter default
       --name string                 Update the job name
+      --precheck-file string        Path to a JSON precheck file
       --prompt string               Update the prompt body
       --require-read stringArray    Require id=<id>,tool=<selector>[,arg:<key>=<value>][,complete=true|false]. Repeat for each read.
       --respect-quiet-window        Honor active days, active hours and quiet windows (default true)
