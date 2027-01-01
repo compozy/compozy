@@ -19,9 +19,13 @@ import {
   usageEnvelope,
   usageTray,
 } from "@/systems/provider-usage/mocks";
-import type { SettingsUpdateStatus } from "@/systems/settings";
+import type { ScheduledRestart, SettingsUpdateStatus } from "@/systems/settings";
 import { settingsUpdateIndicatorState } from "@/systems/settings";
 import {
+  restartHandlers,
+  restartImpactManyFixture,
+  scheduledRestartFixture,
+  scheduledUpdateFixture,
   settingsUpdateApplyingFixture,
   settingsUpdateBothAvailableFixture,
   settingsUpdateRolledBackFixture,
@@ -455,3 +459,59 @@ export const UsageTrayAccountsNotVisible: Story = usageStory(
 
 /** Feature off: the control is absent from the tray, not disabled. */
 export const UsageTurnedOff: Story = usageStory(now => usageEnvelope([], { enabled: false }, now));
+
+function restartWaitStory(schedule: ScheduledRestart, version?: string): Story {
+  return {
+    args: { workspace: { name: "compozy" } },
+    parameters: storybookMswParameters({ settings: restartHandlers({ schedule }) }),
+    render: () => (
+      <MenubarFixture
+        update={{ state: "available", onUpdate: fn(), ...(version && { version }) }}
+      />
+    ),
+  };
+}
+
+const openRestartWait: Story["play"] = async ({ canvasElement }) => {
+  await userEvent.click(await within(canvasElement).findByTestId("os-menubar-restart-wait"));
+};
+
+/** An update waits until CompozyOS is idle. The wait replaces the offer. */
+export const RestartWait: Story = restartWaitStory(scheduledUpdateFixture, "0.5.1");
+
+/** A plain restart waits. */
+export const RestartWaitPlain: Story = restartWaitStory(scheduledRestartFixture);
+
+/** What the update waits for, with a link to each session. */
+export const RestartWaitDetails: Story = {
+  ...restartWaitStory(scheduledUpdateFixture, "0.5.1"),
+  play: openRestartWait,
+};
+
+/** A person types in a terminal, so the restart waits a little longer. */
+export const RestartWaitTyping: Story = {
+  ...restartWaitStory(
+    {
+      ...scheduledUpdateFixture,
+      waits_for: [
+        {
+          reason: "terminal_typing",
+          label: "zsh",
+          workspace_id: WORKSPACES[0].id,
+          workspace_name: WORKSPACES[0].name,
+        },
+      ],
+    },
+    "0.5.1"
+  ),
+  play: openRestartWait,
+};
+
+/** Thirteen waits: five show first. */
+export const RestartWaitMany: Story = {
+  ...restartWaitStory(
+    { ...scheduledUpdateFixture, waits_for: restartImpactManyFixture.waits_for },
+    "0.5.1"
+  ),
+  play: openRestartWait,
+};
