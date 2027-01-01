@@ -336,8 +336,10 @@ func finishInstanceWakeState(
 		next = store.FormatTimestamp(req.NextWakeAt)
 	}
 	return q.FinishInstanceWake(ctx, sqlcgen.FinishInstanceWakeParams{
-		InstanceID: req.InstanceID, OccurrenceID: req.OccurrenceID, Now: store.FormatTimestamp(req.Now),
-		Completed: completed, Digest: req.Digest, AutomationCursor: req.AutomationCursor,
+		InstanceID:   req.InstanceID,
+		OccurrenceID: sql.NullString{String: req.OccurrenceID, Valid: true},
+		Now:          store.FormatTimestamp(req.Now),
+		Completed:    completed, Digest: req.Digest, AutomationCursor: req.AutomationCursor,
 		QuietStreak: quiet, FailureStreak: failures, NextWakeAt: next,
 		HoldForEvents:       holdForPendingEvents(req),
 		ObservedReadFailure: boolInt64(req.ObservedReadFailure),

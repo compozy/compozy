@@ -182,17 +182,8 @@ func settleScheduledEvent(ctx context.Context, q *sqlcgen.Queries, req *heartbea
 	}
 	req.Scheduled = true
 	req.DeliveryMode = row.DeliveryMode
-	status, code := req.ReadStatus, ""
-	if status == string(heartbeat.WakeResultFailed) || status == heartbeat.ReasonIncompleteRead {
-		code = "tool_error"
-	} else if req.Reason == string(heartbeat.WakeReasonScheduledBriefing) {
-		status = "briefing"
-	}
+	status, code := scheduledReadStatus(req, completed)
 	if completed == 0 {
-		status, code = string(heartbeat.WakeResultFailed), req.Reason
-		if req.Reason == heartbeat.ReasonIncompleteRead {
-			status = heartbeat.ReasonIncompleteRead
-		}
 		// A retry can repeat an effect even when the model failed to submit read evidence.
 		summary, err := q.CheckInToolCallSummary(ctx, req.OccurrenceID)
 		if err != nil {
@@ -223,6 +214,22 @@ func settleScheduledEvent(ctx context.Context, q *sqlcgen.Queries, req *heartbea
 		return err
 	}
 	return writeScheduledStatus(ctx, q, req, row.JobID, row.RunID, status, code)
+}
+
+func scheduledReadStatus(req *heartbeat.FinishRequest, completed int) (string, string) {
+	if completed == 0 {
+		if req.Reason == heartbeat.ReasonIncompleteRead {
+			return heartbeat.ReasonIncompleteRead, req.Reason
+		}
+		return string(heartbeat.WakeResultFailed), req.Reason
+	}
+	if req.ReadStatus == string(heartbeat.WakeResultFailed) || req.ReadStatus == heartbeat.ReasonIncompleteRead {
+		return req.ReadStatus, "tool_error"
+	}
+	if req.Reason == string(heartbeat.WakeReasonScheduledBriefing) {
+		return "briefing", ""
+	}
+	return req.ReadStatus, ""
 }
 
 func writeScheduledStatus(
