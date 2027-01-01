@@ -40,6 +40,7 @@ import {
 export interface HomeDashboardProps extends ComponentProps<"div"> {
   liveEnabled?: boolean;
   onOpenActivity?: () => void;
+  onAddProject?: () => void;
 }
 
 type HomeOverviewState = "loading" | "error" | "ready";
@@ -65,7 +66,10 @@ function resolveDashboardMeta(
     overviewState,
     // Until a read reports work, Home can still be a first run: one loading shape holds the page,
     // so a fresh install never shows empty zones that then give way to the start screen.
-    zonesState: overviewState === "loading" && !model.hasSeenWork ? "loading" : "ready",
+    zonesState:
+      overviewState === "loading" && !model.hasSeenWork && !model.showsFirstRun
+        ? "loading"
+        : "ready",
     projectName: model.scope.dataScope.kind === "project" ? model.activeWorkspaceName : null,
     workspaceName: model.scope.dataScope.kind === "all" ? null : model.activeWorkspaceName,
     scopeLabel: model.activeWorkspaceName ?? m.dashboard_selected_project({}, { locale }),
@@ -238,6 +242,7 @@ export function HomeDashboard({
   className,
   liveEnabled = true,
   onOpenActivity,
+  onAddProject,
   ...props
 }: HomeDashboardProps) {
   const locale = useLocale();
@@ -268,8 +273,12 @@ export function HomeDashboard({
               notificationScope={model.notificationScope}
               scopeLabel={meta.scopeLabel}
             />
-            {model.hasNoWork ? (
-              <HomeFirstRun workspaceName={meta.workspaceName} />
+            {model.showsFirstRun ? (
+              <HomeFirstRun
+                onAddProject={onAddProject}
+                target={model.firstRunTarget}
+                workspaceName={meta.workspaceName}
+              />
             ) : (
               <HomeDashboardZones
                 liveEnabled={liveEnabled}

@@ -2,6 +2,7 @@ export { AgentCasesLink } from "./components/agent-cases-link";
 export { ActivitySwitch, type ActivityView } from "./components/activity-switch";
 export { CaseDetailPage } from "./components/case-detail-page";
 export { CasesPage } from "./components/cases-page";
+export { ExternalLink } from "./components/external-link";
 export { FailedSources } from "./components/failed-sources";
 export { QuietGroupRow } from "./components/quiet-group-row";
 export { QuietPage } from "./components/quiet-page";

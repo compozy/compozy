@@ -14,7 +14,7 @@ import {
 
 import type { ReactNode } from "react";
 
-import { Panel, Section, cn } from "@compozy/ui";
+import { HelpTip, Panel, Section, cn } from "@compozy/ui";
 
 import {
   HOME_RUN_ROW_CLASS,
@@ -32,6 +32,7 @@ export function SetupRow({
   onOpen,
   locked,
   testId,
+  help,
 }: {
   icon: LucideIcon;
   title: string;
@@ -39,9 +40,11 @@ export function SetupRow({
   onOpen: () => void;
   locked: boolean;
   testId?: string;
+  /** What the title means. It sits beside the row button, never inside it. */
+  help?: { label: string; text: string };
 }) {
   const Trail = locked ? Lock : ChevronRight;
-  return (
+  const row = (
     <button
       className={cn(
         HOME_RUN_ROW_CLASS,
@@ -51,7 +54,7 @@ export function SetupRow({
       onClick={onOpen}
       type="button"
     >
-      <span className="min-w-0">
+      <span className={cn("min-w-0", help && "pe-7")}>
         <span className={HOME_RUN_TITLE_CLASS}>
           <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
           <span className="truncate">{title}</span>
@@ -62,6 +65,15 @@ export function SetupRow({
       </span>
       <Trail aria-hidden="true" className="size-3.5 text-faint" />
     </button>
+  );
+  if (!help) return row;
+  return (
+    <div className="relative">
+      {row}
+      <HelpTip className="absolute end-10 top-3.5 my-0" label={help.label}>
+        {help.text}
+      </HelpTip>
+    </div>
   );
 }
 
@@ -125,6 +137,10 @@ export function AgentProfileSetup({
           <AgentSetupModelRow model={model} readOnly={readOnly} />
           {alwaysOn ? (
             <SetupRow
+              help={{
+                label: m.agent_about_heartbeat({}, { locale }),
+                text: m.agent_heartbeat_meaning({}, { locale }),
+              }}
               icon={Clock}
               locked={readOnly}
               onOpen={onOpenCheckIns}

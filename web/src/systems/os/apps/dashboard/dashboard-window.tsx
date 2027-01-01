@@ -2,12 +2,15 @@ import * as cases from "@compozy/i18n/messages/cases";
 import * as m from "@compozy/i18n/messages/shell_apps";
 import { useLocale } from "@compozy/i18n/react";
 import { useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
 import { ServerOff } from "@compozy/ui/icons";
 
 import { Button, ConnectionIndicator, Empty, useTopbarSlot } from "@compozy/ui";
 
+import { WorkspaceSetupDialogBoundary } from "../../components/desktop-shell-dialogs";
 import { OsNewSessionButton } from "../../components/os-new-session-button";
 import { useDesktop } from "../../hooks/use-desktop";
+import { useWorkspaceSetupDefaults } from "../../hooks/use-workspace-setup-defaults";
 
 import { useDashboardWindowModel } from "./hooks/use-dashboard-window-model";
 import {
@@ -19,6 +22,7 @@ import {
   validateQuietSearch,
 } from "@/systems/cases";
 import { ActivityPage, HomeDashboard } from "@/systems/dashboard";
+import { setActiveWorkspaceId } from "@/systems/workspace";
 
 const ACTIVITY_PATH = "/activity";
 const CASES_PATH = "/cases";
@@ -81,6 +85,8 @@ function DashboardHome({ windowId }: { windowId: string }) {
   const navigate = useNavigate();
   const { connectionStatus, hasActiveWorkspace, isCreating, liveEnabled, openForAgent } =
     useDashboardWindowModel(windowId);
+  /** `null` until the first request, so Home does not load the dialog data. */
+  const [setupOpen, setSetupOpen] = useState<boolean | null>(null);
 
   useTopbarSlot({
     status: (
@@ -118,9 +124,34 @@ function DashboardHome({ windowId }: { windowId: string }) {
   }
 
   return (
-    <HomeDashboard
-      liveEnabled={liveEnabled}
-      onOpenActivity={() => void navigate({ to: "/activity" })}
+    <>
+      <HomeDashboard
+        liveEnabled={liveEnabled}
+        onAddProject={() => setSetupOpen(true)}
+        onOpenActivity={() => void navigate({ to: "/activity" })}
+      />
+      {setupOpen === null ? null : (
+        <HomeProjectSetup onOpenChange={setSetupOpen} open={setupOpen} />
+      )}
+    </>
+  );
+}
+
+/** Add project from the first run. Home then shows the new project and its tasks. */
+function HomeProjectSetup({
+  onOpenChange,
+  open,
+}: {
+  onOpenChange: (open: boolean) => void;
+  open: boolean;
+}) {
+  const defaults = useWorkspaceSetupDefaults(open);
+  return (
+    <WorkspaceSetupDialogBoundary
+      defaults={defaults}
+      onOpenChange={onOpenChange}
+      onWorkspaceResolved={setActiveWorkspaceId}
+      open={open}
     />
   );
 }

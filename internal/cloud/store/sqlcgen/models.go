@@ -72,6 +72,19 @@ type AccountTokenInstance struct {
 	LastSeenAt     pgtype.Timestamptz
 }
 
+type AgentOwnerGeneration struct {
+	AccountID          string
+	OriginID           string
+	Generation         int64
+	SourceComputerID   string
+	TargetComputerID   string
+	MoveID             string
+	TokenDigest        []byte
+	State              string
+	ConfirmationDigest []byte
+	RestoredFrom       pgtype.Text
+}
+
 type AuthIpRateWindow struct {
 	Scope          string
 	ClientIpSha256 []byte
