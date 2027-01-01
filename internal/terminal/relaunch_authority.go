@@ -85,7 +85,7 @@ func (m *Service) authorizeRelaunch(ctx context.Context, req *ExecRequest, setti
 		return nil
 	}
 	if !settings.Relaunch {
-		return unavailableRun("disabled")
+		return unavailableRun(disabledRestartReason)
 	}
 	if req.previous == nil || req.previous.OwnerKind == sessionOwnerKind && req.Actor.ID != authority.Agent {
 		return ErrPolicyDenied

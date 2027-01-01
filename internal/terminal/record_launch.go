@@ -307,7 +307,8 @@ func (s *session) saveAttempt(info Info) Info {
 		}
 	}
 	if row, err := s.manager.lookupRecord(ctx, s.record.RunRef, false); err == nil && row.Run == info.Run {
-		return row.info()
+		// The journal needs the live identity and exit. The saved record only describes recovery.
+		info.Relaunch, info.Ended = row.Relaunch, row.info().Ended
 	}
 	return info
 }

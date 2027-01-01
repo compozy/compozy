@@ -3125,9 +3125,45 @@ func TestManagerRetentionAndReaper(t *testing.T) {
 	})
 }
 
+type blockedRestartRead struct {
+	relaunchTestStore
+	started  chan struct{}
+	released chan struct{}
+}
+
+func (db *blockedRestartRead) ListEndedTerminalRecords(ctx context.Context, _ RecordScope) ([]Record, error) {
+	close(db.started)
+	<-ctx.Done()
+	// Simulate a read that needs time to release the database after cancellation.
+	time.Sleep(time.Millisecond)
+	close(db.released)
+	return nil, ctx.Err()
+}
+
 func TestManagerProfileAndShutdownLifecycle(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should cancel and join the restart query before shutdown returns", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			db := &blockedRestartRead{started: make(chan struct{}), released: make(chan struct{})}
+			manager, _, _ := newTestManager(t, DefaultSettings(), WithRecordStore(db))
+			ready := make(chan struct{})
+			close(ready)
+			if err := manager.StartRelaunch(t.Context(), ready, RelaunchBoot{}); err != nil {
+				t.Fatal(err)
+			}
+			<-db.started
+			if err := manager.Shutdown(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-db.released:
+			default:
+				t.Fatal("restart query still holds the database")
+			}
+		})
+	})
 	t.Run("Should release the signal barrier before an exited terminal finishes its journal", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -8057,6 +8093,36 @@ func TestTerminalAutomaticRestart(t *testing.T) {
 			t.Fatal("operator opt-out was lost")
 		}
 	})
+	t.Run(
+		"Should count an automatic start if the operator disables future starts during readiness [UT-062]",
+		func(t *testing.T) {
+			t.Parallel()
+			previous := pendingTerminal(time.Now())
+			db := &relaunchTestStore{row: previous}
+			m, _, _ := newTestManager(t, DefaultSettings(), WithRecordStore(db))
+			db.row.Run++
+			db.row.State = Live
+			db.row.Window = &RelaunchWindow{Attempts: 1}
+			db.row.Relaunch = &RelaunchInfo{State: RelaunchStarting}
+			actor := Actor{Kind: ActorKindHuman, ProfileID: db.row.ProfileID}
+			if _, err := m.SetRestartable(t.Context(), db.row.RunRef, actor, false); err != nil {
+				t.Fatal(err)
+			}
+			var got RelaunchInfo
+			boot := RelaunchBoot{Report: func(_ context.Context, _ RunRef, _ string, result RelaunchInfo) {
+				got = result
+			}}
+			m.reportRelaunch(t.Context(), previous, boot)
+			if got.State != RelaunchUnconfirmed || db.row.Restartable {
+				t.Fatalf("automatic run: %+v", got)
+			}
+			db.row.Window = &RelaunchWindow{}
+			m.reportRelaunch(t.Context(), previous, boot)
+			if got.State != "" || got.Reason != "disabled" {
+				t.Fatalf("manual run: %+v", got)
+			}
+		},
+	)
 	t.Run("Should stop blocked commands across boots [UT-061, UT-062]", func(t *testing.T) {
 		t.Parallel()
 		now := time.Now().UTC()
@@ -8184,6 +8250,8 @@ func TestTerminalAutomaticRestart(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			db := &relaunchTestStore{row: pendingTerminal(time.Now())}
+			db.row.State = Live
+			db.row.Relaunch = &RelaunchInfo{State: RelaunchStarting}
 			db.row.Ready = &ReadyCheck{Pattern: "ready"}
 			m := &Service{events: NewNotifier(slog.Default()), now: time.Now}
 			m.records = db

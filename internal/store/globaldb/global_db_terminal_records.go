@@ -435,3 +435,19 @@ func terminalReadiness(r *sqlcgen.ListEndedTerminalRecordsRow) (*terminal.ReadyC
 	}
 	return ready, relaunch, nil
 }
+
+func (g *SessionRepo) SettleInactiveTerminalRestarts(ctx context.Context, id string) error {
+	err := g.executeWriteQuery(
+		ctx,
+		"globaldb.SettleInactiveTerminalRestarts",
+		func(ctx context.Context, q *sqlcgen.Queries) error {
+			return q.SettleInactiveTerminalRestarts(ctx, sqlcgen.SettleInactiveTerminalRestartsParams{
+				RestartID: id, Stamp: store.FormatTimestamp(g.now()),
+			})
+		},
+	)
+	if err != nil {
+		return err
+	}
+	return g.SettleRestart(ctx, id, g.now())
+}

@@ -116,6 +116,7 @@ type RecordScope struct {
 }
 
 type RecordStore interface {
+	SettleInactiveTerminalRestarts(context.Context, string) error
 	UpdateTerminalRelaunch(context.Context, RunRef, RelaunchInfo) error
 	MarkTerminalRestartable(context.Context, RunRef, bool) error
 	ReserveTerminalRun(context.Context, Record) error

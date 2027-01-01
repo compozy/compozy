@@ -1549,7 +1549,7 @@ func TestProviderProxyQuotaWaitRealDaemonRestart(t *testing.T) {
 			}
 
 			// Explicit daemon stop preserves quota waits.
-			release, err := HoldStopIntent(d1.homePaths.DaemonInfo, d1.info)
+			release, err := HoldStopIntent(ctx, d1.homePaths.DaemonInfo, d1.info)
 			if err != nil {
 				t.Fatal(err)
 			}

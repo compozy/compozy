@@ -76,6 +76,11 @@ func runDaemonTests(m *testing.M) (code int) {
 }
 
 func isDaemonTestHelperProcess() bool {
+	// Restart helpers use the parent's database copy or only open a listener.
+	if os.Getenv("TEST_RESTART_CRASH") != "" || os.Getenv("TEST_RESTART_LISTEN") != "" ||
+		os.Getenv("COMPOZY_TEST_NOTE_LISTENER") != "" {
+		return true
+	}
 	for _, name := range []string{
 		"COMPOZY_DAEMON_GOLEAK_HELPER",
 		"COMPOZY_GATE_DETACHED_HOLDER",

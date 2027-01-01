@@ -17,7 +17,10 @@ import (
 	"github.com/compozy/compozy/internal/tools"
 )
 
-const restartInputKind = "input"
+const (
+	restartInputKind    = "input"
+	restartTerminalKind = "terminal"
+)
 
 type impactRecord struct {
 	contract.RestartImpactItem
@@ -37,7 +40,7 @@ func (r impactRecord) visible(scope tools.Scope) bool {
 	if scope.WorkspaceID == "" || scope.ProfileID == "" {
 		return false
 	}
-	if r.Kind == "terminal" || r.Kind == "monitor" || r.Kind == "permission" || r.Kind == "question" {
+	if r.Kind == restartTerminalKind || r.Kind == "monitor" || r.Kind == "permission" || r.Kind == "question" {
 		return scope.SessionID != "" && r.SessionID == scope.SessionID
 	}
 	return true
@@ -430,9 +433,9 @@ func terminalImpact(item terminal.Info) impactRecord {
 		label = cmp.Or(item.Foreground.Command, label)
 	}
 	if item.Restartable {
-		return restartItem(item.ProfileID, item.WS, sid, "terminal", string(item.ID), label, "comes_back", "")
+		return restartItem(item.ProfileID, item.WS, sid, restartTerminalKind, string(item.ID), label, "comes_back", "")
 	}
-	return restartItem(item.ProfileID, item.WS, sid, "terminal", string(item.ID), label, "ends", "")
+	return restartItem(item.ProfileID, item.WS, sid, restartTerminalKind, string(item.ID), label, "ends", "")
 }
 
 func (n *daemonNativeTools) restartImpact(

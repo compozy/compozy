@@ -579,12 +579,44 @@ func (q *Queries) SaveTerminalOutputTail(ctx context.Context, arg SaveTerminalOu
 	return result.RowsAffected()
 }
 
+const settleInactiveTerminalRestarts = `-- name: SettleInactiveTerminalRestarts :exec
+UPDATE daemon_restart_items
+SET outcome = 'ended', updated_at = ?1,
+    reason = COALESCE((
+        SELECT CASE
+            WHEN t.relaunch = 'stopped' THEN substr(t.relaunch_reason, 1, instr(t.relaunch_reason || ':', ':') - 1)
+            WHEN NOT t.restartable THEN 'disabled'
+            ELSE '' END
+        FROM terminal_records t WHERE t.terminal_id = daemon_restart_items.item_id
+            AND t.workspace_id = daemon_restart_items.workspace_id AND t.profile_id = daemon_restart_items.profile_id
+    ), '')
+WHERE restart_id = ?2 AND kind = 'terminal' AND outcome = 'pending'
+    AND NOT EXISTS (
+        SELECT 1 FROM terminal_records t WHERE t.terminal_id = daemon_restart_items.item_id
+            AND t.workspace_id = daemon_restart_items.workspace_id AND t.profile_id = daemon_restart_items.profile_id
+            AND t.relaunch IN ('pending', 'starting')
+    )
+`
+
+type SettleInactiveTerminalRestartsParams struct {
+	Stamp     string `json:"stamp"`
+	RestartID string `json:"restart_id"`
+}
+
+func (q *Queries) SettleInactiveTerminalRestarts(ctx context.Context, arg SettleInactiveTerminalRestartsParams) error {
+	_, err := q.db.ExecContext(ctx, settleInactiveTerminalRestarts, arg.Stamp, arg.RestartID)
+	return err
+}
+
 const updateTerminalRelaunch = `-- name: UpdateTerminalRelaunch :execrows
 UPDATE terminal_records SET relaunch = ?1, relaunch_reason = ?2
 WHERE terminal_id = ?3 AND run = ?4
     AND workspace_id = ?5 AND profile_id = ?6
-    AND restartable = 1 AND ((state = 'live' AND relaunch = 'starting' AND sqlc.arg(relaunch) IN ('ready','unconfirmed'))
-        OR (state = 'ended' AND relaunch = 'pending' AND ?1 = 'stopped'))
+    AND restartable = 1 AND (
+        (state = 'live' AND relaunch = 'starting'
+            AND (?1 = 'ready' OR ?1 = 'unconfirmed'))
+        OR (state = 'ended' AND relaunch = 'pending' AND ?1 = 'stopped')
+    )
 `
 
 type UpdateTerminalRelaunchParams struct {

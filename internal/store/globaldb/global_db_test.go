@@ -4919,6 +4919,113 @@ func TestTerminalRecordTransitions(t *testing.T) {
 			LaunchJSON:  `{"argv":["echo"]}`,
 		}
 	}
+	t.Run("Should keep readiness and refusal results on the matching run [IT-060, IT-062]", func(t *testing.T) {
+		t.Parallel()
+		ctx, db := t.Context(), openTestGlobalDB(t)
+		for i, result := range []terminal.RelaunchInfo{
+			{State: terminal.RelaunchStopped, Reason: "port_in_use", Process: "server", Port: 5173},
+			{State: terminal.RelaunchReady, Port: 5173},
+			{State: terminal.RelaunchUnconfirmed, Port: 5173},
+		} {
+			r := record(i + 1)
+			r.Restartable = true
+			r.Ready = &terminal.ReadyCheck{Port: result.Port}
+			if err := db.ReserveTerminalRun(ctx, r); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.EndTerminalRuns(ctx, r.InstanceID, terminal.DaemonRestarted, now); err != nil {
+				t.Fatal(err)
+			}
+			if result.State != terminal.RelaunchStopped {
+				r.Run++
+				r.SeqBase, r.SeqLimit = r.SeqLimit, r.SeqLimit+terminal.SequenceBlock
+				r.Relaunch = &terminal.RelaunchInfo{State: terminal.RelaunchStarting}
+				if err := db.ReserveTerminalRun(ctx, r); err != nil {
+					t.Fatal(err)
+				}
+				start := terminal.RunChange{PID: 42, ProcessStartedAt: now}
+				if ok, err := db.AdvanceTerminalRun(
+					ctx,
+					r.RunRef,
+					terminal.Launching,
+					terminal.Live,
+					start,
+				); err != nil ||
+					!ok {
+					t.Fatalf("activate: %v, %v", ok, err)
+				}
+			}
+			if err := db.UpdateTerminalRelaunch(ctx, r.RunRef, result); err != nil {
+				t.Fatal(err)
+			}
+			active := scope
+			active.ID, active.IncludeActive = r.ID, true
+			rows, err := db.ListEndedTerminalRecords(ctx, active)
+			if err != nil || len(rows) != 1 || rows[0].Relaunch == nil || *rows[0].Relaunch != result {
+				t.Fatalf("want %+v, got %+v, %v", result, rows, err)
+			}
+			if err := db.UpdateTerminalRelaunch(ctx, r.RunRef, result); err == nil {
+				t.Fatal("accepted a second decision")
+			}
+		}
+	})
+	t.Run("Should settle only inactive terminal items after a crash [IT-063]", func(t *testing.T) {
+		t.Parallel()
+		ctx, db := t.Context(), openTestGlobalDB(t)
+		const id = "rst-crash"
+		if err := db.OpenRestart(ctx, store.DaemonRestart{ID: id, Kind: "crash"}); err != nil {
+			t.Fatal(err)
+		}
+		for n := 1; n <= 4; n++ {
+			r := record(n)
+			if err := db.PutRestartItem(ctx, store.DaemonRestartItem{
+				RestartID: id, Kind: "terminal", ItemID: string(r.ID), WorkspaceID: r.WorkspaceID,
+				ProfileID: r.ProfileID, Outcome: store.RestartItemPending,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if n == 4 {
+				continue // Retention removed this record.
+			}
+			r.Restartable = true
+			if n == 1 {
+				r.Relaunch = &terminal.RelaunchInfo{State: terminal.RelaunchStarting}
+				r.Window = &terminal.RelaunchWindow{Attempts: 3, FirstAttempt: now, LostAt: now}
+			}
+			if err := db.ReserveTerminalRun(ctx, r); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := db.EndTerminalRuns(ctx, "", terminal.DaemonCrashed, now); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.MarkTerminalRestartable(ctx, record(2).RunRef, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.MarkRestartReady(ctx, id, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.SettleInactiveTerminalRestarts(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		for i, want := range []string{"ended:attempt_limit", "ended:disabled", "pending:", "ended:"} {
+			var got string
+			err := db.ReadDB().QueryRowContext(ctx, `SELECT outcome || ':' || reason FROM daemon_restart_items
+				WHERE restart_id = ? AND kind = 'terminal' AND item_id = ?`, id, record(i+1).ID).Scan(&got)
+			if err != nil || got != want {
+				t.Fatalf("terminal %d: got %q, want %q, error %v", i+1, got, want, err)
+			}
+		}
+		const settled = `SELECT COUNT(*) FROM daemon_restarts WHERE id = 'rst-crash' AND settled_at <> ''`
+		assertSQLInt64(ctx, t, db.ReadDB(), settled, 0)
+		if err := db.MarkTerminalRestartable(ctx, record(3).RunRef, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.SettleInactiveTerminalRestarts(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		assertSQLInt64(ctx, t, db.ReadDB(), settled, 1)
+	})
 	t.Run(
 		"Should retain the disabled switch after another run without changing unmarked commands [UT-062]",
 		func(t *testing.T) {

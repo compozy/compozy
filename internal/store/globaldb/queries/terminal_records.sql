@@ -113,5 +113,26 @@ WHERE terminal_id = sqlc.arg(terminal_id) AND run = sqlc.arg(run)
 UPDATE terminal_records SET relaunch = sqlc.arg(relaunch), relaunch_reason = sqlc.arg(relaunch_reason)
 WHERE terminal_id = sqlc.arg(terminal_id) AND run = sqlc.arg(run)
     AND workspace_id = sqlc.arg(workspace_id) AND profile_id = sqlc.arg(profile_id)
-    AND restartable = 1 AND ((state = 'live' AND relaunch = 'starting' AND sqlc.arg(relaunch) IN ('ready','unconfirmed'))
-        OR (state = 'ended' AND relaunch = 'pending' AND sqlc.arg(relaunch) = 'stopped'));
+    AND restartable = 1 AND (
+        (state = 'live' AND relaunch = 'starting'
+            AND (sqlc.arg(relaunch) = 'ready' OR sqlc.arg(relaunch) = 'unconfirmed'))
+        OR (state = 'ended' AND relaunch = 'pending' AND sqlc.arg(relaunch) = 'stopped')
+    );
+
+-- name: SettleInactiveTerminalRestarts :exec
+UPDATE daemon_restart_items
+SET outcome = 'ended', updated_at = sqlc.arg(stamp),
+    reason = COALESCE((
+        SELECT CASE
+            WHEN t.relaunch = 'stopped' THEN substr(t.relaunch_reason, 1, instr(t.relaunch_reason || ':', ':') - 1)
+            WHEN NOT t.restartable THEN 'disabled'
+            ELSE '' END
+        FROM terminal_records t WHERE t.terminal_id = daemon_restart_items.item_id
+            AND t.workspace_id = daemon_restart_items.workspace_id AND t.profile_id = daemon_restart_items.profile_id
+    ), '')
+WHERE restart_id = sqlc.arg(restart_id) AND kind = 'terminal' AND outcome = 'pending'
+    AND NOT EXISTS (
+        SELECT 1 FROM terminal_records t WHERE t.terminal_id = daemon_restart_items.item_id
+            AND t.workspace_id = daemon_restart_items.workspace_id AND t.profile_id = daemon_restart_items.profile_id
+            AND t.relaunch IN ('pending', 'starting')
+    );

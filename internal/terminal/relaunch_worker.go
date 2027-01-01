@@ -12,12 +12,14 @@ import (
 )
 
 const (
-	scopeChangedReason   = "scope_changed"
-	notCommandReason     = "not_command"
-	expiredRestartReason = "expired"
+	scopeChangedReason    = "scope_changed"
+	notCommandReason      = "not_command"
+	disabledRestartReason = "disabled"
+	expiredRestartReason  = "expired"
 )
 
 type RelaunchBoot struct {
+	RestartID      string
 	Report         func(context.Context, RunRef, string, RelaunchInfo)
 	Paused         bool
 	StoppedThrough time.Time
@@ -57,6 +59,12 @@ func (m *Service) resumeCommands(ctx context.Context, boot RelaunchBoot) {
 		m.logger.WarnContext(ctx, "terminal: cannot read pending starts")
 		return
 	}
+	// Recovery or retention can end a captured attempt before the worker sees it.
+	if boot.RestartID != "" {
+		if err := m.records.SettleInactiveTerminalRestarts(ctx, boot.RestartID); err != nil {
+			m.logger.WarnContext(ctx, "terminal: cannot settle inactive starts", "error", err)
+		}
+	}
 	slots := make(chan struct{}, 4)
 	var workers sync.WaitGroup
 	defer workers.Wait()
@@ -79,11 +87,17 @@ func (m *Service) reportRelaunch(ctx context.Context, previous Record, boot Rela
 		return
 	}
 	var result RelaunchInfo
-	if current.Relaunch != nil {
+	switch {
+	case current.Relaunch != nil:
 		result = *current.Relaunch
 		if result.State == RelaunchPending || result.State == RelaunchStarting {
 			return
 		}
+	case current.State == Live && current.Run > previous.Run && current.Window != nil && current.Window.Attempts > 0:
+		// An operator can turn off future starts while this run waits for readiness.
+		result.State = RelaunchUnconfirmed
+	case err == nil && !current.Restartable:
+		result.Reason = disabledRestartReason
 	}
 	boot.Report(ctx, previous.RunRef, previous.SessionID, result)
 }
@@ -239,7 +253,7 @@ func relaunchFailureReason(failure *Error) string {
 		case "operator_stop",
 			"crash_loop",
 			expiredRestartReason,
-			"disabled",
+			disabledRestartReason,
 			"attempt_limit",
 			sequenceExhausted,
 			scopeChangedReason,
