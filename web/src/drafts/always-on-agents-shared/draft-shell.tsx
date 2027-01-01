@@ -22,7 +22,7 @@ import { applyTheme } from "@/systems/theme/lib/apply-theme";
 import { useMediaQuery } from "./hooks/use-media-query";
 import { useCanvasTheme } from "./use-canvas-theme";
 
-export type DraftApp = "sessions" | "agents" | "dashboard";
+export type DraftApp = "sessions" | "agents" | "dashboard" | "terminal";
 
 const DOCK = [
   { id: "dashboard", name: "Dashboard", icon: "dashboard" },
@@ -133,6 +133,10 @@ export interface DraftShellProps {
   overlay?: ReactNode;
   /** Wraps the system bar's bell in its popover, as `DesktopMenubar` does. */
   wrapBellTrigger?: OsMenuBarProps["wrapBellTrigger"];
+  /** The system bar's update control, before the bell. */
+  updateIndicator?: ReactNode;
+  /** A notice above the window, where `DesktopNotices` renders. */
+  notice?: ReactNode;
   /** Root sizing override, e.g. `h-full` when the shell sits inside a browser frame. */
   className?: string;
 }
@@ -152,6 +156,8 @@ export function DraftShell({
   children,
   overlay,
   wrapBellTrigger,
+  updateIndicator,
+  notice,
   className,
 }: DraftShellProps) {
   const compact = useMediaQuery(COMPACT_MEDIA_QUERY);
@@ -186,6 +192,7 @@ export function DraftShell({
               ))
         }
         notifications={notifications}
+        updateIndicator={updateIndicator}
         pager={
           phone ? undefined : (
             <DesktopIndicators
@@ -223,21 +230,24 @@ export function DraftShell({
 
       <div
         className={cn(
-          "relative row-start-3 min-h-0 overflow-hidden border-t border-line",
+          "relative row-start-3 flex min-h-0 flex-col overflow-hidden border-t border-line",
           compact ? "col-span-full" : "col-start-2 rounded-tl-lg border-l"
         )}
         data-slot="os-desk"
       >
-        <OsWindowSurface
-          className="absolute inset-0"
-          glyph={glyph}
-          leading={leading}
-          onClose={() => undefined}
-          title={title}
-        >
-          {topbar ? <PublishTopbar value={topbar} /> : null}
-          {children}
-        </OsWindowSurface>
+        {notice}
+        <div className="relative min-h-0 flex-1">
+          <OsWindowSurface
+            className="absolute inset-0"
+            glyph={glyph}
+            leading={leading}
+            onClose={() => undefined}
+            title={title}
+          >
+            {topbar ? <PublishTopbar value={topbar} /> : null}
+            {children}
+          </OsWindowSurface>
+        </div>
       </div>
 
       {compact ? (

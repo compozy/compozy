@@ -1,22 +1,7 @@
-import {
-  ArrowRight,
-  FileDiff,
-  FolderOpen,
-  MessageSquare,
-  SquareTerminal,
-  TriangleAlert,
-} from "@compozy/ui/icons";
+import { ArrowRight, MessageSquare, TriangleAlert } from "@compozy/ui/icons";
 import { useState, type ReactNode } from "react";
 
-import {
-  Button,
-  cn,
-  StateGlyph,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-  type TopbarSlotValue,
-} from "@compozy/ui";
+import { cn, StateGlyph, type TopbarSlotValue } from "@compozy/ui";
 
 import { ComputerChip } from "@/systems/computers/components/computer-chip";
 import type { ComputerFixture } from "@/systems/computers/mocks/remote-computers-fixtures";
@@ -25,13 +10,12 @@ import type {
   TranscriptTurnFixture,
 } from "@/systems/computers/mocks/remote-computers-fixtures-sessions";
 import { SessionViewToggle } from "@/systems/session/components/session-board/session-view-toggle";
-import { SessionPanelToggle } from "@/systems/session/components/session-panel-toggle";
-import { SessionPrimaryAction } from "@/systems/session/components/session-primary-action";
 import { WorkspaceBadge } from "@/systems/workspace/components/workspace-badge";
 
 import { DraftShell } from "../always-on-agents-shared/draft-shell";
 import { useMediaQuery } from "../always-on-agents-shared/hooks/use-media-query";
 import { DraftComposer } from "../always-on-agents-shared/transcript";
+import { RemoteSessionActions } from "./remote-session-actions";
 import {
   RemoteSessionsSidebar,
   type RemoteSessionsSidebarProps,
@@ -65,6 +49,12 @@ export interface RemoteSessionsWindowProps {
   perComputerMore?: readonly PerComputerPaginationBlock[];
   /** Dialogs or search overlays rendered over the full window. */
   overlay?: ReactNode;
+  /** A notice above the window. */
+  notice?: ReactNode;
+  /** The system bar's update control. */
+  updateIndicator?: ReactNode;
+  /** Replaces the plain Terminal button of the window head. */
+  terminalControl?: ReactNode;
   onViewChange?: (view: "list" | "kanban") => void;
   onNewSession?: () => void;
   /**
@@ -101,90 +91,6 @@ export interface RemoteSessionComposerOverrides {
   processControl?: ReactNode;
   /** Replaces the whole composer, for example the moved banner of a read-only copy. */
   replace?: ReactNode;
-}
-
-function RemoteSessionToolButton({
-  label,
-  disabled,
-  children,
-}: {
-  label: string;
-  disabled: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            aria-label={label}
-            disabled={disabled}
-            size="icon-sm"
-            type="button"
-            variant="quiet"
-          />
-        }
-      >
-        {children}
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
-  );
-}
-
-function RemoteSessionActions({
-  computer,
-  canOperateTerminal,
-  disabled,
-  isRunning,
-  compact,
-  railOpen,
-  onToggleRail,
-}: {
-  computer: ComputerFixture | null;
-  canOperateTerminal?: boolean;
-  disabled: boolean;
-  isRunning: boolean;
-  compact: boolean;
-  railOpen: boolean;
-  onToggleRail: () => void;
-}) {
-  const suffix = computer ? ` on ${computer.name}` : "";
-  const hasTerminalScope =
-    canOperateTerminal ?? (!computer || computer.scopes.includes("terminal:operate"));
-  const hasFilesScope = !computer || computer.scopes.includes("files:read");
-  return (
-    <>
-      {!compact && hasTerminalScope && (
-        <RemoteSessionToolButton disabled={disabled} label={`Terminal${suffix}`}>
-          <SquareTerminal aria-hidden="true" className="size-4" />
-        </RemoteSessionToolButton>
-      )}
-      {!compact && hasFilesScope && (
-        <>
-          <RemoteSessionToolButton disabled={disabled} label={`Files${suffix}`}>
-            <FolderOpen aria-hidden="true" className="size-4" />
-          </RemoteSessionToolButton>
-          <RemoteSessionToolButton disabled={disabled} label={`Review${suffix}`}>
-            <FileDiff aria-hidden="true" className="size-4" />
-          </RemoteSessionToolButton>
-        </>
-      )}
-      {!disabled && isRunning && (
-        <SessionPrimaryAction
-          controlsBusy={false}
-          isStopping={false}
-          isUnarchiving={false}
-          onStop={() => undefined}
-          onUnarchive={() => undefined}
-          showStopAction
-          showUnarchiveAction={false}
-        />
-      )}
-      <SessionPanelToggle onToggle={onToggleRail} open={railOpen} panel="sidebar" />
-      {!compact && <SessionPanelToggle onToggle={() => undefined} open={false} panel="inspector" />}
-    </>
-  );
 }
 
 const TOPBAR_STATES = {
@@ -289,6 +195,7 @@ function remoteSessionTopbar({
   toggleRail,
   railOpen,
   onViewChange,
+  terminalControl,
 }: Pick<
   RemoteSessionsWindowProps,
   | "activeSession"
@@ -297,6 +204,7 @@ function remoteSessionTopbar({
   | "topbarStatus"
   | "canOperateTerminal"
   | "onViewChange"
+  | "terminalControl"
 > & {
   computerChipOpen: boolean;
   entitlementPaused: boolean;
@@ -341,6 +249,7 @@ function remoteSessionTopbar({
         isRunning={activeSession.state === "running"}
         onToggleRail={toggleRail}
         railOpen={railOpen}
+        terminalControl={terminalControl}
       />
     ),
     overflow: isDrawer ? undefined : (
@@ -371,6 +280,9 @@ export function RemoteSessionsWindow({
   failedComputers,
   perComputerMore,
   overlay,
+  notice,
+  updateIndicator,
+  terminalControl,
   onViewChange,
   onNewSession,
   hostName,
@@ -424,6 +336,7 @@ export function RemoteSessionsWindow({
     toggleRail,
     railOpen,
     onViewChange,
+    terminalControl,
   });
 
   const sidebarNode = (
@@ -458,12 +371,14 @@ export function RemoteSessionsWindow({
           />
         )
       }
+      notice={notice}
       notifications={needsYouCount}
       overlay={overlay}
       scope={scope}
       sessionBadge={needsYouCount}
       title={activeSession.title}
       topbar={topbar}
+      updateIndicator={updateIndicator}
     >
       <div className="relative flex min-h-0 min-w-0 flex-1">
         <RemoteSessionsRail drawer={isDrawer} open={railOpen} onClose={() => setDrawerOpen(false)}>
