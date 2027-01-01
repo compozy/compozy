@@ -56,7 +56,10 @@ func newComputerPlacementCommand(deps commandDeps) *cobra.Command {
 			)
 			if err != nil {
 				if api, ok := errors.AsType[*daemonAPIError](err); ok && api.payload.Code == "no_eligible_computer" {
-					format, _ := resolveOutputFormat(cmd)
+					format, formatErr := resolveOutputFormat(cmd)
+					if formatErr != nil {
+						return formatErr
+					}
 					if format == OutputHuman {
 						var lines []string
 						for _, id := range slices.Sorted(maps.Keys(api.payload.Details)) {
@@ -89,7 +92,7 @@ func placementTable(p contract.ComputerPlacementResponse) string {
 	preferences := map[int]string{0: "Manual only", 25: "Less often", 50: "Normal", 100: "Prefer"}
 	states := map[string]string{
 		"selected":                   "Selected",
-		"available":                  "Available",
+		"available":                  cliAvailableValue,
 		"automatic_limit_reached":    "Full",
 		"cpu_busy":                   "High CPU load",
 		"memory_busy":                "Low memory",
