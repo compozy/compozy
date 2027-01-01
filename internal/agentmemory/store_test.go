@@ -1047,6 +1047,33 @@ func TestMemoryChangeUndo(t *testing.T) {
 			},
 		)
 	}
+	t.Run("Should restore the exact bytes of a rule removed by the operator", func(t *testing.T) {
+		t.Parallel()
+		s, _, _, _ := setup(t, false)
+		before, err := s.Read(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		removed, count, err := s.Remove(key, "Never publish")
+		if err != nil || count != 1 || strings.Contains(removed.Content, rule) {
+			t.Fatalf("remove rule = %d, %v", count, err)
+		}
+		history, err := s.Changes(key)
+		if err != nil || len(history) == 0 || !history[0].CanUndo || history[0].UndoReason != "" {
+			t.Fatalf("rule history = %+v, %v", history, err)
+		}
+		restored, err := s.Undo(key, history[0].ID)
+		if err != nil || restored.Content != before.Content || !strings.HasPrefix(restored.Content, rule) {
+			t.Fatalf("restored rule = %q, %v", restored.Content, err)
+		}
+	})
+	t.Run("Should distinguish questions and exclamations from statements without a model", func(t *testing.T) {
+		t.Parallel()
+		plan := equalNotes(candidates("Ship on Friday?\nShip on Friday!\nShip on Friday.\nShip on Friday\n"))
+		if len(plan.drops) != 1 || plan.drops[3] != 4 {
+			t.Fatalf("unexpected merges = %v", plan.drops)
+		}
+	})
 	t.Run("Should move both sources on edit and reverse both removal marks", func(t *testing.T) {
 		t.Parallel()
 		s, l, before, id := setup(t, false)

@@ -122,11 +122,6 @@ func (r *Record) reverse(current files, sources map[string][]Source) (files, err
 	if r.Undone || r.Kind == kindUndo {
 		return files{}, ErrAlreadyBack
 	}
-	for _, items := range [][]Fragment{r.Lines.Before, r.Lines.After, r.Archive.Before, r.Archive.After} {
-		if slices.ContainsFunc(items, func(item Fragment) bool { return IsRule(item.Text) }) {
-			return files{}, ErrRuleProtected
-		}
-	}
 	active, err := r.Lines.reverse(current.active)
 	if err != nil {
 		return files{}, err

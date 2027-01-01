@@ -60,7 +60,7 @@ func normalized(text string) string {
 	if strings.ContainsAny(value, "/@\\:`\"'“”") {
 		return value
 	}
-	return strings.ToLower(strings.TrimRight(value, ".!?"))
+	return strings.ToLower(strings.TrimSuffix(value, "."))
 }
 
 type mergePlan struct {

@@ -77,5 +77,5 @@ const memoryChangesSchema = `{
  "before":{"type":"array","items":{"type":"string"}},"after":{"type":"array","items":{"type":"string"}},
  "archive_before":{"type":"array","items":{"type":"string"}},"archive_after":{"type":"array","items":{"type":"string"}},
  "can_undo":{"type":"boolean"},"undone":{"type":"boolean"},
- "undo_reason":{"enum":["memory_changed_again","memory_already_back","agent_memory_budget_exceeded","agent_memory_rule_protected"]}
+ "undo_reason":{"enum":["memory_changed_again","memory_already_back","agent_memory_budget_exceeded"]}
  }}}}}`
