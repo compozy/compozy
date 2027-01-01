@@ -261,7 +261,10 @@ func newDaemonStopCommand(deps commandDeps) *cobra.Command {
 func newDaemonRestartCommand(deps commandDeps) *cobra.Command {
 	var opts restartOptions
 	cmd := &cobra.Command{
-		Use: "restart", Short: "Restart the local CompozyOS daemon", Args: cobra.MaximumNArgs(1),
+		Use:     "restart [schedule-id]",
+		Example: "# Output example\ncompozy daemon restart --dry-run\ncompozy daemon restart --status ID",
+		Short:   "Restart the local CompozyOS daemon",
+		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if opts.selected() || len(args) > 0 {
 				return opts.run(cmd, deps, args)
