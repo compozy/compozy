@@ -93,6 +93,7 @@ func (m *Manager) nextTurnProviderPoolForSession(target *Session) (ProviderPoolS
 // ProviderPoolChanged notifies the release gate that a provider's pool or route changed.
 // An empty providerID re-evaluates all registered pools.
 func (m *Manager) ProviderPoolChanged(providerID string) {
+	m.reselectLimitWaits()
 	m.evaluateQuotaPools(providerID, true)
 }
 
@@ -166,6 +167,9 @@ func (m *Manager) evaluateQuotaGateForEntry(
 	sessionID := entry.SessionID
 	if target != nil {
 		sessionID = target.ID
+	}
+	if limitSelectionPending(wait) {
+		return quotaGateHold
 	}
 	key := makeQuotaGateKey(wait.RouteID, wait.Provider, wait.Model)
 	var notBefore time.Time

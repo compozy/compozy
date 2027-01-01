@@ -202,7 +202,7 @@ export function checkChoiceLabel(choice: AutomationCheckChoice, locale = getLoca
   }
 }
 
-/** What the check reads, in one short text. An address shows its host only: a query can hold a key. */
+/** What the check reads, in one short text. An address hides its query, which can hold a key. */
 export function checkSubject(precheck: AutomationPrecheck): string {
   switch (automationCheckChoice(precheck)) {
     case "script":
@@ -213,7 +213,9 @@ export function checkSubject(precheck: AutomationPrecheck): string {
       return checkText(precheck, "tool_id") || precheck.kind;
     case "http": {
       const address = checkText(precheck, "url");
-      return URL.canParse(address) ? new URL(address).host : precheck.kind;
+      if (!URL.canParse(address)) return precheck.kind;
+      const { origin, pathname, search } = new URL(address);
+      return `${origin}${pathname === "/" ? "" : pathname}${search === "" ? "" : "?…"}`;
     }
     default:
       return precheck.kind;

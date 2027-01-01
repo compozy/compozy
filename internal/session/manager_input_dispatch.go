@@ -275,6 +275,7 @@ func (m *Manager) newQueuedInputPromptRequest(
 		turnSource:             TurnSourceUser,
 		meta:                   acp.PromptMeta{TurnSource: string(TurnSourceUser)},
 		runtime:                runtimeSelectionFromStore(entry.runtime),
+		runtimeSnapshot:        true,
 		skillInvocations:       append([]commandpkg.Invocation(nil), entry.skillInvocations...),
 		mentions:               cloneMentions(entry.mentions),
 		browserAnnotationsJSON: entry.browserAnnotationsJSON,

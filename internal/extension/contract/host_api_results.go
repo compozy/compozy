@@ -29,19 +29,20 @@ type SessionSummary struct {
 
 // SessionStatus is the detailed host-visible session status shape.
 type SessionStatus struct {
-	InstanceTeam *apicontract.AgentInstanceTeam    `json:"instance_team,omitempty"`
-	SessionID    string                            `json:"session_id"`
-	Name         string                            `json:"name,omitempty"`
-	Agent        string                            `json:"agent"`
-	Runtime      apicontract.SessionRuntimePayload `json:"runtime"`
-	WorkspaceID  string                            `json:"workspace_id,omitempty"`
-	Workspace    string                            `json:"workspace,omitempty"`
-	State        session.State                     `json:"state"`
-	ArchivedAt   *time.Time                        `json:"archived_at"`
-	StopReason   store.StopReason                  `json:"stop_reason,omitempty"`
-	StopDetail   string                            `json:"stop_detail,omitempty"`
-	CreatedAt    time.Time                         `json:"created_at"`
-	UpdatedAt    time.Time                         `json:"updated_at"`
+	LimitFallback *apicontract.LimitFallbackPayload `json:"limit_fallback,omitempty"`
+	InstanceTeam  *apicontract.AgentInstanceTeam    `json:"instance_team,omitempty"`
+	SessionID     string                            `json:"session_id"`
+	Name          string                            `json:"name,omitempty"`
+	Agent         string                            `json:"agent"`
+	Runtime       apicontract.SessionRuntimePayload `json:"runtime"`
+	WorkspaceID   string                            `json:"workspace_id,omitempty"`
+	Workspace     string                            `json:"workspace,omitempty"`
+	State         session.State                     `json:"state"`
+	ArchivedAt    *time.Time                        `json:"archived_at"`
+	StopReason    store.StopReason                  `json:"stop_reason,omitempty"`
+	StopDetail    string                            `json:"stop_detail,omitempty"`
+	CreatedAt     time.Time                         `json:"created_at"`
+	UpdatedAt     time.Time                         `json:"updated_at"`
 }
 
 // SessionUsage is the host-visible token aggregate for one session.

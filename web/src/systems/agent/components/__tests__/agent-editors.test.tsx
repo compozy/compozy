@@ -493,6 +493,35 @@ describe("Heartbeat", () => {
     expect(await screen.findByText("Done. It told you in its main chat.")).toBeTruthy();
   });
 
+  it.each([
+    [
+      "en",
+      "About Heartbeat",
+      "A heartbeat, also called a check-in, is one scheduled look that the agent takes by itself.",
+    ],
+    [
+      "pt-BR",
+      "Sobre o Heartbeat",
+      "Um heartbeat, também chamado de check-in, é uma verificação agendada que o agente faz por conta própria.",
+    ],
+  ] as const)(
+    "Should explain a heartbeat and a check-in beside the page title in %s",
+    async (locale, label, meaning) => {
+      serveHeartbeat(heartbeatPayload());
+      const user = userEvent.setup();
+      const previous = getLocalePreference();
+      setLocalePreference(locale);
+      try {
+        renderEditor(<AgentCheckInsEditor {...props()} />);
+        await user.click(await screen.findByRole("button", { name: label }));
+        expect((await screen.findAllByText(meaning)).length).toBeGreaterThan(0);
+      } finally {
+        cleanup();
+        setLocalePreference(previous);
+      }
+    }
+  );
+
   it("Should group today's quiet heartbeats as the daemon counts them", async () => {
     serveHeartbeat(heartbeatPayload());
     seedAgentInstanceMock([

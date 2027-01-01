@@ -210,6 +210,9 @@ func (m *Manager) recoverShutdownQuotaWaitSession(ctx context.Context, sessionID
 		m.unregisterQuotaGateSession(sessionID)
 		return "", nil
 	}
+	if !keepOnly && m.registerLimitWait(ctx, sessionID, wait, waits[0].ID, true) {
+		return "", nil
+	}
 	m.registerQuotaGateWait(sessionID, key, wait.WaitStartedAt, notBefore, keepOnly, true, entryIDs...)
 	if keepOnly {
 		return "", nil

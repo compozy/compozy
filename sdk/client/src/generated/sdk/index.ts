@@ -2775,6 +2775,8 @@ export type {
   JournalFacets,
   JournalPage,
   KindDescriptor,
+  LimitFallbackPayload,
+  LimitFallbackRoute,
   LinkRemoteData,
   LinkRemoteError,
   LinkRemoteErrors,

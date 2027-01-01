@@ -72,6 +72,9 @@ export { AgentStartingInstructions } from "./components/agent-editors/agent-star
 export { AgentWhatItDoesEditor } from "./components/agent-editors/agent-what-it-does-editor";
 export { AgentPermissionsEditor } from "./components/agent-editors/agent-permissions-editor";
 
+// Deliveries
+export { AgentDeliveriesPage } from "./components/agent-deliveries/agent-deliveries-page";
+
 // Adapters
 export {
   AgentSkillReviewApiError,

@@ -4,6 +4,9 @@ package client
 
 import "time"
 
+// SessionSearchTargetKind is a daemon API value.
+type SessionSearchTargetKind string
+
 // SessionSearchTargetMatch is a daemon API value.
 type SessionSearchTargetMatch struct {
 	SessionID    string                    `json:"session_id"`
@@ -109,6 +112,7 @@ type SessionState string
 
 // SessionStatusResponse is a daemon API value.
 type SessionStatusResponse struct {
+	LimitFallback       *LimitFallbackPayload            `json:"limit_fallback,omitempty"`
 	Diagnostics         []DiagnosticItem                 `json:"diagnostics,omitempty"`
 	ReplyWatches        []ReplyWatchPayload              `json:"reply_watches,omitempty"`
 	Queue               *SessionQueueSummaryPayload      `json:"queue,omitempty"`

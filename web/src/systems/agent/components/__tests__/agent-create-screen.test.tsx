@@ -1,6 +1,7 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -186,6 +187,36 @@ describe("AgentCreateScreen", () => {
     expect(screen.queryByTestId("agent-create-mode-advanced")).toBeNull();
     expect(screen.queryByTestId("agent-create-category-path")).toBeNull();
   });
+
+  it.each([
+    [
+      "en",
+      "About Always-on and On-demand",
+      "A heartbeat, also called a check-in, is one scheduled look that the agent takes by itself.",
+    ],
+    [
+      "pt-BR",
+      "Sobre Sempre ativo e Sob demanda",
+      "Um heartbeat, também chamado de check-in, é uma verificação agendada que o agente faz por conta própria.",
+    ],
+  ] as const)(
+    "Should explain a check-in and a heartbeat at the kind choice in %s",
+    async (locale, label, meaning) => {
+      const user = userEvent.setup();
+      const previous = getLocalePreference();
+      setLocalePreference(locale);
+      try {
+        renderScreen();
+        await user.click(screen.getByRole("button", { name: label }));
+        expect((await screen.findAllByText(text => text.includes(meaning))).length).toBeGreaterThan(
+          0
+        );
+      } finally {
+        cleanup();
+        setLocalePreference(previous);
+      }
+    }
+  );
 
   it("Should apply an everyday starter template without overwriting a custom name", async () => {
     const user = userEvent.setup();

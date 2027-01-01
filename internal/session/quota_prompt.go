@@ -21,6 +21,8 @@ const (
 		"Quota is available again. Check the present state of your work, then continue from where you stopped. " +
 		"Do not repeat completed steps."
 
+	quotaSwitchHeader = "The provider reached its limit. Check the current state of your work. " +
+		"Continue from the last completed step. Do not repeat completed steps."
 	// quotaContinueSyntheticReason identifies why a synthetic continue prompt was queued after quota wait.
 	quotaContinueSyntheticReason = "provider_quota_reopened"
 
@@ -77,6 +79,7 @@ func snapshotQuotaTurnInput(req promptRequest, message string) *quotaTurnInputSn
 		text:                   cmp.Or(req.authoredMessage, message),
 		authoredText:           cmp.Or(req.authoredMessage, message),
 		runtime:                runtime,
+		modelOverride:          req.modelOverride,
 		skillInvocations:       append([]commandpkg.Invocation(nil), req.skillInvocations...),
 		mentions:               cloneMentions(req.mentions),
 		browserAnnotationsJSON: req.browserAnnotationsJSON,
@@ -142,6 +145,9 @@ func (m *Manager) buildQuotaWaitInsert(
 	wait *store.SessionInputQuotaWait,
 ) (store.SessionInputQueueInsert, error) {
 	now := m.now().UTC()
+	if snap != nil && snap.modelOverride {
+		wait.ModelOverride = true
+	}
 	if wait.Mode == store.SessionInputQuotaWaitModeContinue {
 		return m.buildContinueQuotaWaitInsert(sessionID, generation, snap, wait, now)
 	}
@@ -163,9 +169,13 @@ func (m *Manager) buildContinueQuotaWaitInsert(
 	if err != nil {
 		return store.SessionInputQueueInsert{}, err
 	}
+	header, reason := quotaContinuePromptHeader, quotaContinueSyntheticReason
+	if wait.LimitFallback != nil {
+		header, reason = quotaSwitchHeader, InputHeldProviderLimit
+	}
 	metaJSON, err := json.Marshal(acp.PromptSyntheticMeta{
 		Kind:   store.ProviderQuotaResumeKind,
-		Reason: quotaContinueSyntheticReason,
+		Reason: reason,
 	})
 	if err != nil {
 		return store.SessionInputQueueInsert{}, err
@@ -181,7 +191,7 @@ func (m *Manager) buildContinueQuotaWaitInsert(
 		TurnID:            turnID,
 		Mode:              store.SessionInputQueueModeQueue,
 		Delivery:          store.SessionInputDeliveryAfterTurn,
-		Text:              quotaContinuePromptHeader,
+		Text:              header,
 		Runtime:           runtime,
 		OwnerKind:         store.SessionInputOwnerSynthetic,
 		SyntheticPrompt:   &store.SessionInputSyntheticPrompt{RunID: runID, Metadata: metaJSON},

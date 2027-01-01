@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
 )
@@ -60,6 +61,7 @@ func sessionStatusBundle(record SessionStatusRecord) outputBundle {
 				},
 				{Label: authoredContextUpdatedValue, Value: stringOrDash(humanTime(record.UpdatedAt))},
 			}, append(sessionStopLines(&record), derivationLines(record.Lineage, record.Derivation)...)...))
+			status = renderHumanBlocks(status, limitFallbackText(record.LimitFallback))
 			status = renderHumanBlocks(status, sessionReplyWatchesHuman(record.ReplyWatches))
 			for _, item := range record.Diagnostics {
 				status = renderHumanBlocks(status, item.Code+": "+authoredDiagnosticText(item.Code, item.Message))
@@ -71,6 +73,24 @@ func sessionStatusBundle(record SessionStatusRecord) outputBundle {
 		},
 		toon: func() (string, error) {
 			blocks := []string{sessionStatusToon(&record), sessionReplyWatchesToon(record.ReplyWatches)}
+			if change := record.LimitFallback; change != nil {
+				until := ""
+				if change.Until != nil {
+					until = change.Until.UTC().Format(time.RFC3339)
+				}
+				blocks = append(blocks, renderToonObject(
+					"limit_fallback",
+					[]string{"from_provider", "from_model", "to_provider", "to_model", "reason", "until"},
+					[]string{
+						change.From.Provider,
+						change.From.Model,
+						change.To.Provider,
+						change.To.Model,
+						change.Reason,
+						until,
+					},
+				))
+			}
 			for _, item := range record.Diagnostics {
 				blocks = append(
 					blocks,
@@ -289,4 +309,29 @@ func authoredLimitText(message, pattern string) string {
 		return message
 	}
 	return fmt.Sprintf(humanLabel(pattern), humanNumber(limit))
+}
+
+func limitFallbackText(change *contract.LimitFallbackPayload) string {
+	if change == nil {
+		return ""
+	}
+	if change.Until == nil {
+		return fmt.Sprintf(
+			humanLabel("Model: %s (%s)\nReason: %s reached its limit. The first turn after recovery uses %s."),
+			change.To.Model,
+			change.To.Provider,
+			change.From.Provider,
+			change.From.Model,
+		)
+	}
+	until := humanTime(*change.Until)
+	return fmt.Sprintf(
+		humanLabel("Model: %s (%s), until %s\nReason: %s reached its limit. The first turn after %s uses %s."),
+		change.To.Model,
+		change.To.Provider,
+		until,
+		change.From.Provider,
+		until,
+		change.From.Model,
+	)
 }

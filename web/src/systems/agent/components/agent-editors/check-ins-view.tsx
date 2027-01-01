@@ -1,4 +1,5 @@
 import { type Locale } from "@compozy/i18n";
+import * as agentMessages from "@compozy/i18n/messages/agent";
 import * as m from "@compozy/i18n/messages/agent_editors";
 import { useLocale } from "@compozy/i18n/react";
 /**
@@ -434,6 +435,10 @@ export function AgentCheckInsView({ agent, state, model, onAddToProject }: Agent
     <div className="@container/editor flex min-w-0 flex-col gap-6 py-2">
       <EditorHead
         agent={agent}
+        help={{
+          label: agentMessages.agent_about_heartbeat({}, { locale }),
+          text: agentMessages.agent_heartbeat_meaning({}, { locale }),
+        }}
         state={pose(model, state)}
         subtitle={
           paused
