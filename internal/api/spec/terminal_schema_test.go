@@ -18,8 +18,8 @@ func TestTerminalOpenAPISchemaContract(t *testing.T) {
 		t.Parallel()
 
 		want := frozenTerminalErrorCodes()
-		if len(want) != 32 {
-			t.Fatalf("frozen terminal error code count = %d, want 32", len(want))
+		if len(want) != 35 {
+			t.Fatalf("frozen terminal error code count = %d, want 35", len(want))
 		}
 		if got := contract.TerminalErrorCodeValues(); !slices.Equal(got, want) {
 			t.Fatalf("TerminalErrorCodeValues() = %v, want %v", got, want)
@@ -300,6 +300,9 @@ func TestTerminalOpenAPISchemaContract(t *testing.T) {
 
 func frozenTerminalErrorCodes() []string {
 	return []string{
+		"terminal_run_changed",
+		"terminal_running",
+		"run_again_unavailable",
 		"terminal_not_found",
 		"profile_selection_conflict",
 		"profile_session_conflict",
