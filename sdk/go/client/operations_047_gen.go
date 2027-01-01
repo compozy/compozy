@@ -21,9 +21,25 @@ func (c *Client) RunWorktreeExitAction(ctx context.Context, params RunWorktreeEx
 	return &out, nil
 }
 
+// ScheduleRestartParams carries the path, query, and header parameters.
+type ScheduleRestartParams struct {
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
 // ScheduleRestart Schedule a restart or update when idle
-func (c *Client) ScheduleRestart(ctx context.Context, body ScheduleRestartRequest) (*ScheduledRestartResponse, error) {
+func (c *Client) ScheduleRestart(ctx context.Context, params ScheduleRestartParams, body ScheduleRestartRequest) (*ScheduledRestartResponse, error) {
 	path := "/api/daemon/scheduled-restarts"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
 	var out ScheduledRestartResponse
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err

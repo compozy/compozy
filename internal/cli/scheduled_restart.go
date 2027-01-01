@@ -119,9 +119,9 @@ func (o restartOptions) run(cmd *cobra.Command, deps commandDeps, args []string)
 				impact,
 				impact.Items,
 				"Restart impact",
-				[]string{"Effect", "Session", "Item"},
+				[]string{"Effect", agentKernelSessionValue, "Item"},
 				"items",
-				[]string{"effect", "session_id", "label"},
+				[]string{"effect", "session_id", sessionLabelKey},
 				func(item contract.RestartImpactItem) []string {
 					values := row(item)
 					values[0] = humanLabel(string(item.Effect))
@@ -220,7 +220,7 @@ func waitForSchedule(
 ) (*contract.ScheduledRestart, error) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
-	for current.State == "waiting" || current.State == "asking" || current.State == "applying" {
+	for current.State == cliWaitingKey || current.State == "asking" || current.State == "applying" {
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
@@ -265,10 +265,26 @@ func printSchedule(cmd *cobra.Command, current *contract.ScheduledRestart) error
 					lines = append(lines, format.label(string(reason.Reason))+"  "+reason.Label)
 				}
 				if current.Failure != "" {
-					lines = append(lines, current.Failure)
+					lines = append(lines, scheduleFailureText(format, current.Failure))
 				}
 				return strings.Join(lines, "\n")
 			},
 		),
 	)
+}
+
+func scheduleFailureText(format OutputFormat, code string) string {
+	if format != OutputHuman {
+		return code
+	}
+	switch code {
+	case "preflight_failed":
+		return humanLabel("The replacement daemon failed its startup check.")
+	case "restart_failed":
+		return humanLabel("The daemon could not restart.")
+	case "update_failed":
+		return humanLabel("The update failed.")
+	default:
+		return humanLabel("The scheduled operation did not complete.")
+	}
 }

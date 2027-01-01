@@ -69,13 +69,25 @@ func (c *Client) AnswerComputerSetup(ctx context.Context, params AnswerComputerS
 
 // AnswerScheduledRestartParams carries the path, query, and header parameters.
 type AnswerScheduledRestartParams struct {
-	ID string `url:"id"`
+	ID          string  `url:"id"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
 }
 
 // AnswerScheduledRestart Answer a scheduled restart
 func (c *Client) AnswerScheduledRestart(ctx context.Context, params AnswerScheduledRestartParams, body ScheduledRestartAnswer) (*ScheduledRestartResponse, error) {
 	path := "/api/daemon/scheduled-restarts/{id}/answer"
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
 	var out ScheduledRestartResponse
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
@@ -427,22 +439,6 @@ func (c *Client) ArchiveSubagent(ctx context.Context, params ArchiveSubagentPara
 		path += "?" + query.Encode()
 	}
 	var out SubagentPayload
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ArchiveWorkspaceParams carries the path, query, and header parameters.
-type ArchiveWorkspaceParams struct {
-	ID string `url:"id"`
-}
-
-// ArchiveWorkspace archive a workspace without removing its data
-func (c *Client) ArchiveWorkspace(ctx context.Context, params ArchiveWorkspaceParams) (*WorkspaceResponse, error) {
-	path := "/api/workspaces/{id}/archive"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	var out WorkspaceResponse
 	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}

@@ -92,7 +92,9 @@ func (d *Daemon) runShutdownOperation(
 		worker.Stop()
 	}
 	drainErr := d.timeShutdownPhase(shutdownCtx, "close_admission", func() error {
-		return d.Drain(context.WithoutCancel(shutdownCtx))
+		// A committed restart already closed admission for this shutdown.
+		d.admission.Drain()
+		return nil
 	})
 	checkpointErr := d.timeShutdownPhase(shutdownCtx, "drain_and_checkpoint_sessions", func() error {
 		return d.prepareShutdownSessions(shutdownCtx, targets.sessions)

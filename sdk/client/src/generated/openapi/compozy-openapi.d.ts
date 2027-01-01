@@ -22946,6 +22946,9 @@ export interface components {
       kind: string;
       label: string;
       session_id?: string;
+      session_name?: string;
+      workspace_id?: string;
+      workspace_name?: string;
     };
     RestartProgress: {
       /** Format: int64 */
@@ -22980,6 +22983,9 @@ export interface components {
         | "terminal_typing"
         | "drain_active";
       session_id?: string;
+      session_name?: string;
+      workspace_id?: string;
+      workspace_name?: string;
     };
     ResultViewContract: {
       digest?: string;
@@ -23345,7 +23351,9 @@ export interface components {
       /** Format: date-time */
       ask_at: string;
       failure?: string;
+      hidden: components["schemas"]["RestartHidden"];
       id: string;
+      immediate: boolean;
       operation_id?: string;
       /** Format: date-time */
       requested_at: string;
@@ -50822,7 +50830,12 @@ export interface operations {
   };
   getRestartImpact: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
       header?: never;
       path?: never;
       cookie?: never;
@@ -50896,7 +50909,12 @@ export interface operations {
   };
   getOpenScheduledRestart: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
       header?: never;
       path?: never;
       cookie?: never;
@@ -50970,7 +50988,12 @@ export interface operations {
   };
   scheduleRestart: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
       header?: never;
       path?: never;
       cookie?: never;
@@ -51049,7 +51072,12 @@ export interface operations {
   };
   getScheduledRestart: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
       header?: never;
       path: {
         /** @description Scheduled restart ID */
@@ -51126,7 +51154,12 @@ export interface operations {
   };
   answerScheduledRestart: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
       header?: never;
       path: {
         /** @description Scheduled restart ID */

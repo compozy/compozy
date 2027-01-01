@@ -11082,6 +11082,9 @@ export type RestartImpactItem = {
   kind: string;
   label: string;
   session_id?: string;
+  session_name?: string;
+  workspace_id?: string;
+  workspace_name?: string;
 };
 
 export type RestartProgress = {
@@ -11114,6 +11117,9 @@ export type RestartWait = {
     | "terminal_typing"
     | "drain_active";
   session_id?: string;
+  session_name?: string;
+  workspace_id?: string;
+  workspace_name?: string;
 };
 
 export type ResultViewContract = {
@@ -11493,7 +11499,9 @@ export type ScheduledRestart = {
   action: "restart" | "update";
   ask_at: string;
   failure?: string;
+  hidden: RestartHidden;
   id: string;
+  immediate: boolean;
   operation_id?: string;
   requested_at: string;
   revision: number;
@@ -32277,7 +32285,16 @@ export type CaptureDaemonProfileResponse =
 export type GetRestartImpactData = {
   body?: never;
   path?: never;
-  query?: never;
+  query?: {
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
   url: "/api/daemon/restart-impact";
 };
 
@@ -32322,7 +32339,16 @@ export type GetRestartImpactResponse = GetRestartImpactResponses[keyof GetRestar
 export type GetOpenScheduledRestartData = {
   body?: never;
   path?: never;
-  query?: never;
+  query?: {
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
   url: "/api/daemon/scheduled-restarts";
 };
 
@@ -32372,7 +32398,16 @@ export type ScheduleRestartData = {
    */
   body: ScheduleRestartRequest;
   path?: never;
-  query?: never;
+  query?: {
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
   url: "/api/daemon/scheduled-restarts";
 };
 
@@ -32422,7 +32457,16 @@ export type GetScheduledRestartData = {
      */
     id: string;
   };
-  query?: never;
+  query?: {
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
   url: "/api/daemon/scheduled-restarts/{id}";
 };
 
@@ -32476,7 +32520,16 @@ export type AnswerScheduledRestartData = {
      */
     id: string;
   };
-  query?: never;
+  query?: {
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
   url: "/api/daemon/scheduled-restarts/{id}/answer";
 };
 
