@@ -54,7 +54,7 @@ export function MenubarRestartWait({
         render={
           <Button
             aria-label={label}
-            className="rounded-pill bg-fg/6 px-3 text-fg-2 hover:bg-fg/10"
+            className="rounded-pill bg-fg/6 px-3 text-fg-2 hover:bg-fg/10 aria-expanded:bg-fg/10"
             data-state={schedule.state}
             data-testid="os-menubar-restart-wait"
             id={RESTART_WAIT_CONTROL_ID}
