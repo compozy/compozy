@@ -3,12 +3,10 @@ import { ArrowUpRight, Target } from "@compozy/ui/icons";
 
 import { Button } from "@compozy/ui";
 
-import type { CompanionNeeds } from "@/systems/session/hooks/use-companion-needs";
-
 import { COMPANION_COPY } from "./companion-copy";
-import { useDraftCopy } from "./locale";
+import { useDraftCopy } from "./hooks/use-draft-copy";
 
-function GoalAsk() {
+export function GoalAsk() {
   const t = useDraftCopy(COMPANION_COPY);
   return (
     <div className="flex flex-col gap-2 rounded-md bg-card p-3 shadow-card">
@@ -29,16 +27,3 @@ function GoalAsk() {
     </div>
   );
 }
-
-const noop = () => undefined;
-
-/** Only the held row is filled: the section counts it and draws it with this card. */
-export const GOAL_NEEDS = {
-  held: [{ approval_id: "goal-copy" }],
-  suspicious: [],
-  heldKinds: [],
-  loading: false,
-  pendingCount: 1,
-  onRetry: noop,
-  renderHeld: () => <GoalAsk />,
-} as unknown as CompanionNeeds;

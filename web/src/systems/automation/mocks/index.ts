@@ -1,5 +1,14 @@
 export { handlers } from "./handlers";
 export {
+  automationTriggerTemplateFixtures,
+  discardedEventFixtures,
+  lateOrdersJob,
+  newIssueOffTrigger,
+  quietRun,
+  removedPricesTrigger,
+  replayedRun,
+} from "./check-fixtures";
+export {
   automationJobFixtures,
   automationRunFixtures,
   automationRunSkipFixtures,

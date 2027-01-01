@@ -5,11 +5,10 @@ import { ActivityLog, AgentAvatar, Disclosure, Pill } from "@compozy/ui";
 
 import { COMPANION_COPY } from "./companion-copy";
 import type { DayCardData } from "./day";
+import { DAY_CARD_ID } from "./day-card-id";
 import { DayGroups } from "./day-list";
-import { useDraftCopy } from "./locale";
+import { useDraftCopy } from "./hooks/use-draft-copy";
 import { ASSISTANT } from "./world";
-
-export const DAY_CARD_ID = "day-card";
 
 export function DayCard({ day, incomplete = false }: { day: DayCardData; incomplete?: boolean }) {
   const t = useDraftCopy(COMPANION_COPY);

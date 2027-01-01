@@ -14,6 +14,7 @@ func buildOperationRegistry() []OperationSpec {
 		registryRolesOperations(),
 		registryAutomationOperations(),
 		registryOnboardingOperations(),
+		registryAgentImportOperations(),
 		registryFirstTaskOperations(),
 		registryFilesystemOperations(),
 		accountOperations(),

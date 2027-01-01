@@ -8,8 +8,10 @@ import { SettingRow } from "@/systems/settings/components/setting-row";
 import { SettingsGroup } from "@/systems/settings/components/settings-group";
 
 import { AgentAvatar } from "../always-on-agents-shared/agent-avatar";
-import { useDraftCopy, type DraftLocale } from "../always-on-parity-shared/locale";
-import { ACTING, AppGlyph, appName, APPS, NUMBERS, type Grant, type Holder } from "./apps";
+import { useDraftCopy } from "../always-on-parity-shared/hooks/use-draft-copy";
+import type { DraftLocale } from "../always-on-parity-shared/locale";
+import { AppGlyph } from "./app-glyph";
+import { ACTING, appName, APPS, NUMBERS, type Grant, type Holder } from "./apps";
 import { DESKTOP_APPS_COPY, type Access } from "./copy";
 
 /** After Stop, the agent uses no app until the person sends it a new message. */

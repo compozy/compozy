@@ -14,7 +14,7 @@ import {
   dialogShellClass,
 } from "@compozy/ui";
 
-import { useDraftCopy } from "../always-on-parity-shared/locale";
+import { useDraftCopy } from "../always-on-parity-shared/hooks/use-draft-copy";
 import { MOVE_COPY } from "./copy";
 
 export function RestoreDialog({

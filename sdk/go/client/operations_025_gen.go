@@ -290,6 +290,28 @@ func (c *Client) ListAgentHeartbeatHistory(ctx context.Context, params ListAgent
 	return &out, nil
 }
 
+// ListAgentImportSourcesParams carries the path, query, and header parameters.
+type ListAgentImportSourcesParams struct {
+	Profile *string `url:"profile"`
+}
+
+// ListAgentImportSources List local agents available for import
+func (c *Client) ListAgentImportSources(ctx context.Context, params ListAgentImportSourcesParams) (*AgentImportSources, error) {
+	path := "/api/agent-imports/sources"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentImportSources
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListAgentInstanceAlwaysAskParams carries the path, query, and header parameters.
 type ListAgentInstanceAlwaysAskParams struct {
 	ID          string  `url:"id"`
@@ -424,12 +446,4 @@ func (c *Client) ListAgentInstanceDecisions(ctx context.Context, params ListAgen
 		return nil, err
 	}
 	return &out, nil
-}
-
-// ListAgentInstanceFollowUpsParams carries the path, query, and header parameters.
-type ListAgentInstanceFollowUpsParams struct {
-	ID          string  `url:"id"`
-	State       *string `url:"state"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
 }

@@ -13,6 +13,10 @@ import {
   useUpdateAutomationTrigger,
 } from "@/systems/automation/hooks/use-automation-actions";
 import {
+  useAutomationCheckTest,
+  useAutomationDiscarded,
+} from "@/systems/automation/hooks/use-automation-checks";
+import {
   useAcceptAutomationSuggestion,
   useDismissAutomationSuggestion,
 } from "@/systems/automation/hooks/use-automation-suggestion-actions";
@@ -48,6 +52,14 @@ vi.mock("@/systems/automation/adapters/automation-api", () => ({
   deleteAutomationTrigger: vi.fn(),
 }));
 
+vi.mock("@/systems/automation/adapters/automation-checks-api", () => ({
+  getAutomationRun: vi.fn(),
+  listAutomationDiscardedEvents: vi.fn(),
+  listAutomationTriggerTemplates: vi.fn(),
+  replayAutomationDiscardedEvent: vi.fn(),
+  testAutomationPrecheck: vi.fn(),
+}));
+
 vi.mock("@/systems/automation/adapters/automation-suggestions-api", () => ({
   acceptAutomationSuggestion: vi.fn(),
   dismissAutomationSuggestion: vi.fn(),
@@ -62,10 +74,25 @@ import {
   updateAutomationJob,
   updateAutomationTrigger,
 } from "@/systems/automation/adapters/automation-api";
+import { AutomationApiError } from "@/systems/automation/adapters/automation-api-error";
+import {
+  getAutomationRun,
+  listAutomationDiscardedEvents,
+  replayAutomationDiscardedEvent,
+  testAutomationPrecheck,
+} from "@/systems/automation/adapters/automation-checks-api";
 import {
   acceptAutomationSuggestion,
   dismissAutomationSuggestion,
 } from "@/systems/automation/adapters/automation-suggestions-api";
+import {
+  checkTestFixture,
+  discardedEventFixtures,
+  lateOrdersJob,
+  removedPricesTrigger,
+  replayedRun,
+} from "@/systems/automation/mocks/check-fixtures";
+import { rerunDeliveryTrigger } from "@/systems/automation/mocks/detail-fixtures";
 
 function createWrapper(queryClient: QueryClient) {
   return ({ children }: { children: ReactNode }) =>
@@ -464,5 +491,78 @@ describe("automation mutation hooks", () => {
     expect(invalidateSpy).toHaveBeenCalledWith({
       queryKey: ["computer", "local", "automation", "suggestions", "list", "all"],
     });
+  });
+
+  it("Should test a saved check without a change to a cached state (US-012)", async () => {
+    vi.mocked(testAutomationPrecheck).mockResolvedValue(checkTestFixture);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+    const check = lateOrdersJob.precheck ?? null;
+
+    const { result, rerender } = renderHook(
+      ({ saved }) =>
+        useAutomationCheckTest({ id: "late-orders", profile: "default", check: saved }),
+      { initialProps: { saved: check }, wrapper: createWrapper(queryClient) }
+    );
+    act(() => result.current.run());
+
+    await waitFor(() => expect(result.current.outcome?.kind).toBe("start"));
+    expect(invalidateSpy).not.toHaveBeenCalled();
+    expect(queryClient.getQueryCache().getAll()).toEqual([]);
+
+    // The result is for the check that was tested, not for the one that replaced it.
+    rerender({ saved: { kind: "http", with: { url: "https://status.example.com/late" } } });
+    expect(result.current.outcome).toBeNull();
+  });
+
+  it("Should replay a discarded event and read its automation again (US-013)", async () => {
+    vi.mocked(listAutomationDiscardedEvents).mockResolvedValue(discardedEventFixtures);
+    vi.mocked(getAutomationRun).mockResolvedValue(replayedRun);
+    vi.mocked(replayAutomationDiscardedEvent).mockResolvedValue(replayedRun);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+
+    const { result } = renderHook(
+      () => useAutomationDiscarded(removedPricesTrigger, [], { enabled: true }),
+      { wrapper: createWrapper(queryClient) }
+    );
+    // The run of an older event is not in the list of runs, so the hook reads it for the link.
+    await waitFor(() =>
+      expect(result.current?.rows.map(row => row.link?.id ?? null)).toEqual([null, "sess_replayed"])
+    );
+
+    act(() => result.current?.onRun("dsc_2"));
+
+    await waitFor(() =>
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: ["computer", "local", "automation", "triggers"],
+      })
+    );
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: ["computer", "local", "automation", "runs", "list"],
+    });
+    expect(vi.mocked(replayAutomationDiscardedEvent).mock.calls).toEqual([
+      ["dsc_2", removedPricesTrigger.profile_name],
+    ]);
+  });
+
+  it("Should hide discarded events without a filter or with an older CompozyOS", async () => {
+    vi.mocked(listAutomationDiscardedEvents).mockRejectedValue(
+      new AutomationApiError("not found", 404)
+    );
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const noFilter = { ...rerunDeliveryTrigger, filter: undefined };
+    const unfiltered = renderHook(() => useAutomationDiscarded(noFilter, [], { enabled: true }), {
+      wrapper: createWrapper(queryClient),
+    });
+    expect(unfiltered.result.current).toBeUndefined();
+    expect(listAutomationDiscardedEvents).not.toHaveBeenCalled();
+
+    const older = renderHook(
+      () => useAutomationDiscarded(removedPricesTrigger, [], { enabled: true }),
+      { wrapper: createWrapper(queryClient) }
+    );
+    await waitFor(() => expect(older.result.current).toBeUndefined());
+    expect(listAutomationDiscardedEvents).toHaveBeenCalledOnce();
   });
 });
