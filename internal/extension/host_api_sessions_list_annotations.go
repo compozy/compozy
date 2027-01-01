@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	apicontract "github.com/compozy/compozy/internal/api/contract"
@@ -163,12 +164,12 @@ func (h *HostAPIHandler) populateAnnotatedSessionFacts(
 	summary *extensioncontract.AnnotatedSessionSummary,
 ) error {
 	if err := h.populateSessionSummaryFacts(ctx, info, &summary.SessionSummary); err != nil {
-		return err
+		return fmt.Errorf("read summary facts for session %q: %w", info.ID, err)
 	}
 	if info.State == session.StateStopped && info.StopReason == store.StopShutdown && info.StopActor == "daemon" {
 		outcome, err := session.ReadShutdownOutcome(ctx, h.sessions, info.ID)
 		if err != nil {
-			return err
+			return fmt.Errorf("read shutdown outcome for session %q: %w", info.ID, err)
 		}
 		switch {
 		case outcome.Refusal != "":

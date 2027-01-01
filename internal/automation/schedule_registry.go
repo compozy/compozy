@@ -90,6 +90,12 @@ func (s *Scheduler) Update(ctx context.Context, job Job) (ScheduledJobState, err
 	}
 
 	registeredAt := s.now()
+	// An in-memory claim belongs to the worker until dispatch returns.
+	if s.store == nil && current.sameStartupFire(state) {
+		current.definition, current.state = normalized, state
+		s.registrations[normalized.ID] = current
+		return s.snapshotLocked(normalized.ID, &current), nil
+	}
 	if current.cancel != nil {
 		current.cancel()
 	}

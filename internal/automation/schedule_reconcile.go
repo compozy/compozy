@@ -73,6 +73,8 @@ func (s *Scheduler) reconcileInMemoryCursor(
 ) SchedulerState {
 	current := s.registrations[state.JobID]
 	if !current.bootAt.IsZero() && current.state.ScheduleHash == state.ScheduleHash {
+		current.state.CatchUpPolicy = state.CatchUpPolicy
+		current.state.MisfireGraceSeconds = state.MisfireGraceSeconds
 		return current.state
 	}
 	state.HeldForSignIn = !plan.register && signedOut

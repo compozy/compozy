@@ -101,7 +101,8 @@ func (m *Manager) recoverSpawnShutdownWakes(ctx context.Context, infos []*Info) 
 func (m *Manager) recoverSpawnShutdownWake(ctx context.Context, info *Info, parents map[string]bool) error {
 	current, err := m.StoredStatus(ctx, info.ID)
 	if err != nil || current.State != StateStopped || current.StopReason != store.StopShutdown ||
-		current.ArchivedAt != nil || current.StopSeq != info.StopSeq {
+		current.ArchivedAt != nil || current.Lineage == nil || !current.Lineage.NotifyCreator ||
+		current.Lineage.ParentSessionID != info.Lineage.ParentSessionID {
 		return err
 	}
 	outcome, err := ReadShutdownOutcome(ctx, m, info.ID)

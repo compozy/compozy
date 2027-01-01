@@ -637,6 +637,49 @@ func TestSchedulerDefersNextRunAfterFireLimit(t *testing.T) {
 
 func TestSchedulerReconcilesMissedRunsWithSkipPolicy(t *testing.T) {
 	t.Parallel()
+	t.Run("Should refresh the policy without dispatching an active in-memory startup fire twice", func(t *testing.T) {
+		t.Parallel()
+		now := time.Date(2026, 4, 10, 12, 0, 0, 0, time.UTC)
+		clock := clockwork.NewFakeClockAt(now)
+		dispatcher := newStubScheduleDispatcher()
+		dispatcher.blockNextDispatch()
+		scheduler := newTestScheduler(
+			t,
+			dispatcher,
+			WithSchedulerClock(clock),
+			WithSchedulerCatchUpPolicyResolver(func(_ context.Context, job Job) (SchedulerCatchUpPolicy, error) {
+				if job.Name == "renamed" {
+					return SchedulerCatchUpPolicyCoalesce, nil
+				}
+				return SchedulerCatchUpPolicySkipMissed, nil
+			}),
+		)
+		job := testJob(AutomationScopeGlobal, "original", "")
+		if _, err := scheduler.Register(t.Context(), job); err != nil {
+			t.Fatal(err)
+		}
+		clock.Advance(30 * time.Minute)
+		if err := scheduler.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		dispatcher.waitForDispatchCount(t, 1, 2*time.Second)
+		job.Name = "renamed"
+		state, err := scheduler.Update(t.Context(), job)
+		if err != nil || state.CatchUpPolicy != SchedulerCatchUpPolicyCoalesce {
+			t.Fatalf("updated policy = %+v, %v", state, err)
+		}
+		if err := dispatcher.contextSnapshot()[0].Err(); err != nil {
+			t.Fatalf("update canceled startup dispatch: %v", err)
+		}
+		dispatcher.releaseBlockedDispatch()
+		waitForTimers(t, clock, 1)
+		dispatcher.assertDispatchCount(t, 1)
+		state, err = scheduler.State(job.ID)
+		if err != nil || state.CatchUpPolicy != SchedulerCatchUpPolicyCoalesce || state.NextRun == nil ||
+			!state.NextRun.Equal(now.Add(time.Hour)) {
+			t.Fatalf("settled schedule = %+v, %v", state, err)
+		}
+	})
 	t.Run("Should stagger jobs at the ten minute restart boundary and dispatch each once", func(t *testing.T) {
 		t.Parallel()
 		now := time.Date(2026, 4, 10, 12, 0, 0, 0, time.UTC)

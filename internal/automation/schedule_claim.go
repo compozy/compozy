@@ -213,6 +213,10 @@ func (s *Scheduler) updateRegistrationState(jobID string, state SchedulerState) 
 	if registration.state.ScheduleHash != state.ScheduleHash {
 		return
 	}
+	if s.store == nil && !registration.bootAt.IsZero() {
+		state.CatchUpPolicy = registration.state.CatchUpPolicy
+		state.MisfireGraceSeconds = registration.state.MisfireGraceSeconds
+	}
 	registration.bootAt, registration.startAt = time.Time{}, time.Time{}
 	registration.state = state
 	s.registrations[jobID] = registration

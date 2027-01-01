@@ -238,10 +238,10 @@ func (m *Manager) restartInterruptionHold(
 	return !instance, false, err
 }
 
-func (m *Manager) restartTurnCanceled(ctx context.Context, id, turnID string) (bool, error) {
+func restartTurnCanceled(ctx context.Context, reader extensionSessionEventReader, id, turnID string) (bool, error) {
 	var before int64
 	for {
-		rows, err := m.Events(ctx, id, store.EventQuery{TurnID: turnID, Type: events.TranscriptMarkerCreated,
+		rows, err := reader.Events(ctx, id, store.EventQuery{TurnID: turnID, Type: events.TranscriptMarkerCreated,
 			Limit: 100, BeforeSequence: before})
 		if err != nil || len(rows) == 0 {
 			return false, err
@@ -294,18 +294,36 @@ func ReadShutdownOutcome(ctx context.Context, reader extensionSessionEventReader
 		return result, err
 	}
 	latest := rows[0]
-	switch {
-	case latest.Type == restartInterruptedEvent:
-		result.Pending = true
-	case latest.Sequence <= sequence:
-		return result, nil
-	case latest.Type == restartResumedEvent:
-		result.Continued = true
-	case latest.Type == restartSkippedEvent:
-		checkpoint, err := decodeRestartCheckpoint(latest)
+	if latest.Type == restartInterruptedEvent {
+		// Cancellation can persist the decision before interruption capture.
+		decisions, err := reader.Events(ctx, id, store.EventQuery{
+			TurnID: latest.TurnID, Types: []string{restartResumedEvent, restartSkippedEvent},
+			Limit: 1, Archive: store.EventArchiveUnarchived,
+		})
 		if err != nil {
 			return result, err
 		}
+		if len(decisions) == 0 {
+			canceled, err := restartTurnCanceled(ctx, reader, id, latest.TurnID)
+			result.Pending = !canceled
+			if canceled {
+				result.Refusal = "turn_canceled"
+			}
+			return result, err
+		}
+		latest = decisions[0]
+	} else if latest.Sequence <= sequence {
+		return result, nil
+	}
+	if latest.Type == restartResumedEvent {
+		result.Continued = true
+		return result, nil
+	}
+	checkpoint, err := decodeRestartCheckpoint(latest)
+	if err != nil {
+		return result, err
+	}
+	if checkpoint.Reason != "turn_completed" {
 		result.Refusal = checkpoint.Reason
 	}
 	return result, nil
