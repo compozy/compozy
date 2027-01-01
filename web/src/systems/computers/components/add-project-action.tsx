@@ -30,7 +30,7 @@ export function AddProjectAction({ state, subject, onAdd }: AddProjectActionProp
     );
   }
   return (
-    <Button className="shrink-0" onClick={onAdd} size="xs" type="button" variant="secondary">
+    <Button className="shrink-0" onClick={onAdd} size="xs" type="button" variant="outline">
       {state.status === "failed"
         ? m.computers_try_again({}, { locale })
         : m.computers_add_project({}, { locale })}

@@ -188,6 +188,7 @@ export function resolveAutoComputer(
       name,
       chosen: id === chosen.id,
       detail: id === "local" ? "4 of 12 agents" : "3 of 8 agents",
+      state: id === chosen.id ? "selected" : "available",
     })),
   };
 }

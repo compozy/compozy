@@ -31,16 +31,16 @@ export function useComputerProjects(
   const { addProject, stateOf } = useAddProject();
 
   const failure = local.error ?? remote.error;
-  const ready = local.data !== undefined && remote.data !== undefined;
+  const projects =
+    !failure && local.data && remote.data
+      ? computerProjectViews(local.data, remote.data, id => stateOf(computer.id, id))
+      : null;
   return {
     // Without a project here, there is nothing to add.
     available: connected && local.data?.length !== 0,
-    isLoading: !failure && !ready,
+    isLoading: !failure && !projects,
     error: failure?.message ?? null,
-    projects:
-      !failure && ready
-        ? computerProjectViews(local.data, remote.data, id => stateOf(computer.id, id))
-        : [],
+    projects: projects ?? [],
     onAdd: workspaceId => addProject(computer.id, workspaceId),
     onRetryRead: () => {
       void local.refetch();
