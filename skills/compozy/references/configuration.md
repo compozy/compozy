@@ -316,11 +316,23 @@ candidate set is limited to ignored, untracked files matched by those pathspecs.
 merge each field independently. `worktrees.*` applies live to later creation, removal and discovery
 without moving existing paths or changing an accepted creation.
 
-`worktrees.clone_child_checkouts` (boolean, default `true`) lets child checkouts that start from the
-caller's commit, such as `own` Swarm members, share unchanged files with the caller's checkout. It
-applies to later creations only. Set it to `false` for a full Git checkout. An older daemon rejects a
-config file that contains this key: unset it in every scope before a downgrade. Read
-`references/worktrees.md` for supported filesystems and the log event.
+`worktrees.clone_checkouts` (boolean, default `true`) lets each new worktree share unchanged files with an
+existing checkout. It applies live to later creations only. Set it to `false` for a full Git checkout. Use
+the user or workspace scope. Creation reads the profile scopes only for a session that arrives from
+another computer and for a fork of that session. Read `references/worktrees.md` for conditions and the log event.
+
+`worktrees.clone_child_checkouts` is the older name, with the same effect on every worktree. A saved file can
+keep it, without a removal release. `compozy config get|set|unset` and `compozy__config_get`,
+`compozy__config_set` and `compozy__config_unset` accept it until v0.10.0. Use the new name in new work. In one
+file, the new name wins. `set` writes the new name and removes the older one. `unset` removes both.
+
+An older daemon rejects a file that contains `clone_checkouts`. Before a downgrade, unset it in each file:
+
+    compozy config unset worktrees.clone_checkouts --scope user
+    compozy config unset worktrees.clone_checkouts --scope workspace
+    compozy --profile <name> config unset worktrees.clone_checkouts --scope profile
+
+No command writes `<workspace>/.compozy/profiles/<name>/config.toml`. Remove the key there in an editor.
 
 Teardown runs after `worktree.pre_remove` approval and before managed checkout removal, with the
 setup environment. Failure or timeout emits a redacted `worktree.teardown_failed` event and removal

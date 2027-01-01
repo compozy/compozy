@@ -1,3 +1,29 @@
+## Copy-on-write checkouts for every new worktree (`worktree-cow-checkouts`) — 2027-01-01
+
+- **Behavior.** Every worktree that CompozyOS creates can share the disk blocks of unchanged files with an existing checkout of the
+  repository. This extends `swarm-cow-checkouts`, which covered `caller_head` children only. CompozyOS selects the nearest checkout. A
+  `caller_head` child keeps the caller's checkout. Paths, content and modes equal plain Git, and all shared files get the start time of the checkout.
+  Any condition that prevents sharing leads to plain Git, not to an error. Adopted and existing worktrees do not change.
+- **User state (SD-013).** No SQLite, layout or workspace file change. The selected checkout is not stored. A saved
+  `worktrees.clone_child_checkouts` loads as `worktrees.clone_checkouts`, without a removal release, and the file is not rewritten.
+- **Public surfaces.** New live config key `worktrees.clone_checkouts` (boolean, default `true`). `compozy config get`, `set` and `unset` accept the
+  older name until v0.10.0 and warn on stderr. No verb, flag, route, DTO or creation error changes.
+  An older daemon rejects a file with the new key. The release note and the Worktree configuration page give the `unset` commands.
+- **Native tools.** `compozy__config_get`, `compozy__config_set` and `compozy__config_unset` accept the new key, and the older name until v0.10.0.
+  No tool ID or schema changes. The shim records are in `internal/retired/shims.go`.
+- **Extensibility and hooks.** A child session that an extension creates gets the behavior for every base. The host API, manifests, SDKs, MCP,
+  CompozyOS hooks and worktree events do not change. The Git `post-checkout` hook runs once and can receive `GIT_DIR` for every worktree.
+- **Observability.** The INFO event `worktree checkout ready` replaces `worktree child checkout ready` and covers each creation.
+  It reports `method`, then the source and file counts, or `reason`.
+- **Workspace isolation.** The shared checkout can belong to another session, profile or extension of the same repository.
+  CompozyOS reads only tracked paths of the target commit, and accepts only bytes that equal a blob of that commit. The creator can already read
+  that blob through Git. Local edits, untracked files, ignored files and extended attributes never reach a ready worktree.
+  Accepted risk: a daemon stop can leave up to 4 files with local edits in the kept, locked folder of an extension child.
+- **Cancellation.** Rollback keeps a new branch that another checkout has, and records an incomplete rollback.
+- **Web, docs, skill and QA.** No Web change. Both site locales and the official `worktrees.md`, `configuration.md` and `swarm.md` references
+  describe the behavior. `MS-worktree-config-bootstrap`, `RT-worktree-reconcile-branch-safety` and `ET-swarm` contain the QA-001 walk, which is pending.
+  Linux reflink and repositories above 50,000 files were not measured.
+
 ## Antigravity launch and quota through the provider proxy — 2026-12-31
 
 - **Behavior.** A routed `agy` session starts as `agy acp --gemini-dir <dir>`. The CLI refuses the flag before `acp`.

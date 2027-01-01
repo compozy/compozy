@@ -115,6 +115,24 @@ Use an isolated lab with two managed worktrees and a user that is not root.
 5. Remove all permissions from one folder of `$COMPOZY_HOME/browser/profiles-v2` and restart. Expect a ready
    daemon, one WARN event `Cannot clean all Chromium profile locks.` and a browser that opens in another profile.
 
+## Interrupted creation with shared files
+
+QA impact 2027-01-01 (`worktree-cow-checkouts`, QA-001): every new worktree can share files, so a stop can interrupt an
+ordinary creation after shared files exist. **This walk is pending.** No step below has a result.
+
+Use macOS with APFS, an isolated lab and a repository with at least 25,000 tracked files. Leave
+`worktrees.clone_checkouts` at `true`.
+
+1. Record `git worktree list --porcelain`, the branches and the `git status --porcelain` of each checkout.
+2. Run `compozy worktree create`. Wait until the new folder shows `locked initializing` and contains files.
+3. Record the worktree ID, the lock and the private size of some files. Expect a private size near zero. Do not use `du`.
+4. Kill the lab daemon process. If the creation completed first, repeat with a new name.
+5. Read the log. Expect no `worktree checkout ready` event for this ID.
+6. Restart the lab daemon. Expect the folder, the new branch and the Git registration to be gone.
+7. Repeat step 1. Expect no change in the other checkouts and branches.
+
+This policy is for ordinary worktrees. An extension child keeps changed files, as the next section describes.
+
 ## Interrupted shared child checkout
 
 The 2026-12-21 result describes the earlier rollback policy. The current recovery steps require a new walk.
