@@ -540,7 +540,7 @@ func TestUpdateErrorLanguage(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		err := updateRecoveryError("pending", "Runtime update recovery failed.", true)
 		if got, ok := renderHumanExecutionError(err); !ok || !strings.Contains(got, "pending Execute") ||
-			!strings.Contains(got, "compozy daemon stop && compozy daemon start") {
+			!strings.Contains(got, "compozy daemon restart") {
 			t.Fatalf("restart hint = %q", got)
 		}
 	})
@@ -1284,7 +1284,7 @@ func TestRecoveredUpdateOutcome(t *testing.T) {
 		wantErr     bool
 	}{
 		{name: "Should report the successful recovering executor", phase: compozyupdate.PhaseFinalized, restarted: true, wantStatus: compozyupdate.StatusUpdated, wantMessage: "no manual daemon restart"},
-		{name: "Should report recovery failure and manual restart", phase: compozyupdate.PhaseFailed, wantStatus: compozyupdate.StatusFailed, wantMessage: "compozy daemon stop && compozy daemon start", wantErr: true},
+		{name: "Should report recovery failure and manual restart", phase: compozyupdate.PhaseFailed, wantStatus: compozyupdate.StatusFailed, wantMessage: "compozy daemon restart", wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -1578,7 +1578,7 @@ func TestFencedUpdateCommand(t *testing.T) {
 				t.Fatal(err)
 			}
 			if record.Status != compozyupdate.StatusFailed ||
-				!strings.Contains(record.Runtime.Message, "compozy daemon stop && compozy daemon start") {
+				!strings.Contains(record.Runtime.Message, "compozy daemon restart") {
 				t.Fatalf("recovered output = %#v", record)
 			}
 		})

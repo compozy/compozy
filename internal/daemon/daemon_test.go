@@ -2549,21 +2549,35 @@ func TestDaemonShutdownOperation(t *testing.T) {
 
 	// Invariant: the session manager learns that shutdown began before admission closes or anything
 	// drains, so no provider start or automatic recovery can slip in. Owner: daemon shutdown.
-	t.Run("Should mark session shutdown before admission closes", func(t *testing.T) {
-		t.Parallel()
-		d, err := New(WithHomePaths(testHomePaths(t)), WithLogger(discardLogger()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		manager := &beginRecordingSessionManager{fakeSessionManager: &fakeSessionManager{}, draining: d.IsDraining}
-		d.sessions = manager
-		if err := d.Shutdown(testutil.Context(t)); err != nil {
-			t.Fatalf("Shutdown() error = %v", err)
-		}
-		if len(manager.begins) != 1 || manager.begins[0] != (shutdownBegin{}) {
-			t.Fatalf("BeginDaemonShutdown calls = %+v, want one non-restart call before draining", manager.begins)
-		}
-	})
+	for _, tc := range []struct {
+		name         string
+		operatorStop bool
+		wantRestart  bool
+	}{
+		{name: "Should mark session shutdown before admission closes", wantRestart: true},
+		{name: "Should mark an explicit stop before admission closes", operatorStop: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d, err := New(WithHomePaths(testHomePaths(t)), WithLogger(discardLogger()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			d.operatorStop = tc.operatorStop
+			manager := &beginRecordingSessionManager{fakeSessionManager: &fakeSessionManager{}, draining: d.IsDraining}
+			d.sessions = manager
+			if err := d.Shutdown(testutil.Context(t)); err != nil {
+				t.Fatalf("Shutdown() error = %v", err)
+			}
+			if len(manager.begins) != 1 || manager.begins[0] != (shutdownBegin{restart: tc.wantRestart}) {
+				t.Fatalf(
+					"BeginDaemonShutdown calls = %+v, want one call with restart=%t before draining",
+					manager.begins,
+					tc.wantRestart,
+				)
+			}
+		})
+	}
 
 	// Invariant: the stdio MCP pool outlives every session stop, so the teardown never fails an
 	// in-flight tool call itself. Owner: daemon shutdown; canonical shutdown suite.

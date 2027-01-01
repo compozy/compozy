@@ -106,6 +106,8 @@ Use a disposable daemon with a running turn and a timer monitor.
 3. Fail the stop signal. End the daemon externally. Verify that the failed request does not prevent continuation.
 4. Start after 24 hours. Verify `session.restart_skipped` with reason `interruption_expired`.
 5. Force three unclean boots in five minutes. Verify one bell notice, no final skip and no automatic prompt.
+   Repeat the crash within that window. Verify that the bell still shows one notice.
+   Let an interrupted Loop lease expire. Verify that the node stays unpaused and no retry starts until a healthy boot.
 6. Send input to one paused session. Verify that another pending turn continues on a healthy restart within 24 hours.
 7. Force exit during a planned restart. Verify that the helper removes stale discovery only after the original process releases the lock.
 

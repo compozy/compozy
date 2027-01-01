@@ -3220,7 +3220,7 @@
     "Operation %s has a live executor (pid %d via %s). Not canceled.": "A operação %s ainda está em execução (PID %d em %s). Ela não foi cancelada.",
     "Updated CompozyOS runtime to %s and restarted the daemon.": "O runtime do CompozyOS foi atualizado para a versão %s e o daemon foi reiniciado.",
     "A runtime update is already in progress (holder pid %d). Retry after it completes.": "Já há uma atualização do runtime em andamento (PID %d). Tente novamente quando ela terminar.",
-    " Run `compozy daemon stop && compozy daemon start` to restart the installed runtime.": " Execute `compozy daemon stop && compozy daemon start` para reiniciar o runtime instalado.",
+    " Run `compozy daemon restart` to restart the installed runtime.": " Execute `compozy daemon restart` para reiniciar o runtime instalado.",
     "No update operation is active.": "Não há nenhuma atualização em andamento.",
     "Canceled dormant update operation; the update channel is free.": "A atualização inativa foi cancelada. O canal de atualização está livre.",
     "The update operation has reached an irreversible installation phase and was not canceled.": "A instalação chegou a uma etapa irreversível. A atualização não foi cancelada.",
