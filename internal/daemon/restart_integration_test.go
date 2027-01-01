@@ -1134,7 +1134,9 @@ func continueRestartLabTurn(t *testing.T, d *Daemon, root, phase string) {
 	if phase == "repair" {
 		report := awaitRestartLabReport(t, d, phase)
 		verifyRestartLabPublicState(t, d, report)
-		if info.Restart.Reason != "directory_missing" || info.Restart.CanContinue {
+		if info.Restart.Reason != "directory_missing" || info.Restart.CanContinue ||
+			info.Restart.MissingPath != filepath.Join(root, "project", "target") ||
+			report[1].Restart == nil || report[1].Restart.MissingPath != info.Restart.MissingPath {
 			t.Fatalf("missing directory = %+v", info.Restart)
 		}
 		scope := toolspkg.Scope{Operator: true, WorkspaceID: info.WorkspaceID, ProfileID: info.ProfileID}

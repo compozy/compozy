@@ -139,7 +139,7 @@ func (m *Manager) deliverSessionChange(ctx context.Context, reader SessionChange
 func sessionChangeSnapshot(info *session.Info, revision int64, deleted bool) contract.SessionChangedNotification {
 	frame := contract.SessionChangedNotification{
 		SessionID:   info.ID,
-		Restart:     info.Restart,
+		Restart:     info.Restart.WithoutPath(),
 		WorkspaceID: info.WorkspaceID,
 		Revision:    revision,
 		Activity:    sessionActivityIdle,

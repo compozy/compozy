@@ -58,6 +58,7 @@ type RestartState string
 type RestartStatus struct {
 	State          RestartState `json:"state"`
 	Reason         string       `json:"reason,omitempty"`
+	MissingPath    string       `json:"missing_path,omitempty"`
 	InterruptionID string       `json:"interruption_id,omitempty"`
 	RestartID      string       `json:"restart_id,omitempty"`
 	TurnID         string       `json:"turn_id,omitempty"`
