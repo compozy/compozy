@@ -21,15 +21,17 @@ const (
 )
 
 type RestartNoteItem struct {
-	Kind    RestartNoteKind          `json:"kind"`
-	ID      string                   `json:"id,omitempty"`
-	Run     int                      `json:"run,omitempty"`
-	Process *sessionprocess.Survivor `json:"process,omitempty"`
+	Monitors []string                 `json:"monitors,omitempty"`
+	Kind     RestartNoteKind          `json:"kind"`
+	ID       string                   `json:"id,omitempty"`
+	Run      int                      `json:"run,omitempty"`
+	Process  *sessionprocess.Survivor `json:"process,omitempty"`
 }
 
 type RestartNote struct {
-	At    time.Time         `json:"at"`
-	Items []RestartNoteItem `json:"items"`
+	Terminals []RestartNoteItem `json:"terminals,omitempty"`
+	At        time.Time         `json:"at"`
+	Items     []RestartNoteItem `json:"items"`
 }
 
 type RestartNoteResolver func(context.Context, RestartNoteItem) (string, error)
@@ -42,7 +44,7 @@ func BuildRestartNote(ctx context.Context, notes []RestartNote, resolve RestartN
 	var out strings.Builder
 	for _, note := range notes {
 		first := true
-		for _, item := range note.Items {
+		for _, item := range slices.Concat(note.Terminals, note.Items) {
 			line, err := resolve(ctx, item)
 			if err != nil {
 				return "", err
@@ -54,7 +56,11 @@ func BuildRestartNote(ctx context.Context, notes []RestartNote, resolve RestartN
 				out.WriteString(restartNoteHeader)
 			}
 			if first {
-				fmt.Fprintf(&out, "\nCompozyOS restarted at %s. These items of this session changed:", note.At.UTC().Format(time.RFC3339))
+				fmt.Fprintf(
+					&out,
+					"\nCompozyOS restarted at %s. These items of this session changed:",
+					note.At.UTC().Format(time.RFC3339),
+				)
 				first = false
 			}
 			out.WriteString("\n- ")

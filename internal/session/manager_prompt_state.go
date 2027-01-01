@@ -11,19 +11,21 @@ import (
 )
 
 type promptTurnDispatchState struct {
-	checkpoint       *turnCheckpoint
-	reportMessageIDs []string
-	reportBlock      string
-	session          *Session
-	turnID           string
-	runID            string
-	loopRunID        string
-	generation       int64
-	turnSource       TurnSource
-	inputClass       string
-	userMessage      string
-	messageSeq       int
-	turnEnded        bool
+	checkpoint           *turnCheckpoint
+	reportMessageIDs     []string
+	reportBlock          string
+	restartNotesAttached bool
+	restartNoteBlock     string
+	session              *Session
+	turnID               string
+	runID                string
+	loopRunID            string
+	generation           int64
+	turnSource           TurnSource
+	inputClass           string
+	userMessage          string
+	messageSeq           int
+	turnEnded            bool
 	// stopReason is the provider stop reason of the turn's terminal done event.
 	stopReason acp.PromptStopReason
 	// failed records that the turn's terminal event was an error.

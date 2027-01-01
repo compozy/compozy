@@ -143,6 +143,11 @@ func (g *SessionRepo) EndTerminalRuns(
 		g.repoBase,
 		"globaldb.EndTerminalRuns",
 		func(ctx context.Context, q *sqlcgen.Queries) ([]terminal.RunRef, error) {
+			if err := q.StageTerminalRestartNotes(ctx, sqlcgen.StageTerminalRestartNotesParams{
+				Stamp: store.FormatTimestamp(at), InstanceID: instance,
+			}); err != nil {
+				return nil, fmt.Errorf("store: capture terminal restart notes: %w", err)
+			}
 			rows, err := q.EndTerminalRuns(
 				ctx,
 				sqlcgen.EndTerminalRunsParams{

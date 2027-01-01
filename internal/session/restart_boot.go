@@ -3,10 +3,13 @@ package session
 import (
 	"context"
 	"time"
+
+	"github.com/compozy/compozy/internal/sessionprocess"
 )
 
 // Boot sets this policy before repair. A delayed recovery still uses the boot time.
 type restartBootPolicy struct {
+	processes      *sessionprocess.Service
 	id             string
 	at             time.Time
 	crashAt        time.Time
