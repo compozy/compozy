@@ -10,6 +10,42 @@ import (
 	"strings"
 )
 
+// GetProfile Get a profile
+func (c *Client) GetProfile(ctx context.Context, params GetProfileParams) (*Profile, error) {
+	path := "/api/profiles/{name}"
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	var out Profile
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetProfileSelectionsParams carries the path, query, and header parameters.
+type GetProfileSelectionsParams struct {
+	Scope *string `url:"scope"`
+}
+
+// GetProfileSelectionsFrame preserves each response payload; select its variant using the event name or HTTP status.
+type GetProfileSelectionsFrame struct {
+	Raw        json.RawMessage
+	StatusCode int `json:"-"`
+}
+
+var _ json.Unmarshaler = (*GetProfileSelectionsFrame)(nil)
+
+var _ json.Marshaler = GetProfileSelectionsFrame{}
+
+// UnmarshalJSON retains the complete event payload.
+func (f *GetProfileSelectionsFrame) UnmarshalJSON(data []byte) error {
+	return json.Unmarshal(data, &f.Raw)
+}
+
+// MarshalJSON returns the original event payload.
+func (f GetProfileSelectionsFrame) MarshalJSON() ([]byte, error) {
+	return json.Marshal(f.Raw)
+}
+
 func (f *GetProfileSelectionsFrame) setResponseStatus(status int) {
 	f.StatusCode = status
 }
@@ -381,54 +417,4 @@ type GetSessionChangePatchesParams struct {
 	Reveal      *bool     `url:"reveal"`
 	Profile     *string   `url:"profile"`
 	AllProfiles *bool     `url:"all_profiles"`
-}
-
-// GetSessionChangePatches Read session changes
-func (c *Client) GetSessionChangePatches(ctx context.Context, params GetSessionChangePatchesParams) (*SessionChangePatchesResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/changes/patches"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Scope != nil {
-		query.Set("scope", *params.Scope)
-	}
-	if params.Base != nil {
-		query.Set("base", *params.Base)
-	}
-	query.Set("revision", params.Revision)
-	for _, value := range params.Path {
-		query.Add("path", value)
-	}
-	if params.OldPath != nil {
-		for _, value := range *params.OldPath {
-			query.Add("old_path", value)
-		}
-	}
-	if params.Reveal != nil {
-		query.Set("reveal", strconv.FormatBool(*params.Reveal))
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionChangePatchesResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetSessionChangesParams carries the path, query, and header parameters.
-type GetSessionChangesParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Scope       *string `url:"scope"`
-	Base        *string `url:"base"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
 }

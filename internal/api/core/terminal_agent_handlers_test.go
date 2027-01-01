@@ -461,6 +461,60 @@ func TestTerminalContextIsOptIn(t *testing.T) {
 }
 
 // A released Web client already asks for context. That request must not change its exit schema.
+func TestTerminalRunProjection(t *testing.T) {
+	t.Parallel()
+	const base = "/api/workspaces/workspace-a/terminals"
+	info := terminalpkg.Info{
+		ID:        "term-a",
+		WS:        "workspace-a",
+		ProfileID: store.DefaultProfileID,
+		Run:       2,
+		State:     "exited",
+		Ended:     &terminalpkg.Ended{Reason: "daemon_restarted", Output: "saved"},
+	}
+	for _, path := range []string{base, base + "/term-a", base + "/term-a/read", "/api/terminals?all_workspaces=true"} {
+		t.Run("Should hide ended records from released clients on "+path, func(t *testing.T) {
+			t.Parallel()
+			router := terminalProjectionRouter(&terminalContextManagerStub{info: info})
+			for _, query := range []string{"", "include_context=true&include_cleanup=true", "include_run=true", "include_run=false"} {
+				request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, http.NoBody)
+				if request.URL.RawQuery != "" {
+					request.URL.RawQuery += "&"
+				}
+				request.URL.RawQuery += query
+				response := httptest.NewRecorder()
+				router.ServeHTTP(response, request)
+				visible := query == "include_run=true"
+				status := http.StatusOK
+				if !visible && strings.Contains(path, "term-a") {
+					status = http.StatusNotFound
+				}
+				body := response.Body.String()
+				if response.Code != status || strings.Contains(body, `"term-a"`) != visible ||
+					strings.Contains(body, `"run":2`) != visible ||
+					strings.Contains(body, `"ended"`) != visible {
+					t.Fatalf("query %s: %d %s", query, response.Code, body)
+				}
+			}
+		})
+	}
+	// UT-011. Both handlers must reject an old client before the handle receives the request.
+	for route, body := range map[string]string{"wait": `{"until":"exit"}`, "signal": `{"signal":"TERM"}`} {
+		t.Run("Should refuse an old "+route+" after a relaunch", func(t *testing.T) {
+			t.Parallel()
+			manager := &terminalContextManagerStub{info: terminalpkg.Info{Run: 2, ProfileID: store.DefaultProfileID}}
+			response := httptest.NewRecorder()
+			terminalProjectionRouter(
+				manager,
+			).ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodPost, base+"/term-a/"+route, strings.NewReader(body)))
+			assertTerminalResponseCode(t, response, http.StatusConflict, "terminal_run_changed")
+			if manager.wait.Until != "" {
+				t.Fatal("wait reached the next run")
+			}
+		})
+	}
+}
+
 func TestTerminalCleanupIsOptIn(t *testing.T) {
 	t.Parallel()
 	const root = "/api/workspaces/workspace-a/terminals"
@@ -548,6 +602,7 @@ func terminalProjectionRouter(manager *terminalContextManagerStub) *gin.Engine {
 	group.DELETE("/:id", handlers.DeleteTerminal)
 	group.GET("/:id/read", handlers.ReadTerminal)
 	group.POST("/:id/wait", handlers.WaitTerminal)
+	group.POST("/:id/signal", handlers.SignalTerminal)
 	return router
 }
 
@@ -597,7 +652,13 @@ func (m *terminalContextManagerStub) Handle(
 	context.Context, string, string, terminalpkg.ID,
 ) (terminalpkg.Handle, error) {
 	return &terminalContextHandleStub{
-		info: m.info, screenResult: &terminalpkg.ReadResult{Content: "term-a", InputPending: true},
+		info: m.info,
+		screenResult: &terminalpkg.ReadResult{
+			Run:          m.info.Run,
+			Ended:        m.info.Ended != nil,
+			Content:      "term-a",
+			InputPending: true,
+		},
 		manager: m,
 	}, nil
 }

@@ -1548,6 +1548,13 @@
             "resource": "sessions",
             "app_access": "denied"
         },
+        "dismissTerminalRecord": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.dismissTerminalRecord({ path: { \"workspace_id\": \"workspace_id\", \"id\": \"id\" }, query: { \"run\": 1 } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nerr = c.DismissTerminalRecord(ctx, client.DismissTerminalRecordParams{WorkspaceID: \"workspace_id\", ID: \"id\", Run: 1})\nif err != nil { return err }",
+            "kind": "json",
+            "resource": "workspaces",
+            "app_access": "denied"
+        },
         "dismissWorktree": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.worktrees.dismissWorktree({ path: { \"workspace_id\": \"workspace_id\", \"worktree_id\": \"worktree_id\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.DismissWorktree(ctx, client.DismissWorktreeParams{WorkspaceID: \"workspace_id\", WorktreeID: \"worktree_id\"})\nif err != nil { return err }\nfmt.Println(result)",
@@ -4990,6 +4997,13 @@
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.RunSessionComponentAction(ctx, client.RunSessionComponentActionParams{SessionID: \"session_id\", BlockID: \"block_id\", ActionID: \"action_id\"}, client.RunSessionComponentActionRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "sessions",
+            "app_access": "denied"
+        },
+        "runTerminalAgain": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.runTerminalAgain({ path: { \"workspace_id\": \"workspace_id\", \"id\": \"id\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.RunTerminalAgain(ctx, client.RunTerminalAgainParams{WorkspaceID: \"workspace_id\", ID: \"id\"}, client.TerminalRunAgainRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "workspaces",
             "app_access": "denied"
         },
         "runWorktreeExitAction": {

@@ -217,6 +217,26 @@ func testRemoteActor() Actor {
 // TestManagerAdmissionAndScope verifies terminal admission, actor identity, and workspace isolation across launch paths.
 func TestManagerAdmissionAndScope(t *testing.T) {
 	t.Parallel()
+	t.Run("Should expose only successful operator input in live snapshots", func(t *testing.T) {
+		t.Parallel()
+		item, _, actor, _ := openIdlePrompt(t)
+		first := item.manager.LiveTerminals()
+		if len(first) != 1 || !first[0].LastOperatorInputAt.IsZero() {
+			t.Fatalf("before input = %+v", first)
+		}
+		if err := item.Write(t.Context(), actor, []byte("x")); err != nil {
+			t.Fatal(err)
+		}
+		if rows := item.manager.LiveTerminals(); len(rows) != 1 || rows[0].LastOperatorInputAt.IsZero() {
+			t.Fatalf("after input = %+v", rows)
+		}
+		if _, err := item.manager.Close(t.Context(), first[0].WS, first[0].ID, actor, SignalHUP); err != nil {
+			t.Fatal(err)
+		}
+		if rows := item.manager.LiveTerminals(); len(rows) != 0 {
+			t.Fatalf("after close = %+v", rows)
+		}
+	})
 
 	t.Run("Should pace only agent commands under pressure and preserve a canceled slot", func(t *testing.T) {
 		t.Parallel()
@@ -1693,7 +1713,7 @@ func TestManagerAdmissionAndScope(t *testing.T) {
 		if state, err := m.PollMonitor(
 			t.Context(),
 			owner,
-			info.ID,
+			info.ID, info.Run,
 			"",
 		); err != nil ||
 			state.Reason != terminalWaitStillRunning {

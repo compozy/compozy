@@ -7,6 +7,21 @@ import (
 	"time"
 )
 
+// TerminalOutputShape is a daemon API value.
+type TerminalOutputShape struct {
+	MaxBytes int    `json:"max_bytes,omitzero"`
+	Strategy string `json:"strategy,omitempty"`
+	Grep     string `json:"grep,omitempty"`
+}
+
+// TerminalOwnerPayload is a daemon API value.
+type TerminalOwnerPayload struct {
+	Remote        *TerminalRemoteOwnerPayload `json:"remote,omitempty"`
+	SessionID     string                      `json:"session_id"`
+	HomeSessionID string                      `json:"home_session_id"`
+	OpenedBy      TerminalActorKind           `json:"opened_by"`
+}
+
 // TerminalPendingInputRequest is a daemon API value.
 type TerminalPendingInputRequest struct {
 	ID            string                    `json:"id"`
@@ -27,6 +42,8 @@ type TerminalPendingInputRequest struct {
 
 // TerminalReadResponse is a daemon API value.
 type TerminalReadResponse struct {
+	Ended        bool                  `json:"ended,omitzero"`
+	Run          int                   `json:"run,omitzero"`
 	ModePreamble string                `json:"mode_preamble,omitempty"`
 	Content      string                `json:"content"`
 	Seq          TerminalSequence      `json:"seq"`
@@ -102,6 +119,11 @@ type TerminalResponse struct {
 	Terminal TerminalInfoPayload `json:"terminal"`
 }
 
+// TerminalRunAgainRequest is a daemon API value.
+type TerminalRunAgainRequest struct {
+	Run int `json:"run"`
+}
+
 // TerminalRunPayload is a daemon API value.
 type TerminalRunPayload struct {
 	SessionID  string `json:"session_id"`
@@ -117,6 +139,7 @@ type TerminalSignal string
 
 // TerminalSignalRequest is a daemon API value.
 type TerminalSignalRequest struct {
+	Run    int            `json:"run,omitzero"`
 	Signal TerminalSignal `json:"signal"`
 }
 
@@ -131,6 +154,7 @@ type TerminalState string
 
 // TerminalWaitRequest is a daemon API value.
 type TerminalWaitRequest struct {
+	Run       int    `json:"run,omitzero"`
 	Until     string `json:"until"`
 	Pattern   string `json:"pattern,omitempty"`
 	TimeoutMs int    `json:"timeout_ms,omitzero"`
@@ -415,23 +439,4 @@ type ToolCardFile struct {
 	Path      string `json:"path"`
 	Additions int    `json:"additions"`
 	Deletions int    `json:"deletions"`
-}
-
-// ToolCardPage is a daemon API value.
-type ToolCardPage struct {
-	TabID          string `json:"tab_id"`
-	Title          string `json:"title,omitempty"`
-	URL            string `json:"url,omitempty"`
-	ArtifactID     string `json:"artifact_id,omitempty"`
-	Ephemeral      bool   `json:"ephemeral,omitzero"`
-	BrowserProfile string `json:"browser_profile,omitempty"`
-}
-
-// ToolContent is a daemon API value.
-type ToolContent struct {
-	Type     string                     `json:"type"`
-	Text     string                     `json:"text,omitempty"`
-	Data     json.RawMessage            `json:"data,omitempty"`
-	MIMEType string                     `json:"mime_type,omitempty"`
-	Metadata map[string]json.RawMessage `json:"metadata,omitempty"`
 }

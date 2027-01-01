@@ -69,6 +69,9 @@ const (
 	ErrorCodeLimitReached               ErrorCode = "terminal_limit_reached"
 	ErrorCodeSubscriberLimitReached     ErrorCode = "subscriber_limit_reached"
 	ErrorCodeExited                     ErrorCode = "terminal_exited"
+	ErrorCodeRunChanged                 ErrorCode = "terminal_run_changed"
+	ErrorCodeRunning                    ErrorCode = "terminal_running"
+	ErrorCodeRunAgainUnavailable        ErrorCode = "run_again_unavailable"
 	ErrorCodeActivityChanged            ErrorCode = "terminal_activity_changed"
 	ErrorCodeExpired                    ErrorCode = "terminal_expired"
 	ErrorCodeInteractiveUnavailable     ErrorCode = "terminal_interactive_unavailable"
@@ -95,6 +98,7 @@ const (
 )
 
 var errorCodeValues = [...]ErrorCode{
+	ErrorCodeRunChanged, ErrorCodeRunning, ErrorCodeRunAgainUnavailable,
 	ErrorCodeNotFound, ErrorCodeProfileSelectionConflict, ErrorCodeProfileSessionConflict,
 	ErrorCodeRequiresWorkspace, ErrorCodeProfileArchived, ErrorCodeProfileUnavailable,
 	ErrorCodeLimitReached, ErrorCodeSubscriberLimitReached, ErrorCodeExited, ErrorCodeActivityChanged, ErrorCodeExpired,
@@ -128,6 +132,8 @@ func IsErrorCode(code ErrorCode) bool {
 }
 
 type Error struct {
+	Run      int
+	Reason   string
 	Code     ErrorCode
 	Message  string
 	Current  int

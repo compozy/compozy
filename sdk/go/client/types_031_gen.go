@@ -294,6 +294,7 @@ type SessionMonitorPayload struct {
 	SessionID        string                        `json:"session_id"`
 	Kind             string                        `json:"kind"`
 	Description      string                        `json:"description"`
+	Run              int                           `json:"run,omitzero"`
 	TerminalID       string                        `json:"terminal_id,omitempty"`
 	Until            string                        `json:"until,omitempty"`
 	Pattern          string                        `json:"pattern,omitempty"`

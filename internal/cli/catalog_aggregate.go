@@ -49,6 +49,11 @@ func writeAggregateCatalog(cmd *cobra.Command, deps commandDeps, kind string) er
 		if err := reader.ReadAggregateCatalog(cmd.Context(), "/api/terminals", values, &response); err != nil {
 			return err
 		}
+		state, err := cmd.Flags().GetString("state")
+		if err != nil {
+			return err
+		}
+		response.Terminals = filterTerminalState(response.Terminals, state)
 		bundle = terminalListBundle(cmd, response.Terminals, deps.now)
 		for _, item := range response.Terminals {
 			rows = append(rows, []string{label(item.WorkspaceID), item.Title, string(item.State)})

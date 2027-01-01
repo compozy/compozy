@@ -133,6 +133,8 @@ func (c *Client) ReadSessionTranscriptTool(ctx context.Context, params ReadSessi
 type ReadTerminalParams struct {
 	WorkspaceID    string  `url:"workspace_id"`
 	ID             string  `url:"id"`
+	IncludeRun     *bool   `url:"include_run"`
+	Run            *int    `url:"run"`
 	View           *string `url:"view"`
 	MaxBytes       *int    `url:"max_bytes"`
 	Grep           *string `url:"grep"`
@@ -150,6 +152,12 @@ func (c *Client) ReadTerminal(ctx context.Context, params ReadTerminalParams) (*
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
 	query := url.Values{}
+	if params.IncludeRun != nil {
+		query.Set("include_run", strconv.FormatBool(*params.IncludeRun))
+	}
+	if params.Run != nil {
+		query.Set("run", strconv.Itoa(*params.Run))
+	}
 	if params.View != nil {
 		query.Set("view", *params.View)
 	}

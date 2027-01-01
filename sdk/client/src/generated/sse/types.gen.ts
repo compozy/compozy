@@ -1618,6 +1618,16 @@ export type TerminalCatalogSnapshot = {
   terminals: Array<TerminalInfoPayload>;
 };
 
+export type TerminalEndedPayload = {
+  at: string;
+  can_run_again: boolean;
+  clipped?: boolean;
+  command: string;
+  not_runnable_reason?: string;
+  output: string;
+  reason: string;
+};
+
 export type TerminalErrorDetail = {
   code: string;
   details?: TerminalErrorDetails | null;
@@ -1631,6 +1641,8 @@ export type TerminalErrorDetails = {
   mode?: "pty" | "pipe";
   path?: string;
   platform?: string;
+  reason?: string;
+  run?: number;
 };
 
 export type TerminalErrorResponse = {
@@ -1656,6 +1668,7 @@ export type TerminalInfoPayload = {
   capabilities: TerminalCapabilitiesPayload;
   created_at: string;
   cwd: string;
+  ended?: TerminalEndedPayload | null;
   exit?: TerminalExitPayload | null;
   foreground?: TerminalForegroundPayload | null;
   id: string;
@@ -1663,6 +1676,8 @@ export type TerminalInfoPayload = {
   owner?: TerminalOwnerPayload | null;
   profile_id: string;
   profile_name: string;
+  restartable?: boolean | null;
+  run?: number;
   shell: string;
   state: "running" | "exited";
   title: string;
@@ -2775,6 +2790,10 @@ export type StreamTerminalsAggregateData = {
      */
     include_context?: boolean;
     /**
+     * Include run numbers and terminals that a restart ended
+     */
+    include_run?: boolean;
+    /**
      * Include background process cleanup results on exit
      */
     include_cleanup?: boolean;
@@ -3035,6 +3054,10 @@ export type StreamTerminalCatalogData = {
      * Include the owner session, the foreground program and the input request source
      */
     include_context?: boolean;
+    /**
+     * Include run numbers and terminals that a restart ended
+     */
+    include_run?: boolean;
     /**
      * Include background process cleanup results on exit
      */

@@ -48,7 +48,7 @@ type session struct {
 	inputFloor   uint64
 	runEndedAt   time.Time
 	// endedRun is the last run of the owner session that ended. A late write must not bind it again.
-	endedRun            RunRef
+	endedRun            PromptRunRef
 	viewerLeftAt        time.Time
 	idleProbeAt         time.Time
 	revision            uint64
@@ -104,6 +104,7 @@ func newSession(
 	rows uint16,
 	titlePinned bool,
 ) *session {
+	info.Run = max(1, info.Run)
 	ctx, cancel := context.WithCancel(context.WithoutCancel(store.WithoutMutationCommitGuard(parent)))
 	item := &session{
 		manager:       manager,

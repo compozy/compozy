@@ -49,16 +49,19 @@ type terminalOpenInput struct {
 }
 
 type terminalIDInput struct {
+	Run        int    `json:"run,omitzero"`
 	TerminalID string `json:"terminal_id"`
 }
 
 type terminalWriteInput struct {
+	Run        int                     `json:"run,omitzero"`
 	TerminalID string                  `json:"terminal_id"`
 	Credential *contract.CredentialRef `json:"credential,omitzero"`
 	Data       *string                 `json:"data,omitempty"`
 }
 
 type terminalReadInput struct {
+	Run        int    `json:"run,omitzero"`
 	TerminalID string `json:"terminal_id"`
 	View       string `json:"view"`
 	MaxBytes   int    `json:"max_bytes,omitzero"`
@@ -69,6 +72,7 @@ type terminalReadInput struct {
 }
 
 type terminalWaitInput struct {
+	Run        int    `json:"run,omitzero"`
 	TerminalID string `json:"terminal_id"`
 	Until      string `json:"until"`
 	Pattern    string `json:"pattern,omitempty"`
@@ -76,6 +80,7 @@ type terminalWaitInput struct {
 }
 
 type terminalSignalInput struct {
+	Run        int    `json:"run,omitzero"`
 	TerminalID string `json:"terminal_id"`
 	Signal     string `json:"signal"`
 }

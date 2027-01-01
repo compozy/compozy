@@ -245,6 +245,9 @@ func (m *Service) Close(
 	if err != nil {
 		return nil, err
 	}
+	if err := session.Info().CheckRun(actor.TerminalRun); err != nil {
+		return nil, err
+	}
 	if err := session.authorizeClose(actor); err != nil {
 		return nil, err
 	}
@@ -468,10 +471,10 @@ func (m *Service) processRegistration(
 	handle, err := m.registerProcess(ctx, toolruntime.RegisterConfig{
 		Source: toolruntime.ProcessSourceTerminal,
 		Owner: toolruntime.ProcessOwner{
-			SessionID:  origin.SessionID,
-			RunID:      origin.RunID,
-			Generation: origin.Generation,
-			TerminalID: string(info.ID),
+			SessionID:           origin.SessionID,
+			RunID:               origin.RunID,
+			Generation:          origin.Generation,
+			TerminalKernelToken: processToken(item.proc), TerminalRun: info.Run, TerminalID: string(info.ID),
 		},
 		PID:            item.proc.PID(),
 		ProcessGroupID: item.proc.ProcessGroupID(),

@@ -267,6 +267,7 @@ export type {
   TargetCover,
   TerminalCapabilitiesPayload,
   TerminalCatalogSnapshot,
+  TerminalEndedPayload,
   TerminalErrorDetail,
   TerminalErrorDetails,
   TerminalErrorResponse,

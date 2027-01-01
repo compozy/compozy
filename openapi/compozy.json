@@ -38620,6 +38620,7 @@
               "reserved_namespace",
               "result_budget_exceeded",
               "result_persistence_failed",
+              "run_again_unavailable",
               "runtime_descriptor_mismatch",
               "runtime_descriptor_missing",
               "schema_invalid",
@@ -38640,6 +38641,8 @@
               "terminal_not_found",
               "terminal_not_interactive",
               "terminal_requires_workspace",
+              "terminal_run_changed",
+              "terminal_running",
               "ticket_expired",
               "ticket_invalid",
               "timeout_out_of_range",
@@ -47207,6 +47210,9 @@
           },
           "reason": {
             "type": "string"
+          },
+          "run": {
+            "type": "integer"
           },
           "session_id": {
             "type": "string"
@@ -59738,6 +59744,9 @@
           "if_idle_revision": {
             "type": "string"
           },
+          "run": {
+            "type": "integer"
+          },
           "signal": {
             "enum": [
               "INT",
@@ -59931,6 +59940,40 @@
         ],
         "type": "object"
       },
+      "TerminalEndedPayload": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "can_run_again": {
+            "type": "boolean"
+          },
+          "clipped": {
+            "type": "boolean"
+          },
+          "command": {
+            "type": "string"
+          },
+          "not_runnable_reason": {
+            "type": "string"
+          },
+          "output": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "can_run_again",
+          "command",
+          "output",
+          "reason"
+        ],
+        "type": "object"
+      },
       "TerminalErrorDetail": {
         "properties": {
           "code": {
@@ -59984,6 +60027,12 @@
           },
           "platform": {
             "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "run": {
+            "type": "integer"
           }
         },
         "type": "object"
@@ -60220,6 +60269,19 @@
           "cwd": {
             "type": "string"
           },
+          "ended": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TerminalEndedPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "exit": {
             "oneOf": [
               {
@@ -60274,6 +60336,13 @@
           },
           "profile_name": {
             "type": "string"
+          },
+          "restartable": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "run": {
+            "type": "integer"
           },
           "shell": {
             "type": "string"
@@ -60563,11 +60632,17 @@
           "content": {
             "type": "string"
           },
+          "ended": {
+            "type": "boolean"
+          },
           "input_pending": {
             "type": "boolean"
           },
           "mode_preamble": {
             "type": "string"
+          },
+          "run": {
+            "type": "integer"
           },
           "seq": {
             "maxLength": 20,
@@ -60787,6 +60862,17 @@
         ],
         "type": "object"
       },
+      "TerminalRunAgainRequest": {
+        "properties": {
+          "run": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "run"
+        ],
+        "type": "object"
+      },
       "TerminalRunPayload": {
         "properties": {
           "generation": {
@@ -60809,6 +60895,9 @@
       },
       "TerminalSignalRequest": {
         "properties": {
+          "run": {
+            "type": "integer"
+          },
           "signal": {
             "enum": [
               "INT",
@@ -60844,6 +60933,9 @@
         "properties": {
           "pattern": {
             "type": "string"
+          },
+          "run": {
+            "type": "integer"
           },
           "timeout_ms": {
             "type": "integer"
@@ -61584,6 +61676,7 @@
                 "reserved_namespace",
                 "result_budget_exceeded",
                 "result_persistence_failed",
+                "run_again_unavailable",
                 "runtime_descriptor_mismatch",
                 "runtime_descriptor_missing",
                 "schema_invalid",
@@ -61604,6 +61697,8 @@
                 "terminal_not_found",
                 "terminal_not_interactive",
                 "terminal_requires_workspace",
+                "terminal_run_changed",
+                "terminal_running",
                 "ticket_expired",
                 "ticket_invalid",
                 "timeout_out_of_range",
@@ -61730,6 +61825,7 @@
               "recording_not_active",
               "recording_unavailable",
               "remote_scope_denied",
+              "run_again_unavailable",
               "secret_answer_operator_only",
               "session_archive_stop_failed",
               "session_busy",
@@ -61747,6 +61843,8 @@
               "terminal_not_found",
               "terminal_not_interactive",
               "terminal_requires_workspace",
+              "terminal_run_changed",
+              "terminal_running",
               "ticket_expired",
               "ticket_invalid",
               "timeout_out_of_range",
@@ -61851,6 +61949,7 @@
                 "reserved_namespace",
                 "result_budget_exceeded",
                 "result_persistence_failed",
+                "run_again_unavailable",
                 "runtime_descriptor_mismatch",
                 "runtime_descriptor_missing",
                 "schema_invalid",
@@ -61871,6 +61970,8 @@
                 "terminal_not_found",
                 "terminal_not_interactive",
                 "terminal_requires_workspace",
+                "terminal_run_changed",
+                "terminal_running",
                 "ticket_expired",
                 "ticket_invalid",
                 "timeout_out_of_range",
@@ -62308,6 +62409,7 @@
               "recording_not_active",
               "recording_unavailable",
               "remote_scope_denied",
+              "run_again_unavailable",
               "secret_answer_operator_only",
               "session_archive_stop_failed",
               "session_busy",
@@ -62325,6 +62427,8 @@
               "terminal_not_found",
               "terminal_not_interactive",
               "terminal_requires_workspace",
+              "terminal_run_changed",
+              "terminal_running",
               "ticket_expired",
               "ticket_invalid",
               "timeout_out_of_range",
@@ -62436,6 +62540,7 @@
                 "reserved_namespace",
                 "result_budget_exceeded",
                 "result_persistence_failed",
+                "run_again_unavailable",
                 "runtime_descriptor_mismatch",
                 "runtime_descriptor_missing",
                 "schema_invalid",
@@ -62456,6 +62561,8 @@
                 "terminal_not_found",
                 "terminal_not_interactive",
                 "terminal_requires_workspace",
+                "terminal_run_changed",
+                "terminal_running",
                 "ticket_expired",
                 "ticket_invalid",
                 "timeout_out_of_range",
@@ -62720,6 +62827,7 @@
                 "reserved_namespace",
                 "result_budget_exceeded",
                 "result_persistence_failed",
+                "run_again_unavailable",
                 "runtime_descriptor_mismatch",
                 "runtime_descriptor_missing",
                 "schema_invalid",
@@ -62740,6 +62848,8 @@
                 "terminal_not_found",
                 "terminal_not_interactive",
                 "terminal_requires_workspace",
+                "terminal_run_changed",
+                "terminal_running",
                 "ticket_expired",
                 "ticket_invalid",
                 "timeout_out_of_range",
@@ -63034,6 +63144,7 @@
                 "reserved_namespace",
                 "result_budget_exceeded",
                 "result_persistence_failed",
+                "run_again_unavailable",
                 "runtime_descriptor_mismatch",
                 "runtime_descriptor_missing",
                 "schema_invalid",
@@ -63054,6 +63165,8 @@
                 "terminal_not_found",
                 "terminal_not_interactive",
                 "terminal_requires_workspace",
+                "terminal_run_changed",
+                "terminal_running",
                 "ticket_expired",
                 "ticket_invalid",
                 "timeout_out_of_range",
@@ -63207,6 +63320,7 @@
                 "reserved_namespace",
                 "result_budget_exceeded",
                 "result_persistence_failed",
+                "run_again_unavailable",
                 "runtime_descriptor_mismatch",
                 "runtime_descriptor_missing",
                 "schema_invalid",
@@ -63227,6 +63341,8 @@
                 "terminal_not_found",
                 "terminal_not_interactive",
                 "terminal_requires_workspace",
+                "terminal_run_changed",
+                "terminal_running",
                 "ticket_expired",
                 "ticket_invalid",
                 "timeout_out_of_range",
@@ -125566,6 +125682,14 @@
             }
           },
           {
+            "description": "Include run numbers and terminals that a restart ended",
+            "in": "query",
+            "name": "include_run",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Include background process cleanup results on exit",
             "in": "query",
             "name": "include_cleanup",
@@ -125728,6 +125852,14 @@
             "description": "Include the owner session, the foreground program and the input request source",
             "in": "query",
             "name": "include_context",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Include run numbers and terminals that a restart ended",
+            "in": "query",
+            "name": "include_run",
             "schema": {
               "type": "boolean"
             }
@@ -159207,6 +159339,14 @@
             }
           },
           {
+            "description": "Include run numbers and terminals that a restart ended",
+            "in": "query",
+            "name": "include_run",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Include background process cleanup results on exit",
             "in": "query",
             "name": "include_cleanup",
@@ -159363,6 +159503,14 @@
             "description": "Include the owner session, the foreground program and the input request source",
             "in": "query",
             "name": "include_context",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Include run numbers and terminals that a restart ended",
+            "in": "query",
+            "name": "include_run",
             "schema": {
               "type": "boolean"
             }
@@ -160387,6 +160535,14 @@
             }
           },
           {
+            "description": "Include run numbers and terminals that a restart ended",
+            "in": "query",
+            "name": "include_run",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Include background process cleanup results on exit",
             "in": "query",
             "name": "include_cleanup",
@@ -160683,6 +160839,14 @@
             "description": "Include the owner session, the foreground program and the input request source",
             "in": "query",
             "name": "include_context",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Include run numbers and terminals that a restart ended",
+            "in": "query",
+            "name": "include_run",
             "schema": {
               "type": "boolean"
             }
@@ -161421,6 +161585,23 @@
             }
           },
           {
+            "description": "Include run numbers and terminals that a restart ended",
+            "in": "query",
+            "name": "include_run",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Read the saved output of this run",
+            "in": "query",
+            "name": "run",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
             "description": "Terminal read view",
             "in": "query",
             "name": "view",
@@ -161616,6 +161797,133 @@
         ]
       }
     },
+    "/api/workspaces/{workspace_id}/terminals/{id}/record": {
+      "delete": {
+        "operationId": "dismissTerminalRecord",
+        "parameters": [
+          {
+            "description": "Workspace id",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Terminal or retained artifact id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Run number of the ended terminal",
+            "in": "query",
+            "name": "run",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted terminal record"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Malformed terminal request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal operation forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal state or profile conflict"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal transport failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal service unavailable"
+          }
+        },
+        "summary": "Delete the ended terminal and its saved output",
+        "tags": [
+          "workspaces"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
     "/api/workspaces/{workspace_id}/terminals/{id}/recording": {
       "post": {
         "operationId": "controlTerminalRecording",
@@ -161751,6 +162059,151 @@
           }
         },
         "summary": "Start or stop terminal recording",
+        "tags": [
+          "workspaces"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/workspaces/{workspace_id}/terminals/{id}/run-again": {
+      "post": {
+        "operationId": "runTerminalAgain",
+        "parameters": [
+          {
+            "description": "Workspace id",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Terminal or retained artifact id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TerminalRunAgainRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalResponse"
+                }
+              }
+            },
+            "description": "Started terminal"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Malformed terminal request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal operation forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal state or profile conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid launch request"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal transport failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal service unavailable"
+          }
+        },
+        "summary": "Start the recorded command in the same terminal",
         "tags": [
           "workspaces"
         ],

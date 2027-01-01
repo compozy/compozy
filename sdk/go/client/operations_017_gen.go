@@ -9,6 +9,37 @@ import (
 	"strings"
 )
 
+// GetCredentialRequestParams carries the path, query, and header parameters.
+type GetCredentialRequestParams struct {
+	ID string `url:"id"`
+}
+
+// GetCredentialRequest Read a credential request
+func (c *Client) GetCredentialRequest(ctx context.Context, params GetCredentialRequestParams) (*CredentialRequestResponse, error) {
+	path := "/api/credentials/requests/{id}"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	var out CredentialRequestResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetCredentialSigningContext Read the approval authority
+func (c *Client) GetCredentialSigningContext(ctx context.Context) (*CredentialSigningContextResponse, error) {
+	path := "/api/credentials/signing-context"
+	var out CredentialSigningContextResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetCredentialSourceParams carries the path, query, and header parameters.
+type GetCredentialSourceParams struct {
+	Profile *string `url:"profile"`
+}
+
 // GetCredentialSource Read the credential connection
 func (c *Client) GetCredentialSource(ctx context.Context, params GetCredentialSourceParams) (*CredentialSourceResponse, error) {
 	path := "/api/credentials/source"
@@ -407,44 +438,4 @@ type GetGlobalSessionTranscriptParams struct {
 	ToolDetails    *string `url:"tool_details"`
 	Profile        *string `url:"profile"`
 	AllProfiles    *bool   `url:"all_profiles"`
-}
-
-// GetGlobalSessionTranscript Get a bounded materialized transcript page for a Global session
-func (c *Client) GetGlobalSessionTranscript(ctx context.Context, params GetGlobalSessionTranscriptParams) (*SessionTranscriptResponse, error) {
-	path := "/api/sessions/{session_id}/transcript"
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Limit != nil {
-		query.Set("limit", strconv.Itoa(*params.Limit))
-	}
-	if params.BeforeSequence != nil {
-		query.Set("before_sequence", strconv.FormatInt(*params.BeforeSequence, 10))
-	}
-	if params.ToolImages != nil {
-		query.Set("tool_images", *params.ToolImages)
-	}
-	if params.ToolDetails != nil {
-		query.Set("tool_details", *params.ToolDetails)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionTranscriptResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetGlobalSessionTranscriptOutlineParams carries the path, query, and header parameters.
-type GetGlobalSessionTranscriptOutlineParams struct {
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
 }

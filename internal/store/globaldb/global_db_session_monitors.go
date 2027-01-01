@@ -62,9 +62,9 @@ func (g *SessionMonitorRepo) SaveMonitor(ctx context.Context, record monitor.Rec
 		Kind: string(
 			mon.Kind,
 		),
-		Description:        mon.Description,
-		ComputerID:         mon.ComputerID,
-		TerminalID:         mon.TerminalID,
+		Description: mon.Description,
+		ComputerID:  mon.ComputerID,
+		TerminalID:  mon.TerminalID, TerminalRun: int64(max(1, mon.Run)),
 		Until:              mon.Until,
 		BrowserTabID:       mon.BrowserTabID,
 		StatusMin:          int64(mon.StatusMin),
@@ -244,6 +244,9 @@ func sessionMonitorRecord(row sqlcgen.SessionMonitor) (monitor.Record, error) {
 		Branch:       row.Branch,
 		FireCount:    int(row.FireCount),
 		LastFiredAt:  lastFired,
+	}
+	if mon.Kind == monitor.KindTerminal {
+		mon.Run = int(row.TerminalRun)
 	}
 	if err := decodeMonitorTargets(row, &mon); err != nil {
 		return monitor.Record{}, err

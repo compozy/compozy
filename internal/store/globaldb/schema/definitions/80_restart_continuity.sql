@@ -93,7 +93,9 @@ CREATE TABLE terminal_records (
     relaunch_reason TEXT NOT NULL DEFAULT '',
     relaunch_attempts INTEGER NOT NULL DEFAULT 0,
     relaunch_first_at TEXT NOT NULL DEFAULT '',
-    lost_at TEXT NOT NULL DEFAULT ''
+    lost_at TEXT NOT NULL DEFAULT '',
+    kernel_token TEXT NOT NULL DEFAULT '',
+    output_clipped INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX idx_terminal_records_workspace ON terminal_records(workspace_id, profile_id, state, ended_at);
 CREATE INDEX idx_terminal_records_session ON terminal_records(session_id, state);

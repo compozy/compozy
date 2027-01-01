@@ -19,6 +19,7 @@ const monitorResultField = "monitor"
 type nativeMonitorCreateInput struct {
 	Kind           string `json:"kind"`
 	Description    string `json:"description"`
+	Run            int    `json:"run"`
 	TerminalID     string `json:"terminal_id"`
 	BrowserTabID   string `json:"tab_id"`
 	StatusMin      int    `json:"status_min"`
@@ -83,7 +84,7 @@ func (n *daemonNativeTools) monitorCreate(
 		Description:  input.Description,
 		BrowserTabID: input.BrowserTabID,
 		StatusMin:    input.StatusMin,
-		TerminalID:   input.TerminalID,
+		Run:          input.Run, TerminalID: input.TerminalID,
 		Until:        input.Until,
 		Pattern:      input.Pattern,
 		Branch:       input.Branch,
@@ -233,6 +234,12 @@ func (n *daemonNativeTools) monitorScope(
 }
 
 func monitorToolError(id toolspkg.ToolID, err error) error {
+	if errors.Is(err, monitorpkg.ErrTerminalRunChanged) {
+		return terminalCodeToolError(id, terminalpkg.ErrorCodeRunChanged, err.Error(), err)
+	}
+	if typed, ok := errors.AsType[*terminalpkg.Error](err); ok && typed.Code == terminalpkg.ErrorCodeRunChanged {
+		return terminalToolError(id, err)
+	}
 	if failure, ok := errors.AsType[*toolspkg.ToolError](err); ok {
 		return failure
 	}

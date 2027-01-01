@@ -9,6 +9,53 @@ import (
 	"strings"
 )
 
+// GetSettingsMCPServer Get one owner-qualified MCP server
+func (c *Client) GetSettingsMCPServer(ctx context.Context, params GetSettingsMCPServerParams) (*SettingsMCPServerResponse, error) {
+	path := "/api/settings/mcp-servers/{name}"
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	query := url.Values{}
+	if params.Scope != nil {
+		query.Set("scope", *params.Scope)
+	}
+	if params.WorkspaceID != nil {
+		query.Set("workspace_id", *params.WorkspaceID)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.Owner != nil {
+		query.Set("owner", *params.Owner)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SettingsMCPServerResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetSettingsMarketplace Read global marketplace catalog settings
+func (c *Client) GetSettingsMarketplace(ctx context.Context) (*SettingsMarketplaceResponse, error) {
+	path := "/api/settings/marketplace"
+	var out SettingsMarketplaceResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetSettingsObservability Read the observability settings section
+func (c *Client) GetSettingsObservability(ctx context.Context) (*SettingsObservabilityResponse, error) {
+	path := "/api/settings/observability"
+	var out SettingsObservabilityResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetSettingsPersonaParams carries the path, query, and header parameters.
 type GetSettingsPersonaParams struct {
 	Scope       *string `url:"scope"`
@@ -334,6 +381,7 @@ type GetTerminalParams struct {
 	WorkspaceID    string  `url:"workspace_id"`
 	ID             string  `url:"id"`
 	IncludeContext *bool   `url:"include_context"`
+	IncludeRun     *bool   `url:"include_run"`
 	IncludeCleanup *bool   `url:"include_cleanup"`
 	Profile        *string `url:"profile"`
 	AllProfiles    *bool   `url:"all_profiles"`
@@ -347,6 +395,9 @@ func (c *Client) GetTerminal(ctx context.Context, params GetTerminalParams) (*Te
 	query := url.Values{}
 	if params.IncludeContext != nil {
 		query.Set("include_context", strconv.FormatBool(*params.IncludeContext))
+	}
+	if params.IncludeRun != nil {
+		query.Set("include_run", strconv.FormatBool(*params.IncludeRun))
 	}
 	if params.IncludeCleanup != nil {
 		query.Set("include_cleanup", strconv.FormatBool(*params.IncludeCleanup))
@@ -391,40 +442,4 @@ func (c *Client) GetTerminalActivity(ctx context.Context, params GetTerminalActi
 		return nil, err
 	}
 	return &out, nil
-}
-
-// GetTerminalJournalOutputParams carries the path, query, and header parameters.
-type GetTerminalJournalOutputParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	CommandID   string  `url:"command_id"`
-	Profile     *string `url:"profile"`
-}
-
-// GetTerminalJournalOutput Read the sanitized output tail for one terminal command
-func (c *Client) GetTerminalJournalOutput(ctx context.Context, params GetTerminalJournalOutputParams) (*TerminalJournalOutputResponse, error) {
-	path := "/api/workspaces/{workspace_id}/terminals/journal/{command_id}/output"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{command_id}", url.PathEscape(params.CommandID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TerminalJournalOutputResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetToolParams carries the path, query, and header parameters.
-type GetToolParams struct {
-	ID          string  `url:"id"`
-	WorkspaceID *string `url:"workspace_id"`
-	Workspace   *string `url:"workspace"`
-	SessionID   *string `url:"session_id"`
-	AgentName   *string `url:"agent_name"`
-	Profile     *string `url:"profile"`
 }

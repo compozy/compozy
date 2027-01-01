@@ -10544,6 +10544,7 @@ export type Redaction = {
     | "reserved_namespace"
     | "result_budget_exceeded"
     | "result_persistence_failed"
+    | "run_again_unavailable"
     | "runtime_descriptor_mismatch"
     | "runtime_descriptor_missing"
     | "schema_invalid"
@@ -10564,6 +10565,8 @@ export type Redaction = {
     | "terminal_not_found"
     | "terminal_not_interactive"
     | "terminal_requires_workspace"
+    | "terminal_run_changed"
+    | "terminal_running"
     | "ticket_expired"
     | "ticket_invalid"
     | "timeout_out_of_range"
@@ -12838,6 +12841,7 @@ export type SessionMonitorPayload = {
   monitor_id: string;
   pattern?: string;
   reason?: string;
+  run?: number;
   session_id: string;
   states?: Array<string>;
   status: string;
@@ -16391,6 +16395,7 @@ export type TerminalCapabilitiesPayload = {
 
 export type TerminalCloseRequest = {
   if_idle_revision?: string;
+  run?: number;
   signal: "INT" | "TERM" | "KILL" | "HUP";
 };
 
@@ -16442,6 +16447,16 @@ export type TerminalDeliveredResponse = {
   delivered: boolean;
 };
 
+export type TerminalEndedPayload = {
+  at: string;
+  can_run_again: boolean;
+  clipped?: boolean;
+  command: string;
+  not_runnable_reason?: string;
+  output: string;
+  reason: string;
+};
+
 export type TerminalErrorDetail = {
   code: string;
   details?: TerminalErrorDetails | null;
@@ -16455,6 +16470,8 @@ export type TerminalErrorDetails = {
   mode?: "pty" | "pipe";
   path?: string;
   platform?: string;
+  reason?: string;
+  run?: number;
 };
 
 export type TerminalErrorResponse = {
@@ -16514,6 +16531,7 @@ export type TerminalInfoPayload = {
   capabilities: TerminalCapabilitiesPayload;
   created_at: string;
   cwd: string;
+  ended?: TerminalEndedPayload | null;
   exit?: TerminalExitPayload | null;
   foreground?: TerminalForegroundPayload | null;
   id: string;
@@ -16521,6 +16539,8 @@ export type TerminalInfoPayload = {
   owner?: TerminalOwnerPayload | null;
   profile_id: string;
   profile_name: string;
+  restartable?: boolean | null;
+  run?: number;
   shell: string;
   state: "running" | "exited";
   title: string;
@@ -16596,8 +16616,10 @@ export type TerminalPendingInputRequest = {
 export type TerminalReadResponse = {
   busy: boolean;
   content: string;
+  ended?: boolean;
   input_pending?: boolean;
   mode_preamble?: string;
+  run?: number;
   seq: string;
   spill?: TerminalSpillPayload | null;
   truncated: boolean;
@@ -16656,6 +16678,10 @@ export type TerminalResponse = {
   terminal: TerminalInfoPayload;
 };
 
+export type TerminalRunAgainRequest = {
+  run: number;
+};
+
 export type TerminalRunPayload = {
   generation: number;
   run_id: string;
@@ -16663,6 +16689,7 @@ export type TerminalRunPayload = {
 };
 
 export type TerminalSignalRequest = {
+  run?: number;
   signal: "INT" | "TERM" | "KILL" | "HUP";
 };
 
@@ -16673,6 +16700,7 @@ export type TerminalSpillPayload = {
 
 export type TerminalWaitRequest = {
   pattern?: string;
+  run?: number;
   timeout_ms?: number;
   until: string;
 };
@@ -16955,6 +16983,7 @@ export type ToolAvailabilityPayload = {
     | "reserved_namespace"
     | "result_budget_exceeded"
     | "result_persistence_failed"
+    | "run_again_unavailable"
     | "runtime_descriptor_mismatch"
     | "runtime_descriptor_missing"
     | "schema_invalid"
@@ -16975,6 +17004,8 @@ export type ToolAvailabilityPayload = {
     | "terminal_not_found"
     | "terminal_not_interactive"
     | "terminal_requires_workspace"
+    | "terminal_run_changed"
+    | "terminal_running"
     | "ticket_expired"
     | "ticket_invalid"
     | "timeout_out_of_range"
@@ -17042,6 +17073,7 @@ export type ToolCallEventPayload = {
     | "recording_not_active"
     | "recording_unavailable"
     | "remote_scope_denied"
+    | "run_again_unavailable"
     | "secret_answer_operator_only"
     | "session_archive_stop_failed"
     | "session_busy"
@@ -17059,6 +17091,8 @@ export type ToolCallEventPayload = {
     | "terminal_not_found"
     | "terminal_not_interactive"
     | "terminal_requires_workspace"
+    | "terminal_run_changed"
+    | "terminal_running"
     | "ticket_expired"
     | "ticket_invalid"
     | "timeout_out_of_range"
@@ -17148,6 +17182,7 @@ export type ToolCallEventPayload = {
     | "reserved_namespace"
     | "result_budget_exceeded"
     | "result_persistence_failed"
+    | "run_again_unavailable"
     | "runtime_descriptor_mismatch"
     | "runtime_descriptor_missing"
     | "schema_invalid"
@@ -17168,6 +17203,8 @@ export type ToolCallEventPayload = {
     | "terminal_not_found"
     | "terminal_not_interactive"
     | "terminal_requires_workspace"
+    | "terminal_run_changed"
+    | "terminal_running"
     | "ticket_expired"
     | "ticket_invalid"
     | "timeout_out_of_range"
@@ -17312,6 +17349,7 @@ export type ToolErrorPayload = {
     | "recording_not_active"
     | "recording_unavailable"
     | "remote_scope_denied"
+    | "run_again_unavailable"
     | "secret_answer_operator_only"
     | "session_archive_stop_failed"
     | "session_busy"
@@ -17329,6 +17367,8 @@ export type ToolErrorPayload = {
     | "terminal_not_found"
     | "terminal_not_interactive"
     | "terminal_requires_workspace"
+    | "terminal_run_changed"
+    | "terminal_running"
     | "ticket_expired"
     | "ticket_invalid"
     | "timeout_out_of_range"
@@ -17416,6 +17456,7 @@ export type ToolErrorPayload = {
     | "reserved_namespace"
     | "result_budget_exceeded"
     | "result_persistence_failed"
+    | "run_again_unavailable"
     | "runtime_descriptor_mismatch"
     | "runtime_descriptor_missing"
     | "schema_invalid"
@@ -17436,6 +17477,8 @@ export type ToolErrorPayload = {
     | "terminal_not_found"
     | "terminal_not_interactive"
     | "terminal_requires_workspace"
+    | "terminal_run_changed"
+    | "terminal_running"
     | "ticket_expired"
     | "ticket_invalid"
     | "timeout_out_of_range"
@@ -17558,6 +17601,7 @@ export type ToolPolicyDecisionPayload = {
     | "reserved_namespace"
     | "result_budget_exceeded"
     | "result_persistence_failed"
+    | "run_again_unavailable"
     | "runtime_descriptor_mismatch"
     | "runtime_descriptor_missing"
     | "schema_invalid"
@@ -17578,6 +17622,8 @@ export type ToolPolicyDecisionPayload = {
     | "terminal_not_found"
     | "terminal_not_interactive"
     | "terminal_requires_workspace"
+    | "terminal_run_changed"
+    | "terminal_running"
     | "ticket_expired"
     | "ticket_invalid"
     | "timeout_out_of_range"
@@ -17714,6 +17760,7 @@ export type ToolSummaryDecision = {
     | "reserved_namespace"
     | "result_budget_exceeded"
     | "result_persistence_failed"
+    | "run_again_unavailable"
     | "runtime_descriptor_mismatch"
     | "runtime_descriptor_missing"
     | "schema_invalid"
@@ -17734,6 +17781,8 @@ export type ToolSummaryDecision = {
     | "terminal_not_found"
     | "terminal_not_interactive"
     | "terminal_requires_workspace"
+    | "terminal_run_changed"
+    | "terminal_running"
     | "ticket_expired"
     | "ticket_invalid"
     | "timeout_out_of_range"
@@ -17825,6 +17874,7 @@ export type ToolsetPayload = {
     | "reserved_namespace"
     | "result_budget_exceeded"
     | "result_persistence_failed"
+    | "run_again_unavailable"
     | "runtime_descriptor_mismatch"
     | "runtime_descriptor_missing"
     | "schema_invalid"
@@ -17845,6 +17895,8 @@ export type ToolsetPayload = {
     | "terminal_not_found"
     | "terminal_not_interactive"
     | "terminal_requires_workspace"
+    | "terminal_run_changed"
+    | "terminal_running"
     | "ticket_expired"
     | "ticket_invalid"
     | "timeout_out_of_range"
@@ -47269,6 +47321,10 @@ export type ListTerminalsAggregateData = {
      */
     include_context?: boolean;
     /**
+     * Include run numbers and terminals that a restart ended
+     */
+    include_run?: boolean;
+    /**
      * Include background process cleanup results on exit
      */
     include_cleanup?: boolean;
@@ -64074,6 +64130,10 @@ export type ListTerminalsData = {
      */
     include_context?: boolean;
     /**
+     * Include run numbers and terminals that a restart ended
+     */
+    include_run?: boolean;
+    /**
      * Include background process cleanup results on exit
      */
     include_cleanup?: boolean;
@@ -64161,6 +64221,10 @@ export type CreateTerminalData = {
      * Include the owner session, the foreground program and the input request source
      */
     include_context?: boolean;
+    /**
+     * Include run numbers and terminals that a restart ended
+     */
+    include_run?: boolean;
     /**
      * Include background process cleanup results on exit
      */
@@ -64746,6 +64810,10 @@ export type GetTerminalData = {
      */
     include_context?: boolean;
     /**
+     * Include run numbers and terminals that a restart ended
+     */
+    include_run?: boolean;
+    /**
      * Include background process cleanup results on exit
      */
     include_cleanup?: boolean;
@@ -65115,6 +65183,14 @@ export type ReadTerminalData = {
   };
   query?: {
     /**
+     * Include run numbers and terminals that a restart ended
+     */
+    include_run?: boolean;
+    /**
+     * Read the saved output of this run
+     */
+    run?: number;
+    /**
      * Terminal read view
      */
     view?: "screen" | "tail" | "lines";
@@ -65204,6 +65280,75 @@ export type ReadTerminalResponses = {
 
 export type ReadTerminalResponse = ReadTerminalResponses[keyof ReadTerminalResponses];
 
+export type DismissTerminalRecordData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Terminal or retained artifact id
+     */
+    id: string;
+  };
+  query: {
+    /**
+     * Run number of the ended terminal
+     */
+    run: number;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/terminals/{id}/record";
+};
+
+export type DismissTerminalRecordErrors = {
+  /**
+   * Malformed terminal request
+   */
+  400: TerminalErrorResponse;
+  /**
+   * Terminal authentication required
+   */
+  401: TerminalErrorResponse;
+  /**
+   * Terminal operation forbidden
+   */
+  403: TerminalErrorResponse;
+  /**
+   * Terminal not found
+   */
+  404: TerminalErrorResponse;
+  /**
+   * Terminal state or profile conflict
+   */
+  409: TerminalErrorResponse;
+  /**
+   * Terminal transport failed
+   */
+  500: TerminalErrorResponse;
+  /**
+   * Terminal service unavailable
+   */
+  503: TerminalErrorResponse;
+};
+
+export type DismissTerminalRecordError =
+  DismissTerminalRecordErrors[keyof DismissTerminalRecordErrors];
+
+export type DismissTerminalRecordResponses = {
+  /**
+   * Deleted terminal record
+   */
+  204: void;
+};
+
+export type DismissTerminalRecordResponse =
+  DismissTerminalRecordResponses[keyof DismissTerminalRecordResponses];
+
 export type ControlTerminalRecordingData = {
   /**
    * JSON request body
@@ -65275,6 +65420,76 @@ export type ControlTerminalRecordingResponses = {
 
 export type ControlTerminalRecordingResponse =
   ControlTerminalRecordingResponses[keyof ControlTerminalRecordingResponses];
+
+export type RunTerminalAgainData = {
+  /**
+   * JSON request body
+   */
+  body: TerminalRunAgainRequest;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Terminal or retained artifact id
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/terminals/{id}/run-again";
+};
+
+export type RunTerminalAgainErrors = {
+  /**
+   * Malformed terminal request
+   */
+  400: TerminalErrorResponse;
+  /**
+   * Terminal authentication required
+   */
+  401: TerminalErrorResponse;
+  /**
+   * Terminal operation forbidden
+   */
+  403: TerminalErrorResponse;
+  /**
+   * Terminal not found
+   */
+  404: TerminalErrorResponse;
+  /**
+   * Terminal state or profile conflict
+   */
+  409: TerminalErrorResponse;
+  /**
+   * Invalid launch request
+   */
+  422: TerminalErrorResponse;
+  /**
+   * Terminal transport failed
+   */
+  500: TerminalErrorResponse;
+  /**
+   * Terminal service unavailable
+   */
+  503: TerminalErrorResponse;
+};
+
+export type RunTerminalAgainError = RunTerminalAgainErrors[keyof RunTerminalAgainErrors];
+
+export type RunTerminalAgainResponses = {
+  /**
+   * Started terminal
+   */
+  200: TerminalResponse;
+};
+
+export type RunTerminalAgainResponse = RunTerminalAgainResponses[keyof RunTerminalAgainResponses];
 
 export type SignalTerminalData = {
   /**
