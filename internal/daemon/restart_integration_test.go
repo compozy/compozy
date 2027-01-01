@@ -3565,3 +3565,238 @@ func startRestartNoteListener(t *testing.T, d *Daemon, active *session.Session, 
 	}
 	return p.PID, port
 }
+
+type reportContinuationRecorder struct {
+	*fakeSessionManager
+	calls []session.InterruptionClaim
+}
+
+func (r *reportContinuationRecorder) ClaimInterruption(
+	_ context.Context,
+	c session.InterruptionClaim,
+) (session.ClaimResult, error) {
+	r.calls = append(r.calls, c)
+	if c.SessionID == "sess-refused" {
+		return session.ClaimResult{}, &session.InterruptionError{
+			Code:   session.ContinueRefusedCode,
+			Reason: "directory_missing",
+		}
+	}
+	return session.ClaimResult{Status: "continuing"}, nil
+}
+
+func reportDaemon(t *testing.T, db *globaldb.GlobalDB) (*Daemon, *reportContinuationRecorder) {
+	t.Helper()
+	recorder := &reportContinuationRecorder{fakeSessionManager: &fakeSessionManager{}}
+	d := &Daemon{}
+	d.registry, d.sessions = db, recorder
+	return d, recorder
+}
+
+func TestDaemonRestartReports(t *testing.T) {
+	t.Parallel()
+	t.Run("Should scope the history, report pages, and actions before counts and claims (IT-050)", func(t *testing.T) {
+		t.Parallel()
+		paths := testHomePaths(t)
+		db := openReportStore(t, paths)
+		d, recorder := reportDaemon(t, db)
+		other := reportOtherProfile(t, db, paths)
+		const id = "rst-report"
+		openReport(t, db, id)
+		putReportItem(t, db, id, store.DefaultProfileID, "turn", "turn-done", "continued", "")
+		putReportItem(t, db, id, store.DefaultProfileID, "process", "1729", "continued", "survived")
+		reportInterruption(t, db, id, store.DefaultProfileID, "sess-refused")
+		reportInterruption(t, db, id, other, "sess-private")
+		settleReport(t, db, id, time.Now())
+		notice := reportNotices(t, db, store.DefaultProfileID, 1)[0]
+		if notice.Resource != id || notice.Action != "restart_report" ||
+			!strings.Contains(notice.Body, "Needs you: 1. Continued: 1.") {
+			t.Fatalf("notice=%+v", notice)
+		}
+		router := gin.New()
+		core.RegisterScheduledRestartRoutes(router.Group("/api"), &core.BaseHandlers{DrainController: d})
+		request := func(method, suffix string, out any) {
+			t.Helper()
+			w := httptest.NewRecorder()
+			router.ServeHTTP(
+				w,
+				httptest.NewRequestWithContext(t.Context(), method, compozycontract.DaemonRestartsPath+suffix, nil),
+			)
+			if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "sess-private") {
+				t.Fatalf("status=%d body=%s", w.Code, w.Body)
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), out); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var history compozycontract.RestartHistory
+		request(http.MethodGet, "?limit=1", &history)
+		if len(history.Restarts) != 1 || history.Restarts[0].Counts.NeedsYou != 1 ||
+			history.Restarts[0].Counts.Continued != 1 ||
+			history.Restarts[0].Hidden.Items != 1 {
+			t.Fatalf("history=%+v", history)
+		}
+		var report compozycontract.RestartReport
+		request(http.MethodGet, "/"+id+"?limit=1", &report)
+		if len(report.Items) != 1 || report.Items[0].SessionID != "sess-refused" || report.NextCursor == "" ||
+			report.Hidden.Items != 1 ||
+			report.Counts != history.Restarts[0].Counts {
+			t.Fatalf("first=%+v", report)
+		}
+		native := &daemonNativeTools{deps: &daemonNativeToolsDeps{RestartReports: d}}
+		scope := toolspkg.Scope{Operator: true, ProfileID: store.DefaultProfileID}
+		raw, err := native.daemonRestarts(
+			t.Context(),
+			scope,
+			toolspkg.CallRequest{Input: []byte(`{"restart_id":"rst-report","limit":1}`)},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var nativePage compozycontract.RestartReport
+		if err := json.Unmarshal(
+			raw.Structured,
+			&nativePage,
+		); err != nil || nativePage.NextCursor != report.NextCursor || nativePage.Counts != report.Counts || len(nativePage.Items) != 1 ||
+			nativePage.Items[0].ID != report.Items[0].ID {
+			t.Fatalf("native report=%+v err=%v", nativePage, err)
+		}
+		scope.WorkspaceID = "other"
+		if _, err := d.RestartReport(
+			t.Context(),
+			scope,
+			id,
+			1,
+			report.NextCursor,
+		); !errors.Is(
+			err,
+			core.ErrRestartPage,
+		) {
+			t.Fatalf("cross-workspace cursor: %v", err)
+		}
+		var next compozycontract.RestartReport
+		request(http.MethodGet, "/"+id+"?cursor="+report.NextCursor, &next)
+		if len(next.Items) != 2 || next.NextCursor != "" || next.Counts != report.Counts {
+			t.Fatalf("second=%+v", next)
+		}
+		var result compozycontract.RestartContinueResponse
+		request(http.MethodPost, "/"+id+"/continue", &result)
+		if len(result.Results) != 1 || result.Results[0].Status != "refused" ||
+			result.Results[0].Reason != "directory_missing" ||
+			len(recorder.calls) != 1 ||
+			recorder.calls[0].InterruptionID != "int-sess-refused" {
+			t.Fatalf("results=%+v claims=%+v", result, recorder.calls)
+		}
+	})
+}
+
+func TestRestartReportWriter(t *testing.T) {
+	path := os.Getenv("COMPOZY_TEST_REPORT_DB")
+	if path == "" {
+		return
+	}
+	db, err := globaldb.OpenGlobalDB(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	openReport(t, db, "rst-first")
+	reportInterruption(t, db, "rst-first", store.DefaultProfileID, "sess-earlier")
+	at := time.Now().UTC()
+	if err := db.MarkRestartReady(t.Context(), "rst-first", at); err != nil {
+		t.Fatal(err)
+	}
+	if os.Getenv("COMPOZY_TEST_REPORT_CUT") == "after" {
+		if err := db.SettleRestart(t.Context(), "rst-first", at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := killRestartNoteLab(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRestartReportRecovery(t *testing.T) {
+	t.Parallel()
+	for _, cut := range []string{"before", "after"} {
+		t.Run(
+			"Should recover a SIGKILL "+cut+" the notice transaction and keep earlier work (IT-051)",
+			func(t *testing.T) {
+				t.Parallel()
+				paths := testHomePaths(t)
+				bin, err := os.Executable()
+				if err != nil {
+					t.Fatal(err)
+				}
+				ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, bin, "-test.run=^TestRestartReportWriter$")
+				cmd.Env = append(
+					os.Environ(),
+					"COMPOZY_TEST_REPORT_DB="+paths.DatabaseFile,
+					"COMPOZY_TEST_REPORT_CUT="+cut,
+				)
+				out, err := cmd.CombinedOutput()
+				exit, ok := errors.AsType[*exec.ExitError](err)
+				if !ok || ctx.Err() != nil || exit.Sys().(syscall.WaitStatus).Signal() != syscall.SIGKILL {
+					t.Fatalf("writer: %v %s", err, out)
+				}
+				db := openReportStore(t, paths)
+				d, recorder := reportDaemon(t, db)
+				now := time.Now().UTC()
+				if err := db.RecoverRestartDecision(t.Context(), now); err != nil {
+					t.Fatal(err)
+				}
+				first := reportNotices(t, db, store.DefaultProfileID, 1)[0]
+				if first.Resource != "rst-first" {
+					t.Fatalf("notice=%+v", first)
+				}
+				if err := db.RecoverRestartDecision(t.Context(), now); err != nil {
+					t.Fatal(err)
+				}
+				openReport(t, db, "rst-latest")
+				reportInterruption(t, db, "rst-latest", store.DefaultProfileID, "sess-latest")
+				settleReport(t, db, "rst-latest", now.Add(time.Minute))
+				latest := reportNotices(t, db, store.DefaultProfileID, 1)[0]
+				if latest.NotificationID != first.NotificationID || latest.Resource != "rst-latest" ||
+					!strings.Contains(latest.Body, "Needs you: 2.") ||
+					!latest.At.After(first.At) {
+					t.Fatalf("notice=%+v", latest)
+				}
+				scope := toolspkg.Scope{Operator: true, ProfileID: store.DefaultProfileID}
+				report, err := d.RestartReport(t.Context(), scope, latest.Resource, 20, "")
+				if err != nil || report.Earlier.NeedsYou != 1 || report.Counts.NeedsYou != 1 || len(report.Items) != 2 {
+					t.Fatalf("report=%+v err=%v", report, err)
+				}
+				old, err := d.ContinueRestart(t.Context(), scope, first.Resource)
+				if err != nil || len(old.Results) != 1 || old.Results[0].Status != "stale" || len(recorder.calls) != 0 {
+					t.Fatalf("old=%+v claims=%+v err=%v", old, recorder.calls, err)
+				}
+				result, err := d.ContinueRestart(t.Context(), scope, latest.Resource)
+				if err != nil || len(result.Results) != 2 || len(recorder.calls) != 2 ||
+					recorder.calls[0].SessionID == recorder.calls[1].SessionID {
+					t.Fatalf("results=%+v claims=%+v err=%v", result, recorder.calls, err)
+				}
+				owner := reportScope(store.DefaultProfileID)
+				snapshot, _, err := db.CaptureAttentionSnapshot(t.Context(), owner, []string{latest.NotificationID})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := db.AcknowledgeAttentionSnapshot(
+					t.Context(),
+					owner,
+					snapshot,
+					latest.NotificationID,
+				); err != nil {
+					t.Fatal(err)
+				}
+				openReport(t, db, "rst-new")
+				reportInterruption(t, db, "rst-new", store.DefaultProfileID, "sess-new")
+				settleReport(t, db, "rst-new", now.Add(2*time.Minute))
+				newest := reportNotices(t, db, store.DefaultProfileID, 1)[0]
+				if newest.NotificationID == first.NotificationID || newest.Resource != "rst-new" {
+					t.Fatalf("new notice=%+v", newest)
+				}
+			},
+		)
+	}
+}

@@ -92,6 +92,8 @@ func newDaemonRestartsCommand(deps commandDeps) *cobra.Command {
 	}
 	cmd.Flags().IntVar(&limit, listLimitField, 20, "Maximum entries per page (1 to 50)")
 	cmd.Flags().StringVar(&cursor, cliCursorKey, "", "Read the next page of a restart report")
+	configureRootProfileFlag(cmd)
+	configureHistoricalProfileReadCommand(cmd, deps)
 	return cmd
 }
 

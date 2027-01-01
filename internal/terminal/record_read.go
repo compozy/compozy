@@ -22,6 +22,17 @@ func (r Record) owner() *Owner {
 	return o
 }
 
+// RunAgainReason keeps the saved terminal and the restart report consistent.
+func RunAgainReason(reason string, seqLimit uint64, relaunch string) string {
+	if seqLimit >= SequenceLimit {
+		return "sequence_exhausted"
+	}
+	if relaunch == "pending" || relaunch == "starting" {
+		return "relaunch_active"
+	}
+	return reason
+}
+
 func (r Record) info() Info {
 	output := r.OutputState
 	clipped := r.OutputClipped
@@ -32,10 +43,7 @@ func (r Record) info() Info {
 	if output == "none" {
 		output = "off"
 	}
-	reason := r.NotRunnableReason
-	if r.SeqLimit >= SequenceLimit {
-		reason = "sequence_exhausted"
-	}
+	reason := RunAgainReason(r.NotRunnableReason, r.SeqLimit, "")
 	return Info{
 		ID:          r.ID,
 		WS:          r.WorkspaceID,

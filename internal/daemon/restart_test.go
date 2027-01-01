@@ -23,8 +23,10 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/notifications"
 	"github.com/compozy/compozy/internal/observe/attention"
 	"github.com/compozy/compozy/internal/procutil"
+	"github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
@@ -2617,63 +2619,83 @@ func TestRestartBootHistory(t *testing.T) {
 			t.Fatalf("boot before receipt: history=%+v err=%v", state.restartHistory, err)
 		}
 	})
-	t.Run("Should pause only on the third unclean boot and retain one notice", func(t *testing.T) {
-		t.Parallel()
-		paths := testHomePaths(t)
-		cfg := testConfig(t, paths)
-		d := newTestDaemon(t, paths, &cfg)
-		now := time.Now().UTC()
-		d.now = func() time.Time { return now }
-		ctx := t.Context()
-		for i, step := range []struct {
-			exit  string
-			pause bool
-			delay time.Duration
-		}{
-			{exit: "planned"}, {exit: "operator"}, {}, {}, {}, {pause: true}, {pause: true, exit: "system"}, {}, {delay: 6 * time.Minute},
-		} {
-			now = now.Add(time.Second + step.delay)
-			db, err := globaldb.OpenGlobalDB(ctx, paths.DatabaseFile)
-			if err != nil {
-				t.Fatal(err)
-			}
-			state := &bootState{startedAt: now}
-			if err := d.recordBoot(ctx, state, db); err != nil {
-				t.Fatal(err)
-			}
-			if state.restartPaused != step.pause || state.restartHistory.StoppedThrough.Equal(now) != (i == 2) {
-				t.Fatalf(
-					"boot %d: paused=%t stopped through=%v",
-					i,
-					state.restartPaused,
-					state.restartHistory.StoppedThrough,
+	t.Run(
+		"Should pause only on the third unclean boot and retain one notice for five refusals (UT-052)",
+		func(t *testing.T) {
+			t.Parallel()
+			paths := testHomePaths(t)
+			cfg := testConfig(t, paths)
+			d := newTestDaemon(t, paths, &cfg)
+			now := time.Now().UTC()
+			d.now = func() time.Time { return now }
+			ctx := t.Context()
+			for i, step := range []struct {
+				exit  string
+				pause bool
+				delay time.Duration
+			}{
+				{exit: "planned"}, {exit: "operator"}, {}, {}, {}, {pause: true}, {pause: true, exit: "system"}, {}, {delay: 6 * time.Minute},
+			} {
+				now = now.Add(time.Second + step.delay)
+				db, err := globaldb.OpenGlobalDB(ctx, paths.DatabaseFile)
+				if err != nil {
+					t.Fatal(err)
+				}
+				state := &bootState{startedAt: now}
+				if err := d.recordBoot(ctx, state, db); err != nil {
+					t.Fatal(err)
+				}
+				if state.restartPaused != step.pause || state.restartHistory.StoppedThrough.Equal(now) != (i == 2) {
+					t.Fatalf(
+						"boot %d: paused=%t stopped through=%v",
+						i,
+						state.restartPaused,
+						state.restartHistory.StoppedThrough,
+					)
+				}
+				if step.exit != "" {
+					if err := state.restartHistory.save(ctx, db, step.exit); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if step.pause {
+					for n := range 5 {
+						putReportItem(
+							t,
+							db,
+							state.restartID,
+							store.DefaultProfileID,
+							"turn",
+							fmt.Sprintf("turn-%d", n),
+							"needs_you",
+							"crash_loop",
+						)
+					}
+				}
+				settleReport(t, db, state.restartID, now)
+				notices, err := db.ListUnreadOperatorNotices(
+					ctx,
+					attention.Scope{
+						ProfileID:  store.DefaultProfileID,
+						ActorKind:  "operator",
+						ActorID:    "local",
+						Population: "all",
+					},
 				)
-			}
-			if step.exit != "" {
-				if err := state.restartHistory.save(ctx, db, step.exit); err != nil {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if i < 5 && len(notices) != 0 ||
+					i >= 5 &&
+						(len(notices) != 1 || notices[0].Action != "restart_paused" || notices[0].Title != "Automatic continuation paused" || !strings.Contains(notices[0].Body, "Needs you: 5.")) {
+					t.Fatalf("boot %d: notices=%+v", i, notices)
+				}
+				if err := db.Close(ctx); err != nil {
 					t.Fatal(err)
 				}
 			}
-			notices, err := db.ListUnreadOperatorNotices(
-				ctx,
-				attention.Scope{
-					ProfileID:  store.DefaultProfileID,
-					ActorKind:  "operator",
-					ActorID:    "local",
-					Population: "all",
-				},
-			)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if i < 5 && len(notices) != 0 || i >= 5 && (len(notices) != 1 || notices[0].Action != "restart_paused") {
-				t.Fatalf("boot %d: notices=%+v", i, notices)
-			}
-			if err := db.Close(ctx); err != nil {
-				t.Fatal(err)
-			}
-		}
-	})
+		},
+	)
 }
 
 func TestRestartImpact(t *testing.T) {
@@ -2859,6 +2881,190 @@ func TestScheduledRestart(t *testing.T) {
 		open, err := s.db.ReadScheduledRestart(ctx, "")
 		if err != nil || open.ID != second.ID || open.Immediate || open.Revision != 1 {
 			t.Fatalf("open schedule = %+v, %v", open, err)
+		}
+	})
+}
+
+func openReportStore(t *testing.T, paths compozyconfig.HomePaths) *globaldb.GlobalDB {
+	t.Helper()
+	db, err := globaldb.OpenGlobalDB(t.Context(), paths.DatabaseFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	return db
+}
+
+func openReport(t *testing.T, db *globaldb.GlobalDB, id string) {
+	t.Helper()
+	if err := db.OpenRestart(t.Context(), store.DaemonRestart{ID: id, Kind: "system", Cause: "signal"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func putReportItem(t *testing.T, db *globaldb.GlobalDB, id, profileID, kind, item, outcome, reason string) {
+	t.Helper()
+	if err := db.PutRestartItem(
+		t.Context(),
+		store.DaemonRestartItem{
+			RestartID: id,
+			ProfileID: profileID,
+			Kind:      kind,
+			ItemID:    item,
+			Outcome:   outcome,
+			Reason:    reason,
+		},
+	); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func settleReport(t *testing.T, db *globaldb.GlobalDB, id string, at time.Time) {
+	t.Helper()
+	if err := db.MarkRestartReady(t.Context(), id, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SettleRestart(t.Context(), id, at); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func reportScope(profileID string) attention.Scope {
+	return attention.Scope{ProfileID: profileID, ActorKind: "operator", ActorID: "local", Population: "all"}
+}
+
+func reportNotices(t *testing.T, db *globaldb.GlobalDB, profileID string, n int) []notifications.OperatorNotice {
+	t.Helper()
+	notices, err := db.ListUnreadOperatorNotices(t.Context(), reportScope(profileID))
+	if err != nil || len(notices) != n {
+		t.Fatalf("expected %d notices for %s, got %+v, %v", n, profileID, notices, err)
+	}
+	return notices
+}
+
+func reportInterruption(t *testing.T, db *globaldb.GlobalDB, restartID, profileID, sid string) {
+	t.Helper()
+	row := store.SessionInfo{
+		ID:            sid,
+		ProfileID:     profileID,
+		AgentName:     "reporter",
+		Name:          "Payments",
+		SessionType:   "user",
+		State:         "active",
+		RuntimeStatus: store.SessionRuntimeUnbound,
+	}
+	if err := db.RegisterSession(t.Context(), &row); err != nil {
+		t.Fatal(err)
+	}
+	u := store.InterruptionUpdate{
+		SessionInterruption: store.SessionInterruption{
+			ID:            "int-" + sid,
+			SessionID:     sid,
+			TurnID:        "turn-" + sid,
+			RestartID:     restartID,
+			State:         store.InterruptionNeedsYou,
+			Reason:        "disabled",
+			InterruptedAt: store.FormatTimestamp(time.Now()),
+		},
+	}
+	if err := db.ProjectInterruption(t.Context(), u); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func reportOtherProfile(t *testing.T, db *globaldb.GlobalDB, paths compozyconfig.HomePaths) string {
+	t.Helper()
+	manager, err := profile.NewManager(profile.WithStore(db), profile.WithHomePaths(paths))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := manager.Create(t.Context(), profile.CreateInput{Name: "report-owner"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p.ID
+}
+
+func TestRestartReportNotices(t *testing.T) {
+	t.Parallel()
+	t.Run(
+		"Should decide once per profile across boots and ignore earlier interruptions alone (UT-050)",
+		func(t *testing.T) {
+			t.Parallel()
+			paths := testHomePaths(t)
+			db := openReportStore(t, paths)
+			other := reportOtherProfile(t, db, paths)
+			now := time.Now().UTC()
+			openReport(t, db, "rst-first")
+			reportInterruption(t, db, "rst-first", store.DefaultProfileID, "sess-first")
+			reportInterruption(t, db, "rst-first", other, "sess-other")
+			settleReport(t, db, "rst-first", now)
+			for _, profileID := range []string{store.DefaultProfileID, other} {
+				n := reportNotices(t, db, profileID, 1)[0]
+				if n.NotificationID != "onot-rst-first-"+profileID || n.Resource != "rst-first" ||
+					!strings.Contains(n.Body, "Needs you: 1.") ||
+					strings.Contains(n.Body, "sess-") {
+					t.Fatalf("notice=%+v", n)
+				}
+			}
+			if err := db.RecoverRestartDecision(t.Context(), now.Add(time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			openReport(t, db, "rst-second")
+			settleReport(t, db, "rst-second", now.Add(time.Hour))
+			for _, profileID := range []string{store.DefaultProfileID, other} {
+				n := reportNotices(t, db, profileID, 1)[0]
+				if n.Resource != "rst-first" || !n.At.Equal(now) {
+					t.Fatalf("older items caused another notice: %+v", n)
+				}
+			}
+		},
+	)
+	t.Run("Should retain a successful report without a notice (UT-051)", func(t *testing.T) {
+		t.Parallel()
+		db := openReportStore(t, testHomePaths(t))
+		openReport(t, db, "rst-ok")
+		putReportItem(t, db, "rst-ok", store.DefaultProfileID, "turn", "turn-done", "continued", "")
+		putReportItem(t, db, "rst-ok", store.DefaultProfileID, "process", "42", "continued", "survived")
+		settleReport(t, db, "rst-ok", time.Now())
+		reportNotices(t, db, store.DefaultProfileID, 0)
+		d := &Daemon{}
+		d.registry = db
+		history, err := d.RestartHistory(
+			t.Context(),
+			tools.Scope{Operator: true, ProfileID: store.DefaultProfileID},
+			20,
+		)
+		if err != nil || len(history.Restarts) != 1 || history.Restarts[0].SettledAt == nil ||
+			history.Restarts[0].Counts.Continued != 1 {
+			t.Fatalf("history=%+v err=%v", history, err)
+		}
+	})
+	t.Run("Should decide at five minutes and let a pending item settle later (UT-050)", func(t *testing.T) {
+		t.Parallel()
+		db := openReportStore(t, testHomePaths(t))
+		now := time.Now()
+		openReport(t, db, "rst-late")
+
+		putReportItem(t, db, "rst-late", store.DefaultProfileID, "terminal", "term-late", "pending", "")
+		settleReport(t, db, "rst-late", now)
+		reportNotices(t, db, store.DefaultProfileID, 0)
+		if err := db.SettleRestart(t.Context(), "rst-late", now.Add(5*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		n := reportNotices(t, db, store.DefaultProfileID, 1)[0]
+		if n.Body != "Pending: 1." {
+			t.Fatalf("notice=%+v", n)
+		}
+		putReportItem(t, db, "rst-late", store.DefaultProfileID, "terminal", "term-late", "relaunched", "")
+		reportNotices(t, db, store.DefaultProfileID, 1)
+		data, err := db.ReadRestartReport(t.Context(), "rst-late")
+		if err != nil || len(data.History) != 1 || data.History[0].SettledAt.IsZero() {
+			t.Fatalf("late report=%+v err=%v", data, err)
 		}
 	})
 }

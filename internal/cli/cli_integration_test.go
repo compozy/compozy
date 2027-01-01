@@ -4144,6 +4144,53 @@ func TestRestartCLIIntegration(t *testing.T) {
 			t.Fatalf("CLI impact = %s, HTTP = %+v, err = %v", out, want, err)
 		}
 	})
+	t.Run("Should use the selected restart and cursor for the CLI report (IT-050)", func(t *testing.T) {
+		t.Parallel()
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			q := r.URL.Query()
+			if r.Method != http.MethodGet || r.URL.Path != "/api/daemon/restarts/rst-test" ||
+				q.Get("all_profiles") != "true" ||
+				q.Get("limit") != "1" ||
+				q.Get("cursor") != "opaque" {
+				t.Errorf("unexpected request %s %s", r.Method, r.URL)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			writeRemoteCLIJSON(w, http.StatusOK, contract.RestartReport{
+				RestartSummary: contract.RestartSummary{ID: "rst-test", Counts: contract.RestartCounts{NeedsYou: 2}},
+				Items: []contract.RestartReportItem{
+					{ID: "turn-test", Outcome: "needs_you", Label: "Payments"},
+				},
+				NextCursor: "more",
+			})
+		}))
+		t.Cleanup(server.Close)
+		out, _, err := executeRootCommand(
+			t,
+			newTestDeps(t, testDaemonHTTPClient(t, server)),
+			"daemon",
+			"restarts",
+			"rst-test",
+			"--all-profiles",
+			"--limit",
+			"1",
+			"--cursor",
+			"opaque",
+			"-o",
+			"json",
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got contract.RestartReport
+		if err := json.Unmarshal(
+			[]byte(out),
+			&got,
+		); err != nil || got.Counts.NeedsYou != 2 || got.NextCursor != "more" || len(got.Items) != 1 ||
+			got.Items[0].Label != "Payments" {
+			t.Fatalf("report=%s err=%v", out, err)
+		}
+	})
 	t.Run("Should follow the same update across a daemon replacement with --wait (IT-043)", func(t *testing.T) {
 		t.Parallel()
 		var writes, reads atomic.Int32

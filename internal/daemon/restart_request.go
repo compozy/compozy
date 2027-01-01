@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/compozy/compozy/internal/api/core"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/procutil"
@@ -134,7 +135,11 @@ func (d *Daemon) requestRestart(ctx context.Context, attempt *restartAttempt) (R
 	var operation RestartOperation
 	running := compozyupdate.DaemonIdentity{PID: runtime.pid, StartedAt: runtime.startedAt}
 	err = journal.WithDaemonRestart(ctx, running, func(correlationID string) error {
-		if !d.claimRestart() {
+		cause := core.RestartRequestSource(ctx)
+		if correlationID != "" {
+			cause = "update"
+		}
+		if !d.claimRestartFrom(cause) {
 			return ErrRestartInProgress
 		}
 		var signalErr error
@@ -220,13 +225,16 @@ func (d *Daemon) prepareAndSignalRestart(
 
 // claimRestart takes the single restart claim. It is held from before the pre-flight until the
 // request fails, or until the shutdown the request signaled resets the runtime state.
-func (d *Daemon) claimRestart() bool {
+func (d *Daemon) claimRestart() bool { return d.claimRestartFrom("") }
+
+func (d *Daemon) claimRestartFrom(cause string) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.restartRequested || d.shutdown != nil {
 		return false
 	}
 	d.restartRequested = true
+	d.restartHistory.Cause = cause
 	return true
 }
 
@@ -235,6 +243,7 @@ func (d *Daemon) releaseRestart() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.restartRequested = false
+	d.restartHistory.Cause = ""
 	d.serviceRestart = ""
 }
 
