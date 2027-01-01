@@ -19,8 +19,33 @@ It can add a lasting fact or replace a note about the same subject.
 Each learned note needs an exact quote from your message.
 The daemon filters secrets and skips temporary details such as verification codes.
 
-If the daemon stops during deletion, it completes the deletion before it learns or recalls notes again.
+After a restart, the daemon checks which changes reached the memory files.
 It skips the same source turn. A later message can teach the fact again.
+
+## Undo one change
+
+Daily maintenance checks memory when it changes and contains at least ten notes.
+The daemon joins equal notes with the same scope and expiry date.
+It keeps the newest line and all sources. Each run archives up to ten lines and preserves rules.
+
+With an active instance, the background model can suggest pairs of similar notes.
+It sends only IDs. The daemon checks the facts before it joins notes.
+Set `agents.always_on.memory_tidy` to `false` to disable this comparison.
+
+List the last 200 changes. Replace `chg_55` with the ID of the change you want to undo.
+
+```bash
+compozy agent memory changes assistant --workspace site
+compozy agent memory undo assistant chg_55 --workspace site
+```
+
+Only you can undo a change. Other notes stay intact.
+If you undo a merge, the notes return from the archive with their original sources.
+Each import adds its notes in one change. Undo removes those notes and their import sources.
+It keeps the agent, its routines and later notes.
+The daemon refuses the request if the note changed again, already returned or would exceed the memory limit.
+An agent can read the history with `compozy__agent_memory_changes`.
+Agents see the change record without the lines you forgot. Only you see those lines until you undo the removal.
 
 ## Control automatic memory
 

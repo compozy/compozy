@@ -4,6 +4,37 @@ package client
 
 import "time"
 
+// AgentReachResponse is a daemon API value.
+type AgentReachResponse struct {
+	Protocol string `json:"protocol"`
+	Nonce    string `json:"nonce"`
+}
+
+// AgentRef is a daemon API value.
+type AgentRef struct {
+	SessionID string `json:"session_id"`
+	Label     string `json:"label"`
+}
+
+// AgentResponse is a daemon API value.
+type AgentResponse struct {
+	WarningCodes []string     `json:"warning_codes,omitempty"`
+	Warnings     []string     `json:"warnings,omitempty"`
+	Agent        AgentPayload `json:"agent"`
+}
+
+// AgentRuntimeValueSource is a daemon API value.
+type AgentRuntimeValueSource string
+
+// AgentSessionMetricsPayload is a daemon API value.
+type AgentSessionMetricsPayload struct {
+	Total          int        `json:"total"`
+	Active         int        `json:"active"`
+	Failed         int        `json:"failed"`
+	RuntimeSeconds int64      `json:"runtime_seconds"`
+	LastActivityAt *time.Time `json:"last_activity_at,omitempty"`
+}
+
 // AgentSessionPayload is a daemon API value.
 type AgentSessionPayload struct {
 	StartedBy *SessionStartedBy      `json:"started_by,omitempty"`
@@ -414,36 +445,4 @@ type Approval struct {
 type ApprovalDelivery struct {
 	ApprovalID string `json:"approval_id"`
 	State      string `json:"state"`
-}
-
-// ApprovalExecutionStatus is a daemon API value.
-type ApprovalExecutionStatus string
-
-// ApprovalGrantDecision is a daemon API value.
-type ApprovalGrantDecision string
-
-// ApprovalGrantManagementScope is a daemon API value.
-type ApprovalGrantManagementScope string
-
-// ApprovalOrigin is a daemon API value.
-type ApprovalOrigin string
-
-// ApprovalOutcome is a daemon API value.
-type ApprovalOutcome string
-
-// ApprovalProof is a daemon API value.
-type ApprovalProof struct {
-	JWS      string             `json:"jws,omitzero"`
-	WebAuthn *WebAuthnAssertion `json:"webauthn,omitzero"`
-}
-
-// ApprovalResult is a daemon API value.
-type ApprovalResult struct {
-	ID     string `json:"id"`
-	Result string `json:"result"`
-}
-
-// ApproveCredentialRequest is a daemon API value.
-type ApproveCredentialRequest struct {
-	Proof ApprovalProof `json:"proof"`
 }

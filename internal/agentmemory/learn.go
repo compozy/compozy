@@ -69,10 +69,10 @@ func (s *Store) Learn(key Key, now time.Time, sessionID, operator string, propos
 	}
 	all := lines(old)
 	if slices.Contains(all, entry) {
-		return nil
+		return s.attachSource(key, dir, old, entry, source)
 	}
 	switch proposal.Action {
-	case "add":
+	case kindAdd:
 		if proposal.Replace != "" {
 			return errors.Join(ErrInvalidLearning, ErrConflict)
 		}
@@ -86,19 +86,37 @@ func (s *Store) Learn(key Key, now time.Time, sessionID, operator string, propos
 	if err != nil {
 		return err
 	}
-	source.PendingReplace = &proposal.Replace
-	if err := s.ledger.CommitMemoryOrigin(key, "", digest(entry), source); err != nil {
+	sources, err := s.sources(key)
+	if err != nil {
 		return err
 	}
-	if _, err = s.save(dir, old, kept, archived); err != nil {
+	r := Record{Author: daemon, Kind: kindAdd, Sources: newSources()}
+	id := digest(entry)
+	r.Sources.set(sources, id, []Source{source})
+	if proposal.Replace != "" {
+		r.Kind = kindEdit
+		r.Sources.move(sources, proposal.Replace, id)
+	}
+	return s.saveUpdate(key, dir, old, join(all), kept, archived, &r)
+}
+
+// Two operator turns can teach the same wording on the same date.
+func (s *Store) attachSource(key Key, dir, content, entry string, source Source) error {
+	all, err := s.sources(key)
+	if err != nil {
 		return err
 	}
-	source.PendingReplace = nil
-	if err := s.ledger.CommitMemoryOrigin(key, proposal.Replace, digest(entry), source); err != nil {
-		return err
+	id := digest(entry)
+	prior := all[id]
+	if len(prior) == 0 || slices.ContainsFunc(prior, func(v Source) bool {
+		return v.SessionID == source.SessionID && v.TurnID == source.TurnID
+	}) {
+		return nil
 	}
-	s.refreshIndex(key, dir)
-	return nil
+	r := Record{Author: daemon, Kind: kindMerge, Sources: newSources()}
+	r.Sources.Survivors = []string{id}
+	r.Sources.set(all, id, append(slices.Clone(prior), source))
+	return s.saveUpdate(key, dir, content, content, content, "", &r)
 }
 
 // Recover a stop on either side of the atomic Markdown write. Never assign an
@@ -132,22 +150,26 @@ func (s *Store) finishLearning(key Key, dir string) error {
 }
 
 func hasMemoryDigest(dir, id string) (bool, error) {
-	for _, file := range []string{activeFile, archiveFile} {
-		content, err := readFile(filepath.Join(dir, file))
-		if err != nil {
-			return false, err
-		}
+	current, err := readMemory(dir)
+	if err != nil {
+		return false, err
+	}
+	return current.containsDigest(id), nil
+}
+
+func (f files) containsDigest(id string) bool {
+	for _, content := range []string{f.active, f.archive} {
 		for _, line := range lines(content) {
 			if digest(line) == id {
-				return true, nil
+				return true
 			}
 		}
 	}
-	return false, nil
+	return false
 }
 
 func learningEntry(now time.Time, sessionID, operator string, proposal Learning) (string, error) {
-	if proposal.Action != "add" && proposal.Action != "replace" || sessionID == "" || proposal.TurnID == "" ||
+	if proposal.Action != kindAdd && proposal.Action != "replace" || sessionID == "" || proposal.TurnID == "" ||
 		strings.TrimSpace(proposal.Quote) == "" || !strings.Contains(redact.String(operator), proposal.Quote) {
 		return "", errors.Join(ErrInvalidLearning, errors.New("invalid source for a memory note"))
 	}
@@ -219,6 +241,12 @@ func (s *Store) pruneIndex(ctx context.Context, root string) error {
 
 // Sweep visits existing memory directories only. It never follows a symlink or visits revisions.
 func (s *Store) Sweep(ctx context.Context, now time.Time) error {
+	return s.sweep(ctx, now, nil, false)
+}
+func (s *Store) Daily(ctx context.Context, now time.Time, propose Propose) error {
+	return s.sweep(ctx, now, propose, true)
+}
+func (s *Store) sweep(ctx context.Context, now time.Time, propose Propose, tidy bool) error {
 	root := filepath.Join(s.home, "agent-memory")
 	failures := []error{s.pruneIndex(ctx, root)}
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
@@ -246,6 +274,10 @@ func (s *Store) Sweep(ctx context.Context, now time.Time) error {
 			key := Key{ProfileID: parts[0], Origin: parts[1], Agent: parts[2]}
 			if err := s.ArchiveExpired(key, now); err != nil {
 				failures = append(failures, err)
+			} else if tidy {
+				if err := s.Tidy(ctx, key, now, propose); err != nil {
+					failures = append(failures, err)
+				}
 			}
 		}
 		return filepath.SkipDir

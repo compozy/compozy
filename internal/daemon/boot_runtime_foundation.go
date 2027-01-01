@@ -95,7 +95,7 @@ func (d *Daemon) bootRegistryState(
 	}
 	state.registry = registry
 	if provider, ok := registry.(instanceRepositoryProvider); ok && state.agentMemory != nil {
-		state.agentMemory.BindLedger(provider.Instances())
+		bootMemoryJournal(ctx, state, provider.Instances())
 	}
 	d.migrateRemovedGateway(ctx, state)
 

@@ -70,7 +70,7 @@ func assertAlwaysOnParityRequests(t *testing.T, doc *openapi3.T) {
 		"CreateTriggerRequest":         {"event", "template_id", "template_config", "filter_rules"},
 		"UpdateTriggerRequest":         {"template_id", "template_config", "filter_rules"},
 		"SessionGoalCommandRequest":    {"request_id"},
-		"SettingsAlwaysOnPatch":        {"swarm_enabled", "swarm_max_live_members"},
+		"SettingsAlwaysOnPatch":        {"swarm_enabled", "swarm_max_live_members", "memory_tidy"},
 		"SettingsGeneralConfigPayload": {"native_apps_enabled"},
 	} {
 		schema := componentSchema(t, doc, name)

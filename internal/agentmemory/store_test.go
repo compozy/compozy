@@ -1,10 +1,12 @@
 package agentmemory
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -71,7 +73,7 @@ func TestStore(t *testing.T) {
 			t.Fatal(err)
 		}
 		if restored.Content != reopened.Content || restored.Digest != reopened.Digest ||
-			restored.Budget != reopened.Budget || !slices.Equal(restored.Entries, reopened.Entries) {
+			restored.Budget != reopened.Budget || !reflect.DeepEqual(restored.Entries, reopened.Entries) {
 			t.Fatalf("want %v, got %v", restored, reopened)
 		}
 	})
@@ -531,6 +533,10 @@ func TestMemoryBoundaries(t *testing.T) {
 
 // Store keys serialize ledger access, including the pause between intent and file write.
 type learningLedger struct {
+	changes     []Record
+	staged      []Record
+	extra       map[string][]Source
+	tidy        string
 	origins     map[string]Source
 	intents     map[string]string
 	removed     map[[2]string]bool
@@ -579,16 +585,69 @@ type interruptedEditLedger struct {
 	published bool
 }
 
-func (l interruptedEditLedger) CommitMemoryOrigin(key Key, old, next string, source Source) error {
-	if source.PendingReplace == nil {
-		return ErrConflict
-	}
-	if err := l.learningLedger.CommitMemoryOrigin(key, old, next, source); err != nil {
+func (l interruptedEditLedger) StageMemoryChange(key Key, r *Record) error {
+	if err := l.learningLedger.StageMemoryChange(key, r); err != nil {
 		return err
 	}
 	if !l.published {
 		return ErrConflict
 	}
+	return nil
+}
+func (l interruptedEditLedger) ApplyMemoryChange(Key, *Record) error          { return ErrConflict }
+func (l *learningLedger) ExtraMemorySources(Key) (map[string][]Source, error) { return l.extra, nil }
+func (l *learningLedger) PendingMemoryKeys(context.Context) ([]Key, error)    { return nil, nil }
+func (l *learningLedger) RetireMemory(Key) error                              { return nil }
+func (l *learningLedger) LastMemoryTidy(Key) (string, error)                  { return l.tidy, nil }
+func (l *learningLedger) SetMemoryTidy(_ Key, value string, _ int64) error {
+	l.tidy = value
+	return nil
+}
+func (l *learningLedger) MemoryChanges(_ Key, staged bool) ([]Record, error) {
+	if staged {
+		return l.staged, nil
+	}
+	return l.changes, nil
+}
+func (l *learningLedger) DiscardMemoryChange(Key, string) error { l.staged = nil; return nil }
+func (l *learningLedger) StageMemoryChange(_ Key, r *Record) error {
+	l.staged = []Record{*r}
+	if l.afterIntent != nil {
+		l.afterIntent()
+	}
+	return nil
+}
+func (l *learningLedger) ApplyMemoryChange(_ Key, r *Record) error {
+	if l.extra == nil {
+		l.extra = map[string][]Source{}
+	}
+	for id, sources := range r.Sources.After {
+		delete(l.origins, id)
+		delete(l.extra, id)
+		if len(sources) > 0 {
+			l.origins[id] = sources[0]
+			l.extra[id] = sources[1:]
+		}
+	}
+	for id, sources := range r.Sources.Mark {
+		l.forgotten = append(l.forgotten, id)
+		for _, source := range sources {
+			l.removed[[2]string{source.SessionID, source.TurnID}] = true
+		}
+	}
+	for id, sources := range r.Sources.Clear {
+		l.forgotten = slices.DeleteFunc(l.forgotten, func(v string) bool { return v == id })
+		for _, source := range sources {
+			delete(l.removed, [2]string{source.SessionID, source.TurnID})
+		}
+	}
+	for i := range l.changes {
+		if l.changes[i].ID == r.UndoOf {
+			l.changes[i].Undone = true
+		}
+	}
+	l.changes = append([]Record{*r}, l.changes...)
+	l.staged = nil
 	return nil
 }
 
@@ -707,8 +766,8 @@ func TestStoreLearning(t *testing.T) {
 				if _, err := s.EditEntry(key, old.EntryDigest, "use bun"); !errors.Is(err, ErrConflict) {
 					t.Fatalf("interrupted edit = %v", err)
 				}
-				if len(ledger.origins) != 2 {
-					t.Fatalf("staged origins = %v", ledger.origins)
+				if len(ledger.staged) != 1 || len(ledger.staged[0].Sources.After) != 2 {
+					t.Fatal("edit did not stage both source changes")
 				}
 				restarted := NewStore(s.home)
 				restarted.BindLedger(ledger)
@@ -741,7 +800,9 @@ func TestStoreLearning(t *testing.T) {
 				learn(t, s, proposal)
 				old := read(t, s, 1)
 				next := strings.Replace(old.Content, "use pnpm", "use bun", 1)
-				if err := s.beginRemoval(key, old.Content, next, next); err != nil {
+				// Simulate an edit intent from a version before the journal.
+				id := old.Entries[0].EntryDigest
+				if err := l.BeginMemoryRemoval(key, map[string]Source{id: l.origins[id]}, digest(next)); err != nil {
 					t.Fatal(err)
 				}
 				if len(l.intents) != 1 {
@@ -753,7 +814,7 @@ func TestStoreLearning(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					if _, err := s.save(dir, old.Content, next, ""); err != nil {
+					if err := writeChanged(dir, activeFile, old.Content, next); err != nil {
 						t.Fatal(err)
 					}
 					want = next
@@ -817,7 +878,7 @@ func TestStoreLearning(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if _, err := s.save(dir, old.Content, old.Content+entry+"\n", ""); err != nil {
+				if err := writeChanged(dir, activeFile, old.Content, old.Content+entry+"\n"); err != nil {
 					t.Fatal(err)
 				}
 				count = 1
@@ -893,5 +954,247 @@ func TestStoreLearning(t *testing.T) {
 			t.Fatalf("create rule = %v", err)
 		}
 		read(t, s, 0)
+	})
+}
+
+// UT-018: one undo reverses only the selected line, archive and source changes.
+func TestMemoryChangeUndo(t *testing.T) {
+	t.Parallel()
+	key := Key{ProfileID: "p", Origin: "workspace-one", Agent: "helper"}
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	const rule = "- [rule] Never publish  · until 2020-01-01  \n"
+	setup := func(t *testing.T, similar bool) (*Store, *learningLedger, Document, string) {
+		t.Helper()
+		s := NewStore(t.TempDir())
+		ledger := &learningLedger{
+			origins: map[string]Source{},
+			removed: map[[2]string]bool{},
+			intents: map[string]string{},
+		}
+		s.BindLedger(ledger)
+		seed := rule
+		for i := range 8 {
+			seed += fmt.Sprintf("Other fact %d\n", i)
+		}
+		if _, err := s.Write(key, seed, digest("")); err != nil {
+			t.Fatal(err)
+		}
+		for i := range 2 {
+			text := "Ana prefers short messages"
+			if similar && i == 1 {
+				text += " for work"
+			}
+			p := Learning{Action: "add", Text: text, Quote: text, TurnID: fmt.Sprint(i)}
+			if err := s.Learn(key, now.AddDate(0, 0, i), "main", text, p, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		before, err := s.Read(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var propose Propose
+		if similar {
+			propose = func(_ context.Context, _ Key, items []Candidate) ([]Pair, error) {
+				return []Pair{{Keep: items[9].ID, Drop: items[8].ID}}, nil
+			}
+		}
+		if err := s.Tidy(t.Context(), key, now, propose); err != nil {
+			t.Fatal(err)
+		}
+		doc, err := s.Read(key)
+		if err != nil || len(doc.Entries) != 9 || !strings.HasPrefix(doc.Content, rule) ||
+			len(doc.Entries[8].Sources) != 2 ||
+			doc.Entries[8].Text != before.Entries[9].Text ||
+			doc.Entries[8].TurnID != "1" ||
+			len(ledger.removed) != 0 {
+			t.Fatalf("merge = %+v, %v", doc, err)
+		}
+		archive, err := s.Archive(key)
+		if err != nil || archive.Content != before.Entries[8].Text+"\n" {
+			t.Fatalf("archive = %+v, %v", archive, err)
+		}
+		changes, err := s.Changes(key)
+		if err != nil || len(changes) != 4 || changes[0].Kind != "merge" || !changes[0].CanUndo ||
+			len(changes[0].Before) != 1 || len(changes[0].After) != 0 {
+			t.Fatalf("changes = %+v, %v", changes, err)
+		}
+		return s, ledger, before, changes[0].ID
+	}
+	for _, similar := range []bool{false, true} {
+		t.Run(
+			fmt.Sprintf("Should reverse a merge and preserve later notes with similar=%t", similar),
+			func(t *testing.T) {
+				t.Parallel()
+				s, _, before, id := setup(t, similar)
+				if _, err := s.Add(key, now, "Global", "Later note", ""); err != nil {
+					t.Fatal(err)
+				}
+				restored, err := s.Undo(key, id)
+				if err != nil || !strings.HasPrefix(restored.Content, before.Content) || len(restored.Entries) != 11 ||
+					!reflect.DeepEqual(
+						restored.Entries[:10],
+						before.Entries,
+					) || !strings.Contains(restored.Content, "Later note") {
+					t.Fatalf("undo = %+v, %v", restored, err)
+				}
+				if archive, err := s.Archive(key); err != nil || archive.Content != "" {
+					t.Fatalf("archive = %+v, %v", archive, err)
+				}
+				if _, err := s.Undo(key, id); !errors.Is(err, ErrAlreadyBack) {
+					t.Fatalf("second undo = %v", err)
+				}
+			},
+		)
+	}
+	t.Run("Should restore the exact bytes of a rule removed by the operator", func(t *testing.T) {
+		t.Parallel()
+		s, _, _, _ := setup(t, false)
+		before, err := s.Read(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		removed, count, err := s.Remove(key, "Never publish")
+		if err != nil || count != 1 || strings.Contains(removed.Content, rule) {
+			t.Fatalf("remove rule = %d, %v", count, err)
+		}
+		history, err := s.Changes(key)
+		if err != nil || len(history) == 0 || !history[0].CanUndo || history[0].UndoReason != "" {
+			t.Fatalf("rule history = %+v, %v", history, err)
+		}
+		restored, err := s.Undo(key, history[0].ID)
+		if err != nil || restored.Content != before.Content || !strings.HasPrefix(restored.Content, rule) {
+			t.Fatalf("restored rule = %q, %v", restored.Content, err)
+		}
+	})
+	t.Run("Should distinguish questions and exclamations from statements without a model", func(t *testing.T) {
+		t.Parallel()
+		plan := equalNotes(candidates("Ship on Friday?\nShip on Friday!\nShip on Friday.\nShip on Friday\n"))
+		if len(plan.drops) != 1 || plan.drops[3] != 4 {
+			t.Fatalf("unexpected merges = %v", plan.drops)
+		}
+	})
+	t.Run("Should move both sources on edit and reverse both removal marks", func(t *testing.T) {
+		t.Parallel()
+		s, l, before, id := setup(t, false)
+		edited, err := s.EditEntry(key, before.Entries[9].EntryDigest, "Updated preference")
+		if err != nil || len(edited.Entries[8].Sources) != 2 {
+			t.Fatalf("edit = %+v, %v", edited, err)
+		}
+		if _, err := s.Undo(key, id); !errors.Is(err, ErrChangedAgain) {
+			t.Fatalf("stale = %v", err)
+		}
+		if _, err := s.ForgetEntry(
+			key,
+			edited.Entries[8].EntryDigest,
+		); err != nil || len(l.removed) != 2 ||
+			len(l.origins) > 0 {
+			t.Fatalf("forget = %v, %v", l.removed, err)
+		}
+		if err := s.Learn(
+			key,
+			now,
+			"main",
+			"Updated preference",
+			Learning{Action: "add", Text: "Updated preference", Quote: "Updated preference", TurnID: "0"},
+			true,
+		); err != nil {
+			t.Fatal(err)
+		}
+		doc, err := s.Undo(key, l.changes[0].ID)
+		if err != nil || len(l.removed) != 0 || !reflect.DeepEqual(edited, doc) {
+			t.Fatalf("undo removal = %+v, %v", doc, err)
+		}
+	})
+	t.Run("Should hide a forgotten line after its removal marks expire", func(t *testing.T) {
+		t.Parallel()
+		s, ledger, before, _ := setup(t, false)
+		entry := before.Entries[9]
+		if _, err := s.ForgetEntry(key, entry.EntryDigest); err != nil {
+			t.Fatal(err)
+		}
+		ledger.forgotten = nil
+		changes, err := s.AsAgent().Changes(key)
+		if err != nil || len(changes) == 0 || len(changes[0].Before) != 0 {
+			t.Fatalf("agent view = %+v, %v", changes, err)
+		}
+		if _, err := s.Undo(key, changes[0].ID); err != nil {
+			t.Fatal(err)
+		}
+		changes, err = s.AsAgent().Changes(key)
+		if err != nil || !slices.Contains(changes[0].After, entry.Text) {
+			t.Fatalf("restored line = %+v, %v", changes, err)
+		}
+	})
+	t.Run("Should refuse when a removed line returned", func(t *testing.T) {
+		t.Parallel()
+		s, _, before, id := setup(t, false)
+		doc, err := s.Read(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Write(key, before.Content, doc.Digest); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Undo(key, id); !errors.Is(err, ErrAlreadyBack) {
+			t.Fatalf("returned note = %v", err)
+		}
+	})
+	t.Run("Should refuse a merge undo above the memory limit", func(t *testing.T) {
+		t.Parallel()
+		s, _, _, id := setup(t, false)
+		doc, err := s.Read(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Write(
+			key,
+			doc.Content+strings.Repeat("later\n", MaxLines-doc.Budget.Lines),
+			doc.Digest,
+		); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Undo(key, id); !errors.Is(err, ErrBudgetExceeded) {
+			t.Fatalf("budget = %v", err)
+		}
+	})
+	t.Run("Should join equal notes when the provider fails and retry the comparison", func(t *testing.T) {
+		t.Parallel()
+		s, l, _, id := setup(t, false)
+		if _, err := s.Undo(key, id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Add(key, now, "Global", "Another fact", ""); err != nil {
+			t.Fatal(err)
+		}
+		fail := errors.New("model unavailable")
+		calls := 0
+		propose := func(context.Context, Key, []Candidate) ([]Pair, error) { calls++; return nil, fail }
+		l.tidy = ""
+		for i := range 2 {
+			if err := s.Tidy(t.Context(), key, now.AddDate(0, 0, i), propose); !errors.Is(err, fail) {
+				t.Fatalf("comparison = %v", err)
+			}
+		}
+		if doc, err := s.Read(key); err != nil || len(doc.Entries) != 10 || calls != 2 || l.tidy != "" {
+			t.Fatalf("notes = %+v, err = %v, calls = %d", doc, err, calls)
+		}
+	})
+	t.Run("Should reject proposals that lose facts", func(t *testing.T) {
+		t.Parallel()
+		for _, pair := range [][2]string{
+			{"Pay 20", "Pay 2"}, {"Meet 2026-02-02", "Meet 2026-02-01"}, {"Call Maria", "Call Mariana"},
+			{"Email a@site.dev", "Email a@site.net"}, {"Keep “ID”", "Keep “Id”"},
+			{"Never send", "send"}, {"Não envie", "envie"}, {"don't send", "send"}, {"sem açúcar", "açúcar"},
+			{"if it rains, use A", "use A"}, {"use A only on Monday", "use A"}, {"use A unless unavailable", "use A"},
+			{"use A except Sundays", "use A"}, {"use A when active", "use A"}, {"use A until Monday", "use A"},
+			{"se chover, use A", "use A"}, {"use A só de manhã", "use A"}, {"use A somente hoje", "use A"},
+			{"use A apenas no sábado", "use A"}, {"use A exceto no sábado", "use A"}, {"use A quando chover", "use A"},
+			{"use A até sábado", "use A"}, {"use A a menos que chova", "use A"},
+		} {
+			if preservesFacts(pair[0], pair[1]) {
+				t.Errorf("accepted %q", pair)
+			}
+		}
 	})
 }

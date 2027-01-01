@@ -18,6 +18,7 @@ type AlwaysOnConfig struct {
 	MonthlyTokenLimit     int64               `toml:"monthly_token_limit"`
 	DeliveryCheck         bool                `toml:"delivery_check"`
 	RoutineSuggestions    bool                `toml:"routine_suggestions"`
+	MemoryTidy            bool                `toml:"memory_tidy"`
 	AutoAcceptPerDay      int                 `toml:"auto_accept_per_day"`
 	CheckInTools          string              `toml:"check_in_tools"`
 	CheckInMaxToolCalls   int                 `toml:"check_in_max_tool_calls"`
@@ -40,6 +41,7 @@ type AlwaysOnOverlay struct {
 	MonthlyTokenLimit     *int64               `toml:"monthly_token_limit"`
 	DeliveryCheck         *bool                `toml:"delivery_check"`
 	RoutineSuggestions    *bool                `toml:"routine_suggestions"`
+	MemoryTidy            *bool                `toml:"memory_tidy"`
 	AutoAcceptPerDay      *int                 `toml:"auto_accept_per_day"`
 	CheckInTools          *string              `toml:"check_in_tools"`
 	CheckInMaxToolCalls   *int                 `toml:"check_in_max_tool_calls"`
@@ -68,6 +70,9 @@ func (o AlwaysOnOverlay) Apply(dst *AlwaysOnConfig) {
 	}
 	if o.RoutineSuggestions != nil {
 		dst.RoutineSuggestions = *o.RoutineSuggestions
+	}
+	if o.MemoryTidy != nil {
+		dst.MemoryTidy = *o.MemoryTidy
 	}
 	if o.AutoAcceptPerDay != nil {
 		dst.AutoAcceptPerDay = *o.AutoAcceptPerDay
@@ -122,6 +127,7 @@ func DefaultAlwaysOnConfig() AlwaysOnConfig {
 		Swarm:                 AlwaysOnSwarmConfig{Enabled: true, MaxLiveMembers: 4},
 		DeliveryCheck:         true,
 		RoutineSuggestions:    true,
+		MemoryTidy:            true,
 		AutoAcceptPerDay:      20,
 		CheckInTools:          checkInToolsEnabled,
 		CheckInMaxToolCalls:   25,
