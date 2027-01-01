@@ -1,6 +1,9 @@
 /** Words of the desktop apps draft, in both languages. */
 import type { DraftLocale } from "../always-on-parity-shared/locale";
 
+/** The agent, the words between, and the app of the activity strip. */
+type StripText = readonly [agent: string, words: string, app: string];
+
 /** Why CompozyOS never permits an app. */
 export type Refusal =
   | "terminal"
@@ -75,8 +78,8 @@ const en = {
   noMatch: (query: string) => `No installed app has the name “${query}”.`,
   dialogHint: "A new app starts with Read. Changes apply at once.",
   done: "Done",
-  strip: (agent: string, app: string) => [agent, " controls ", app] as const,
-  stripWaits: (agent: string) => [agent, " waits while you use this computer", ""] as const,
+  strip: (agent: string, app: string): StripText => [agent, " controls ", app],
+  stripWaits: (agent: string): StripText => [agent, " waits while you use this computer", ""],
   stop: "Stop",
   stripLabel: "An agent uses a desktop app",
   searchSettings: "Search settings",
@@ -149,8 +152,8 @@ const pt: DesktopAppsCopy = {
   noMatch: query => `Nenhum app instalado tem o nome “${query}”.`,
   dialogHint: "Um app novo começa com Ler. As mudanças valem na hora.",
   done: "Concluir",
-  strip: (agent, app) => [agent, " controla ", app] as const,
-  stripWaits: agent => [agent, " espera enquanto você usa o computador", ""] as const,
+  strip: (agent, app) => [agent, " controla ", app],
+  stripWaits: agent => [agent, " espera enquanto você usa o computador", ""],
   stop: "Parar",
   stripLabel: "Um agente usa um app do computador",
   searchSettings: "Buscar ajustes",
