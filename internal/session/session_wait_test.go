@@ -304,6 +304,38 @@ func TestWaitForBadgeMatchesSnapshotsAndEdges(t *testing.T) {
 			t.Fatal("idle wait did not end after release")
 		}
 	})
+	t.Run("Should check the upgraded child before releasing its idle wait (UT-009)", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openManagerInputQueueStore(t)
+		h, child, _ := newWaitTestHarness(t, WithSessionInputQueueStore(db))
+		registerManagerInputQueueWorkspace(t, db, h)
+		registerManagerInputQueueSession(t, db, h, child)
+		if err := h.manager.StopWithCause(ctx, child.ID, CauseShutdown, "daemon restart"); err != nil {
+			t.Fatal(err)
+		}
+		meta := readMeta(t, child.MetaPath())
+		if _, err := db.DB().ExecContext(ctx, `UPDATE sessions SET state = 'stopped', stop_seq = ?,
+ stop_actor = ?, stop_reason = 'shutdown', stop_detail = ? WHERE id = ?`,
+			meta.StopSeq, meta.StopActor, meta.StopDetail, child.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.DB().ExecContext(ctx, `INSERT INTO session_interruptions
+ (id,session_id,profile_id,workspace_id,interrupted_at,state,updated_at)
+ SELECT 'upgrade',id,profile_id,workspace_id,updated_at,'unchecked',updated_at FROM sessions WHERE id = ?`,
+			child.ID); err != nil {
+			t.Fatal(err)
+		}
+		wait := startBadgeWait(
+			t,
+			h.manager,
+			WaitRequest{SessionID: child.ID, Until: []Badge{BadgeIdle}, Timeout: time.Minute},
+		)
+		assertWaitReachedIdle(t, wait)
+		if row, err := db.SessionInterruption(ctx, child.ID, ""); err != nil || row != nil {
+			t.Fatalf("unchecked child after the idle wait = %+v, %v", row, err)
+		}
+	})
 	t.Run("Should release an idle wait only after the claimed turn finishes (UT-009)", func(t *testing.T) {
 		t.Parallel()
 		db := openManagerInputQueueStore(t)

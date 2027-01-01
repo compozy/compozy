@@ -65,6 +65,7 @@ type SessionAttachState struct {
 }
 
 type SessionInfo struct {
+	WaitingForQuota          bool `json:"-"`
 	Interruption             *SessionInterruption
 	StartedBy                SessionStartedBy       `json:"-"`
 	CatalogInstance          *SessionInstanceSignal `json:"-"`

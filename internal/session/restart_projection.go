@@ -155,19 +155,10 @@ func (m *Manager) checkUpgradeInterruption(
 	if !found {
 		return m.releaseUnchecked(ctx, repo, &meta, u)
 	}
-	skipped, err := m.Events(ctx, meta.ID, store.EventQuery{TurnID: cp.TurnID, Type: restartSkippedEvent, Limit: 1})
-	if err != nil {
-		return err
-	}
-	if len(skipped) > 0 {
-		skippedCP, err := decodeRestartCheckpoint(skipped[0])
-		if err != nil {
-			return err
-		}
-		cp.Reason = skippedCP.Reason
-	}
 	if u.StopReason == store.StopUserCanceled {
 		cp.Reason = "operator_stop"
+	} else if err := m.restoreUpgradeRefusal(ctx, meta.ID, &cp); err != nil {
+		return err
 	}
 	u = m.interruptionUpdate(&meta, cp)
 	u.UncheckedID = row.ID
@@ -194,6 +185,19 @@ func (m *Manager) checkUpgradeInterruption(
 			return err
 		}
 	}
+	return nil
+}
+
+func (m *Manager) restoreUpgradeRefusal(ctx context.Context, id string, cp *store.SessionRestartCheckpoint) error {
+	skipped, err := m.Events(ctx, id, store.EventQuery{TurnID: cp.TurnID, Type: restartSkippedEvent, Limit: 1})
+	if err != nil || len(skipped) == 0 {
+		return err
+	}
+	refusal, err := decodeRestartCheckpoint(skipped[0])
+	if err != nil {
+		return err
+	}
+	cp.Reason = refusal.Reason
 	return nil
 }
 

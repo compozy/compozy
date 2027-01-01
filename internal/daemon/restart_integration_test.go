@@ -371,6 +371,21 @@ type restartClaimGate struct {
 	replace func(context.Context, string) error
 }
 
+// Keep the first batch behind the two requests that inspect their own session.
+type restartUpgradeGate struct {
+	*globaldb.GlobalDB
+	release <-chan struct{}
+}
+
+func (g *restartUpgradeGate) UncheckedInterruptions(ctx context.Context) ([]store.SessionInterruption, error) {
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-g.release:
+		return g.GlobalDB.UncheckedInterruptions(ctx)
+	}
+}
+
 func (g *restartClaimGate) EnqueueAdmittedSessionInput(
 	ctx context.Context,
 	req store.SessionPromptAdmissionRequest,
@@ -866,12 +881,21 @@ func bootRestartLabWithPolicy(
 			return factory(ctx, deps)
 		}
 	}
-	if phase := os.Getenv("COMPOZY_RESTART_PHASE"); phase == "claim" || phase == "replace" {
+	var releaseUpgrade chan struct{}
+	if phase := os.Getenv("COMPOZY_RESTART_PHASE"); phase == "claim" || phase == "replace" || phase == "upgrade" {
+		if phase == "upgrade" {
+			releaseUpgrade = make(chan struct{})
+			defer close(releaseUpgrade)
+		}
 		factory := d.newSessionManager
 		d.newSessionManager = func(ctx context.Context, deps SessionManagerDeps) (SessionManager, error) {
 			db, ok := deps.SessionInputQueue.(*globaldb.GlobalDB)
 			if !ok {
 				return nil, fmt.Errorf("unexpected queue store %T", deps.SessionInputQueue)
+			}
+			if phase == "upgrade" {
+				deps.SessionInputQueue = &restartUpgradeGate{GlobalDB: db, release: releaseUpgrade}
+				return factory(ctx, deps)
 			}
 			claim := &restartClaimGate{GlobalDB: db, ready: filepath.Join(root, "claim.json")}
 			if phase == "replace" {
@@ -907,6 +931,9 @@ func bootRestartLabWithPolicy(
 			t.Errorf("shutdown: %v", err)
 		}
 	})
+	if releaseUpgrade != nil {
+		checkRestartLabUpgrade(t, d)
+	}
 	return d
 }
 
@@ -999,9 +1026,6 @@ func TestRestartSessionDaemonProcess(t *testing.T) {
 	}
 	if phase == "continue" || phase == "replace" || phase == "repair" {
 		continueRestartLabTurn(t, d, root, phase)
-	}
-	if phase == "upgrade" {
-		checkRestartLabUpgrade(t, d)
 	}
 	report := awaitRestartLabReport(t, d, phase)
 	verifyRestartLabPublicState(t, d, report)
@@ -1200,7 +1224,7 @@ func checkRestartLabUpgrade(t *testing.T, d *Daemon) {
 	const waiting, replaced = "sess-restart-lab-0", "sess-restart-lab-1"
 	ctx := t.Context()
 	db := d.registry.(*globaldb.GlobalDB)
-	// Recreate the two unexamined migration rows after boot so the background pass cannot win the race.
+	// Use the real interrupted event histories with the placeholders from the migration.
 	result, err := db.DB().ExecContext(ctx, `UPDATE session_interruptions SET
  id = 'upgrade-' || session_id, turn_id = '', restart_id = '', state = 'unchecked', reason = ''
  WHERE session_id IN (?, ?) AND state = 'needs_you'`, waiting, replaced)
