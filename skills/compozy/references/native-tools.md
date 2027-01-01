@@ -107,7 +107,8 @@ See [Window management](window-management.md#retired-surfaces) for the removed w
 | `references/native-tools-messaging.md`         | send a message to a session, wait for its reply, notify or ask the operator, or answer a request of another session.                         |
 | `references/native-tools-monitors.md`          | wait for a pull request, terminal, timer, condition or session with a monitor.                                                               |
 | `references/native-tools-subagents.md`         | delegate to a subagent or create a governed child session. It has the workflow, statuses and corrective rounds.                              |
-| `references/native-tools-always-on.md`         | use heartbeats, instances, check-ins, budgets, reports or proposals of an always-on agent.                                                   |
+| `references/native-tools-always-on.md`         | use instances, held actions, budgets, reports, deliveries or proposals of an always-on agent.                                                |
+| `references/native-tools-check-ins.md`         | use heartbeat tools, start or preview a check, or read check-in sources and the call audit.                                                  |
 | `references/native-tools-cases.md`             | find what happened to an alert, or state the conclusion of a case task.                                                                      |
 | `references/native-tools-workspaces.md`        | call a tool across workspaces or profiles, read All projects, or manage workspaces, agents and profiles.                                     |
 | `references/native-tools-worktrees.md`         | use worktree tools, link session work, or list and stop the processes of a session.                                                          |
