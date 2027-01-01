@@ -1,6 +1,10 @@
 package spec
 
-import "testing"
+import (
+	"maps"
+	"reflect"
+	"testing"
+)
 
 func addComputerDistributionSchemas(t *testing.T, baseline, current map[string]any) {
 	t.Helper()
@@ -42,7 +46,7 @@ func addComputerDistributionSchemas(t *testing.T, baseline, current map[string]a
 	components["SessionPlacement"] = map[string]any{
 		"type": "object", "required": []any{"from_computer", "limit", "message", "occupied", "reason"},
 		"properties": map[string]any{
-			"fetch_warning": text, "from_computer": text, "from_computer_id": text, "limit": integer,
+			"cause": text, "fetch_warning": text, "from_computer": text, "from_computer_id": text, "limit": integer,
 			"message": text, "occupied": integer, "reason": text, "starting_commit": text,
 		},
 	}
@@ -61,12 +65,24 @@ func addComputerDistributionSchemas(t *testing.T, baseline, current map[string]a
 
 	// Both operations postdate the compressed baseline. Pin their released fields with the additions.
 	paths := nodeAt(t, current, "paths")
+	const placementPath = "/api/computers/placement"
+	preview := nodeAt(t, paths, placementPath, "post")
+	params, ok := preview["parameters"].([]any)
+	if !ok || len(params) != 1 {
+		t.Fatalf("placement preview parameters = %#v", preview["parameters"])
+	}
+	profile, _ := params[0].(map[string]any)
+	param := maps.Clone(profile)
+	delete(param, "description")
+	if !reflect.DeepEqual(param, map[string]any{"name": "profile", "in": "query", "schema": text}) {
+		t.Fatalf("expected an optional profile query string, got %#v", param)
+	}
 	for _, binding := range []struct {
 		name string
 		keys []string
 	}{
-		{"ComputerPlacementRequest", []string{"/api/computers/placement", "post", "requestBody"}},
-		{"ComputerPlacementResponse", []string{"/api/computers/placement", "post", "responses", "200"}},
+		{"ComputerPlacementRequest", []string{placementPath, "post", "requestBody"}},
+		{"ComputerPlacementResponse", []string{placementPath, "post", "responses", "200"}},
 		{"HostResourcesResponse", []string{"/api/host/resources", "get", "responses", "200"}},
 	} {
 		body := nodeAt(t, paths, binding.keys...)
@@ -94,6 +110,10 @@ func addComputerDistributionSchemas(t *testing.T, baseline, current map[string]a
 			"type": "array", "items": map[string]any{"$ref": "#/components/schemas/ComputerPlacementCandidate"},
 		},
 	})
+	// Add cause after swarmObjectSchema computes the required fields. It is optional in both directions.
+	for _, name := range []string{"ComputerPlacementResponse", "SessionPlacementInput"} {
+		nodeAt(t, components, name, "properties")["cause"] = text
+	}
 	byteCount := map[string]any{"type": "integer", "format": "uint64", "minimum": float64(0), "nullable": true}
 	components["HostAgentSlots"] = swarmObjectSchema(map[string]any{
 		"limit": integer, "limit_source": text, "occupied": integer,
