@@ -1340,11 +1340,11 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if err := db.ProjectInterruption(ctx, store.InterruptionUpdate{SessionInterruption: store.SessionInterruption{
+		if err := db.ProjectInterruption(ctx, store.InterruptionUpdate{
 			ID: interruptionID(id, "late-turn"), SessionID: id, TurnID: "late-turn", QuestionID: questionID,
 			State: store.InterruptionAsking, InterruptedAt: store.FormatTimestamp(expiry.Add(-time.Minute)),
 			Reason: restartPendingInteractionReason,
-		}}); err != nil {
+		}); err != nil {
 			t.Fatal(err)
 		}
 		if err := manager.cancelRecoveredSessionInteractions(ctx, id, CauseProcessExited); err != nil {
