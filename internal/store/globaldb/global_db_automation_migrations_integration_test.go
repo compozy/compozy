@@ -285,13 +285,13 @@ func automationSuggestionMigrationPrefix(t *testing.T, tail ...string) store.Mig
 // IT-011. Existing jobs and triggers must keep their behavior when source checks become available.
 func TestAutomationPrecheckMigration(t *testing.T) {
 	t.Parallel()
-	ctx := globalMigrationTestContext(t)
 	path := filepath.Join(t.TempDir(), GlobalDatabaseName)
 	prefix := globalMigrationPrefixBefore(t, "00297_schema.sql")
 	prior, err := openGlobalMigrationPrefixDatabase(t, path, prefix)
 	if err != nil {
 		t.Fatal(err)
 	}
+	ctx := globalMigrationTestContext(t)
 	const schedule = `{"mode":"every","interval":"5m"}`
 	const filter = `{"data.label":"Release"}`
 	const at = "2026-12-31T23:59:00Z"
@@ -304,6 +304,9 @@ func TestAutomationPrecheckMigration(t *testing.T) {
 			(id,profile_id,scope,name,agent_name,prompt,event,filter,retry,fire_limit,enabled,created_at,updated_at)
 			VALUES ('trigger-old',?,'global','release','writer','Read event','ext.repo.release',?,'{}','{}',0,?,?)`,
 			store.DefaultProfileID, filter, at, at)
+	}
+	if seedErr == nil {
+		seedErr = bindGlobalMigrationFixtureTelemetry(ctx, prior, path)
 	}
 	if err := errors.Join(seedErr, prior.Close()); err != nil {
 		t.Fatal(err)
