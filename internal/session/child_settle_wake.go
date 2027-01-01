@@ -241,27 +241,10 @@ func (m *Manager) prepareCreatorWake(
 	if !ok || deferred {
 		return SpawnWakeEvent{}, false
 	}
-	var shutdownID string
-	if shutdown && automatic {
-		outcome, err := ReadShutdownOutcome(ctx, m, info.ID)
-		if err != nil {
-			m.logger.WarnContext(ctx, "session: read child restart decision", "session_id", info.ID, "error", err)
-			return SpawnWakeEvent{}, false
-		}
-		if outcome.Refusal == "" {
-			return SpawnWakeEvent{}, false
-		}
-		stopped := *info
-		stopped.StopDetail = outcome.wakeDetail()
-		info = &stopped
-	} else if shutdown {
-		// Only recovery can authorize this wake after the child has a durable outcome.
-		shutdownID = enrollment.shutdownID
-		if shutdownID == "" {
-			return SpawnWakeEvent{}, false
-		}
+	event, err := m.prepareSpawnWakeEvent(ctx, info, badge, reason, shutdown, automatic, enrollment.shutdownID)
+	if errors.Is(err, errChildStopReceiptMissing) {
+		return event, false
 	}
-	event, err := prepareSpawnWakeEvent(info, badge, reason, shutdownID)
 	if err != nil {
 		m.logSpawnWakeSuppressed(ctx, info.Lineage.ParentSessionID, event, "delivery_failed", err)
 		return event, false

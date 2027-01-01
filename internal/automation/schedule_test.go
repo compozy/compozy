@@ -31,6 +31,40 @@ func (c *suspendedSchedulerClock) Now() time.Time {
 
 func TestSchedulerWallTime(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep a fire due at startup eligible across spacing and host sleep", func(t *testing.T) {
+		t.Parallel()
+		base := time.Date(2026, 4, 10, 12, 0, 0, 0, time.UTC)
+		clock := &suspendedSchedulerClock{FakeClock: clockwork.NewFakeClockAt(base)}
+		dispatcher := newStubScheduleDispatcher()
+		scheduler := newTestScheduler(
+			t,
+			dispatcher,
+			WithSchedulerClock(clock),
+			WithSchedulerStore(newMemorySchedulerStore()),
+			WithSchedulerRestartSpacing(10*time.Second),
+		)
+		for _, name := range []string{"first", "second"} {
+			job := testJob(AutomationScopeGlobal, name, "")
+			if _, err := scheduler.Register(t.Context(), job); err != nil {
+				t.Fatal(err)
+			}
+		}
+		clock.Advance(30 * time.Minute)
+		if err := scheduler.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		dispatcher.waitForCompletionCount(t, 1, 2*time.Second)
+		waitForTimers(t, clock.FakeClock, 2)
+		dispatcher.assertDispatchCount(t, 1)
+		clock.asleep.Store(int64(9 * time.Second))
+		clock.Advance(time.Second)
+		dispatcher.waitForCompletionCount(t, 1, 2*time.Second)
+		for _, call := range dispatcher.callSnapshot() {
+			if call.ScheduledAt == nil || !call.ScheduledAt.Equal(base.Add(30*time.Minute)) || call.CatchUp {
+				t.Fatalf("startup fire = %+v", call)
+			}
+		}
+	})
 	t.Run("Should recompute a long delay when only the wall clock advances", func(t *testing.T) {
 		t.Parallel()
 		base := time.Date(2026, 4, 10, 12, 0, 0, 0, time.UTC)
@@ -626,6 +660,17 @@ func TestSchedulerReconcilesMissedRunsWithSkipPolicy(t *testing.T) {
 			t.Fatal(err)
 		}
 		dispatcher.waitForCompletionCount(t, 1, 2*time.Second)
+		waitForTimers(t, clock, 2)
+		dispatcher.assertDispatchCount(t, 1)
+		pending := jobs[0]
+		if dispatcher.callSnapshot()[0].Job.ID == pending.ID {
+			pending = jobs[1]
+		}
+		pending.Name = "renamed"
+		state, err := scheduler.Update(t.Context(), pending)
+		if err != nil || state.NextRun == nil || !state.NextRun.Equal(missed) {
+			t.Fatalf("updated startup cursor = %+v, %v", state, err)
+		}
 		waitForTimers(t, clock, 2)
 		dispatcher.assertDispatchCount(t, 1)
 		clock.Advance(schedulerRestartSpacing)

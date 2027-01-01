@@ -1,6 +1,7 @@
 package automation
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -48,7 +49,7 @@ func (s *Scheduler) buildSchedulePlan(job Job) (schedulePlan, error) {
 	}
 }
 
-func (s *Scheduler) startJobLoopLocked(jobID string, startAt time.Time) {
+func (s *Scheduler) startJobLoopLocked(jobID string) {
 	registration, exists := s.registrations[jobID]
 	if !exists || s.runtime == nil {
 		return
@@ -62,15 +63,6 @@ func (s *Scheduler) startJobLoopLocked(jobID string, startAt time.Time) {
 	registration.cancel = cancel
 	s.registrations[jobID] = registration
 	runtime.workers.Go(func() {
-		if delay := startAt.Sub(s.now()); delay > 0 {
-			timer := s.clock.NewTimer(delay)
-			select {
-			case <-jobCtx.Done():
-				timer.Stop()
-				return
-			case <-timer.Chan():
-			}
-		}
 		s.runJobLoop(jobCtx, cancel, jobID)
 	})
 }
@@ -90,12 +82,10 @@ func (s *Scheduler) runJobLoop(ctx context.Context, cancel context.CancelFunc, j
 			return
 		}
 
-		due := *next
-		if deadline := registration.definition.ExpiresAt; deadline != nil && deadline.Before(due) {
-			due = *deadline
-		}
-		delay := max(due.Sub(s.now()), 0)
-		capacityAvailable := s.scheduleCapacity(&registration)
+		due := registration.dispatchDeadline(*next)
+		now := s.now()
+		delay := max(due.Sub(now), 0)
+		capacityAvailable := s.scheduleCapacity(&registration, now)
 		// A monotonic timer can stop during sleep. Recompute the wall deadline after each interval.
 		timer := s.clock.NewTimer(min(delay, schedulerCatchUpJitterGrace))
 		select {
@@ -147,7 +137,20 @@ func (s *Scheduler) runJobLoop(ctx context.Context, cancel context.CancelFunc, j
 	}
 }
 
-func (s *Scheduler) scheduleCapacity(registration *scheduledRegistration) <-chan struct{} {
+func (r *scheduledRegistration) dispatchDeadline(due time.Time) time.Time {
+	if r.startAt.After(due) {
+		due = r.startAt
+	}
+	if deadline := r.definition.ExpiresAt; deadline != nil && deadline.Before(due) {
+		return *deadline
+	}
+	return due
+}
+
+func (s *Scheduler) scheduleCapacity(registration *scheduledRegistration, now time.Time) <-chan struct{} {
+	if now.Before(registration.startAt) {
+		return nil
+	}
 	if registration.state.DeferredUntil == nil || !registration.capacityWaiting {
 		return nil
 	}
@@ -188,7 +191,8 @@ func (s *Scheduler) executeScheduleAttempt(ctx context.Context, jobID string, at
 		return s.expireRegistration(ctx, job, claimedAt)
 	}
 	if !attempt.due.Equal(*due) {
-		*attempt = scheduleAttempt{due: *due, firstAt: claimedAt}
+		// Startup spacing delays dispatch without changing the eligibility time.
+		*attempt = scheduleAttempt{due: *due, firstAt: cmp.Or(registration.bootAt, claimedAt)}
 	}
 	claimed, err := s.claimScheduledJob(ctx, &registration, claimedAt, attempt.firstAt)
 	if err != nil {

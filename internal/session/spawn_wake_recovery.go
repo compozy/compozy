@@ -35,14 +35,28 @@ func (outcome ShutdownOutcome) wakeDetail() string {
 	return "Daemon shutdown stopped this child. No turn required continuation."
 }
 
-func prepareSpawnWakeEvent(
-	info *Info, badge Badge, reason SpawnWakeReason, shutdownID string,
+func (m *Manager) prepareSpawnWakeEvent(
+	ctx context.Context, info *Info, badge Badge, reason SpawnWakeReason, shutdown, automatic bool, shutdownID string,
 ) (SpawnWakeEvent, error) {
+	if shutdown && automatic {
+		outcome, err := ReadShutdownOutcome(ctx, m, info.ID)
+		if err != nil {
+			return SpawnWakeEvent{}, err
+		}
+		if outcome.Refusal == "" {
+			return SpawnWakeEvent{}, errChildStopReceiptMissing
+		}
+		stopped := *info
+		stopped.StopDetail = outcome.wakeDetail()
+		info = &stopped
+	} else if shutdown && shutdownID == "" {
+		return SpawnWakeEvent{}, errChildStopReceiptMissing
+	}
 	event := SpawnWakeEvent{
 		ChildSessionID: strings.TrimSpace(info.ID), ChildAgentName: strings.TrimSpace(info.AgentName),
 		Reason: reason, Badge: badge, Detail: spawnWakeDetail(info, badge), WakeEventID: spawnWakeEventID(info, reason),
 	}.Normalize()
-	if shutdownID != "" {
+	if shutdown && !automatic {
 		event.WakeEventID = shutdownID
 	}
 	return event, event.Validate()

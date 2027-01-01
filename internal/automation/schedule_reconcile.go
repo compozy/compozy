@@ -26,8 +26,7 @@ func (s *Scheduler) reconcileSchedulerState(
 	state := s.initialSchedulerState(job, plan, now, defaultPolicy)
 	signedOut := s.localExecution != nil && errors.Is(s.localExecution(), account.ErrSignInRequired)
 	if s.store == nil {
-		state.HeldForSignIn = !plan.register && signedOut
-		return schedulerStateWithoutStore(state, plan.register || state.HeldForSignIn, now), nil
+		return s.reconcileInMemoryCursor(state, plan, signedOut, now), nil
 	}
 
 	existing, loadErr := s.store.GetSchedulerState(ctx, job.ID)
@@ -61,13 +60,36 @@ func (s *Scheduler) reconcileSchedulerState(
 		return s.store.SaveSchedulerState(ctx, state)
 	}
 	if !signedOut && !state.NextRunAt.After(now) {
-		grace := schedulerCatchUpGrace(state)
-		if !s.started && state.MisfireGraceSeconds == 0 {
-			grace = schedulerRestartGrace
-		}
-		return s.reconcileMissedSchedulerState(ctx, job, state, now, grace)
+		return s.reconcileDueCursor(ctx, job, state, now)
 	}
 	return s.store.SaveSchedulerState(ctx, state)
+}
+
+func (s *Scheduler) reconcileInMemoryCursor(
+	state SchedulerState,
+	plan schedulePlan,
+	signedOut bool,
+	now time.Time,
+) SchedulerState {
+	current := s.registrations[state.JobID]
+	if !current.bootAt.IsZero() && current.state.ScheduleHash == state.ScheduleHash {
+		return current.state
+	}
+	state.HeldForSignIn = !plan.register && signedOut
+	return schedulerStateWithoutStore(state, plan.register || state.HeldForSignIn, now)
+}
+
+func (s *Scheduler) reconcileDueCursor(
+	ctx context.Context,
+	job Job,
+	state SchedulerState,
+	now time.Time,
+) (SchedulerState, error) {
+	current := s.registrations[job.ID]
+	if current.sameStartupFire(state) {
+		return state, nil
+	}
+	return s.reconcileMissedSchedulerState(ctx, job, state, now, schedulerMisfireGrace(state, !s.started))
 }
 
 // saveRefreshedPolicy saves a changed schedule or policy, because a deferred job has no later save.

@@ -108,6 +108,13 @@ func scheduledFireIsCatchUp(scheduledAt time.Time, claimedAt time.Time, state Sc
 	}
 }
 
+func schedulerMisfireGrace(state SchedulerState, startup bool) time.Duration {
+	if startup && state.MisfireGraceSeconds == 0 {
+		return schedulerRestartGrace
+	}
+	return schedulerCatchUpGrace(state)
+}
+
 func schedulerCatchUpGrace(state SchedulerState) time.Duration {
 	if state.MisfireGraceSeconds > 0 {
 		return time.Duration(state.MisfireGraceSeconds) * time.Second

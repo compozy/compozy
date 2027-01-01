@@ -79,17 +79,8 @@ func (h *HostAPIHandler) listAnnotatedSessions(
 		if err := h.populateSessionSummaryFacts(ctx, info, &summary.SessionSummary); err != nil {
 			return extensioncontract.SessionsAnnotatedListResult{}, err
 		}
-		if info.State == session.StateStopped && info.StopReason == store.StopShutdown && info.StopActor == "daemon" {
-			outcome, err := session.ReadShutdownOutcome(ctx, h.sessions, info.ID)
-			if err != nil {
-				return extensioncontract.SessionsAnnotatedListResult{}, err
-			}
-			switch {
-			case outcome.Refusal != "":
-				summary.Activity, summary.LastProviderError = "failed", "restart_refused:"+outcome.Refusal
-			case !outcome.Pending && !outcome.Continued && summary.Activity == sessionActivityStopped:
-				summary.Activity = "idle"
-			}
+		if err := h.annotateShutdownActivity(ctx, info, &summary); err != nil {
+			return extensioncontract.SessionsAnnotatedListResult{}, err
 		}
 		if summary.Workspace == "" {
 			summary.Workspace = workspaceRoot
@@ -129,14 +120,14 @@ func (h *HostAPIHandler) annotatedChildReceipts(
 }
 
 func annotatedSessionSummary(info *session.Info) extensioncontract.AnnotatedSessionSummary {
-	activity := "idle"
+	activity := sessionActivityIdle
 	var providerError string
 	switch {
 	case info.State == session.StateStopped && (info.StopActor == "human" || info.StopActor == "agent_session" ||
 		strings.HasPrefix(info.StopActor, "extension:")):
 		activity = sessionActivityStopped
 	case info.Failure != nil && info.Failure.Kind != store.FailureCanceled:
-		activity = "failed"
+		activity = sessionActivityFailed
 		providerError = cmp.Or(string(info.Failure.ReasonCode), string(info.Failure.Kind))
 	case info.State == session.StateStopped || info.State == session.StateStopping:
 		activity = sessionActivityStopped
@@ -167,4 +158,24 @@ func annotatedSessionSummary(info *session.Info) extensioncontract.AnnotatedSess
 func isReleasedSession(info *session.Info) bool {
 	return info.State == session.StateActive && info.RuntimeStatus == session.RuntimeStatusUnbound &&
 		info.RuntimeGeneration > 0
+}
+
+func (h *HostAPIHandler) annotateShutdownActivity(
+	ctx context.Context,
+	info *session.Info,
+	summary *extensioncontract.AnnotatedSessionSummary,
+) error {
+	if info.State == session.StateStopped && info.StopReason == store.StopShutdown && info.StopActor == "daemon" {
+		outcome, err := session.ReadShutdownOutcome(ctx, h.sessions, info.ID)
+		if err != nil {
+			return err
+		}
+		switch {
+		case outcome.Refusal != "":
+			summary.Activity, summary.LastProviderError = sessionActivityFailed, "restart_refused:"+outcome.Refusal
+		case !outcome.Pending && !outcome.Continued && summary.Activity == sessionActivityStopped:
+			summary.Activity = sessionActivityIdle
+		}
+	}
+	return nil
 }

@@ -8,7 +8,6 @@ import (
 	"cmp"
 	"slices"
 	"strings"
-	"time"
 )
 
 // Register adds a new scheduled job registration.
@@ -32,6 +31,12 @@ func (s *Scheduler) Register(ctx context.Context, job Job) (ScheduledJobState, e
 	}
 
 	return s.registerLocked(ctx, normalized)
+}
+
+func (r *scheduledRegistration) sameStartupFire(state SchedulerState) bool {
+	before, after := schedulerDueAt(r.state), schedulerDueAt(state)
+	return !r.bootAt.IsZero() && state.ScheduleHash == r.state.ScheduleHash && before != nil && after != nil &&
+		before.Equal(*after)
 }
 
 // Update replaces an existing scheduled job registration.
@@ -93,9 +98,12 @@ func (s *Scheduler) Update(ctx context.Context, job Job) (ScheduledJobState, err
 		registeredAt: registeredAt,
 		state:        state,
 	}
+	if current.sameStartupFire(state) {
+		updated.bootAt, updated.startAt = current.bootAt, current.startAt
+	}
 	s.registrations[normalized.ID] = updated
 	if s.started {
-		s.startJobLoopLocked(normalized.ID, time.Time{})
+		s.startJobLoopLocked(normalized.ID)
 	}
 	s.logger.Info(
 		"automation.scheduler.updated",
@@ -207,7 +215,7 @@ func (s *Scheduler) registerLocked(ctx context.Context, job Job) (ScheduledJobSt
 	}
 	s.registrations[job.ID] = registration
 	if s.started {
-		s.startJobLoopLocked(job.ID, time.Time{})
+		s.startJobLoopLocked(job.ID)
 	}
 	s.logger.Info(
 		"automation.scheduler.registered",

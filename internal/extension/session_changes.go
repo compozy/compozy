@@ -13,7 +13,11 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-const sessionActivityStopped = "stopped"
+const (
+	sessionActivityStopped = "stopped"
+	sessionActivityIdle    = "idle"
+	sessionActivityFailed  = "failed"
+)
 
 type SessionChangedReader interface {
 	ExtensionSessionInfo(context.Context, string) (*session.Info, error)
@@ -132,10 +136,17 @@ func (m *Manager) deliverSessionChange(ctx context.Context, reader SessionChange
 
 func sessionChangeSnapshot(info *session.Info, revision int64, deleted bool) contract.SessionChangedNotification {
 	frame := contract.SessionChangedNotification{
-		SessionID: info.ID, WorkspaceID: info.WorkspaceID, Revision: revision, Activity: "idle", Turn: info.DeletedTurn,
-		Annotation: *apicontract.SessionAnnotationPayloadFromStore(info.Annotation),
-		Runtime:    hostAPISessionRuntimePayloadFromInfo(info),
-		StoppedBy:  info.StopActor, StopSeq: info.StopSeq, Archived: info.ArchivedAt != nil, Deleted: deleted,
+		SessionID:   info.ID,
+		WorkspaceID: info.WorkspaceID,
+		Revision:    revision,
+		Activity:    sessionActivityIdle,
+		Turn:        info.DeletedTurn,
+		Annotation:  *apicontract.SessionAnnotationPayloadFromStore(info.Annotation),
+		Runtime:     hostAPISessionRuntimePayloadFromInfo(info),
+		StoppedBy:   info.StopActor,
+		StopSeq:     info.StopSeq,
+		Archived:    info.ArchivedAt != nil,
+		Deleted:     deleted,
 		Released: info.State == session.StateActive && info.RuntimeStatus == session.RuntimeStatusUnbound &&
 			info.RuntimeGeneration > 0,
 		Pending: contract.SessionChangePending{
@@ -144,7 +155,7 @@ func sessionChangeSnapshot(info *session.Info, revision int64, deleted bool) con
 	}
 	switch {
 	case info.Failure != nil && info.Failure.Kind != store.FailureCanceled:
-		frame.Activity = "failed"
+		frame.Activity = sessionActivityFailed
 		frame.LastProviderError = cmp.Or(string(info.Failure.ReasonCode), string(info.Failure.Kind))
 	case info.State == session.StateStopped || info.State == session.StateStopping:
 		frame.Activity = sessionActivityStopped

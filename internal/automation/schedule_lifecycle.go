@@ -35,13 +35,14 @@ func (s *Scheduler) Start(ctx context.Context) error {
 	s.runtime = runtime
 	now := s.now()
 	nextStart := now
-	for jobID, registration := range s.registrations {
-		var startAt time.Time
+	for jobID := range s.registrations {
+		registration := s.registrations[jobID]
 		if due := schedulerDueAt(registration.state); due != nil && !due.After(now) {
-			startAt = nextStart
-			nextStart = nextStart.Add(schedulerRestartSpacing)
+			registration.bootAt, registration.startAt = now, nextStart
+			s.registrations[jobID] = registration
+			nextStart = nextStart.Add(s.restartSpacing)
 		}
-		s.startJobLoopLocked(jobID, startAt)
+		s.startJobLoopLocked(jobID)
 	}
 	s.started = true
 	go s.ownRuntime(runtime)
