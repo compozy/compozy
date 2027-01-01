@@ -27,6 +27,7 @@ var HookPromptPostAssembleContract = HookContract[PromptPayload, PromptPatch]{Ev
 var HookEventPreRecordContract = HookContract[EventPreRecordPayload, EventPreRecordPatch]{Event: HookEventEventPreRecord}
 var HookEventPostRecordContract = HookContract[EventPostRecordPayload, EventPostRecordPatch]{Event: HookEventEventPostRecord}
 var HookAutomationJobPreFireContract = HookContract[AutomationJobPreFirePayload, AutomationFirePatch]{Event: HookEventAutomationJobPreFire}
+var HookAutomationJobPrecheckedContract = HookContract[AutomationJobPrecheckedPayload, AutomationObservationPatch]{Event: HookEventAutomationJobPrechecked}
 var HookAutomationJobPostFireContract = HookContract[AutomationJobPostFirePayload, AutomationObservationPatch]{Event: HookEventAutomationJobPostFire}
 var HookAutomationTriggerPreFireContract = HookContract[AutomationTriggerPreFirePayload, AutomationFirePatch]{Event: HookEventAutomationTriggerPreFire}
 var HookAutomationTriggerPostFireContract = HookContract[AutomationTriggerPostFirePayload, AutomationObservationPatch]{Event: HookEventAutomationTriggerPostFire}

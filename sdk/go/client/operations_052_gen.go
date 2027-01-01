@@ -28,6 +28,30 @@ func (c *Client) TerminateSessionProcesses(ctx context.Context, params Terminate
 	return &out, nil
 }
 
+// TestAutomationPrecheckParams carries the path, query, and header parameters.
+type TestAutomationPrecheckParams struct {
+	ID      string  `url:"id"`
+	Profile *string `url:"profile"`
+}
+
+// TestAutomationPrecheck Test a saved precheck without changing its position
+func (c *Client) TestAutomationPrecheck(ctx context.Context, params TestAutomationPrecheckParams) (*AutomationPrecheckResponse, error) {
+	path := "/api/automation/jobs/{id}/precheck/test"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AutomationPrecheckResponse
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // TestRemotePush Send a test notification to the phones of this account
 func (c *Client) TestRemotePush(ctx context.Context, body RemotePushTestRequest) (*RemotePushTestResponse, error) {
 	path := "/api/remote/push/test"
@@ -414,29 +438,4 @@ func (c *Client) UpdateAgent(ctx context.Context, params UpdateAgentParams, body
 type UpdateAgentInstanceParams struct {
 	ID      string  `url:"id"`
 	Profile *string `url:"profile"`
-}
-
-// UpdateAgentInstance Update instance checks, budgets, follow-ups, automatic memory or skill approval
-func (c *Client) UpdateAgentInstance(ctx context.Context, params UpdateAgentInstanceParams, body AgentInstanceUpdateRequest) (*AgentInstanceResponse, error) {
-	path := "/api/agent-instances/{id}"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentInstanceResponse
-	if err := c.doContent(ctx, "PATCH", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// UpdateAgentInstanceFollowUpParams carries the path, query, and header parameters.
-type UpdateAgentInstanceFollowUpParams struct {
-	ID         string  `url:"id"`
-	FollowUpID string  `url:"follow_up_id"`
-	Profile    *string `url:"profile"`
 }

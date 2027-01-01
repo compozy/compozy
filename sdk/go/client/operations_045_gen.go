@@ -26,6 +26,30 @@ func (c *Client) ReplaceWindowManagerLayout(ctx context.Context, params ReplaceW
 	return &out, nil
 }
 
+// ReplayAutomationDiscardedEventParams carries the path, query, and header parameters.
+type ReplayAutomationDiscardedEventParams struct {
+	EventID string  `url:"event_id"`
+	Profile *string `url:"profile"`
+}
+
+// ReplayAutomationDiscardedEvent Run a saved event once or return its previous run. Only the operator can use this operation.
+func (c *Client) ReplayAutomationDiscardedEvent(ctx context.Context, params ReplayAutomationDiscardedEventParams) (*RunResponse, error) {
+	path := "/api/automation/discarded/{event_id}/run"
+	path = strings.ReplaceAll(path, "{event_id}", url.PathEscape(params.EventID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out RunResponse
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ReportPeerComputerMoveProgressParams carries the path, query, and header parameters.
 type ReportPeerComputerMoveProgressParams struct {
 	MoveID string `url:"move_id"`
@@ -414,32 +438,6 @@ func (c *Client) ResumeLoopRun(ctx context.Context, params ResumeLoopRunParams, 
 func (c *Client) ResumeScheduler(ctx context.Context, body SchedulerResumeRequest) (*SchedulerStatusResponse, error) {
 	path := "/api/scheduler/resume"
 	var out SchedulerStatusResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ResumeSessionFromLaterParams carries the path, query, and header parameters.
-type ResumeSessionFromLaterParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
-}
-
-// ResumeSessionFromLater Return a parked session, and optionally its parked children, to the normal flow
-func (c *Client) ResumeSessionFromLater(ctx context.Context, params ResumeSessionFromLaterParams, body ResumeSessionFromLaterRequest) (*SessionResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/resume-later"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionResponse
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}

@@ -14,14 +14,18 @@ compozy automation triggers update <id> [flags]
 ### Opções
 
 ```
+      --clear-filter-rules            Remover todas as regras de filtro
       --enabled                       Atualizar o estado de ativação
       --endpoint-slug string          Atualizar o slug do endpoint do webhook
       --event string                  Evento do gatilho: session.created, session.stopped, hook.<hook_name>.completed, webhook ou ext.*
       --filter stringArray            Substituir filtros por entradas key=value
+      --filter-rule stringArray       Regra de filtro no formato 'campo operador valor'. Repita para cada regra.
   -h, --help                          ajuda para update
       --name string                   Atualizar o nome do gatilho
       --prompt string                 Atualizar o conteúdo do modelo de prompt
       --retry string                  Atualizar a política de repetição: "none", "backoff" ou "backoff:<max_retries>:<base_delay>"
+      --template string               ID do modelo de gatilho
+      --template-config string        Configuração do modelo como objeto JSON
       --webhook-id string             Atualizar o identificador estável do webhook
       --webhook-secret-value string   Valor do segredo do webhook protegido contra leitura
 ```
