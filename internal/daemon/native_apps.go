@@ -13,6 +13,8 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
+const nativeAppToolPrefix = "compozy__native_app_"
+
 type nativeAppSessionObserver struct{ apps *nativeapps.Service }
 
 func (nativeAppSessionObserver) OnSessionCreated(context.Context, *session.Session) {}
@@ -50,7 +52,7 @@ func nativeAppRequest(ctx context.Context, svc *nativeapps.Service, sessions cor
 	var in nativeapps.Input
 	actor := nativeapps.Scope{Remote: scope.RemoteCaller != nil, ProfileID: scope.ProfileID,
 		WorkspaceID: scope.WorkspaceID, SessionID: scope.SessionID, AgentName: scope.AgentName}
-	op := strings.TrimPrefix(req.ToolID.String(), "compozy__native_app_")
+	op := strings.TrimPrefix(req.ToolID.String(), nativeAppToolPrefix)
 	fail := func(err error) (nativeapps.Scope, string, nativeapps.Input, error) {
 		return actor, op, in, nativeAppError(req.ToolID, err)
 	}

@@ -64,26 +64,8 @@ func (s *Service) Change(ctx context.Context, a Scope, app App, remove bool) err
 		return Denied()
 	}
 	if !remove {
-		if Refusal(app.AppID) != "" || app.Access != "read" && app.Access != "control" {
-			return Denied()
-		}
-		if s.platform != "darwin" {
-			return Disabled("unsupported_platform")
-		}
-		if !s.config().Enabled {
-			return Disabled("off")
-		}
-		app.DisplayName = app.AppID
-		for _, installed := range s.Status(ctx, a).Apps {
-			if installed.AppID == app.AppID {
-				if installed.Refusal != "" {
-					return Denied()
-				}
-				if installed.DisplayName != "" {
-					app.DisplayName = installed.DisplayName
-				}
-				break
-			}
+		if err := s.validateGrant(ctx, a, &app); err != nil {
+			return err
 		}
 	}
 	s.mu.Lock()
@@ -92,5 +74,30 @@ func (s *Service) Change(ctx context.Context, a Scope, app App, remove bool) err
 		return Disabled("store_unavailable")
 	}
 	s.stopLocked()
+	return nil
+}
+
+func (s *Service) validateGrant(ctx context.Context, a Scope, app *App) error {
+	if Refusal(app.AppID) != "" || app.Access != "read" && app.Access != "control" {
+		return Denied()
+	}
+	if s.platform != macPlatform {
+		return Disabled(stateUnsupportedPlatform)
+	}
+	if !s.config().Enabled {
+		return Disabled(stateOff)
+	}
+	app.DisplayName = app.AppID
+	for _, installed := range s.Status(ctx, a).Apps {
+		if installed.AppID == app.AppID {
+			if installed.Refusal != "" {
+				return Denied()
+			}
+			if installed.DisplayName != "" {
+				app.DisplayName = installed.DisplayName
+			}
+			break
+		}
+	}
 	return nil
 }

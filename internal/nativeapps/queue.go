@@ -106,7 +106,7 @@ func (s *Service) outcomeLocked(a Scope, cmd Command, result *Result, err error,
 	case err != nil && isWrite(cmd.Op):
 		failure = unknown()
 	case err != nil:
-		failure = Disabled("driver_stopped")
+		failure = Disabled(stateDriverStopped)
 	case result.Error != nil:
 		failure = driverError(result.Error)
 	case generation == s.generation:

@@ -14,15 +14,17 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const nativeAppIDKey = "app_id"
+
 func RegisterNativeAppRoutes(api gin.IRouter, h *BaseHandlers, localSocket bool) {
 	group := api.Group("/native-apps")
-	group.GET("/status", h.nativeAppOperation("status"))
-	group.GET("/grants", h.nativeAppOperation("list"))
-	group.GET("/windows", h.nativeAppOperation("windows"))
-	group.PUT("/grants", h.nativeAppOperation("allow"))
-	group.DELETE("/grants", h.nativeAppOperation("revoke"))
-	group.POST("/stop", h.nativeAppOperation("stop"))
-	for _, op := range []string{"open", "snapshot", "act"} {
+	group.GET("/status", h.nativeAppOperation(nativeapps.OpStatus))
+	group.GET("/"+nativeapps.GrantsPath, h.nativeAppOperation(nativeapps.OpList))
+	group.GET("/windows", h.nativeAppOperation(nativeapps.OpWindows))
+	group.PUT("/"+nativeapps.GrantsPath, h.nativeAppOperation(nativeapps.OpAllow))
+	group.DELETE("/"+nativeapps.GrantsPath, h.nativeAppOperation(nativeapps.OpRevoke))
+	group.POST("/stop", h.nativeAppOperation(nativeapps.OpStop))
+	for _, op := range []string{nativeapps.OpOpen, nativeapps.OpSnapshot, nativeapps.OpAct} {
 		group.POST("/"+op, h.nativeAppOperation(op))
 	}
 	if localSocket {
@@ -33,7 +35,7 @@ func RegisterNativeAppRoutes(api gin.IRouter, h *BaseHandlers, localSocket bool)
 
 func nativeAppFailure(c *gin.Context, err error) {
 	failure := nativeapps.Failure(err)
-	c.AbortWithStatusJSON(FailureStatus(c, failure.HTTPStatus(), failure), gin.H{"error": failure})
+	c.AbortWithStatusJSON(FailureStatus(c, failure.HTTPStatus(), failure), gin.H{handlersErrorKey: failure})
 }
 
 func localNativeCaller(c *gin.Context) bool {
@@ -59,62 +61,66 @@ func (h *BaseHandlers) nativeAppOperation(op string) gin.HandlerFunc {
 		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 512<<10)
 		if nativeAppAgent(c) {
-			if op == "allow" || op == "revoke" || op == "stop" {
+			if op == nativeapps.OpAllow || op == nativeapps.OpRevoke || op == nativeapps.OpStop {
 				nativeAppFailure(c, nativeapps.Denied())
 				return
 			}
 			h.nativeAppAgentCall(c, op)
 			return
 		}
-		if op == "open" || op == "act" || op == "snapshot" {
+		if op == nativeapps.OpOpen || op == nativeapps.OpAct || op == nativeapps.OpSnapshot {
 			nativeAppFailure(c, nativeapps.Denied())
 			return
 		}
-		ctx := c.Request.Context()
-		if op == "stop" {
-			h.NativeApps.Stop()
-			c.JSON(http.StatusOK, nativeapps.Result{Effect: "stopped"})
-			return
-		}
-		actor, err := h.browserActorScope(c, c.Query("workspace_id"))
-		if err != nil {
-			nativeAppFailure(c, nativeapps.Denied())
-			return
-		}
-		ws := actor.WorkspaceID
-		if ws == userScopeWorkspaceRef {
-			ws = ""
-		}
-		a := nativeapps.Scope{
-			Operator:    true,
-			AgentName:   strings.TrimSpace(c.Query("agent_name")),
-			ProfileID:   actor.ProfileID,
-			WorkspaceID: ws,
-		}
-		var result nativeapps.Result
-		switch op {
-		case "allow", "revoke":
-			change := nativeapps.PermissionRequest{AppID: c.Query("app_id")}
-			if op == "allow" && c.ShouldBindJSON(&change) != nil {
-				nativeAppFailure(c, nativeapps.Denied())
-				return
-			}
-			app := nativeapps.App{AppID: change.AppID, Access: change.Access}
-			err = h.NativeApps.Change(ctx, a, app, op == "revoke")
-			if err == nil {
-				result.Grants, err = h.NativeApps.Grants(ctx, a)
-			}
-		case "list":
-			result.Grants, err = h.NativeApps.Grants(ctx, a)
-		default:
-			result, err = h.NativeApps.Execute(ctx, a, op, nativeapps.Input{AppID: c.Query("app_id")})
-		}
-		if err != nil {
-			nativeAppFailure(c, err)
-			return
-		}
-		c.JSON(http.StatusOK, result)
+		h.nativeAppOperatorCall(c, op)
 	}
+}
+
+func (h *BaseHandlers) nativeAppOperatorCall(c *gin.Context, op string) {
+	ctx := c.Request.Context()
+	if op == nativeapps.OpStop {
+		h.NativeApps.Stop()
+		c.JSON(http.StatusOK, nativeapps.Result{Effect: "stopped"})
+		return
+	}
+	actor, err := h.browserActorScope(c, c.Query(workspaceIDKey))
+	if err != nil {
+		nativeAppFailure(c, nativeapps.Denied())
+		return
+	}
+	ws := actor.WorkspaceID
+	if ws == userScopeWorkspaceRef {
+		ws = ""
+	}
+	a := nativeapps.Scope{
+		Operator:    true,
+		AgentName:   strings.TrimSpace(c.Query(agentNameKey)),
+		ProfileID:   actor.ProfileID,
+		WorkspaceID: ws,
+	}
+	var result nativeapps.Result
+	switch op {
+	case nativeapps.OpAllow, nativeapps.OpRevoke:
+		change := nativeapps.PermissionRequest{AppID: c.Query(nativeAppIDKey)}
+		if op == nativeapps.OpAllow && c.ShouldBindJSON(&change) != nil {
+			nativeAppFailure(c, nativeapps.Denied())
+			return
+		}
+		app := nativeapps.App{AppID: change.AppID, Access: change.Access}
+		err = h.NativeApps.Change(ctx, a, app, op == nativeapps.OpRevoke)
+		if err == nil {
+			result.Grants, err = h.NativeApps.Grants(ctx, a)
+		}
+	case nativeapps.OpList:
+		result.Grants, err = h.NativeApps.Grants(ctx, a)
+	default:
+		result, err = h.NativeApps.Execute(ctx, a, op, nativeapps.Input{AppID: c.Query(nativeAppIDKey)})
+	}
+	if err != nil {
+		nativeAppFailure(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, result)
 }
 
 // Agent HTTP and socket requests use the registry so that hooks and approval use the same bound input.
@@ -126,11 +132,11 @@ func (h *BaseHandlers) nativeAppAgentCall(c *gin.Context, op string) {
 	ctx := c.Request.Context()
 	a := caller.Session
 	run, err := h.Sessions.ActivePromptRun(ctx, a.ID)
-	ws := c.Query("workspace_id")
+	ws := c.Query(workspaceIDKey)
 	if err != nil || h.Tools == nil || run.SessionID != a.ID || run.ProfileID != a.ProfileID ||
 		run.WorkspaceID != a.WorkspaceID ||
 		ws != "" && ws != a.WorkspaceID && !(ws == userScopeWorkspaceRef && a.WorkspaceID == "") ||
-		c.Query("agent_name") != "" && c.Query("agent_name") != a.AgentName {
+		c.Query(agentNameKey) != "" && c.Query(agentNameKey) != a.AgentName {
 		nativeAppFailure(c, nativeapps.Denied())
 		return
 	}
@@ -141,7 +147,7 @@ func (h *BaseHandlers) nativeAppAgentCall(c *gin.Context, op string) {
 			return
 		}
 	} else {
-		raw, err = json.Marshal(nativeapps.Input{AppID: c.Query("app_id")})
+		raw, err = json.Marshal(nativeapps.Input{AppID: c.Query(nativeAppIDKey)})
 		if err != nil {
 			nativeAppFailure(c, err)
 			return

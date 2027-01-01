@@ -57,6 +57,7 @@ type relay struct {
 	mu      sync.Mutex
 	pending map[string]chan Result
 	done    chan struct{}
+	cancel  context.CancelFunc
 }
 
 func (r *relay) send(ctx context.Context, f frame) error {
@@ -78,7 +79,7 @@ func (r *relay) Exchange(ctx context.Context, cmd Command) (Result, error) {
 	defer func() { r.mu.Lock(); delete(r.pending, id); r.mu.Unlock() }()
 	// Serialize the final send with Stop and permission changes. Never hold this lock while waiting for a reply.
 	r.service.mu.Lock()
-	if r.service.driver != r || !r.service.config().Enabled || cmd.Op != "status" && cmd.Epoch != r.service.epoch {
+	if r.service.driver != r || !r.service.config().Enabled || cmd.Op != OpStatus && cmd.Epoch != r.service.epoch {
 		r.service.mu.Unlock()
 		return Result{Error: interrupted(0, false)}, nil
 	}
@@ -100,15 +101,17 @@ func (r *relay) Exchange(ctx context.Context, cmd Command) (Result, error) {
 func (r *relay) Stop() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if err := r.send(ctx, frame{Event: "stop"}); err != nil {
-		r.ws.CloseNow()
+	if err := r.send(ctx, frame{Event: OpStop}); err != nil {
+		r.cancel()
 	}
 }
 
 // Serve owns the reader. A disconnected relay cannot receive an old request again.
 func (s *Service) Serve(ctx context.Context, ws *websocket.Conn) error {
 	ws.SetReadLimit(2 << 20)
-	r := &relay{service: s, ws: ws, pending: make(map[string]chan Result), done: make(chan struct{})}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	r := &relay{cancel: cancel, service: s, ws: ws, pending: make(map[string]chan Result), done: make(chan struct{})}
 	detach := s.Attach(r)
 	if detach == nil {
 		return Denied()

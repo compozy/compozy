@@ -59,7 +59,7 @@ func interrupted(sent int, uncertain bool) *Error {
 func unknown() *Error {
 	return &Error{
 		Code:                   Unavailable,
-		Reason:                 "driver_stopped",
+		Reason:                 stateDriverStopped,
 		Message:                "The result is unknown. Do not repeat the action.",
 		EffectMayHaveCommitted: true,
 	}

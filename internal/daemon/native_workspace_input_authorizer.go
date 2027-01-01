@@ -22,7 +22,7 @@ func (b *nativeWorkspaceInputBinder) AuthorizeCallInput(
 	call toolspkg.CallRequest,
 ) error {
 	if descriptor.Backend.Kind == toolspkg.BackendNativeGo &&
-		strings.HasPrefix(descriptor.ID.String(), "compozy__native_app_") {
+		strings.HasPrefix(descriptor.ID.String(), nativeAppToolPrefix) {
 		_, _, _, err := nativeAppRequest(ctx, b.nativeApps, b.sessions, scope, call)
 		return err
 	}

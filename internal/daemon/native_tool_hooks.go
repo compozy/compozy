@@ -92,7 +92,7 @@ func (r *nativeToolHookRunner) PostCall(
 		return result, err
 	}
 	visible := result
-	private := strings.HasPrefix(call.ToolID.String(), "compozy__native_app_")
+	private := strings.HasPrefix(call.ToolID.String(), nativeAppToolPrefix)
 	if private {
 		visible = toolspkg.ToolResult{Preview: result.Preview}
 	}
@@ -279,7 +279,7 @@ func nativeHookInput(call toolspkg.CallRequest) json.RawMessage {
 	if json.Unmarshal(call.Input, &fields) != nil {
 		return json.RawMessage("{}")
 	}
-	for _, key := range []string{"text", "key", "menu"} {
+	for _, key := range []string{nativeToolsTextKey, "key", "menu"} {
 		delete(fields, key)
 	}
 	data, err := json.Marshal(fields)

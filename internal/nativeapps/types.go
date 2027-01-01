@@ -5,6 +5,25 @@ import (
 	"time"
 )
 
+const (
+	OpList                        = "list"
+	OpAct                         = "act"
+	OpSnapshot                    = "snapshot"
+	OpWindows                     = "windows"
+	OpOpen                        = "open"
+	OpStatus                      = "status"
+	OpStop                        = "stop"
+	OpAllow                       = "allow"
+	OpRevoke                      = "revoke"
+	GrantsPath                    = "grants"
+	stateReady                    = "ready"
+	stateDriverStopped            = "driver_stopped"
+	stateDesktopAppUpdateRequired = "desktop_app_update_required"
+	stateUnsupportedPlatform      = "unsupported_platform"
+	stateOff                      = "off"
+	macPlatform                   = "darwin"
+)
+
 type Scope struct {
 	ProfileID, WorkspaceID, AgentName, SessionID, RunID string
 	Operator, Remote                                    bool

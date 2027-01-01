@@ -12,24 +12,26 @@ func nativeAppOperations() []OperationSpec {
 		method, path, id, summary string
 		body                      any
 	}{
-		{"GET", "status", "nativeAppStatus", "Read desktop app availability", nil},
-		{"GET", "grants", "nativeAppGrants", "List desktop app permissions", nil},
-		{"PUT", "grants", "nativeAppAllow", "Permit a desktop app for one agent", nativeapps.PermissionRequest{}},
-		{"DELETE", "grants", "nativeAppRevoke", "Remove one desktop app permission", nil},
-		{"GET", "windows", "nativeAppWindows", "List windows of a permitted app", nil},
-		{"POST", "open", "nativeAppOpen", "Open a permitted desktop app", nativeapps.Input{}},
-		{"POST", "snapshot", "nativeAppSnapshot", "Read a permitted window", nativeapps.Input{}},
-		{"POST", "act", "nativeAppAct", "Act on the latest window snapshot", nativeapps.Input{}},
-		{"POST", "stop", "nativeAppStop", "Stop desktop input and clear the queue", nil},
+		{http.MethodGet, nativeapps.OpStatus, "nativeAppStatus", "Read desktop app availability", nil},
+		{http.MethodGet, nativeapps.GrantsPath, "nativeAppGrants", "List desktop app permissions", nil},
+		{http.MethodPut, nativeapps.GrantsPath, "nativeAppAllow",
+			"Permit a desktop app for one agent", nativeapps.PermissionRequest{}},
+		{http.MethodDelete, nativeapps.GrantsPath, "nativeAppRevoke", "Remove one desktop app permission", nil},
+		{http.MethodGet, nativeapps.OpWindows, "nativeAppWindows", "List windows of a permitted app", nil},
+		{http.MethodPost, nativeapps.OpOpen, "nativeAppOpen", "Open a permitted desktop app", nativeapps.Input{}},
+		{http.MethodPost, nativeapps.OpSnapshot, "nativeAppSnapshot", "Read a permitted window", nativeapps.Input{}},
+		{http.MethodPost, nativeapps.OpAct, "nativeAppAct", "Act on the latest window snapshot", nativeapps.Input{}},
+		{http.MethodPost, nativeapps.OpStop, "nativeAppStop", "Stop desktop input and clear the queue", nil},
 	} {
 		params := []ParameterSpec{
-			queryParam("workspace_id", "Project ID or @user", false),
+			queryParam(specWorkspaceIDKey, "Project ID or @user", false),
 			queryParam("agent_name", "Agent name", false),
 		}
-		if r.method == http.MethodDelete || r.path == "windows" {
+		if r.method == http.MethodDelete || r.path == nativeapps.OpWindows {
 			params = append(params, queryParam("app_id", "App bundle ID", true))
 		}
-		if r.method == http.MethodGet || r.path == "open" || r.path == "snapshot" || r.path == "act" {
+		if r.method == http.MethodGet || r.path == nativeapps.OpOpen || r.path == nativeapps.OpSnapshot ||
+			r.path == nativeapps.OpAct {
 			headers := agentIdentityHeaderParameters()
 			for i := range headers {
 				headers[i].Required = r.method != http.MethodGet
@@ -38,7 +40,7 @@ func nativeAppOperations() []OperationSpec {
 		}
 		params = withProfileSelector(params...)
 		description := "Desktop app result"
-		if r.path == "status" {
+		if r.path == nativeapps.OpStatus {
 			description = "Each status.permissions item has a name and a granted flag. " +
 				"macOS reports accessibility, screen_recording and input_monitoring."
 		}
@@ -58,13 +60,18 @@ func nativeAppOperations() []OperationSpec {
 				{Status: 503, Description: "Desktop app unavailable", Body: nativeapps.Result{}}},
 		})
 	}
+	return append(ops, nativeAppRelayOperations()...)
+}
+
+func nativeAppRelayOperations() []OperationSpec {
+	var ops []OperationSpec
 	for _, r := range []struct {
 		method, path, id string
 		input, output    any
 		status           int
 	}{
-		{"POST", "/ticket", "nativeAppRelayTicket", nativeapps.RelayClient{}, nativeapps.Ticket{}, 201},
-		{"GET", "", "nativeAppDesktopRelay", nil, nil, 101},
+		{http.MethodPost, "/ticket", "nativeAppRelayTicket", nativeapps.RelayClient{}, nativeapps.Ticket{}, 201},
+		{http.MethodGet, "", "nativeAppDesktopRelay", nil, nil, 101},
 	} {
 		op := OperationSpec{
 			AppAccess:   AppAccessDenied,

@@ -2,6 +2,8 @@ package config
 
 import "time"
 
+const nativeAppsConfigKey = "native_apps"
+
 type NativeAppsConfig struct {
 	Enabled       bool          `toml:"enabled"`
 	OperatorQuiet time.Duration `toml:"operator_quiet"`

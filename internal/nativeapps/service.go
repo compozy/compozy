@@ -102,15 +102,15 @@ func (s *Service) Reset() {
 func (s *Service) stateLocked(a Scope) string {
 	switch {
 	case !s.config().Enabled:
-		return "off"
+		return stateOff
 	case a.Remote:
 		return "remote_session"
-	case s.platform != "darwin":
-		return "unsupported_platform"
+	case s.platform != macPlatform:
+		return stateUnsupportedPlatform
 	case s.driver != nil:
-		return "ready"
+		return stateReady
 	case s.connected != nil && s.connected(a.ProfileID, ""):
-		return "desktop_app_update_required"
+		return stateDesktopAppUpdateRequired
 	default:
 		return "desktop_app_required"
 	}
@@ -129,22 +129,22 @@ func (s *Service) Status(ctx context.Context, a Scope) Status {
 		status.Active = s.active
 	}
 	s.mu.Unlock()
-	if status.State != "ready" {
+	if status.State != stateReady {
 		return status
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.config().ActionTimeout)
 	defer cancel()
-	reply, err := d.Exchange(ctx, Command{Op: "status", QuietMS: s.config().OperatorQuiet.Milliseconds()})
+	reply, err := d.Exchange(ctx, Command{Op: OpStatus, QuietMS: s.config().OperatorQuiet.Milliseconds()})
 	if err != nil || reply.Status == nil {
-		status.State = "driver_stopped"
+		status.State = stateDriverStopped
 		return status
 	}
 	info := reply.Status
 	switch info.State {
-	case "ready", "permission_missing", "driver_stopped", "operator_active", "desktop_app_update_required":
+	case stateReady, "permission_missing", stateDriverStopped, Active, stateDesktopAppUpdateRequired:
 		status.State = info.State
 	default:
-		status.State = "driver_stopped"
+		status.State = stateDriverStopped
 	}
 	status.Permissions = info.Permissions
 	if a.Operator {
@@ -160,7 +160,7 @@ func (s *Service) Status(ctx context.Context, a Scope) Status {
 	return status
 }
 
-func isWrite(op string) bool { return op == "act" || op == "open" }
+func isWrite(op string) bool { return op == OpAct || op == OpOpen }
 
 // Authorize runs after input hooks and before approval. Execute repeats it under the revocation lock.
 func (s *Service) Authorize(ctx context.Context, a Scope, op string, in Input) error {
@@ -185,7 +185,7 @@ func (s *Service) authorizeLocked(ctx context.Context, a Scope, op string, in In
 	if a.Remote {
 		return nil, Disabled("remote_session")
 	}
-	if op == "status" {
+	if op == OpStatus {
 		return nil, nil
 	}
 	if err := s.validateLocked(a, op, in); err != nil {
@@ -195,12 +195,12 @@ func (s *Service) authorizeLocked(ctx context.Context, a Scope, op string, in In
 	if err != nil {
 		return nil, err
 	}
-	if op != "list" {
-		if state := s.stateLocked(a); state != "ready" {
+	if op != OpList {
+		if state := s.stateLocked(a); state != stateReady {
 			return nil, Disabled(state)
 		}
 	}
-	if run, used := s.runs[a.SessionID]; op != "list" && !a.Operator && (!used || run.id != a.RunID) {
+	if run, used := s.runs[a.SessionID]; op != OpList && !a.Operator && (!used || run.id != a.RunID) {
 		s.runs[a.SessionID] = desktopRun{id: a.RunID}
 	}
 	return apps, nil
@@ -208,21 +208,21 @@ func (s *Service) authorizeLocked(ctx context.Context, a Scope, op string, in In
 
 func (s *Service) validateLocked(a Scope, op string, in Input) error {
 	if !s.config().Enabled {
-		return Disabled("off")
+		return Disabled(stateOff)
 	}
-	if s.platform != "darwin" {
-		return Disabled("unsupported_platform")
+	if s.platform != macPlatform {
+		return Disabled(stateUnsupportedPlatform)
 	}
-	if op != "list" && Refusal(in.AppID) != "" {
+	if op != OpList && Refusal(in.AppID) != "" {
 		return Denied()
 	}
-	if op != "list" && op != "windows" && op != "snapshot" && !isWrite(op) {
+	if op != OpList && op != OpWindows && op != OpSnapshot && !isWrite(op) {
 		return Denied()
 	}
-	if a.Operator && op != "windows" && op != "list" {
+	if a.Operator && op != OpWindows && op != OpList {
 		return Denied()
 	}
-	if op == "act" && !validText(in) {
+	if op == OpAct && !validText(in) {
 		return Denied()
 	}
 	if isWrite(op) && s.stoppedLocked(a) {
@@ -237,7 +237,7 @@ func (s *Service) permittedApps(ctx context.Context, a Scope, op string, in Inpu
 		return nil, err
 	}
 	apps := make([]App, 0, len(rows))
-	allowed := op == "list"
+	allowed := op == OpList
 	for _, g := range rows {
 		if Refusal(g.AppID) != "" {
 			continue
@@ -254,11 +254,11 @@ func (s *Service) permittedApps(ctx context.Context, a Scope, op string, in Inpu
 }
 
 func (s *Service) Execute(ctx context.Context, a Scope, op string, in Input) (Result, error) {
-	if op == "status" && !a.Remote {
+	if op == OpStatus && !a.Remote {
 		status := s.Status(ctx, a)
 		return Result{Status: &status}, nil
 	}
-	if op == "list" {
+	if op == OpList {
 		if err := s.Authorize(ctx, a, op, in); err != nil {
 			return Result{}, err
 		}
@@ -321,7 +321,7 @@ func (s *Service) prepare(
 		return Command{}, nil, interrupted(0, false)
 	}
 	var approvedEpoch *uint64
-	if op == "act" {
+	if op == OpAct {
 		if !s.latest.matches(a, in, s.epoch) {
 			return Command{}, nil, stale()
 		}
@@ -362,10 +362,10 @@ func (s *Service) acceptSnapshot(a Scope, cmd Command, r *Result) error {
 	}
 	snap := r.Snapshot
 	if snap == nil {
-		if cmd.Op == "snapshot" {
+		if cmd.Op == OpSnapshot {
 			return stale()
 		}
-		if cmd.Op == "act" {
+		if cmd.Op == OpAct {
 			return unknown()
 		}
 		return nil
@@ -412,12 +412,12 @@ func driverError(e *Error) *Error {
 		return Denied()
 	default:
 		if slices.Contains(
-			[]string{"permission_missing", "desktop_app_update_required", "desktop_app_required"},
+			[]string{"permission_missing", stateDesktopAppUpdateRequired, "desktop_app_required"},
 			e.Reason,
 		) {
 			return Disabled(e.Reason)
 		}
-		return Disabled("driver_stopped")
+		return Disabled(stateDriverStopped)
 	}
 }
 
@@ -425,5 +425,5 @@ func Failure(err error) *Error {
 	if e, ok := errors.AsType[*Error](err); ok {
 		return e
 	}
-	return Disabled("driver_stopped")
+	return Disabled(stateDriverStopped)
 }
