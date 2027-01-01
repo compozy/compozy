@@ -795,5 +795,10 @@
     "Change the provider proxy settings (experimental)": "Alterar as configurações do proxy dos provedores (experimental)",
     "Delete the provider proxy connection (experimental)": "Excluir a conexão com o proxy dos provedores (experimental)",
     "Check the provider proxy (experimental)": "Verificar o proxy dos provedores (experimental)",
-    "Recheck one provider proxy account (experimental)": "Reverificar uma conta do proxy dos provedores (experimental)"
+    "Recheck one provider proxy account (experimental)": "Reverificar uma conta do proxy dos provedores (experimental)",
+    "Preview tasks, reads, provider and model": "Visualizar tarefas, leituras, provedor e modelo",
+    "Run a confirmed first task": "Executar uma primeira tarefa confirmada",
+    "Read a first task result": "Ler o resultado de uma primeira tarefa",
+    "Cancel a first task": "Cancelar uma primeira tarefa",
+    "Create a pending routine from a completed task": "Criar uma rotina pendente a partir de uma tarefa concluída"
 }

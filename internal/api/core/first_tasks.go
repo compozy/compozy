@@ -50,9 +50,15 @@ func (h *BaseHandlers) firstTaskScope(c *gin.Context, ref string) (*firsttask.Sc
 		h.respondProfileReadScopeError(c, err)
 		return nil, false
 	}
-	return &firsttask.Scope{Profile: selected.Scope.ProfileID, ProfileName: selected.ProfileName,
-		Workspace: ws.ID, Root: ws.RootDir,
-		Agent: config.ResolvedAgent{Name: cmp.Or(ws.DefaultAgent, h.Config.Defaults.Agent, config.DefaultAgentName)}}, true
+	return &firsttask.Scope{
+		Profile:     selected.Scope.ProfileID,
+		ProfileName: selected.ProfileName,
+		Workspace:   ws.ID,
+		Root:        ws.RootDir,
+		Agent: config.ResolvedAgent{
+			Name: cmp.Or(ws.DefaultAgent, h.Config.Defaults.Agent, config.DefaultAgentName),
+		},
+	}, true
 }
 
 func (h *BaseHandlers) firstTaskRuntime(

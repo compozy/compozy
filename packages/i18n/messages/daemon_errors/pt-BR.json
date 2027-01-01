@@ -1164,5 +1164,12 @@
     "daemon_errors_operation_not_uncertain": "Só é possível resolver operações incertas.",
     "daemon_errors_operation_uncertain": "A ação pode ter sido concluída. Confira o resultado antes de tentar novamente.",
     "daemon_errors_provider_proxy_agent_unsupported": "Este adaptador de provedor não pode usar o proxy de provedores. Atualize o adaptador.",
-    "daemon_errors_provider_proxy_no_account": "Nenhuma conta deste provedor no proxy está conectada. Entre novamente no CLIProxyAPI."
+    "daemon_errors_provider_proxy_no_account": "Nenhuma conta deste provedor no proxy está conectada. Entre novamente no CLIProxyAPI.",
+    "daemon_errors_suggestion_pending_cap": "Há sugestões pendentes demais. Aceite ou dispense uma e tente novamente.",
+    "daemon_errors_invalid_first_task": "Esta tarefa ou a entrada dela é inválida.",
+    "daemon_errors_first_task_preview_changed": "Os detalhes da tarefa mudaram. Confira-os novamente antes de executar a tarefa.",
+    "daemon_errors_first_task_running": "Uma primeira tarefa já está em execução neste projeto. Aguarde ou cancele a execução.",
+    "daemon_errors_first_task_not_found": "O projeto ou a execução da tarefa não existe.",
+    "daemon_errors_read_only_unsupported": "Este provedor não consegue garantir acesso somente leitura. Escolha outro provedor.",
+    "daemon_errors_first_task_unavailable": "As primeiras tarefas não estão disponíveis no momento. Tente novamente mais tarde."
 }
