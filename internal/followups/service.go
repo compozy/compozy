@@ -18,12 +18,14 @@ const (
 	stateDone      = "done"
 	stateDismissed = "dismissed"
 
+	NeedsPersonMessage      = "This wait needs an approval. Only the person can close it."
 	EvidenceRequiredMessage = "Provide evidence to mark a follow-up as done."
 )
 
 var (
 	ErrInvalid          = errors.New("invalid follow-up")
 	ErrForbidden        = errors.New("this follow-up change requires the operator or evidence")
+	ErrNeedsPerson      = errors.Join(ErrForbidden, errors.New("follow_up_needs_person"))
 	ErrEvidenceRequired = errors.Join(ErrForbidden, errors.New("follow_up_evidence_required"))
 	ErrConflict         = errors.New("the follow-up changed")
 	ErrNotFound         = errors.New("follow-up not found")
@@ -31,6 +33,13 @@ var (
 )
 
 type Item struct {
+	Expects           string     `json:"expects"`
+	AnswerMessageID   string     `json:"answer_message_id,omitempty"`
+	AnswerText        string     `json:"answer_text,omitempty"`
+	AnswerAt          *time.Time `json:"answer_at,omitempty"`
+	AnswerVerdict     string     `json:"answer_verdict,omitempty"`
+	NameRequiredUntil *time.Time `json:"-"`
+
 	SourceAnchor       string     `json:"-"`
 	EvidenceAfter      *time.Time `json:"-"`
 	ID                 string     `json:"id"`
@@ -63,11 +72,13 @@ type Item struct {
 
 type Filter struct{ InstanceID, State string }
 type CreateInput struct {
+	Expects                                                                                         string
 	InstanceID, Title, Kind, Owner, Timezone, Person, Subject, SourceTool, SourceAccount, SourceRef string
 	DueAt                                                                                           *time.Time
 	DueDateOnly                                                                                     bool
 }
 type UpdateInput struct {
+	Expects                                   string
 	InstanceID, ID, State, Evidence, Timezone string
 	DueAt, SnoozedUntil                       *time.Time
 	DueDateOnly, ClearDue, Agent              bool
@@ -120,6 +131,7 @@ func (s *Service) Add(ctx context.Context, in CreateInput) (Item, error) {
 			Origin:        "manual",
 			EvidenceAfter: new(s.Now()),
 			Kind:          in.Kind,
+			Expects:       in.Expects,
 			Owner:         in.Owner,
 			Title:         strings.TrimSpace(in.Title),
 			DueAt:         in.DueAt,
@@ -135,7 +147,10 @@ func (s *Service) Add(ctx context.Context, in CreateInput) (Item, error) {
 }
 
 func (s *Service) insert(ctx context.Context, item Item) (Item, error) {
-	if item.InstanceID == "" || strings.TrimSpace(item.Title) == "" || utf8.RuneCountInString(item.Title) > 500 ||
+	if item.Expects == "" {
+		item.Expects = kindReply
+	}
+	if !validExpectation(item.Expects) || item.InstanceID == "" || strings.TrimSpace(item.Title) == "" || utf8.RuneCountInString(item.Title) > 500 ||
 		(item.Kind != kindCommitment && item.Kind != kindReply) ||
 		(item.Owner != "agent" && item.Owner != ownerPerson && item.Owner != "third_party") ||
 		(item.DueDateOnly && item.DueAt == nil) {
@@ -195,8 +210,19 @@ func validateChange(state string, in UpdateInput) error {
 }
 
 func change(item Item, in UpdateInput, now time.Time) (Item, error) {
+	if in.Agent && item.Expects == Approval && (item.State == stateOpen || item.State == stateSnoozed) &&
+		(in.State == stateDone || in.State == stateDismissed || in.Expects != "" && in.Expects != Approval) {
+		return Item{}, ErrNeedsPerson
+	}
 	if err := validateChange(item.State, in); err != nil {
 		return Item{}, err
+	}
+	if in.Expects != "" && in.Expects != item.Expects {
+		if !validExpectation(in.Expects) {
+			return Item{}, ErrInvalid
+		}
+		item.Expects = in.Expects
+		item.AnswerMessageID, item.AnswerAt, item.AnswerText, item.AnswerVerdict = "", nil, "", ""
 	}
 	if in.DueAt != nil || in.ClearDue {
 		if in.State != "" && in.State != stateOpen {
@@ -211,6 +237,10 @@ func change(item Item, in UpdateInput, now time.Time) (Item, error) {
 		item.DeadlineGeneration++
 	} else {
 		switch in.State {
+		case "":
+			if in.Expects == "" {
+				return Item{}, ErrInvalid
+			}
 		case stateDone, stateDismissed:
 			item.State, item.ClosedAt, item.ClosedReason, item.SnoozedUntil = in.State, &now, strings.TrimSpace(
 				in.Evidence,

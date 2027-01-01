@@ -14,7 +14,8 @@ func (i Item) Key() string {
 	return "source:follow_ups:" + i.ID + ":" + strconv.FormatInt(i.DeadlineGeneration, 10)
 }
 func (i Item) Bound() bool {
-	return i.SourceTool != "" && i.SourceAccount != "" && (i.SourceRef != "" || i.Subject != "")
+	return strings.TrimSpace(i.Person) != "" && strings.TrimSpace(i.SourceTool) != "" &&
+		strings.TrimSpace(i.SourceAccount) != "" && (strings.TrimSpace(i.SourceRef) != "" || strings.TrimSpace(i.Subject) != "")
 }
 func (i Item) Due(now time.Time) bool {
 	if i.State == stateSnoozed {
@@ -34,6 +35,8 @@ type attachment struct {
 }
 
 type Proof struct {
+	Text        jsontext.Value `json:"text,omitempty"`
+	Body        jsontext.Value `json:"body,omitempty"`
 	Attachments jsontext.Value `json:"attachments,omitempty"`
 	Timestamp   time.Time      `json:"timestamp"`
 	ID          string         `json:"id"`
@@ -49,7 +52,8 @@ const UnverifiedRead = "unverified_read"
 
 // SourceFailed excludes reads that cannot prove completion but still allow a nudge.
 func (i Item) SourceFailed() bool {
-	return i.LastCheckError != "" && i.LastCheckError != UnverifiedRead && i.LastCheckError != "expected_args_mismatch"
+	return i.LastCheckError != "" && i.LastCheckError != UnverifiedRead &&
+		i.LastCheckError != AnswerUnreadable && i.LastCheckError != "expected_args_mismatch"
 }
 
 type Check struct {
@@ -73,10 +77,10 @@ func (i Item) matches(p Proof, open []Item) bool {
 		if p.ThreadID != i.SourceRef {
 			return false
 		}
-		if i.Kind == kindReply {
+		if i.Kind == kindReply || i.Expects == ExpectedItem {
 			return true
 		}
-		return i.sentPromisedFile(p, open)
+		return fileDelivery.MatchString(i.Title) && i.sentPromisedFile(p, open)
 	}
 	return i.uniqueSubject(p.Subject, open)
 }
@@ -101,7 +105,7 @@ var fileDelivery = regexp.MustCompile(
 // A thread can contain unrelated messages with the same subject. Only a
 // delivered file can prove a promise to send that file in an existing thread.
 func (i Item) sentPromisedFile(p Proof, open []Item) bool {
-	if strings.TrimSpace(i.Subject) == "" || !fileDelivery.MatchString(i.Title) {
+	if strings.TrimSpace(i.Subject) == "" {
 		return false
 	}
 	// Unknown attachment formats must not invalidate a reply in the same read.
@@ -125,7 +129,7 @@ func (file attachment) matches(subject string) bool {
 
 func (i Item) ambiguousFile(file attachment, open []Item) bool {
 	for _, other := range open {
-		if other.ID == i.ID || other.InstanceID != i.InstanceID || other.Kind != kindCommitment ||
+		if other.ID == i.ID || other.InstanceID != i.InstanceID || (other.Kind != kindCommitment && other.Expects != ExpectedItem) ||
 			(other.State != stateOpen && other.State != stateSnoozed) {
 			continue
 		}
@@ -150,11 +154,9 @@ func (c Check) Settle(now time.Time, open []Item) (Item, bool) {
 	}
 	i.State, i.SnoozedUntil = stateOpen, nil
 	if i.Bound() && c.Error == "" {
-		for _, p := range c.Messages {
-			if i.matches(p, open) {
-				i.State, i.ClosedAt, i.ClosedReason = stateDone, &now, "message:"+p.ID
-				return i, false
-			}
+		if i.applyAnswers(c.Messages, open) {
+			i.State, i.ClosedAt, i.ClosedReason = stateDone, &now, "message:"+i.AnswerMessageID
+			return i, false
 		}
 	}
 	if !snoozed && i.DueAt == nil || i.NudgedGeneration >= i.DeadlineGeneration {
