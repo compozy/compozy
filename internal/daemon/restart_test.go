@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -924,6 +925,7 @@ func TestRelaunchHelperReleaseTimeoutPersistsFailure(t *testing.T) {
 		ReadyTimeout:   50 * time.Millisecond,
 	})
 	helper.processAlive = func(int) bool { return true }
+	helper.processStartedAt = func(int) (time.Time, error) { return operation.OldStartedAt, nil }
 	helper.startDetached = func(context.Context, detachedStartRequest) (restartProcess, error) {
 		t.Fatal("helper.startDetached() was called before release conditions were met")
 		return nil, nil
@@ -1002,7 +1004,42 @@ func TestRelaunchHelperReleaseConditionsMetBranches(t *testing.T) {
 		OldSocketPath: filepath.Join(t.TempDir(), "daemon.sock"),
 	}
 
-	t.Run("Should Socket still exists", func(t *testing.T) {
+	t.Run("Should remove stale discovery after PID reuse under the singleton lock", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS == "windows" {
+			t.Skip("requires a Unix socket")
+		}
+		paths := testHomePaths(t)
+		op := baseOperation
+		op.OldSocketPath = filepath.Join(t.TempDir(), "s")
+		listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: op.OldSocketPath, Net: "unix"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		listener.SetUnlinkOnClose(false)
+		if err := listener.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := WriteInfo(paths.DaemonInfo, Info{PID: op.OldPID, StartedAt: op.OldStartedAt, Socket: op.OldSocketPath}); err != nil {
+			t.Fatal(err)
+		}
+		helper := newRelaunchHelper(&RelaunchHelperConfig{HomePaths: paths})
+		helper.processAlive = func(int) bool { return true }
+		helper.processStartedAt = func(int) (time.Time, error) { return op.OldStartedAt, nil }
+		if released, err := helper.releaseConditionsMet(op); err != nil || released {
+			t.Fatalf("live owner released=%t, err=%v", released, err)
+		}
+		helper.processStartedAt = func(int) (time.Time, error) { return op.OldStartedAt.Add(time.Hour), nil }
+		if released, err := helper.releaseConditionsMet(op); err != nil || !released {
+			t.Fatalf("stale owner released=%t, err=%v", released, err)
+		}
+		for _, path := range []string{op.OldSocketPath, paths.DaemonInfo} {
+			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("stale discovery %s: %v", path, err)
+			}
+		}
+	})
+	t.Run("Should preserve a regular file at the old socket path", func(t *testing.T) {
 		t.Parallel()
 
 		homePaths := testHomePaths(t)
@@ -1014,10 +1051,6 @@ func TestRelaunchHelperReleaseConditionsMetBranches(t *testing.T) {
 
 		helper := newRelaunchHelper(&RelaunchHelperConfig{HomePaths: homePaths})
 		helper.processAlive = func(int) bool { return false }
-		helper.acquireLock = func(string, int) (*Lock, error) {
-			t.Fatal("helper.acquireLock() was called before old socket release")
-			return nil, nil
-		}
 
 		released, err := helper.releaseConditionsMet(operation)
 		if err != nil {
@@ -1028,16 +1061,13 @@ func TestRelaunchHelperReleaseConditionsMetBranches(t *testing.T) {
 		}
 	})
 
-	t.Run("Should Daemon info still exists", func(t *testing.T) {
+	t.Run("Should preserve the discovery record of another daemon", func(t *testing.T) {
 		t.Parallel()
 
 		homePaths := testHomePaths(t)
 		helper := newRelaunchHelper(&RelaunchHelperConfig{HomePaths: homePaths})
 		helper.processAlive = func(int) bool { return false }
-		helper.acquireLock = func(string, int) (*Lock, error) {
-			t.Fatal("helper.acquireLock() was called before daemon info release")
-			return nil, nil
-		}
+
 		if err := WriteInfo(homePaths.DaemonInfo, Info{
 			PID:       7777,
 			Port:      4123,
