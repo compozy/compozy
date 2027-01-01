@@ -15,6 +15,17 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
+const (
+	pickReasonUnapproved  = "unapproved"
+	pickReasonChanged     = "job_changed"
+	pickReasonMissing     = "action_missing"
+	pickReasonNotProposed = "not_proposed"
+	pickReasonLimit       = "limit"
+	pickReasonInactive    = "inactive"
+	pickReasonNoMain      = "no_main"
+	pickStateRefused      = "refused"
+)
+
 func currentPickJob(
 	ctx context.Context,
 	q *sqlcgen.Queries,
@@ -53,7 +64,7 @@ func scheduleRefusal(ctx context.Context, q *sqlcgen.Queries, instance sqlcgen.A
 	schedule *agentinstance.PickSchedule, action heartbeat.ActionDecl, now time.Time) (string, error) {
 	if schedule == nil {
 		if !action.AutoAccept {
-			return "unapproved", nil
+			return pickReasonUnapproved, nil
 		}
 		return "", nil
 	}
@@ -62,20 +73,20 @@ func scheduleRefusal(ctx context.Context, q *sqlcgen.Queries, instance sqlcgen.A
 		return "", err
 	}
 	if job == nil || job.ActionID != schedule.ActionID || job.ActionLinkedBy != schedule.LinkedBy {
-		return "job_changed", nil
+		return pickReasonChanged, nil
 	}
 	var approved *automation.ScheduleAction
 	if schedule.ActionID != "" {
 		if action.ID != schedule.ActionID {
-			return "action_missing", nil
+			return pickReasonMissing, nil
 		}
 		approved = new(automation.ScheduleAction(action))
 	}
 	if schedule.Revision == "" || schedule.Revision != automation.ScheduleRevision(job, approved) {
-		return "job_changed", nil
+		return pickReasonChanged, nil
 	}
 	if !action.AutoAccept && (schedule.ActionID == "" || schedule.LinkedBy != pickActorOperator) {
-		return "unapproved", nil
+		return pickReasonUnapproved, nil
 	}
 	return "", nil
 }
@@ -121,10 +132,10 @@ func pickLinkedAction(
 	}
 	index := slices.IndexFunc(req.Actions, func(a heartbeat.ActionDecl) bool { return a.ID == s.ActionID })
 	if index < 0 {
-		return nil, recordActionDecision(ctx, q, s, "refused", "action_missing")
+		return nil, recordActionDecision(ctx, q, s, pickStateRefused, pickReasonMissing)
 	}
 	if !canAutoPickReport(req) {
-		return nil, recordActionDecision(ctx, q, s, "skipped", "not_proposed")
+		return nil, recordActionDecision(ctx, q, s, "skipped", pickReasonNotProposed)
 	}
 	instance, err := q.GetAgentInstance(ctx, req.InstanceID)
 	if err != nil {
@@ -135,7 +146,7 @@ func pickLinkedAction(
 		return nil, err
 	}
 	if reason != "" {
-		return nil, recordActionDecision(ctx, q, s, "refused", reason)
+		return nil, recordActionDecision(ctx, q, s, pickStateRefused, reason)
 	}
 	approved, err := autoPickAuthorityDigest(ctx, q, req, instance.ProfileID)
 	if err != nil {
@@ -148,7 +159,7 @@ func pickLinkedAction(
 		return nil, err
 	}
 	if reason := autoPickSkip(req, approved, instance, count); reason != "" {
-		return nil, recordActionDecision(ctx, q, s, "refused", reason)
+		return nil, recordActionDecision(ctx, q, s, pickStateRefused, reason)
 	}
 	return queueLinkedProposal(ctx, exec, req)
 }
@@ -170,11 +181,11 @@ func queueLinkedProposal(
 	if err != nil {
 		return nil, err
 	}
-	state, reason := "skipped", "not_proposed"
+	state, reason := "skipped", pickReasonNotProposed
 	for index, p := range proposals {
 		if p.Action == nil || p.Action.ID != s.ActionID {
 			if p.Action != nil {
-				state, reason = "refused", "not_proposed"
+				state, reason = pickStateRefused, pickReasonNotProposed
 			}
 			continue
 		}
@@ -187,7 +198,7 @@ func queueLinkedProposal(
 			ReportID: report.ID, Actor: pickActorAutoAccept, ProposalIndex: index, QueueCap: req.QueueCap,
 		}, p, req.Now)
 		if errors.Is(err, store.ErrSessionInputQueueFull) {
-			return nil, recordActionDecision(ctx, q, s, "refused", "queue_full")
+			return nil, recordActionDecision(ctx, q, s, pickStateRefused, "queue_full")
 		}
 		if err != nil {
 			return nil, err

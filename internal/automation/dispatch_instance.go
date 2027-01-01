@@ -190,7 +190,8 @@ func (m *Manager) recoverLinkedJobs(ctx context.Context, jobs []Job) error {
 
 func (m *Manager) matchesLinkedJob(ctx context.Context, job *Job, run *Run) (bool, error) {
 	if !job.Enabled || job.ActionID == "" || isJobExpired(*job, m.now()) ||
-		job.EffectiveDeliveryMode() != "check" || run.ProfileID != job.ProfileID {
+		job.EffectiveDeliveryMode() != "check" || run.ProfileID != job.ProfileID ||
+		job.TargetKind != TargetKindAgentInstance || (run.WorkspaceID != nil && *run.WorkspaceID != job.WorkspaceID) {
 		return false, nil
 	}
 	revision, err := m.dispatcher.actionRevision(ctx, job)

@@ -196,13 +196,13 @@ func autoPickSkip(
 	skip := ""
 	switch {
 	case req.AuthorityDigest == "" || approvedDigest != req.AuthorityDigest:
-		skip = "unapproved"
+		skip = pickReasonUnapproved
 	case !instance.MainSessionID.Valid:
-		skip = "no_main"
+		skip = pickReasonNoMain
 	case instance.State != instanceStateActive || instance.ArchivedAt.Valid:
-		skip = "inactive"
+		skip = pickReasonInactive
 	case count >= int64(req.AutoAcceptPerDay):
-		skip = "limit"
+		skip = pickReasonLimit
 	}
 
 	return skip

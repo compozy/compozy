@@ -2044,6 +2044,9 @@ func TestInstanceProposalPicks(t *testing.T) {
 				t.Fatalf("retry=%+v err=%v", retry, err)
 			}
 			if linked {
+				if mode == "linked" {
+					replayPickEvent(t, db.Path(), &req)
+				}
 				assertLinkedDecision(t, db, mode)
 				return
 			}
@@ -3026,7 +3029,7 @@ func TestObservedReadSettlement(t *testing.T) {
 	}
 }
 
-// IT-004. Seed a second attempt for the same event and a closed automation run.
+// IT-004. Bind the event to a closed automation run.
 func seedPickEvent(
 	t *testing.T,
 	db *GlobalDB,
@@ -3049,7 +3052,7 @@ func seedPickEvent(
 	_, err := db.DB().ExecContext(t.Context(), `INSERT INTO agent_instance_events
  (id,instance_id,trigger_id,run_id,summary,received_at,source_kind,job_id,delivery_mode,
  action_id,action_linked_by,action_revision,attempt_count)
- VALUES ('pick-event',?,'','pick-run','Report',?,'job',?,?,?,?,?,1)`,
+ VALUES ('pick-event',?,'','pick-run','Report',?,'job',?,?,?,?,?,0)`,
 		instance, store.FormatTimestamp(now), job.ID, job.DeliveryMode, job.ActionID, job.ActionLinkedBy, revision)
 	if err != nil {
 		t.Fatal(err)
@@ -3129,5 +3132,38 @@ func assertLinkedDecision(t *testing.T, db *GlobalDB, mode string) {
 		if err == nil || !strings.Contains(err.Error(), "event_id") {
 			t.Fatalf("duplicate event: %v", err)
 		}
+	}
+}
+
+func replayPickEvent(t *testing.T, path string, input *heartbeat.FinishRequest) {
+	t.Helper()
+	ctx := t.Context()
+	db, err := OpenGlobalDB(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := db.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	}()
+	// Expose the same event to a new attempt despite its committed first pick.
+	if _, err := db.DB().ExecContext(ctx,
+		"UPDATE agent_instance_events SET consumed_at=NULL WHERE id='pick-event'"); err != nil {
+		t.Fatal(err)
+	}
+	req := *input
+	req.OccurrenceID = "pick-replay"
+	req.Now = req.Now.Add(time.Minute)
+	accepted, err := db.Instances().Admit(ctx, heartbeat.AdmitRequest{
+		InstanceID: req.InstanceID, OccurrenceID: req.OccurrenceID, Now: req.Now,
+		ManualCheck: true, Scheduled: true, EventIDs: []string{"pick-event"}, MaxConcurrent: 1,
+	})
+	if err != nil || !accepted {
+		t.Fatalf("admission after restart: %v %v", accepted, err)
+	}
+	result, err := db.Instances().Finish(ctx, &req)
+	if err != nil || !result.Changed || len(result.Picks) > 0 {
+		t.Fatalf("replay after restart: %+v %v", result, err)
 	}
 }

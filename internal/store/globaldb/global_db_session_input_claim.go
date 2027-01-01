@@ -85,7 +85,7 @@ func (g *SessionRepo) claimNextSessionInput(
 			if !allowed {
 				// An automatic action needs a new decision after a spending refusal.
 				if claimed.OwnerKind == store.SessionInputOwnerSynthetic {
-					if err := refuseQueuedPick(ctx, queries, claimed.ID, "limit", now); err != nil {
+					if err := refuseQueuedPick(ctx, queries, claimed.ID, pickReasonLimit, now); err != nil {
 						return err
 					}
 				}

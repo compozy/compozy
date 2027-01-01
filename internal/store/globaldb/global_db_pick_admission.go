@@ -48,6 +48,7 @@ func (a PickAdmission) AdmitAutoPick(ctx context.Context, reportID string, index
 		return err
 	}
 	var refused bool
+	var trip *store.InstancePauseTrip
 	err = store.ExecuteWriteOperation(
 		ctx,
 		r.db,
@@ -55,40 +56,33 @@ func (a PickAdmission) AdmitAutoPick(ctx context.Context, reportID string, index
 		func(ctx context.Context, tx *store.WriteTx) error {
 			q := sqlcgen.New(tx)
 			now := r.now()
-			owned, err := q.GetAutoPickForEntry(ctx, a.EntryID)
+			owned, proof, err := a.claimedPick(ctx, q, &pick)
 			if err != nil {
 				return err
 			}
-			if owned.ReportID != reportID || owned.ProposalIndex != int64(index) ||
-				owned.InstanceID != pick.InstanceID ||
-				owned.TargetSessionID != a.SessionID {
-				return agentinstance.ErrScopeMismatch
-			}
-			row, err := q.GetSessionInputQueueEntryByID(ctx, a.EntryID)
+			reason, err := a.refusal(ctx, q, owned, &target, proof, digest, now)
 			if err != nil {
 				return err
 			}
-			if row.SessionID != a.SessionID || row.OwnerKind.String != store.SessionInputOwnerSynthetic ||
-				row.Status != store.SessionInputQueueStatusDispatching {
-				return agentinstance.ErrScopeMismatch
-			}
-			proof, err := readPickProof(&row)
-			if err != nil {
-				return err
-			}
-			reason, err := a.refusal(ctx, q, &owned, &target, proof, digest, now)
-			if err != nil {
-				return err
+			trip = nil
+			if reason == "" {
+				reason, trip, err = a.checkLimits(ctx, q, now)
+				if err != nil {
+					return err
+				}
 			}
 			refused = reason != ""
 			if !refused {
 				return nil
 			}
-			return cancelAutoPick(ctx, q, &owned, proof.Schedule, reason, now)
+			return cancelAutoPick(ctx, q, owned, proof.Schedule, reason, now)
 		},
 	)
 	if err != nil {
 		return err
+	}
+	if trip != nil {
+		return errors.Join(agentinstance.ErrAutoPickRefused, &store.DailyBudgetTurnBlockedError{PausedInstance: trip})
 	}
 	if refused {
 		return agentinstance.ErrAutoPickRefused
@@ -112,10 +106,10 @@ func (a PickAdmission) refusal(ctx context.Context, q *sqlcgen.Queries, pick *sq
 	}
 	if instance.State != instanceStateActive || instance.ArchivedAt.Valid || target.Gate != "" ||
 		!target.Policy.Enabled {
-		return "inactive", nil
+		return pickReasonInactive, nil
 	}
 	if instance.MainSessionID.String != a.SessionID {
-		return "no_main", nil
+		return pickReasonNoMain, nil
 	}
 	actions := target.Policy.Frontmatter.Actions
 	index := slices.IndexFunc(
@@ -123,14 +117,14 @@ func (a PickAdmission) refusal(ctx context.Context, q *sqlcgen.Queries, pick *sq
 		func(action heartbeat.ActionDecl) bool { return action.ID == pick.ActionID.String },
 	)
 	if index < 0 {
-		return "action_missing", nil
+		return pickReasonMissing, nil
 	}
 	reason, err := scheduleRefusal(ctx, q, instance, proof.Schedule, actions[index], now)
 	if reason != "" || err != nil {
 		return reason, err
 	}
 	if proof.AuthorityDigest != "" && proof.AuthorityDigest != digest {
-		return "unapproved", nil
+		return pickReasonUnapproved, nil
 	}
 	approved, err := autoPickAuthorityDigest(ctx, q, &heartbeat.FinishRequest{
 		AuthorityDigest: digest, DefinitionDir: target.DefinitionDir,
@@ -139,25 +133,30 @@ func (a PickAdmission) refusal(ctx context.Context, q *sqlcgen.Queries, pick *sq
 		return "", err
 	}
 	if digest == "" || approved != digest {
-		return "unapproved", nil
+		return pickReasonUnapproved, nil
 	}
+	return "", nil
+}
+
+func (a PickAdmission) checkLimits(ctx context.Context, q *sqlcgen.Queries, now time.Time,
+) (string, *store.InstancePauseTrip, error) {
 	earlier, err := q.CountEarlierAutoPicks(ctx, sqlcgen.CountEarlierAutoPicksParams{
 		EntryID: a.EntryID, Since: store.FormatTimestamp(now.Add(-24 * time.Hour)),
 	})
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if earlier >= int64(a.Limit) {
-		return "limit", nil
+		return pickReasonLimit, nil, nil
 	}
-	allowed, _, err := admitDailyBudgetTurnTx(ctx, q, a.SessionID, now)
+	allowed, trip, err := admitDailyBudgetTurnTx(ctx, q, a.SessionID, now)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if !allowed {
-		return "limit", nil
+		return pickReasonLimit, trip, nil
 	}
-	return "", nil
+	return "", nil, nil
 }
 
 func cancelAutoPick(ctx context.Context, q *sqlcgen.Queries, pick *sqlcgen.AgentInstanceProposalPick,
@@ -169,7 +168,7 @@ func cancelAutoPick(ctx context.Context, q *sqlcgen.Queries, pick *sqlcgen.Agent
 	if err != nil || changed == 0 {
 		return err
 	}
-	if err := recordActionDecision(ctx, q, schedule, "refused", reason); err != nil {
+	if err := recordActionDecision(ctx, q, schedule, pickStateRefused, reason); err != nil {
 		return err
 	}
 	reportID, err := store.NewID("arpt")
@@ -195,7 +194,7 @@ func cancelQueuedAutoPicks(ctx context.Context, q *sqlcgen.Queries, id string, n
 		return err
 	}
 	for i := range picks {
-		if err := refuseQueuedPick(ctx, q, picks[i].QueueEntryID.String, "inactive", now); err != nil {
+		if err := refuseQueuedPick(ctx, q, picks[i].QueueEntryID.String, pickReasonInactive, now); err != nil {
 			return err
 		}
 	}
@@ -219,4 +218,26 @@ func refuseQueuedPick(ctx context.Context, q *sqlcgen.Queries, id, reason string
 		return err
 	}
 	return cancelAutoPick(ctx, q, &pick, proof.Schedule, reason, now)
+}
+
+func (a PickAdmission) claimedPick(ctx context.Context, q *sqlcgen.Queries, original *sqlcgen.GetProposalPickRow,
+) (*sqlcgen.AgentInstanceProposalPick, pickProof, error) {
+	owned, err := q.GetAutoPickForEntry(ctx, a.EntryID)
+	if err != nil {
+		return nil, pickProof{}, err
+	}
+	if owned.ReportID != original.ReportID || owned.ProposalIndex != original.ProposalIndex ||
+		owned.InstanceID != original.InstanceID || owned.TargetSessionID != a.SessionID {
+		return nil, pickProof{}, agentinstance.ErrScopeMismatch
+	}
+	row, err := q.GetSessionInputQueueEntryByID(ctx, a.EntryID)
+	if err != nil {
+		return nil, pickProof{}, err
+	}
+	if row.SessionID != a.SessionID || row.OwnerKind.String != store.SessionInputOwnerSynthetic ||
+		row.Status != store.SessionInputQueueStatusDispatching {
+		return nil, pickProof{}, agentinstance.ErrScopeMismatch
+	}
+	proof, err := readPickProof(&row)
+	return &owned, proof, err
 }

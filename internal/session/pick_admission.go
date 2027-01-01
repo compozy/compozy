@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/store"
 )
 
 type PickAdmission interface {
@@ -43,6 +44,9 @@ func (m *Manager) admitAutoPick(ctx context.Context, req *promptRequest) error {
 
 func (m *Manager) handleAutoPickError(s *Session, target string, entry *queuedInput, cause error) bool {
 	if errors.Is(cause, agentinstance.ErrAutoPickRefused) {
+		if blocked, ok := errors.AsType[*store.DailyBudgetTurnBlockedError](cause); ok {
+			m.applyQueuedInputInstancePause(m.fallbackLifecycleContext(), s, blocked.PausedInstance)
+		}
 		m.queuedTurnLinks.forget(*entry)
 		m.startNextQueuedInputPrompt(target)
 		return true
