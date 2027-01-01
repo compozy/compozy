@@ -4,6 +4,30 @@ package client
 
 import "time"
 
+// SettingsUpdateStatusKind is a daemon API value.
+type SettingsUpdateStatusKind string
+
+// SettingsUpdateTarget is a daemon API value.
+type SettingsUpdateTarget string
+
+// SettingsUpdateWaitingState is a daemon API value.
+type SettingsUpdateWaitingState string
+
+// SettingsUserScopeKind is a daemon API value.
+type SettingsUserScopeKind string
+
+// SettingsVoicePayload is a daemon API value.
+type SettingsVoicePayload struct {
+	Endpoint string `json:"endpoint"`
+	Model    string `json:"model"`
+	Language string `json:"language"`
+	Timeout  string `json:"timeout"`
+	MaxBytes int64  `json:"max_bytes"`
+}
+
+// SettingsWindowDesktopTransition is a daemon API value.
+type SettingsWindowDesktopTransition string
+
 // SettingsWindowDragModifier is a daemon API value.
 type SettingsWindowDragModifier string
 
@@ -422,29 +446,3 @@ type SpawnWorktreePayload struct {
 
 // Speed is a daemon API value.
 type Speed string
-
-// StartBinding is a daemon API value.
-type StartBinding struct {
-	Kind         StartKind         `json:"kind"`
-	Inputs       map[string]any    `json:"inputs,omitempty"`
-	InputMapping map[string]string `json:"input_mapping,omitempty"`
-}
-
-// StartComputerMoveRequest is a daemon API value.
-type StartComputerMoveRequest struct {
-	Source           ComputerMoveSourceInput   `json:"source"`
-	Target           ComputerMoveTargetInput   `json:"target"`
-	Message          string                    `json:"message,omitempty"`
-	AddProject       bool                      `json:"add_project,omitzero"`
-	ReleaseRetained  *ComputerMoveReleaseInput `json:"release_retained,omitempty"`
-	ConfirmedWriters []string                  `json:"confirmed_writers,omitempty"`
-	RequestID        string                    `json:"request_id,omitempty"`
-	IdempotencyKey   string                    `json:"idempotency_key,omitempty"`
-}
-
-// StartComputerMoveResponse is a daemon API value.
-type StartComputerMoveResponse struct {
-	MoveID    string `json:"move_id"`
-	Phase     string `json:"phase"`
-	StatusURL string `json:"status_url"`
-}

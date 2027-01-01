@@ -11,6 +11,7 @@ import (
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/firsttask"
 	"github.com/compozy/compozy/internal/providerexec"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/gin-gonic/gin"
 )
 
@@ -29,7 +30,7 @@ func (h *BaseHandlers) firstTaskOperator(c *gin.Context) {
 		c.AbortWithStatusJSON(http.StatusForbidden, contract.ErrorPayload{Code: "person_only", Error: "person_only"})
 		return
 	}
-	if h.FirstTasks == nil || h.Workspaces == nil {
+	if h.FirstTasks == nil {
 		c.Abort()
 		firstTaskError(c, firsttask.ErrUnavailable)
 	}
@@ -40,10 +41,18 @@ func (h *BaseHandlers) firstTaskScope(c *gin.Context, ref string) (*firsttask.Sc
 		firstTaskError(c, firsttask.ErrInvalid)
 		return nil, false
 	}
-	ws, err := h.Workspaces.Get(c.Request.Context(), ref)
-	if err != nil || ws.ArchivedAt != nil {
-		firstTaskError(c, firsttask.ErrNotFound)
-		return nil, false
+	var ws workspacepkg.Workspace
+	if target := workspacepkg.ParseRef(ref); target.Kind != workspacepkg.RefUser {
+		if h.Workspaces == nil {
+			firstTaskError(c, firsttask.ErrUnavailable)
+			return nil, false
+		}
+		var err error
+		ws, err = h.Workspaces.Get(c.Request.Context(), target.Value)
+		if err != nil || ws.ID == "" || ws.ArchivedAt != nil {
+			firstTaskError(c, firsttask.ErrNotFound)
+			return nil, false
+		}
 	}
 	selected, err := h.resolveProfileMutationSelectionForWorkspace(c, ws.ID)
 	if err != nil {

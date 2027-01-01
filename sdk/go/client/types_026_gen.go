@@ -7,6 +7,29 @@ import (
 	"time"
 )
 
+// ProviderUsageWindow is a daemon API value.
+type ProviderUsageWindow struct {
+	ID              string               `json:"id"`
+	Label           string               `json:"label"`
+	Kind            string               `json:"kind"`
+	DurationSeconds *int64               `json:"duration_seconds"`
+	UsedPercent     *float64             `json:"used_percent"`
+	Used            *ProviderUsageAmount `json:"used"`
+	Limit           *ProviderUsageAmount `json:"limit"`
+	ResetsAt        *time.Time           `json:"resets_at"`
+	ResetText       string               `json:"reset_text"`
+}
+
+// PullRequestState is a daemon API value.
+type PullRequestState string
+
+// PushError is a daemon API value.
+type PushError struct {
+	Code    string    `json:"code"`
+	Message string    `json:"message"`
+	At      time.Time `json:"at"`
+}
+
 // PushStatus is a daemon API value.
 type PushStatus struct {
 	Enabled      bool       `json:"enabled"`
@@ -422,24 +445,4 @@ type RemoteLinkResponse struct {
 	VerificationURIComplete string     `json:"verification_uri_complete,omitempty"`
 	UserCode                string     `json:"user_code,omitempty"`
 	ExpiresAt               time.Time  `json:"expires_at,omitzero"`
-}
-
-// RemotePatchRequest is a daemon API value.
-type RemotePatchRequest struct {
-	Name                  *string `json:"name,omitempty"`
-	Enabled               *bool   `json:"enabled,omitempty"`
-	Direct                *bool   `json:"direct,omitempty"`
-	CloudRoute            *bool   `json:"cloud_route,omitempty"`
-	RequireDeviceApproval *bool   `json:"require_device_approval,omitempty"`
-}
-
-// RemotePushTestRequest is a daemon API value.
-type RemotePushTestRequest struct {
-	DeviceID DeviceID `json:"device_id,omitempty"`
-}
-
-// RemotePushTestResponse is a daemon API value.
-type RemotePushTestResponse struct {
-	EventID string            `json:"event_id"`
-	Results []PushTestOutcome `json:"results"`
 }

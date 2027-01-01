@@ -7,6 +7,30 @@ import (
 	"time"
 )
 
+// MoveManifest is a daemon API value.
+type MoveManifest struct {
+	Protocol           string               `json:"protocol"`
+	MoveID             string               `json:"move_id"`
+	AccountID          string               `json:"account_id"`
+	Attempt            int64                `json:"attempt"`
+	Generation         int64                `json:"generation"`
+	ChainRoot          MoveIdentity         `json:"chain_root"`
+	Source             MoveIdentity         `json:"source"`
+	Target             MoveTarget           `json:"target"`
+	SourceSigningKID   string               `json:"source_signing_kid"`
+	Session            MoveSessionSummary   `json:"session"`
+	RepositoryKey      string               `json:"repository_key"`
+	OriginURL          string               `json:"origin_url"`
+	Git                MoveGit              `json:"git"`
+	Parts              []MovePart           `json:"parts"`
+	Monitors           []MoveMonitor        `json:"monitors"`
+	ContinuationPrompt string               `json:"continuation_prompt"`
+	StoppedWriters     []MoveWriter         `json:"stopped_writers"`
+	ReleaseRetained    *MoveReleaseRetained `json:"release_retained,omitempty"`
+	SetupAllowanceMS   int64                `json:"setup_allowance_ms"`
+	PolicyDigest       string               `json:"policy_digest"`
+}
+
 // MoveMonitor is a daemon API value.
 type MoveMonitor struct {
 	Branch      string `json:"branch,omitempty"`
@@ -164,6 +188,7 @@ type NativeappsStatus struct {
 	Permissions []Permission `json:"permissions,omitempty"`
 	Apps        []App        `json:"apps,omitempty"`
 	Active      *Activity    `json:"active,omitempty"`
+	Stopped     []StoppedRun `json:"stopped,omitzero"`
 	Refusals    uint64       `json:"refusals,omitzero"`
 }
 
@@ -412,37 +437,4 @@ type OpenAIModelPayload struct {
 // OpenAppEffect is a daemon API value.
 type OpenAppEffect struct {
 	App string `json:"app"`
-}
-
-// OpenRequest is a daemon API value.
-type OpenRequest struct {
-	Readiness      string      `json:"readiness,omitempty"`
-	Background     bool        `json:"background,omitempty"`
-	SessionID      *string     `json:"session_id,omitempty"`
-	OpenerTabID    *string     `json:"opener_tab_id,omitempty"`
-	URL            string      `json:"url"`
-	BrowserProfile string      `json:"browser_profile"`
-	Ephemeral      bool        `json:"ephemeral"`
-	Reveal         bool        `json:"reveal"`
-	ReuseExisting  bool        `json:"reuse_existing"`
-	Runtime        RuntimeKind `json:"runtime"`
-	Viewport       Viewport    `json:"viewport"`
-}
-
-// OpenSessionComponentLiveResponse is a daemon API value.
-type OpenSessionComponentLiveResponse struct {
-	ViewSession string                    `json:"view_session"`
-	StreamToken string                    `json:"stream_token"`
-	LiveToken   string                    `json:"live_token"`
-	FirstFrame  SessionComponentLiveFrame `json:"first_frame"`
-}
-
-// OpenSessionSideRequest is a daemon API value.
-type OpenSessionSideRequest struct {
-	Message        string                    `json:"message,omitempty"`
-	AgentName      string                    `json:"agent_name,omitempty"`
-	Runtime        *SideRuntimeOverrideInput `json:"runtime,omitempty"`
-	Attachments    []string                  `json:"attachments,omitempty"`
-	Name           string                    `json:"name,omitempty"`
-	IdempotencyKey string                    `json:"idempotency_key"`
 }

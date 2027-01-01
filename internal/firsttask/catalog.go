@@ -18,6 +18,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/projectfiles"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/compozy/compozy/internal/worktree"
 )
 
@@ -105,9 +106,15 @@ func (e entry) task(scope *Scope, paths []string, locale string) Option {
 }
 
 func Preview(ctx context.Context, scope *Scope, locale string) Catalog {
-	tracked := trackedPaths(ctx, scope.Root)
-	paths := samplePaths(ctx, scope.Root, tracked)
-	catalog := Catalog{Workspace: scope.Workspace, Provider: scope.Agent.Provider, Model: scope.Agent.Model,
+	var tracked, paths []string
+	workspace := scope.Workspace
+	if workspace == "" {
+		workspace = workspaceaccess.UserSelector
+	} else {
+		tracked = trackedPaths(ctx, scope.Root)
+		paths = samplePaths(ctx, scope.Root, tracked)
+	}
+	catalog := Catalog{Workspace: workspace, Provider: scope.Agent.Provider, Model: scope.Agent.Model,
 		FileBytes: acp.FirstTaskFileLimit, CreditNotice: localized(locale,
 			"This run uses your provider credits. It cannot change your files.",
 			"Esta execução usa créditos do seu provedor. Ela não pode alterar seus arquivos.")}

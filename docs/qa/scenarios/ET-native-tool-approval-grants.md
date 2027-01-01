@@ -304,3 +304,11 @@ Check Stop with two sessions. Both must receive `stopped_by_person` until their 
 Approve a request on this Mac. Check the app, element and character count. Verify key and menu commands in their approvals.
 After the click, verify the quiet interval and one dispatch. Change the window before approval and expect no dispatch.
 Check 1,000 characters in TextEdit. Force a deadline between parts and compare the reported count with the document.
+
+List permissions with `compozy native-apps list` as the operator. Check each agent and workspace in the selected profile.
+Repeat as an agent. Check that the agent sees only its permissions in its workspace.
+Read `compozy native-apps status` between calls. Check the session, workspace and agent in `status.active`.
+Move the mouse. Check that `waiting` stays true until the quiet interval ends.
+Check that activity disappears after 15 idle seconds or at the end of the run.
+Stop two sessions. Check both entries in `status.stopped`. Start a new run in one session without an app call.
+Check that only the other entry remains. End that session. Check that the list is empty.

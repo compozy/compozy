@@ -8839,6 +8839,9 @@ export type NativeAppActivity = {
   agent_name: string;
   app_id: string;
   display_name: string;
+  session_id: string;
+  waiting: boolean;
+  workspace_id: string;
 };
 
 export type NativeAppApp = {
@@ -8866,10 +8869,12 @@ export type NativeAppError = {
 
 export type NativeAppGrant = {
   access?: string;
+  agent_name: string;
   app_id: string;
   created_at: number;
   display_name: string;
   refusal?: string;
+  workspace_id: string;
 };
 
 export type NativeAppInput = {
@@ -8934,6 +8939,13 @@ export type NativeAppStatus = {
   platform: string;
   refusals?: number;
   state: string;
+  stopped?: Array<NativeAppStoppedRun>;
+};
+
+export type NativeAppStoppedRun = {
+  agent_name: string;
+  session_id: string;
+  workspace_id: string;
 };
 
 export type NativeAppTicket = {
@@ -34811,7 +34823,7 @@ export type ListFirstTasksData = {
   path?: never;
   query: {
     /**
-     * Project ID or name
+     * Project ID, project name or @user for pasted text
      */
     workspace: string;
     /**
@@ -34931,7 +34943,7 @@ export type GetFirstTaskRunData = {
   };
   query: {
     /**
-     * Project ID or name
+     * Project ID, project name or @user for pasted text
      */
     workspace: string;
     /**
@@ -34990,7 +35002,7 @@ export type CancelFirstTaskRunData = {
   };
   query: {
     /**
-     * Project ID or name
+     * Project ID, project name or @user for pasted text
      */
     workspace: string;
     /**
@@ -35050,7 +35062,7 @@ export type SuggestFirstTaskRoutineData = {
   };
   query: {
     /**
-     * Project ID or name
+     * Project ID, project name or @user for pasted text
      */
     workspace: string;
     /**
@@ -37325,7 +37337,7 @@ export type NativeAppGrantsError = NativeAppGrantsErrors[keyof NativeAppGrantsEr
 
 export type NativeAppGrantsResponses = {
   /**
-   * Desktop app result
+   * Omit agent_name and workspace_id to list all permissions in the selected profile as the operator. Each agent can see only its own permissions.
    */
   200: NativeAppResult;
 };
@@ -37549,7 +37561,7 @@ export type NativeAppStatusError = NativeAppStatusErrors[keyof NativeAppStatusEr
 
 export type NativeAppStatusResponses = {
   /**
-   * Each status.permissions item has a name and a granted flag. macOS reports accessibility, screen_recording and input_monitoring.
+   * Each status.permissions item has a name and a granted flag. macOS reports accessibility, screen_recording and input_monitoring. Only the operator can see active and stopped sessions.
    */
   200: NativeAppResult;
 };
