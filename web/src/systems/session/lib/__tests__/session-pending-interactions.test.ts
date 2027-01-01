@@ -12,6 +12,7 @@ import type {
   SessionPayload,
   SessionPendingInteraction,
 } from "../../types";
+import { earlierQuestionTurn } from "../earlier-questions";
 import {
   credentialAttentionLabel,
   expiredInteractionsByRequest,
@@ -327,5 +328,27 @@ describe("expiredInteractionsByRequest", () => {
       interactionExpiredByRestart(record({ kind: "clarify", resolution: "", resolved_by: "" }))
     ).toBe(false);
     expect(interactionExpiredByRestart(record({ status: "resolved" }))).toBe(false);
+  });
+});
+
+// Invariant: an open question from before a restart names the interrupted turn, also when an
+// earlier version stored the ID of the request in place of the turn.
+describe("earlierQuestionTurn", () => {
+  it.each([
+    ["the stored turn", "turn-asked", "turn-asked"],
+    ["the interrupted turn for an older record", "clarify:req-1", "turn-cut"],
+    ["the interrupted turn for a record without a turn", undefined, "turn-cut"],
+  ])("Should give %s", (_, turnId, expected) => {
+    const session = sessionWith([
+      interaction({ kind: "clarify", status: "orphaned", turn_id: turnId }),
+    ]);
+    session.restart = { state: "continuing", can_continue: false, turn_id: "turn-cut" };
+    expect(earlierQuestionTurn(session)).toBe(expected);
+  });
+
+  it("Should give no turn while the question is live", () => {
+    const session = sessionWith([interaction({ kind: "clarify", turn_id: "turn-asked" })]);
+    session.restart = { state: "idle", can_continue: false, turn_id: "turn-cut" };
+    expect(earlierQuestionTurn(session)).toBeUndefined();
   });
 });

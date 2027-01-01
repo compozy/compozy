@@ -49,9 +49,16 @@ export function earlierQuestions(
   );
 }
 
+/** An earlier version stored this prefix and the request ID as the turn of a question. */
+const REQUEST_TURN_PREFIX = "clarify:";
+
 /** The interrupted turn that waits for an answer, or undefined. */
 export function earlierQuestionTurn(
-  session: Pick<SessionPayload, "pending_interactions">
+  session: Pick<SessionPayload, "pending_interactions" | "restart">
 ): string | undefined {
-  return earlierInteractions(session).find(interaction => interaction.turn_id)?.turn_id;
+  const [question] = earlierInteractions(session);
+  if (!question) return undefined;
+  const turnId = question.turn_id;
+  // Without the turn in the record, the question belongs to the turn that the restart stopped.
+  return turnId && !turnId.startsWith(REQUEST_TURN_PREFIX) ? turnId : session.restart?.turn_id;
 }
