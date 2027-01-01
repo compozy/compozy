@@ -76,7 +76,8 @@ AND EXISTS (
 )
 THEN sqlc.arg(now)
 WHEN sqlc.arg(hold_for_events)=1 AND next_wake_at<>'' AND next_wake_at<sqlc.arg(next_wake_at)
-AND EXISTS (SELECT 1 FROM agent_instance_events e WHERE e.instance_id=agent_instance_wake_state.instance_id AND e.consumed_at IS NULL)
+AND EXISTS (SELECT 1 FROM agent_instance_events e WHERE e.instance_id=agent_instance_wake_state.instance_id AND e.consumed_at IS NULL
+ AND (CAST(sqlc.arg(observed_read_failure) AS INTEGER)=0 OR coalesce(e.occurrence_id,'')<>sqlc.arg(occurrence_id)))
 THEN next_wake_at ELSE sqlc.arg(next_wake_at) END
 WHERE agent_instance_wake_state.instance_id=sqlc.arg(instance_id) AND agent_instance_wake_state.occurrence_id=sqlc.arg(occurrence_id);
 

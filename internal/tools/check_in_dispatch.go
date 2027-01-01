@@ -50,6 +50,16 @@ func (a *checkInDispatch) begin(ctx context.Context, reason string) error {
 			ReasonCheckInAuditUnavailable,
 		)
 	}
+	// The invocation path supplies the hook's final input. Denied calls can contain invalid JSON.
+	var digest string
+	if reason == "" {
+		var err error
+		digest, err = HeldInputDigest(normalizeCallInput(a.input))
+		if err != nil {
+			return NewToolError(ErrorCodeDenied, a.descriptor.ID, string(ReasonCheckInAuditUnavailable),
+				err, ReasonCheckInAuditUnavailable)
+		}
+	}
 	preview := diagnostics.RedactAndBound(string(a.input), 512)
 	decision, err := a.recorder.Begin(
 		ctx,
@@ -60,6 +70,7 @@ func (a *checkInDispatch) begin(ctx context.Context, reason string) error {
 			MCPServer:      a.descriptor.Backend.MCPServer,
 			Access:         AccessOf(a.descriptor),
 			DenyReason:     reason,
+			InputDigest:    digest,
 			ArgsPreview:    preview,
 			MatchedReadIDs: MatchRequiredReads(a.descriptor, a.input, a.policy.RequiredReads),
 		},

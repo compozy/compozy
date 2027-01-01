@@ -2499,7 +2499,9 @@ func TestCheckInToolAuthorityIntegration(t *testing.T) {
 					}
 					status := jobs[0].LastReadStatus
 					if mode == "scheduled-read-error" {
-						if status == nil || status.ReadStatus != "failed" || status.ErrorCode != "tool_error" ||
+						if status == nil || status.ReadStatus != heartbeat.ReasonIncompleteRead ||
+							status.ErrorCode != heartbeat.ReasonIncompleteRead || len(status.UnsatisfiedReads) != 1 ||
+							!status.UnsatisfiedReads[0].Observed || status.UnsatisfiedReads[0].CallSeq != 1 ||
 							status.VerifiedAt != nil {
 							t.Fatalf("failed optional read: %+v", status)
 						}

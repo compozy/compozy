@@ -235,6 +235,7 @@ type AgentInstanceCheckToolCall struct {
 	CreatedAt      string         `json:"created_at"`
 	UpdatedAt      string         `json:"updated_at"`
 	MatchedReadIds string         `json:"matched_read_ids"`
+	InputDigest    string         `json:"input_digest"`
 }
 
 type AgentInstanceDailyBudgetLimit struct {

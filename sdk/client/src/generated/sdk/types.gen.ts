@@ -18116,6 +18116,8 @@ export type UnarchiveProfileResponse = {
 };
 
 export type UnsatisfiedRead = {
+  call_seq?: number;
+  observed?: boolean;
   read_id: string;
   reason: string;
 };
