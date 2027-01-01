@@ -66,24 +66,17 @@ func reconcileMissedSchedulerCursor(
 	state.UpdatedAt = now
 
 	policy := schedulerCatchUpPolicyOrDefault(state.CatchUpPolicy, SchedulerCatchUpPolicySkipMissed)
-	switch policy {
-	case SchedulerCatchUpPolicyRunOnce, SchedulerCatchUpPolicyCoalesce:
-		coalescedAt := latestMissedRunAt(job, missedAt, now, location)
-		state.NextRunAt = new(coalescedAt)
-		state.LastScheduledAt = new(coalescedAt)
-	case SchedulerCatchUpPolicyReplay:
-		state.NextRunAt = new(missedAt)
-		state.LastScheduledAt = nil
-	default:
-		if now.Sub(missedAt) > schedulerCatchUpGrace(state) {
-			state.NextRunAt = nextRunAfterMissed(job, missedAt, now, location)
-			state.LastScheduledAt = new(missedAt)
-			return state, SchedulerSkipReasonGraceExceeded
-		}
-		coalescedAt := latestMissedRunAt(job, missedAt, now, location)
-		state.NextRunAt = new(coalescedAt)
-		state.LastScheduledAt = new(coalescedAt)
+	// Only a claim advances LastScheduledAt and LastFireID. Registration saves the pending
+	// cursor before dispatch, so a premature advance would reject the catch-up as a duplicate.
+	if policy == SchedulerCatchUpPolicyReplay {
+		return state, ""
 	}
+	if policy != SchedulerCatchUpPolicyRunOnce && policy != SchedulerCatchUpPolicyCoalesce &&
+		now.Sub(missedAt) > schedulerCatchUpGrace(state) {
+		state.NextRunAt = nextRunAfterMissed(job, missedAt, now, location)
+		return state, SchedulerSkipReasonGraceExceeded
+	}
+	state.NextRunAt = new(latestMissedRunAt(job, missedAt, now, location))
 	return state, ""
 }
 

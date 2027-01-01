@@ -213,6 +213,14 @@ func TestSchedulerIntegrationRestartDowntimeRunsCatchUpExactlyOnce(t *testing.T)
 	if _, err := scheduler.Register(ctx, job); err != nil {
 		t.Fatalf("Register() error = %v", err)
 	}
+	pending, err := db.GetSchedulerState(ctx, job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pending.NextRunAt == nil || !pending.NextRunAt.Equal(fakeClock.Now()) ||
+		pending.LastScheduledAt != nil || pending.LastFireID != "" {
+		t.Fatalf("catch-up must remain pending until the claim: %+v", pending)
+	}
 	if err := scheduler.Start(ctx); err != nil {
 		t.Fatalf("Start() error = %v", err)
 	}
@@ -229,6 +237,10 @@ func TestSchedulerIntegrationRestartDowntimeRunsCatchUpExactlyOnce(t *testing.T)
 	}
 	if got, want := len(runs), 1; got != want {
 		t.Fatalf("len(ListRuns()) = %d, want %d", got, want)
+	}
+	if runs[0].ScheduledAt == nil || !runs[0].ScheduledAt.Equal(fakeClock.Now()) ||
+		runs[0].FireID != scheduledFireID(job.ID, fakeClock.Now()) {
+		t.Fatalf("expected one claim for the latest missed fire, got %+v", runs[0])
 	}
 }
 
