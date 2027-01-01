@@ -116,7 +116,7 @@ func (h *BaseHandlers) createAutoSession(c *gin.Context, req contract.CreateSess
 			return
 		}
 		replay = false
-		if d.Reason == computers.AllFull && result.refusal == computers.AutomaticLimitReached {
+		if d.Chosen.State != computers.Available && result.refusal == computers.AutomaticLimitReached {
 			h.computerResult(c, 0, nil, computers.NoEligibleComputer(
 				map[string]string{string(d.Chosen.ComputerID): string(result.refusal)},
 			))

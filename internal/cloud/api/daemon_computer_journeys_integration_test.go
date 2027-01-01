@@ -658,11 +658,12 @@ func TestHostSlotOwnership(t *testing.T) {
 			AgentName:      computerFixtureAgent,
 			ReservationID:  grant.ReservationID,
 			IdempotencyKey: "placed-once",
+			Placed:         &contract.SessionPlacementInput{Reason: "local_unavailable", FromComputer: "controller"},
 		}
 		sessions := bridgeAPI(id, controllerSessions)
 		second.uds(t, http.MethodPost, sessions, create).expect(t, http.StatusForbidden, "invalid_reservation")
 		created := first.uds(t, http.MethodPost, sessions, create)
-		created.expect(t, http.StatusCreated, "session")
+		created.expect(t, http.StatusCreated, "local_unavailable")
 		sessionID := authJSON[contract.SessionResponse](t, created).Session.ID
 		second.uds(t, http.MethodPost, sessions, create).expect(t, http.StatusForbidden, "invalid_reservation")
 		create.ReservationID = ""
