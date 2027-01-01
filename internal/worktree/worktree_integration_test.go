@@ -6286,6 +6286,7 @@ func TestCheckoutBranchInUseIntegration(t *testing.T) {
 			t.Parallel()
 			f, _ := newCloneIntegrationFixture(t)
 			root := f.workspace.Root
+			base := f.git(root, "rev-parse", "main")
 			path, err := canonicalFuturePath(filepath.Join(t.TempDir(), "destination"))
 			if err != nil {
 				t.Fatal(err)
@@ -6293,7 +6294,11 @@ func TestCheckoutBranchInUseIntegration(t *testing.T) {
 			var admin string
 			install := func() {
 				t.Helper()
-				f.git(root, "worktree", "add", "--lock", "--reason", "offline", "-b", "outside", path, "main")
+				if when == "after validation" {
+					f.git(root, "worktree", "add", "--lock", "--reason", "offline", path, "reserved")
+				} else {
+					f.git(root, "worktree", "add", "--lock", "--reason", "offline", "-b", "outside", path, "main")
+				}
 				admin = f.git(path, "rev-parse", "--absolute-git-dir")
 				if when == "after validation" {
 					writeCloneFixture(t, path, "private", "keep", 0o600)
@@ -6330,8 +6335,11 @@ func TestCheckoutBranchInUseIntegration(t *testing.T) {
 					t.Fatalf("rollback error=%v", err)
 				}
 				assertFileContent(t, filepath.Join(path, "private"), "keep")
-				if branch := f.git(path, "symbolic-ref", "--short", "HEAD"); branch != "outside" {
+				if branch := f.git(path, "symbolic-ref", "--short", "HEAD"); branch != "reserved" {
 					t.Fatal(branch)
+				}
+				if got := f.git(root, "rev-parse", "--verify", "refs/heads/reserved"); got != base {
+					t.Fatalf("reserved branch=%s want %s", got, base)
 				}
 			} else if !errors.Is(err, ErrPathExists) {
 				t.Fatalf("creation error=%v", err)

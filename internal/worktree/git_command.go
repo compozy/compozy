@@ -90,8 +90,10 @@ func redactedGitCommand(args []string) string {
 	return diagnostics.RedactAndBound(strings.Join(args, " "), 2048)
 }
 
+var errGitStart = errors.New("worktree: start git")
+
 func gitStartError(args []string, cause error) error {
-	return fmt.Errorf("worktree: start git %q: %w", redactedGitCommand(args), cause)
+	return fmt.Errorf("%w %q: %w", errGitStart, redactedGitCommand(args), cause)
 }
 
 func gitCommandError(args []string, stderr string, cause error) error {
