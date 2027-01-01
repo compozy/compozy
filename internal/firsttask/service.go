@@ -183,7 +183,8 @@ func (s *Service) execute(
 		return
 	}
 	reads := &acp.FirstTaskScope{Paths: []string{}}
-	prompt, err := task.input(ctx, scope, req, reads)
+	var notice string
+	prompt, err := task.input(ctx, scope, req, reads, &notice)
 	if err != nil {
 		reply(admission{err: err})
 		return
@@ -215,6 +216,9 @@ func (s *Service) execute(
 		return
 	}
 	text = strings.TrimSpace(text)
+	if text != "" && notice != "" {
+		text = notice + "\n\n" + text
+	}
 	switch {
 	case errors.Is(context.Cause(ctx), ErrUnavailable):
 		run.State, run.FailureCode = "interrupted", "interrupted"

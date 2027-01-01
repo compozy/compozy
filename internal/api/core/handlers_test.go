@@ -11273,6 +11273,69 @@ func (r *firstTaskRunner) RunFirstTask(ctx context.Context, _, _ string, agent *
 // IT-027. The scoped store admits a single provider call and one routine per task.
 func TestFirstTaskHandlers(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preview deep notes and freeze numbered excerpts from only 24 matching files", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		root, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		git := worktree.NewDeferredGitRunner(5 * time.Second)
+		if _, _, err := git.Run(ctx, root, "init"); err != nil {
+			t.Fatal(err)
+		}
+		write := func(name, body string) {
+			t.Helper()
+			path := filepath.Join(root, name)
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		preview := func() firsttask.FirstTaskOption {
+			t.Helper()
+			if _, _, err := git.Run(ctx, root, "add", "--", "."); err != nil {
+				t.Fatal(err)
+			}
+			catalog := firsttask.Preview(ctx, &firsttask.Scope{Root: root}, "en")
+			for _, opt := range catalog.Tasks {
+				if opt.ID == "project-open-notes" {
+					return opt
+				}
+			}
+			t.Fatal("missing notes task")
+			return firsttask.FirstTaskOption{}
+		}
+		for i := range 30 {
+			write(fmt.Sprintf("plain%d.go", i), "package plain")
+		}
+		if task := preview(); task.PreviewID != "" || task.Notice == "" {
+			t.Fatal(task)
+		}
+		const deep = "a/b/c/d/notes.go"
+		write(deep, strings.Repeat("line\n", 1000)+"// TODO repair\n")
+		one := preview()
+		if !slices.Equal(one.Reads, []string{deep}) || one.PreviewID == "" {
+			t.Fatal(one)
+		}
+		reads := acp.FirstTaskScope{Root: root}
+		files, count, err := reads.CaptureNotes(ctx, one.Reads, 24)
+		if err != nil || count != 1 || !strings.Contains(files[deep], "1001: // TODO repair") {
+			t.Fatal(files, count, err)
+		}
+		write(deep, "// FIXME changed")
+		if text, err := reads.Read(deep); err != nil || text != files[deep] || preview().PreviewID == one.PreviewID {
+			t.Fatal(text, err)
+		}
+		for i := range 24 {
+			write(fmt.Sprintf("note%d.go", i), "// FIXME another")
+		}
+		if task := preview(); len(task.Reads) != 24 || !strings.Contains(task.Notice, "24 of 25") {
+			t.Fatal(task)
+		}
+	})
 	t.Run("Should use the preview model once and open the same routine", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
