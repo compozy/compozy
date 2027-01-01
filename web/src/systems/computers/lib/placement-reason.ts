@@ -16,10 +16,17 @@ export interface PlacementReason {
   agents: AgentSlots | null;
   /** The selected computer. Absent when its name is not known. */
   computerName?: string;
+  /** The computer that made the choice, when the reader looks at another one. */
+  sourceName?: string;
 }
 
 /** Says why Auto selected a computer, in the language of the app. */
 export function placementReasonText(placement: PlacementReason, locale: Locale): string {
+  const sourceText = placement.sourceName
+    ? sourceReasonText(placement, placement.sourceName, locale)
+    : null;
+  if (sourceText) return sourceText;
+
   const { agents, cause, computerName, message, reason } = placement;
   const slots = agents && {
     occupied: agents.occupied.toLocaleString(locale),
@@ -58,6 +65,45 @@ export function placementReasonText(placement: PlacementReason, locale: Locale):
       return m.computers_placement_not_permitted({}, { locale });
     default:
       return message;
+  }
+}
+
+/**
+ * Names the computer that made the choice in the reasons about its state. On the selected computer,
+ * "this computer" would mean the wrong one.
+ */
+function sourceReasonText(
+  { agents, cause, reason }: PlacementReason,
+  computer: string,
+  locale: Locale
+): string | null {
+  switch (reason) {
+    case "local_full":
+      return agents
+        ? m.computers_placement_source_full(
+            {
+              computer,
+              occupied: agents.occupied.toLocaleString(locale),
+              limit: agents.limit.toLocaleString(locale),
+            },
+            { locale }
+          )
+        : null;
+    case "local_pressure":
+      if (cause === "cpu_busy") {
+        return m.computers_placement_source_cpu_busy({ computer }, { locale });
+      }
+      return cause === "memory_busy"
+        ? m.computers_placement_source_memory_busy({ computer }, { locale })
+        : null;
+    case "local_execution_disabled":
+      return m.computers_placement_source_execution_disabled({ computer }, { locale });
+    case "local_on_battery":
+      return m.computers_placement_source_on_battery({ computer }, { locale });
+    case "local_low_disk":
+      return m.computers_placement_source_low_disk({ computer }, { locale });
+    default:
+      return null;
   }
 }
 

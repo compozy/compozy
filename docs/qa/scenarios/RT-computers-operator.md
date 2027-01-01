@@ -58,15 +58,6 @@ No manual walk for this change. CI coverage: Verify `internal/hostmodel` and `us
     Drop the sign-in event stream during browser verification. Delay the daemon's link completion.
     Restore the stream. Confirm the app resumes the matching link and **Remote access** turns on.
     Repeat with an expired code and stalled status reads. Confirm the timeout appears and permits a new attempt.
-15. Open **Settings → Computers → Load balancing** with one connected and one offline computer. Turn it on.
-    Confirm each connected row shows its agents and limit, and the offline row shows its last contact and no limit.
-    Set **Automatic limit** of this computer to 1. Enter 101 and confirm that the field shows the range and saves nothing.
-    Clear the field and confirm that the calculated limit returns. Set it to 1 again.
-    Give this device no `settings:write` permission on the linked computer. Confirm that its limit is read-only.
-    Keep one agent of this computer in a turn. Open **New session** and select **Auto**.
-    Confirm that the panel shows "This computer is at its automatic limit (1 of 1 agents)." and the other computer as **Chosen**.
-    Start the session. Confirm that **Session details** shows the same text in **Runs here because**.
-    Switch languages and confirm that the panel and the details use the new language.
 15. Return one 503 for the Cloud computer list. Verify the next read succeeds and the banner stays hidden.
     Return 503 for both the read and retry. Verify the banner appears.
     Restore Cloud access and select **Try again**. Verify the banner clears and offers no **Status** link.
@@ -137,6 +128,16 @@ Walk incompatible protocol ranges in `RT-sessions-by-computer-states`.
 For a reproducible laptop and VM walkthrough, use the [Remote Computers seed](../../../scripts/demo-seed/README.md#record-remote-computers).
 Start the indexer on Cloud VM. Publish a guide while viewing Laptop, then inspect the updated report on the VM.
 Move the Sidecar session with its uncommitted prefix-search change. Confirm the command returns the same guide on the destination.
+30. Open **Settings → Computers → Load balancing** with one connected and one offline computer. Turn it on.
+    Confirm each connected row shows its agents and limit, and the offline row shows its last contact and no limit.
+    Set **Automatic limit** of this computer to 1. Enter 101 and confirm that the field shows the range and saves nothing.
+    Clear the field and confirm that the calculated limit returns. Set it to 1 again.
+    Give this device no `settings:write` permission on the linked computer. Confirm that its limit is read-only.
+    Keep one agent of this computer in a turn. Open **New session** and select **Auto**.
+    Confirm that the panel shows "This computer is at its automatic limit (1 of 1 agents)." and the other computer as **Chosen**.
+    Start the session. Confirm that **Session details** names the computer that made the choice in **Runs here because**,
+    for example "office-mac was at its automatic limit (1 of 1 agents)."
+    Switch languages and confirm that the panel and the details use the new language.
 
 ### Small panes and hosted phone
 

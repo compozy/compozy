@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
 
@@ -7,12 +10,16 @@ import { HOST_LIMITS, HOST_RESOURCES } from "../../mocks/load-balancing-fixtures
 import { COMPUTERS_PRO, LOCAL_COMPUTER } from "../../mocks/remote-computers-fixtures";
 import { LoadBalancingSection } from "../load-balancing-section";
 
-/** The route label of the shared fixture has a user name and an address. */
-const COMPUTERS = COMPUTERS_PRO.map(computer =>
-  computer.routeInUse?.kind === "ssh"
-    ? { ...computer, routeInUse: { ...computer.routeInUse, label: "via SSH devbox.local" } }
-    : computer
-);
+/** The shared fixture has a user name in its SSH label and its last contact in English only. */
+function storyComputers(locale: Locale) {
+  return COMPUTERS_PRO.map(computer => ({
+    ...computer,
+    lastConnectedLabel: m.computers_minutes_ago({ minutes: 38 }, { locale }),
+    ...(computer.routeInUse?.kind === "ssh"
+      ? { routeInUse: { ...computer.routeInUse, label: "via SSH devbox.local" } }
+      : {}),
+  }));
+}
 
 const meta = {
   title: "systems/computers/components/LoadBalancingSection",
@@ -27,9 +34,12 @@ const meta = {
       </CenteredSurface>
     ),
   ],
+  render: function Render(args) {
+    return <LoadBalancingSection {...args} computers={storyComputers(useLocale())} />;
+  },
   args: {
     local: LOCAL_COMPUTER,
-    computers: COMPUTERS,
+    computers: COMPUTERS_PRO,
     hostResources: HOST_RESOURCES,
     automaticLimits: HOST_LIMITS,
     enabled: true,

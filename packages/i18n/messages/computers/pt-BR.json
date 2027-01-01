@@ -704,5 +704,11 @@
     "computers_placement_named": "Selecionado pelo nome.",
     "computers_placement_shared_checkout": "Usa este checkout.",
     "computers_placement_local_resource": "Usa uma worktree, uma pasta ou uma sessão pai deste computador.",
-    "computers_placement_not_permitted": "Esta sessão não pode usar outros computadores."
+    "computers_placement_not_permitted": "Esta sessão não pode usar outros computadores.",
+    "computers_placement_source_full": "{computer} estava no limite automático (agentes: {occupied} de {limit}).",
+    "computers_placement_source_cpu_busy": "{computer} estava com uso alto de CPU.",
+    "computers_placement_source_memory_busy": "{computer} estava com pouca memória.",
+    "computers_placement_source_execution_disabled": "A execução de agentes em {computer} estava desativada.",
+    "computers_placement_source_on_battery": "{computer} estava na bateria.",
+    "computers_placement_source_low_disk": "{computer} estava com pouco espaço livre em disco."
 }

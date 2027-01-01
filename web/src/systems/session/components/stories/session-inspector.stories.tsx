@@ -231,7 +231,7 @@ const placement = {
   message: "This computer is at its automatic limit (12 of 12 agents).",
   occupied: 12,
   limit: 12,
-  from_computer: "mac-studio",
+  from_computer: "office-mac",
   starting_commit: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
 };
 

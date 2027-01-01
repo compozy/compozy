@@ -183,7 +183,6 @@
     "session_inspector_account": "Account",
     "session_inspector_account_provider_proxy": "Through the provider proxy",
     "session_inspector_runs_here_because": "Runs here because",
-    "session_inspector_chosen_on": "Chosen on {computer}",
     "session_inspector_starting_commit": "Starting commit {commit}",
     "session_inspector_fetch_warning": "Could not update from origin."
 }

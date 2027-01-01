@@ -721,8 +721,13 @@ test.describe("Auto with Load balancing", () => {
   }) => {
     test.setTimeout(300_000);
     const host = lab.computers[0];
-    const { barrier_dir: barriers, session_id: busy, workspace_id: workspace } = lab;
-    if (!host?.id || !barriers || !busy || !workspace) {
+    const {
+      barrier_dir: barriers,
+      session_id: busy,
+      source_computer: source,
+      workspace_id: workspace,
+    } = lab;
+    if (!host?.id || !barriers || !busy || !source || !workspace) {
       throw new Error("Auto requires the linked project, a local session and its barriers.");
     }
     const reason = "This computer is at its automatic limit (1 of 1 agents).";
@@ -793,7 +798,10 @@ test.describe("Auto with Load balancing", () => {
       await expect(details.getByTestId(`session-computer-chip-${host.id}`)).toBeVisible();
       const placement = details.getByTestId("ledger-placement");
       await expect(placement).toContainText("Runs here because");
-      await expect(placement).toContainText(reason);
+      // On the other computer, the details name the computer that made the choice.
+      await expect(placement).toContainText(
+        `${source} was at its automatic limit (1 of 1 agents).`
+      );
     } finally {
       await writeFile(join(barriers, "hold-release"), "");
       await turn;

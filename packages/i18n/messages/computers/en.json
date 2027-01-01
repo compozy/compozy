@@ -704,5 +704,11 @@
     "computers_placement_named": "Selected by name.",
     "computers_placement_shared_checkout": "It uses this checkout.",
     "computers_placement_local_resource": "It uses a worktree, folder or parent session of this computer.",
-    "computers_placement_not_permitted": "This session cannot use other computers."
+    "computers_placement_not_permitted": "This session cannot use other computers.",
+    "computers_placement_source_full": "{computer} was at its automatic limit ({occupied} of {limit} agents).",
+    "computers_placement_source_cpu_busy": "{computer} had high CPU load.",
+    "computers_placement_source_memory_busy": "{computer} was low on memory.",
+    "computers_placement_source_execution_disabled": "Running agents on {computer} was off.",
+    "computers_placement_source_on_battery": "{computer} ran on battery.",
+    "computers_placement_source_low_disk": "{computer} had little free disk space."
 }

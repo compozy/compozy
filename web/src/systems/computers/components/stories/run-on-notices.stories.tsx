@@ -29,7 +29,7 @@ export const AutoUsesThisComputer: Story = {
     autoCandidates: placementCandidateViews(
       {
         candidates: [
-          candidate("local", "mac-studio", "selected", 4, 12),
+          candidate("local", "office-mac", "selected", 4, 12),
           candidate("cmp_devbox", "devbox", "available", 3, 8),
         ],
       },
@@ -45,7 +45,7 @@ export const AutoUsesAnotherComputer: Story = {
       {
         candidates: [
           candidate("cmp_devbox", "devbox", "selected", 3, 8),
-          candidate("local", "mac-studio", "automatic_limit_reached", 12, 12),
+          candidate("local", "office-mac", "automatic_limit_reached", 12, 12),
           candidate("cmp_laptop", "laptop", "on_battery", 0, 6),
           { ...candidate("cmp_gpu", "gpu-vm", "no_answer", 0, 0), agents: null },
           { ...candidate("cmp_nas", "build-box", "manual_only", 0, 0), agents: null },
@@ -62,7 +62,7 @@ export const AutoAllFull: Story = {
     autoCandidates: placementCandidateViews(
       {
         candidates: [
-          candidate("local", "mac-studio", "selected", 12, 12),
+          candidate("local", "office-mac", "selected", 12, 12),
           candidate("cmp_devbox", "devbox", "automatic_limit_reached", 8, 8),
         ],
       },
