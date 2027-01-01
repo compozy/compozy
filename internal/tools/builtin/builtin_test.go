@@ -2046,6 +2046,7 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 			readOnly: true, destructive: false, openWorld: false},
 		{id: "compozy__notify", risk: toolspkg.RiskMutating,
 			readOnly: false, destructive: false, openWorld: false},
+		{id: toolspkg.ToolIDDaemonRestartImpact, risk: toolspkg.RiskRead, readOnly: true},
 		{id: "compozy__observe_metrics", risk: toolspkg.RiskRead,
 			readOnly: true, destructive: false, openWorld: false},
 		{id: "compozy__observe_search", risk: toolspkg.RiskRead,
