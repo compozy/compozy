@@ -133,12 +133,12 @@ func (d *Daemon) requestRestart(ctx context.Context, attempt *restartAttempt) (R
 	}
 	var operation RestartOperation
 	running := compozyupdate.DaemonIdentity{PID: runtime.pid, StartedAt: runtime.startedAt}
-	err = journal.WithDaemonRestart(ctx, running, func() error {
+	err = journal.WithDaemonRestart(ctx, running, func(correlationID string) error {
 		if !d.claimRestart() {
 			return ErrRestartInProgress
 		}
 		var signalErr error
-		operation, signalErr = d.prepareAndSignalRestart(ctx, runtime, attempt)
+		operation, signalErr = d.prepareAndSignalRestart(ctx, runtime, attempt, correlationID)
 		if signalErr != nil {
 			d.releaseRestart()
 		}
@@ -151,9 +151,11 @@ func (d *Daemon) prepareAndSignalRestart(
 	ctx context.Context,
 	runtime restartRequestRuntime,
 	attempt *restartAttempt,
+	correlationID string,
 ) (RestartOperation, error) {
 	store := newRestartStore(d.homePaths, runtime.now)
 	operation := runtime.newOperation()
+	operation.CorrelationID = correlationID
 	var err error
 	if attempt == nil {
 		operation, err = store.Create(operation)
@@ -209,6 +211,9 @@ func (d *Daemon) prepareAndSignalRestart(
 	}
 	if err := runtime.signalProcess(operation.OldPID, syscall.SIGTERM); err != nil {
 		return failRestartOperation(store, operation, "signal daemon shutdown", err)
+	}
+	if attempt == nil {
+		d.supersedeWaitingRestart(ctx)
 	}
 	return operation, nil
 }

@@ -2752,7 +2752,7 @@ func TestScheduledRestart(t *testing.T) {
 			}
 			row, err := s.db.ReadScheduledRestart(ctx, result.ID)
 			if err != nil || row.State != "asking" || row.Revision != int64(i+2) ||
-				!row.AskAt.Equal(now.Add(time.Hour)) ||
+				!row.AskAt.Equal(now) ||
 				s.d.IsDraining() {
 				t.Fatalf("hour %d: schedule = %+v, err = %v", i+1, row, err)
 			}

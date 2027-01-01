@@ -113,11 +113,15 @@ func (s *restartSchedule) tick(ctx context.Context, boot time.Time) error {
 }
 
 func (s *restartSchedule) ask(ctx context.Context, row *store.ScheduledRestart, now time.Time) error {
-	if row.Immediate || now.Before(row.AskAt) {
+	due := row.AskAt
+	if row.State == "asking" {
+		due = due.Add(s.interval())
+	}
+	if row.Immediate || now.Before(due) {
 		return nil
 	}
 	row.State = "asking"
-	row.AskAt = now.Add(s.interval())
+	row.AskAt = now
 	return s.advance(ctx, row)
 }
 
@@ -145,7 +149,14 @@ func (s *restartSchedule) release(ctx context.Context, lease *admission.Lease) {
 
 func (s *restartSchedule) fail(ctx context.Context, row *store.ScheduledRestart, cause error) error {
 	row.State = "failed"
-	row.Failure = cause.Error()
+	row.Failure = "restart_failed"
+	if row.Action == "update" {
+		row.Failure = "update_failed"
+	}
+	if errors.Is(cause, ErrRestartPreflightFailed) {
+		row.Failure = "preflight_failed"
+	}
+	s.d.runtimeLogger().WarnContext(ctx, "daemon: scheduled operation failed", "schedule_id", row.ID, "error", cause)
 	return s.advance(ctx, row)
 }
 
@@ -201,7 +212,7 @@ func (s *restartSchedule) followRestart(ctx context.Context, row *store.Schedule
 	case RestartStatusReady:
 		row.State = "applied"
 	case RestartStatusFailed:
-		row.State, row.Failure = "failed", op.FailureReason
+		return s.fail(ctx, row, errors.New(op.FailureReason))
 	}
 	return s.advance(ctx, row)
 }
@@ -288,7 +299,7 @@ func (s *restartSchedule) recordUpdate(ctx context.Context, row *store.Scheduled
 			op.Runtime != nil &&
 				(op.Runtime.Phase == update.PhaseFailed || op.Runtime.Phase == update.PhaseRolledBack) ||
 			op.App != nil && op.App.Phase == update.PhaseFailed {
-			row.State, row.Failure = "failed", op.LastError
+			return s.fail(ctx, row, errors.New(op.LastError))
 		}
 	case op.ActiveTarget == update.TargetRuntime && op.Runtime != nil &&
 		(op.Runtime.Phase == update.PhasePending || op.Runtime.Phase == update.PhaseDownloading || op.Runtime.Phase == update.PhaseVerifying):

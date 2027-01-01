@@ -7,6 +7,7 @@ import (
 
 	"github.com/compozy/compozy/internal/admission"
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/update"
 	"github.com/gin-gonic/gin"
@@ -162,7 +163,7 @@ func (h *BaseHandlers) respondScheduleError(c *gin.Context, err error) {
 
 // ScheduledSwap is registered only on the daemon's local Unix socket.
 func (h *BaseHandlers) ScheduledSwap(c *gin.Context) {
-	if !projectOperator(c) {
+	if _, remote := remotehost.PrincipalFromContext(c.Request.Context()); remote || !projectOperator(c) {
 		c.AbortWithStatus(http.StatusForbidden)
 		return
 	}

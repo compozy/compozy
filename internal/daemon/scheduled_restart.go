@@ -153,7 +153,7 @@ func (s *restartSchedule) project(
 	scope tools.Scope,
 ) (*contract.ScheduledRestart, error) {
 	out := &contract.ScheduledRestart{
-		ID:          row.ID,
+		ID: row.ID, Immediate: row.Immediate && (row.State == "waiting" || row.State == "asking"),
 		Revision:    row.Revision,
 		Action:      contract.ScheduledRestartAction(row.Action),
 		State:       contract.ScheduledRestartState(row.State),
@@ -168,15 +168,16 @@ func (s *restartSchedule) project(
 	}
 	if row.State == "waiting" || row.State == "asking" {
 		if !row.Immediate {
-			budget := row
-			if row.Revision == 0 {
-				budget = nil
-			}
-			rows, err := s.d.restartImpactRows(ctx, budget)
+			rows, err := s.d.restartImpactRows(ctx, row, true)
 			if err != nil {
 				return nil, err
 			}
 			out.WaitsFor = projectImpact(rows, scope).WaitsFor
+			for i := range rows {
+				if rows[i].reason != "" && !rows[i].visible(scope) {
+					out.Hidden.Items++
+				}
+			}
 		}
 		if s.d.IsDraining() && !appOnly(row) {
 			out.WaitsFor = append(out.WaitsFor, contract.RestartWait{Reason: "drain_active", Label: "drain"})
@@ -251,4 +252,19 @@ func (d *Daemon) OpenRestartSummary(ctx context.Context) (string, string, error)
 		return "", "", err
 	}
 	return row.ID, row.State, nil
+}
+
+func (d *Daemon) supersedeWaitingRestart(ctx context.Context) {
+	s, err := d.scheduler()
+	if err != nil {
+		return
+	}
+	row, err := s.db.ReadScheduledRestart(ctx, "")
+	if err == nil && row != nil && row.Action == "restart" && (row.State == "waiting" || row.State == "asking") {
+		row.State = "superseded"
+		err = s.advance(ctx, row)
+	}
+	if err != nil && !errors.Is(err, core.ErrScheduleChanged) {
+		d.runtimeLogger().WarnContext(ctx, "daemon: supersede waiting restart", "error", err)
+	}
 }

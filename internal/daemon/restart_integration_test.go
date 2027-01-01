@@ -2067,7 +2067,7 @@ func TestScheduledRestartHandoff(t *testing.T) {
 			}
 			if mode == "preflight failure" {
 				want = "failed"
-				if !strings.Contains(row.Failure, "invalid settings") {
+				if row.Failure != "preflight_failed" {
 					t.Fatalf("failure = %s", row.Failure)
 				}
 			}
