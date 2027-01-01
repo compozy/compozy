@@ -17,6 +17,8 @@ import (
 	"github.com/compozy/compozy/internal/tools"
 )
 
+const restartInputKind = "input"
+
 type impactRecord struct {
 	contract.RestartImpactItem
 	profile, reason string
@@ -155,8 +157,7 @@ func addImpactNames(ctx context.Context, registry Registry, rows []impactRecord,
 		if parent := byID[row.SessionID]; parent != nil && parent.ProfileID == row.profile &&
 			parent.WorkspaceID == row.WorkspaceID {
 			row.SessionName = redact.String(parent.Name)
-		} else if row.Kind == "input" ||
-			row.Kind == "turn" {
+		} else if row.Kind == restartInputKind || row.Kind == "turn" {
 			row.SessionName = redact.String(row.Label)
 		}
 	}
@@ -233,7 +234,7 @@ func pendingWorkImpact(
 				if queue.RunnableInputs() == 0 {
 					continue
 				}
-				kind, id, reason = "input", item.SessionID, "queued_input"
+				kind, id, reason = restartInputKind, item.SessionID, "queued_input"
 			}
 			rows = append(rows, restartItem(
 				item.ProfileID, item.WorkspaceID, item.SessionID, kind, id, item.Label, "continues", reason,
