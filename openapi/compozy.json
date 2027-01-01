@@ -38662,6 +38662,8 @@
               "recording_unavailable",
               "reserved_conflict",
               "reserved_namespace",
+              "restartable_command_has_secret",
+              "restartable_stdin_credential",
               "result_budget_exceeded",
               "result_persistence_failed",
               "run_again_unavailable",
@@ -55944,6 +55946,10 @@
           "recording_retention_days": {
             "type": "integer"
           },
+          "relaunch": {
+            "nullable": true,
+            "type": "boolean"
+          },
           "save_output": {
             "nullable": true,
             "type": "boolean"
@@ -60207,6 +60213,22 @@
           "output": {
             "$ref": "#/components/schemas/TerminalOutputShape"
           },
+          "ready": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TerminalReadyCheck"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "restartable": {
+            "type": "boolean"
+          },
           "visible": {
             "type": "boolean"
           },
@@ -60466,6 +60488,19 @@
           },
           "profile_name": {
             "type": "string"
+          },
+          "relaunch": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TerminalRelaunchInfo"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "restartable": {
             "nullable": true,
@@ -60808,6 +60843,17 @@
         ],
         "type": "object"
       },
+      "TerminalReadyCheck": {
+        "properties": {
+          "pattern": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "TerminalRecordingPayload": {
         "properties": {
           "bytes": {
@@ -60893,6 +60939,26 @@
         },
         "required": [
           "reason"
+        ],
+        "type": "object"
+      },
+      "TerminalRelaunchInfo": {
+        "properties": {
+          "port": {
+            "type": "integer"
+          },
+          "process": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
         ],
         "type": "object"
       },
@@ -60989,6 +61055,21 @@
         },
         "required": [
           "terminal"
+        ],
+        "type": "object"
+      },
+      "TerminalRestartableRequest": {
+        "properties": {
+          "restartable": {
+            "type": "boolean"
+          },
+          "run": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "restartable",
+          "run"
         ],
         "type": "object"
       },
@@ -61804,6 +61885,8 @@
                 "recording_unavailable",
                 "reserved_conflict",
                 "reserved_namespace",
+                "restartable_command_has_secret",
+                "restartable_stdin_credential",
                 "result_budget_exceeded",
                 "result_persistence_failed",
                 "run_again_unavailable",
@@ -61955,6 +62038,8 @@
               "recording_not_active",
               "recording_unavailable",
               "remote_scope_denied",
+              "restartable_command_has_secret",
+              "restartable_stdin_credential",
               "run_again_unavailable",
               "secret_answer_operator_only",
               "session_archive_stop_failed",
@@ -62077,6 +62162,8 @@
                 "recording_unavailable",
                 "reserved_conflict",
                 "reserved_namespace",
+                "restartable_command_has_secret",
+                "restartable_stdin_credential",
                 "result_budget_exceeded",
                 "result_persistence_failed",
                 "run_again_unavailable",
@@ -62539,6 +62626,8 @@
               "recording_not_active",
               "recording_unavailable",
               "remote_scope_denied",
+              "restartable_command_has_secret",
+              "restartable_stdin_credential",
               "run_again_unavailable",
               "secret_answer_operator_only",
               "session_archive_stop_failed",
@@ -62668,6 +62757,8 @@
                 "recording_unavailable",
                 "reserved_conflict",
                 "reserved_namespace",
+                "restartable_command_has_secret",
+                "restartable_stdin_credential",
                 "result_budget_exceeded",
                 "result_persistence_failed",
                 "run_again_unavailable",
@@ -62955,6 +63046,8 @@
                 "recording_unavailable",
                 "reserved_conflict",
                 "reserved_namespace",
+                "restartable_command_has_secret",
+                "restartable_stdin_credential",
                 "result_budget_exceeded",
                 "result_persistence_failed",
                 "run_again_unavailable",
@@ -63272,6 +63365,8 @@
                 "recording_unavailable",
                 "reserved_conflict",
                 "reserved_namespace",
+                "restartable_command_has_secret",
+                "restartable_stdin_credential",
                 "result_budget_exceeded",
                 "result_persistence_failed",
                 "run_again_unavailable",
@@ -63448,6 +63543,8 @@
                 "recording_unavailable",
                 "reserved_conflict",
                 "reserved_namespace",
+                "restartable_command_has_secret",
+                "restartable_stdin_credential",
                 "result_budget_exceeded",
                 "result_persistence_failed",
                 "run_again_unavailable",
@@ -161291,6 +161388,139 @@
           }
         },
         "summary": "Read one terminal",
+        "tags": [
+          "workspaces"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      },
+      "patch": {
+        "operationId": "setTerminalRestartable",
+        "parameters": [
+          {
+            "description": "Workspace id",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Terminal or retained artifact id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TerminalRestartableRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalResponse"
+                }
+              }
+            },
+            "description": "Updated terminal"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Malformed terminal request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal operation forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal state or profile conflict"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal transport failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal service unavailable"
+          }
+        },
+        "summary": "Set automatic restart for a terminal command",
         "tags": [
           "workspaces"
         ],

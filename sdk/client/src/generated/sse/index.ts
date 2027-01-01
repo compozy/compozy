@@ -275,6 +275,7 @@ export type {
   TerminalForegroundPayload,
   TerminalInfoPayload,
   TerminalOwnerPayload,
+  TerminalRelaunchInfo,
   TerminalRemoteOwnerPayload,
   TerminalRunPayload,
   ToastEffect,

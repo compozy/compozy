@@ -1676,6 +1676,7 @@ export type TerminalInfoPayload = {
   owner?: TerminalOwnerPayload | null;
   profile_id: string;
   profile_name: string;
+  relaunch?: TerminalRelaunchInfo | null;
   restartable?: boolean | null;
   run?: number;
   shell: string;
@@ -1690,6 +1691,13 @@ export type TerminalOwnerPayload = {
   opened_by: "human" | "agent" | "remote_agent" | "system";
   remote?: TerminalRemoteOwnerPayload | null;
   session_id: string;
+};
+
+export type TerminalRelaunchInfo = {
+  port?: number;
+  process?: string;
+  reason?: string;
+  state: string;
 };
 
 export type TerminalRemoteOwnerPayload = {

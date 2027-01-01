@@ -60,6 +60,7 @@ func terminalContextRequested(c *gin.Context) (bool, error) {
 func (p terminalProjection) info(info terminalpkg.Info, profileName string) terminalInfoPayload {
 	payload := contract.TerminalInfoPayloadFromDomain(info, profileName)
 	if !p.withRun {
+		payload.Relaunch = nil
 		payload.Run, payload.Ended, payload.Restartable = 0, nil, nil
 	}
 	payload.Exit = terminalExitForClient(payload.Exit, p.withCleanup)

@@ -46,7 +46,18 @@ const (
 	DidNotStart     EndReason = "did_not_start"
 )
 
+const (
+	RelaunchPending     = "pending"
+	RelaunchStarting    = "starting"
+	RelaunchReady       = "ready"
+	RelaunchUnconfirmed = "unconfirmed"
+	RelaunchStopped     = "stopped"
+)
+
 type Record struct {
+	ApprovedDigest       string
+	Attempts             int
+	FirstAttempt, LostAt time.Time
 	RunRef
 	SessionID, HomeSessionID, WorktreeID string
 	Mode                                 Mode
@@ -63,6 +74,8 @@ type Record struct {
 	SeqBase, SeqLimit, LastSeq           uint64
 	OutputState                          string
 	OutputRun                            int
+	Ready                                *ReadyCheck
+	Relaunch                             *RelaunchInfo
 	OutputClipped, Restartable           bool
 }
 
@@ -92,6 +105,8 @@ type RecordScope struct {
 }
 
 type RecordStore interface {
+	UpdateTerminalRelaunch(context.Context, RunRef, RelaunchInfo) error
+	MarkTerminalRestartable(context.Context, RunRef, bool) error
 	ReserveTerminalRun(context.Context, Record) error
 	AdvanceTerminalRun(context.Context, RunRef, RunState, RunState, RunChange) (bool, error)
 	EndTerminalRuns(context.Context, string, EndReason, time.Time) ([]RunRef, error)
@@ -104,6 +119,7 @@ type RecordStore interface {
 }
 
 type RunManager interface {
+	SetRestartable(context.Context, RunRef, Actor, bool) (Info, error)
 	Relaunch(context.Context, RunRef, Actor) (Info, error)
 	Dismiss(context.Context, RunRef, Actor) error
 }
@@ -121,4 +137,16 @@ func (i Info) CheckRun(run int) error {
 		}
 	}
 	return nil
+}
+
+type ReadyCheck struct {
+	Port    int    `json:"port,omitzero"`
+	Pattern string `json:"pattern,omitempty"`
+}
+
+type RelaunchInfo struct {
+	State   string `json:"state"`
+	Reason  string `json:"reason,omitempty"`
+	Port    int    `json:"port,omitzero"`
+	Process string `json:"process,omitempty"`
 }

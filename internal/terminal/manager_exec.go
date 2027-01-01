@@ -50,6 +50,9 @@ func (m *Service) Exec(ctx context.Context, request ExecRequest) (*ExecResult, e
 	if ctx == nil {
 		return nil, errors.New("terminal: exec context is required")
 	}
+	if err := request.ValidateRestartable(); err != nil {
+		return nil, err
+	}
 	argv := append([]string{strings.TrimSpace(request.Command)}, request.Args...)
 	if argv[0] == "" {
 		return nil, errors.New("terminal: exec command is required")
@@ -311,7 +314,16 @@ func (m *Service) startExec(
 	}
 	info := m.execInfo(id, mode, request, argv)
 	info.Owner = m.execOwner(ctx, &request)
-	recipe := launchRequest{Argv: argv, Env: request.Env, Credentials: request.Credentials, Visible: request.Visible}
+	recipe := launchRequest{
+		Argv:        argv,
+		Env:         request.Env,
+		Credentials: request.Credentials,
+		Visible:     request.Visible,
+		restartable: request.Restartable,
+		ready:       request.Ready,
+		automatic:   request.automatic,
+		digest:      request.approvedDigest,
+	}
 	record, err := m.reserveRecord(ctx, &info, request.previous, request.Worktree, recipe, spec)
 	if err != nil {
 		return nil, err

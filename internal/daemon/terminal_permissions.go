@@ -78,6 +78,7 @@ func (b *terminalPermissionBridge) AuthorizeTerminalExec(
 	classification terminalpkg.CommandClassification,
 ) (string, error) {
 	input, err := json.Marshal(map[string]any{
+		"restartable": request.Restartable, "ready": request.Ready,
 		"command":          request.Command,
 		nativeToolsArgsKey: request.Args,
 		"cwd":              request.Cwd,

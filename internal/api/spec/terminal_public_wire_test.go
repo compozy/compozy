@@ -105,7 +105,7 @@ func addTerminalBackgroundCleanup(t *testing.T, baseline map[string]any) {
 
 func addTerminalRuns(t *testing.T, baseline, current map[string]any) {
 	t.Helper()
-	for _, code := range []string{"terminal_run_changed", "terminal_running", "run_again_unavailable"} {
+	for _, code := range []string{"terminal_run_changed", "terminal_running", "run_again_unavailable", "restartable_command_has_secret", "restartable_stdin_credential"} {
 		if addTerminalErrorCode(baseline, code) == 0 {
 			t.Fatalf("no historical terminal error enum for %s", code)
 		}
@@ -133,8 +133,32 @@ func addTerminalRuns(t *testing.T, baseline, current map[string]any) {
 	}
 	text := map[string]any{"type": "string"}
 	flag := map[string]any{"type": "boolean"}
+	exec := nodeAt(
+		t,
+		baseline,
+		"paths",
+		terminalPath+"/exec",
+		"post",
+		"requestBody",
+		"content",
+		"application/json",
+		"schema",
+		"properties",
+	)
+	exec["restartable"] = flag
+	exec["ready"] = map[string]any{
+		"type":       "object",
+		"nullable":   true,
+		"properties": map[string]any{"port": run, "pattern": text},
+	}
 	row := map[string]any{
-		"run":         run,
+		"run": run,
+		"relaunch": map[string]any{
+			"type":       "object",
+			"nullable":   true,
+			"properties": map[string]any{"state": text, "port": run, "reason": text, "process": text},
+			"required":   []any{"state"},
+		},
 		"restartable": map[string]any{"type": "boolean", "nullable": true},
 		"ended": map[string]any{
 			"type": "object", "nullable": true,
@@ -151,7 +175,7 @@ func addTerminalRuns(t *testing.T, baseline, current map[string]any) {
 		},
 	}
 	if addSchemaPropertiesBySignature(baseline, []string{"bound_run", "viewers"}, 0,
-		[]string{"run", "restartable", "ended"}, row, nil) == 0 {
+		[]string{"run", "restartable", "ended", "relaunch"}, row, nil) == 0 {
 		t.Fatal("no historical terminal rows")
 	}
 }
@@ -273,6 +297,7 @@ func addTerminalAppearance(t *testing.T, baseline map[string]any) {
 		}
 		props["appearance"] = appearance
 		props["save_output"] = map[string]any{"type": "boolean", "nullable": true}
+		props["relaunch"] = map[string]any{"type": "boolean", "nullable": true}
 	}
 }
 

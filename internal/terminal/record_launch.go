@@ -39,6 +39,10 @@ func WithRecordStore(store RecordStore) Option {
 
 // Only caller inputs belong here. A ProcSpec can contain expanded credentials.
 type launchRequest struct {
+	restartable bool
+	ready       *ReadyCheck
+	automatic   bool
+	digest      string
 	Argv        []string                  `json:"argv"`
 	Env         map[string]string         `json:"env,omitempty"`
 	Credentials []credential.FieldBinding `json:"credentials,omitempty"`
@@ -106,12 +110,16 @@ func (m *Service) reserveRecord(
 	info.Title = redact.String(info.Title)
 	info.Shell = redact.String(info.Shell)
 	if m.records == nil {
+		if req.restartable {
+			return nil, ErrServiceUnavailable
+		}
 		return nil, nil
 	}
 	if m.stopping.Load() {
 		return nil, ErrShuttingDown
 	}
 	r := &Record{
+		Restartable: req.restartable, Ready: req.ready, ApprovedDigest: req.digest,
 		OwnerKind:  "operator",
 		WorktreeID: worktree,
 		Mode:       info.Mode,
@@ -134,6 +142,13 @@ func (m *Service) reserveRecord(
 		}
 	}
 	r.setLaunch(req, spec.Env)
+	if req.restartable && r.NotRunnableReason != "" {
+		return nil, restartSecret()
+	}
+	if req.automatic {
+		r.startAttempt(*previous)
+	}
+	info.Restartable, info.Relaunch = r.Restartable, r.Relaunch
 	if req.Shell {
 		r.Command = ""
 	}
@@ -152,7 +167,7 @@ func (m *Service) reserveRecord(
 	r.SeqLimit = r.SeqBase + SequenceBlock
 	if err := m.records.ReserveTerminalRun(ctx, *r); err != nil {
 		typed, ok := errors.AsType[*Error](err)
-		if previous != nil || ctx.Err() != nil || ok && typed.Code == ErrorCodeRunChanged {
+		if req.restartable || previous != nil || ctx.Err() != nil || ok && typed.Code == ErrorCodeRunChanged {
 			return nil, err
 		}
 		m.logger.Warn("terminal: cannot reserve the run", "terminal_id", info.ID)
@@ -180,6 +195,7 @@ func (s *session) activateRecord(ctx context.Context) {
 		s.manager.logger.Warn("terminal: cannot record the process identity", "terminal_id", r.ID)
 		return
 	}
+	r.PID, r.ProcessStartedAt, r.KernelToken = change.PID, change.ProcessStartedAt, change.KernelToken
 	r.State = Live
 	r.LaunchJSON = ""
 }
@@ -275,4 +291,16 @@ func (s *session) reserveOutput(n uint64) bool {
 		}
 	}
 	return false
+}
+
+func (r *Record) startAttempt(previous Record) {
+	r.LostAt = previous.LostAt
+	r.Attempts, r.FirstAttempt = previous.Attempts+1, previous.FirstAttempt
+	if r.FirstAttempt.IsZero() || r.StartedAt.Sub(r.FirstAttempt) >= 10*time.Minute {
+		r.Attempts, r.FirstAttempt = 1, r.StartedAt
+	}
+	r.Relaunch = &RelaunchInfo{State: RelaunchStarting}
+	if r.Ready != nil {
+		r.Relaunch.Port = r.Ready.Port
+	}
 }

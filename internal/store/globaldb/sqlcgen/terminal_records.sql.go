@@ -64,9 +64,15 @@ func (q *Queries) DeleteTerminalRecord(ctx context.Context, arg DeleteTerminalRe
 }
 
 const endTerminalRuns = `-- name: EndTerminalRuns :many
-UPDATE terminal_records SET state = 'ended', end_reason = ?, ended_at = ?, output_state = 'not_saved',
-    output_run = run, output_tail = NULL, output_clipped = 0,
-    relaunch = CASE WHEN restartable THEN 'pending' ELSE 'none' END
+UPDATE terminal_records SET state = 'ended', end_reason = ?1, ended_at = ?2,
+    output_state = CASE WHEN relaunch = 'starting' THEN output_state ELSE 'not_saved' END,
+    output_run = CASE WHEN relaunch = 'starting' THEN output_run ELSE run END,
+    output_tail = CASE WHEN relaunch = 'starting' THEN output_tail ELSE NULL END,
+    output_clipped = CASE WHEN relaunch = 'starting' THEN output_clipped ELSE 0 END,
+    lost_at = CASE WHEN relaunch = 'starting' THEN lost_at WHEN restartable THEN ?2 ELSE '' END,
+    relaunch = CASE WHEN relaunch = 'starting' AND relaunch_attempts >= 3 THEN 'stopped'
+        WHEN restartable THEN 'pending' ELSE 'none' END,
+    relaunch_reason = CASE WHEN relaunch = 'starting' AND relaunch_attempts >= 3 THEN 'attempt_limit' ELSE '' END
 WHERE state IN ('launching', 'live') AND (instance_id = ?3 OR ?3 = '')
 RETURNING terminal_id, workspace_id, profile_id, run
 `
@@ -113,8 +119,13 @@ func (q *Queries) EndTerminalRuns(ctx context.Context, arg EndTerminalRunsParams
 }
 
 const failTerminalStart = `-- name: FailTerminalStart :execrows
-UPDATE terminal_records SET state = 'ended', end_reason = 'did_not_start', ended_at = ?
-WHERE terminal_id = ? AND run = ? AND state IN ('launching','live')
+UPDATE terminal_records SET state = 'ended', end_reason = 'did_not_start', ended_at = ?1,
+    relaunch = CASE WHEN relaunch <> 'starting' THEN 'none' WHEN relaunch_attempts >= 3 THEN 'stopped' ELSE 'pending' END,
+    relaunch_reason = CASE WHEN relaunch = 'starting' AND relaunch_attempts >= 3 THEN 'attempt_limit' ELSE '' END,
+    output_run = CASE WHEN state = 'live' THEN run ELSE output_run END,
+    output_state = CASE WHEN state = 'live' THEN 'not_saved' ELSE output_state END,
+    output_tail = CASE WHEN state = 'live' THEN NULL ELSE output_tail END
+WHERE terminal_id = ?2 AND run = ?3 AND state IN ('launching','live')
 `
 
 type FailTerminalStartParams struct {
@@ -132,7 +143,7 @@ func (q *Queries) FailTerminalStart(ctx context.Context, arg FailTerminalStartPa
 }
 
 const getTerminalLaunch = `-- name: GetTerminalLaunch :one
-SELECT launch_json FROM terminal_records WHERE terminal_id = ? AND run = ? AND state = 'ended'
+SELECT launch_json FROM terminal_records WHERE terminal_id = ? AND run = ? AND state IN ('live','ended')
     AND workspace_id = ? AND profile_id = ?
 `
 
@@ -185,7 +196,8 @@ const listEndedTerminalRecords = `-- name: ListEndedTerminalRecords :many
 SELECT terminal_id, run, state, workspace_id, profile_id, session_id, home_session_id, worktree_id,
     mode, title, shell, cols, rows, cwd, command, not_runnable_reason, owner_kind, owner_ref,
     instance_id, end_reason, pid, process_started_at, started_at, ended_at, kernel_token,
-    seq_base, seq_limit, last_seq, output_state, output_run, output_clipped, restartable
+    seq_base, seq_limit, last_seq, output_state, output_run, output_clipped, restartable,
+    ready_json, approved_digest, relaunch, relaunch_reason, relaunch_attempts, relaunch_first_at, lost_at
 FROM terminal_records
 WHERE (state = 'ended' OR (?1 AND terminal_id = ?2))
     AND (?3 OR workspace_id = ?4)
@@ -236,6 +248,13 @@ type ListEndedTerminalRecordsRow struct {
 	OutputRun         int64  `json:"output_run"`
 	OutputClipped     int64  `json:"output_clipped"`
 	Restartable       int64  `json:"restartable"`
+	ReadyJson         string `json:"ready_json"`
+	ApprovedDigest    string `json:"approved_digest"`
+	Relaunch          string `json:"relaunch"`
+	RelaunchReason    string `json:"relaunch_reason"`
+	RelaunchAttempts  int64  `json:"relaunch_attempts"`
+	RelaunchFirstAt   string `json:"relaunch_first_at"`
+	LostAt            string `json:"lost_at"`
 }
 
 func (q *Queries) ListEndedTerminalRecords(ctx context.Context, arg ListEndedTerminalRecordsParams) ([]ListEndedTerminalRecordsRow, error) {
@@ -287,6 +306,13 @@ func (q *Queries) ListEndedTerminalRecords(ctx context.Context, arg ListEndedTer
 			&i.OutputRun,
 			&i.OutputClipped,
 			&i.Restartable,
+			&i.ReadyJson,
+			&i.ApprovedDigest,
+			&i.Relaunch,
+			&i.RelaunchReason,
+			&i.RelaunchAttempts,
+			&i.RelaunchFirstAt,
+			&i.LostAt,
 		); err != nil {
 			return nil, err
 		}
@@ -299,6 +325,37 @@ func (q *Queries) ListEndedTerminalRecords(ctx context.Context, arg ListEndedTer
 		return nil, err
 	}
 	return items, nil
+}
+
+const markTerminalRestartable = `-- name: MarkTerminalRestartable :execrows
+UPDATE terminal_records SET restartable = ?1,
+    relaunch = CASE WHEN ?1 THEN relaunch ELSE 'none' END,
+    relaunch_reason = CASE WHEN ?1 THEN relaunch_reason ELSE '' END
+WHERE terminal_id = ?2 AND run = ?3
+    AND workspace_id = ?4 AND profile_id = ?5
+    AND state IN ('live','ended')
+`
+
+type MarkTerminalRestartableParams struct {
+	Mark        int64  `json:"mark"`
+	TerminalID  string `json:"terminal_id"`
+	Run         int64  `json:"run"`
+	WorkspaceID string `json:"workspace_id"`
+	ProfileID   string `json:"profile_id"`
+}
+
+func (q *Queries) MarkTerminalRestartable(ctx context.Context, arg MarkTerminalRestartableParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markTerminalRestartable,
+		arg.Mark,
+		arg.TerminalID,
+		arg.Run,
+		arg.WorkspaceID,
+		arg.ProfileID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const pruneTerminalRecords = `-- name: PruneTerminalRecords :many
@@ -387,8 +444,11 @@ const reserveTerminalRun = `-- name: ReserveTerminalRun :execrows
 INSERT INTO terminal_records (
     terminal_id, run, workspace_id, profile_id, session_id, home_session_id, worktree_id,
     mode, title, shell, cols, rows, cwd, command, launch_json, not_runnable_reason,
-    owner_kind, owner_ref, instance_id, state, started_at, seq_base, seq_limit, last_seq
-) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, 'launching', ?20, ?21, ?22, ?23
+    owner_kind, owner_ref, instance_id, state, started_at, seq_base, seq_limit, last_seq,
+    restartable, ready_json, approved_digest, relaunch, relaunch_attempts, relaunch_first_at, lost_at
+) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, 'launching', ?20, ?21, ?22, ?23,
+    ?24, ?25, ?26, ?27,
+    ?28, ?29, ?30
 WHERE ?2 = 1 OR EXISTS (
     SELECT 1 FROM terminal_records WHERE terminal_id = ?1
 )
@@ -396,10 +456,13 @@ ON CONFLICT(terminal_id) DO UPDATE SET
     run = excluded.run, instance_id = excluded.instance_id, state = 'launching',
     seq_base = excluded.seq_base, seq_limit = excluded.seq_limit,
     started_at = excluded.started_at, pid = 0, process_started_at = '', kernel_token = '',
-    ended_at = '', end_reason = '', relaunch_attempts = 0, relaunch_first_at = '', relaunch = 'none', relaunch_reason = ''
+    ended_at = '', end_reason = '', relaunch_attempts = excluded.relaunch_attempts,
+    relaunch_first_at = excluded.relaunch_first_at, relaunch = excluded.relaunch, relaunch_reason = '',
+    lost_at = excluded.lost_at, approved_digest = excluded.approved_digest
 WHERE terminal_records.state = 'ended' AND terminal_records.run + 1 = excluded.run
     AND terminal_records.workspace_id = excluded.workspace_id AND terminal_records.profile_id = excluded.profile_id
-    AND terminal_records.seq_limit = excluded.seq_base
+    AND terminal_records.seq_limit = excluded.seq_base AND terminal_records.restartable = excluded.restartable
+    AND (excluded.relaunch <> 'starting' OR (terminal_records.relaunch = 'pending' AND terminal_records.restartable = 1))
 `
 
 type ReserveTerminalRunParams struct {
@@ -426,6 +489,13 @@ type ReserveTerminalRunParams struct {
 	SeqBase           int64  `json:"seq_base"`
 	SeqLimit          int64  `json:"seq_limit"`
 	LastSeq           int64  `json:"last_seq"`
+	Restartable       int64  `json:"restartable"`
+	ReadyJson         string `json:"ready_json"`
+	ApprovedDigest    string `json:"approved_digest"`
+	Relaunch          string `json:"relaunch"`
+	RelaunchAttempts  int64  `json:"relaunch_attempts"`
+	RelaunchFirstAt   string `json:"relaunch_first_at"`
+	LostAt            string `json:"lost_at"`
 }
 
 func (q *Queries) ReserveTerminalRun(ctx context.Context, arg ReserveTerminalRunParams) (int64, error) {
@@ -453,6 +523,13 @@ func (q *Queries) ReserveTerminalRun(ctx context.Context, arg ReserveTerminalRun
 		arg.SeqBase,
 		arg.SeqLimit,
 		arg.LastSeq,
+		arg.Restartable,
+		arg.ReadyJson,
+		arg.ApprovedDigest,
+		arg.Relaunch,
+		arg.RelaunchAttempts,
+		arg.RelaunchFirstAt,
+		arg.LostAt,
 	)
 	if err != nil {
 		return 0, err
@@ -461,11 +538,11 @@ func (q *Queries) ReserveTerminalRun(ctx context.Context, arg ReserveTerminalRun
 }
 
 const saveTerminalOutputTail = `-- name: SaveTerminalOutputTail :execrows
-UPDATE terminal_records SET output_tail = ?1, output_clipped = ?2,
+UPDATE terminal_records SET output_run = run, output_tail = ?1, output_clipped = ?2,
     output_state = ?3, last_seq = ?4,
     cwd = CASE WHEN ?5 = '' THEN cwd ELSE ?5 END
 WHERE terminal_id = ?6 AND run = ?7
-    AND state = 'ended' AND output_run = run
+    AND state = 'ended' AND (output_run = run OR (restartable AND output_run < run))
 `
 
 type SaveTerminalOutputTailParams struct {
@@ -487,6 +564,38 @@ func (q *Queries) SaveTerminalOutputTail(ctx context.Context, arg SaveTerminalOu
 		arg.Directory,
 		arg.TerminalID,
 		arg.Run,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const updateTerminalRelaunch = `-- name: UpdateTerminalRelaunch :execrows
+UPDATE terminal_records SET relaunch = ?1, relaunch_reason = ?2
+WHERE terminal_id = ?3 AND run = ?4
+    AND workspace_id = ?5 AND profile_id = ?6
+    AND restartable = 1 AND ((state = 'live' AND relaunch = 'starting' AND sqlc.arg(relaunch) IN ('ready','unconfirmed'))
+        OR (state = 'ended' AND relaunch = 'pending' AND ?1 = 'stopped'))
+`
+
+type UpdateTerminalRelaunchParams struct {
+	Relaunch       string `json:"relaunch"`
+	RelaunchReason string `json:"relaunch_reason"`
+	TerminalID     string `json:"terminal_id"`
+	Run            int64  `json:"run"`
+	WorkspaceID    string `json:"workspace_id"`
+	ProfileID      string `json:"profile_id"`
+}
+
+func (q *Queries) UpdateTerminalRelaunch(ctx context.Context, arg UpdateTerminalRelaunchParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateTerminalRelaunch,
+		arg.Relaunch,
+		arg.RelaunchReason,
+		arg.TerminalID,
+		arg.Run,
+		arg.WorkspaceID,
+		arg.ProfileID,
 	)
 	if err != nil {
 		return 0, err

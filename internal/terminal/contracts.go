@@ -97,20 +97,24 @@ type OpenRequest struct {
 }
 
 type ExecRequest struct {
-	previous     *Record
-	Credentials  []credential.FieldBinding
-	Worktree     string
-	WS           string
-	Command      string
-	Args         []string
-	Cwd          string
-	Env          map[string]string
-	YieldMs      int
-	Visible      bool
-	Output       OutputShape
-	Approval     string
-	Actor        Actor
-	Capabilities Capabilities
+	automatic      bool
+	approvedDigest string
+	Restartable    bool
+	Ready          *ReadyCheck
+	previous       *Record
+	Credentials    []credential.FieldBinding
+	Worktree       string
+	WS             string
+	Command        string
+	Args           []string
+	Cwd            string
+	Env            map[string]string
+	YieldMs        int
+	Visible        bool
+	Output         OutputShape
+	Approval       string
+	Actor          Actor
+	Capabilities   Capabilities
 }
 
 type OutputShape struct {
@@ -178,6 +182,7 @@ type Exit struct {
 type Info struct {
 	LastOperatorInputAt time.Time     `json:"-"`
 	Run                 int           `json:"run"`
+	Relaunch            *RelaunchInfo `json:"relaunch,omitzero"`
 	Restartable         bool          `json:"restartable"`
 	Ended               *Ended        `json:"ended,omitzero"`
 	ID                  ID            `json:"id"`

@@ -801,6 +801,7 @@ func TestAppAccessPolicy(t *testing.T) {
 			"revokeToolApprovalGrant",
 			"rollbackAgentHeartbeat",
 			"rollbackAgentSoul",
+			"setTerminalRestartable",
 			"runTerminalAgain",
 			"runWorktreeExitAction",
 			"searchTools",

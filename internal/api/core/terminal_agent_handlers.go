@@ -71,6 +71,7 @@ func (h *BaseHandlers) ExecTerminal(c *gin.Context) {
 		return
 	}
 	result, err := service.Exec(c.Request.Context(), terminalpkg.ExecRequest{
+		Restartable: request.Restartable, Ready: (*terminalpkg.ReadyCheck)(request.Ready),
 		Credentials: fields, WS: workspaceID, Worktree: strings.TrimSpace(request.Worktree),
 		Command: request.Command, Args: request.Args, Cwd: request.Cwd,
 		Env: request.Env, YieldMs: request.YieldMs, Visible: request.Visible,

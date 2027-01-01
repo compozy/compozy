@@ -106,6 +106,7 @@ func generalSettingsFromPayload(
 	}
 	if terminalProvided {
 		value.PreserveTerminalSaveOutput = payload.Terminal.SaveOutput == nil
+		value.PreserveTerminalRelaunch = payload.Terminal.Relaunch == nil
 		value.PreserveTerminalAppearance = payload.Terminal.Appearance == nil
 		value.PreserveTerminalAgentIdleTTL = strings.TrimSpace(payload.Terminal.AgentIdleTTL) == ""
 		value.Terminal, err = terminalSettingsFromPayload(payload.Terminal)
@@ -177,6 +178,10 @@ func terminalSettingsFromPayload(payload contract.SettingsTerminalPayload) (comp
 		}
 	}
 	defaults := compozyconfig.DefaultTerminalConfig()
+	relaunch := defaults.Relaunch
+	if payload.Relaunch != nil {
+		relaunch = *payload.Relaunch
+	}
 	saveOutput := defaults.SaveOutput
 	if payload.SaveOutput != nil {
 		saveOutput = *payload.SaveOutput
@@ -190,6 +195,7 @@ func terminalSettingsFromPayload(payload contract.SettingsTerminalPayload) (comp
 	}
 	return compozyconfig.TerminalConfig{
 		SaveOutput:             saveOutput,
+		Relaunch:               relaunch,
 		Appearance:             appearance,
 		DefaultShell:           strings.TrimSpace(payload.DefaultShell),
 		ShellIntegration:       payload.ShellIntegration,

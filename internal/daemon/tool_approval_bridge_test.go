@@ -33,6 +33,22 @@ func TestToolApprovalBridgeDeterministicErrors(t *testing.T) {
 
 	view := toolApprovalTestView()
 
+	t.Run("Should refuse a secret pattern before a permission prompt (UT-067)", func(t *testing.T) {
+		t.Parallel()
+		req := toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDTerminalExec,
+			Input: json.RawMessage(
+				`{"command":"server","restartable":true,"ready":{"pattern":"password=private-pattern-fixture"}}`,
+			),
+		}
+		_, err := terminalApprovalPromptPolicy(req, req.ToolID)
+		if failure, ok := errors.AsType[*toolspkg.ToolError](
+			err,
+		); !ok || failure.Code != toolspkg.ErrorCode(terminalpkg.ErrorCodeRestartableSecret) ||
+			strings.Contains(err.Error(), "private-pattern-fixture") {
+			t.Fatal("approval must reject a secret pattern without displaying it")
+		}
+	})
 	t.Run("Should preserve run identity across terminal approval calls", func(t *testing.T) {
 		t.Parallel()
 

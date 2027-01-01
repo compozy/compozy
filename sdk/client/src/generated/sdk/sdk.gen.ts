@@ -2203,6 +2203,9 @@ import type {
   SetSettingsProviderEnabledData,
   SetSettingsProviderEnabledErrors,
   SetSettingsProviderEnabledResponses,
+  SetTerminalRestartableData,
+  SetTerminalRestartableErrors,
+  SetTerminalRestartableResponses,
   SetToolApprovalGrantData,
   SetToolApprovalGrantErrors,
   SetToolApprovalGrantResponses,
@@ -7929,6 +7932,33 @@ export class workspaces extends HeyApiClient {
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/terminals/{id}",
       ...options,
+    });
+  }
+
+  /**
+   * Set automatic restart for a terminal command
+   */
+  public setTerminalRestartable<ThrowOnError extends boolean = true>(
+    options: Options<SetTerminalRestartableData, ThrowOnError>
+  ): RequestResult<
+    SetTerminalRestartableResponses,
+    SetTerminalRestartableErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).patch<
+      SetTerminalRestartableResponses,
+      SetTerminalRestartableErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/terminals/{id}",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 

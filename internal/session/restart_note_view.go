@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -70,6 +71,28 @@ func (v *restartNoteView) processLine(ctx context.Context, id *sessionprocess.Su
 
 func restartTerminalLine(item RestartNoteItem, current store.RestartNoteTerminal) string {
 	name := "Terminal " + restartNoteField(item.ID)
+	if current.Run >= item.Run {
+		switch current.Relaunch {
+		case "pending", "starting":
+			return name + " starts again now. Check it with terminal_list."
+		case "ready":
+			var ready struct {
+				Port int `json:"port"`
+			}
+			if json.Unmarshal([]byte(current.ReadyJSON), &ready) == nil && ready.Port > 0 && ready.Port <= 65535 {
+				return fmt.Sprintf("%s runs again, ready on port %d.", name, ready.Port)
+			}
+			return name + " runs again, ready."
+		case "unconfirmed":
+			return name + " runs again, not confirmed ready."
+		case "stopped":
+			return fmt.Sprintf(
+				"%s did not start again (%s). Check it with terminal_list.",
+				name,
+				restartNoteField(current.RelaunchReason),
+			)
+		}
+	}
 	if current.Run > item.Run && current.State != "ended" {
 		return fmt.Sprintf("%s started again as run %d. Check it with terminal_list.", name, current.Run)
 	}
