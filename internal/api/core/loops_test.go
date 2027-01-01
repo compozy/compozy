@@ -1074,7 +1074,7 @@ func TestGoalReadHandlersExposeSnapshotAndTurnContracts(t *testing.T) {
 				t.Fatalf("Handle() caller = %#v", caller)
 			}
 			if command.Verb != session.GoalCommandVerbReplace || command.ExpectedRunID != "run-1" ||
-				command.Objective != "Ship the replacement" || command.Runtime == nil ||
+				command.RequestKey != "req-42" || command.Objective != "Ship the replacement" || command.Runtime == nil ||
 				command.Runtime.Provider != "cursor" || len(command.Runtime.ACPOptions) != 2 ||
 				command.Runtime.ACPOptions[0].ID != "context" || command.Runtime.ACPOptions[0].ValueID != "1m" ||
 				command.Runtime.ACPOptions[1].ID != "thinking" || command.Runtime.ACPOptions[1].BoolValue == nil ||
@@ -1088,6 +1088,8 @@ func TestGoalReadHandlersExposeSnapshotAndTurnContracts(t *testing.T) {
 					ReplacedRunID: func() *string { value := "run-0"; return &value }(),
 					Snapshot: &session.GoalSnapshot{
 						RunID: "run-2", NodeID: "goal", Objective: "Ship the replacement",
+						GoalSessionID: "linked", InstanceID: "agent", WorktreeID: "wt",
+						Branch: "goal/billing", LinkState: "active",
 						OriginSessionID: "sess-1", BoundSessionID: "sess-1", Status: "active",
 						RunStatus: "running", TurnLimit: 3, Live: true, ContractSummary: "Ship it",
 						Context: session.GoalContextSnapshot{State: "unknown", NudgeRatio: 0},
@@ -1130,14 +1132,17 @@ func TestGoalReadHandlersExposeSnapshotAndTurnContracts(t *testing.T) {
 			http.MethodPost,
 			"/workspaces/workspace-alias/sessions/sess-1/goal",
 			[]byte(
-				`{"operation":"replace","objective":"Ship the replacement","expected_run_id":"run-1","runtime":{"provider":"cursor","model":"grok-4.5","reasoning_effort":"high","speed":"fast","acp_options":[{"id":"context","value_id":"1m"},{"id":"thinking","bool_value":true}]}}`,
+				`{"operation":"replace","request_id":"req-42","objective":"Ship the replacement","expected_run_id":"run-1","runtime":{"provider":"cursor","model":"grok-4.5","reasoning_effort":"high","speed":"fast","acp_options":[{"id":"context","value_id":"1m"},{"id":"thinking","bool_value":true}]}}`,
 			),
 		)
 		assertLoopStatus(t, response.Code, http.StatusAccepted, response.Body.String())
 		var result contract.GoalCommandResult
 		testutil.DecodeJSONResponse(t, response, &result)
 		if result.Outcome != contract.GoalOutcomeReplaced || result.ReplacedRunID == nil ||
-			*result.ReplacedRunID != "run-0" {
+			*result.ReplacedRunID != "run-0" || result.Snapshot == nil ||
+			result.Snapshot.GoalSessionID != "linked" || result.Snapshot.InstanceID != "agent" ||
+			result.Snapshot.WorktreeID != "wt" || result.Snapshot.Branch != "goal/billing" ||
+			result.Snapshot.LinkState != "active" || result.Snapshot.SharedFolder {
 			t.Fatalf("POST Goal result = %#v", result)
 		}
 	})

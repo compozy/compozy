@@ -74,9 +74,13 @@ const (
 )
 
 const (
-	GoalReasonWaitDeferred               GoalReasonCode = "goal_wait_deferred"
-	GoalReasonWaitTimeout                GoalReasonCode = "goal_wait_timeout"
-	GoalReasonWaitUnavailable            GoalReasonCode = "goal_wait_unavailable"
+	GoalReasonWaitDeferred            GoalReasonCode = "goal_wait_deferred"
+	GoalReasonWaitTimeout             GoalReasonCode = "goal_wait_timeout"
+	GoalReasonWaitUnavailable         GoalReasonCode = "goal_wait_unavailable"
+	GoalReasonRequestConflict         GoalReasonCode = "goal_request_conflict"
+	GoalReasonInstancePaused          GoalReasonCode = "instance_paused"
+	GoalReasonInstanceBudgetExhausted GoalReasonCode = "instance_budget_exhausted"
+	// Older daemons refused Goals in the main session. Remove in v0.10.0.
 	GoalReasonOnInstanceMain             GoalReasonCode = "goal_on_instance_main"
 	GoalReasonNotActive                  GoalReasonCode = "goal_not_active"
 	GoalReasonReplaceRequired            GoalReasonCode = "goal_replace_required"
@@ -116,6 +120,7 @@ const (
 
 // SessionGoalCommandRequest is the typed ingress contract for Goal control.
 type SessionGoalCommandRequest struct {
+	RequestID     string                         `json:"request_id,omitempty"`
 	Operation     SessionGoalOperation           `json:"operation"`
 	Objective     string                         `json:"objective,omitempty"`
 	ExpectedRunID string                         `json:"expected_run_id,omitempty"`
@@ -127,6 +132,12 @@ func (r SessionGoalCommandRequest) Validate() error {
 	op := SessionGoalOperation(strings.TrimSpace(string(r.Operation)))
 	objective := strings.TrimSpace(r.Objective)
 	expectedRunID := strings.TrimSpace(r.ExpectedRunID)
+	if r.RequestID != "" && strings.TrimSpace(r.RequestID) == "" {
+		return fmt.Errorf("request_id cannot be blank")
+	}
+	if r.RequestID != "" && op != SessionGoalOperationSet && op != SessionGoalOperationReplace {
+		return fmt.Errorf("only set and replace accept request_id")
+	}
 	switch op {
 	case SessionGoalOperationSet:
 		if objective == "" {
@@ -229,6 +240,12 @@ type GoalVerdictSummary struct {
 
 // GoalSnapshot is the canonical newest session-origin Goal projection.
 type GoalSnapshot struct {
+	GoalSessionID   string              `json:"goal_session_id,omitempty"`
+	InstanceID      string              `json:"instance_id,omitempty"`
+	WorktreeID      string              `json:"worktree_id,omitempty"`
+	Branch          string              `json:"branch,omitempty"`
+	LinkState       string              `json:"link_state,omitempty"`
+	SharedFolder    bool                `json:"shared_folder,omitzero"`
 	RunID           string              `json:"run_id"`
 	NodeID          string              `json:"node_id"`
 	Objective       string              `json:"objective"`
@@ -244,6 +261,11 @@ type GoalSnapshot struct {
 	ContractSummary string              `json:"contract_summary"`
 	LastVerdict     *GoalVerdictSummary `json:"last_verdict"`
 	Context         GoalContextSnapshot `json:"context"`
+}
+
+type AgentInstanceGoalsResponse struct {
+	Goals      []GoalSnapshot `json:"goals"`
+	NextOffset *int           `json:"next_offset"`
 }
 
 // SessionGoalResponse preserves explicit null when no visible Goal exists.

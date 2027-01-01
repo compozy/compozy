@@ -23,6 +23,12 @@ func projectCompactGoalContext(p *contract.GoalContextSnapshot) *compactGoalCont
 }
 
 type compactGoalSnapshot struct {
+	GoalSessionID   string                       `json:"goal_session_id,omitempty"`
+	InstanceID      string                       `json:"instance_id,omitempty"`
+	WorktreeID      string                       `json:"worktree_id,omitempty"`
+	Branch          string                       `json:"branch,omitempty"`
+	LinkState       string                       `json:"link_state,omitempty"`
+	SharedFolder    bool                         `json:"shared_folder,omitzero"`
 	RunID           string                       `json:"run_id"`
 	NodeID          string                       `json:"node_id"`
 	OriginSessionID string                       `json:"origin_session_id"`
@@ -43,6 +49,9 @@ func projectCompactGoalSnapshot(p *contract.GoalSnapshot) *compactGoalSnapshot {
 		return nil
 	}
 	result := &compactGoalSnapshot{
+		GoalSessionID: p.GoalSessionID, InstanceID: p.InstanceID,
+		WorktreeID: p.WorktreeID, Branch: p.Branch,
+		LinkState: p.LinkState, SharedFolder: p.SharedFolder,
 		RunID:           p.RunID,
 		NodeID:          p.NodeID,
 		OriginSessionID: p.OriginSessionID,
