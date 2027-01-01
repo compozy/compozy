@@ -2,12 +2,28 @@ package globaldb
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
+
+func (g *SessionRepo) LastRestartHeartbeat(ctx context.Context) (time.Time, error) {
+	if err := g.checkReady(ctx, "read restart heartbeat"); err != nil {
+		return time.Time{}, err
+	}
+	stamp, err := g.readQueries.LatestRestartHeartbeat(ctx)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, nil
+	}
+	if err != nil {
+		return time.Time{}, err
+	}
+	return store.ParseTimestamp(stamp)
+}
 
 func restartTimestamp(at time.Time) string {
 	if at.IsZero() {

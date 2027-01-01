@@ -888,10 +888,14 @@ func (m *memoryStore) LoadMonitors(context.Context) ([]Record, error) {
 
 func (m *memoryStore) PruneFinishedMonitors(context.Context, time.Time) error { return nil }
 
-func (m *memoryStore) status(id string) Status {
+func (m *memoryStore) record(id string) Record {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.records[id].Monitor.Status
+	return m.records[id]
+}
+
+func (m *memoryStore) status(id string) Status {
+	return m.record(id).Monitor.Status
 }
 
 type fakeOwners struct {
@@ -972,7 +976,7 @@ func TestServiceRecoversDurableMonitorsAfterRestart(t *testing.T) {
 				second := restartService(t, first, store, owners, nil, waker, "sess-r")
 				second.OwnerTurnEnded(t.Context(), "sess-r")
 				synctest.Wait()
-				if !store.records[created.ID].AwaitingTurn {
+				if !store.record(created.ID).AwaitingTurn {
 					t.Fatal("released before the notice was durable")
 				}
 				if mode == "across restart" {
@@ -981,8 +985,10 @@ func TestServiceRecoversDurableMonitorsAfterRestart(t *testing.T) {
 				time.Sleep(2 * durableRetryInterval)
 				synctest.Wait()
 				want := "sess-r/" + created.ID + "/owner_disabled"
-				if !slices.Equal(owners.notices, []string{want, want}) || store.records[created.ID].AwaitingTurn {
-					t.Fatalf("notices=%v record=%+v", owners.notices, store.records[created.ID])
+				record := store.record(created.ID)
+				if !slices.Equal(owners.notices, []string{want, want}) || record.AwaitingTurn ||
+					record.Monitor.Status != StatusInterrupted {
+					t.Fatalf("notices=%v record=%+v", owners.notices, record)
 				}
 			})
 		})
@@ -1001,8 +1007,10 @@ func TestServiceRecoversDurableMonitorsAfterRestart(t *testing.T) {
 			third := restartService(t, second, store, owners, nil, waker, "sess-r")
 			third.CancelSession("sess-r")
 			after := restartService(t, third, store, owners, nil, waker, "sess-r")
-			if got := after.List("sess-r"); len(got) != 0 || store.records[created.ID].AwaitingTurn {
-				t.Fatalf("history=%v record=%+v", got, store.records[created.ID])
+			record := store.record(created.ID)
+			got := after.List("sess-r")
+			if len(got) != 0 || record.AwaitingTurn || record.Monitor.Status != StatusCanceled {
+				t.Fatalf("history=%v record=%+v", got, record)
 			}
 		})
 	})
@@ -5304,4 +5312,38 @@ func TestServiceRemoteMonitors(t *testing.T) {
 			})
 		},
 	)
+}
+
+func TestRestartTargetConditions(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		state          string
+		any, all, next bool
+	}{
+		{TargetStateIdle, true, true, true}, {"waiting", false, false, false}, {TargetStateInterrupted, false, true, false}, {TargetStateStopped, true, true, true},
+	} {
+		t.Run("Should evaluate any, all and next-idle for "+tc.state+" (UT-007)", func(t *testing.T) {
+			t.Parallel()
+			for _, condition := range []struct {
+				until, state string
+				want         bool
+			}{
+				{UntilAny, TargetStateIdle, tc.any}, {UntilAll, TargetStateIdle, tc.all}, {UntilAny, TargetStateNextIdle, tc.next},
+			} {
+				spec := Spec{
+					Targets:      []string{"target"},
+					Until:        condition.until,
+					States:       []string{condition.state},
+					TargetScopes: []TargetScope{{SessionID: "target", SettledRevision: 2}},
+				}
+				_, matched := EvaluateTargets(
+					spec,
+					[]TargetStatus{{SessionID: "target", State: tc.state, SettledRevision: 3}},
+				)
+				if matched != condition.want {
+					t.Errorf("%s %s = %v, want %v", condition.until, condition.state, matched, condition.want)
+				}
+			}
+		})
+	}
 }

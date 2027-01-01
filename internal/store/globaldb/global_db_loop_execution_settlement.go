@@ -86,6 +86,9 @@ func (g *LoopExecutionRepo) recoverExpiredExecutionsWithExecutor(
 		if !current.Status.ActiveLease() || current.LeaseUntil.IsZero() || current.LeaseUntil.After(normalized.Now) {
 			continue
 		}
+		if normalized.Deferred(&current) {
+			continue
+		}
 		if reservedHash, ok := reserved[current.ID]; ok && reservedHash == current.ClaimTokenHash {
 			continue
 		}

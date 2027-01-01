@@ -47,6 +47,14 @@ func (m *Service) ListAggregate(ctx context.Context, scope store.ReadScope) ([]I
 	for _, item := range sessions {
 		items = append(items, item.Info())
 	}
+	items, err := m.appendEnded(
+		ctx,
+		items,
+		RecordScope{AllWorkspaces: true, ProfileID: scope.ProfileID, AllProfiles: scope.AllProfiles},
+	)
+	if err != nil {
+		return nil, err
+	}
 	slices.SortFunc(
 		items,
 		func(a, b Info) int { return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.ID, b.ID)) },

@@ -79,14 +79,7 @@ func (m *Manager) applyRelease(
 	if err != nil {
 		return AppliedBinary{}, fmt.Errorf("update: create temp directory: %w", err)
 	}
-	defer func() {
-		if removeErr := os.RemoveAll(tempDir); removeErr != nil {
-			returnErr = errors.Join(
-				returnErr,
-				fmt.Errorf("update: remove temp directory %q: %w", tempDir, removeErr),
-			)
-		}
-	}()
+	defer func() { returnErr = errors.Join(returnErr, removeUpdateDirectory(tempDir)) }()
 
 	binaryPath, binaryMode, compatibility, err := m.prepareReleaseBinary(
 		ctx,
@@ -224,4 +217,11 @@ func notifyApplyObserver(ctx context.Context, observer ApplyObserver, step Apply
 		return nil
 	}
 	return observer(ctx, step)
+}
+
+func removeUpdateDirectory(path string) error {
+	if err := os.RemoveAll(path); err != nil {
+		return fmt.Errorf("update: remove temp directory %q: %w", path, err)
+	}
+	return nil
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"time"
 
@@ -27,6 +28,7 @@ type restartHistory struct {
 	StartedAt      time.Time   `json:"started_at"`
 	StoppedThrough time.Time   `json:"stopped_through,omitzero"`
 	Exit           string      `json:"exit,omitempty"`
+	Paused         bool        `json:"paused,omitempty"`
 	Unclean        []time.Time `json:"unclean,omitempty"`
 }
 
@@ -50,7 +52,8 @@ func (h *restartHistory) begin(now time.Time, target Info, planned bool) bool {
 		StartedAt:      target.StartedAt,
 		Unclean:        recent[max(0, len(recent)-3):],
 	}
-	return unclean && len(h.Unclean) == 3
+	h.Paused = unclean && len(h.Unclean) == 3
+	return h.Paused
 }
 
 func (h restartHistory) save(ctx context.Context, registry Registry, exit string) error {
@@ -73,31 +76,80 @@ func (d *Daemon) recordBoot(ctx context.Context, state *bootState, db *globaldb.
 	}
 	h := &state.restartHistory
 	if found {
+		// Resetting unreadable history could resume work covered by an operator stop.
 		if err := json.Unmarshal([]byte(raw), h); err != nil {
 			return fmt.Errorf("daemon: decode restart history: %w", err)
 		}
 	}
-	// Windows and a service timeout can force exit before the daemon handles the signal.
-	path := d.homePaths.DaemonInfo + ".stopped"
-	stopped, err := ReadInfo(path)
-	if err == nil && stopped.PID == h.PID && stopped.StartedAt.Equal(h.StartedAt) {
-		h.Exit = operatorExit
-	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+	previous := Info{PID: h.PID, StartedAt: h.StartedAt}
+	if err := h.readOperatorStop(d.homePaths.DaemonInfo, previous); err != nil {
 		return err
 	}
 
 	now := d.currentTime().UTC()
+	kind := "system"
+	switch {
+	case h.Exit == operatorExit:
+		kind = "operator_stop"
+	case h.Exit == plannedExit || d.bootRestartOperationID() != "":
+		kind = "planned"
+	case h.PID != 0 && h.Exit == "":
+		kind = "crash"
+		state.restartCrashAt, err = db.LastRestartHeartbeat(ctx)
+		if err != nil {
+			return fmt.Errorf("daemon: read the previous heartbeat: %w", err)
+		}
+	}
 	state.restartBootAt = now
+	wasPaused := h.Paused
 	state.restartPaused = h.begin(now, Info{PID: d.pid(), StartedAt: state.startedAt}, d.bootRestartOperationID() != "")
 	if err := h.save(ctx, db, ""); err != nil {
 		return err
 	}
-	if err := RemoveInfo(path); err != nil {
+	if err := state.openRestartLedger(ctx, db, kind, now); err != nil {
 		return err
 	}
-	if !state.restartPaused {
+	if previous.PID > 0 {
+		name := stopIntentPath(d.homePaths.DaemonInfo, previous)
+		if err := os.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+			slog.Warn("daemon: remove retired stop intent", "path", name, "error", err)
+		}
+	}
+	if err := RemoveInfo(d.homePaths.DaemonInfo + ".stopped"); err != nil {
+		slog.Warn("daemon: remove consumed stop receipt", "error", err)
+	}
+	if !state.restartPaused || wasPaused {
 		return nil
 	}
+	return enqueueRestartPauseNotice(ctx, db, now)
+}
+
+func (state *bootState) openRestartLedger(
+	ctx context.Context,
+	db *globaldb.GlobalDB,
+	kind string,
+	now time.Time,
+) error {
+	var err error
+	state.restartID, err = store.NewID("rst")
+	if err != nil {
+		return err
+	}
+	restart := store.DaemonRestart{ID: state.restartID, Kind: kind, LastSeenAt: now, StoppedAt: state.restartCrashAt}
+	if err := db.OpenRestart(ctx, restart); err != nil {
+		return err
+	}
+	pause := ""
+	if state.restartPaused {
+		pause = "crash_loop"
+	}
+	if kind == "operator_stop" {
+		pause = "operator_stop"
+	}
+	return db.AttachRestartInterruptions(ctx, state.restartID, pause)
+}
+
+func enqueueRestartPauseNotice(ctx context.Context, db *globaldb.GlobalDB, now time.Time) error {
 	id, err := store.NewID("onot") //nolint:misspell // Existing notice ID prefix.
 	if err != nil {
 		return err
@@ -113,4 +165,21 @@ func (d *Daemon) recordBoot(ctx context.Context, state *bootState, db *globaldb.
 		Body: "CompozyOS exited unexpectedly three times in five minutes. " +
 			"You can resume interrupted sessions manually.",
 	})
+}
+
+func (h *restartHistory) readOperatorStop(infoPath string, previous Info) error {
+	// Windows and a service timeout can force exit before the daemon handles the signal.
+	// The CLI holds its lease until it publishes the receipt. Check in that order
+	// so an immediate service restart cannot miss both records.
+	if previous.PID > 0 && hasStopIntent(infoPath, previous) {
+		h.Exit = operatorExit
+	}
+	path := infoPath + ".stopped"
+	stopped, err := ReadInfo(path)
+	if err == nil && stopped.PID == h.PID && stopped.StartedAt.Equal(h.StartedAt) {
+		h.Exit = operatorExit
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }

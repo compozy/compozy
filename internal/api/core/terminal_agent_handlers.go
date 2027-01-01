@@ -98,7 +98,7 @@ func (h *BaseHandlers) ExecTerminal(c *gin.Context) {
 }
 
 func (h *BaseHandlers) ReadTerminal(c *gin.Context) {
-	handle, _, ok := h.terminalHandle(c, false, "terminal.read")
+	handle, actor, ok := h.terminalHandle(c, false, "terminal.read")
 	if !ok {
 		return
 	}
@@ -142,7 +142,8 @@ func (h *BaseHandlers) ReadTerminal(c *gin.Context) {
 		h.respondTerminalError(c, terminalRequestError(errors.New("invalid terminal run")))
 		return
 	}
-	if handle.Info().Ended != nil && !projection.withRun {
+	if info := handle.Info(); (info.Ended != nil || run > 0 && run != info.Run) &&
+		(!projection.withRun || !info.CanReadRecord(actor)) {
 		h.respondTerminalError(c, endedTerminalHidden())
 		return
 	}

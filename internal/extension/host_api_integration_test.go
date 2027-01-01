@@ -1334,6 +1334,58 @@ func assertHostStopFacts(t *testing.T, env *hostAPITestEnv, id, actor string, se
 // IT-010. Drive the persistent session lifecycle and observe provider notification routing and coalescing.
 func TestHostAPIIntegrationSessionChangedLifecycle(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct {
+		name, activity, providerError string
+	}{
+		{"Should notify subscribers when a pending restart is refused", "failed", "restart_refused:daemon_stopped_by_user"},
+		{"Should notify subscribers when a turn completed during shutdown", "idle", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			env := newPromptAdmissionHostAPIEnv(t)
+			target := env.createSession(t)
+			started := holdHostAPIPrompts(env)
+			capture := &sessionNoticeProcess{frames: make(chan extensioncontract.SessionChangedNotification, 32)}
+			startSessionNoticeManager(t, env, capture)
+			annotateNoticeSession(t, env, target.ID, "subscriber")
+			stream, err := env.sessions.Prompt(ctx, target.ID, "Run until restart")
+			if err != nil {
+				t.Fatal(err)
+			}
+			held := testutil.Receive(t, "running prompt", 5*time.Second, started)
+			if err := env.sessions.PrepareDaemonShutdown(ctx, true); err != nil {
+				completeHeldHostPrompt(held)
+				t.Fatal(err)
+			}
+			completeHeldHostPrompt(held)
+			drainAgentEvents(stream)
+			if err := env.sessions.StopWithCause(ctx, target.ID, session.CauseShutdown, "restart"); err != nil {
+				t.Fatal(err)
+			}
+			pending := nextSessionNotice(t, capture, func(frame extensioncontract.SessionChangedNotification) bool {
+				return frame.Activity == "stopped" && frame.StoppedBy == "daemon" && frame.StopSeq == 1
+			})
+			if ok, err := env.sessions.HasPendingRestart(ctx, target.ID); err != nil || !ok {
+				t.Fatalf("pending restart = %t, %v", ok, err)
+			}
+			if tc.activity == "idle" {
+				_, err := env.sessions.QualifyRestartContinuation(ctx, target.ID)
+				if !errors.Is(err, session.ErrRestartContinuationSkipped) {
+					t.Fatalf("completed turn qualification = %v", err)
+				}
+			} else if err := env.sessions.PrepareDaemonShutdown(ctx, false); err != nil {
+				t.Fatal(err)
+			}
+			settled := nextSessionNotice(t, capture, func(frame extensioncontract.SessionChangedNotification) bool {
+				return frame.Revision > pending.Revision && frame.Activity == tc.activity &&
+					frame.StopSeq == pending.StopSeq
+			})
+			if settled.LastProviderError != tc.providerError {
+				t.Fatalf("restart decision notice = %+v", settled)
+			}
+		})
+	}
 	t.Run("Should report an idle daemon stop to subscribers", func(t *testing.T) {
 		t.Parallel()
 		env := newPromptAdmissionHostAPIEnv(t)

@@ -605,31 +605,31 @@ func TestTerminalCLIJSONShouldMatchHTTPAcrossProfileSelectors(t *testing.T) { //
 			name:        "list across projects and profiles",
 			args:        []string{"terminal", "list", "--all-workspaces", "--all-profiles", "-o", "json"},
 			wantPayload: contract.TerminalListResponse{Terminals: []contract.TerminalInfoPayload{terminalPayload}},
-			wantRequest: "/api/terminals?all_profiles=true&all_workspaces=true&include_cleanup=true&include_context=true",
+			wantRequest: "/api/terminals?all_profiles=true&all_workspaces=true&include_cleanup=true&include_context=true&include_run=true",
 		},
 		{
 			name:        "list with the default profile",
 			args:        []string{"terminal", "list", "--workspace", "workspace-a", "-o", "json"},
 			wantPayload: contract.TerminalListResponse{Terminals: []contract.TerminalInfoPayload{terminalPayload}},
-			wantRequest: "/api/workspaces/workspace-a/terminals?include_cleanup=true&include_context=true&profile=default",
+			wantRequest: "/api/workspaces/workspace-a/terminals?include_cleanup=true&include_context=true&include_run=true&profile=default",
 		},
 		{
 			name:        "list with an explicit profile",
 			args:        []string{"terminal", "list", "--workspace", "workspace-a", "--profile", "work", "-o", "json"},
 			wantPayload: contract.TerminalListResponse{Terminals: []contract.TerminalInfoPayload{terminalPayload}},
-			wantRequest: "/api/workspaces/workspace-a/terminals?include_cleanup=true&include_context=true&profile=work",
+			wantRequest: "/api/workspaces/workspace-a/terminals?include_cleanup=true&include_context=true&include_run=true&profile=work",
 		},
 		{
 			name:        "list across profiles",
 			args:        []string{"terminal", "list", "--workspace", "workspace-a", "--all-profiles", "-o", "json"},
 			wantPayload: contract.TerminalListResponse{Terminals: []contract.TerminalInfoPayload{terminalPayload}},
-			wantRequest: "/api/workspaces/workspace-a/terminals?all_profiles=true&include_cleanup=true&include_context=true",
+			wantRequest: "/api/workspaces/workspace-a/terminals?all_profiles=true&include_cleanup=true&include_context=true&include_run=true",
 		},
 		{
 			name:        "get with the default profile",
 			args:        []string{"terminal", "get", "--workspace", "workspace-a", "term-a", "-o", "json"},
 			wantPayload: contract.TerminalResponse{Terminal: terminalPayload},
-			wantRequest: "/api/workspaces/workspace-a/terminals/term-a?include_cleanup=true&include_context=true&profile=default",
+			wantRequest: "/api/workspaces/workspace-a/terminals/term-a?include_cleanup=true&include_context=true&include_run=true&profile=default",
 		},
 		{
 			name: "get with an explicit profile",
@@ -645,7 +645,7 @@ func TestTerminalCLIJSONShouldMatchHTTPAcrossProfileSelectors(t *testing.T) { //
 				"json",
 			},
 			wantPayload: contract.TerminalResponse{Terminal: terminalPayload},
-			wantRequest: "/api/workspaces/workspace-a/terminals/term-a?include_cleanup=true&include_context=true&profile=work",
+			wantRequest: "/api/workspaces/workspace-a/terminals/term-a?include_cleanup=true&include_context=true&include_run=true&profile=work",
 		},
 		{
 			name:        "journal with the default profile",
@@ -882,9 +882,11 @@ func TestTerminalAgentHTTPClientShouldHonorBoundaryContract(t *testing.T) {
 		},
 		{
 			name:   "Should open a terminal for the named session",
-			method: http.MethodPost, path: basePath,
-			query: "include_cleanup=true&include_context=true&profile=work+profile&session_id=sess-child",
-			body:  `{"shell":"zsh"}`, status: http.StatusCreated,
+			method: http.MethodPost,
+			path:   basePath,
+			query:  "include_cleanup=true&include_context=true&include_run=true&profile=work+profile&session_id=sess-child",
+			body:   `{"shell":"zsh"}`,
+			status: http.StatusCreated,
 			response: string(mustJSON(t, contract.TerminalResponse{Terminal: contract.TerminalInfoPayload{
 				ID: terminalIDPayload,
 				Owner: &contract.TerminalOwnerPayload{
@@ -905,7 +907,7 @@ func TestTerminalAgentHTTPClientShouldHonorBoundaryContract(t *testing.T) {
 		{
 			name:   "Should encode terminal read scope and filters",
 			method: http.MethodGet, path: basePath + "/term%20%2Fa/read",
-			query: "from=2&grep=fail+%2Fnow&include_context=true&max_bytes=2048&profile=work+profile" +
+			query: "from=2&grep=fail+%2Fnow&include_context=true&include_run=true&max_bytes=2048&profile=work+profile" +
 				"&since_seq=9&to=4&view=lines",
 			status: http.StatusOK,
 			response: string(mustJSON(t, contract.TerminalReadResponse{
@@ -924,9 +926,23 @@ func TestTerminalAgentHTTPClientShouldHonorBoundaryContract(t *testing.T) {
 			},
 		},
 		{
+			name:   "Should dismiss only the ended run and report the recorded cause",
+			method: http.MethodDelete,
+			path:   basePath + "/term%20%2Fa/record",
+			query:  "profile=work+profile&run=2",
+			status: http.StatusNoContent,
+			invoke: func(ctx context.Context, client *daemonClient) error {
+				exit, err := client.DeleteTerminal(ctx, workspaceID, terminalID, "HUP")
+				if err == nil && (exit.Cause != "daemon_restarted" || !exit.At.Equal(requestedAt) || exit.Code != nil) {
+					return fmt.Errorf("dismissed terminal: %+v", exit)
+				}
+				return err
+			},
+		},
+		{
 			name:   "Should send terminal signal to the escaped resource",
 			method: http.MethodPost, path: basePath + "/term%20%2Fa/signal", query: "profile=work+profile",
-			body: `{"signal":"TERM"}`, status: http.StatusNoContent,
+			body: `{"signal":"TERM","run":2}`, status: http.StatusNoContent,
 			invoke: func(ctx context.Context, client *daemonClient) error {
 				return client.SignalTerminal(ctx, workspaceID, terminalID, "TERM")
 			},
@@ -1080,6 +1096,18 @@ func TestTerminalAgentHTTPClientShouldHonorBoundaryContract(t *testing.T) {
 			t.Parallel()
 			captured := make(chan terminalAgentHTTPRequest, 1)
 			server := httptest.NewTLSServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				if request.Method == http.MethodGet && request.URL.EscapedPath() == basePath+"/term%20%2Fa" {
+					if request.URL.Query().Get("include_run") != "true" ||
+						request.URL.Query().Get("profile") != profileName {
+						t.Errorf("missing run or profile: %s", request.URL)
+					}
+					info := contract.TerminalInfoPayload{ID: terminalIDPayload, Run: 2}
+					if testCase.method == http.MethodDelete {
+						info.Ended = &contract.TerminalEndedPayload{Reason: "daemon_restarted", At: requestedAt}
+					}
+					writeRemoteCLIJSON(writer, http.StatusOK, contract.TerminalResponse{Terminal: info})
+					return
+				}
 				body, err := io.ReadAll(request.Body)
 				if err != nil {
 					captured <- terminalAgentHTTPRequest{err: err}
@@ -4097,6 +4125,13 @@ func TestRestartCLIIntegration(t *testing.T) {
 				writeRemoteCLIJSON(w, http.StatusOK, contract.ScheduledRestartResponse{})
 				return
 			case r.Method == http.MethodPost && r.URL.Path == contract.ScheduledRestartsPath:
+				var request contract.ScheduleRestartRequest
+				if err := json.NewDecoder(r.Body).Decode(&request); err != nil ||
+					request.Action != "update" || !reflect.DeepEqual(request.Targets, row.Targets) {
+					t.Errorf("scheduled request = %+v, error = %v", request, err)
+					http.Error(w, "invalid request", http.StatusBadRequest)
+					return
+				}
 				writes.Add(1)
 				writeRemoteCLIJSON(w, http.StatusAccepted, contract.ScheduledRestartResponse{ScheduledRestart: &row})
 				return
@@ -4117,20 +4152,23 @@ func TestRestartCLIIntegration(t *testing.T) {
 			}
 		}))
 		t.Cleanup(server.Close)
-		cmd := newDaemonRestartCommand(newTestDeps(t, &stubClient{}))
+		cmd := newRootCommand(scheduledAppDeps(t, server))
+		cmd.SetArgs([]string{"update", "--when-idle", "--wait", "-o", "json"})
 		ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 		defer cancel()
-		cmd.SetContext(ctx)
 		var out bytes.Buffer
 		cmd.SetOut(&out)
-		err := createSchedule(
-			cmd,
-			testDaemonHTTPClient(t, server),
-			contract.ScheduleRestartRequest{Action: "update", Targets: []contract.SettingsUpdateTarget{"app"}},
-			true,
-		)
-		if err != nil || reads.Load() != 3 || writes.Load() != 1 || !strings.Contains(out.String(), "srs-update") {
+		err := cmd.ExecuteContext(ctx)
+		if err != nil || reads.Load() != 3 || writes.Load() != 1 {
 			t.Fatalf("wait = %q, reads %d, posts %d, error %v", out.String(), reads.Load(), writes.Load(), err)
+		}
+		var result contract.ScheduledRestartResponse
+		if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		if row := result.ScheduledRestart; row == nil || row.ID != "srs-update" || row.State != "applied" ||
+			row.OperationID != "operation-a" {
+			t.Fatalf("final schedule = %+v", row)
 		}
 	})
 }

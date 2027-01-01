@@ -70,10 +70,6 @@ func (n *daemonNativeTools) bindings() map[toolspkg.ToolID]nativeToolBinding {
 	addNativeToolBindings(bindings,
 		n.providerModelToolBindings(n.providerModelReadAvailability(), n.providerModelMutationAvailability()))
 	addNativeToolBindings(bindings, n.observeToolBindings(availability.observe))
-	bindings[toolspkg.ToolIDDaemonRestartImpact] = nativeToolBinding{
-		call:         n.restartImpact,
-		availability: n.dependencyAvailability(func() bool { return n.deps.RestartImpact != nil }),
-	}
 	addNativeToolBindings(bindings, n.remoteHostBindings())
 	addNativeToolBindings(bindings, n.configToolBindings(availability.config))
 	addNativeToolBindings(bindings, n.hookToolBindings(availability.hookRead, availability.hookMutation))

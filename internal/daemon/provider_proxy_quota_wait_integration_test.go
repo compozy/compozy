@@ -1554,7 +1554,9 @@ func TestProviderProxyQuotaWaitRealDaemonRestart(t *testing.T) {
 				t.Fatal(err)
 			}
 			err = d1.Shutdown(ctx)
-			release()
+			if releaseErr := release(); releaseErr != nil {
+				t.Fatal(releaseErr)
+			}
 			if err != nil {
 				t.Fatalf("d1.Shutdown(non-restart) error = %v", err)
 			}

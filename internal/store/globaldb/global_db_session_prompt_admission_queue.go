@@ -112,6 +112,11 @@ func enqueueAdmittedSessionInputInTransaction(
 	if err != nil {
 		return err
 	}
+	if claim := admissionReq.Interruption; claim != nil {
+		if err := claimInterruptionInput(ctx, exec, claim, inserted, admissionReq.Now); err != nil {
+			return err
+		}
+	}
 	inserted.SupersededIDs = superseded
 	result.position, err = sessionInputQueuePosition(ctx, exec, inserted.SessionID, inserted.ID)
 	if err != nil {

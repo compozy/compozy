@@ -17,6 +17,8 @@ import (
 	"github.com/compozy/compozy/internal/tools"
 )
 
+const restartInputKind = "input"
+
 type impactRecord struct {
 	contract.RestartImpactItem
 	profile, reason string
@@ -155,8 +157,7 @@ func addImpactNames(ctx context.Context, registry Registry, rows []impactRecord,
 		if parent := byID[row.SessionID]; parent != nil && parent.ProfileID == row.profile &&
 			parent.WorkspaceID == row.WorkspaceID {
 			row.SessionName = redact.String(parent.Name)
-		} else if row.Kind == "input" ||
-			row.Kind == "turn" {
+		} else if row.Kind == restartInputKind || row.Kind == "turn" {
 			row.SessionName = redact.String(row.Label)
 		}
 	}
@@ -224,46 +225,20 @@ func pendingWorkImpact(
 			return nil, err
 		}
 		for _, item := range work {
-			if item.TurnID != "" {
-				rows = append(
-					rows,
-					restartItem(
-						item.ProfileID,
-						item.WorkspaceID,
-						item.SessionID,
-						"turn",
-						item.TurnID,
-						item.Label,
-						"continues",
-						"continuation",
-					),
-				)
-				continue
-			}
-			if queues, ok := sessions.(interface {
-				InputQueueSummary(context.Context, string) (session.InputQueueSummary, error)
-			}); ok {
-				queue, err := queues.InputQueueSummary(ctx, item.SessionID)
+			kind, id, reason := "turn", item.TurnID, "continuation"
+			if id == "" {
+				queue, err := sessions.InputQueueSummary(ctx, item.SessionID)
 				if err != nil {
 					return nil, err
 				}
 				if queue.RunnableInputs() == 0 {
 					continue
 				}
+				kind, id, reason = restartInputKind, item.SessionID, "queued_input"
 			}
-			rows = append(
-				rows,
-				restartItem(
-					item.ProfileID,
-					item.WorkspaceID,
-					item.SessionID,
-					"input",
-					item.SessionID,
-					item.Label,
-					"continues",
-					"queued_input",
-				),
-			)
+			rows = append(rows, restartItem(
+				item.ProfileID, item.WorkspaceID, item.SessionID, kind, id, item.Label, "continues", reason,
+			))
 		}
 	}
 	if source, ok := registry.(interface {
@@ -358,50 +333,60 @@ func runtimeImpact(
 			)
 		}
 	}
-	if automations != nil {
-		runs, err := automations.ListRuns(
-			ctx,
-			automation.RunQuery{
-				Status:        automation.RunRunning,
-				AllWorkspaces: true,
-				ReadScope:     store.ReadScope{AllProfiles: true},
-			},
-		)
+	if automations == nil {
+		return rows, nil
+	}
+	running, err := automationImpact(ctx, automations, names)
+	if err != nil {
+		return nil, err
+	}
+	return append(rows, running...), nil
+}
+
+func automationImpact(ctx context.Context, automations automationRuntime, names bool) ([]impactRecord, error) {
+	var rows []impactRecord
+
+	runs, err := automations.ListRuns(
+		ctx,
+		automation.RunQuery{
+			Status:        automation.RunRunning,
+			AllWorkspaces: true,
+			ReadScope:     store.ReadScope{AllProfiles: true},
+		},
+	)
+	if err != nil {
+		return nil, err
+	}
+	jobNames := map[string]string{}
+	if names && len(runs) > 0 {
+		jobs, err := automations.Jobs(ctx)
 		if err != nil {
 			return nil, err
 		}
-		jobNames := map[string]string{}
-		if names && len(runs) > 0 {
-			jobs, err := automations.Jobs(ctx)
-			if err != nil {
-				return nil, err
-			}
-			for i := range jobs {
-				jobNames[jobs[i].ID] = jobs[i].Name
-			}
-		}
-		for i := range runs {
-			run := &runs[i]
-			ws := ""
-			if run.WorkspaceID != nil {
-				ws = *run.WorkspaceID
-			}
-			rows = append(
-				rows,
-				restartItem(
-					run.ProfileID,
-					ws,
-					run.SessionID,
-					"automation",
-					run.ID,
-					jobNames[run.JobID],
-					"continues",
-					"automation_run",
-				),
-			)
+		for i := range jobs {
+			jobNames[jobs[i].ID] = jobs[i].Name
 		}
 	}
-
+	for i := range runs {
+		run := &runs[i]
+		ws := ""
+		if run.WorkspaceID != nil {
+			ws = *run.WorkspaceID
+		}
+		rows = append(
+			rows,
+			restartItem(
+				run.ProfileID,
+				ws,
+				run.SessionID,
+				"automation",
+				run.ID,
+				jobNames[run.JobID],
+				"continues",
+				"automation_run",
+			),
+		)
+	}
 	return rows, nil
 }
 

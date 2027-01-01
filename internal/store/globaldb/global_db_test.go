@@ -29,6 +29,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/sessiondb"
 	"github.com/compozy/compozy/internal/store/telemetrydb"
+	"github.com/compozy/compozy/internal/terminal"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/vault"
 	compozyworkspace "github.com/compozy/compozy/internal/workspace"
@@ -4897,5 +4898,116 @@ func TestOpenGlobalDBAtHeadFastPath(t *testing.T) {
 			}
 		})
 		assertSQLInt64(ctx, t, reopened.db, `SELECT pending FROM usage_cost_repair_state WHERE singleton = 1`, 0)
+	})
+}
+
+func TestTerminalRecordTransitions(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2027, 1, 1, 10, 0, 0, 0, time.UTC)
+	scope := terminal.RecordScope{WorkspaceID: "ws", ProfileID: store.DefaultProfileID}
+	record := func(n int) terminal.Record {
+		return terminal.Record{
+			ID:          terminal.ID(fmt.Sprintf("term-%012d", n)),
+			WorkspaceID: scope.WorkspaceID,
+			ProfileID:   scope.ProfileID,
+			Run:         1,
+			Mode:        terminal.ModePipe,
+			OwnerKind:   "operator",
+			InstanceID:  "before",
+			StartedAt:   now.Add(-time.Hour),
+			SeqLimit:    terminal.SequenceBlock,
+			LaunchJSON:  `{"argv":["echo"]}`,
+		}
+	}
+	t.Run("Should reserve one successor and fence stale writes and failures [UT-013]", func(t *testing.T) {
+		t.Parallel()
+		ctx, db := t.Context(), openTestGlobalDB(t)
+		first := record(1)
+		if err := db.ReserveTerminalRun(ctx, first); err != nil {
+			t.Fatal(err)
+		}
+		refs, err := db.EndTerminalRuns(ctx, first.InstanceID, terminal.DaemonRestarted, now)
+		if err != nil || len(refs) != 1 {
+			t.Fatalf("end=%v, %v", refs, err)
+		}
+		tail := terminal.OutputTail{Bytes: []byte("first"), Seq: 5}
+		if err := db.SaveTerminalOutputTail(ctx, first.RunRef, tail); err != nil {
+			t.Fatal(err)
+		}
+		next := first
+		next.Run = 2
+		next.SeqBase = first.SeqLimit
+		next.SeqLimit += terminal.SequenceBlock
+		results := make(chan error, 2)
+		for range 2 {
+			go func() { results <- db.ReserveTerminalRun(ctx, next) }()
+		}
+		a, b := <-results, <-results
+		if (a == nil) == (b == nil) {
+			t.Fatalf("concurrent reservations: %v, %v", a, b)
+		}
+		if db.DeleteTerminalRecord(ctx, first.RunRef) == nil ||
+			db.SaveTerminalOutputTail(ctx, first.RunRef, terminal.OutputTail{}) == nil {
+			t.Fatal("stale write succeeded")
+		}
+		if ok, err := db.AdvanceTerminalRun(
+			ctx,
+			first.RunRef,
+			terminal.Live,
+			"",
+			terminal.RunChange{},
+		); err != nil ||
+			ok {
+			t.Fatalf("late close = %t, %v", ok, err)
+		}
+		previous, err := db.ReadTerminalOutput(ctx, first.RunRef)
+		if err != nil || string(previous.Bytes) != "first" || previous.Seq != 5 {
+			t.Fatalf("previous tail = %+v, %v", previous, err)
+		}
+		if ok, err := db.AdvanceTerminalRun(
+			ctx,
+			next.RunRef,
+			terminal.Launching,
+			terminal.EndedState,
+			terminal.RunChange{Reason: terminal.DidNotStart, At: now},
+		); !ok ||
+			err != nil {
+			t.Fatalf("failure = %t, %v", ok, err)
+		}
+		rows, err := db.ListEndedTerminalRecords(ctx, scope)
+		if err != nil || len(rows) != 1 || rows[0].Run != 2 || rows[0].EndReason != terminal.DidNotStart {
+			t.Fatalf("records = %#v, %v", rows, err)
+		}
+		if rows[0].LaunchJSON != "" {
+			t.Fatal("catalog loaded launch material")
+		}
+	})
+	t.Run("Should retire the oldest and expired records within each workspace [UT-014]", func(t *testing.T) {
+		t.Parallel()
+		ctx, db := t.Context(), openTestGlobalDB(t)
+		for n := range 202 {
+			r := record(n)
+			if n == 201 {
+				r.WorkspaceID = "other"
+			}
+			if err := db.ReserveTerminalRun(ctx, r); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := db.EndTerminalRuns(ctx, "", terminal.DaemonCrashed, now); err != nil {
+			t.Fatal(err)
+		}
+		retired, err := db.PruneTerminalRecords(ctx, now.Add(-7*24*time.Hour))
+		if err != nil || len(retired) != 1 || retired[0].ID != record(0).ID {
+			t.Fatalf("retired = %v, %v", retired, err)
+		}
+		rows, err := db.ListEndedTerminalRecords(ctx, scope)
+		if err != nil || len(rows) != 200 || rows[0].OutputState != "not_saved" {
+			t.Fatalf("ended = %d, %v", len(rows), err)
+		}
+		retired, err = db.PruneTerminalRecords(ctx, now.Add(time.Second))
+		if err != nil || len(retired) != 201 {
+			t.Fatalf("expired = %d, %v", len(retired), err)
+		}
 	})
 }

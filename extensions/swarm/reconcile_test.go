@@ -629,7 +629,8 @@ func TestReconcileStall(t *testing.T) {
 		lead := snapshot(id, "sess-lead", roleLead, roleLead, activityIdle)
 		member := snapshot(id, "sess-api", roleMember, "api", activityFailed)
 		member.State, member.StoppedBy, member.StopSeq = activityStopped, callerDaemon, 1
-		member.LastProviderError = "restart_refused:binding_changed"
+		member.Restart = &contracts.RestartStatus{State: "interrupted", Reason: "binding_changed"}
+		member.LastProviderError = member.Restart.Reason
 		setReconcileCatalog(t, host, lead, member)
 		now := time.Now()
 		requireReconciliation(t, p, c, now)

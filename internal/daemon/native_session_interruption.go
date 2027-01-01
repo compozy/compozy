@@ -31,7 +31,7 @@ func (n *daemonNativeTools) sessionContinueInterrupted(
 	}
 	manager, ok := n.deps.Sessions.(core.InterruptionManager)
 	if !ok {
-		return toolspkg.ToolResult{}, errors.New("Session continuation is unavailable.")
+		return toolspkg.ToolResult{}, errors.New("session continuation is unavailable")
 	}
 	_, err = manager.ClaimInterruption(session.WithToolActor(ctx, scope), session.InterruptionClaim{
 		SessionID: target, InterruptionID: input.InterruptionID, Actor: "agent",

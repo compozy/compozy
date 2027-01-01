@@ -34,6 +34,13 @@ func (m *Manager) pendingRestartCheckpoint(
 	if err != nil {
 		return store.SessionRestartCheckpoint{}, false, err
 	}
+	// A committed claim belongs to queue recovery, even if the daemon died before dispatch.
+	if repo := m.interruptions(); repo != nil {
+		row, err := repo.SessionInterruption(ctx, meta.ID, interruptionID(meta.ID, checkpoint.TurnID))
+		if err != nil || row != nil && (row.State == "claimed" || row.State == "continued" || row.State == "closed") {
+			return checkpoint, false, err
+		}
+	}
 	settled, err := m.restartOutcomeRecorded(ctx, meta.ID, checkpoint.TurnID)
 	if err != nil || settled {
 		return checkpoint, false, err

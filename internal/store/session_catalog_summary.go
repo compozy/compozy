@@ -15,9 +15,14 @@ type SessionStatusSummary struct {
 
 // SessionStatusRow is the narrow ownership and attention projection keyed by session ID.
 type SessionStatusRow struct {
-	ProfileID   string
-	WorkspaceID string
-	Attention   SessionAttention
+	WaitingForQuota          bool
+	RestartPhase             string
+	StopReason               StopReason
+	StopActor, StopDetail    string
+	SuppressRestartAttention bool
+	ProfileID                string
+	WorkspaceID              string
+	Attention                SessionAttention
 }
 
 // SessionStatusRowsReader reads the ownership/attention fields needed for metadata counts.

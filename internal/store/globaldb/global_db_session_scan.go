@@ -12,6 +12,7 @@ import (
 )
 
 type sessionInfoRow struct {
+	interruption                        sql.NullString
 	annotation                          sessionAnnotationColumns
 	annotationIntent                    sql.NullString
 	session                             store.SessionInfo
@@ -101,6 +102,12 @@ func (s *sessionInfoScanner) scan(scanner rowScanner) (store.SessionInfo, error)
 	}
 	row := s.row
 	session := row.session
+	if row.interruption.Valid {
+		if err := json.Unmarshal([]byte(row.interruption.String), &session.Interruption); err != nil {
+			return store.SessionInfo{}, fmt.Errorf("store: decode interruption: %w", err)
+		}
+		session.Interruption.SessionID = session.ID
+	}
 	session.StopActor = row.stopActor.String
 	session.Annotation = row.annotation.value()
 	session.AnnotationIntent = row.annotationIntent.String
@@ -294,6 +301,8 @@ func (row *sessionInfoRow) destinations() []any {
 		&row.session.StopEscalated,
 		&row.session.StopVerificationFailed,
 		&row.stopDetail,
+		&row.interruption,
+		&row.session.WaitingForQuota,
 		&row.failureKind,
 		&row.failureSummary,
 		&row.crashBundlePath,

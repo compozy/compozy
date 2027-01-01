@@ -7,7 +7,84 @@ package sqlcgen
 
 import (
 	"context"
+	"database/sql"
 )
+
+const acknowledgeNewInterruption = `-- name: AcknowledgeNewInterruption :exec
+UPDATE sessions SET blocker_revision = blocker_revision + 1, attention_revision = attention_revision + 1,
+ attention_changed_at = ?1 WHERE id = ?2
+`
+
+type AcknowledgeNewInterruptionParams struct {
+	UpdatedAt sql.NullString `json:"updated_at"`
+	SessionID string         `json:"session_id"`
+}
+
+func (q *Queries) AcknowledgeNewInterruption(ctx context.Context, arg AcknowledgeNewInterruptionParams) error {
+	_, err := q.db.ExecContext(ctx, acknowledgeNewInterruption, arg.UpdatedAt, arg.SessionID)
+	return err
+}
+
+const attachRestartInterruptions = `-- name: AttachRestartInterruptions :exec
+UPDATE session_interruptions SET restart_id = ?1,
+ state = CASE WHEN state = 'held' AND ?2 <> '' THEN 'needs_you' ELSE state END,
+ reason = CASE WHEN state = 'held' AND ?2 <> '' THEN ?2 ELSE reason END
+WHERE restart_id = '' AND state IN ('held','asking','claimed','needs_you')
+`
+
+type AttachRestartInterruptionsParams struct {
+	RestartID   string `json:"restart_id"`
+	PauseReason any    `json:"pause_reason"`
+}
+
+func (q *Queries) AttachRestartInterruptions(ctx context.Context, arg AttachRestartInterruptionsParams) error {
+	_, err := q.db.ExecContext(ctx, attachRestartInterruptions, arg.RestartID, arg.PauseReason)
+	return err
+}
+
+const claimSessionInterruption = `-- name: ClaimSessionInterruption :execrows
+UPDATE session_interruptions SET state = 'claimed', claimed_by = ?, input_id = ?, retry_at = '', updated_at = ?
+WHERE session_interruptions.session_id = ? AND session_interruptions.id = ? AND session_interruptions.state IN ('held','needs_you','asking')
+ AND EXISTS (SELECT 1 FROM sessions s WHERE s.id = session_interruptions.session_id AND s.archived_at IS NULL)
+`
+
+type ClaimSessionInterruptionParams struct {
+	ClaimedBy string `json:"claimed_by"`
+	InputID   string `json:"input_id"`
+	UpdatedAt string `json:"updated_at"`
+	SessionID string `json:"session_id"`
+	ID        string `json:"id"`
+}
+
+func (q *Queries) ClaimSessionInterruption(ctx context.Context, arg ClaimSessionInterruptionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, claimSessionInterruption,
+		arg.ClaimedBy,
+		arg.InputID,
+		arg.UpdatedAt,
+		arg.SessionID,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const closeSessionInterruption = `-- name: CloseSessionInterruption :exec
+UPDATE session_interruptions SET state = 'closed', reason = 'superseded', updated_at = ?
+WHERE session_id = ? AND id = ? AND state NOT IN ('continued','closed')
+`
+
+type CloseSessionInterruptionParams struct {
+	UpdatedAt string `json:"updated_at"`
+	SessionID string `json:"session_id"`
+	ID        string `json:"id"`
+}
+
+func (q *Queries) CloseSessionInterruption(ctx context.Context, arg CloseSessionInterruptionParams) error {
+	_, err := q.db.ExecContext(ctx, closeSessionInterruption, arg.UpdatedAt, arg.SessionID, arg.ID)
+	return err
+}
 
 const countDaemonRestartItems = `-- name: CountDaemonRestartItems :many
 SELECT outcome, count(*) AS total FROM daemon_restart_items WHERE restart_id = ? GROUP BY outcome
@@ -39,6 +116,47 @@ func (q *Queries) CountDaemonRestartItems(ctx context.Context, restartID string)
 		return nil, err
 	}
 	return items, nil
+}
+
+const finishInterruptionInput = `-- name: FinishInterruptionInput :one
+UPDATE session_interruptions SET state = ?, reason = ?, updated_at = ?
+WHERE session_id = ? AND input_id = ? AND state = 'claimed' RETURNING id, session_id, turn_id, restart_id, workspace_id, profile_id, interrupted_at, state, reason, question_id, claimed_by, input_id, retry_at, updated_at
+`
+
+type FinishInterruptionInputParams struct {
+	State     string `json:"state"`
+	Reason    string `json:"reason"`
+	UpdatedAt string `json:"updated_at"`
+	SessionID string `json:"session_id"`
+	InputID   string `json:"input_id"`
+}
+
+func (q *Queries) FinishInterruptionInput(ctx context.Context, arg FinishInterruptionInputParams) (SessionInterruption, error) {
+	row := q.db.QueryRowContext(ctx, finishInterruptionInput,
+		arg.State,
+		arg.Reason,
+		arg.UpdatedAt,
+		arg.SessionID,
+		arg.InputID,
+	)
+	var i SessionInterruption
+	err := row.Scan(
+		&i.ID,
+		&i.SessionID,
+		&i.TurnID,
+		&i.RestartID,
+		&i.WorkspaceID,
+		&i.ProfileID,
+		&i.InterruptedAt,
+		&i.State,
+		&i.Reason,
+		&i.QuestionID,
+		&i.ClaimedBy,
+		&i.InputID,
+		&i.RetryAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const getOpenSessionInterruption = `-- name: GetOpenSessionInterruption :one
@@ -96,6 +214,29 @@ func (q *Queries) GetSessionInterruption(ctx context.Context, arg GetSessionInte
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const lastSupersededInterruption = `-- name: LastSupersededInterruption :one
+SELECT turn_id FROM session_interruptions WHERE session_id = ? AND state = 'closed' AND reason = 'superseded'
+ORDER BY updated_at DESC LIMIT 1
+`
+
+func (q *Queries) LastSupersededInterruption(ctx context.Context, sessionID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, lastSupersededInterruption, sessionID)
+	var turn_id string
+	err := row.Scan(&turn_id)
+	return turn_id, err
+}
+
+const latestRestartHeartbeat = `-- name: LatestRestartHeartbeat :one
+SELECT last_seen_at FROM daemon_restarts ORDER BY rowid DESC LIMIT 1
+`
+
+func (q *Queries) LatestRestartHeartbeat(ctx context.Context) (string, error) {
+	row := q.db.QueryRowContext(ctx, latestRestartHeartbeat)
+	var last_seen_at string
+	err := row.Scan(&last_seen_at)
+	return last_seen_at, err
 }
 
 const listUncheckedInterruptions = `-- name: ListUncheckedInterruptions :many
@@ -186,6 +327,49 @@ func (q *Queries) OpenDaemonRestart(ctx context.Context, arg OpenDaemonRestartPa
 	return err
 }
 
+const projectSessionInterruption = `-- name: ProjectSessionInterruption :execrows
+INSERT INTO session_interruptions (id, session_id, turn_id, restart_id, workspace_id, profile_id, interrupted_at, state, reason, question_id, updated_at)
+SELECT ?1, s.id, ?2, ?3, s.workspace_id, s.profile_id,
+       ?4, ?5, ?6, ?7, ?8
+FROM sessions s WHERE s.id = ?9
+ON CONFLICT(session_id, turn_id) DO UPDATE SET
+  state = excluded.state, reason = excluded.reason, updated_at = excluded.updated_at,
+  restart_id = CASE WHEN session_interruptions.restart_id = '' THEN excluded.restart_id ELSE session_interruptions.restart_id END,
+  question_id = excluded.question_id
+WHERE session_interruptions.state IN ('held','asking','needs_you')
+  AND (excluded.state <> 'held' OR session_interruptions.state = 'held')
+`
+
+type ProjectSessionInterruptionParams struct {
+	ID            string `json:"id"`
+	TurnID        string `json:"turn_id"`
+	RestartID     string `json:"restart_id"`
+	InterruptedAt string `json:"interrupted_at"`
+	State         string `json:"state"`
+	Reason        string `json:"reason"`
+	QuestionID    string `json:"question_id"`
+	UpdatedAt     string `json:"updated_at"`
+	SessionID     string `json:"session_id"`
+}
+
+func (q *Queries) ProjectSessionInterruption(ctx context.Context, arg ProjectSessionInterruptionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, projectSessionInterruption,
+		arg.ID,
+		arg.TurnID,
+		arg.RestartID,
+		arg.InterruptedAt,
+		arg.State,
+		arg.Reason,
+		arg.QuestionID,
+		arg.UpdatedAt,
+		arg.SessionID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const pruneDaemonRestarts = `-- name: PruneDaemonRestarts :exec
 DELETE FROM daemon_restarts WHERE rowid IN (SELECT rowid FROM daemon_restarts ORDER BY rowid DESC LIMIT -1 OFFSET 50)
 `
@@ -238,6 +422,62 @@ func (q *Queries) PutDaemonRestartItem(ctx context.Context, arg PutDaemonRestart
 		arg.UpdatedAt,
 	)
 	return err
+}
+
+const recordRestartInterruptions = `-- name: RecordRestartInterruptions :exec
+INSERT INTO daemon_restart_items (restart_id,kind,item_id,session_id,workspace_id,profile_id,outcome,reason,updated_at)
+SELECT restart_id,'turn',turn_id,session_id,workspace_id,profile_id,
+ CASE WHEN state IN ('needs_you','asking') THEN 'needs_you' ELSE 'pending' END, reason,updated_at
+ FROM session_interruptions WHERE session_interruptions.restart_id = ? AND state NOT IN ('continued','closed','unchecked')
+ ON CONFLICT DO NOTHING
+`
+
+func (q *Queries) RecordRestartInterruptions(ctx context.Context, restartID string) error {
+	_, err := q.db.ExecContext(ctx, recordRestartInterruptions, restartID)
+	return err
+}
+
+const resolveUncheckedInterruption = `-- name: ResolveUncheckedInterruption :execrows
+DELETE FROM session_interruptions WHERE session_interruptions.id = ?1 AND session_interruptions.state = 'unchecked'
+AND EXISTS (SELECT 1 FROM sessions s WHERE s.id = session_interruptions.session_id
+ AND s.state = ?2 AND s.stop_seq = ?3
+ AND COALESCE(s.stop_reason,'') = ?4 AND COALESCE(s.stop_actor,'') = ?5
+ AND COALESCE(s.stop_detail,'') = ?6)
+`
+
+type ResolveUncheckedInterruptionParams struct {
+	ID           string         `json:"id"`
+	SessionState string         `json:"session_state"`
+	StopSeq      int64          `json:"stop_seq"`
+	StopReason   sql.NullString `json:"stop_reason"`
+	StopActor    sql.NullString `json:"stop_actor"`
+	StopDetail   sql.NullString `json:"stop_detail"`
+}
+
+func (q *Queries) ResolveUncheckedInterruption(ctx context.Context, arg ResolveUncheckedInterruptionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, resolveUncheckedInterruption,
+		arg.ID,
+		arg.SessionState,
+		arg.StopSeq,
+		arg.StopReason,
+		arg.StopActor,
+		arg.StopDetail,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const restartRetained = `-- name: RestartRetained :one
+SELECT EXISTS(SELECT 1 FROM daemon_restarts WHERE id = ?)
+`
+
+func (q *Queries) RestartRetained(ctx context.Context, id string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, restartRetained, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const settleDaemonRestart = `-- name: SettleDaemonRestart :execrows

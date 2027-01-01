@@ -67,7 +67,7 @@ func (d *Daemon) bootHooks(ctx context.Context, state *bootState, cleanup *bootC
 		return stopOwnedWorker(cleanupCtx, "terminal window retirement", state.runtimeWorkers.terminalWindows)
 	})
 	if state.windowManagers != nil {
-		if err := state.windowManagers.reconcileBootTerminals(ctx); err != nil {
+		if err := state.windowManagers.reconcileBootTerminalRecords(ctx, state.terminals); err != nil {
 			return fmt.Errorf("daemon: reconcile stale terminal windows: %w", err)
 		}
 		if err := state.windowManagers.ReconcileStaleBindings(ctx); err != nil {

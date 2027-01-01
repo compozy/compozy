@@ -23,6 +23,7 @@ func (m *Service) reaper(ctx context.Context, stop <-chan struct{}, period time.
 }
 
 func (m *Service) reap(ctx context.Context) {
+	m.pruneRecords(ctx)
 	now := m.now()
 	type reapTarget struct {
 		key    terminalKey
@@ -106,7 +107,7 @@ func (m *Service) removeWithTombstone(key terminalKey, expected *session, expire
 	m.events.Notify(
 		context.Background(),
 		Event{
-			Kind:        EventKindDeleted,
+			Cause: expected.endCause(), Kind: EventKindDeleted,
 			WorkspaceID: key.workspaceID,
 			ProfileID:   key.profileID,
 			TerminalID:  key.id,

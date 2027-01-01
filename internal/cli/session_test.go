@@ -8623,3 +8623,62 @@ func TestSessionMessages(t *testing.T) {
 		}
 	})
 }
+
+// UT-004. The HTTP handler selects the actor from the CLI identity on the continuation request.
+func TestSessionContinueInterruptedIdentity(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		caller agentidentity.Credentials
+	}{
+		{"Should preserve operator authority in an ordinary shell", agentidentity.Credentials{}},
+		{"Should preserve agent authority in a managed shell", agentidentity.Credentials{SessionID: "sess-parent", AgentName: "coder"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var submitted bool
+			client := &daemonClient{target: LocalClientTarget("/tmp/compozy.sock")}
+			client.httpClient = &http.Client{
+				Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+					assertAgentRequestHeaders(t, req, tc.caller)
+					switch req.Method + " " + req.URL.Path {
+					case "GET /api/sessions/sess-child":
+						return newHTTPResponse(
+							http.StatusOK,
+							`{"session":{"id":"sess-child","restart":{"state":"interrupted","interruption_id":"int-turn"}}}`,
+						), nil
+					case "POST /api/sessions/sess-child/continue-interrupted":
+						var body contract.ContinueInterruptedRequest
+						if err := json.NewDecoder(req.Body).
+							Decode(&body); err != nil || body.InterruptionID != "int-turn" ||
+							submitted {
+							t.Fatalf("Continue request = %+v, submitted=%t, %v", body, submitted, err)
+						}
+						submitted = true
+						return newHTTPResponse(
+							http.StatusAccepted,
+							`{"session_id":"sess-child","status":"continuing"}`,
+						), nil
+					default:
+						return nil, fmt.Errorf("unexpected request %s", req.URL.Path)
+					}
+				}),
+			}
+			deps := newTestDeps(t, client)
+			deps.getenv = func(key string) string {
+				switch key {
+				case agentidentity.EnvSessionID:
+					return tc.caller.SessionID
+				case agentidentity.EnvAgent:
+					return tc.caller.AgentName
+				default:
+					return ""
+				}
+			}
+			_, _, err := executeRootCommand(t, deps, "session", "continue-interrupted", "sess-child", "-o", "json")
+			if err != nil || !submitted {
+				t.Fatalf("Continue submitted=%t, %v", submitted, err)
+			}
+		})
+	}
+}

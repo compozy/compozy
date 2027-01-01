@@ -274,7 +274,7 @@ func (m *Manager) countStatusEntry(
 			FailureSeenAt:          tmp.FailureSeenAt,
 		}
 	}
-	countStatusFromMeta(result, &meta, &attention)
+	countStatusFromMeta(result, &meta, &attention, row)
 	return nil
 }
 
@@ -308,7 +308,10 @@ func (m *Manager) verifyStatusCatalogOwner(
 }
 
 func countStatusFromMeta(
-	result *store.SessionStatusSummary, meta *cachedStatusMeta, attention *store.SessionAttention,
+	result *store.SessionStatusSummary,
+	meta *cachedStatusMeta,
+	attention *store.SessionAttention,
+	row *store.SessionStatusRow,
 ) {
 	state := strings.TrimSpace(string(meta.state))
 	if state == "" {
@@ -319,7 +322,20 @@ func countStatusFromMeta(
 		f := store.SessionFailure{Kind: meta.failureKind}
 		failure = &f
 	}
+	var restart *RestartStatus
+	if row != nil {
+		var interruption *store.SessionInterruption
+		if row.RestartPhase != "" {
+			interruption = &store.SessionInterruption{State: row.RestartPhase}
+		}
+		restart = restartProjection(
+			&Info{State: meta.state, StopReason: row.StopReason, StopActor: row.StopActor, StopDetail: row.StopDetail},
+			interruption,
+		)
+	}
 	badge := CanonicalBadge(BadgeInputs{
+		Restart: restart, SuppressRestartAttention: row != nil && row.SuppressRestartAttention,
+		WaitingForQuota:        row != nil && row.WaitingForQuota,
 		BlockersAcknowledged:   attention.Acknowledged(),
 		State:                  meta.state,
 		StopVerificationFailed: meta.stopVerificationFailed,

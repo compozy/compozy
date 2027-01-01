@@ -155,7 +155,8 @@ func readSessionFacetCounts(
 }
 
 // Stopped sessions can still need attention or carry a running instance.
-const sessionAttentionCandidate = `(state <> 'stopped' OR instance_id IS NOT NULL OR later_returned_at IS NOT NULL
+const sessionAttentionCandidate = `(state <> 'stopped' OR stop_reason IN ('shutdown','user_canceled')
+ OR instance_id IS NOT NULL OR later_returned_at IS NOT NULL
  OR pending_credential_count > 0 OR pending_permission_count > 0 OR pending_clarify_count > 0
  OR COALESCE(failure_kind, '') <> '')`
 

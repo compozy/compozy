@@ -106,6 +106,8 @@ Use a disposable daemon with a running turn and a timer monitor.
 3. Fail the stop signal. End the daemon externally. Verify that the failed request does not prevent continuation.
 4. Start after 24 hours. Verify `session.restart_skipped` with reason `interruption_expired`.
 5. Force three unclean boots in five minutes. Verify one bell notice, no final skip and no automatic prompt.
+   Repeat the crash within that window. Verify that the bell still shows one notice.
+   Let an interrupted Loop lease expire. Verify that the node stays unpaused and no retry starts until a healthy boot.
 6. Send input to one paused session. Verify that another pending turn continues on a healthy restart within 24 hours.
 7. Force exit during a planned restart. Verify that the helper removes stale discovery only after the original process releases the lock.
 
@@ -334,6 +336,17 @@ these rules.
 3. Reinstall from the original home. Check the 90-second shutdown allowance.
 4. On Linux, restart the documented system unit through the CLI. Verify that systemd owns the replacement PID.
 5. Stop that unit with systemctl. Verify that the daemon stays stopped.
+
+## Session status and Continue
+
+1. In the isolated home, stop the daemon during a turn. Start the daemon twice.
+2. Compare the session on HTTP, UDS and the native session tool. Verify `operator_stop` and the same interruption ID.
+3. Check a released idle session, an unseen result and a manually canceled session. Expect idle, done and stopped.
+4. Request Continue twice with the same interruption ID. Verify one queued continuation and one provider turn.
+5. Repeat with new operator input before dispatch. Verify that only the operator message runs and includes the interruption notice.
+6. Remove the project directory in the lab. Check `directory_missing`. Restore the directory and verify that Continue becomes available.
+7. Verify that an agent cannot override an operator stop. Verify that a stale ID leaves the current interruption unchanged.
+8. Check that a wait stays open during recovery. Confirm that a released target satisfies idle after its runnable queue drains.
 
 ## Restart impact and idle scheduling
 

@@ -142,6 +142,10 @@ func (h *BaseHandlers) terminalHandle(
 		h.respondTerminalError(c, err)
 		return nil, terminalpkg.Actor{}, false
 	}
+	if info := handle.Info(); info.Ended != nil && (!info.CanReadRecord(actor) || c.Query("include_run") != "true") {
+		h.respondTerminalError(c, endedTerminalHidden())
+		return nil, terminalpkg.Actor{}, false
+	}
 	return handle, actor, true
 }
 

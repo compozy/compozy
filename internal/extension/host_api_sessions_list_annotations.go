@@ -127,6 +127,8 @@ func annotatedSessionSummary(info *session.Info) extensioncontract.AnnotatedSess
 	case info.Failure != nil && info.Failure.Kind != store.FailureCanceled:
 		activity = sessionActivityFailed
 		providerError = cmp.Or(string(info.Failure.ReasonCode), string(info.Failure.Kind))
+	case info.Restart != nil:
+		activity, providerError = restartActivity(info.Restart)
 	case info.State == session.StateStopped || info.State == session.StateStopping:
 		activity = sessionActivityStopped
 	case info.Prompting:
@@ -166,8 +168,5 @@ func (h *HostAPIHandler) populateAnnotatedSessionFacts(
 	if err := h.populateSessionSummaryFacts(ctx, info, &summary.SessionSummary); err != nil {
 		return fmt.Errorf("read summary facts for session %q: %w", info.ID, err)
 	}
-	summary.Activity, summary.LastProviderError = shutdownActivity(
-		ctx, h.sessions, info, summary.Activity, summary.LastProviderError,
-	)
 	return ctx.Err()
 }

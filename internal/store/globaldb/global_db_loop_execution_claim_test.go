@@ -810,6 +810,40 @@ func TestGlobalDBLoopExecutionInvariantsAndLateArrivals(t *testing.T) {
 		}
 	})
 
+	t.Run("Should defer an expired lease only for the paused boot", func(t *testing.T) {
+		t.Parallel()
+		globalDB := openLoopTestGlobalDB(t)
+		ctx := testutil.Context(t)
+		now := time.Date(2026, 7, 14, 10, 0, 0, 0, time.UTC)
+		ws := registerWorkspaceForGlobalTests(t, globalDB, "deferred", t.TempDir())
+		worker := seedAdversarialWorkerExecutions(ctx, t, globalDB, "deferred", ws, store.DefaultProfileID, 1, now)[0]
+		clock := func() time.Time { return now }
+		svc := newExecutionServiceForTest(t, globalDB, clock)
+		actor := coordinatorActorContextForTest()
+		_, err := svc.Claim(ctx, execution.ClaimRequest{
+			Key: worker.Key(), CellEpoch: worker.CellEpoch, LeaseDuration: time.Minute, At: now,
+		}, actor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		worker, err = globalDB.GetExecution(ctx, worker.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		svc.DeferLeaseRecovery(&worker)
+		req := execution.ExpiredLeaseRecovery{Now: now.Add(2 * time.Minute), Reason: "lease_expired"}
+		recovered, err := svc.RecoverExpired(ctx, req, actor)
+		if err != nil || len(recovered) != 0 {
+			t.Fatalf("paused recovery = %+v, %v", recovered, err)
+		}
+		next := newExecutionServiceForTest(t, globalDB, clock)
+		recovered, err = next.RecoverExpired(ctx, req, actor)
+		if err != nil || len(recovered) != 1 || recovered[0].Execution.ID != worker.ID ||
+			recovered[0].Execution.Status != execution.StatusQueued {
+			t.Fatalf("next boot recovery = %+v, %v", recovered, err)
+		}
+	})
+
 	t.Run("Should block expired lease recovery while settlement is reserved then recover", func(t *testing.T) {
 		t.Parallel()
 

@@ -50,6 +50,7 @@ func (a TerminalAppearanceConfig) Validate() error {
 type TerminalConfig struct {
 	Appearance             TerminalAppearanceConfig `toml:"appearance"`
 	DefaultShell           string                   `toml:"default_shell"`
+	SaveOutput             bool                     `toml:"save_output"`
 	ShellIntegration       bool                     `toml:"shell_integration"`
 	ScrollbackBytes        int                      `toml:"scrollback_bytes"`
 	DetachedTTL            time.Duration            `toml:"detached_ttl"`
@@ -70,7 +71,7 @@ func DefaultTerminalConfig() TerminalConfig {
 			CursorBlink:     true,
 			ScrollbackLines: 5000,
 		},
-		ShellIntegration:       true,
+		SaveOutput: true, ShellIntegration: true,
 		ScrollbackBytes:        DefaultTerminalScrollbackBytes,
 		DetachedTTL:            DefaultTerminalDetachedTTL,
 		ExitRetention:          DefaultTerminalExitRetention,

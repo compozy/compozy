@@ -8,6 +8,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/compozy/compozy/internal/redact"
+
 	terminalvt "github.com/compozy/compozy/internal/terminal/vt"
 	terminalwire "github.com/compozy/compozy/internal/terminal/wire"
 )
@@ -127,6 +129,9 @@ func (s *session) acceptOutput(input []byte) {
 	}
 	s.streamMu.Lock()
 	defer s.streamMu.Unlock()
+	if !s.reserveOutput(uint64(len(input))) {
+		return
+	}
 	if s.captureOutput {
 		s.captureMu.Lock()
 		s.appendCaptureLocked(input)
@@ -173,6 +178,9 @@ func (s *session) feedEmulator(input []byte, end uint64) {
 func (s *session) acceptRedactedInput(characters int) {
 	s.streamMu.Lock()
 	defer s.streamMu.Unlock()
+	if !s.reserveOutput(1) {
+		return
+	}
 	marker := RedactedInputMarker(characters)
 	rendered := []byte(RenderOutputSegment(marker))
 	s.appendRecordingMarker(marker)
@@ -213,6 +221,7 @@ func (s *session) acceptFilteredOutput() {
 }
 
 func (s *session) programTitleChanged(title string) {
+	title = redact.String(title)
 	if secrets := s.secrets.Load(); secrets != nil {
 		title = secrets.field(title)
 	}

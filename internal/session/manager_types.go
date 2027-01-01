@@ -202,6 +202,7 @@ type Manager struct {
 	automationActAdmission        atomic.Pointer[func(context.Context, string, string) error]
 	actRestartFilter              atomic.Pointer[CheckpointResumeFilter]
 	restartBoot                   restartBootPolicy
+	restartMaxAge                 time.Duration
 	restartInputsHeld             sync.Map
 	restartInputTimeout           time.Duration
 	daemonShutdown                atomic.Pointer[daemonShutdownStop]
@@ -392,6 +393,8 @@ type Manager struct {
 	deriveConfig                 compozyconfig.SessionDeriveConfig
 	spawnMaxChildren             int
 	sessionHealthStaleAfter      time.Duration
+	restartMaintenanceCancel     context.CancelFunc
+	restartMaintenanceDone       chan struct{}
 	lifecycleCtx                 context.Context
 	now                          func() time.Time
 	newSessionID                 IDGenerator
