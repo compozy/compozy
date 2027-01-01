@@ -4920,6 +4920,48 @@ func TestTerminalRecordTransitions(t *testing.T) {
 		}
 	}
 	t.Run(
+		"Should retain the disabled switch after another run without changing unmarked commands [UT-062]",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx, db := t.Context(), openTestGlobalDB(t)
+			r := record(1)
+			if err := db.ReserveTerminalRun(ctx, r); err != nil {
+				t.Fatal(err)
+			}
+			readChoice := func(marked, on bool) {
+				t.Helper()
+				rows, err := db.ListEndedTerminalRecords(ctx, scope)
+				if err != nil || len(rows) != 1 || rows[0].RestartableSet != marked || rows[0].Restartable != on {
+					t.Fatalf("mark=%v on=%v: %+v, %v", marked, on, rows, err)
+				}
+			}
+			if _, err := db.EndTerminalRuns(ctx, r.InstanceID, terminal.DaemonRestarted, now); err != nil {
+				t.Fatal(err)
+			}
+			readChoice(false, false)
+			for _, on := range []bool{true, false} {
+				if err := db.MarkTerminalRestartable(ctx, r.RunRef, on); err != nil {
+					t.Fatal(err)
+				}
+				readChoice(true, on)
+			}
+			r.Run++
+			r.SeqBase, r.SeqLimit = r.SeqLimit, r.SeqLimit+terminal.SequenceBlock
+			if err := db.ReserveTerminalRun(ctx, r); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.EndTerminalRuns(
+				ctx,
+				r.InstanceID,
+				terminal.DaemonRestarted,
+				now.Add(time.Minute),
+			); err != nil {
+				t.Fatal(err)
+			}
+			readChoice(true, false)
+		},
+	)
+	t.Run(
 		"Should keep the launch and last output until manual restart resets three failures [UT-063]",
 		func(t *testing.T) {
 			t.Parallel()

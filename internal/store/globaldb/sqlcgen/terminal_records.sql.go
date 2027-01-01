@@ -199,7 +199,9 @@ SELECT terminal_id, run, state, workspace_id, profile_id, session_id, home_sessi
     mode, title, shell, cols, rows, cwd, command, not_runnable_reason, owner_kind, owner_ref,
     instance_id, end_reason, pid, process_started_at, started_at, ended_at, kernel_token,
     seq_base, seq_limit, last_seq, output_state, output_run, output_clipped, restartable,
-    ready_json, approved_digest, relaunch, relaunch_reason, relaunch_attempts, relaunch_first_at, lost_at
+    ready_json, approved_digest, relaunch, relaunch_reason, relaunch_attempts, relaunch_first_at, lost_at,
+    CAST(CASE WHEN json_valid(launch_json) THEN coalesce(json_extract(launch_json, '$.restartable_set'), 0)
+        ELSE 0 END AS INTEGER) AS restartable_set
 FROM terminal_records
 WHERE (state = 'ended' OR (?1 AND terminal_id = ?2))
     AND (?3 OR workspace_id = ?4)
@@ -257,6 +259,7 @@ type ListEndedTerminalRecordsRow struct {
 	RelaunchAttempts  int64  `json:"relaunch_attempts"`
 	RelaunchFirstAt   string `json:"relaunch_first_at"`
 	LostAt            string `json:"lost_at"`
+	RestartableSet    int64  `json:"restartable_set"`
 }
 
 func (q *Queries) ListEndedTerminalRecords(ctx context.Context, arg ListEndedTerminalRecordsParams) ([]ListEndedTerminalRecordsRow, error) {
@@ -315,6 +318,7 @@ func (q *Queries) ListEndedTerminalRecords(ctx context.Context, arg ListEndedTer
 			&i.RelaunchAttempts,
 			&i.RelaunchFirstAt,
 			&i.LostAt,
+			&i.RestartableSet,
 		); err != nil {
 			return nil, err
 		}
@@ -331,6 +335,8 @@ func (q *Queries) ListEndedTerminalRecords(ctx context.Context, arg ListEndedTer
 
 const markTerminalRestartable = `-- name: MarkTerminalRestartable :execrows
 UPDATE terminal_records SET restartable = ?1,
+    launch_json = CASE WHEN (restartable OR ?1) AND json_valid(launch_json)
+        THEN json_set(launch_json, '$.restartable_set', json('true')) ELSE launch_json END,
     relaunch = CASE WHEN ?1 THEN relaunch ELSE 'none' END,
     relaunch_reason = CASE WHEN ?1 THEN relaunch_reason ELSE '' END
 WHERE terminal_id = ?2 AND run = ?3

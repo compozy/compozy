@@ -185,6 +185,7 @@ type Info struct {
 	LastOperatorInputAt time.Time     `json:"-"`
 	Run                 int           `json:"run"`
 	Relaunch            *RelaunchInfo `json:"relaunch,omitzero"`
+	RestartableSet      bool          `json:"-"`
 	Restartable         bool          `json:"restartable"`
 	Ended               *Ended        `json:"ended,omitzero"`
 	ID                  ID            `json:"id"`
