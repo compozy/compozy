@@ -1,9 +1,15 @@
+import { mkdir, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 import type { Locator, Page } from "@playwright/test";
 
-import type { AutomationJob, AutomationTrigger } from "@/systems/automation";
+import type {
+  AutomationDiscardedEvent,
+  AutomationJob,
+  AutomationRun,
+  AutomationTrigger,
+} from "@/systems/automation";
 import type { LoopDefinition } from "@/systems/loops";
 import { openAppWindow } from "../fixtures/os-navigation";
 import { automationOperatorSelectors } from "../fixtures/selectors";
@@ -12,7 +18,8 @@ import { completeOnboardingIfPrompted, ensureProjectWorkspace } from "../fixture
 import { humanizeAgentSlug } from "@compozy/client-core/identity";
 
 // Suite: Automations editor (S3) — the one dialog creates a job or a trigger.
-// Journeys: E2E-001 create steps (schedule), E2E-004 create steps (event) and E2E-005 (Loop entry).
+// Journeys: E2E-001 create steps (schedule), E2E-004 create steps (event), E2E-005 (Loop entry)
+// and the check, the filter and the discarded event of always-on E2E-002.
 
 const automationTaskFixture = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -159,6 +166,131 @@ test("operator creates an event automation with a condition from the one editor"
     scope: "workspace",
   });
   await expect(appPage).toHaveURL(new RegExp(`/automations/triggers/${trigger?.id ?? "missing"}`));
+});
+
+test("always-on E2E-002 operator adds a check and a filter, tests them and runs a discarded event", async ({
+  appPage,
+  runtime,
+}) => {
+  test.setTimeout(180_000);
+  const projectDir = runtime.paths?.workspaceDir;
+  if (!projectDir) throw new Error("Expected a project folder for the file check journey.");
+  const prices = path.join(projectDir, "prices");
+  await mkdir(prices, { recursive: true });
+  await writeFile(path.join(prices, "january.csv"), "sku,price\n1,10\n");
+  await ensureProjectWorkspace(appPage, runtime);
+  await completeOnboardingIfPrompted(automationOperatorSelectors(appPage));
+
+  const win = await openAppWindow(appPage, "Automations", "automations");
+  await openEditor(win, "schedule");
+  const dialog = editor(appPage);
+  await expect(dialog).toBeVisible();
+
+  // A schedule that reads the files first. Only a saved check can be tested.
+  await dialog.getByTestId("automation-name-input").fill("price-report");
+  await dialog.getByTestId("automation-check-file").click();
+  await expect(dialog.getByTestId("automation-editor-status")).toHaveText("Needs a fix");
+  await dialog.getByTestId("automation-check-path").fill("prices/*.csv");
+  await expect(dialog.getByTestId("automation-check-test")).toBeDisabled();
+  await pickAgent(appPage, dialog);
+  await dialog.getByTestId("automation-prompt-input").fill("Review payload deploy for main");
+  await expect(dialog.getByTestId("automation-editor-status")).toHaveText("Ready");
+  await dialog.getByTestId("automation-form-submit").click();
+  await expect(appPage.getByText("Created price-report.")).toBeVisible();
+  await expect(dialog).toBeHidden();
+
+  const check = appPage.getByTestId("automation-rule-check");
+  await expect(check).toContainText("prices/*.csv");
+  // A second test still says "first check", because a test saves nothing.
+  for (const label of ["first test", "second test"]) {
+    const answer = appPage.waitForResponse(response =>
+      new URL(response.url()).pathname.endsWith("/precheck/test")
+    );
+    await check.getByTestId("automation-check-test").click();
+    expect(await (await answer).json(), label).toMatchObject({ result: "baseline" });
+    await expect(check.getByTestId("automation-check-test-result"), label).toContainText(
+      "This is the first check."
+    );
+  }
+  const { jobs } = await runtime.requestJSON<{ jobs: AutomationJob[] }>("/api/automation/jobs");
+  const job = jobs.find(item => item.name === "price-report");
+  expect(job?.precheck).toMatchObject({ kind: "file", with: { path: "prices/*.csv" } });
+  const jobRuns = await runtime.requestJSON<{ runs: AutomationRun[] }>(
+    `/api/automation/jobs/${job?.id ?? "missing"}/runs`
+  );
+  expect(jobRuns.runs).toEqual([]);
+
+  // A trigger on the same files that keeps only the removed ones.
+  await appPage.goto(runtime.url("/automations?create=1&start=event"), {
+    waitUntil: "domcontentloaded",
+  });
+  await expect(dialog).toBeVisible();
+  await dialog.getByTestId("automation-name-input").fill("removed-prices");
+  await dialog.getByTestId("automation-ready-trigger-file.changed").click();
+  await dialog.getByTestId("automation-trigger-path").fill("prices/*.csv");
+  const sample = dialog.getByTestId("automation-filter-sample-result");
+  await expect(sample).toHaveText("Would start");
+  await dialog.getByTestId("automation-rule-add").click();
+  await dialog.getByTestId("automation-rule-field-0").selectOption("change");
+  await dialog.getByTestId("automation-rule-operator-0").selectOption("equals");
+  await dialog.getByTestId("automation-rule-value-0").selectOption("deleted");
+  await expect(sample).toHaveText("Would not start");
+  await pickAgent(appPage, dialog);
+  await dialog.getByTestId("automation-prompt-input").fill("Review payload deploy for main");
+  await expect(dialog.getByTestId("automation-editor-status")).toHaveText("Ready");
+  await dialog.getByTestId("automation-form-submit").click();
+  await expect(appPage.getByText("Created removed-prices.")).toBeVisible();
+
+  const { triggers } = await runtime.requestJSON<{ triggers: AutomationTrigger[] }>(
+    "/api/automation/triggers"
+  );
+  const trigger = triggers.find(item => item.name === "removed-prices");
+  expect(trigger).toMatchObject({
+    template_id: "file.changed",
+    template_config: { path: "prices/*.csv", every: "1m" },
+    filter_rules: [{ field: "change", op: "equals", value: ["deleted"] }],
+  });
+  const triggerPath = `/api/automation/triggers/${trigger?.id ?? "missing"}`;
+  await runtime.requestJSON(`${triggerPath}?profile=default`, {
+    method: "PATCH",
+    body: JSON.stringify({ template_config: { path: "prices/*.csv", every: "1s" } }),
+  });
+
+  // The first look saves how things are now, so a new file counts only after it.
+  let written = 0;
+  const discarded = async () => {
+    const payload = await runtime.requestJSON<{ events: AutomationDiscardedEvent[] }>(
+      `${triggerPath}/discarded`
+    );
+    if (payload.events.length === 0) {
+      written += 1;
+      await writeFile(path.join(prices, `new-${written}.csv`), "sku,price\n");
+    }
+    return payload.events;
+  };
+  await expect
+    .poll(async () => (await discarded()).length, { intervals: [3_000], timeout: 75_000 })
+    .toBeGreaterThan(0);
+  const event = (await discarded()).at(-1);
+  if (!event) throw new Error("Expected a discarded event.");
+
+  await appPage.goto(runtime.url(`/automations/triggers/${trigger?.id ?? "missing"}`), {
+    waitUntil: "domcontentloaded",
+  });
+  const row = appPage.getByTestId(`automation-discarded-${event.id}`);
+  await expect(row).toContainText("Did not match:");
+  await row.getByTestId(`automation-discarded-run-${event.id}`).click();
+  await expect(row.getByTestId(`automation-discarded-open-${event.id}`)).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(row.getByTestId(`automation-discarded-run-${event.id}`)).toHaveCount(0);
+  // A second request gives the same run.
+  const replay = (await discarded()).find(item => item.id === event.id);
+  const again = await runtime.requestJSON<{ run: AutomationRun }>(
+    `/api/automation/discarded/${event.id}/run?profile=default`,
+    { method: "POST" }
+  );
+  expect(again.run.id).toBe(replay?.replay_run_id);
 });
 
 const eventLoopName = "automate-on-event-e2e";
