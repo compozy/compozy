@@ -16,6 +16,7 @@ var ErrRunActive = errors.New(
 )
 
 func (m *Manager) reconcileRuns(ctx context.Context) error {
+	m.pendingLinked = nil
 	for _, status := range []RunStatus{RunScheduled, RunRunning} {
 		runs, err := m.store.ListRuns(ctx, RunQuery{
 			Status: status, AllWorkspaces: true, ReadScope: store.ReadScope{AllProfiles: true},
@@ -47,6 +48,10 @@ func (m *Manager) reconcileRuns(ctx context.Context) error {
 					scheduledRunID(run.JobID, *state.LastScheduledAt) == run.ID {
 					continue
 				}
+			}
+			if revision, _ := run.Metadata[actionRevisionKey].(string); revision != "" && !isActRun(run) {
+				m.pendingLinked = append(m.pendingLinked, run)
+				continue
 			}
 			if isActRun(run) {
 				// Recovery needs the projected definitions and the session restart checkpoint.

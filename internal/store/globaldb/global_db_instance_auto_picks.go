@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
+	automation "github.com/compozy/compozy/internal/automation/model"
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
@@ -77,6 +78,9 @@ func autoPickFinishedReport(
 	exec globalSQLExecutor,
 	req *heartbeat.FinishRequest,
 ) ([]agentinstance.Pick, error) {
+	if req.Schedule != nil && req.Schedule.ActionID != "" {
+		return pickLinkedAction(ctx, exec, req)
+	}
 	if !canAutoPickReport(req) {
 		return nil, nil
 	}
@@ -96,12 +100,41 @@ func autoPickFinishedReport(
 	if err != nil {
 		return nil, err
 	}
-	proposals, err := pickProposals([]byte(report.Payload), actionSnapshots(req.Actions))
+	since := store.FormatTimestamp(req.Now.Add(-24 * time.Hour))
+	count, err := q.CountAutoPicks(ctx, sqlcgen.CountAutoPicksParams{InstanceID: req.InstanceID, PickedAt: since})
 	if err != nil {
 		return nil, err
 	}
-	since := store.FormatTimestamp(req.Now.Add(-24 * time.Hour))
-	count, err := q.CountAutoPicks(ctx, sqlcgen.CountAutoPicksParams{InstanceID: req.InstanceID, PickedAt: since})
+	if ok, err := validPickSchedule(ctx, q, instance, req); !ok || err != nil {
+		return nil, err
+	}
+	return queueAutoPicks(ctx, exec, req, &instance, &report, approvedDigest, count)
+}
+
+func validPickSchedule(ctx context.Context, q *sqlcgen.Queries, instance sqlcgen.AgentInstance,
+	req *heartbeat.FinishRequest) (bool, error) {
+	if req.Schedule != nil {
+		job, err := currentPickJob(ctx, q, instance, req.Schedule.JobID, req.Now)
+		if err != nil {
+			return false, err
+		}
+		if job == nil || job.ActionID != "" {
+			return false, nil
+		}
+		revision := automation.ScheduleRevision(job, nil)
+		if req.Schedule.Revision != "" && req.Schedule.Revision != revision {
+			return false, nil
+		}
+		req.Schedule.Revision = revision
+	}
+	return true, nil
+}
+
+func queueAutoPicks(ctx context.Context, exec globalSQLExecutor, req *heartbeat.FinishRequest,
+	instance *sqlcgen.AgentInstance, report *sqlcgen.AgentInstanceReport, approvedDigest string, count int64,
+) ([]agentinstance.Pick, error) {
+	q := sqlcgen.New(exec)
+	proposals, err := pickProposals([]byte(report.Payload), actionSnapshots(req.Actions))
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +152,7 @@ func autoPickFinishedReport(
 			slices.ContainsFunc(p.ItemKeys, func(key string) bool { return !req.DigestItemKeys[key] }) {
 			continue
 		}
-		skip := autoPickSkip(req, approvedDigest, instance, count)
+		skip := autoPickSkip(req, approvedDigest, *instance, count)
 		if skip != "" {
 			stored[index]["auto_accept_skip"], err = json.Marshal(skip)
 			if err != nil {
@@ -131,6 +164,7 @@ func autoPickFinishedReport(
 			ctx,
 			exec,
 			agentinstance.PickRequest{
+				Schedule: req.Schedule, AuthorityDigest: req.AuthorityDigest,
 				InstanceID:    req.InstanceID,
 				ReportID:      report.ID,
 				Actor:         pickActorAutoAccept,
@@ -216,6 +250,9 @@ func saveAutoPickDecisions(ctx context.Context, q *sqlcgen.Queries, reportID str
 }
 
 func canAutoPickReport(req *heartbeat.FinishRequest) bool {
-	return !req.Preview && (!req.Scheduled || req.DeliveryMode == heartbeat.CheckModeScheduled) &&
-		req.Result == instanceWakeReportedResult && req.Report != nil && req.Report.Kind == instanceReportProposal
+	return !req.ObservedReadFailure && len(req.UnsatisfiedReads) == 0 &&
+		req.ReadStatus != heartbeat.ReasonIncompleteRead && req.ReadStatus != string(heartbeat.WakeResultFailed) &&
+		!req.Preview && (!req.Scheduled || req.DeliveryMode == heartbeat.CheckModeScheduled) &&
+		req.Result == instanceWakeReportedResult && req.Report != nil &&
+		req.Report.Kind == instanceReportProposal
 }

@@ -32,7 +32,7 @@ func (m *Manager) updateJobAuthor(ctx context.Context, current Job, job *Job) er
 	}
 	if bytes.Equal(before, after) {
 		job.GrantCeiling = updatedGrant(ctx, ceiling, false)
-		if job.DeliveryMode == DeliveryModeAct || job.ActionID != "" {
+		if job.DeliveryMode == DeliveryModeAct || job.TargetKind.Normalize() == TargetKindAgentInstance {
 			job.GrantCeiling = ceiling
 		}
 		return nil

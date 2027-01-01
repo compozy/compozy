@@ -315,7 +315,8 @@ type UpdateJobRequest struct {
 // HasChanges reports whether the patch includes any mutable field.
 func (r UpdateJobRequest) HasChanges() bool {
 	return r.Precheck != nil || r.ClearPrecheck ||
-		r.TargetInstanceScope != nil || r.ExpiresAt != nil || r.ClearExpiresAt || r.ActionID != nil || r.DeliveryMode != nil ||
+		r.TargetInstanceScope != nil || r.ExpiresAt != nil || r.ClearExpiresAt ||
+		r.ActionID != nil || r.DeliveryMode != nil ||
 		r.RequiredReads != nil || r.RespectQuietWindow != nil ||
 		r.Name != nil ||
 		r.Prompt != nil ||

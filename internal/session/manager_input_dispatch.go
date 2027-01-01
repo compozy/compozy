@@ -331,6 +331,9 @@ func (m *Manager) handleQueuedInputDispatchError(
 	// Batched entries never started: they return to the queue whatever failed, and a follower that
 	// fails on its own is retried as the next head and settled there.
 	m.releaseQueuedInputBatch(session, target, entry.batch)
+	if m.handleAutoPickError(session, target, &entry, cause) {
+		return
+	}
 	if m.deferActInput(session, target, &entry, cause) {
 		return
 	}

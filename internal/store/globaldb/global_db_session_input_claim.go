@@ -83,8 +83,12 @@ func (g *SessionRepo) claimNextSessionInput(
 				return admissionErr
 			}
 			if !allowed {
-				// Commit the pause, but preserve the queue head, generation and
-				// admission receipt untouched for an operator-authorized retry.
+				// An automatic action needs a new decision after a spending refusal.
+				if claimed.OwnerKind == store.SessionInputOwnerSynthetic {
+					if err := refuseQueuedPick(ctx, queries, claimed.ID, "limit", now); err != nil {
+						return err
+					}
+				}
 				entry.PausedInstance = trip
 				return nil
 			}

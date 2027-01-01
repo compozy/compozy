@@ -785,7 +785,10 @@ Invalid evidence cannot trigger automatic selection or consume its quota.
 Until v0.10.0, the daemon reads older replies without `kind`, `fact` and `next_step` and logs a warning.
 It uses the first sentence of `body` as the fact. A recognized action implies `act`. Other replies need verification.
 
-[Scheduled checks](/docs/automation/schedules) in `check` mode can use approved `allow_writes` and `auto_accept` actions.
+[Scheduled checks](/docs/automation/schedules) without `action_id` keep approved writes and `auto_accept` actions in `check` mode.
+With `action_id`, triage can only read and propose the linked action.
+Before each automatic turn, the daemon checks the approval, action, agent, schedule and limits again.
+A refusal cancels the queue entry and creates a report. Each entry keeps its position in the 24-hour limit.
 The `report_always` mode and `--read-preview` permit only reads and never select proposals automatically.
 [Events and webhooks](/docs/automation/events) can request checks. They cannot start a scheduled `act` turn.
 

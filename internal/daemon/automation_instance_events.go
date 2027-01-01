@@ -83,7 +83,7 @@ func (s *automationInstanceEvents) checkUnavailableReason(
 
 func (s *automationInstanceEvents) ResolveAction(
 	ctx context.Context,
-	job automationpkg.Job,
+	job *automationpkg.Job,
 ) (agentinstance.ActionSnapshot, error) {
 	policy, err := s.targetPolicy(ctx, automationpkg.InstanceTarget{
 		ProfileID: job.ProfileID, WorkspaceID: job.WorkspaceID, AgentName: job.AgentName,

@@ -327,21 +327,22 @@ type SchedulerState struct {
 // SchedulerClaim reserves one scheduled fire after the durable cursor has
 // been advanced.
 type SchedulerClaim struct {
-	ActRevision         string
-	WorkspaceID         string
-	ProfileID           string
-	JobID               string
-	RunID               string
-	FireID              string
-	ScheduledAt         time.Time
-	NextRunAt           *time.Time
-	ClaimedAt           time.Time
-	ScheduleHash        string
-	CatchUpPolicy       SchedulerCatchUpPolicy
-	MisfireGraceSeconds int
-	CatchUp             bool
-	Misfire             bool
-	SkipReason          SchedulerSkipReason
+	ActionID, ActionRevision string
+	ActRevision              string
+	WorkspaceID              string
+	ProfileID                string
+	JobID                    string
+	RunID                    string
+	FireID                   string
+	ScheduledAt              time.Time
+	NextRunAt                *time.Time
+	ClaimedAt                time.Time
+	ScheduleHash             string
+	CatchUpPolicy            SchedulerCatchUpPolicy
+	MisfireGraceSeconds      int
+	CatchUp                  bool
+	Misfire                  bool
+	SkipReason               SchedulerSkipReason
 }
 
 // SchedulerClaimResult reports the state and pre-created run for one claimed

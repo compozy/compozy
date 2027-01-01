@@ -59,6 +59,8 @@ CREATE TABLE automation_jobs (
 		author_words_json TEXT NOT NULL DEFAULT '' CHECK (author_words_json = '' OR json_valid(author_words_json)),
 		author_instance_id TEXT NOT NULL DEFAULT '',
         precheck_json TEXT NOT NULL DEFAULT 'null' CHECK (json_valid(precheck_json)),
+        action_id TEXT NOT NULL DEFAULT '',
+        action_linked_by TEXT NOT NULL DEFAULT '',
 		CHECK (delivery_mode <> 'act' OR (
 			authored_by <> '' AND author_words_json <> '' AND (authored_by <> 'agent' OR author_level <> '')
 		)),

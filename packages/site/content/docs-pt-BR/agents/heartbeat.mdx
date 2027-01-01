@@ -533,7 +533,10 @@ Evidências inválidas não permitem seleção automática nem consomem a cota.
 Até a v0.10.0, o daemon aceita respostas antigas sem `kind`, `fact` e `next_step` e registra um aviso.
 Ele usa a primeira frase de `body` como fato. Uma ação reconhecida implica `act`. As demais respostas exigem verificação.
 
-[Verificações agendadas](/docs/automation/schedules) em modo `check` podem usar `allow_writes` e ações com `auto_accept` após aprovação.
+[Verificações agendadas](/docs/automation/schedules) sem `action_id` mantêm as gravações aprovadas e as ações com `auto_accept` no modo `check`.
+Com `action_id`, a triagem só lê e pode propor apenas a ação vinculada.
+Antes de cada turno automático, o daemon verifica a aprovação, a ação, o agente, o agendamento e os limites.
+Uma recusa cancela o item da fila e gera um relatório. Cada item mantém sua posição no limite de 24 horas.
 O modo `report_always` e `--read-preview` só permitem leituras e nunca selecionam propostas automaticamente.
 [Eventos e webhooks](/docs/automation/events) podem solicitar verificações. Eles não podem iniciar um turno agendado `act`.
 

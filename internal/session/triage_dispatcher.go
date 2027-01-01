@@ -343,7 +343,7 @@ func triagePrompt(
 		writes = "Use only read tools. You may return a summary object with title and body instead of proposals. "
 	} else if target.Scheduled != nil {
 		task = "Perform a scheduled check. "
-		if target.Scheduled.DeliveryMode == heartbeat.CheckModeScheduled {
+		if target.Scheduled.DeliveryMode == heartbeat.CheckModeScheduled && target.Scheduled.ActionID == "" {
 			writes = "Use only approved write selectors for this task. Propose all other writes for operator review. "
 		} else {
 			writes = "Use only read tools. Propose all writes for operator review. "
@@ -449,6 +449,10 @@ func (d *TriageDispatcher) checkInGuidance(ctx context.Context, target *heartbea
 		if hash != "" && approved == hash {
 			selectors = target.Policy.Frontmatter.CheckIns.AllowWrites
 			actions = target.Policy.Frontmatter.Actions
+			if target.Scheduled != nil && target.Scheduled.ActionID != "" {
+				selectors = nil
+				actions = linkedGuidance(actions, target.Scheduled.ActionID)
+			}
 		}
 	}
 	data, err := json.Marshal(actions)

@@ -153,6 +153,13 @@ Use `compozy__automation_jobs_create` with an explicit mode.
 ```
 
 Use `compozy__automation_jobs_update` with `{"job_id":"job_1","delivery_mode":"check"}` to switch to triage.
+
+For one action, set `action_id` on a Check schedule for an always-on agent.
+Use an approved action from `HEARTBEAT.md`. Triage can only read and propose that action.
+An agent, package or file can link only an action with `auto_accept: true` for automatic execution.
+Only the operator can link an approved action for automatic execution without that flag.
+The daemon sets `action_linked_by`. Omit `action_id` to keep the link. Send an empty string to remove it.
+Read `action_state` and `action_reason` in run metadata. A refusal after queue admission also creates a report.
 Required reads apply in all modes.
 
 - `act` uses normal session permissions in the main session or a restricted child under lower author limits.

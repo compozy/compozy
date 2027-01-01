@@ -61,7 +61,8 @@ func IsJobExpired(job Job, now time.Time) bool {
 
 func (j Job) ValidateActionLink() error {
 	if j.ActionID != "" && (j.Schedule == nil || *j.Schedule == (ScheduleSpec{}) ||
-		j.TargetKind.Normalize() != TargetKindAgentInstance || j.EffectiveDeliveryMode() != deliveryModeCheck || j.LoopTarget != nil) {
+		j.TargetKind.Normalize() != TargetKindAgentInstance ||
+		j.EffectiveDeliveryMode() != deliveryModeCheck || j.LoopTarget != nil) {
 		return ErrActionNeedsCheckMode
 	}
 	return nil

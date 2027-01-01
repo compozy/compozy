@@ -198,6 +198,7 @@ func managerDispatcherOptions(options *managerOptions) []DispatcherOption {
 // status into one daemon-owned automation subsystem.
 type Manager struct {
 	actWaiters        sync.Map // run ID to chan struct{} for manual calls with a deadline.
+	pendingLinked     []Run
 	pendingActs       []string
 	store             Store
 	sessions          SessionManager

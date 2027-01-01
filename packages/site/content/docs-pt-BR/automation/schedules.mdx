@@ -127,6 +127,16 @@ Escolha `--delivery-mode` para agendamentos com `agent_instance`. No app, seleci
 | `check`         | **Verificar em silêncio**      | Informa só o que encontrar. A verificação pode usar gravações aprovadas e ações aprovadas com aceitação automática. |
 | `report_always` | **Sempre enviar um relatório** | Envia um resumo somente leitura mesmo sem resultados. A verificação não seleciona ações automaticamente.            |
 
+Para vincular uma ação aprovada do `HEARTBEAT.md`, use `--delivery-mode check --action label-new-bugs`.
+Na API e nas ferramentas, use `"action_id": "label-new-bugs"`. Só agendamentos de agentes sempre ativos aceitam esse campo.
+O PATCH preserva o vínculo quando você omite o campo. Use `"action_id": ""` ou `--action ""` para removê-lo.
+
+A triagem só lê. Cada ocorrência pode executar a ação uma vez.
+Se o operador criar o vínculo, a ação dispensa `auto_accept` nesse agendamento.
+Vínculos de agentes, pacotes e arquivos exigem `auto_accept: true`. O daemon registra a origem em `action_linked_by`.
+O histórico mostra `action_state` (`queued`, `skipped` ou `refused`) e `action_reason` nos metadados.
+Uma ação inexistente gera `action_not_found`. Um destino ou modo incompatível gera `action_needs_check_mode`.
+
 Se você omitir o modo na criação, o CompozyOS usa `check` e avisa. O padrão muda para `act` na v0.10.0.
 Defina o modo em `config.toml`, scripts, chamadas de API e ferramentas de agente para manter o comportamento desejado.
 

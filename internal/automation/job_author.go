@@ -42,25 +42,8 @@ func (m *Manager) setJobAuthor(ctx context.Context, job *Job, previous *Job) err
 	job.AuthoredBy, job.AuthorLevel, job.AuthorWordsJSON, job.Warning = "", "", "", ""
 	job.AuthorInstanceID = ""
 	origin := workspaceaccess.OriginFromContext(ctx)
-	job.ActionLinkedBy = ""
-	if job.ActionID != "" {
-		if err := m.validateAction(ctx, *job); err != nil {
-			return err
-		}
-		switch {
-		case job.Source == JobSourceConfig || job.Source == JobSourcePackage:
-			job.ActionLinkedBy = string(job.Source)
-		case origin.Kind == workspaceaccess.ActorHuman:
-			job.ActionLinkedBy = jobAuthorOperator
-		case origin.Kind == workspaceaccess.ActorExtension || origin.Kind == workspaceaccess.ActorApp:
-			job.ActionLinkedBy = "package"
-		default:
-			job.ActionLinkedBy = "agent"
-		}
-		// Only an explicit link gives consent. A different caller who edits the schedule cannot inherit it.
-		if previous != nil && previous.ActionID == job.ActionID && origin.Kind == workspaceaccess.ActorHuman {
-			job.ActionLinkedBy = previous.ActionLinkedBy
-		}
+	if err := m.setActionAuthor(ctx, job, previous, origin); err != nil {
+		return err
 	}
 	if job.DeliveryMode != DeliveryModeAct && ((!newInstruction && prior == "") ||
 		origin.Kind != workspaceaccess.ActorHuman ||
@@ -130,4 +113,28 @@ func (m *Manager) operatorInstruction(origin workspaceaccess.Origin) (string, st
 		return active.CurrentOperatorInstruction(), ""
 	}
 	return active.CurrentOperatorInstruction(), info.InstanceID
+}
+
+func (m *Manager) setActionAuthor(ctx context.Context, job, previous *Job, origin workspaceaccess.Origin) error {
+	job.ActionLinkedBy = ""
+	if job.ActionID != "" {
+		if err := m.validateAction(ctx, job); err != nil {
+			return err
+		}
+		switch {
+		case job.Source == JobSourceConfig || job.Source == JobSourcePackage:
+			job.ActionLinkedBy = string(job.Source)
+		case origin.Kind == workspaceaccess.ActorHuman:
+			job.ActionLinkedBy = jobAuthorOperator
+		case origin.Kind == workspaceaccess.ActorExtension || origin.Kind == workspaceaccess.ActorApp:
+			job.ActionLinkedBy = "package"
+		default:
+			job.ActionLinkedBy = "agent"
+		}
+		// Only an explicit link gives consent. A different caller who edits the schedule cannot inherit it.
+		if previous != nil && previous.ActionID == job.ActionID && origin.Kind == workspaceaccess.ActorHuman {
+			job.ActionLinkedBy = previous.ActionLinkedBy
+		}
+	}
+	return nil
 }

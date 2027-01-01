@@ -3,6 +3,8 @@ package cli
 import (
 	"fmt"
 
+	"github.com/compozy/compozy/internal/automation/model"
+
 	"github.com/spf13/cobra"
 )
 
@@ -40,8 +42,21 @@ func newAutomationTriggersCreateCommand(deps commandDeps) *cobra.Command {
 			return writeCommandOutput(cmd, automationTriggerBundle(created))
 		},
 	}
+	bindTriggerActionError(cmd)
 	bindAutomationTriggerCreateFlags(cmd, deps, &input)
 	return cmd
+}
+
+// Return the same validation code as HTTP when a caller uses the schedule flag on a trigger.
+func bindTriggerActionError(cmd *cobra.Command) {
+	action := cmd.Flags().String("action", "", "")
+	cmd.Flags().Lookup("action").Hidden = true
+	cmd.PreRunE = func(*cobra.Command, []string) error {
+		if *action != "" {
+			return withCommandExitCode(2, model.ErrActionNeedsCheckMode)
+		}
+		return nil
+	}
 }
 
 func bindAutomationTriggerCreateFlags(
@@ -151,6 +166,7 @@ func newAutomationTriggersUpdateCommand(deps commandDeps) *cobra.Command {
 			return writeCommandOutput(cmd, automationTriggerBundle(updated))
 		},
 	}
+	bindTriggerActionError(cmd)
 	cmd.Flags().StringVar(&name, automationNameKey, "", "Update the trigger name")
 	cmd.Flags().StringVar(&prompt, automationPromptKey, "", "Update the prompt template body")
 	cmd.Flags().StringVar(&eventRaw, automationEventKey, "", automationTriggerEventHelp)

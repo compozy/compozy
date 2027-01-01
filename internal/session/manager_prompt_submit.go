@@ -176,6 +176,9 @@ func (m *Manager) dispatchReservedPromptRequest(
 	if err := m.admitDeliveryCorrection(ctx, &req); err != nil {
 		return nil, err
 	}
+	if err := m.admitAutoPick(ctx, &req); err != nil {
+		return nil, err
+	}
 	if err := m.admitAutomationAct(ctx, &req); err != nil {
 		return nil, err
 	}
