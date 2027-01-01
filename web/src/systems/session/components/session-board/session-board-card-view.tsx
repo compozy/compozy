@@ -1,3 +1,4 @@
+import { isAlwaysOnSession } from "@compozy/client-core/always-on";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_board";
 import { useLocale } from "@compozy/i18n/react";
@@ -5,7 +6,6 @@ import { SessionBoardCardRollupMark } from "./session-board-card-rollup-mark";
 import { SessionBoardCardTitle } from "./session-board-card-title";
 import { SessionBoardAlwaysOnCardView } from "./session-board-always-on-card-view";
 import { sessionBoardCardSurfaceClassName } from "./session-board-card-surface";
-import { isAlwaysOnSession } from "../../lib/always-on-session-view";
 import { useContext, type ComponentProps, type MouseEvent, type ReactNode } from "react";
 import {
   ArrowRightLeft,

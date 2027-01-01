@@ -1,3 +1,4 @@
+import type { SessionInstanceSummaryPayload } from "@compozy/client-core/always-on";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_board";
 import { useLocale } from "@compozy/i18n/react";
@@ -15,10 +16,9 @@ import { ComputerMetaLabel } from "@/systems/computers/components/computer-chip"
 
 import {
   alwaysOnBoardStatusPill,
-  alwaysOnRowSummary,
   type AlwaysOnBoardStatusView,
+  alwaysOnRowSummary,
   type AlwaysOnRowSummaryView,
-  type SessionInstanceSummaryPayload,
 } from "../../lib/always-on-session-view";
 import { sessionBoardCardRollup } from "../../lib/session-board-card";
 import { getSessionDisplayTitle } from "../../lib/session-display-title";

@@ -1,3 +1,4 @@
+import { isArchivedAlwaysOnSession } from "@compozy/client-core/always-on";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import {
@@ -20,7 +21,6 @@ import {
 import { tidyMenuTree, type MenuTreeNode } from "@compozy/ui";
 
 import { canMarkSeen, familyNeedsYou } from "./session-seen";
-import { isArchivedAlwaysOnSession } from "./always-on-session-view";
 import { isSessionLabelOwner } from "./session-labels-model";
 import type { SessionMenuInput, SessionRowLayoutMenu } from "./session-menu-tree";
 import { sessionRowBusy } from "./session-row-busy";

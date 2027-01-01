@@ -4,13 +4,13 @@
 // agent` when archived) and NEVER expose raw `Stop`, `Fork`, `Move to Later`, `Archive session`,
 // `Delete session`, or lineage/computer moves.
 // Owning layer: lib (systems/session/lib).
+import type { SessionInstanceSummaryPayload } from "@compozy/client-core/always-on";
 import { describe, expect, it, vi } from "vitest";
 
 import type { MenuTreeNode } from "@compozy/ui";
 
 import { primarySessionFixture } from "../../mocks/fixtures";
 import type { SessionPayload } from "../../types";
-import type { SessionInstanceSummaryPayload } from "../always-on-session-view";
 import { sessionMenuTree, type SessionMenuInput } from "../session-menu-tree";
 
 function flattenIds(nodes: readonly MenuTreeNode[]): string[] {

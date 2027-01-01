@@ -45,6 +45,7 @@ const PAYLOAD_FIELDS = [
   "attention_acknowledged",
   "annotated",
   "attention_changed_at",
+  "pending_credential_count",
   "supervision",
   "failure",
   "lineage",

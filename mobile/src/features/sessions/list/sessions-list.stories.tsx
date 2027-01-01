@@ -6,6 +6,7 @@ import { useState } from "react";
 import { View } from "react-native";
 
 import { SearchField } from "@/components/ui";
+import { fixtureAlwaysOnSessions } from "@/data/fixture-always-on";
 import { fixtureLabelCatalog } from "@/data/fixture-session-details";
 import {
   fixtureHomeSessions,
@@ -22,6 +23,7 @@ import { TabScreenFrame } from "@/gallery/screen-frames";
 
 import { filterGroups } from "./session-filter-options";
 import {
+  ALL_PROFILES,
   NO_FILTER,
   filteredComputers,
   matchFilter,
@@ -68,6 +70,19 @@ const studioWith = (id: string, change: Partial<SessionSummary>): ComputerSessio
   ),
 });
 
+const withAgents: ComputerSessions = {
+  ...studio,
+  sessions: [...fixtureAlwaysOnSessions, ...fixtureStudioSessions],
+};
+const studioVersion = (version: string): ComputerSessions => ({
+  ...withAgents,
+  computer: {
+    ...studio.computer,
+    computer: { ...studio.computer.computer, version },
+  },
+});
+const PLATFORM_GROUP = `${studio.computer.computer.id}/project:is:platform`;
+
 const REPLAY = `${studio.computer.computer.id}:ses_replay`;
 
 const LONG_TITLE =
@@ -91,6 +106,7 @@ function SessionsScreen(initial: SessionsListProps) {
   const [filter, setFilter] = useState(initial.filter ?? NO_FILTER);
   const [search, setSearch] = useState(initial.search ?? "");
   const [view, setView] = useState(initial.view ?? DEFAULT_VIEW);
+  const [shelf, setShelf] = useState(initial.shelf ?? false);
   const [folds, setFolds] = useState(initial.folds ?? foldsAt(view.folds));
   const computers = state.status === "ready" ? state.computers : [];
   const blocked =
@@ -113,6 +129,8 @@ function SessionsScreen(initial: SessionsListProps) {
             setView({ ...view, ...change });
             if (change.folds) setFolds(foldsAt(change.folds));
           }}
+          shelf={shelf}
+          onShelfChange={setShelf}
           onNewSession={noop}
         />
       }
@@ -133,6 +151,8 @@ function SessionsScreen(initial: SessionsListProps) {
         search={search}
         view={view}
         folds={folds}
+        shelf={shelf}
+        onShelfChange={setShelf}
         onFilterChange={setFilter}
         onFoldsChange={setFolds}
       />
@@ -223,6 +243,47 @@ export const ManyChildren: Story = {
       ],
     }),
   },
+};
+
+/** Each agent keeps its row: its name, its state, and what waits for the user. */
+export const AlwaysOnInline: Story = { args: { state: ready(withAgents, home) } };
+
+/** The agents of each group as faces above its sessions. */
+export const AlwaysOnStrip: Story = {
+  args: { state: ready(withAgents, home), view: { ...DEFAULT_VIEW, alwaysOn: "strip" } },
+};
+
+/** A drawer in each group, closed until the user opens it. The first one is open here. */
+export const AlwaysOnDrawer: Story = {
+  args: {
+    state: ready(withAgents, home),
+    view: { ...DEFAULT_VIEW, alwaysOn: "drawer" },
+    folds: toggleFold(DEFAULT_FOLDS, `${PLATFORM_GROUP}/always-on`, false),
+  },
+};
+
+/** Only the always-on agents. */
+export const AlwaysOnShelf: Story = { args: { state: ready(withAgents, home), shelf: true } };
+
+/** This computer cannot list its agents, so the shelf names it. */
+export const AlwaysOnShelfOnOlderRelease: Story = {
+  args: { state: ready(studioVersion("0.8.5")), shelf: true },
+};
+
+/** Every profile, and a row that names another one. */
+export const AllProfiles: Story = {
+  args: {
+    state: ready({
+      ...studioWith("ses_checkout", { profile_name: "design" }),
+      profiles: ["default", "design"],
+    }),
+    filter: toggleFilter(NO_FILTER, "profile", ALL_PROFILES),
+  },
+};
+
+/** The default profile is empty, and the list says where the sessions are. */
+export const OnlyOtherProfiles: Story = {
+  args: { state: ready({ ...studio, sessions: [], profiles: ["design"] }) },
 };
 
 export const LongText: Story = {

@@ -5,10 +5,11 @@ import { labelKey } from "./session-label-groups";
 import {
   NO_LABEL,
   UNGROUPED,
+  chosenProfile,
   facetChoice,
-  filterCount,
   filteredComputers,
   isLabelFacet,
+  narrows,
   usedFacets,
   type FacetChoice,
   type FilterFacet,
@@ -126,8 +127,8 @@ export function searchReads(
   order: ThreadOrder
 ): SearchRead[] {
   const text = search.trim();
-  const onComputer = facetChoice(filter, "computer").values.length > 0 ? 1 : 0;
-  if (!text && filterCount(filter) === onComputer) return [];
+  if (!text && !filter.automation && !narrows(filter)) return [];
+  const profile = chosenProfile(filter);
   // These reads also find sessions that the list itself leaves out.
   const wider = text !== "" || filter.automation || facetChoice(filter, "type").values.length > 0;
   return filteredComputers(computers, filter).flatMap(entry => {
@@ -135,6 +136,6 @@ export function searchReads(
     const query = queryOn(entry, filter, text);
     if (!query) return [];
     const { id } = entry.computer.computer;
-    return [{ computerId: id, order: listOrderOn(entry.labelCatalog, order), query }];
+    return [{ computerId: id, profile, order: listOrderOn(entry.labelCatalog, order), query }];
   });
 }

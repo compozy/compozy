@@ -1,6 +1,7 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/mobile_list";
 import { useLocale } from "@compozy/i18n/react";
+import Bot from "lucide-react-native/icons/bot";
 import CloudOff from "lucide-react-native/icons/cloud-off";
 import MessagesSquare from "lucide-react-native/icons/messages-square";
 import Monitor from "lucide-react-native/icons/monitor";
@@ -12,12 +13,16 @@ import type { ComputerSnapshot } from "@/data/types";
 
 import { presentComputerStatus } from "../../computers/computer-status";
 import {
+  ALL_PROFILES,
+  chosenProfile,
   facetChoice,
   filterCount,
   filteredComputers,
+  toggleFilter,
   type SessionListFilter,
 } from "./session-list-filter";
 import { staleLabelOf, type ComputerSessions, type SessionsListState } from "./session-list-model";
+import { DEFAULT_PROFILE } from "./session-profiles";
 import { SessionRowSkeleton } from "./session-row";
 
 export interface SessionsEmptyProps {
@@ -26,10 +31,14 @@ export interface SessionsEmptyProps {
   filter: SessionListFilter;
   search: string;
   searching: boolean;
+  /** The list shows only the always-on agents. */
+  shelf?: boolean;
   now: Date;
   refreshing: boolean;
   onRefresh?(): void;
   onClearFilter?(): void;
+  onFilterChange?(filter: SessionListFilter): void;
+  onShelfChange?(shelf: boolean): void;
   onNewSession?(): void;
   onShowComputers?(): void;
 }
@@ -41,10 +50,13 @@ export function SessionsEmpty({
   filter,
   search,
   searching,
+  shelf = false,
   now,
   refreshing,
   onRefresh,
   onClearFilter,
+  onFilterChange,
+  onShelfChange,
   onNewSession,
   onShowComputers,
 }: SessionsEmptyProps) {
@@ -87,8 +99,9 @@ export function SessionsEmpty({
       />
     );
   }
-  // Automation runs only add sessions.
-  const count = filterCount(filter) - Number(filter.automation);
+  const profile = chosenProfile(filter);
+  // Automation runs and "All profiles" only add sessions.
+  const count = filterCount(filter) - Number(filter.automation) - Number(profile === null);
   if (!state.computers.some(entry => entry.live)) {
     return (
       <OfflineSessions
@@ -102,6 +115,14 @@ export function SessionsEmpty({
   const onlyComputer = count === 1 && facetChoice(filter, "computer").values.length > 0;
   if (search.trim() !== "" || (count > 0 && !onlyComputer)) {
     return <NoMatch filtered={count > 0} onClearFilter={onClearFilter} />;
+  }
+  if (shelf) return <NoAgent onShowAll={() => onShelfChange?.(false)} />;
+  const hidden = filteredComputers(state.computers, filter).some(({ profiles = [] }) =>
+    profiles.some(name => name !== DEFAULT_PROFILE)
+  );
+  if (profile === DEFAULT_PROFILE && hidden) {
+    const showAll = () => onFilterChange?.(toggleFilter(filter, "profile", ALL_PROFILES));
+    return <OtherProfiles onShowAll={showAll} />;
   }
   const stale = onlyComputer ? staleComputer(state.computers, filter, now, locale) : null;
   if (stale) return <ComputersEmpty {...stale} onShowComputers={onShowComputers} />;
@@ -192,6 +213,45 @@ function NoMatch({
           label={m.mobile_list_clear_filters({}, { locale })}
           variant="secondary"
           onPress={onClearFilter}
+        />
+      }
+    />
+  );
+}
+
+/** The shelf has no agent on the computers and the profile in view. */
+function NoAgent({ onShowAll }: { onShowAll(): void }) {
+  const locale = useLocale();
+  return (
+    <EmptyState
+      icon={Bot}
+      title={m.mobile_list_no_always_on_agents({}, { locale })}
+      className="flex-1"
+      actions={
+        <Button
+          label={m.mobile_list_show_all_sessions({}, { locale })}
+          variant="secondary"
+          onPress={onShowAll}
+        />
+      }
+    />
+  );
+}
+
+/** Every session belongs to a profile that the list leaves out. */
+function OtherProfiles({ onShowAll }: { onShowAll(): void }) {
+  const locale = useLocale();
+  return (
+    <EmptyState
+      icon={MessagesSquare}
+      title={m.mobile_list_no_default_profile_sessions({}, { locale })}
+      description={m.mobile_list_sessions_in_other_profiles({}, { locale })}
+      className="flex-1"
+      actions={
+        <Button
+          label={m.mobile_list_show_all_profiles({}, { locale })}
+          variant="secondary"
+          onPress={onShowAll}
         />
       }
     />

@@ -14,11 +14,13 @@ import {
   type SharedLabelGroup,
 } from "./session-label-groups";
 import {
+  ALL_PROFILES,
   NO_LABEL,
   UNGROUPED,
   anyModel,
   facetChoice,
   isLabelFacet,
+  isScopeFacet,
   modelOf,
   modelValue,
   parseModelValue,
@@ -32,6 +34,7 @@ import {
   type SessionListFilter,
 } from "./session-list-filter";
 import type { ComputerSessions } from "./session-list-model";
+import { DEFAULT_PROFILE } from "./session-profiles";
 import { projectKey } from "./session-sections";
 
 export interface FilterOption {
@@ -47,7 +50,7 @@ export interface FilterGroup {
   facet: FilterFacet;
   title: string;
   match: FacetMatch;
-  /** One computer at a time has no "is not". */
+  /** A facet with one value at a time has no "is not". */
   negatable: boolean;
   options: FilterOption[];
 }
@@ -81,7 +84,22 @@ function absentOption(
     const name = projectName({ workspace_id: value, workspace_name: value }, locale) ?? value;
     return { value, name };
   }
+  if (facet === "profile") return profileOption(value, locale);
   return facet === "model" ? modelOption(value) : { value, name: value };
+}
+
+const profileOption = (value: string, locale: Locale): FilterOption => ({
+  value,
+  name: value === ALL_PROFILES ? m.mobile_list_all_profiles({}, { locale }) : value,
+});
+
+/** Every profile with a session, when a computer has more than one. "All profiles" comes last. */
+function profileOptions(computers: readonly ComputerSessions[], locale: Locale): FilterOption[] {
+  const names = new Set(computers.flatMap(({ profiles = [] }) => profiles));
+  names.delete(DEFAULT_PROFILE);
+  if (names.size === 0) return [];
+  const others = [...names].sort((left, right) => left.localeCompare(right, locale));
+  return [DEFAULT_PROFILE, ...others, ALL_PROFILES].map(value => profileOption(value, locale));
 }
 
 function modelOption(value: string): FilterOption {
@@ -183,7 +201,7 @@ export function filterGroups(
       .map(value => absentOption(facet, value, title, locale));
     const all = [...options, ...absent];
     if (all.length < (values.length > 0 ? 1 : minimum)) return [];
-    return [{ facet, title, match, negatable: facet !== "computer", options: all }];
+    return [{ facet, title, match, negatable: !isScopeFacet(facet), options: all }];
   };
   const labelGroups = sharedLabelGroups(computers, locale);
   const labels = [...labelGroups, ...absentLabelGroups(labelGroups, filter)].flatMap(
@@ -214,6 +232,12 @@ export function filterGroups(
   const kinds = SESSION_KINDS.map(value => ({ value, name: kindName(value, locale) }));
   return [
     ...group("computer", m.mobile_list_computer({}, { locale }), computerOptions, 2),
+    ...group(
+      "profile",
+      m.mobile_list_profile({}, { locale }),
+      profileOptions(computers, locale),
+      1
+    ),
     ...labels,
     ...group(UNGROUPED, ungroupedTitle, ungrouped, 1),
     ...group("type", m.mobile_list_type({}, { locale }), kinds, 1),

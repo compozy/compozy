@@ -4,7 +4,8 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { useDataSource } from "@/data/data-source-context";
 
 import { useComputers } from "../../computers/use-computers";
-import { useSessionView } from "./session-view-store";
+import { chosenProfile } from "./session-list-filter";
+import { useSessionListPreferences, useSessionView } from "./session-view-store";
 import { sessionsListStoreFor } from "./sessions-list-store";
 
 /**
@@ -24,13 +25,14 @@ export function useSessionsList() {
   const { list, loadingMore } = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const [refreshing, setRefreshing] = useState(false);
 
-  const {
-    view: { sort, labelSort },
-    store: preferences,
-  } = useSessionView();
+  const { store: preferences } = useSessionView();
+  const { view, filter } = useSessionListPreferences();
+  const { sort, labelSort } = view;
+  const profile = chosenProfile(filter);
 
-  // The order goes first, so the first read of a computer already uses it.
+  // The order and the profile go first, so the first read of a computer already uses them.
   useEffect(() => store.setOrder({ sort, labelSort }), [store, sort, labelSort]);
+  useEffect(() => store.setProfile(profile), [store, profile]);
   useEffect(() => {
     // A required app update also empties the snapshots. It says nothing about membership.
     if (!data.computers.appUpdateRequired?.()) preferences.reconcileComputers(computers);

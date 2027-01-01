@@ -1,6 +1,7 @@
 import type { PromptAttachmentRef, PromptSend, SendPromptResult } from "@compozy/client-core";
 
 import { ComputerApiError } from "./api-error";
+import { fixtureAlwaysOnSessions } from "./fixture-always-on";
 import { fixtureImageUri } from "./fixture-image";
 import {
   createFixtureSessionActions,
@@ -110,7 +111,7 @@ export function createFixtureSessionsApi(latencyMs: number): SessionsApi {
     return session;
   }
 
-  for (const session of fixtureStudioSessions) {
+  for (const session of [...fixtureStudioSessions, ...fixtureAlwaysOnSessions]) {
     add(toToday(session, startedAt), [...(fixtureTranscriptsBySession[session.id] ?? [])]);
   }
 
@@ -243,13 +244,15 @@ export function createFixtureSessionsApi(latencyMs: number): SessionsApi {
       queuedInput,
     }),
 
-    async list(computerId, { waiting, pinned } = {}) {
+    async list(computerId, { waiting, pinned, alwaysOn, profile } = {}) {
       await reach(computerId);
       const rows = [...sessions.values()]
         .map(item => item.summary)
         .filter(row => !row.archived_at && !row.later)
         .filter(row => !waiting || row.pending_interactions.length > 0)
-        .filter(row => !pinned || row.pinned_at);
+        .filter(row => !pinned || row.pinned_at)
+        .filter(row => !alwaysOn || row.instance_summary)
+        .filter(row => !profile || row.profile_name === profile);
       // One page holds every fixture session, so the list sorts and filters it on the phone.
       return { sessions: rows, nextCursor: null };
     },

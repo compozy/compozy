@@ -27,6 +27,8 @@ export default function SessionsRoute() {
   const { state: list, computers, refreshing, loadingMore, refresh, loadMore } = useSessionsList();
   useFreshSessionsList();
   const [search, setSearch] = useState("");
+  // The list always opens with every session, as on the desktop.
+  const [shelf, setShelf] = useState(false);
   const { view, filter, folds, setView, setFilter, setFolds } = useSessionListPreferences();
   const run = useSessionActions();
   const computerId = filter.facets.computer?.values[0];
@@ -94,6 +96,8 @@ export default function SessionsRoute() {
               view={view}
               choices={choices}
               onViewChange={setView}
+              shelf={shelf}
+              onShelfChange={setShelf}
               onNewSession={newSession}
             />
           ),
@@ -108,6 +112,8 @@ export default function SessionsRoute() {
         filter={filter}
         search={search}
         searching={found.searching}
+        shelf={shelf}
+        onShelfChange={setShelf}
         now={now}
         refreshing={refreshing}
         loadingMore={loadingMore || found.loadingMore}

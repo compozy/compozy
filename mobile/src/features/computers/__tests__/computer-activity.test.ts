@@ -1,5 +1,6 @@
 import type { Locale } from "@compozy/i18n";
 
+import { fixtureAlwaysOnSessions } from "@/data/fixture-always-on";
 import { fixtureHomeSessions, fixtureStudioSessions } from "@/data/fixture-sessions";
 import { fixtureComputersByStatus } from "@/data/fixtures";
 import type { SessionSummary } from "@/data/sessions";
@@ -34,6 +35,14 @@ describe("computer activity", () => {
     expect(activityOf(studio)).toMatchObject({ working: 3, needsYou: 4 });
     expect(lineOf(studio)).toBe("3 working · 4 need you");
     expect(lineOf({ ...studio, sessions: withBadge("waiting-for-auth") })).toBe("1 needs you");
+  });
+
+  it("Should count the state of an always-on agent as its row shows it, in every profile", () => {
+    const sessions = fixtureAlwaysOnSessions;
+    expect(activityOf({ ...studio, sessions })).toMatchObject({ working: 1, needsYou: 1 });
+    const otherProfiles = withBadge("waiting-for-input");
+    const entry = { ...studio, sessions, otherProfiles };
+    expect(activityOf(entry)).toMatchObject({ working: 1, needsYou: 2, total: sessions.length });
   });
 
   it("Should name each working agent of a project once", () => {

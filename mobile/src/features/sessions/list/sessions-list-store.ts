@@ -18,6 +18,7 @@ import type { SessionChange } from "./session-changes-store";
 import {
   computerEntry,
   confirmChange,
+  leaveProfile,
   noteChange,
   shareListState,
   toCachedList,
@@ -31,6 +32,7 @@ import {
 } from "./session-list-model";
 import { SessionListReader } from "./session-list-reader";
 import type { ThreadOrder } from "./session-order";
+import { DEFAULT_PROFILE } from "./session-profiles";
 import { listParentId } from "./session-threads";
 import { DEFAULT_VIEW } from "./session-view";
 
@@ -73,6 +75,7 @@ export class SessionsListStore {
   private snapshot = FIRST;
   private computers: ComputersListState = { status: "loading" };
   private order: ThreadOrder = DEFAULT_VIEW;
+  private profile: string | null = DEFAULT_PROFILE;
   private readonly entries = new Map<string, ComputerEntry>();
   private readonly listeners = new Set<() => void>();
   private cached: Map<string, CachedSessionList> | null = null;
@@ -86,6 +89,7 @@ export class SessionsListStore {
   constructor(private readonly api: SessionsApi) {
     this.reader = new SessionListReader(api, {
       order: () => this.order,
+      profile: () => this.profile,
       has: entry => this.entries.get(entry.id) === entry,
       publish: () => this.publish(),
       saveCache: () => this.saveCache(),
@@ -131,8 +135,20 @@ export class SessionsListStore {
     }
   };
 
+  /** Reads the sessions of another profile. Null is every profile. */
+  setProfile = (profile: string | null) => {
+    if (profile === this.profile) return;
+    this.profile = profile;
+    for (const entry of this.entries.values()) {
+      leaveProfile(entry, profile);
+      void this.reader.load(entry);
+    }
+    this.publish();
+  };
+
   /** Reads every online computer again, also while no screen shows the list. */
   refresh = async (): Promise<void> => {
+    for (const entry of this.entries.values()) entry.profilesAt = 0;
     await Promise.all([...this.entries.values()].map(entry => this.reader.reload(entry)));
   };
 
@@ -254,6 +270,7 @@ export class SessionsListStore {
     entry.sessions = cached.sessions;
     entry.savedAt = cached.savedAt;
     entry.labelCatalog ??= cached.labelCatalog ?? null;
+    if (entry.profiles.length === 0) entry.profiles = cached.profiles ?? [];
   }
 
   private syncComputers() {
@@ -385,13 +402,14 @@ export class SessionsListStore {
       ({ access, computer, settled }) =>
         !settled && (access === "live" || deriveComputerStatus(computer) === "connecting")
     );
-    const empty = shown.every(entry => entry.sessions.length === 0);
+    const computers = shown.map(entry => toComputerSessions(entry, this.profile));
+    const empty = computers.every(entry => entry.sessions.length === 0);
     if (!this.cached || (this.computers.status === "loading" && empty)) {
       return { status: "loading" };
     }
     if (this.computers.status === "error" && empty) return { status: "error" };
     if (waiting && empty) return { status: "loading" };
-    return { status: "ready", computers: shown.map(toComputerSessions) };
+    return { status: "ready", computers };
   }
 
   private publish(change: Partial<SessionsListSnapshot> = {}) {

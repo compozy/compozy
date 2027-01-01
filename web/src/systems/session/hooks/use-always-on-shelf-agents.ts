@@ -1,3 +1,4 @@
+import { computerReadsAlwaysOnShelf } from "@compozy/client-core/always-on";
 import { useQueries } from "@tanstack/react-query";
 
 import { agentInstancesOptions, useAgentInstancesState } from "@/systems/agent";
@@ -8,7 +9,6 @@ import {
   alwaysOnRemoteShelfInstances,
   alwaysOnShelfInstances,
   alwaysOnShelfSignal,
-  computerReadsAlwaysOnShelf,
   readableProfileNames,
 } from "../lib/always-on-shelf";
 import type { AlwaysOnScopeSignal } from "../lib/always-on-scope";

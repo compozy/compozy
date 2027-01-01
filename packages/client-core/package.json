@@ -6,6 +6,7 @@
     "sideEffects": false,
     "exports": {
         ".": "./src/index.ts",
+        "./always-on": "./src/always-on/index.ts",
         "./identity": "./src/identity/index.ts"
     },
     "scripts": {

@@ -12,14 +12,11 @@ import { parseAgentAppearance } from "@compozy/client-core/identity";
 import { toComputerApiError } from "./api-error";
 import { createComputerSessionActions } from "./computer-session-actions";
 import { createComputerCalls, jsonPost, sessionPath, withQuery } from "./computer-calls";
+import { sessionListChange, sessionListParams } from "./session-list-query";
 import { toSessionSummary } from "./session-summary";
 import { sharedListStream } from "./shared-list-stream";
 import type {
   CachedSessionList,
-  FacetQuery,
-  SessionListChange,
-  SessionListOrder,
-  SessionListQuery,
   SessionOptions,
   SessionPayload,
   SessionsApi,
@@ -70,37 +67,15 @@ export interface SessionCacheStore {
   write(lists: CachedSessionList[]): Promise<void>;
 }
 
-const LIST_PAGE_LIMIT = 50;
 /** Small, because the output of one tool call can hold megabytes of images. */
 const TRANSCRIPT_PAGE_LIMIT = 20;
 const TRANSCRIPT_SNAPSHOT_EVENT = "transcript_snapshot";
 const TRANSCRIPT_DELTA_EVENT = "transcript_delta";
-/** Catalog events that change a list row. Notices of other features do not. */
-const LIST_EVENTS = new Set(["session_catalog_changed", "session_attention_changed"]);
-/** The kind of a change that only concerns the named session. An attention event has no kind. */
-const SESSION_CHANGE_KIND = "upserted";
-
-/** A request of a subagent, or of a session that is set aside for later, also needs an answer. */
-const WAITING_FILTER = {
-  badge: "waiting-for-auth,waiting-for-input",
-  subagents: "include",
-  later: "include",
-};
-
-/** What the desktop list shows: child sessions with their parents, and no automation runs. */
-const CATALOG_FILTER = {
-  subagents: "exclude",
-  exclude_automation: "true",
-  include_ancestors: "true",
-};
-
-/** The badges of the sessions that need the user or work now. */
-const ACTIVE_BADGES = "needs-attention,waiting-for-auth,waiting-for-input,failed,running";
-
-type QueryParams = Record<string, string | readonly string[]>;
-
 /** The computer does not let a phone send one of the fields. */
 const REFUSED_FIELD_CODE = "field_not_allowed_for_device_kind";
+
+/** The computer has no such profile, or the user archived it. */
+const ABSENT_PROFILE_CODES = new Set(["profile_not_found", "profile_archived"]);
 
 /** After this time the phone reads the project names again, because a user can rename a project. */
 const PROJECT_NAMES_MAX_AGE_MS = 60_000;
@@ -123,66 +98,6 @@ export interface ComputerSessionsApi extends SessionsApi {
 }
 
 const labelKey = (computerId: string, sessionId: string) => `${computerId}:${sessionId}`;
-
-function facetParams(name: string, matchName: string, facet: FacetQuery | undefined): QueryParams {
-  if (!facet?.values.length) return {};
-  return {
-    [name]: facet.values,
-    ...(facet.match === "is_not" ? { [matchName]: "is_not" } : {}),
-  };
-}
-
-function queryParams(query: SessionListQuery): QueryParams {
-  const { text, labelIds, excludedLabelIds, withoutLabelGroupIds } = query;
-  return {
-    ...(text ? { q: text } : {}),
-    ...facetParams("workspace_ids", "workspace_match", query.projects),
-    ...facetParams("kind", "kind_match", query.kinds),
-    ...facetParams("agents", "agents_match", query.agents),
-    ...facetParams("model", "model_match", query.models),
-    ...(labelIds?.length ? { label: labelIds } : {}),
-    ...(excludedLabelIds?.length ? { exclude_label: excludedLabelIds } : {}),
-    ...(withoutLabelGroupIds?.length ? { without_label_group: withoutLabelGroupIds } : {}),
-    ...(query.unlabeled ? { unlabeled: "true" } : {}),
-    // Words find a subagent by its name, and the type decides about subagents by itself.
-    ...(text || query.kinds?.values.length ? { subagents: "include" } : {}),
-    ...(query.automation ? { exclude_automation: "false" } : {}),
-    // A match keeps its parents, whatever their own state.
-    ancestor_scope: "thread",
-  };
-}
-
-function orderParams(order: SessionListOrder | undefined): QueryParams {
-  if (!order) return { sort: "attention" };
-  return "sort" in order
-    ? { sort: order.sort }
-    : { sort: "label", label_sort_group: order.labelGroupId };
-}
-
-interface CatalogChange {
-  kind?: string;
-  session_id?: string;
-  source_session_id?: string;
-  /** A computer with an earlier release does not send it. */
-  activity_only?: boolean;
-}
-
-function listChange({ event, data }: StreamEvent): { value: SessionListChange } | null {
-  if (!LIST_EVENTS.has(event)) return null;
-  const change = parseStreamPayload<CatalogChange>(data);
-  // A change of the label catalog or of the folders names no session.
-  const sessionIds = [change?.session_id, change?.source_session_id].flatMap(id =>
-    id ? [id] : []
-  );
-  const kind = change?.kind ?? SESSION_CHANGE_KIND;
-  return {
-    value: {
-      sessionIds,
-      ...(kind !== SESSION_CHANGE_KIND ? { wholeList: true } : {}),
-      ...(change?.activity_only ? { activityOnly: true } : {}),
-    },
-  };
-}
 
 function transcriptFrame(event: StreamEvent): TranscriptFrame | null {
   const cursor = numberFromEventID(event.id) ?? 0;
@@ -301,23 +216,19 @@ export function createComputerSessionsApi(
 
     async list(computerId, options = {}) {
       const { labels } = memory;
-      const { cursor, limit = LIST_PAGE_LIMIT, waiting, pinned, active, order, query } = options;
-      const response = await read<Schemas["SessionCatalogResponse"]>(
-        computerId,
-        withQuery("/api/sessions", {
-          all_workspaces: "true",
-          all_profiles: "true",
-          ...orderParams(order),
-          skip_total: "true",
-          include_labels: "true",
-          ...(waiting ? WAITING_FILTER : CATALOG_FILTER),
-          ...(pinned ? { pinned: "only" } : {}),
-          ...(active ? { badge: ACTIVE_BADGES } : {}),
-          ...(query ? queryParams(query) : {}),
-          limit: String(limit),
-          ...(cursor ? { cursor } : {}),
-        })
-      );
+      let response: Schemas["SessionCatalogResponse"];
+      try {
+        response = await read<Schemas["SessionCatalogResponse"]>(
+          computerId,
+          withQuery("/api/sessions", sessionListParams(options))
+        );
+      } catch (error) {
+        // Each computer has its own profiles. One without the chosen profile has no session to list.
+        if (!options.profile || !ABSENT_PROFILE_CODES.has(toComputerApiError(error).code ?? "")) {
+          throw error;
+        }
+        return { sessions: [], ancestors: [], nextCursor: null };
+      }
       const { sessions, ancestors = [], page } = response;
       const names = await namesFor(computerId, [...sessions, ...ancestors]);
       const summaries = (rows: readonly SessionPayload[]) =>
@@ -342,7 +253,7 @@ export function createComputerSessionsApi(
           ...(transport.canWatchAllProfiles?.(computerId) ? { all_profiles: "true" } : {}),
         }),
         handlers,
-        listChange
+        sessionListChange
       )
     ),
 

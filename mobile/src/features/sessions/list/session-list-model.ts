@@ -29,6 +29,10 @@ export interface ComputerSessions {
   projects?: readonly SessionProjectOption[];
   /** More sessions need the user or work now than the phone loaded. */
   moreActive?: boolean;
+  /** Active sessions of the profiles that the list leaves out. The list does not show them. */
+  otherProfiles?: readonly SessionSummary[];
+  /** The names of the profiles that have a session on the computer. */
+  profiles?: readonly string[];
 }
 
 export type SessionsListState =

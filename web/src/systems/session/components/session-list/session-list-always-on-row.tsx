@@ -1,3 +1,4 @@
+import type { SessionInstanceSummaryPayload } from "@compozy/client-core/always-on";
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
 import { Pin } from "@compozy/ui/icons";
@@ -12,11 +13,7 @@ import type { ProfileOwner } from "@/systems/profiles/lib/profile-scope";
 import type { useKeyboardFocusToken } from "../../hooks/use-keyboard-focus-token";
 import type { useSessionEntryPreload } from "../../hooks/use-session-entry-preload";
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
-import {
-  alwaysOnRowSummary,
-  type AlwaysOnRowSummaryView,
-  type SessionInstanceSummaryPayload,
-} from "../../lib/always-on-session-view";
+import { alwaysOnRowSummary, type AlwaysOnRowSummaryView } from "../../lib/always-on-session-view";
 import type { SessionRowComputerInfo } from "../../lib/session-list-computer";
 import { SessionListPinnedSectionContext } from "../../lib/session-list-pinned";
 import { sessionRowLocationText, type SessionRowLocation } from "../../lib/session-row-location";

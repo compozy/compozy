@@ -1,3 +1,5 @@
+import { computerReadsAlwaysOnShelf } from "@compozy/client-core/always-on";
+
 import { isSuspended } from "@/data/api-error";
 import { updatedRow } from "@/data/session-summary";
 import type { SessionsApi, SessionSummary } from "@/data/sessions";
@@ -13,17 +15,22 @@ import {
   shareRows,
   type ComputerEntry,
 } from "./session-list-entry";
-import { readList, type ListRead } from "./session-list-reads";
+import { readList, readProfiles, type ListRead } from "./session-list-reads";
 import type { ThreadOrder } from "./session-order";
 import { listOrderOn } from "./session-view";
 
 /** With more changed sessions, one complete read costs less than a read of each session. */
 export const SESSION_READS = 8;
 
+/** The time between two reads of the profiles of a computer. They seldom change. */
+const PROFILES_MAX_AGE_MS = 10 * 60_000;
+
 /** What the reader needs from the store of the list. */
 interface ReaderHost {
   /** The order that the user chose. */
   order(): ThreadOrder;
+  /** The profile that the user chose. Null is every profile. */
+  profile(): string | null;
   /** The computer is still in the account, and the user is signed in. */
   has(entry: ComputerEntry): boolean;
   publish(): void;
@@ -70,7 +77,9 @@ export class SessionListReader {
     const ids = [...pending[kind]];
     if (!this.host.has(entry) || (!pending.whole && ids.length === 0)) return;
     const rows = ids.flatMap(id => rowOf(entry, id) ?? []);
-    const alone = !pending.whole && !entry.failed && rows.length === ids.length;
+    // Only a list read has the new state of an always-on agent.
+    const alwaysOn = kind === "sessions" && rows.some(row => row.instance_summary);
+    const alone = !pending.whole && !entry.failed && !alwaysOn && rows.length === ids.length;
     if (!alone || rows.length > SESSION_READS) return this.load(entry);
     for (const id of ids) {
       pending[kind].delete(id);
@@ -98,6 +107,7 @@ export class SessionListReader {
   /** The complete read: every page on the screen, from the first one. */
   private async read(entry: ComputerEntry): Promise<void> {
     const order = this.host.order();
+    const profile = this.host.profile();
     entry.readAt = Date.now();
     entry.confirmed = [];
     forgetChanges(entry);
@@ -109,7 +119,13 @@ export class SessionListReader {
         await this.readLabels(entry);
       }
       const listOrder = listOrderOn(entry.labelCatalog, order);
-      found = await readList(this.api, entry.id, { pages: entry.pages, order: listOrder });
+      found = await readList(this.api, entry.id, {
+        pages: entry.pages,
+        order: listOrder,
+        profile,
+        readsAlwaysOn: computerReadsAlwaysOnShelf(entry.computer.computer.version),
+        hasOtherProfiles: entry.profiles.some(name => name !== profile),
+      });
     } catch (error) {
       if (!this.host.has(entry)) return;
       if (isSuspended(error)) {
@@ -122,31 +138,36 @@ export class SessionListReader {
       return;
     }
     if (!this.host.has(entry)) return;
-    // The user chose another order during the read. The store already asked for the next one.
-    if (this.host.order() !== order) return;
+    // The user chose another list during the read. The store already asked for the next one.
+    if (this.host.order() !== order || this.host.profile() !== profile) return;
     entry.sessions = shareRows(entry.sessions, found.sessions);
     entry.ancestors = shareRows(entry.ancestors, found.ancestors);
     redrawConfirmed(entry);
     entry.projects = shareEqual(entry.projects, found.projects ?? entry.projects);
     entry.nextCursor = found.nextCursor;
     entry.moreActive = found.moreActive;
+    entry.otherProfiles = shareRows(entry.otherProfiles, found.otherProfiles);
     entry.savedAt = new Date().toISOString();
     entry.failed = false;
     entry.settled = true;
     this.host.publish();
     this.host.saveCache();
     if (entry.labelsDue) void this.refreshLabels(entry);
+    if (Date.now() - entry.profilesAt >= PROFILES_MAX_AGE_MS) void this.refreshProfiles(entry);
   }
 
   private async readNext(entry: ComputerEntry): Promise<void> {
     const order = this.host.order();
+    const profile = this.host.profile();
     entry.confirmed = [];
     try {
       const page = await this.api.list(entry.id, {
+        ...(profile === null ? {} : { profile }),
         cursor: entry.nextCursor,
         order: listOrderOn(entry.labelCatalog, order),
       });
-      if (!this.host.has(entry) || this.host.order() !== order) return;
+      if (!this.host.has(entry)) return;
+      if (this.host.order() !== order || this.host.profile() !== profile) return;
       entry.sessions = addRows(entry.sessions, page.sessions);
       entry.ancestors = addRows(entry.ancestors, page.ancestors ?? []);
       redrawConfirmed(entry);
@@ -216,6 +237,22 @@ export class SessionListReader {
     else if (entry.labelReads === read) {
       entry.labelCatalog = shareEqual(entry.labelCatalog, catalog);
     }
+  }
+
+  /** The rows do not wait for this read. A failed one keeps the names, and the next one is later. */
+  private async refreshProfiles(entry: ComputerEntry): Promise<void> {
+    entry.profilesAt = Date.now();
+    const profiles = await readProfiles(this.api, entry.id).catch(() => null);
+    if (!profiles || !this.host.has(entry)) return;
+    const former = entry.profiles;
+    entry.profiles = shareEqual(former, profiles);
+    if (entry.profiles === former) return;
+    this.host.publish();
+    this.host.saveCache();
+    // The activity of the other profiles was not in the last read.
+    const profile = this.host.profile();
+    const others = (names: readonly string[]) => names.some(name => name !== profile);
+    if (profile !== null && others(profiles) && !others(former)) void this.load(entry);
   }
 
   /** The rows do not wait for this read. */

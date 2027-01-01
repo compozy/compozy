@@ -23,6 +23,8 @@ export function SessionsHeaderActions({
   view,
   choices,
   onViewChange,
+  shelf,
+  onShelfChange,
   onNewSession,
 }: SessionsHeaderActionsProps) {
   const locale = useLocale();
@@ -30,7 +32,13 @@ export function SessionsHeaderActions({
     <View className="flex-row items-center gap-0.5">
       {ready && (
         <>
-          <SessionViewMenu view={view} choices={choices} onViewChange={onViewChange} />
+          <SessionViewMenu
+            view={view}
+            choices={choices}
+            onViewChange={onViewChange}
+            shelf={shelf}
+            onShelfChange={onShelfChange}
+          />
           <SessionFilterMenu groups={groups} filter={filter} onFilterChange={onFilterChange} />
         </>
       )}

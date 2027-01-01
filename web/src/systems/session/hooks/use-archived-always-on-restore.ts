@@ -1,3 +1,4 @@
+import { alwaysOnInstanceRef, isArchivedAlwaysOnSession } from "@compozy/client-core/always-on";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useLocale } from "@compozy/i18n/react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -7,7 +8,6 @@ import { toast } from "@compozy/ui";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useAgentInstanceActions } from "@/systems/agent";
 
-import { alwaysOnInstanceRef, isArchivedAlwaysOnSession } from "../lib/always-on-session-view";
 import { invalidateSessionMutationQueries } from "../lib/session-query-invalidation";
 import type { SessionListRowProps } from "../components/session-list/session-list-row-view";
 

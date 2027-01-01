@@ -14,12 +14,12 @@ import {
   Text,
   type IconComponent,
 } from "@/components/ui";
-import { SessionAgentFace } from "@/features/agents/session-agent-face";
+import { SessionAgentFace, useAgentName } from "@/features/agents/session-agent-face";
 
 import { projectName } from "../session-status";
 import { SESSION_ACTION_ICON } from "./session-action-icons";
 import { sessionMenu, type SessionAction, type SessionMenuItem } from "./session-menu";
-import { faceState, rowView, sessionModelText } from "./session-row-model";
+import { agentFaceState, faceState, rowView, sessionModelText } from "./session-row-model";
 import type { ListedSession } from "./session-threads";
 
 export interface SessionActionsSheetProps {
@@ -50,7 +50,8 @@ function SessionPreview({ row, now }: { row: ListedSession; now: Date }) {
   const locale = useLocale();
   const { session, computerName, signal, staleLabel } = row;
   const live = staleLabel === null;
-  const view = rowView(row, { child: false, branch: null, now, locale });
+  const agentName = useAgentName({ ...row.ref, agentName: session.agent_name });
+  const view = rowView(row, { child: false, branch: null, now, locale, agentName });
   const model = sessionModelText(session);
   const project = projectName(session, locale);
   const labels = (session.session_labels ?? []).filter(label => !label.archived);
@@ -63,13 +64,18 @@ function SessionPreview({ row, now }: { row: ListedSession; now: Date }) {
           workspaceId={row.ref.workspaceId}
           agentName={session.agent_name}
           size={44}
-          state={live ? faceState(signal.glyph) : "idle"}
+          state={row.agent ? agentFaceState(row) : live ? faceState(signal.glyph) : "idle"}
           decorative
         />
         <View className="min-w-0 flex-1">
           <Text variant="heading" numberOfLines={2} accessibilityRole="header">
             {view.title}
           </Text>
+          {view.subtitle && (
+            <Text variant="meta" tone="muted" numberOfLines={1}>
+              {view.subtitle}
+            </Text>
+          )}
           <View className="mt-0.5 flex-row items-center gap-1.5">
             <StateGlyph state={view.glyph} size={12} />
             <Text variant="meta" tone="muted" numberOfLines={1} className="shrink">
