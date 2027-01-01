@@ -26,7 +26,10 @@ func (c *deliveryChecks) enqueue(
 		"Complete missing work within your permissions. " +
 		"Report the result and evidence or the obstacle. "
 	if row.Gap != "" {
-		finding, err := json.Marshal(map[string]string{"gap": row.Gap, "next_action": row.NextAction})
+		finding, err := json.Marshal(struct {
+			Gap        string `json:"gap"`
+			NextAction string `json:"next_action"`
+		}{Gap: row.Gap, NextAction: row.NextAction})
 		if err != nil {
 			return err
 		}
