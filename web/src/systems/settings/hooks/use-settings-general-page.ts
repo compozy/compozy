@@ -74,7 +74,7 @@ function buildUpdateActions(
       updateCheck.context?.checkedAt === update.data?.runtime.checked_at
         ? updateActionError(updateCheck.error)
         : null,
-    apply: productUpdate.apply,
+    apply: productUpdate.review,
     cancel: () => updateCancel.mutate(),
     isApplying: productUpdate.applying,
     isCanceling: updateCancel.isPending,

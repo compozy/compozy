@@ -131,14 +131,44 @@ compozy update -o json
 compozy update --cancel -o json
 ```
 
-Click **Update** in the menubar or Settings to download, install, and restart. If the app owns the
+Click **Update** in the menubar or Settings. CompozyOS shows what the update does to your work before
+it starts. **Choose when CompozyOS restarts** below explains the choices. If the app owns the
 runtime, one app package carries both updates; the new app starts its bundled runtime. The app
 stays open while its native installer prepares the verified package. A closed app is staged for
 the next launch. Standalone runtime updates keep their existing update path.
 
 If the daemon still runs the previous executable, the desktop shows **Restart needed**.
-Select **Restart CompozyOS** to use the installed version. The notice warns if there are active
-sessions, and the tab reconnects when the daemon returns.
+Select **Restart CompozyOS** to use the installed version. The tab reconnects when the daemon returns.
+
+### Choose when CompozyOS restarts
+
+A restart or an update first opens a dialog. The dialog groups the work that runs now:
+
+| Group               | What happens                                                                       |
+| ------------------- | ---------------------------------------------------------------------------------- |
+| **Ends**            | The command stops. CompozyOS keeps its output, and you can run it again.           |
+| **Continues**       | The restart cuts the turn. The agent continues when CompozyOS is back.             |
+| **Comes back**      | CompozyOS starts the command again, because the agent marked it as safe to repeat. |
+| **Waits as before** | Questions stay open, and monitors keep watching.                                   |
+
+The list changes while the dialog is open. A new item has the **New** label.
+
+- **Restart now** or **Update now** starts at once.
+- **Restart when idle** or **Update when idle** waits for the agents that work now. You can keep
+  working.
+
+During the wait, the menubar shows **Restarts when idle** or **Updates when idle**. Select it to see
+what CompozyOS waits for, to open a session, to start at once or to cancel.
+After each hour, a notice asks if you want to continue. Without an answer, CompozyOS keeps waiting. It
+never forces the restart. [Change the interval](/docs/configuration/config-toml) with
+`daemon.restart.ask_after`.
+
+If no agent or command runs, the dialog shows one button, **Restart now** or **Update now**.
+An update of the desktop app alone does not restart the daemon, so it starts without the dialog.
+An older CompozyOS version cannot wait. For it, the dialog shows only the immediate button.
+
+To do the same from a terminal, read
+[Schedule a restart or an update](/docs/operations/daemon#schedule-a-restart-or-an-update).
 
 On Windows, the app verifies the installer signature before installation. The app relaunches
 automatically after installation.

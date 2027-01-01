@@ -5,12 +5,16 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { reloadDaemonServedPage } from "../fixtures/navigation";
-import { appWindow, switchWorkspace } from "../fixtures/os-navigation";
+import { appWindow, sessionWindow, switchWorkspace } from "../fixtures/os-navigation";
 import {
   startProviderProxyServer,
   type ProviderProxyTestAccount,
 } from "../fixtures/provider-proxy-server";
-import { settingsOperatorSelectors, sessionLifecycleSelectors } from "../fixtures/selectors";
+import {
+  settingsOperatorSelectors,
+  sessionLifecycleSelectors,
+  sessionWindowSelectors,
+} from "../fixtures/selectors";
 import {
   browserSettingsOperatorFlowScenario,
   cleanupBrowserSettingsFixtures,
@@ -125,6 +129,7 @@ test("operator can navigate the settings shell and complete a restart-aware gene
       response.request().method() === "POST"
   );
   await settingsUI.general.restartTrigger.click();
+  await appPage.getByTestId("restart-dialog-now").click();
   const operationID = ((await (await restartResponse).json()) as { operation_id: string })
     .operation_id;
   expect(operationID).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
@@ -659,6 +664,7 @@ test("browser operator updates CompozyOS in one click and reads progress and ter
   await expect(settingsUI.general.updateApply()).toBeVisible({ timeout: 20_000 });
 
   await settingsUI.general.updateApply().click();
+  await appPage.getByTestId("restart-dialog-now").click();
   await expect.poll(() => applyTargets).toEqual(["runtime", "app"]);
 
   // The visible label is one plain "Updating"; the daemon's phase rides on data-phase.
@@ -1320,4 +1326,101 @@ test("operator connects a provider proxy, sees its accounts, turns it off and di
   } finally {
     await proxy.close();
   }
+});
+
+test.describe("restart when idle", () => {
+  const agentName = "faulty";
+  const sessionName = "Fix the coupon rounding";
+
+  test.use({
+    runtimeOptions: {
+      seed: {
+        mockAgents: [
+          {
+            fixtureAgent: agentName,
+            fixturePath: fileURLToPath(
+              new URL(
+                "../../../internal/testutil/acpmock/testdata/driver_fault_fixture.json",
+                import.meta.url
+              )
+            ),
+          },
+        ],
+      },
+    },
+  });
+
+  test("E2E-004: a restart waits for the running turn that the menubar names, then CompozyOS restarts", async ({
+    appPage,
+    browserArtifacts,
+    runtime,
+  }) => {
+    if (!runtime.paths) throw new Error("A scheduled restart E2E requires a launch-mode runtime.");
+    const workspace = await runtime.resolveWorkspace(runtime.paths.workspaceDir);
+    await ensureProjectWorkspace(appPage, runtime);
+    await completeOnboardingIfPrompted(sessionLifecycleSelectors(appPage));
+    const { session } = await runtime.requestJSON<{ session: { id: string } }>("/api/sessions", {
+      method: "POST",
+      body: JSON.stringify({ agent_name: agentName, name: sessionName, workspace: workspace.id }),
+    });
+    await appPage.goto(runtime.url(`/agents/${agentName}/sessions/${session.id}`), {
+      waitUntil: "domcontentloaded",
+    });
+    const sessionUI = sessionWindowSelectors(sessionWindow(appPage, session.id), appPage);
+    await sessionUI.composerTextarea.fill("block until canceled");
+    await sessionUI.composerTextarea.press("Enter");
+    await expect(sessionUI.composerStopButton).toBeVisible();
+
+    await appPage.goto(runtime.url("/settings/general"), { waitUntil: "domcontentloaded" });
+    const settingsUI = settingsOperatorSelectors(appWindow(appPage, "settings"));
+    await settingsUI.general.idleReleaseInput.selectOption(
+      await nextIdleReleaseValue(settingsUI.general.idleReleaseInput)
+    );
+    await settingsUI.general.saveButton.click();
+    await settingsUI.general.restartTrigger.click();
+
+    const dialog = appPage.getByTestId("restart-dialog");
+    await expect(dialog.getByTestId("restart-dialog-continues")).toContainText(sessionName);
+    await browserArtifacts.captureScreenshot("e2e-004-restart-dialog", appPage);
+    const scheduled = appPage.waitForResponse(
+      response =>
+        new URL(response.url()).pathname === "/api/daemon/scheduled-restarts" &&
+        response.request().method() === "POST"
+    );
+    await dialog.getByTestId("restart-dialog-when-idle").click();
+    const { scheduled_restart: schedule } = (await (await scheduled).json()) as {
+      scheduled_restart: { id: string };
+    };
+    await expect(dialog).toHaveCount(0);
+
+    const wait = appPage.getByTestId("os-menubar-restart-wait");
+    await expect(wait).toBeFocused();
+    await appPage.keyboard.press("Enter");
+    await expect(appPage.getByTestId("os-menubar-restart-wait-details")).toContainText(sessionName);
+    await expect(appPage.getByTestId("scheduled-restart-notice")).toHaveCount(0);
+    await browserArtifacts.captureScreenshot("e2e-004-restart-waits", appPage);
+
+    await runtime.requestJSON(
+      `/api/workspaces/${encodeURIComponent(workspace.id)}/sessions/${encodeURIComponent(session.id)}/prompt/cancel`,
+      { method: "POST" }
+    );
+
+    await expect
+      .poll(
+        async () => {
+          try {
+            const body = await runtime.requestJSON<{ scheduled_restart: { state: string } }>(
+              `/api/daemon/scheduled-restarts/${encodeURIComponent(schedule.id)}`
+            );
+            return body.scheduled_restart.state;
+          } catch {
+            return "unavailable";
+          }
+        },
+        { timeout: 60_000 }
+      )
+      .toBe("applied");
+    await reloadDaemonServedPage(appPage, runtime, "/", { readyTestId: "os-desktop" });
+    await expect(wait).toHaveCount(0);
+  });
 });

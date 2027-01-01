@@ -41,8 +41,13 @@ const shellMocks = vi.hoisted(() => ({
   workspaces: [] as { id: string; name: string }[],
 }));
 
+vi.mock("@/systems/settings/adapters/restart-schedule-api", () => ({
+  getOpenScheduledRestart: vi.fn(async () => null),
+}));
+
 vi.mock("@/systems/profiles/hooks/use-profile-read-scope", () => ({
   useProfileReadScope: () => ({ destination: shellMocks.actingProfile }),
+  useProfileReadScopeParams: () => ({ profile: shellMocks.actingProfile }),
   useAggregateDestination: () => null,
 }));
 
