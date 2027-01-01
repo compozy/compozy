@@ -699,6 +699,7 @@
     "computers_placement_execution_disabled": "A execução de agentes neste computador está desativada.",
     "computers_placement_all_full": "Todos os computadores atingiram o limite automático.",
     "computers_placement_no_other_computer": "Nenhum outro computador pode executar isto agora.",
+    "computers_placement_local_unavailable": "Este computador não pode executar este trabalho.",
     "computers_placement_on_battery": "Este computador está na bateria.",
     "computers_placement_low_disk": "Este computador tem pouco espaço livre em disco.",
     "computers_placement_named": "Selecionado pelo nome.",
@@ -709,6 +710,7 @@
     "computers_placement_source_cpu_busy": "{computer} estava com uso alto de CPU.",
     "computers_placement_source_memory_busy": "{computer} estava com pouca memória.",
     "computers_placement_source_execution_disabled": "A execução de agentes em {computer} estava desativada.",
+    "computers_placement_source_unavailable": "{computer} não podia executar este trabalho.",
     "computers_placement_source_on_battery": "{computer} estava na bateria.",
     "computers_placement_source_low_disk": "{computer} estava com pouco espaço livre em disco."
 }
