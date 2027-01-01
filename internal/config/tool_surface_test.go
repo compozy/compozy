@@ -103,6 +103,11 @@ func TestToolConfigPathPolicy(t *testing.T) {
 			kind: ConfigValueString,
 		},
 		{
+			name: "Should allow automatic limit mutation (UT-013)",
+			path: "computers.automatic_limit",
+			kind: ConfigValueInt,
+		},
+		{
 			name: "Should allow concurrent agent limit mutation",
 			path: "limits.max_concurrent_agents",
 			kind: ConfigValueInt,

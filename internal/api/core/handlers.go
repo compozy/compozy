@@ -60,7 +60,7 @@ func (h *BaseHandlers) CreateSession(c *gin.Context) {
 		h.respondError(c, statusForCreateSessionValidationError(err), err)
 		return
 	}
-	if !h.admitMobileCreateSession(c, req) {
+	if !validHostPlacement(c, &req) || !h.admitMobileCreateSession(c, req) {
 		return
 	}
 	selected, ok := h.placeSessionCreation(c, &req)
@@ -101,6 +101,11 @@ func (h *BaseHandlers) createLocalSession(
 	var info *session.Info
 	var folderID string
 	defer func() { settle(info, folderID) }()
+	release, ok := h.beginHostSession(c, &req)
+	if !ok {
+		return
+	}
+	defer release()
 	info, folderID = h.acceptLocalSession(c, req, parent, mutationScope)
 	if info != nil {
 		h.respondCreatedSession(c, info, folderID, computerID)

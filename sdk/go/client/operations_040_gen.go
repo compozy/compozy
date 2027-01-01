@@ -9,6 +9,35 @@ import (
 	"strings"
 )
 
+// PreviewSessionRewind Preview discarded messages. Only the file plan and recovery details require files:read.
+func (c *Client) PreviewSessionRewind(ctx context.Context, params PreviewSessionRewindParams, body SessionRewindPreviewRequest) (*SessionRewindPreviewResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/rewind/preview"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SessionRewindPreviewResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// PreviewSessionSearchParams carries the path, query, and header parameters.
+type PreviewSessionSearchParams struct {
+	SessionID   string    `url:"session_id"`
+	Sequence    *int64    `url:"sequence"`
+	Q           *string   `url:"q"`
+	From        *[]string `url:"from"`
+	Profile     *string   `url:"profile"`
+	AllProfiles *bool     `url:"all_profiles"`
+}
+
 // PreviewSessionSearch Read the messages around one search match and a window of the matches of its session
 func (c *Client) PreviewSessionSearch(ctx context.Context, params PreviewSessionSearchParams) (*SessionSearchPreviewResponse, error) {
 	path := "/api/sessions/search/preview"
@@ -407,39 +436,4 @@ type PutSettingsMCPServerParams struct {
 	Profile     *string `url:"profile"`
 	Owner       *string `url:"owner"`
 	Target      *string `url:"target"`
-}
-
-// PutSettingsMCPServer Replace a manual MCP server or its extension override
-func (c *Client) PutSettingsMCPServer(ctx context.Context, params PutSettingsMCPServerParams, body PutSettingsMCPServerRequest) (*SettingsApplyResponse, error) {
-	path := "/api/settings/mcp-servers/{name}"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	if params.Scope != nil {
-		query.Set("scope", *params.Scope)
-	}
-	if params.WorkspaceID != nil {
-		query.Set("workspace_id", *params.WorkspaceID)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.Owner != nil {
-		query.Set("owner", *params.Owner)
-	}
-	if params.Target != nil {
-		query.Set("target", *params.Target)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SettingsApplyResponse
-	if err := c.doContent(ctx, "PUT", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// PutSettingsProviderParams carries the path, query, and header parameters.
-type PutSettingsProviderParams struct {
-	Name string `url:"name"`
 }

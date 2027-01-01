@@ -19,6 +19,8 @@ const (
 
 // CreateSessionRequest is the shared session creation request payload.
 type CreateSessionRequest struct {
+	ReservationID     string                     `json:"reservation_id,omitempty"`
+	Placed            *SessionPlacementInput     `json:"placed,omitzero"`
 	Computer          string                     `json:"computer,omitempty"`
 	ProjectComputerID remoteproto.ComputerID     `json:"project_computer_id,omitempty"`
 	Scope             string                     `json:"scope,omitempty"`

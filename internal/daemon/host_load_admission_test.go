@@ -109,6 +109,20 @@ func TestServerOptionsForwardDaemonClockAndHostLoad(t *testing.T) {
 		}
 		for transport, engine := range engines {
 			assertServerHostResourcesAndClock(t, transport, engine, fixedNow, want)
+			rec := httptest.NewRecorder()
+			engine.ServeHTTP(rec, apitest.NewRequest(t, http.MethodGet, compozycontract.HostLimitsPath, http.NoBody))
+			var limits compozycontract.HostLimitsResponse
+			if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &limits) != nil || limits.Calculated != 4 {
+				t.Fatalf("%s host limits = %d, %s", transport, rec.Code, rec.Body)
+			}
+			rec = httptest.NewRecorder()
+			engine.ServeHTTP(
+				rec,
+				apitest.NewRequest(t, http.MethodPost, compozycontract.HostReservationsPath, http.NoBody),
+			)
+			if rec.Code != http.StatusForbidden {
+				t.Fatalf("%s local reservation = %d, want 403", transport, rec.Code)
+			}
 		}
 	})
 }

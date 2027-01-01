@@ -909,6 +909,7 @@ agent_name = "general"
 local_run_agents = true
 load_balancing = false
 local_load_balancing_weight = 50
+automatic_limit = 0
 ```
 
 ## `[daemon]`
@@ -3400,6 +3401,11 @@ These keys apply live from the installation's global `config.toml`.
 | `local_run_agents`            | `true`  | Set to `false` after adding a remote computer to turn off new local sessions, Loop runs, and automation runs. Existing records remain readable. |
 | `load_balancing`              | `false` | Enable Auto placement for new sessions in a project that has a Git origin.                                                                      |
 | `local_load_balancing_weight` | `50`    | Use `100` for Prefer, `50` for Normal, `25` for Less often, or `0` for Manual only.                                                             |
+| `automatic_limit`             | `0`     | Set the automatic limit for this computer from `1` to `100`. Use `0` for the calculated limit.                                                  |
+
+The daemon divides the logical CPU count by two. It also subtracts 4 GiB from total memory and divides the remaining GiB by two.
+It rounds both results down and uses the lower value, between 1 and 12. If memory is unknown, only the CPU count applies.
+A positive `limits.max_concurrent_agents` caps both the calculated and configured limits. Changes to `automatic_limit` apply immediately.
 
 Manage a linked computer's weight through its controller entry. See [Place new sessions automatically](/docs/computers/controller#place-new-sessions-automatically).
 

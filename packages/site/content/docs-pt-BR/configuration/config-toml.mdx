@@ -871,6 +871,7 @@ agent_name = "general"
 local_run_agents = true
 load_balancing = false
 local_load_balancing_weight = 50
+automatic_limit = 0
 ```
 
 ## `[daemon]`
@@ -2642,6 +2643,11 @@ Estas chaves entram em vigor imediatamente a partir do arquivo global `config.to
 | `local_run_agents`            | `true`  | Após adicionar um computador remoto, defina `false` para impedir novas sessões locais e novas execuções locais de Loops e automações. Registros existentes continuam disponíveis para leitura. |
 | `load_balancing`              | `false` | Ativa a alocação automática de novas sessões em um projeto com origem Git.                                                                                                                     |
 | `local_load_balancing_weight` | `50`    | Use `100` para Preferencial, `50` para Normal, `25` para Com menos frequência ou `0` para Apenas manual.                                                                                       |
+| `automatic_limit`             | `0`     | Use de `1` a `100` para definir o limite automático deste computador. Use `0` para calcular o limite.                                                                                          |
+
+O daemon divide o número de CPUs lógicas por dois. Ele também subtrai 4 GiB da memória total e divide o restante por dois.
+Ele arredonda os resultados para baixo e usa o menor valor, entre 1 e 12. Se a memória for desconhecida, só a CPU entra no cálculo.
+Um valor positivo de `limits.max_concurrent_agents` limita o resultado e o valor configurado. A mudança de `automatic_limit` tem efeito imediato.
 
 Gerencie o peso de um computador vinculado na entrada dele no controlador. Consulte [Alocação automática de novas sessões](/docs/computers/controller#place-new-sessions-automatically).
 

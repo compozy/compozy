@@ -3695,7 +3695,9 @@ export type CreateSessionRequest = {
   name?: string;
   new_worktree?: NewSessionWorktreeRequest | null;
   parent_session_id?: string;
+  placed?: SessionPlacementInput | null;
   project_computer_id?: string;
+  reservation_id?: string;
   scope?: string;
   workspace?: string;
   workspace_path?: string;
@@ -6226,11 +6228,75 @@ export type HookRunsResponse = {
   runs: Array<HookRunPayload>;
 };
 
+export type HostAgentSlots = {
+  limit: number;
+  limit_source: string;
+  occupied: number;
+};
+
+export type HostCapacityRequest = {
+  agent_name?: string;
+  mcp_servers?: Array<string>;
+  model?: string;
+  optional_mcp_servers?: Array<string>;
+  optional_skills?: Array<string>;
+  profile?: string;
+  provider?: string;
+  repository_key: string;
+  skills?: Array<HostRequiredSkill>;
+};
+
+export type HostCapacityResponse = {
+  absent_mcp_servers: Array<string>;
+  absent_skills: Array<string>;
+  account_label?: string;
+  has_setup_command: boolean;
+  missing: Array<HostMissingItem>;
+  resources: HostResourcesResponse;
+  sample_age_ms: number | null;
+  state: string;
+  workspace_id?: string;
+};
+
+export type HostLimitsResponse = {
+  calculated: number;
+  configured: number;
+  effective: number;
+  limit_source: string;
+  max_concurrent_agents: number;
+};
+
+export type HostMissingItem = {
+  name?: string;
+  state: string;
+};
+
+export type HostRequiredSkill = {
+  in_commit: boolean;
+  name: string;
+};
+
+export type HostReservationConflict = {
+  state: string;
+};
+
+export type HostReservationRequest = {
+  request_id: string;
+};
+
+export type HostReservationResponse = {
+  expires_at: string;
+  reservation_id: string;
+};
+
 export type HostResourcesResponse = {
+  agents: HostAgentSlots;
   cpu_count: number;
   cpu_util: number | null;
+  disk_available: number | null;
   mem_available: number | null;
   mem_total: number | null;
+  on_battery: boolean | null;
   sampled_at: string;
 };
 
@@ -9528,6 +9594,10 @@ export type PatchComputerRequest = {
   enabled?: boolean | null;
   load_balancing_weight?: number | null;
   name?: string | null;
+};
+
+export type PatchHostLimitsRequest = {
+  automatic_limit: number | null;
 };
 
 export type PatchLocalComputerRequest = {
@@ -12937,6 +13007,13 @@ export type SessionPermissionPolicy = {
   tools_mode?: string;
   workspace_paths: Array<string>;
   workspace_paths_mode?: string;
+};
+
+export type SessionPlacementInput = {
+  from_computer: string;
+  limit: number;
+  occupied: number;
+  reason: string;
 };
 
 export type SessionPresenceRequest = {
@@ -33839,6 +33916,285 @@ export type GetHookEventsResponses = {
 };
 
 export type GetHookEventsResponse = GetHookEventsResponses[keyof GetHookEventsResponses];
+
+export type ReadHostCapacityData = {
+  /**
+   * JSON request body
+   */
+  body: HostCapacityRequest;
+  path?: never;
+  query?: never;
+  url: "/api/host/capacity";
+};
+
+export type ReadHostCapacityErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Unauthorized
+   */
+  401: ErrorPayload;
+  /**
+   * Payment Required
+   */
+  402: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ReadHostCapacityError = ReadHostCapacityErrors[keyof ReadHostCapacityErrors];
+
+export type ReadHostCapacityResponses = {
+  /**
+   * Capacity and missing requirements
+   */
+  200: HostCapacityResponse;
+};
+
+export type ReadHostCapacityResponse = ReadHostCapacityResponses[keyof ReadHostCapacityResponses];
+
+export type GetHostLimitsData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/host/limits";
+};
+
+export type GetHostLimitsErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Unauthorized
+   */
+  401: ErrorPayload;
+  /**
+   * Payment Required
+   */
+  402: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetHostLimitsError = GetHostLimitsErrors[keyof GetHostLimitsErrors];
+
+export type GetHostLimitsResponses = {
+  /**
+   * Agent limits
+   */
+  200: HostLimitsResponse;
+};
+
+export type GetHostLimitsResponse = GetHostLimitsResponses[keyof GetHostLimitsResponses];
+
+export type PatchHostLimitsData = {
+  /**
+   * JSON request body
+   */
+  body: PatchHostLimitsRequest;
+  path?: never;
+  query?: never;
+  url: "/api/host/limits";
+};
+
+export type PatchHostLimitsErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Unauthorized
+   */
+  401: ErrorPayload;
+  /**
+   * Payment Required
+   */
+  402: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type PatchHostLimitsError = PatchHostLimitsErrors[keyof PatchHostLimitsErrors];
+
+export type PatchHostLimitsResponses = {
+  /**
+   * Updated agent limits
+   */
+  200: HostLimitsResponse;
+};
+
+export type PatchHostLimitsResponse = PatchHostLimitsResponses[keyof PatchHostLimitsResponses];
+
+export type ReserveHostSlotData = {
+  /**
+   * JSON request body
+   */
+  body: HostReservationRequest;
+  path?: never;
+  query?: never;
+  url: "/api/host/reservations";
+};
+
+export type ReserveHostSlotErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Unauthorized
+   */
+  401: ErrorPayload;
+  /**
+   * Payment Required
+   */
+  402: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Computer cannot accept automatic work
+   */
+  409: HostReservationConflict;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ReserveHostSlotError = ReserveHostSlotErrors[keyof ReserveHostSlotErrors];
+
+export type ReserveHostSlotResponses = {
+  /**
+   * Reserved agent slot
+   */
+  201: HostReservationResponse;
+};
+
+export type ReserveHostSlotResponse = ReserveHostSlotResponses[keyof ReserveHostSlotResponses];
+
+export type ReleaseHostSlotData = {
+  body?: never;
+  path: {
+    /**
+     * Reservation ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/host/reservations/{id}";
+};
+
+export type ReleaseHostSlotErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Unauthorized
+   */
+  401: ErrorPayload;
+  /**
+   * Payment Required
+   */
+  402: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ReleaseHostSlotError = ReleaseHostSlotErrors[keyof ReleaseHostSlotErrors];
+
+export type ReleaseHostSlotResponses = {
+  /**
+   * Reservation released
+   */
+  204: void;
+};
+
+export type ReleaseHostSlotResponse = ReleaseHostSlotResponses[keyof ReleaseHostSlotResponses];
 
 export type GetHostResourcesData = {
   body?: never;

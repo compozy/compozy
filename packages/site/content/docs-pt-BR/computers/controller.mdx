@@ -54,6 +54,9 @@ Para mudar a configuração de outro computador, execute `compozy config` em um 
 
 Ative `computers.load_balancing` no controlador e registre o mesmo repositório Git em cada computador que pode executar o projeto. Defina a preferência de cada computador como **Preferencial** (100), **Normal** (50), **Com menos frequência** (25) ou **Apenas manual** (0).
 
+Novos computadores vinculados começam em **Apenas manual**, inclusive via SSH. Este computador começa em **Normal**. As preferências existentes permanecem iguais.
+Cada reserva, início ou turno ativo ocupa uma vaga. Sessões ociosas e agentes que só aguardam seus subagents não ocupam vagas automáticas.
+
 O modo automático considera computadores ativados e conectados que tenham um workspace para o repositório. Para amostras de até 15 segundos, o uso de CPU deve ficar abaixo de 95% e a memória disponível, acima de 5%. A pontuação multiplica o peso da preferência, o número de CPUs lógicas, a fração de CPU livre e a fração de memória disponível. Se nenhum computador elegível tiver uma amostra recente e completa, vence o maior peso. Em caso de empate nessa seleção, este computador tem prioridade. Depois, vale a ordem dos nomes.
 
 Um computador com conexão SSH ativa continua elegível quando o status exibe um aviso sobre o serviço.
@@ -101,13 +104,17 @@ Para chamadas de ferramentas do operador, consulte `descriptor.remote_scope` no 
 
 ### Endpoints de seleção de computador
 
-| Solicitação                                              | Resultado                                                                                                                                                                                                      |
-| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/host/resources`                                | Número de CPUs lógicas, carga normalizada de CPU, memória física total e disponível em bytes e horário da amostra. Leituras indisponíveis de CPU ou memória retornam `null`. O túnel exige `sessions:operate`. |
-| `PATCH /api/computers/local`                             | Atualiza `run_agents`, `load_balancing` ou `load_balancing_weight` no controlador. `GET /api/computers` retorna esses valores em `local`.                                                                      |
-| `PATCH /api/computers/{id}`                              | Atualiza `load_balancing_weight`, `enabled` ou `name` de um computador adicionado. Uma mudança em `name` renomeia o computador na conta antes de salvar o nome aqui.                                           |
-| `POST /api/computers/placement`                          | Resolve o `workspace` de um rascunho para `{computer_id, name, workspace_id}`. Informe `project_computer_id` se o workspace do rascunho pertencer a um computador vinculado.                                   |
-| `POST /api/sessions` com `computer` definido como `auto` | Seleciona novamente o computador e cria a sessão no workspace escolhido. A resposta inclui `computer_id`.                                                                                                      |
+| Solicitação                                              | Resultado                                                                                                                                                                    |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/host/resources`                                | Retorna CPU, memória, horário da amostra, vagas, bateria e espaço livre em bytes. Leituras indisponíveis retornam `null`. O túnel exige `sessions:operate`.                  |
+| `GET`, `PATCH /api/host/limits`                          | Consulte os limites ou altere `automatic_limit` de 0 a 100. Uma alteração remota exige `settings:write`.                                                                     |
+| `POST /api/host/capacity`                                | O operador local ou um controlador vinculado com `sessions:operate` consulta o projeto e os recursos solicitados. Celulares não têm acesso.                                  |
+| `POST /api/host/reservations`                            | Um controlador vinculado com `sessions:operate` reserva uma vaga por 60 segundos. Reutilize o mesmo `request_id` ao repetir a chamada. Celulares não têm acesso.             |
+| `DELETE /api/host/reservations/{id}`                     | Somente o dispositivo que criou a reserva pode liberar a vaga antes do uso.                                                                                                  |
+| `PATCH /api/computers/local`                             | Atualiza `run_agents`, `load_balancing` ou `load_balancing_weight` no controlador. `GET /api/computers` retorna esses valores em `local`.                                    |
+| `PATCH /api/computers/{id}`                              | Atualiza `load_balancing_weight`, `enabled` ou `name` de um computador adicionado. Uma mudança em `name` renomeia o computador na conta antes de salvar o nome aqui.         |
+| `POST /api/computers/placement`                          | Resolve o `workspace` de um rascunho para `{computer_id, name, workspace_id}`. Informe `project_computer_id` se o workspace do rascunho pertencer a um computador vinculado. |
+| `POST /api/sessions` com `computer` definido como `auto` | Seleciona novamente o computador e cria a sessão no workspace escolhido. A resposta inclui `computer_id`.                                                                    |
 
 Quando não há computador elegível no modo automático, a seleção retorna `409 no_eligible_computer` com os códigos dos motivos em `details`. Se o controlador puder avaliar o projeto, cada código terá como chave o ID do computador.
 

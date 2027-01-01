@@ -190,6 +190,7 @@ var configScalarMutationKinds = mergeConfigSetValueKinds(map[string]configSetVal
 	"defaults.model":                                  configSetString,
 	"defaults.reasoning_effort":                       configSetString,
 	"defaults.timezone":                               configSetString,
+	"computers.automatic_limit":                       configSetInt,
 	"limits.max_concurrent_agents":                    configSetInt,
 	"session.limits.timeout":                          configSetDuration,
 	"session.supervision.activity_heartbeat_interval": configSetDuration,

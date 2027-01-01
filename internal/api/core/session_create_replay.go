@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
 )
@@ -23,6 +24,7 @@ const sessionCreateReplayTTL = 10 * time.Minute
 var errSessionCreateKeyReused = errors.New("api: idempotency key belongs to another create request")
 
 type sessionCreateKey struct {
+	deviceID  remoteproto.DeviceID
 	profileID string
 	id        string
 }
@@ -121,12 +123,16 @@ func (h *BaseHandlers) claimSessionCreate(
 	req contract.CreateSessionRequest,
 	computerID remoteproto.ComputerID,
 ) (settle func(*session.Info, string), claimed bool) {
+	req.ReservationID, req.Placed = "", nil
 	id := strings.TrimSpace(req.IdempotencyKey)
 	if id == "" {
 		return func(*session.Info, string) {}, true
 	}
 	ctx := c.Request.Context()
 	key := sessionCreateKey{profileID: profileID, id: id}
+	if principal, linked := remotehost.PrincipalFromContext(ctx); linked {
+		key.deviceID = principal.DeviceID
+	}
 	for {
 		entry, owner, err := h.sessionCreates.claim(ctx, key, req, h.nowUTC())
 		if errors.Is(err, errSessionCreateKeyReused) {

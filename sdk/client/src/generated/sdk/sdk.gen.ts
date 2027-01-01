@@ -898,6 +898,9 @@ import type {
   GetHookRunsData,
   GetHookRunsErrors,
   GetHookRunsResponses,
+  GetHostLimitsData,
+  GetHostLimitsErrors,
+  GetHostLimitsResponses,
   GetHostResourcesData,
   GetHostResourcesResponses,
   GetLoopAnnotationsData,
@@ -1672,6 +1675,9 @@ import type {
   PatchComputerData,
   PatchComputerErrors,
   PatchComputerResponses,
+  PatchHostLimitsData,
+  PatchHostLimitsErrors,
+  PatchHostLimitsResponses,
   PatchLocalComputerData,
   PatchLocalComputerErrors,
   PatchLocalComputerResponses,
@@ -1834,6 +1840,9 @@ import type {
   ReadGlobalSessionTranscriptToolData,
   ReadGlobalSessionTranscriptToolErrors,
   ReadGlobalSessionTranscriptToolResponses,
+  ReadHostCapacityData,
+  ReadHostCapacityErrors,
+  ReadHostCapacityResponses,
   ReadLoopExecutionResultData,
   ReadLoopExecutionResultErrors,
   ReadLoopExecutionResultResponses,
@@ -1927,6 +1936,9 @@ import type {
   ReleaseCheckoutData,
   ReleaseCheckoutErrors,
   ReleaseCheckoutResponses,
+  ReleaseHostSlotData,
+  ReleaseHostSlotErrors,
+  ReleaseHostSlotResponses,
   ReloadDevExtensionData,
   ReloadDevExtensionErrors,
   ReloadDevExtensionResponses,
@@ -2020,6 +2032,9 @@ import type {
   RerunLoopRunData,
   RerunLoopRunErrors,
   RerunLoopRunResponses,
+  ReserveHostSlotData,
+  ReserveHostSlotErrors,
+  ReserveHostSlotResponses,
   ResetCmdPalettePersonalizationData,
   ResetCmdPalettePersonalizationErrors,
   ResetCmdPalettePersonalizationResponses,
@@ -9409,6 +9424,108 @@ export class computers extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/computers/{id}/update",
+      ...options,
+    });
+  }
+
+  /**
+   * Check the requested project and runtime on this computer
+   */
+  public readHostCapacity<ThrowOnError extends boolean = true>(
+    options: Options<ReadHostCapacityData, ThrowOnError>
+  ): RequestResult<ReadHostCapacityResponses, ReadHostCapacityErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      ReadHostCapacityResponses,
+      ReadHostCapacityErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/host/capacity",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Read the agent limits on this computer
+   */
+  public getHostLimits<ThrowOnError extends boolean = true>(
+    options?: Options<GetHostLimitsData, ThrowOnError>
+  ): RequestResult<GetHostLimitsResponses, GetHostLimitsErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetHostLimitsResponses,
+      GetHostLimitsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/host/limits",
+      ...options,
+    });
+  }
+
+  /**
+   * Set the automatic agent limit on this computer
+   */
+  public patchHostLimits<ThrowOnError extends boolean = true>(
+    options: Options<PatchHostLimitsData, ThrowOnError>
+  ): RequestResult<PatchHostLimitsResponses, PatchHostLimitsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).patch<
+      PatchHostLimitsResponses,
+      PatchHostLimitsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/host/limits",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Reserve one agent slot for a linked controller
+   */
+  public reserveHostSlot<ThrowOnError extends boolean = true>(
+    options: Options<ReserveHostSlotData, ThrowOnError>
+  ): RequestResult<ReserveHostSlotResponses, ReserveHostSlotErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      ReserveHostSlotResponses,
+      ReserveHostSlotErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/host/reservations",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Release an unused reservation on this computer
+   */
+  public releaseHostSlot<ThrowOnError extends boolean = true>(
+    options: Options<ReleaseHostSlotData, ThrowOnError>
+  ): RequestResult<ReleaseHostSlotResponses, ReleaseHostSlotErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).delete<
+      ReleaseHostSlotResponses,
+      ReleaseHostSlotErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/host/reservations/{id}",
       ...options,
     });
   }

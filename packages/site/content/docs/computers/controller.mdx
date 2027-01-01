@@ -58,6 +58,9 @@ To change the configuration of another computer, run `compozy config` in a termi
 
 Enable `computers.load_balancing` on the controller and register the same Git repository on each computer that can run the project. Set each computer's preference to **Prefer** (100), **Normal** (50), **Less often** (25), or **Manual only** (0).
 
+New linked computers start at **Manual only**, including computers added through SSH. This computer defaults to **Normal**. Existing preferences stay the same.
+Each reservation, start, or active turn uses one slot. Idle sessions and agents that only wait for their subagents use no automatic slots.
+
 Auto considers enabled, connected computers that have a workspace for the repository. For samples up to 15 seconds old, a computer needs CPU utilization below 95% and available memory above 5%. The score multiplies the preference weight, logical CPU count, unused CPU share, and available memory share. If every eligible computer lacks a fresh, complete sample, the highest weight wins. Ties in that fallback favor this computer, then sort by name.
 
 An SSH computer with a live connection remains eligible when a service warning appears in its status.
@@ -118,13 +121,17 @@ For operator tool calls, inspect `descriptor.remote_scope` in the tool catalog. 
 
 ### Placement endpoints
 
-| Request                                            | Result                                                                                                                                                                                                 |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET /api/host/resources`                          | Logical CPU count, normalized CPU load, total and available physical memory in bytes, and the sample timestamp. Unavailable CPU or memory readings are `null`. The tunnel requires `sessions:operate`. |
-| `PATCH /api/computers/local`                       | Updates `run_agents`, `load_balancing`, or `load_balancing_weight` on the controller. `GET /api/computers` returns these values in `local`.                                                            |
-| `PATCH /api/computers/{id}`                        | Updates `load_balancing_weight`, `enabled`, or `name` for an added computer. A `name` change renames the computer on your account before it is stored here.                                            |
-| `POST /api/computers/placement`                    | Resolves a draft's `workspace` to `{computer_id, name, workspace_id}`. Pass `project_computer_id` when the draft workspace belongs to a linked computer.                                               |
-| `POST /api/sessions` with `computer` set to `auto` | Resolves placement again and creates the session in the selected workspace. The response includes `computer_id`.                                                                                       |
+| Request                                            | Result                                                                                                                                                      |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/host/resources`                          | Read CPU, memory, sample time, slots, battery use, and free disk bytes. Unavailable readings are `null`. The tunnel requires `sessions:operate`.            |
+| `GET`, `PATCH /api/host/limits`                    | Read the limits or set `automatic_limit` from 0 to 100. A remote change requires `settings:write`.                                                          |
+| `POST /api/host/capacity`                          | The local operator or a linked controller with `sessions:operate` can check the requested project and runtime. Phones have no access.                       |
+| `POST /api/host/reservations`                      | A linked controller with `sessions:operate` can reserve one slot for 60 seconds. Reuse the same `request_id` on retry. Phones have no access.               |
+| `DELETE /api/host/reservations/{id}`               | Only the device that made the reservation can release the unused slot.                                                                                      |
+| `PATCH /api/computers/local`                       | Updates `run_agents`, `load_balancing`, or `load_balancing_weight` on the controller. `GET /api/computers` returns these values in `local`.                 |
+| `PATCH /api/computers/{id}`                        | Updates `load_balancing_weight`, `enabled`, or `name` for an added computer. A `name` change renames the computer on your account before it is stored here. |
+| `POST /api/computers/placement`                    | Resolves a draft's `workspace` to `{computer_id, name, workspace_id}`. Pass `project_computer_id` when the draft workspace belongs to a linked computer.    |
+| `POST /api/sessions` with `computer` set to `auto` | Resolves placement again and creates the session in the selected workspace. The response includes `computer_id`.                                            |
 
 When Auto has no eligible computer, placement returns `409 no_eligible_computer` with reason codes in `details`, keyed by computer ID when the controller can evaluate the project.
 
