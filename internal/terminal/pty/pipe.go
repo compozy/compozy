@@ -202,7 +202,7 @@ func (p *pipeProc) execHandler(
 		}
 		commandExit := classifyExit(waitErr, command)
 		forced := false
-		descendantErr := escalatePipeCommand(command, func() { forced = true })
+		descendantErr := escalatePipeCommand(command, processGroupGrace, func() { forced = true })
 		p.recordCommandExit(command, commandExit, forced && !canceled, descendantErr)
 		if canceled {
 			// The owner ordered this stop, so only a group that survived it is a failure.
@@ -304,7 +304,9 @@ func (p *pipeProc) Wait(ctx context.Context) (Exit, error) {
 	return reportedExitForSignal(signal, exit), nil
 }
 
-func (p *pipeProc) Kill(signal Signal) error {
+func (p *pipeProc) Kill(signal Signal) error                { return p.kill(signal, nil) }
+func (p *pipeProc) hangup(grace func() time.Duration) error { return p.kill(SignalHUP, grace) }
+func (p *pipeProc) kill(signal Signal, grace func() time.Duration) error {
 	p.mu.Lock()
 	command := p.command
 	if command == nil {
@@ -327,7 +329,11 @@ func (p *pipeProc) Kill(signal Signal) error {
 		return fmt.Errorf("terminal pipe: signal: %w", err)
 	}
 	if signal == SignalHUP || signal == SignalTERM {
-		if err := escalatePipeCommand(command, func() {
+		wait := processGroupGrace
+		if grace != nil {
+			wait = grace()
+		}
+		if err := escalatePipeCommand(command, wait, func() {
 			p.mu.Lock()
 			p.killSignal = SignalKILL
 			p.mu.Unlock()

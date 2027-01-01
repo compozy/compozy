@@ -127,9 +127,16 @@ func TestBrowserMonitors(t *testing.T) {
 			restartService(t, service, store, owners, nil, waker, m.SessionID)
 			synctest.Wait()
 			got := waker.notifications()
-			if len(got) != 1 || got[0].Outcome.Reason != ReasonBrowserUnavailable || got[0].Monitor.ID != m.ID ||
-				got[0].Monitor.StatusMin != 500 || tabs.pins.Load() != 0 {
+			if len(got) != 1 || got[0].Outcome.Reason != ReasonDaemonRestarted ||
+				got[0].Monitor.ID != m.ID ||
+				got[0].Monitor.StatusMin != 500 ||
+				tabs.pins.Load() != 0 {
 				t.Fatalf("restart wake = %+v", got)
+			}
+			for _, message := range []string{got[0].Message(), got[0].CompactMessage()} {
+				if !strings.Contains(message, "dormant") || !strings.Contains(message, "reopen") {
+					t.Fatalf("missing dormant tab instructions in %q", message)
+				}
 			}
 		})
 	})

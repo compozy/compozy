@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/credential"
+	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/redact"
 	terminalpty "github.com/compozy/compozy/internal/terminal/pty"
 )
@@ -334,6 +335,7 @@ func (m *Service) startExec(
 	}
 	item.captureOutput = true
 	item.runsCommand = true
+	item.monitorCommand = strings.Join(diagnostics.RedactArgs(argv), " ")
 	item.activity.command = true
 	item.environmentRelease = release
 	if err := m.registerExec(ctx, item, spec, delivery); err != nil {

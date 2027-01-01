@@ -1224,6 +1224,22 @@ func TestMonitorSessionWaker(t *testing.T) {
 		}
 	})
 
+	t.Run("Should defer an owner stopping for shutdown without admission", func(t *testing.T) {
+		t.Parallel()
+		for name, status := range map[string]*session.Info{
+			"stopping": {ID: "sess-1", State: session.StateStopping, StopCause: session.CauseShutdown},
+			"stopped":  {ID: "sess-1", State: session.StateStopped, StopReason: store.StopShutdown},
+		} {
+			t.Run("Should defer a "+name+" owner", func(t *testing.T) {
+				t.Parallel()
+				manager := &monitorWakeManagerStub{status: status}
+				err := wakerFor(manager).WakeSession(t.Context(), fired)
+				if !errors.Is(err, monitorpkg.ErrOwnerStopping) || manager.calls != 0 {
+					t.Fatalf("%s: shutdown refusal = %v, calls = %d", name, err, manager.calls)
+				}
+			})
+		}
+	})
 	t.Run("Should refuse permanently for a stopped or missing session without admitting", func(t *testing.T) {
 		t.Parallel()
 

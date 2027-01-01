@@ -11,12 +11,13 @@ import (
 
 // pullRequestRun is the watch loop's own schedule; only its goroutine touches it.
 type pullRequestRun struct {
-	target      PullRequestTarget
-	deadline    time.Time
-	started     time.Time
-	nextRead    time.Time
-	nextAttempt time.Time
-	backoff     time.Duration
+	recoveryRead bool
+	target       PullRequestTarget
+	deadline     time.Time
+	started      time.Time
+	nextRead     time.Time
+	nextAttempt  time.Time
+	backoff      time.Duration
 }
 
 // pullRequestView is one consistent snapshot of a watch.
@@ -30,7 +31,7 @@ type pullRequestView struct {
 // runPullRequest owns one armed pull_request monitor until it ends. Observing never stops for delivery:
 // a fire keeps retrying under its own message id while later changes collect in carry, so a fact cannot
 // vanish between being noticed and being told, whatever the forge shows in the meantime.
-func (s *Service) runPullRequest(ctx context.Context, item *entry) {
+func (s *Service) runPullRequest(ctx context.Context, item *entry, recovered bool) {
 	defer func() {
 		if ctx.Err() != nil {
 			s.logInterrupted(item)
@@ -38,7 +39,8 @@ func (s *Service) runPullRequest(ctx context.Context, item *entry) {
 	}()
 	s.mu.Lock()
 	run := &pullRequestRun{
-		target: item.target(), deadline: item.state.DeadlineAt, started: s.now(), backoff: deliveryRetryInitial,
+		recoveryRead: recovered,
+		target:       item.target(), deadline: item.state.DeadlineAt, started: s.now(), backoff: deliveryRetryInitial,
 	}
 	lost := item.state.Status == StatusDelivering && item.pullRequest.pending == nil
 	s.mu.Unlock()
@@ -61,9 +63,10 @@ func (s *Service) stepPullRequest(ctx context.Context, item *entry, run *pullReq
 		return s.attemptPullRequestFire(ctx, item, run, view)
 	case view.pending == nil && view.carry.Wake:
 		return s.firePullRequest(ctx, item, view.carry, view.cursor, view.carry.reason(), view.carry.Terminal != "")
-	case view.pending == nil && !now.Before(run.deadline):
+	case view.pending == nil && !run.recoveryRead && !now.Before(run.deadline):
 		return s.firePullRequestTimeout(ctx, item, view)
-	case view.reading(now, run) && !now.Before(run.nextRead):
+	case (run.recoveryRead && view.pending == nil) || (view.reading(now, run) && !now.Before(run.nextRead)):
+		run.recoveryRead = false
 		observation, ok := s.readPullRequest(ctx, run.target)
 		if !ok {
 			return false
@@ -113,9 +116,15 @@ func (s *Service) applyPullRequestObservation(ctx context.Context, item *entry, 
 	if view == nil {
 		return false
 	}
-	changes, next := detectPullRequest(view.cursor, obs, s.now())
+	now := s.now()
+	changes, next := detectPullRequest(view.cursor, obs, now)
+	expired := !now.Before(view.state.DeadlineAt)
+	if expired {
+		changes, next = flushBurst(changes, next)
+	}
 	if view.pending == nil && changes.Wake {
-		return s.firePullRequest(ctx, item, changes, next, changes.reason(), changes.Terminal != "")
+		changes.TimedOut = expired && changes.Terminal == ""
+		return s.firePullRequest(ctx, item, changes, next, changes.reason(), changes.Terminal != "" || expired)
 	}
 	s.advancePullRequest(item, mergePullRequestChanges(view.carry, changes), next)
 	return true
@@ -191,7 +200,7 @@ func (s *Service) attemptPullRequestFire(
 		}
 		s.rearmPullRequest(item, "monitor.wake_queued", "")
 		return true
-	case ctx.Err() != nil:
+	case ctx.Err() != nil || errors.Is(err, ErrOwnerStopping):
 		return false
 	case errors.Is(err, ErrSessionGone):
 		s.settle(item, StatusUndelivered, causeSessionGone)

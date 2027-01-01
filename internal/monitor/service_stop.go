@@ -64,7 +64,11 @@ func (s *Service) cancelSession(sessionID string) int {
 	}
 	var decisions []decision
 	for _, item := range s.sessions[sessionID] {
-		if item.occupies() {
+		if item.awaitingTurn {
+			item.awaitingTurn, item.noticePending = false, false
+			item.state.Status, item.state.Reason = StatusCanceled, ReasonSessionStopped
+			decisions = append(decisions, decision{item, s.decideLocked(item)})
+		} else if item.occupies() {
 			s.finishLocked(item, StatusCanceled, now)
 			item.state.Reason = ReasonSessionStopped
 			s.logLifecycle("monitor.canceled", item.state, ReasonSessionStopped)

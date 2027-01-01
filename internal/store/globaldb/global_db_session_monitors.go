@@ -16,6 +16,23 @@ import (
 
 var _ monitor.Store = (*SessionMonitorRepo)(nil)
 
+// Both nonzero states keep the row exempt from pruning across restarts.
+const (
+	monitorReleased int64 = iota
+	monitorAwaitingTurn
+	monitorAwaitingNotice
+)
+
+func monitorRetention(record monitor.Record) int64 {
+	if !record.AwaitingTurn {
+		return monitorReleased
+	}
+	if record.TurnEnded {
+		return monitorAwaitingNotice
+	}
+	return monitorAwaitingTurn
+}
+
 func (g *SessionMonitorRepo) SaveMonitor(ctx context.Context, record monitor.Record) error {
 	if err := g.checkReady(ctx, "save session monitor"); err != nil {
 		return err
@@ -60,17 +77,22 @@ func (g *SessionMonitorRepo) SaveMonitor(ctx context.Context, record monitor.Rec
 		Reason:             mon.Reason,
 		ExitCode:           exitCode,
 		OwnerBinding:       record.OwnerBinding,
+		AwaitingTurn:       monitorRetention(record),
 		OwnerCheckFailedAt: monitorTimestamp(record.OwnerCheckFailedAt),
 		Version:            record.Version,
 		Branch:             mon.Branch,
-		RepoKey:            record.RepoKey,
-		PrCursor:           record.Cursor,
 		FireCount:          int64(mon.FireCount),
 		LastFiredAt:        monitorTimestamp(mon.LastFiredAt),
 		TargetSessionIds:   targetSessionIDs,
 		States:             states,
 		Targets:            targets,
 		TargetScopes:       string(targetScopes),
+	}
+	if record.Terminal != nil {
+		params.TerminalCommand, params.TerminalCwd = record.Terminal.Command, record.Terminal.CWD
+	}
+	if record.PullRequest != nil {
+		params.RepoKey, params.PrCursor = record.PullRequest.RepoKey, record.PullRequest.Cursor
 	}
 	return store.ExecuteWriteOperation(
 		ctx,
@@ -226,12 +248,20 @@ func sessionMonitorRecord(row sqlcgen.SessionMonitor) (monitor.Record, error) {
 	if err := decodeMonitorTargets(row, &mon); err != nil {
 		return monitor.Record{}, err
 	}
-	return monitor.Record{
-		Monitor: mon, WorkspaceID: row.WorkspaceID, ProfileID: row.ProfileID,
+	record := monitor.Record{
+		AwaitingTurn: row.AwaitingTurn != monitorReleased,
+		TurnEnded:    row.AwaitingTurn == monitorAwaitingNotice,
+		Monitor:      mon, WorkspaceID: row.WorkspaceID, ProfileID: row.ProfileID,
 		Timeout:      time.Duration(row.TimeoutMs) * time.Millisecond,
 		OwnerBinding: row.OwnerBinding, OwnerCheckFailedAt: checkFailed, Version: row.Version,
-		RepoKey: row.RepoKey, Cursor: row.PrCursor,
-	}, nil
+	}
+	if row.TerminalCommand != "" || row.TerminalCwd != "" {
+		record.Terminal = &monitor.TerminalContext{Command: row.TerminalCommand, CWD: row.TerminalCwd}
+	}
+	if mon.Kind == monitor.KindPullRequest {
+		record.PullRequest = &monitor.PullRequestRecord{RepoKey: row.RepoKey, Cursor: row.PrCursor}
+	}
+	return record, nil
 }
 
 // Older readers decode only an array and would time out an active next-idle

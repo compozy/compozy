@@ -3106,6 +3106,52 @@ func TestManagerRetentionAndReaper(t *testing.T) {
 func TestManagerProfileAndShutdownLifecycle(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should release the signal barrier before an exited terminal finishes its journal", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			item := &session{exit: &Exit{}, done: make(chan struct{})}
+			released := make(chan struct{})
+			result := make(chan error, 1)
+			go func() {
+				_, err := item.closeWith(
+					t.Context(),
+					"shutdown",
+					Actor{},
+					func(Proc) error { return errors.New("unexpected signal") },
+					func() { close(released) },
+				)
+				result <- err
+			}()
+			synctest.Wait()
+			select {
+			case <-released:
+			default:
+				t.Error("an exited terminal held the signal barrier")
+			}
+			close(item.done)
+			if err := <-result; err != nil {
+				t.Fatal(err)
+			}
+		})
+	})
+	t.Run("Should close all terminals in parallel within the shutdown budget", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			manager, starter, _ := newTestManager(t, DefaultSettings())
+			for range 5 {
+				openTestTerminal(t, manager, "workspace-a", "profile-a")
+				proc := starter.latest()
+				proc.mu.Lock()
+				proc.beforeKill = func() { time.Sleep(time.Second) }
+				proc.mu.Unlock()
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			if err := manager.Shutdown(ctx); err != nil {
+				t.Fatal(err)
+			}
+		})
+	})
 	t.Run("Should attempt producer and journal cleanup after a terminal close failure", func(t *testing.T) {
 		t.Parallel()
 		killErr := errors.New("kill failed")

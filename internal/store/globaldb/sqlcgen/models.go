@@ -3233,6 +3233,9 @@ type SessionMonitor struct {
 	BrowserTabID       string        `json:"browser_tab_id"`
 	StatusMin          int64         `json:"status_min"`
 	ComputerID         string        `json:"computer_id"`
+	TerminalCommand    string        `json:"terminal_command"`
+	TerminalCwd        string        `json:"terminal_cwd"`
+	AwaitingTurn       int64         `json:"awaiting_turn"`
 }
 
 type SessionMove struct {
