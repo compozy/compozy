@@ -176,6 +176,11 @@ func (m *Manager) admitTargetPrompt(
 	if err := m.preparePromptAdmissionDelivery(ctx, target, &preparation.request, &admissionReq, found); err != nil {
 		return SendPromptResult{}, err
 	}
+	if held && preparation.request.expectedTurnID != "" {
+		if _, err := requireExpectedActiveTurn(target.session, preparation.request.expectedTurnID); err != nil {
+			return SendPromptResult{}, err
+		}
+	}
 	if parked || held || (queuedInstance && target.session == nil) {
 		return m.enqueueAdmittedOfflinePrompt(
 			ctx,

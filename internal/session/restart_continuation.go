@@ -292,9 +292,15 @@ func (m *Manager) resumeInterruptedSession(ctx context.Context, id, expectedTurn
 	if !m.claimRestartInput(id) {
 		return false, fmt.Errorf("%w: restart recovery already running", ErrPromptInProgress)
 	}
-	defer m.restartInputsHeld.Delete(id)
 	ctx, cancel := context.WithTimeout(ctx, restartInputHoldLimit)
 	defer cancel()
+	var resumed bool
+	defer func() {
+		m.restartInputsHeld.Delete(id)
+		if resumed && !m.daemonShuttingDown() {
+			m.dispatchResumedInputs(ctx, id)
+		}
+	}()
 	meta, err := m.readMetaWithContext(ctx, id)
 	if err != nil {
 		return false, err
@@ -314,7 +320,8 @@ func (m *Manager) resumeInterruptedSession(ctx context.Context, id, expectedTurn
 	if expectedTurn != "" && checkpoint.TurnID != expectedTurn {
 		return false, nil
 	}
-	return m.resumeRestartCheckpoint(ctx, id, &meta, checkpoint)
+	resumed, err = m.resumeRestartCheckpoint(ctx, id, &meta, checkpoint)
+	return resumed, err
 }
 
 func (m *Manager) resumeRestartCheckpoint(
@@ -343,6 +350,9 @@ func (m *Manager) resumeRestartCheckpoint(
 	}
 	result, err := m.admitRestartContinuation(ctx, active, checkpoint)
 	if err != nil {
+		if m.daemonShuttingDown() {
+			return false, err
+		}
 		if errors.Is(err, ErrPromptInProgress) {
 			return false, m.skipRestartContinuation(ctx, &current, checkpoint, "superseded")
 		}
@@ -364,8 +374,6 @@ func (m *Manager) resumeRestartCheckpoint(
 	); err != nil {
 		return true, err
 	}
-	m.restartInputsHeld.Delete(id)
-	m.dispatchResumedInputs(ctx, id)
 	return true, nil
 }
 

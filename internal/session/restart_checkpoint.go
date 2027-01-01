@@ -205,7 +205,8 @@ func (m *Manager) latestRestartBoundary(
 func (m *Manager) restartTurnTerminal(ctx context.Context, meta *store.SessionMeta, turnID string) (bool, error) {
 	rows, err := m.Events(ctx, meta.ID, store.EventQuery{TurnID: turnID,
 		Types: []string{acp.EventTypeDone, acp.EventTypeError}, Limit: 1})
-	if err != nil || len(rows) == 0 || rows[0].Type != acp.EventTypeDone || sessionMetaStopReason(meta) != store.StopShutdown {
+	if err != nil || len(rows) == 0 || rows[0].Type != acp.EventTypeDone ||
+		sessionMetaStopReason(meta) != store.StopShutdown {
 		return len(rows) > 0, err
 	}
 	event, err := transcript.UnmarshalAgentEvent(rows[0].Content)
@@ -216,7 +217,9 @@ func (m *Manager) restartTurnTerminal(ctx context.Context, meta *store.SessionMe
 }
 
 func restartShutdownTerminal(event acp.AgentEvent) bool {
-	return event.PromptStopReason == acp.PromptStopReasonCancelled || event.StopReason == string(acp.PromptStopReasonCancelled) || event.StopReason == string(store.StopShutdown)
+	return event.PromptStopReason == acp.PromptStopReasonCancelled ||
+		event.StopReason == string(acp.PromptStopReasonCancelled) ||
+		event.StopReason == string(store.StopShutdown)
 }
 
 func (m *Manager) restartEventExists(ctx context.Context, id, turnID, eventType string) (bool, error) {

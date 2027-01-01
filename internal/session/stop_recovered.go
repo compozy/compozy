@@ -164,12 +164,35 @@ func (m *Manager) finalizeStoppedRecovery(
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 	defer cancel()
 	cleanupErr := m.cancelRecoveredSessionInteractions(cleanupCtx, id, cause)
-	if !operatorStop || !unboundRuntimeWithoutProcess(meta) ||
-		(meta.StopActor != stopActorDaemon && meta.StopActor != stopActorHuman) {
+	_, held := m.restartInputsHeld.Load(id)
+	stoppedDuringBoot := operatorStop && held && sessionMetaStopReason(meta) == store.StopShutdown
+	if stoppedDuringBoot {
+		checkpoint, pending, err := m.pendingRestartCheckpoint(cleanupCtx, meta)
+		if err != nil {
+			return errors.Join(cleanupErr, err)
+		}
+		if pending {
+			checkpoint.Reason = "turn_canceled"
+			if err := m.appendRestartEvent(
+				cleanupCtx,
+				meta,
+				restartSkippedEvent,
+				checkpoint,
+				"Turn canceled.",
+			); err != nil {
+				return errors.Join(cleanupErr, err)
+			}
+		}
+		m.releaseBootReservation(id)
+		meta.StopReason = new(store.StopUserCanceled)
+		meta.StopDetail = "Stopped by user."
+	}
+	if !stoppedDuringBoot && (!operatorStop || !unboundRuntimeWithoutProcess(meta) ||
+		(meta.StopActor != stopActorDaemon && meta.StopActor != stopActorHuman)) {
 		return cleanupErr
 	}
 	var err error
-	if meta.StopActor == stopActorDaemon {
+	if stoppedDuringBoot || meta.StopActor == stopActorDaemon {
 		recordMetadataStop(meta, stopActorHuman)
 		meta.UpdatedAt = m.now().UTC()
 		path := store.SessionMetaFile(filepath.Join(m.homePaths.SessionsDir, id))

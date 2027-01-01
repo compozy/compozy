@@ -747,6 +747,20 @@ func TestAgentExitClassification(t *testing.T) {
 func TestDaemonShutdownExitReclassification(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should capture live sessions without opening the history directory", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		// A regular file at the inventory path makes a directory scan fail.
+		path := filepath.Join(t.TempDir(), "unavailable")
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.manager.homePaths.SessionsDir = path
+		if err := h.manager.PrepareDaemonShutdown(t.Context(), true); err != nil {
+			t.Fatal(err)
+		}
+	})
+
 	t.Run("Should keep a retried shutdown exit finalization interrupted", func(t *testing.T) {
 		t.Parallel()
 

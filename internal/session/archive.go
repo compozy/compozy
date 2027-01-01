@@ -274,6 +274,7 @@ func (m *Manager) setArchived(
 		return nil, archiveStoreError(sessionID, err)
 	}
 	if archived {
+		m.releaseBootReservation(sessionID)
 		// The archive is committed, so a failed watch release does not fail it.
 		if err := m.releaseArchivedSessionWatches(ctx, sessionID); err != nil {
 			m.logger.Warn("session: release watches of archived session", "session_id", sessionID, "error", err)

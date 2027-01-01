@@ -4,7 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/compozy/compozy/internal/store"
 )
@@ -15,34 +16,30 @@ func (m *Manager) PrepareDaemonShutdown(ctx context.Context, restart bool) error
 	m.markDaemonShutdown(restart)
 	active := m.activeSessions()
 	errs := make([]error, len(active))
-	var workers sync.WaitGroup
-	jobs := make(chan int)
-	for range min(len(active), restartResumeConcurrency) {
-		workers.Go(func() {
-			for index := range jobs {
-				session := active[index]
-				if !session.IsPrompting() || ctx.Err() != nil {
-					continue
-				}
-				turnID := session.CurrentTurnID()
-				if !session.promptCancellationRequested(turnID) {
-					meta := session.Meta()
-					errs[index] = m.captureRestartInterruption(ctx, &meta, daemonShutdownCaptureReason(restart))
-				}
-				if session.promptCancellationRequested(turnID) {
-					m.skipDaemonShutdownResume(ctx, session, turnID)
-				}
-			}
-		})
-	}
-	for index := range active {
+	var workers errgroup.Group
+	workers.SetLimit(restartResumeConcurrency)
+	for index, session := range active {
 		if ctx.Err() != nil {
 			break
 		}
-		jobs <- index
+		if !session.IsPrompting() {
+			continue
+		}
+		workers.Go(func() error {
+			turnID := session.CurrentTurnID()
+			if !session.promptCancellationRequested(turnID) {
+				meta := session.Meta()
+				errs[index] = m.captureRestartInterruption(ctx, &meta, daemonShutdownCaptureReason(restart))
+			}
+			if session.promptCancellationRequested(turnID) {
+				m.skipDaemonShutdownResume(ctx, session, turnID)
+			}
+			return nil
+		})
 	}
-	close(jobs)
-	workers.Wait()
+	if err := workers.Wait(); err != nil {
+		return err
+	}
 	return errors.Join(append(errs, ctx.Err())...)
 }
 
@@ -69,13 +66,21 @@ func (m *Manager) captureStoppedSession(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if err := m.captureRestartInterruption(ctx, &meta, ""); err != nil {
+	// Settle an older interruption before a new capture becomes the latest one.
+	_, pending, err := m.pendingRestartCheckpoint(ctx, &meta)
+	if err != nil {
 		return err
 	}
-	if !restartResumeOwns(normalizeSessionType(Type(meta.SessionType)), meta.Lineage) {
-		return nil
+	if !pending {
+		if err := m.captureRestartInterruption(ctx, &meta, ""); err != nil {
+			return err
+		}
+		_, pending, err = m.pendingRestartCheckpoint(ctx, &meta)
 	}
-	return m.reserveRestartInput(ctx, &meta)
+	if pending && restartResumeOwns(normalizeSessionType(Type(meta.SessionType)), meta.Lineage) {
+		m.reserveRestartInput(id)
+	}
+	return err
 }
 
 func (m *Manager) captureRestartInterruption(ctx context.Context, meta *store.SessionMeta, reason string) error {

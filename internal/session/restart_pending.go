@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
@@ -10,7 +11,7 @@ import (
 func (m *Manager) pendingRestartCheckpoint(
 	ctx context.Context, meta *store.SessionMeta,
 ) (store.SessionRestartCheckpoint, bool, error) {
-	if sessionMetaStopReason(meta) != store.StopShutdown || restartFilter(ctx).restartSettled(meta.ID) {
+	if restartFilter(ctx).restartSettled(meta.ID) {
 		return store.SessionRestartCheckpoint{}, false, nil
 	}
 	rows, err := m.Events(ctx, meta.ID, store.EventQuery{Type: restartInterruptedEvent, Limit: 1,
@@ -22,6 +23,17 @@ func (m *Manager) pendingRestartCheckpoint(
 	if err != nil {
 		return store.SessionRestartCheckpoint{}, false, err
 	}
+	settled, err := m.restartOutcomeRecorded(ctx, meta.ID, checkpoint.TurnID)
+	if err != nil || settled {
+		return checkpoint, false, err
+	}
+	if canceled, err := m.restartTurnCanceled(ctx, meta.ID, checkpoint.TurnID); err != nil || canceled {
+		if err != nil {
+			return checkpoint, false, err
+		}
+		checkpoint.Reason = "turn_canceled"
+		return checkpoint, false, m.appendRestartEvent(ctx, meta, restartSkippedEvent, checkpoint, "Turn canceled.")
+	}
 	quotaOwned, err := m.hasQuotaWaitForSourceTurn(ctx, meta.ID, checkpoint.TurnID)
 	if err != nil {
 		return store.SessionRestartCheckpoint{}, false, err
@@ -29,17 +41,17 @@ func (m *Manager) pendingRestartCheckpoint(
 	if quotaOwned {
 		return store.SessionRestartCheckpoint{}, false, nil
 	}
-	settled, err := m.restartTurnSettled(ctx, meta.ID, checkpoint.TurnID)
-	if err != nil || settled {
-		return store.SessionRestartCheckpoint{}, false, err
-	}
 	boundary, found, err := m.latestRestartBoundary(ctx, meta)
 	if err != nil {
 		return checkpoint, false, err
 	}
-	if !found || boundary.TurnID != checkpoint.TurnID {
+	if found && boundary.TurnID != checkpoint.TurnID {
 		checkpoint.Reason = "superseded"
-		return checkpoint, false, m.appendRestartEvent(ctx, meta, restartSkippedEvent, checkpoint, "A newer turn started before restart recovery.")
+		return checkpoint, false, m.appendRestartEvent(ctx, meta, restartSkippedEvent, checkpoint,
+			"A newer turn started before restart recovery.")
+	}
+	if !found {
+		checkpoint.Reason = restartBindingUnknownReason
 	}
 	terminal, err := m.Events(ctx, meta.ID, store.EventQuery{
 		TurnID: checkpoint.TurnID, Type: acp.EventTypeDone, Limit: 1,
@@ -59,12 +71,11 @@ func (m *Manager) pendingRestartCheckpoint(
 	return checkpoint, m.bootProcessesCheckpoint(meta, checkpoint), nil
 }
 
-// restartTurnSettled reports whether an earlier boot continued or skipped the turn, or the user canceled it.
-func (m *Manager) restartTurnSettled(ctx context.Context, sessionID, turnID string) (bool, error) {
+func (m *Manager) restartOutcomeRecorded(ctx context.Context, sessionID, turnID string) (bool, error) {
 	for _, eventType := range []string{restartResumedEvent, restartSkippedEvent} {
 		if settled, err := m.restartEventExists(ctx, sessionID, turnID, eventType); err != nil || settled {
 			return settled, err
 		}
 	}
-	return m.restartTurnCanceled(ctx, sessionID, turnID)
+	return false, nil
 }
