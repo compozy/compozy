@@ -33,6 +33,78 @@ import (
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
+type instanceGoalService struct {
+	core.LoopService
+	list func(string, int, int) ([]session.GoalSnapshot, error)
+}
+
+func (s instanceGoalService) ListInstanceGoals(
+	_ context.Context, id string, limit, offset int,
+) ([]session.GoalSnapshot, error) {
+	return s.list(id, limit, offset)
+}
+
+func TestAgentInstanceGoals(t *testing.T) {
+	t.Run("Should authorize the instance before reading each bounded page of linked Goals", func(t *testing.T) {
+		t.Parallel()
+		f := newInstanceCatalogFixture(t)
+		instance := f.adopt(t, "coder")
+		f.Engine.GET("/instances/:id/goals", f.Handlers.ListAgentInstanceGoals)
+		path := "/instances/" + instance.ID + "/goals"
+		read := func(url string, status int) *httptest.ResponseRecorder {
+			t.Helper()
+			resp := httptest.NewRecorder()
+			f.Engine.ServeHTTP(resp, httptest.NewRequestWithContext(t.Context(), http.MethodGet, url, nil))
+			if resp.Code != status || resp.Body.Len() == 0 {
+				t.Fatalf("GET %s = %d %s", url, resp.Code, resp.Body)
+			}
+			return resp
+		}
+		calls := 0
+		f.Handlers.Loops = instanceGoalService{list: func(id string, limit, offset int) ([]session.GoalSnapshot, error) {
+			calls++
+			if id != instance.ID || limit != 2 {
+				t.Fatalf("Goal query = %q, limit %d", id, limit)
+			}
+			row := session.GoalSnapshot{
+				InstanceID: id, GoalSessionID: "linked", RunID: "run-1", SharedFolder: true,
+				LinkState: "settled", Status: "complete", RunStatus: "done",
+				Context: session.GoalContextSnapshot{State: "unknown"},
+			}
+			switch offset {
+			case 0:
+				return []session.GoalSnapshot{row, {InstanceID: id}}, nil
+			case 1:
+				row.InstanceID = "foreign"
+				return []session.GoalSnapshot{row}, nil
+			default:
+				return nil, nil
+			}
+		}}
+		read("/instances/absent/goals", http.StatusNotFound)
+		for _, query := range []string{"?limit=0", "?limit=101", "?offset=-1", "?offset=bad"} {
+			read(path+query, http.StatusUnprocessableEntity)
+		}
+		if calls != 0 {
+			t.Fatal("invalid requests reached the Goal service")
+		}
+		var page contract.AgentInstanceGoalsResponse
+		testutil.DecodeJSONResponse(t, read(path+"?limit=1", http.StatusOK), &page)
+		if len(page.Goals) != 1 || page.Goals[0].GoalSessionID != "linked" || !page.Goals[0].SharedFolder ||
+			page.NextOffset == nil || *page.NextOffset != 1 {
+			t.Fatalf("linked Goals = %#v", page)
+		}
+		if resp := read(path+"?limit=1&offset=1", http.StatusForbidden); strings.Contains(resp.Body.String(), "linked") {
+			t.Fatalf("foreign Goal exposed: %s", resp.Body)
+		}
+		var empty contract.AgentInstanceGoalsResponse
+		testutil.DecodeJSONResponse(t, read(path+"?limit=1&offset=2", http.StatusOK), &empty)
+		if empty.Goals == nil || len(empty.Goals) != 0 || empty.NextOffset != nil || calls != 3 {
+			t.Fatalf("last page = %#v, reads = %d", empty, calls)
+		}
+	})
+}
+
 func TestAgentInstanceReports(t *testing.T) {
 	t.Run("Should limit agent reads to the source and rule of a held item", func(t *testing.T) {
 		t.Parallel()
