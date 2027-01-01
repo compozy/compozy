@@ -150,6 +150,28 @@ jobs:
             | tee "$RUNNER_TEMP/extension.txt"
           test -s "$RUNNER_TEMP/extension.txt"
 
+      # store/privacy/app-store-privacy-labels.md names the code behind each reason.
+      - name: Check the privacy manifest of the app
+        run: |
+          app=$(find "$RUNNER_TEMP/derived/Build/Products" -maxdepth 2 -name '*.app' -type d | head -n 1)
+          echo "Privacy manifests in the app:"
+          find "$app" -name PrivacyInfo.xcprivacy | sed "s#^$app/##" | sort
+          plutil -convert json -o "$RUNNER_TEMP/privacy.json" "$app/PrivacyInfo.xcprivacy"
+          jq . "$RUNNER_TEMP/privacy.json"
+          jq -e '
+            def reasons(api): [.NSPrivacyAccessedAPITypes[]
+              | select(.NSPrivacyAccessedAPIType == "NSPrivacyAccessedAPICategory" + api)
+              | .NSPrivacyAccessedAPITypeReasons[]];
+            .NSPrivacyTracking == false
+            and (reasons("UserDefaults") | index("CA92.1") != null)
+            and (reasons("FileTimestamp") | index("C617.1") != null)
+            and (reasons("SystemBootTime") | index("35F9.1") != null)
+            and ([.NSPrivacyCollectedDataTypes[].NSPrivacyCollectedDataType
+                | ltrimstr("NSPrivacyCollectedDataType")] | sort)
+              == ["CoarseLocation", "DeviceID", "EmailAddress", "Name", "OtherDataTypes",
+                "PurchaseHistory", "UserID"]
+          ' "$RUNNER_TEMP/privacy.json" > /dev/null
+
       - name: Upload the build log
         if: failure()
         uses: actions/upload-artifact@v7

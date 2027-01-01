@@ -54,6 +54,9 @@ func (g *LoopRepo) CreateInlineLoopRunForStart(
 		); err != nil {
 			return mapInlineStartPersistError(ctx, exec, normalized, err)
 		}
+		if err := attachInstanceGoal(ctx, exec, &normalized, ""); err != nil {
+			return err
+		}
 		boundSessionID := normalized.Origin.SessionID
 		return enqueueGoalProjectionOutboxForSessionOrigin(
 			ctx,
@@ -130,6 +133,9 @@ func (g *LoopRepo) replaceInlineLoopRunTransaction(
 		if err := g.persistStartedLoopRunWithExecutor(
 			ctx, exec, run, inputsJSON, metadataJSON,
 		); err != nil {
+			return err
+		}
+		if err := attachInstanceGoal(ctx, exec, &run, request.ExpectedRunID); err != nil {
 			return err
 		}
 		boundSessionID := run.Origin.SessionID

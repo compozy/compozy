@@ -23,6 +23,7 @@ func (s *CheckService) finish(ctx context.Context, req *FinishRequest) error {
 	if err != nil {
 		return err
 	}
+	recordFollowUpAnswers(ctx, req.FollowUps, result.FollowUps)
 	if s.config.FollowUpChanged != nil {
 		for _, i := range result.FollowUps {
 			s.config.FollowUpChanged(ctx, i)

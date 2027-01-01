@@ -9,38 +9,6 @@ import (
 	"strings"
 )
 
-// ListAgentInstanceFollowUps List commitments and expected replies
-func (c *Client) ListAgentInstanceFollowUps(ctx context.Context, params ListAgentInstanceFollowUpsParams) (*FollowUpsResponse, error) {
-	path := "/api/agent-instances/{id}/follow-ups"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.State != nil {
-		query.Set("state", *params.State)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out FollowUpsResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListAgentInstanceOperationsParams carries the path, query, and header parameters.
-type ListAgentInstanceOperationsParams struct {
-	ID          string  `url:"id"`
-	State       *string `url:"state"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
-}
-
 // ListAgentInstanceOperations List external actions for an agent instance
 func (c *Client) ListAgentInstanceOperations(ctx context.Context, params ListAgentInstanceOperationsParams) (*AgentInstanceOperationsResponse, error) {
 	path := "/api/agent-instances/{id}/operations"

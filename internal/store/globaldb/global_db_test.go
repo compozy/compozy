@@ -2992,6 +2992,7 @@ func TestGlobalDBRegisterAndListSessionsUseWorkspaceID(t *testing.T) {
 				"started_by_workspace_id",
 				"started_by_profile_id",
 				"started_by_title",
+				"spend_instance_id",
 				"annotation_namespace",
 				"annotation_key",
 				"annotation_kind",

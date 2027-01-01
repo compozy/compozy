@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/compozy/compozy/internal/admission"
+	"github.com/compozy/compozy/internal/heartbeat/source"
 	"github.com/compozy/compozy/internal/store"
 
 	automationpkg "github.com/compozy/compozy/internal/automation"
@@ -13,14 +14,32 @@ import (
 )
 
 func nativeAutomationToolError(id toolspkg.ToolID, err error) error {
+	if cause, ok := errors.AsType[*source.Error](err); ok && cause.Code == "source_params_invalid" {
+		return nativeAutomationValidationError(id, err)
+	}
 	switch {
+	case errors.Is(err, automationpkg.ErrPrecheckNotApproved):
+		return toolspkg.NewToolError(
+			toolspkg.ErrorCodePrecheckNotApproved,
+			id,
+			automationpkg.ErrPrecheckNotApproved.Error(),
+			err,
+		)
+	case errors.Is(err, automationpkg.ErrPrecheckPrivateAddress):
+		return toolspkg.NewToolError(
+			toolspkg.ErrorCodePrecheckPrivateAddress,
+			id,
+			automationpkg.ErrPrecheckPrivateAddress.Error(),
+			err,
+		)
 	case errors.Is(err, automationpkg.ErrJobExpired):
 		return toolspkg.NewToolError(toolspkg.ErrorCode("automation_job_expired"), id, err.Error(), err)
 	case errors.Is(err, store.ErrWorkspaceArchived), errors.Is(err, admission.ErrLocalExecutionDisabled):
 		return nativeHTTPStatusToolError(id, err, http.StatusConflict)
 	case err == nil:
 		return nil
-	case errors.Is(err, automationpkg.ErrJobNotFound),
+	case errors.Is(err, automationpkg.ErrDiscardedEventNotFound),
+		errors.Is(err, automationpkg.ErrJobNotFound),
 		errors.Is(err, automationpkg.ErrSuggestionNotFound),
 		errors.Is(err, automationpkg.ErrTriggerNotFound),
 		errors.Is(err, automationpkg.ErrRunNotFound),

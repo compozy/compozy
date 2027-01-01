@@ -12,6 +12,8 @@ import (
 const failureLimitFlag = "failure-limit"
 
 type responsibilityFlags struct {
+	PrecheckFile                                                         string
+	ClearPrecheck                                                        bool
 	Reads                                                                []string
 	ClearReads                                                           bool
 	Timezone, ExpiresAt, DeliveryMode                                    string
@@ -22,11 +24,14 @@ type responsibilityFlags struct {
 func (f *responsibilityFlags) bind(cmd *cobra.Command, update bool) {
 	flags := cmd.Flags()
 	bindRequiredReads(cmd, &f.Reads)
+	flags.StringVar(&f.PrecheckFile, precheckFileFlag, "", "Path to a JSON precheck file")
 	flags.StringVar(&f.Timezone, "timezone", "", "IANA time zone for the schedule")
 	flags.StringVar(&f.ExpiresAt, "expires-at", "", "Expiration time in RFC3339 format")
 	flags.StringVar(&f.DeliveryMode, "delivery-mode", "", "Instance delivery mode (act, check or report_always)")
 	flags.BoolVar(&f.IgnoreQuietWindow, "ignore-quiet-window", false, "Run this job outside active days and hours")
 	if update {
+		flags.BoolVar(&f.ClearPrecheck, "clear-precheck", false, "Remove the precheck")
+		cmd.MarkFlagsMutuallyExclusive(precheckFileFlag, "clear-precheck")
 		flags.BoolVar(&f.ClearReads, "clear-require-reads", false, "Remove all required reads")
 		cmd.MarkFlagsMutuallyExclusive("require-read", "clear-require-reads")
 		flags.BoolVar(&f.ClearTimezone, "clear-timezone", false, "Use the daemon time zone")
@@ -65,6 +70,11 @@ func (f responsibilityFlags) apply(
 	req *AutomationJobUpdateRequest,
 	current func() (JobRecord, error),
 ) error {
+	check, err := f.precheck(cmd)
+	if err != nil {
+		return err
+	}
+	req.Precheck, req.ClearPrecheck = check, f.ClearPrecheck
 	if f.ClearReads {
 		req.RequiredReads = new([]model.RequiredReadSpec{})
 	}

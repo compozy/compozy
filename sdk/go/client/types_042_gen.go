@@ -7,6 +7,84 @@ import (
 	"time"
 )
 
+// UIMessage is a daemon API value.
+type UIMessage struct {
+	SentReplies []SessionReplySent `json:"sent_replies,omitempty"`
+	ID          string             `json:"id"`
+	Role        string             `json:"role"`
+	Metadata    json.RawMessage    `json:"metadata,omitempty"`
+	Parts       []UIMessagePart    `json:"parts"`
+}
+
+// UIMessagePart is a daemon API value.
+type UIMessagePart struct {
+	Details              *ToolCardDetails      `json:"details,omitempty"`
+	CanonicalToolID      string                `json:"canonicalToolId,omitempty"`
+	ToolCategory         string                `json:"toolCategory,omitempty"`
+	ToolKind             string                `json:"toolKind,omitempty"`
+	MCPServer            string                `json:"mcpServer,omitempty"`
+	MCPTool              string                `json:"mcpTool,omitempty"`
+	ToolTarget           string                `json:"toolTarget,omitempty"`
+	ToolVisibility       string                `json:"toolVisibility,omitempty"`
+	ToolOutcome          string                `json:"toolOutcome,omitempty"`
+	ToolIdentityStrength uint8                 `json:"toolIdentityStrength,omitempty"`
+	ToolPresentation     *ToolPresentationPart `json:"toolPresentation,omitempty"`
+	ParentToolCallID     string                `json:"parentToolCallId,omitempty"`
+	Type                 string                `json:"type"`
+	ID                   string                `json:"id,omitempty"`
+	Text                 string                `json:"text,omitempty"`
+	MediaType            string                `json:"mediaType,omitempty"`
+	URL                  string                `json:"url,omitempty"`
+	Filename             string                `json:"filename,omitempty"`
+	State                string                `json:"state,omitempty"`
+	ToolName             string                `json:"toolName,omitempty"`
+	ToolCallID           string                `json:"toolCallId,omitempty"`
+	Title                string                `json:"title,omitempty"`
+	Input                json.RawMessage       `json:"input,omitempty"`
+	RawInput             json.RawMessage       `json:"rawInput,omitempty"`
+	Output               json.RawMessage       `json:"output,omitempty"`
+	ErrorText            string                `json:"errorText,omitempty"`
+	Data                 json.RawMessage       `json:"data,omitempty"`
+	Preliminary          bool                  `json:"preliminary,omitzero"`
+}
+
+// UnarchiveProfileResponse is a daemon API value.
+type UnarchiveProfileResponse struct {
+	State             string   `json:"state"`
+	PausedAutomations []string `json:"paused_automations"`
+}
+
+// UnsatisfiedRead is a daemon API value.
+type UnsatisfiedRead struct {
+	ReadID string `json:"read_id"`
+	Reason string `json:"reason"`
+}
+
+// UpdateAgentRequest is a daemon API value.
+type UpdateAgentRequest struct {
+	Workspace      string             `json:"workspace,omitempty"`
+	Agent          CreateAgentPayload `json:"agent"`
+	ExpectedDigest string             `json:"expected_digest"`
+}
+
+// UpdateAppTokenRequest is a daemon API value.
+type UpdateAppTokenRequest struct {
+	Name    *string   `json:"name,omitempty"`
+	Origins *[]string `json:"origins,omitempty"`
+}
+
+// UpdateExtensionRequest is a daemon API value.
+type UpdateExtensionRequest struct {
+	Asset           string           `json:"asset,omitempty"`
+	Scope           string           `json:"scope,omitempty"`
+	WorkspaceID     string           `json:"workspace_id,omitempty"`
+	Profile         string           `json:"profile,omitempty"`
+	Inputs          map[string]Value `json:"inputs,omitempty"`
+	Version         string           `json:"version,omitempty"`
+	CheckOnly       bool             `json:"check_only,omitzero"`
+	AllowUnverified bool             `json:"allow_unverified,omitzero"`
+}
+
 // UpdateExtensionsRequest is a daemon API value.
 type UpdateExtensionsRequest struct {
 	Asset           string           `json:"asset,omitempty"`
@@ -23,6 +101,7 @@ type UpdateExtensionsRequest struct {
 
 // UpdateFollowUpRequest is a daemon API value.
 type UpdateFollowUpRequest struct {
+	Expects      string     `json:"expects,omitempty"`
 	State        string     `json:"state,omitempty"`
 	DueAt        *time.Time `json:"due_at,omitempty"`
 	DueDateOnly  bool       `json:"due_date_only,omitempty"`
@@ -34,6 +113,8 @@ type UpdateFollowUpRequest struct {
 
 // UpdateJobRequest is a daemon API value.
 type UpdateJobRequest struct {
+	Precheck            *Precheck           `json:"precheck,omitempty"`
+	ClearPrecheck       bool                `json:"clear_precheck,omitzero"`
 	TargetInstanceScope *string             `json:"target_instance_scope,omitempty"`
 	ExpiresAt           *time.Time          `json:"expires_at,omitempty"`
 	ClearExpiresAt      bool                `json:"clear_expires_at,omitempty"`
@@ -164,6 +245,9 @@ type UpdateTabRequest struct {
 
 // UpdateTriggerRequest is a daemon API value.
 type UpdateTriggerRequest struct {
+	FilterRules         *[]FilterRule     `json:"filter_rules,omitzero"`
+	TemplateID          *string           `json:"template_id,omitempty"`
+	TemplateConfig      json.RawMessage   `json:"template_config,omitzero"`
 	DeliveryMode        *string           `json:"delivery_mode,omitempty"`
 	TargetInstanceScope *string           `json:"target_instance_scope,omitempty"`
 	Name                *string           `json:"name,omitempty"`
@@ -359,87 +443,3 @@ type WaitRequest struct {
 	NetworkIdle      bool   `json:"network_idle"`
 	TimeoutMS        int    `json:"timeout_ms"`
 }
-
-// WaitResult is a daemon API value.
-type WaitResult struct {
-	Condition string `json:"condition"`
-	TabID     string `json:"tab_id"`
-	URL       string `json:"url"`
-	Matched   bool   `json:"matched"`
-	ElapsedMS int64  `json:"elapsed_ms"`
-}
-
-// WaitingOn is a daemon API value.
-type WaitingOn string
-
-// WebAuthnAssertion is a daemon API value.
-type WebAuthnAssertion struct {
-	Statement         string `json:"statement"`
-	CredentialID      string `json:"credential_id"`
-	AuthenticatorData string `json:"authenticator_data"`
-	ClientDataJSON    string `json:"client_data_json"`
-	Signature         string `json:"signature"`
-}
-
-// WebAuthnRegistration is a daemon API value.
-type WebAuthnRegistration struct {
-	CredentialID      string `json:"credential_id"`
-	PublicKey         string `json:"public_key"`
-	Algorithm         int    `json:"algorithm"`
-	AuthenticatorData string `json:"authenticator_data"`
-	ClientDataJSON    string `json:"client_data_json"`
-}
-
-// WebhookDeliveryPayload is a daemon API value.
-type WebhookDeliveryPayload struct {
-	Matched int          `json:"matched"`
-	Runs    []RunPayload `json:"runs,omitempty"`
-}
-
-// WebhookDeliveryResponse is a daemon API value.
-type WebhookDeliveryResponse struct {
-	Result WebhookDeliveryPayload `json:"result"`
-}
-
-// Weekday is a daemon API value.
-type Weekday string
-
-// Weights is a daemon API value.
-type Weights struct {
-	Version                    int      `json:"version"`
-	FrecencyHalfLifeDays       int      `json:"frecency_half_life_days"`
-	QueryHalfLifeDays          int      `json:"query_half_life_days"`
-	Deadband                   float64  `json:"deadband"`
-	FallbackWeakMatchThreshold float64  `json:"fallback_weak_match_threshold"`
-	MatchAliasExact            float64  `json:"match_alias_exact"`
-	MatchExact                 float64  `json:"match_exact"`
-	MatchPrefix                float64  `json:"match_prefix"`
-	MatchTokenPrefix           float64  `json:"match_token_prefix"`
-	MatchCompactPrefix         float64  `json:"match_compact_prefix"`
-	MatchWordBoundaryMin       float64  `json:"match_word_boundary_min"`
-	MatchWordBoundaryMax       float64  `json:"match_word_boundary_max"`
-	MatchContains              float64  `json:"match_contains"`
-	MatchSubsequenceMin        float64  `json:"match_subsequence_min"`
-	MatchSubsequenceMax        float64  `json:"match_subsequence_max"`
-	SecondaryFieldMultiplier   float64  `json:"secondary_field_multiplier"`
-	SecondaryFieldCap          float64  `json:"secondary_field_cap"`
-	FrecencyScale              float64  `json:"frecency_scale"`
-	FrecencyCap                float64  `json:"frecency_cap"`
-	QueryLearningCap           float64  `json:"query_learning_cap"`
-	ContextBoost               float64  `json:"context_boost"`
-	PromotionCommandFloor      float64  `json:"promotion_command_floor"`
-	PromotionPathFloor         float64  `json:"promotion_path_floor"`
-	PromotionDefaultFloor      float64  `json:"promotion_default_floor"`
-	PromotionTabFloor          float64  `json:"promotion_tab_floor"`
-	GhostMinScore              float64  `json:"ghost_min_score"`
-	MinEntityQueryLength       int      `json:"min_entity_query_length"`
-	MaxQueryLength             int      `json:"max_query_length"`
-	PruneAfterDays             int      `json:"prune_after_days"`
-	PruneThreshold             float64  `json:"prune_threshold"`
-	EntitySectionVisibleCap    int      `json:"entity_section_visible_cap"`
-	DomainViewMountCap         int      `json:"domain_view_mount_cap"`
-	GroupOrder                 []string `json:"group_order"`
-}
-
-// WindowID is a daemon API value.
-type WindowID string

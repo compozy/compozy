@@ -86,7 +86,11 @@ func (r *FirstTaskRepo) Finish(ctx context.Context, run *firsttask.Run) error {
 }
 
 func (r *FirstTaskRepo) Interrupt(ctx context.Context) error {
-	return r.executeWriteQuery(ctx, "globaldb.InterruptFirstTasks", func(ctx context.Context, q *sqlcgen.Queries) error {
-		return q.InterruptFirstTasks(ctx, sql.NullString{String: store.FormatTimestamp(r.now()), Valid: true})
-	})
+	return r.executeWriteQuery(
+		ctx,
+		"globaldb.InterruptFirstTasks",
+		func(ctx context.Context, q *sqlcgen.Queries) error {
+			return q.InterruptFirstTasks(ctx, sql.NullString{String: store.FormatTimestamp(r.now()), Valid: true})
+		},
+	)
 }

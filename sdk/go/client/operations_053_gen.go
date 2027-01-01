@@ -8,6 +8,28 @@ import (
 	"strings"
 )
 
+// UnregisterWindowManagerClient Unregister a window-manager client view
+func (c *Client) UnregisterWindowManagerClient(ctx context.Context, params UnregisterWindowManagerClientParams) error {
+	path := "/api/workspaces/{workspace_id}/window-manager/clients/{client_id}"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{client_id}", url.PathEscape(params.ClientID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
+}
+
+// UnsnoozeAgentInstanceProposalParams carries the path, query, and header parameters.
+type UnsnoozeAgentInstanceProposalParams struct {
+	ID       string  `url:"id"`
+	ReportID string  `url:"report_id"`
+	Profile  *string `url:"profile"`
+}
+
 // UnsnoozeAgentInstanceProposal Clear an instance proposal snooze
 func (c *Client) UnsnoozeAgentInstanceProposal(ctx context.Context, params UnsnoozeAgentInstanceProposalParams, body AgentInstancePickRequest) (*AgentInstanceUnsnoozeResponse, error) {
 	path := "/api/agent-instances/{id}/reports/{report_id}/unsnooze"
@@ -82,7 +104,7 @@ type UpdateAgentInstanceFollowUpParams struct {
 	Profile    *string `url:"profile"`
 }
 
-// UpdateAgentInstanceFollowUp Reschedule, snooze, complete or dismiss a follow-up
+// UpdateAgentInstanceFollowUp Change the expected answer, reschedule, snooze, complete or dismiss a follow-up
 func (c *Client) UpdateAgentInstanceFollowUp(ctx context.Context, params UpdateAgentInstanceFollowUpParams, body UpdateFollowUpRequest) (*FollowUpResponse, error) {
 	path := "/api/agent-instances/{id}/follow-ups/{follow_up_id}"
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
@@ -425,21 +447,4 @@ func (c *Client) UpdateSettingsMarketplace(ctx context.Context, body UpdateSetti
 		return nil, err
 	}
 	return &out, nil
-}
-
-// UpdateSettingsObservability Update the observability settings section
-func (c *Client) UpdateSettingsObservability(ctx context.Context, body UpdateSettingsObservabilityRequest) (*SettingsApplyResponse, error) {
-	path := "/api/settings/observability"
-	var out SettingsApplyResponse
-	if err := c.doContent(ctx, "PATCH", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// UpdateSettingsPersonaParams carries the path, query, and header parameters.
-type UpdateSettingsPersonaParams struct {
-	Scope       *string `url:"scope"`
-	WorkspaceID *string `url:"workspace_id"`
-	Profile     *string `url:"profile"`
 }

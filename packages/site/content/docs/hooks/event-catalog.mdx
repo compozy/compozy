@@ -109,6 +109,7 @@ stored event record from that patch.
 | Event                          | Sync       | Payload                            | Patch                        | Fires when                                               |
 | ------------------------------ | ---------- | ---------------------------------- | ---------------------------- | -------------------------------------------------------- |
 | `automation.job.pre_fire`      | yes        | `AutomationJobPreFirePayload`      | `AutomationFirePatch`        | Before a scheduled or manually triggered job dispatches. |
+| `automation.job.prechecked`    | async only | `AutomationJobPrecheckedPayload`   | `AutomationObservationPatch` | After a check, with the result and item counts.          |
 | `automation.job.post_fire`     | async only | `AutomationJobPostFirePayload`     | `AutomationObservationPatch` | After a job hands work to a session or run.              |
 | `automation.trigger.pre_fire`  | yes        | `AutomationTriggerPreFirePayload`  | `AutomationFirePatch`        | Before a trigger dispatches an automation run.           |
 | `automation.trigger.post_fire` | async only | `AutomationTriggerPostFirePayload` | `AutomationObservationPatch` | After a trigger hands work to a session or run.          |

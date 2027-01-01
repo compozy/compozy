@@ -10,6 +10,7 @@ import (
 )
 
 type StubAutomationManager struct {
+	core.AutomationChecks
 	LatestRunsByOwnerFn func(context.Context, automationpkg.RunOwnerKind, []string) (map[string]automationpkg.Run, error)
 	ListSuggestionsFn   func(
 		context.Context,

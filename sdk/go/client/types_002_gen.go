@@ -81,18 +81,6 @@ type AgentDefinitionShadowPayload struct {
 	Path  string `json:"path"`
 }
 
-// AgentDeliveriesResponse is a daemon API value.
-type AgentDeliveriesResponse struct {
-	Labels     DeliveryLabels `json:"labels"`
-	Items      []Delivery     `json:"items"`
-	Total      int            `json:"total"`
-	Confirmed  int            `json:"confirmed"`
-	Declared   int            `json:"declared"`
-	FilesSince string         `json:"files_since"`
-	Limit      int            `json:"limit"`
-	NextCursor string         `json:"next_cursor,omitempty"`
-}
-
 // AgentDiagnosticPayload is a daemon API value.
 type AgentDiagnosticPayload struct {
 	Path      string `json:"path"`
@@ -261,6 +249,12 @@ type AgentInstanceDecisionsResponse struct {
 // AgentInstanceDispositionResponse is a daemon API value.
 type AgentInstanceDispositionResponse struct {
 	Disposition ProposalDisposition `json:"disposition"`
+}
+
+// AgentInstanceGoalsResponse is a daemon API value.
+type AgentInstanceGoalsResponse struct {
+	Goals      []GoalSnapshot `json:"goals"`
+	NextOffset *int           `json:"next_offset"`
 }
 
 // AgentInstanceListResponse is a daemon API value.

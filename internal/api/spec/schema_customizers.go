@@ -1,6 +1,7 @@
 package spec
 
 import (
+	"encoding/json/jsontext"
 	"reflect"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -313,6 +314,9 @@ var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
 
 	reflect.TypeFor[contract.SettingsObservabilityConfigPayload]():     customizeSettingsObservabilityConfigSchema,
 	reflect.TypeFor[contract.SettingsObservabilityTranscriptPayload](): customizeSettingsObservabilityTranscriptSchema,
+	reflect.TypeFor[jsontext.Value](): func(schema *openapi3.Schema) {
+		*schema = *openapi3.NewObjectSchema()
+	},
 	rawMessageType: func(schema *openapi3.Schema) {
 		*schema = *openapi3.NewSchema()
 	},

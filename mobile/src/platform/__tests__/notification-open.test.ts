@@ -1,4 +1,5 @@
 import { createMemoryStore } from "@/data/key-value-store";
+import { ALL_PROJECTS_ID } from "@/data/session-summary";
 
 import {
   PendingOpens,
@@ -53,6 +54,14 @@ describe("the target of a notification (US-020.AC-2)", () => {
       workspaceId: "ws_1",
       sessionId: "sess-1",
     };
+    expect(readNotificationOpen(fields)?.target).toEqual(target);
+    expect(
+      readNotificationLink(`compozy://notification?${new URLSearchParams(fields)}`)?.target
+    ).toEqual(target);
+  });
+  it("Should open a session of All projects, which has an empty workspace ID, on both platforms", () => {
+    const fields = { ...FIELDS, workspace_id: "", request_id: "apr_12" };
+    const target = { ...CARD, workspaceId: ALL_PROJECTS_ID, requestId: "apr_12" };
     expect(readNotificationOpen(fields)?.target).toEqual(target);
     expect(
       readNotificationLink(`compozy://notification?${new URLSearchParams(fields)}`)?.target

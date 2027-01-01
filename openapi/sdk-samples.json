@@ -2962,6 +2962,13 @@
             "resource": "agents",
             "app_access": "denied"
         },
+        "listAgentInstanceGoals": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.listAgentInstanceGoals({ path: { \"id\": \"id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListAgentInstanceGoals(ctx, client.ListAgentInstanceGoalsParams{ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "agents",
+            "app_access": "denied"
+        },
         "listAgentInstanceOperations": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.listAgentInstanceOperations({ path: { \"id\": \"id\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListAgentInstanceOperations(ctx, client.ListAgentInstanceOperationsParams{ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",
@@ -3060,6 +3067,13 @@
             "resource": "notifications",
             "app_access": "allowed"
         },
+        "listAutomationJobDiscardedEvents": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.automation.listAutomationJobDiscardedEvents({ path: { \"id\": \"id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListAutomationJobDiscardedEvents(ctx, client.ListAutomationJobDiscardedEventsParams{ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "automation",
+            "app_access": "allowed"
+        },
         "listAutomationJobRuns": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.automation.listAutomationJobRuns({ path: { \"id\": \"id\" }, query: { \"status\": \"scheduled\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListAutomationJobRuns(ctx, client.ListAutomationJobRunsParams{ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",
@@ -3095,9 +3109,23 @@
             "resource": "automation",
             "app_access": "denied"
         },
+        "listAutomationTriggerDiscardedEvents": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.automation.listAutomationTriggerDiscardedEvents({ path: { \"id\": \"id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListAutomationTriggerDiscardedEvents(ctx, client.ListAutomationTriggerDiscardedEventsParams{ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "automation",
+            "app_access": "allowed"
+        },
         "listAutomationTriggerRuns": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.automation.listAutomationTriggerRuns({ path: { \"id\": \"id\" }, query: { \"status\": \"scheduled\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListAutomationTriggerRuns(ctx, client.ListAutomationTriggerRunsParams{ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "automation",
+            "app_access": "allowed"
+        },
+        "listAutomationTriggerTemplates": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.automation.listAutomationTriggerTemplates();",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListAutomationTriggerTemplates(ctx, client.ListAutomationTriggerTemplatesParams{})\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "automation",
             "app_access": "allowed"
@@ -4726,6 +4754,13 @@
             "resource": "workspaces",
             "app_access": "denied"
         },
+        "replayAutomationDiscardedEvent": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.automation.replayAutomationDiscardedEvent({ path: { \"event_id\": \"event_id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ReplayAutomationDiscardedEvent(ctx, client.ReplayAutomationDiscardedEventParams{EventID: \"event_id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "automation",
+            "app_access": "denied"
+        },
         "reportPeerComputerMoveProgress": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.reportPeerComputerMoveProgress({ path: { \"move_id\": \"move_id\" }, body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx, client.WithBaseURL(\"http://127.0.0.1:2123\"))\nif err != nil { return err }\n\nresult, err := c.ReportPeerComputerMoveProgress(ctx, client.ReportPeerComputerMoveProgressParams{MoveID: \"move_id\"}, client.ProgressRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
@@ -5396,6 +5431,13 @@
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.TerminateSessionProcesses(ctx, client.TerminateSessionProcessesParams{WorkspaceID: \"workspace_id\", SessionID: \"session_id\"}, client.TerminateSessionProcessesRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "sessions",
+            "app_access": "allowed"
+        },
+        "testAutomationPrecheck": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.automation.testAutomationPrecheck({ path: { \"id\": \"id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.TestAutomationPrecheck(ctx, client.TestAutomationPrecheckParams{ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "automation",
             "app_access": "allowed"
         },
         "testRemotePush": {

@@ -2,10 +2,71 @@
 
 package client
 
-import (
-	"encoding/json"
-	"time"
-)
+import "time"
+
+// CaseStep is a daemon API value.
+type CaseStep struct {
+	ID              string         `json:"id"`
+	Kind            string         `json:"kind"`
+	Label           string         `json:"label"`
+	Accessible      *bool          `json:"accessible,omitempty"`
+	AgentName       string         `json:"agent_name,omitempty"`
+	Role            string         `json:"role,omitempty"`
+	OnMainPath      bool           `json:"on_main_path"`
+	ChosenAttemptID string         `json:"chosen_attempt_id,omitempty"`
+	Period          int            `json:"period,omitempty"`
+	AttachedTo      *string        `json:"attached_to"`
+	Attempts        []CaseAttempt  `json:"attempts"`
+	AttemptsTotal   int            `json:"attempts_total"`
+	NextCursor      string         `json:"next_cursor,omitempty"`
+	StatusTotals    map[string]int `json:"status_totals"`
+	WaitingOperator int            `json:"waiting_operator"`
+	FirstStartedAt  string         `json:"first_started_at,omitempty"`
+	LastEndedAt     string         `json:"last_ended_at,omitempty"`
+	RelationCounts  map[string]int `json:"relation_counts,omitempty"`
+	WorstStatus     string         `json:"worst_status"`
+}
+
+// CaseSummary is a daemon API value.
+type CaseSummary struct {
+	ProfileID        string             `json:"profile_id,omitempty"`
+	ProfileName      string             `json:"profile_name,omitempty"`
+	ProfileColor     string             `json:"profile_color,omitempty"`
+	ProfileIcon      string             `json:"profile_icon,omitempty"`
+	ProfileEmoji     string             `json:"profile_emoji,omitempty"`
+	ID               string             `json:"id"`
+	CaseKey          string             `json:"case_key"`
+	KeyEvidence      string             `json:"key_evidence"`
+	Title            string             `json:"title"`
+	State            string             `json:"state"`
+	NeedsOperator    bool               `json:"needs_operator"`
+	Origin           CaseOrigin         `json:"origin"`
+	WorkspaceIDs     []string           `json:"workspace_ids"`
+	OpenedAt         string             `json:"opened_at"`
+	UpdatedAt        string             `json:"updated_at"`
+	ClosedAt         string             `json:"closed_at,omitempty"`
+	CurrentStepID    string             `json:"current_step_id,omitempty"`
+	LastAgent        *CaseAgentRef      `json:"last_agent,omitempty"`
+	Worked           bool               `json:"worked"`
+	PathKind         string             `json:"path_kind"`
+	MainPath         []string           `json:"main_path"`
+	Outcome          *CaseOutcome       `json:"outcome,omitempty"`
+	OtherOutcomes    []CaseOutcome      `json:"other_outcomes,omitempty"`
+	Periods          []CasePeriod       `json:"periods,omitempty"`
+	SeenAgain        *CaseSeenAgain     `json:"seen_again,omitempty"`
+	Batch            *CaseBatch         `json:"batch,omitempty"`
+	Counts           CaseCounts         `json:"counts"`
+	SignalsTotal     int                `json:"signals_total,omitempty"`
+	MatchedSignal    *CaseMatchedSignal `json:"matched_signal,omitempty"`
+	SessionAttemptID string             `json:"session_attempt_id,omitempty"`
+}
+
+// CaseWait is a daemon API value.
+type CaseWait struct {
+	Kind      string `json:"kind"`
+	StartedAt string `json:"started_at"`
+	EndedAt   string `json:"ended_at"`
+}
 
 // CaseWaitingFor is a daemon API value.
 type CaseWaitingFor struct {
@@ -377,71 +438,4 @@ type CmdPaletteClient struct {
 	Kind       string      `json:"kind"`
 	Workspace  WorkspaceID `json:"workspace"`
 	AttachedAt time.Time   `json:"attached_at"`
-}
-
-// CmdPaletteCommand is a daemon API value.
-type CmdPaletteCommand struct {
-	ID                 CommandID       `json:"id"`
-	Title              string          `json:"title"`
-	Source             string          `json:"source"`
-	Section            string          `json:"section"`
-	Icon               string          `json:"icon"`
-	Keywords           []string        `json:"keywords,omitempty"`
-	Available          bool            `json:"available"`
-	Reason             string          `json:"reason,omitempty"`
-	Bindings           []string        `json:"bindings"`
-	Alias              *string         `json:"alias"`
-	Destructive        bool            `json:"destructive"`
-	Confirmation       *Confirmation   `json:"confirmation,omitzero"`
-	Arguments          []Argument      `json:"arguments"`
-	Action             Action          `json:"action"`
-	Execution          ExecutionPolicy `json:"execution"`
-	When               []Predicate     `json:"when,omitempty"`
-	AvailabilityExempt bool            `json:"availability_exempt"`
-	GlobalShortcut     *GlobalShortcut `json:"global_shortcut,omitzero"`
-}
-
-// CmdPaletteCommandsResponse is a daemon API value.
-type CmdPaletteCommandsResponse struct {
-	ProfileLens     ProfileLens         `json:"profile_lens"`
-	Commands        []CmdPaletteCommand `json:"commands"`
-	Sources         []SourceStatus      `json:"sources"`
-	CatalogRevision string              `json:"catalog_revision"`
-	ContextRevision string              `json:"context_revision,omitempty"`
-}
-
-// CmdPaletteInvokeRequest is a daemon API value.
-type CmdPaletteInvokeRequest struct {
-	Workspace string         `json:"workspace"`
-	Args      map[string]any `json:"args"`
-	Client    string         `json:"client,omitempty"`
-}
-
-// CmdPaletteInvokeResult is a daemon API value.
-type CmdPaletteInvokeResult struct {
-	ProfileLens  ProfileLens     `json:"profile_lens"`
-	Status       InvokeStatus    `json:"status"`
-	Result       json.RawMessage `json:"result,omitempty"`
-	ApprovalID   string          `json:"approval_id,omitempty"`
-	InvocationID string          `json:"invocation_id"`
-}
-
-// CmdPalettePersonalizationResetResponse is a daemon API value.
-type CmdPalettePersonalizationResetResponse struct {
-	Status string `json:"status"`
-}
-
-// CmdPalettePersonalizationResponse is a daemon API value.
-type CmdPalettePersonalizationResponse struct {
-	ProfileLens       ProfileLens `json:"profile_lens"`
-	Workspace         WorkspaceID `json:"workspace"`
-	Pins              []CommandID `json:"pins"`
-	Recents           int         `json:"recents"`
-	FrecencyEntries   int         `json:"frecency_entries"`
-	QueryAssociations int         `json:"query_associations"`
-}
-
-// CmdPalettePinResponse is a daemon API value.
-type CmdPalettePinResponse struct {
-	Pinned bool `json:"pinned"`
 }

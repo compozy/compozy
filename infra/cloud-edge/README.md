@@ -24,6 +24,17 @@ trust these headers only on the Worker-to-Container ingress.
 custom domains. The cloud deploy workflow provisions the Docker image and
 injects the Go service's runtime configuration per environment.
 
+## App links
+
+The Worker serves the two files of [`infra/app-links`](../app-links/README.md) on
+`app.compozy.com`. iOS and Android read them before they open the phone app from a link. Every
+other path of that host answers 404. A request for these files uses no container, and a
+maintenance hold does not stop it.
+
+The production route in `wrangler.toml` owns the DNS record of the host. Read
+[Move the app links](../../docs/runbooks/cloud/deploy.md#move-the-app-links) before the first
+deploy with this route and before a rollback to an earlier release.
+
 ## Fixture sign-in provider
 
 `src/fixture-oidc.ts` is a separate Worker for staging. Mobile E2E runs sign in through it in

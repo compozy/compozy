@@ -3,6 +3,8 @@ package source
 import (
 	"context"
 	"errors"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -382,5 +384,127 @@ func TestSourceResultBounds(t *testing.T) {
 				t.Fatalf("err=%v", err)
 			}
 		})
+	}
+}
+
+// UT-012
+func TestPrecheckLimits(t *testing.T) {
+	t.Parallel()
+	t.Run("Should refuse changed bytes before a project script can run", func(t *testing.T) {
+		t.Parallel()
+		req := precheckRequest(t, "script", "{}")
+		folder := filepath.Join(req.Workspace.RootDir, ".compozy", "automation", "prechecks")
+		if err := os.MkdirAll(folder, 0700); err != nil {
+			t.Fatal(err)
+		}
+		name := filepath.Join(folder, "poll")
+		original := []byte("#!/bin/sh\necho '{\"items\":[],\"state\":1}'\n")
+		if err := os.WriteFile(name, original, 0700); err != nil {
+			t.Fatal(err)
+		}
+		req.Params = []byte(`{"script":"poll","approved_digest":"sha256:` + precheckDigest(original) + `"}`)
+		reader := PrecheckReader{
+			Scripts: &ScriptRunner{ScriptsEnabled: true, Timeout: 5 * time.Second, MaxOutputBytes: 4096},
+		}
+		if result, err := reader.Read(t.Context(), req); err != nil || string(result.State) != "1" {
+			t.Fatalf("read=%+v err=%v", result, err)
+		}
+		if err := os.WriteFile(name, []byte("#!/bin/sh\ntouch started\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		_, err := reader.Read(t.Context(), req)
+		requirePrecheckError(t, err, "precheck_not_approved")
+		if _, err := os.Stat(filepath.Join(req.Workspace.RootDir, "started")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("changed script ran: %v", err)
+		}
+	})
+	t.Run("Should skip a dangling link and still read the other files", func(t *testing.T) {
+		t.Parallel()
+		req := precheckRequest(t, "file", `{"path":"*.txt"}`)
+		if err := os.Symlink("missing", filepath.Join(req.Workspace.RootDir, "broken.txt")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(req.Workspace.RootDir, "good.txt"), []byte("one"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		read, err := new(PrecheckReader).Read(t.Context(), req)
+		if err != nil || len(read.Items) != 1 || read.Items[0].Title != "good.txt" {
+			t.Fatalf("items=%+v error=%v", read.Items, err)
+		}
+	})
+	t.Run("Should refuse a link outside the workspace during a pattern read", func(t *testing.T) {
+		t.Parallel()
+		req := precheckRequest(t, "file", `{"path":"*.txt"}`)
+		outside := filepath.Join(t.TempDir(), "file")
+		if err := os.WriteFile(outside, []byte("outside"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, filepath.Join(req.Workspace.RootDir, "link.txt")); err != nil {
+			t.Fatal(err)
+		}
+		_, err := new(PrecheckReader).Read(t.Context(), req)
+		requirePrecheckError(t, err, "source_file_invalid")
+	})
+	t.Run("Should reject an oversized HTTP body before selecting a JSON pointer", func(t *testing.T) {
+		t.Parallel()
+		req := precheckRequest(t, "http", `{"url":"https://example.org","pointer":"/version"}`)
+		reader := PrecheckReader{Get: func(*http.Request, string) (*http.Response, error) {
+			body := `{"version":1,"details":"` + strings.Repeat("x", req.Limits.MaxOutputBytes) + `"}`
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+		}}
+		_, err := reader.Read(t.Context(), req)
+		requirePrecheckError(t, err, "source_output_too_large")
+	})
+	t.Run("Should retain the selected value across a validator change and a 304", func(t *testing.T) {
+		t.Parallel()
+		req := precheckRequest(t, "http", `{"url":"https://example.org/changes?token=private","pointer":"/a~1b/0/id"}`)
+		for i, row := range []struct {
+			previous, etag, body string
+			status, count        int
+		}{
+			{"", "first", `{"a/b":[{"id":1}]}`, 200, 1},
+			{"first", "second", `{"ignored":1,"a/b":[{"id":1}]}`, 200, 0},
+			{"second", "", "", 304, 0},
+			{"second", "third", `{"a/b":[{"id":2}]}`, 200, 1},
+		} {
+			reader := PrecheckReader{Get: func(request *http.Request, _ string) (*http.Response, error) {
+				if request.Method != http.MethodGet || request.Header.Get("If-None-Match") != row.previous {
+					t.Fatalf("request %d headers=%v", i, request.Header)
+				}
+				return &http.Response{
+					StatusCode: row.status,
+					Header:     http.Header{"Etag": {row.etag}},
+					Body:       io.NopCloser(strings.NewReader(row.body)),
+				}, nil
+			}}
+			result, err := reader.Read(t.Context(), req)
+			if err != nil || len(result.Items) != row.count {
+				t.Fatalf("read %d=%+v error=%v", i, result, err)
+			}
+			if row.status == 304 && result.Checked != "https://example.org/changes (304)" {
+				t.Fatalf("test description: %q", result.Checked)
+			}
+			req.State = result.State
+		}
+	})
+	t.Run("Should require the operator mark before an MCP call", func(t *testing.T) {
+		t.Parallel()
+		req := precheckRequest(t, "mcp", `{"tool_id":"mcp__repo__list","arguments":{}}`)
+		_, err := new(PrecheckReader).Read(t.Context(), req)
+		requirePrecheckError(t, err, "precheck_not_approved")
+	})
+}
+
+func precheckRequest(t *testing.T, kind, params string) Request {
+	t.Helper()
+	return Request{Version: 1, SourceID: "job_42", Kind: kind, Params: []byte(params),
+		Workspace: WorkspaceRef{ID: "project", RootDir: t.TempDir()},
+		Limits:    Limits{MaxItems: 20, MaxOutputBytes: 4096, MaxStateBytes: 16384, MaxSummaryBytes: 8192}}
+}
+
+func requirePrecheckError(t *testing.T, err error, code ErrorCode) {
+	t.Helper()
+	if cause, ok := errors.AsType[*Error](err); !ok || cause.Code != code {
+		t.Fatalf("error=%v want %s", err, code)
 	}
 }

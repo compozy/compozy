@@ -15,6 +15,17 @@ func agentInstanceOperations() []OperationSpec {
 	operations = append(operations, agentInstanceFollowUpOperations()...)
 	operations = append(operations, OperationSpec{
 		Method:      httpMethodGet,
+		Path:        "/api/agent-instances/{id}/goals",
+		OperationID: "listAgentInstanceGoals",
+		Summary:     "List Goals from the main chat of an always-on agent",
+		Parameters: []ParameterSpec{
+			pathParam("id", "Instance ID"),
+			intQueryParam("limit", "Page size from 1 to 100. The default is 50."),
+			intQueryParam("offset", "Number of Goals to skip. The default is 0."),
+		},
+		Responses: []ResponseSpec{ok(contract.AgentInstanceGoalsResponse{})},
+	}, OperationSpec{
+		Method:      httpMethodGet,
 		Path:        "/api/agent-instances/{id}/proposal-kinds",
 		OperationID: "listAgentInstanceProposalKinds",
 		Summary:     "List pick rates and active holds for each proposal kind",

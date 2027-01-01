@@ -332,8 +332,7 @@ The earliest known timer or enabled check wins. Without a known time, an active 
 Always-on mains and their descendants receive daemon-composed doctrine about
 authorization, bounded follow-ups, daemon monitors, refusal handling, delegation,
 and durable context. Session identity and ancestry select it, not the agent name
-or Orchestrator role. Only the main receives the direction to start Goals in
-another session. This guidance does not itself enforce Goal refusal. The startup
+or Orchestrator role. The main can start a Goal in a linked session. The startup
 section is `always_on_doctrine`, wrapped in `<compozy-always-on-doctrine>`.
 
 Instance, memory, and skill-proposal calls on an on-demand agent fail with
@@ -352,16 +351,16 @@ durable facts and its next step. A usage drop re-arms the reminder and restores
 full situation sections. Unknown usage sends no reminder, and this mechanism
 starts no turn.
 
-Goal `set` and `replace` on the current always-on main return
-`goal_on_instance_main`; start the Goal in another session. Existing Goals keep
-their status and lifecycle controls. An active Goal also blocks main-session
-rotation until it settles.
+Use the current main session ID for `compozy__goal_control`, even after rotation.
+The daemon runs the Goal in a linked session. Its work counts against the instance budget.
+The linked session and its children do not prevent rotation. The main receives one result report.
+A check-in cannot start a Goal. See [Goal commands](loops.md#goal-nodes-and-session-commands).
 
 Instance mains rotate for context only after a real provider context-exhaustion
 refusal. Usage percentage alone sends a reminder. Exhaustion persists the main
 session ID until successful rotation. Rotation retains the existing brief and
 dependency gate; a deferred report lists blocking dependencies, and reconciliation
-retries on later ticks. Active monitors, queued input, and active Goals can keep
+retries on later ticks. Active monitors, queued input, and Goals that already ran directly on the main can keep
 an exhausted main blocked until the operator resolves them.
 
 ## Addressing always-on peers

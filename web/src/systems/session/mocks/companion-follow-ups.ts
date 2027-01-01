@@ -3,6 +3,7 @@ import type { CompanionFollowUps, FollowUpItem } from "../lib/companion-follow-u
 const overdue: FollowUpItem = {
   id: "overdue",
   instance_id: "ainst-1",
+  expects: "reply",
   kind: "commitment",
   owner: "person",
   title: "Send the proposal to Ana",
@@ -20,6 +21,7 @@ const overdue: FollowUpItem = {
 const reply: FollowUpItem = {
   id: "contract",
   instance_id: "ainst-1",
+  expects: "reply",
   kind: "reply",
   owner: "third_party",
   title: "Review the signed contract",

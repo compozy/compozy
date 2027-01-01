@@ -2036,6 +2036,13 @@ func (f failingAutomationHookDispatcher) DispatchAutomationJobPreFire(
 	return hookspkg.AutomationJobPreFirePayload{}, f.err
 }
 
+func (f failingAutomationHookDispatcher) DispatchAutomationJobPrechecked(
+	context.Context,
+	hookspkg.AutomationJobPrecheckedPayload,
+) (hookspkg.AutomationJobPrecheckedPayload, error) {
+	return hookspkg.AutomationJobPrecheckedPayload{}, f.err
+}
+
 func (f failingAutomationHookDispatcher) DispatchAutomationJobPostFire(
 	context.Context,
 	hookspkg.AutomationJobPostFirePayload,

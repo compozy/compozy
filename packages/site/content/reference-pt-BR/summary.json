@@ -43,6 +43,7 @@
     "Ensure the main session exists": "Garantir que a sessão principal exista",
     "Read an instance check occurrence": "Consultar uma ocorrência de verificação da instância",
     "Pause an agent instance": "Pausar uma instância de agente",
+    "List Goals from the main chat of an always-on agent": "Listar as metas do chat principal de um agente sempre ativo",
     "List durable instance reports": "Listar relatórios persistentes da instância",
     "Dismiss an instance proposal": "Dispensar uma proposta da instância",
     "Pick an instance proposal": "Selecionar uma proposta da instância",
@@ -783,7 +784,7 @@
     "Read archived agent memory (experimental)": "Ler a memória arquivada do agente (experimental)",
     "Remove an operator decision rule": "Remover uma regra de decisão do operador",
     "Require an operator decision for a tool or command": "Exigir uma decisão do operador para uma ferramenta ou um comando",
-    "Reschedule, snooze, complete or dismiss a follow-up": "Reagendar, adiar, concluir ou descartar um acompanhamento",
+    "Change the expected answer, reschedule, snooze, complete or dismiss a follow-up": "Alterar a resposta esperada, reagendar, adiar, concluir ou descartar um acompanhamento",
     "Update instance checks, budgets, follow-ups, automatic memory or skill approval": "Atualizar verificações, limites, acompanhamentos, memória automática ou aprovação de skills da instância",
     "List held items. Only the operator receives the redacted text.": "Listar itens retidos. Somente o operador recebe o texto sem dados sensíveis.",
     "Release the stored text once or dismiss the item (operator only)": "Liberar o texto armazenado uma vez ou descartar o item (somente operador)",
@@ -796,5 +797,15 @@
     "Change the provider proxy settings (experimental)": "Alterar as configurações do proxy dos provedores (experimental)",
     "Delete the provider proxy connection (experimental)": "Excluir a conexão com o proxy dos provedores (experimental)",
     "Check the provider proxy (experimental)": "Verificar o proxy dos provedores (experimental)",
-    "Recheck one provider proxy account (experimental)": "Reverificar uma conta do proxy dos provedores (experimental)"
+    "Recheck one provider proxy account (experimental)": "Reverificar uma conta do proxy dos provedores (experimental)",
+    "Preview tasks, reads, provider and model": "Visualizar tarefas, leituras, provedor e modelo",
+    "Run a confirmed first task": "Executar uma primeira tarefa confirmada",
+    "Read a first task result": "Ler o resultado de uma primeira tarefa",
+    "Cancel a first task": "Cancelar uma primeira tarefa",
+    "Create a pending routine from a completed task": "Criar uma rotina pendente a partir de uma tarefa concluída",
+    "Run a saved event once or return its previous run. Only the operator can use this operation.": "Executar um evento salvo uma vez ou retornar a execução anterior. Somente o operador pode usar esta operação.",
+    "List discarded events for a job": "Listar eventos descartados de um job",
+    "Test a saved precheck without changing its position": "Testar uma verificação salva sem alterar sua posição",
+    "List trigger templates and their filter fields": "Listar modelos de gatilho e seus campos de filtro",
+    "List discarded events for a trigger": "Listar eventos descartados de um gatilho"
 }

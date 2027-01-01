@@ -2,10 +2,57 @@
 
 package client
 
-import (
-	"encoding/json"
-	"time"
-)
+import "time"
+
+// ExternalOperation is a daemon API value.
+type ExternalOperation struct {
+	WorkspaceID string     `json:"workspace_id,omitempty"`
+	ID          string     `json:"id"`
+	InstanceID  string     `json:"instance_id"`
+	SessionID   string     `json:"session_id"`
+	ToolID      string     `json:"tool_id"`
+	ApprovalID  string     `json:"approval_id,omitempty"`
+	State       string     `json:"state"`
+	Target      string     `json:"target,omitempty"`
+	Content     string     `json:"content,omitempty"`
+	ReadTool    string     `json:"read_tool,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+	SentAt      *time.Time `json:"sent_at,omitempty"`
+	FinishedAt  *time.Time `json:"finished_at,omitempty"`
+	Sent        *bool      `json:"sent,omitempty"`
+	ResolvedBy  string     `json:"resolved_by,omitempty"`
+}
+
+// FSBrowseResponse is a daemon API value.
+type FSBrowseResponse struct {
+	Path    string           `json:"path"`
+	Parent  string           `json:"parent,omitempty"`
+	Home    string           `json:"home,omitempty"`
+	Roots   []string         `json:"roots"`
+	Entries []FSEntryPayload `json:"entries"`
+}
+
+// FSEntryPayload is a daemon API value.
+type FSEntryPayload struct {
+	Name  string `json:"name"`
+	Path  string `json:"path"`
+	IsDir bool   `json:"is_dir"`
+}
+
+// FailureKind is a daemon API value.
+type FailureKind string
+
+// FailureReasonCode is a daemon API value.
+type FailureReasonCode string
+
+// FanoutRollup is a daemon API value.
+type FanoutRollup struct {
+	Generation int    `json:"generation"`
+	NodeID     NodeID `json:"node_id"`
+	Done       int    `json:"done"`
+	Total      int    `json:"total"`
+	Failed     int    `json:"failed"`
+}
 
 // FileChangePayload is a daemon API value.
 type FileChangePayload struct {
@@ -156,6 +203,13 @@ type FileSearchTotals struct {
 	Matches int `json:"matches"`
 }
 
+// FilterRule is a daemon API value.
+type FilterRule struct {
+	Field string   `json:"field"`
+	Op    string   `json:"op"`
+	Value []string `json:"value,omitempty"`
+}
+
 // FindHighlight is a daemon API value.
 type FindHighlight struct {
 	ID     string  `json:"id"`
@@ -216,7 +270,6 @@ type FirstTaskOption struct {
 	Title     string   `json:"title"`
 	Input     string   `json:"input"`
 	Reads     []string `json:"reads"`
-	Notice    string   `json:"notice,omitempty"`
 	PreviewID string   `json:"preview_id"`
 }
 
@@ -394,44 +447,3 @@ type GoalContextSnapshot struct {
 
 // GoalContextState is a daemon API value.
 type GoalContextState string
-
-// GoalCriterionResult is a daemon API value.
-type GoalCriterionResult struct {
-	ID             string                  `json:"id"`
-	Type           string                  `json:"type"`
-	Outcome        GoalVerdictOutcome      `json:"outcome"`
-	Passed         bool                    `json:"passed"`
-	Broken         bool                    `json:"broken,omitzero"`
-	ExitCode       *int                    `json:"exit_code,omitzero"`
-	Stdout         string                  `json:"stdout,omitempty"`
-	Stderr         string                  `json:"stderr,omitempty"`
-	Score          *float64                `json:"score,omitzero"`
-	Evidence       json.RawMessage         `json:"evidence,omitempty"`
-	BlockingIssues []GoalBlockingIssue     `json:"blocking_issues,omitempty"`
-	Warnings       []GoalDiagnosticWarning `json:"warnings,omitempty"`
-	Payload        json.RawMessage         `json:"payload,omitempty"`
-}
-
-// GoalDiagnosticWarning is a daemon API value.
-type GoalDiagnosticWarning struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-}
-
-// GoalPromptKind is a daemon API value.
-type GoalPromptKind string
-
-// GoalPromptMeta is a daemon API value.
-type GoalPromptMeta struct {
-	Kind          GoalPromptKind `json:"kind"`
-	RunID         string         `json:"run_id"`
-	NodeID        string         `json:"node_id"`
-	Generation    int64          `json:"generation"`
-	ItemIndex     int            `json:"item_index"`
-	Turn          *int           `json:"turn"`
-	PromptAttempt int            `json:"prompt_attempt"`
-	PromptID      string         `json:"prompt_id"`
-}
-
-// GoalReasonCode is a daemon API value.
-type GoalReasonCode string

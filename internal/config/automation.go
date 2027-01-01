@@ -13,6 +13,7 @@ import (
 
 // AutomationConfig holds TOML-defined automation defaults, jobs, and triggers.
 type AutomationConfig struct {
+	Prechecks         AutomationPrechecks           `toml:"prechecks"`
 	Enabled           bool                          `toml:"enabled"`
 	Timezone          string                        `toml:"timezone,omitempty"`
 	MaxConcurrentJobs int                           `toml:"max_concurrent_jobs"`
@@ -24,6 +25,7 @@ type AutomationConfig struct {
 
 // AutomationJob holds a config-defined scheduled job before workspace resolution.
 type AutomationJob struct {
+	Precheck            *AutomationJobPrecheck           `toml:"precheck,omitempty"`
 	TargetInstanceScope string                           `toml:"target_instance_scope,omitempty"`
 	ExpiresAt           string                           `toml:"expires_at,omitempty"`
 	DeliveryMode        string                           `toml:"delivery_mode,omitempty"`
@@ -47,6 +49,9 @@ type AutomationJob struct {
 
 // AutomationTrigger holds a config-defined trigger before workspace resolution.
 type AutomationTrigger struct {
+	TemplateID          string                        `toml:"template_id,omitempty"`
+	TemplateConfig      map[string]any                `toml:"template_config,omitempty"`
+	FilterRules         []automationpkg.FilterRule    `toml:"filter_rules,omitempty"`
 	DeliveryMode        string                        `toml:"delivery_mode,omitempty"`
 	TargetInstanceScope string                        `toml:"target_instance_scope,omitempty"`
 	Scope               automationpkg.Scope           `toml:"scope"`
@@ -67,6 +72,7 @@ type AutomationTrigger struct {
 }
 
 type automationOverlay struct {
+	Prechecks         *automationPrechecksOverlay    `toml:"prechecks"`
 	Enabled           *bool                          `toml:"enabled"`
 	Timezone          *string                        `toml:"timezone"`
 	MaxConcurrentJobs *int                           `toml:"max_concurrent_jobs"`
@@ -77,6 +83,7 @@ type automationOverlay struct {
 }
 
 type parsedAutomationJob struct {
+	Precheck            *AutomationJobPrecheck           `toml:"precheck,omitempty"`
 	TargetInstanceScope string                           `toml:"target_instance_scope,omitempty"`
 	ExpiresAt           string                           `toml:"expires_at,omitempty"`
 	DeliveryMode        string                           `toml:"delivery_mode,omitempty"`
@@ -98,6 +105,9 @@ type parsedAutomationJob struct {
 }
 
 type parsedAutomationTrigger struct {
+	TemplateID          string                         `toml:"template_id,omitempty"`
+	TemplateConfig      map[string]any                 `toml:"template_config,omitempty"`
+	FilterRules         []automationpkg.FilterRule     `toml:"filter_rules,omitempty"`
 	DeliveryMode        string                         `toml:"delivery_mode,omitempty"`
 	TargetInstanceScope string                         `toml:"target_instance_scope,omitempty"`
 	Scope               automationpkg.Scope            `toml:"scope"`
@@ -124,6 +134,11 @@ func (c AutomationConfig) Validate() error {
 func (c AutomationConfig) validateWithEnv(lookup envLookup) error {
 	if err := ValidateTimezone(configAutomationTimezonePath, c.Timezone); err != nil {
 		return err
+	}
+	if c.Prechecks != (AutomationPrechecks{}) {
+		if err := c.Prechecks.Validate(); err != nil {
+			return err
+		}
 	}
 	if c.MaxConcurrentJobs <= 0 {
 		return fmt.Errorf("automation.max_concurrent_jobs must be positive: %d", c.MaxConcurrentJobs)
@@ -153,6 +168,13 @@ func (c AutomationConfig) validateWithEnv(lookup envLookup) error {
 func (j AutomationJob) Validate(path string) error {
 	if strings.TrimSpace(j.Name) == "" {
 		return errors.New(path + ".name is required")
+	}
+	check, err := j.Precheck.Model()
+	if err != nil {
+		return err
+	}
+	if err := check.Validate(j.Workspace); err != nil {
+		return err
 	}
 	if err := j.validateTarget(path); err != nil {
 		return err
@@ -323,6 +345,7 @@ func (o automationOverlay) Apply(dst *AutomationConfig) error {
 	if o.Timezone != nil {
 		dst.Timezone = *o.Timezone
 	}
+	o.Prechecks.apply(&dst.Prechecks)
 	if o.MaxConcurrentJobs != nil {
 		dst.MaxConcurrentJobs = *o.MaxConcurrentJobs
 	}
@@ -356,6 +379,7 @@ func (j parsedAutomationJob) toAutomationJob(defaultFireLimit automationpkg.Fire
 		}
 	}
 	job := AutomationJob{
+		Precheck:            j.Precheck,
 		TargetInstanceScope: j.TargetInstanceScope,
 		ExpiresAt:           j.ExpiresAt,
 		DeliveryMode:        j.DeliveryMode,
@@ -456,37 +480,4 @@ func validateConfigLoopTarget(target *automationpkg.LoopTarget, path string, sch
 		}
 	}
 	return nil
-}
-
-func (t parsedAutomationTrigger) toAutomationTrigger(defaultFireLimit automationpkg.FireLimitConfig) AutomationTrigger {
-	trigger := AutomationTrigger{
-		DeliveryMode:        t.DeliveryMode,
-		TargetInstanceScope: t.TargetInstanceScope,
-		Scope:               t.Scope,
-		Name:                t.Name,
-		AgentName:           t.AgentName,
-		Workspace:           t.Workspace,
-		Prompt:              t.Prompt,
-		Event:               t.Event,
-		Filter:              mergeStringMaps(nil, t.Filter),
-		TargetKind:          t.TargetKind,
-		LoopTarget:          cloneAutomationLoopTarget(t.LoopTarget),
-		Enabled:             true,
-		Retry:               automationpkg.DefaultRetryConfig(),
-		FireLimit:           defaultFireLimit,
-		Source:              automationpkg.JobSourceConfig,
-		EndpointSlug:        t.EndpointSlug,
-		WebhookSecretRef:    t.WebhookSecretRef,
-	}
-	if t.Enabled != nil {
-		trigger.Enabled = *t.Enabled
-	}
-	if t.Retry != nil {
-		trigger.Retry = *t.Retry
-	}
-	if t.FireLimit != nil {
-		trigger.FireLimit = *t.FireLimit
-	}
-
-	return trigger
 }

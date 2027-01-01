@@ -105,6 +105,30 @@ func (c *Client) TerminateSessionProcesses(ctx context.Context, params Terminate
 	return &out, nil
 }
 
+// TestAutomationPrecheckParams carries the path, query, and header parameters.
+type TestAutomationPrecheckParams struct {
+	ID      string  `url:"id"`
+	Profile *string `url:"profile"`
+}
+
+// TestAutomationPrecheck Test a saved precheck without changing its position
+func (c *Client) TestAutomationPrecheck(ctx context.Context, params TestAutomationPrecheckParams) (*AutomationPrecheckResponse, error) {
+	path := "/api/automation/jobs/{id}/precheck/test"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AutomationPrecheckResponse
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // TestRemotePush Send a test notification to the phones of this account
 func (c *Client) TestRemotePush(ctx context.Context, body RemotePushTestRequest) (*RemotePushTestResponse, error) {
 	path := "/api/remote/push/test"
@@ -420,26 +444,4 @@ type UnregisterWindowManagerClientParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	ClientID    string  `url:"client_id"`
 	Profile     *string `url:"profile"`
-}
-
-// UnregisterWindowManagerClient Unregister a window-manager client view
-func (c *Client) UnregisterWindowManagerClient(ctx context.Context, params UnregisterWindowManagerClientParams) error {
-	path := "/api/workspaces/{workspace_id}/window-manager/clients/{client_id}"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{client_id}", url.PathEscape(params.ClientID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
-}
-
-// UnsnoozeAgentInstanceProposalParams carries the path, query, and header parameters.
-type UnsnoozeAgentInstanceProposalParams struct {
-	ID       string  `url:"id"`
-	ReportID string  `url:"report_id"`
-	Profile  *string `url:"profile"`
 }

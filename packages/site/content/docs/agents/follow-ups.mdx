@@ -26,7 +26,22 @@ To create an item without a quote or a deadline, select **Add** in the **Follow-
 
 At a [heartbeat](/docs/agents/heartbeat), the agent checks the connected source before it sends a reminder.
 It matches the account, person, message direction and thread or unique subject.
-A matching reply can close the item even after a snooze.
+Set `expects` when you create or update a follow-up.
+
+| Value             | What closes the item                                |
+| ----------------- | --------------------------------------------------- |
+| `reply` (default) | A matching message, including “Got it”.             |
+| `approval`        | An explicit approval in English or Portuguese.      |
+| `item`            | An attachment whose `filename` matches the subject. |
+
+The last approval or refusal in a check decides the result. A later withdrawal keeps the item open.
+Questions, conditions and quoted approvals do not count.
+If two approvals share a thread, name the subject in the message.
+A previous unnamed answer stays ambiguous after you dismiss the other approval.
+
+Read `answer_message_id`, `answer_at`, `answer_text` and `answer_verdict` in the JSON list.
+The daemon stores up to 500 bytes of redacted text. A verdict can be `accepted`, `refused` or `unclear`.
+For approvals, supply full `text` or `body`. A snippet alone gives `answer_unreadable`. The reminder still applies.
 
 - If the connection fails, the item stays open. The panel shows the error for another attempt.
 - If the tool cannot supply verifiable evidence, the item stays open. You receive a reminder at the deadline.
@@ -34,7 +49,8 @@ A matching reply can close the item even after a snooze.
 - The daemon sends at most one reminder per deadline. A new date or snooze permits a new reminder.
 
 Select **Change date** to move the deadline. Select **Dismiss** to close an unwanted item.
-Only you can dismiss an item. An agent needs evidence to mark it done.
+Only you can dismiss an item, manually close an approval or change its type.
+An agent needs evidence for other completions.
 A daemon restart preserves the list. Processing the same quote from the same turn again does not recreate a dismissed item.
 
 ### Configure a message source
@@ -58,6 +74,7 @@ This example shows a reply from Ana.
       "person": "Ana",
       "thread_id": "thread-18",
       "timestamp": "2027-01-06T13:30:00Z",
+      "text": "Aprovado",
       "received": true
     }
   ]
@@ -74,6 +91,10 @@ The examples use `assistant` in the `site` workspace. For the global instance, u
 ```bash
 compozy agent instance follow-ups add assistant --workspace site \
   --title "Send the proposal to Ana" --due 2027-01-05T09:00
+compozy agent instance follow-ups add assistant --workspace site \
+  --title "Budget from Ana" --kind reply --owner third_party --expects approval \
+  --person Ana --subject "Budget" --source-tool mcp__mail__get_thread \
+  --source-account work --source-ref thread-18
 compozy agent instance follow-ups list assistant --workspace site -o json
 ```
 

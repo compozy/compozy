@@ -119,6 +119,10 @@ func (g *AutomationRepo) ClaimScheduledRun(
 			)
 		}
 
+		if existing.ScheduleHash == normalized.ScheduleHash && existing.LastScheduledAt != nil &&
+			!normalized.ScheduledAt.After(*existing.LastScheduledAt) {
+			return automation.ErrScheduledFireAlreadyClaimed
+		}
 		skipReason, activeRunID, err := schedulerClaimSkipTx(ctx, tx, normalized)
 		if err != nil {
 			return err
