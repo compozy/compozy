@@ -2323,6 +2323,23 @@ func (h *subagentTestHook) DispatchSubagentSettled(context.Context, *store.Sessi
 // Invariant: boot repairs every interrupted boundary from durable inputs; owner: service recovery (IT-031).
 func TestSubagentRecovery(t *testing.T) {
 	t.Parallel()
+	// synctest.Wait observes the previous retry. The next retry can still access both fakes.
+	assertRecovery := func(t *testing.T, db *memorySubagents, r *subagentTestRuntime, child string,
+		wantStatus string, wantState State, wantWakes int,
+	) {
+		t.Helper()
+		row, err := db.GetSubagentByChild(t.Context(), child)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.mu.Lock()
+		state, wakes := r.snapshots[child].Info.State, len(r.queues)
+		r.mu.Unlock()
+		if row.Status != wantStatus || state != wantState || wakes != wantWakes {
+			t.Fatalf("delegation = %s, child = %v, wakes = %d, want %s, %v, %d",
+				row.Status, state, wakes, wantStatus, wantState, wantWakes)
+		}
+	}
 	// A temporary restart fault keeps the delegation open until recovery or the attempt limit.
 	for _, tc := range []struct {
 		name    string
@@ -2345,28 +2362,22 @@ func TestSubagentRecovery(t *testing.T) {
 					t.Fatal(err)
 				}
 				synctest.Wait()
-				if db.rows[row.ID].Status != store.SubagentStatusRunning || len(r.queues) != 0 {
-					t.Fatal("the first fault settled the delegation")
-				}
+				assertRecovery(t, db, r, child, store.SubagentStatusRunning, StateStopped, 0)
 				if tc.recover {
+					r.mu.Lock()
 					r.errorResume = nil
+					r.mu.Unlock()
 				}
 				time.Sleep(s.recoveryRetryDelay)
 				synctest.Wait()
-				if db.rows[row.ID].Status != store.SubagentStatusRunning {
-					t.Fatal("the second attempt settled the delegation")
-				}
 				if tc.recover {
-					if r.snapshots[child].Info.State != StateActive {
-						t.Fatal("child did not resume")
-					}
+					assertRecovery(t, db, r, child, store.SubagentStatusRunning, StateActive, 0)
 					return
 				}
+				assertRecovery(t, db, r, child, store.SubagentStatusRunning, StateStopped, 0)
 				time.Sleep(2 * s.recoveryRetryDelay)
 				synctest.Wait()
-				if db.rows[row.ID].Status != store.SubagentStatusInterrupted || len(r.queues) != 1 {
-					t.Fatalf("child after limit = %+v, wakes = %d", db.rows[row.ID], len(r.queues))
-				}
+				assertRecovery(t, db, r, child, store.SubagentStatusInterrupted, StateStopped, 1)
 			})
 		})
 	}
@@ -2386,23 +2397,23 @@ func TestSubagentRecovery(t *testing.T) {
 			synctest.Wait()
 			time.Sleep(s.recoveryRetryDelay)
 			synctest.Wait()
+			r.mu.Lock()
 			r.afterSnapshot = func(snap subagentSnapshot) error {
 				if snap.Info.ID == child {
 					return errors.New("temporary snapshot error")
 				}
 				return nil
 			}
+			r.mu.Unlock()
 			time.Sleep(2 * s.recoveryRetryDelay)
 			synctest.Wait()
-			if db.rows[row.ID].Status != store.SubagentStatusRunning || len(r.queues) != 0 {
-				t.Fatal("an unreadable snapshot settled the delegation")
-			}
+			assertRecovery(t, db, r, child, store.SubagentStatusRunning, StateStopped, 0)
+			r.mu.Lock()
 			r.errorResume, r.afterSnapshot = nil, nil
+			r.mu.Unlock()
 			time.Sleep(4 * s.recoveryRetryDelay)
 			synctest.Wait()
-			if r.snapshots[child].Info.State != StateActive || len(r.queues) != 0 {
-				t.Fatal("the child lost its recovery owner after the read failure")
-			}
+			assertRecovery(t, db, r, child, store.SubagentStatusRunning, StateActive, 0)
 		})
 	})
 	for _, tc := range []struct {
