@@ -216,6 +216,14 @@ If you remove the extension, CompozyOS disables the trigger.
 Use `file.changed` with `{"path":"README.md"}` to check a project file every minute.
 Set `every` in `template_config` to change the interval. The daemon enforces `automation.prechecks.min_interval`.
 
+### Declare a template in an extension
+
+Register a heartbeat reader. List its local kind in `resources.precheck_kinds` in the extension manifest.
+Add an entry to `resources.trigger_templates` with `id`, `kind`, `fields`, `operators` and `sample`.
+The sample must contain each filter field. Use an object of at most 4096 bytes.
+Use `<extension>/<kind>` for a job and `<extension>/<id>` for a trigger.
+These declarations grant no permissions. An invalid template produces a diagnostic. Other templates remain available.
+
 ## Filter rules and discarded events
 
 Repeat `--filter-rule 'field operator value'` for each condition. Use commas between values for `in`.

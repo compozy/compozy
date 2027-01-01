@@ -35,11 +35,13 @@ workspace = "/repo"
 schedule = { mode = "every", interval = "30m" }
 agent = "monitor"
 prompt = "Check system health"
+precheck = { kind = "file", with = { path = "health.txt" } }
 
 [[automation.triggers]]
 scope = "workspace"
 name = "post-run"
 event = "session.stopped"
+filter_rules = [{ field = "result", op = "exists", value = ["true"] }]
 workspace = "/repo"
 agent = "summarizer"
 prompt = "Summarize {{ index .Data \"session_id\" }}"
@@ -50,6 +52,10 @@ prompt = "Summarize {{ index .Data \"session_id\" }}"
 		t.Fatalf("Load() error = %v", err)
 	}
 
+	if cfg.Automation.Jobs[0].Precheck == nil || cfg.Automation.Jobs[0].Precheck.With["path"] != "health.txt" ||
+		len(cfg.Automation.Triggers[0].FilterRules) != 1 {
+		t.Fatal("missing automation source settings")
+	}
 	wantChecks := DefaultAutomationPrechecks()
 	wantChecks.Enabled = false
 	wantChecks.MaxConcurrent = 2

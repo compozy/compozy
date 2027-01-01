@@ -15,6 +15,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/compozy/compozy/internal/extension/agentplugin"
+	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/marketplace"
@@ -3350,4 +3351,32 @@ properties.status = { type = "string" }
 			)
 		}
 	})
+}
+
+func TestManifestAutomationTemplates(t *testing.T) {
+	t.Parallel()
+	m := cmdPaletteTestManifest("notes")
+	m.Capabilities.Provides = append(m.Capabilities.Provides, extensionprotocol.CapabilityProvideHeartbeatSource)
+	m.Resources.PrecheckKinds = []string{"changes"}
+	valid := extensioncontract.AutomationTemplateDeclaration{ID: "new", Kind: "changes", Fields: []string{"title"},
+		Operators: []string{"contains"}, Sample: map[string]any{"title": "One"}}
+	invalid := valid
+	invalid.ID = "other"
+	invalid.Operators = []string{"unknown"}
+	m.Resources.TriggerTemplates = []extensioncontract.AutomationTemplateDeclaration{invalid, valid}
+	if err := m.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if len(m.IngestDiagnostics) != 1 || len(m.Resources.TriggerTemplates) != 1 ||
+		m.Resources.TriggerTemplates[0].ID != "new" {
+		t.Fatalf("templates=%+v diagnostics=%+v", m.Resources.TriggerTemplates, m.IngestDiagnostics)
+	}
+	raw, err := encodeManifestTOML(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := loadManifestTOMLContent("extension.toml", raw)
+	if err != nil || !reflect.DeepEqual(loaded.Resources.TriggerTemplates, m.Resources.TriggerTemplates) {
+		t.Fatalf("round trip: %+v %v", loaded, err)
+	}
 }

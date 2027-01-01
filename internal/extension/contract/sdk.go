@@ -26,6 +26,7 @@ const (
 	sdkAuthoredContextProvenanceValue           = "AuthoredContextProvenance"
 	sdkAuthoredMutationProvenanceValue          = "AuthoredMutationProvenance"
 	sdkAutomationFirePatchValue                 = "AutomationFirePatch"
+	sdkAutomationJobPrecheckedPayloadValue      = "AutomationJobPrecheckedPayload"
 	sdkAutomationJobPostFirePayloadValue        = "AutomationJobPostFirePayload"
 	sdkAutomationJobPreFirePayloadValue         = "AutomationJobPreFirePayload"
 	sdkAutomationObservationPatchValue          = "AutomationObservationPatch"
@@ -243,6 +244,7 @@ var sdkRootTypes = []NamedType{
 	{Name: sdkEventRecordPatchValue, Value: hooks.EventRecordPatch{}},
 	{Name: sdkAutomationSchedulePayloadValue, Value: hooks.AutomationSchedulePayload{}},
 	{Name: sdkAutomationJobPreFirePayloadValue, Value: hooks.AutomationJobPreFirePayload{}},
+	{Name: sdkAutomationJobPrecheckedPayloadValue, Value: hooks.AutomationJobPrecheckedPayload{}},
 	{Name: sdkAutomationJobPostFirePayloadValue, Value: hooks.AutomationJobPostFirePayload{}},
 	{Name: sdkAutomationTriggerPreFirePayloadValue, Value: hooks.AutomationTriggerPreFirePayload{}},
 	{Name: sdkAutomationTriggerPostFirePayloadValue, Value: hooks.AutomationTriggerPostFirePayload{}},

@@ -7,6 +7,8 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
+	"sync"
 	"time"
 
 	"github.com/compozy/compozy/internal/automation/model"
@@ -25,6 +27,8 @@ type PositionStore interface {
 type SourceReader func(context.Context, PrecheckOwner, jsontext.Value, bool) (source.Result, error)
 
 type SourceChecks struct {
+	mu        sync.Mutex
+	results   map[string]int64
 	Templates func(context.Context, source.CatalogScope) ([]TriggerTemplate, error)
 	Store     PositionStore
 	Read      SourceReader
@@ -36,7 +40,14 @@ type SourceChecks struct {
 var _ Prechecker = (*SourceChecks)(nil)
 
 func jobOwner(j *Job) PrecheckOwner {
-	return PrecheckOwner{Kind: "job", ID: j.ID, WorkspaceID: j.WorkspaceID, ProfileID: j.ProfileID, Agent: j.AgentName, Precheck: *j.Precheck}
+	return PrecheckOwner{
+		Kind:        "job",
+		ID:          j.ID,
+		WorkspaceID: j.WorkspaceID,
+		ProfileID:   j.ProfileID,
+		Agent:       j.AgentName,
+		Precheck:    *j.Precheck,
+	}
 }
 
 func (m *Manager) TestPrecheck(ctx context.Context, id string) (PrecheckTestResult, error) {
@@ -52,6 +63,25 @@ func (m *Manager) TestPrecheck(ctx context.Context, id string) (PrecheckTestResu
 }
 
 func (s *SourceChecks) Poll(ctx context.Context, o PrecheckOwner, runID string) (PrecheckResult, error) {
+	result, err := s.poll(ctx, o, runID)
+	if runID != "" && result.Result != "" {
+		s.mu.Lock()
+		if s.results == nil {
+			s.results = make(map[string]int64)
+		}
+		s.results[result.Result]++
+		s.mu.Unlock()
+	}
+	return result, err
+}
+
+func (s *SourceChecks) counts() map[string]int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return maps.Clone(s.results)
+}
+
+func (s *SourceChecks) poll(ctx context.Context, o PrecheckOwner, runID string) (PrecheckResult, error) {
 	cfg := s.Settings()
 	if !cfg.Enabled {
 		return PrecheckResult{}, errors.New("automation: prechecks are disabled")
@@ -116,7 +146,13 @@ func (s *SourceChecks) Poll(ctx context.Context, o PrecheckOwner, runID string) 
 	return result, s.Store.SaveAutomationPosition(ctx, &update)
 }
 
-func (s *SourceChecks) failure(ctx context.Context, u *model.PositionUpdate, id string, threshold int, cause error) (PrecheckResult, error) {
+func (s *SourceChecks) failure(
+	ctx context.Context,
+	u *model.PositionUpdate,
+	id string,
+	threshold int,
+	cause error,
+) (PrecheckResult, error) {
 	result := PrecheckResult{PrecheckTestResult: PrecheckTestResult{Result: "check_failed"}}
 	if id == "" {
 		return result, cause
@@ -168,7 +204,13 @@ func (s *SourceChecks) pending(ctx context.Context, u *model.PositionUpdate, id 
 	return r, nil
 }
 
-func evaluateReading(u *model.PositionUpdate, o PrecheckOwner, id string, reading source.Result, now time.Time) (PrecheckResult, error) {
+func evaluateReading(
+	u *model.PositionUpdate,
+	o PrecheckOwner,
+	id string,
+	reading source.Result,
+	now time.Time,
+) (PrecheckResult, error) {
 	p := &u.After
 	var result PrecheckResult
 	result.Checked = o.Precheck.Kind
@@ -198,6 +240,7 @@ func evaluateReading(u *model.PositionUpdate, o PrecheckOwner, id string, readin
 				result.Items = append(result.Items, item)
 				continue
 			}
+			result.FilteredCount++
 			if id != "" {
 				event, err := discardItem(o, id, item, index, now)
 				if err != nil {

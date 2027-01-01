@@ -91,6 +91,7 @@ const (
 	HookEventPostRecord HookEvent = "event.post_record"
 
 	HookAutomationJobPreFire      HookEvent = "automation.job.pre_fire"
+	HookAutomationJobPrechecked   HookEvent = "automation.job.prechecked"
 	HookAutomationJobPostFire     HookEvent = "automation.job.post_fire"
 	HookAutomationTriggerPreFire  HookEvent = "automation.trigger.pre_fire"
 	HookAutomationTriggerPostFire HookEvent = "automation.trigger.post_fire"
@@ -210,6 +211,10 @@ var baseHookEventDefinitions = []hookEventDefinition{
 	{event: HookAutomationJobPreFire,
 		family:       HookEventFamilyAutomation,
 		syncEligible: true,
+	},
+	{event: HookAutomationJobPrechecked,
+		family:       HookEventFamilyAutomation,
+		syncEligible: false,
 	},
 	{event: HookAutomationJobPostFire,
 		family:       HookEventFamilyAutomation,

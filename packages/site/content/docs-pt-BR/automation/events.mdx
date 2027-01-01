@@ -171,6 +171,14 @@ Se você remover a extensão, o CompozyOS desativa o gatilho.
 Use `file.changed` com `{"path":"README.md"}` para verificar um arquivo do projeto a cada minuto.
 Defina `every` em `template_config` para mudar o intervalo. O daemon aplica o mínimo de `automation.prechecks.min_interval`.
 
+### Declare um modelo em uma extensão
+
+Registre um leitor de check-in. Inclua o tipo local em `resources.precheck_kinds` no manifesto da extensão.
+Adicione uma entrada em `resources.trigger_templates` com `id`, `kind`, `fields`, `operators` e `sample`.
+A amostra deve conter cada campo do filtro. Use um objeto de até 4096 bytes.
+Use `<extensão>/<kind>` para um job e `<extensão>/<id>` para um gatilho.
+Essas declarações não concedem permissões. Um modelo inválido gera um diagnóstico. Os outros modelos continuam disponíveis.
+
 ## Regras de filtro e eventos descartados
 
 Repita `--filter-rule 'campo operador valor'` para cada condição. Separe os valores de `in` com vírgulas.

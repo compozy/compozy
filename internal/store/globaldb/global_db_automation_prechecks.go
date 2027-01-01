@@ -22,10 +22,21 @@ func automationPosition(ctx context.Context, q *sqlcgen.Queries, kind, id string
 		return model.Position{}, err
 	}
 	return model.Position{
-		OwnerKind: p.OwnerKind, OwnerID: p.OwnerID, ChangeKey: p.ChangeKey, RefDigest: p.RefDigest, Generation: p.Generation,
-		State: p.State, PendingState: p.PendingState, PendingItems: p.PendingItemsJson, PendingRunID: p.PendingRunID,
-		PendingReceipt: p.PendingReceipt, LastCheckedAt: p.LastCheckedAt, LastChangedAt: p.LastChangedAt,
-		FailureStreak: p.FailureStreak, LastErrorCode: p.LastErrorCode, NextCheckAt: p.NextCheckAt,
+		OwnerKind:      p.OwnerKind,
+		OwnerID:        p.OwnerID,
+		ChangeKey:      p.ChangeKey,
+		RefDigest:      p.RefDigest,
+		Generation:     p.Generation,
+		State:          p.State,
+		PendingState:   p.PendingState,
+		PendingItems:   p.PendingItemsJson,
+		PendingRunID:   p.PendingRunID,
+		PendingReceipt: p.PendingReceipt,
+		LastCheckedAt:  p.LastCheckedAt,
+		LastChangedAt:  p.LastChangedAt,
+		FailureStreak:  p.FailureStreak,
+		LastErrorCode:  p.LastErrorCode,
+		NextCheckAt:    p.NextCheckAt,
 	}, nil
 }
 
@@ -45,7 +56,10 @@ func (g *AutomationRepo) SaveAutomationPosition(ctx context.Context, u *model.Po
 			return model.ErrPositionChanged
 		}
 		if old.OwnerKind == "job" && old.ChangeKey != "" && old.ChangeKey != p.ChangeKey {
-			if err := q.ClearAutomationEffects(ctx, sqlcgen.ClearAutomationEffectsParams{JobID: p.OwnerID, ChangeKey: old.ChangeKey}); err != nil {
+			if err := q.ClearAutomationEffects(
+				ctx,
+				sqlcgen.ClearAutomationEffectsParams{JobID: p.OwnerID, ChangeKey: old.ChangeKey},
+			); err != nil {
 				return err
 			}
 		}
@@ -62,10 +76,21 @@ func (g *AutomationRepo) SaveAutomationPosition(ctx context.Context, u *model.Po
 			return err
 		}
 		return q.SaveAutomationPosition(ctx, sqlcgen.SaveAutomationPositionParams{
-			OwnerKind: p.OwnerKind, OwnerID: p.OwnerID, ChangeKey: p.ChangeKey, RefDigest: p.RefDigest, Generation: p.Generation,
-			State: p.State, PendingState: p.PendingState, PendingItemsJson: p.PendingItems, PendingRunID: p.PendingRunID,
-			PendingReceipt: p.PendingReceipt, LastCheckedAt: p.LastCheckedAt, LastChangedAt: p.LastChangedAt,
-			FailureStreak: p.FailureStreak, LastErrorCode: p.LastErrorCode, NextCheckAt: p.NextCheckAt,
+			OwnerKind:        p.OwnerKind,
+			OwnerID:          p.OwnerID,
+			ChangeKey:        p.ChangeKey,
+			RefDigest:        p.RefDigest,
+			Generation:       p.Generation,
+			State:            p.State,
+			PendingState:     p.PendingState,
+			PendingItemsJson: p.PendingItems,
+			PendingRunID:     p.PendingRunID,
+			PendingReceipt:   p.PendingReceipt,
+			LastCheckedAt:    p.LastCheckedAt,
+			LastChangedAt:    p.LastChangedAt,
+			FailureStreak:    p.FailureStreak,
+			LastErrorCode:    p.LastErrorCode,
+			NextCheckAt:      p.NextCheckAt,
 		})
 	})
 }
@@ -73,13 +98,19 @@ func (g *AutomationRepo) SaveAutomationPosition(ctx context.Context, u *model.Po
 func (g *AutomationRepo) RecoverAutomationHandover(ctx context.Context, id string, now time.Time) (bool, error) {
 	n, err := executeWriteQueryResult(ctx, g.repoBase, "recover automation handover",
 		func(ctx context.Context, q *sqlcgen.Queries) (int64, error) {
-			return q.RecoverAutomationHandover(ctx, sqlcgen.RecoverAutomationHandoverParams{ID: id, Now: nullableAutomationTime(&now)})
+			return q.RecoverAutomationHandover(
+				ctx,
+				sqlcgen.RecoverAutomationHandoverParams{ID: id, Now: nullableAutomationTime(&now)},
+			)
 		})
 	return n > 0, err
 }
 
 func (g *AutomationRepo) AutomationContinuation(ctx context.Context, id, key string) (string, error) {
-	rows, err := g.readQueries.ListAutomationEffects(ctx, sqlcgen.ListAutomationEffectsParams{JobID: id, ChangeKey: key})
+	rows, err := g.readQueries.ListAutomationEffects(
+		ctx,
+		sqlcgen.ListAutomationEffectsParams{JobID: id, ChangeKey: key},
+	)
 	if err != nil {
 		return "", err
 	}
@@ -100,12 +131,28 @@ func saveDiscards(ctx context.Context, q *sqlcgen.Queries, events []model.Discar
 	for i := range events {
 		e := &events[i]
 		if err := q.SaveAutomationDiscard(ctx, sqlcgen.SaveAutomationDiscardParams{
-			ID: e.ID, TriggerID: e.TriggerID, JobID: e.JobID, DeliveryID: e.DeliveryID, RuleIndex: int64(e.RuleIndex),
-			Title: e.Title, Summary: e.Summary, ContentDigest: e.ContentDigest, RoutingJson: e.Routing, Payload: e.Payload,
-			At: store.FormatTimestamp(e.At),
+			ID:            e.ID,
+			TriggerID:     e.TriggerID,
+			JobID:         e.JobID,
+			DeliveryID:    e.DeliveryID,
+			RuleIndex:     int64(e.RuleIndex),
+			Title:         e.Title,
+			Summary:       e.Summary,
+			ContentDigest: e.ContentDigest,
+			RoutingJson:   e.Routing,
+			Payload:       e.Payload,
+			At:            store.FormatTimestamp(e.At),
 		}); err != nil {
 			return err
 		}
 	}
-	return q.TrimAutomationDiscards(ctx, sqlcgen.TrimAutomationDiscardsParams{JobID: events[0].JobID, TriggerID: events[0].TriggerID})
+	return q.TrimAutomationDiscards(
+		ctx,
+		sqlcgen.TrimAutomationDiscardsParams{JobID: events[0].JobID, TriggerID: events[0].TriggerID},
+	)
+}
+
+func (g *AutomationRepo) FailingPrechecks(ctx context.Context) (int, error) {
+	rows, err := g.readQueries.ListFailingAutomationPrechecks(ctx)
+	return len(rows), err
 }

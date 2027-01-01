@@ -219,6 +219,7 @@ type ScheduleSpec struct {
 
 // Trigger is the canonical event-driven automation definition used by runtime and storage layers.
 type Trigger struct {
+	DisabledReason      string            `json:"-"`
 	FilterRules         []FilterRule      `json:"filter_rules,omitempty"`
 	TemplateID          string            `json:"template_id,omitempty"`
 	TemplateConfig      jsontext.Value    `json:"template_config,omitempty"`

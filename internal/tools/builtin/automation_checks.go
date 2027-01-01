@@ -64,7 +64,8 @@ const automationPrecheckSchema = `{
  "description":"Only the operator can save a script, an MCP read or an HTTP request with a Vault reference.",
  "properties":{
  "kind":{"type":"string","description":"Use file, http, script, mcp or <extension>/<kind>."},
- "with":{"type":"object"},"filter":` + automationFilterRulesSchema + `,"run_on_first":{"type":"boolean"}
+ "with":{"type":"object","additionalProperties":true,"x-compozy-free-form":true},
+ "filter":` + automationFilterRulesSchema + `,"run_on_first":{"type":"boolean"}
  }
 }`
 

@@ -33,9 +33,10 @@ type PrecheckTestResult struct {
 
 type PrecheckResult struct {
 	PrecheckTestResult
-	Items        []source.Item
-	Continuation string
-	Generation   int64
+	Items         []source.Item
+	Continuation  string
+	Generation    int64
+	FilteredCount int
 }
 
 type Prechecker interface {
@@ -72,7 +73,8 @@ func authorizePrecheck(ctx context.Context, job, previous *Job) error {
 			return precheckError(err)
 		}
 	}
-	if !NeedsPrecheckApproval(job.Precheck) || workspaceaccess.OriginFromContext(ctx).Kind == workspaceaccess.ActorHuman {
+	if !NeedsPrecheckApproval(job.Precheck) ||
+		workspaceaccess.OriginFromContext(ctx).Kind == workspaceaccess.ActorHuman {
 		return nil
 	}
 	if previous != nil && previous.AgentName == job.AgentName && previous.WorkspaceID == job.WorkspaceID &&

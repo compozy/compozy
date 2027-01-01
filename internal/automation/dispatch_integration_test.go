@@ -7,8 +7,6 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
-	"github.com/compozy/compozy/internal/config"
-	"github.com/compozy/compozy/internal/heartbeat/source"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -16,6 +14,8 @@ import (
 
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/automation/model"
+	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/heartbeat/source"
 	"github.com/compozy/compozy/internal/operations"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
@@ -285,6 +285,7 @@ func openAutomationIntegrationDB(t *testing.T, ctx context.Context) *globaldb.Gl
 }
 
 type actTestRuntime struct {
+	lastPrompt string
 	db         *globaldb.GlobalDB
 	state      string
 	result     session.TurnResult
@@ -307,6 +308,7 @@ func (r *actTestRuntime) EnqueueAutomationAct(
 	id, runID, prompt string,
 ) (store.SessionInputQueueEntry, error) {
 	r.deliveries++
+	r.lastPrompt = prompt
 	if prompt == "" {
 		return store.SessionInputQueueEntry{}, errors.New("missing instruction")
 	}
@@ -688,24 +690,45 @@ func TestDispatchPrecheckHandover(t *testing.T) {
 		t.Fatal(err)
 	}
 	reads := 0
-	checks := &SourceChecks{Store: db, Now: func() time.Time { return now }, Settings: config.DefaultAutomationPrechecks, Slots: make(chan struct{}, 1),
+	checks := &SourceChecks{
+		Store:    db,
+		Now:      func() time.Time { return now },
+		Settings: config.DefaultAutomationPrechecks,
+		Slots:    make(chan struct{}, 1),
 		Read: func(_ context.Context, _ PrecheckOwner, _ jsontext.Value, dry bool) (source.Result, error) {
 			if !dry {
 				reads++
 			}
-			return source.Result{State: jsontext.Value(fmt.Sprintf(`{"at":%d}`, reads)), Items: []source.Item{{Key: "1", Title: "saved change"}}}, nil
-		}}
+			return source.Result{
+				State: jsontext.Value(fmt.Sprintf(`{"at":%d}`, reads)),
+				Items: []source.Item{{Key: "1", Title: "saved change"}},
+			}, nil
+		},
+	}
 	creator := newRecordingSessionCreator(sessionAttemptPlan{promptErr: errors.New("provider unavailable")})
-	dispatcher := newTestDispatcher(t, creator, db, WithDispatcherNow(checks.Now), WithPrechecker(checks), WithDispatcherMaxConcurrent(1))
+	dispatcher := newTestDispatcher(
+		t,
+		creator,
+		db,
+		WithDispatcherNow(checks.Now),
+		WithPrechecker(checks),
+		WithDispatcherMaxConcurrent(1),
+	)
 	fire := func(current func() bool) (*Run, error) {
 		t.Helper()
 		now = now.Add(time.Minute)
-		run, err := db.CreateRun(ctx, Run{JobID: job.ID, ProfileID: job.ProfileID, WorkspaceID: new(""), Attribution: "recorded",
-			Status: RunScheduled, Attempt: 1, ScheduledAt: new(now), StartedAt: new(now)})
+		run, err := db.CreateRun(
+			ctx,
+			Run{JobID: job.ID, ProfileID: job.ProfileID, WorkspaceID: new(""), Attribution: "recorded",
+				Status: RunScheduled, Attempt: 1, ScheduledAt: new(now), StartedAt: new(now)},
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return dispatcher.Dispatch(ctx, DispatchRequest{Kind: DispatchKindSchedule, Job: &job, ReservedRun: &run, jobCurrent: current})
+		return dispatcher.Dispatch(
+			ctx,
+			DispatchRequest{Kind: DispatchKindSchedule, Job: &job, ReservedRun: &run, jobCurrent: current},
+		)
 	}
 	if _, err := checks.Poll(ctx, jobOwner(&job), ""); err != nil {
 		t.Fatal(err)
@@ -736,20 +759,33 @@ func TestDispatchPrecheckHandover(t *testing.T) {
 	if err != nil || after.PendingItems != "" || after.State != pending.PendingState {
 		t.Fatalf("receipt: %+v %v", after, err)
 	}
-	if _, err := dispatcher.Dispatch(ctx, DispatchRequest{Job: &job, Kind: DispatchKindManual}); err != nil || reads != 3 {
+	if _, err := dispatcher.Dispatch(
+		ctx,
+		DispatchRequest{Job: &job, Kind: DispatchKindManual},
+	); err != nil ||
+		reads != 3 {
 		t.Fatalf("manual dispatch: reads=%d err=%v", reads, err)
 	}
-	if got := creator.promptCalls(); len(got) != 3 || !strings.Contains(got[1].message, "saved change") || strings.Contains(got[2].message, "saved change") {
+	if got := creator.promptCalls(); len(got) != 3 || !strings.Contains(got[1].message, "saved change") ||
+		strings.Contains(got[2].message, "saved change") {
 		t.Fatalf("prompts: %+v", got)
 	}
 }
 
 func TestPrecheckedActSeparatesData(t *testing.T) {
 	t.Parallel()
-	req := DispatchRequest{Job: &Job{TargetKind: TargetKindAgentInstance, DeliveryMode: DeliveryModeAct},
-		reading: &PrecheckResult{PrecheckTestResult: PrecheckTestResult{ChangeCount: 1}, Items: []source.Item{{Title: "external"}}, Continuation: "confirmed-write"}}
+	req := DispatchRequest{
+		Job: &Job{TargetKind: TargetKindAgentInstance, DeliveryMode: DeliveryModeAct},
+		reading: &PrecheckResult{
+			PrecheckTestResult: PrecheckTestResult{ChangeCount: 1},
+			Items:              []source.Item{{Title: "external"}},
+			Continuation:       "confirmed-write",
+		},
+	}
 	prompt, err := req.withReading("approved")
-	if err != nil || strings.Contains(prompt, "external") || !strings.Contains(prompt, "confirmed-write") || !strings.Contains(prompt, "1") || len(req.envelopeData()) != 1 {
+	if err != nil || strings.Contains(prompt, "external") || !strings.Contains(prompt, "confirmed-write") ||
+		!strings.Contains(prompt, "1") ||
+		len(req.envelopeData()) != 1 {
 		t.Fatalf("Act data: %q %+v %v", prompt, req.envelopeData(), err)
 	}
 }
@@ -766,8 +802,11 @@ func TestAutomationChangeEffectsAcrossRuns(t *testing.T) {
 	start := func(sessionID string) Run {
 		t.Helper()
 		now := time.Now().UTC()
-		run, err := db.CreateRun(ctx, Run{JobID: job.ID, ProfileID: job.ProfileID, SessionID: sessionID, WorkspaceID: new(""),
-			Attribution: "recorded", Status: RunRunning, Attempt: 1, StartedAt: &now})
+		run, err := db.CreateRun(
+			ctx,
+			Run{JobID: job.ID, ProfileID: job.ProfileID, SessionID: sessionID, WorkspaceID: new(""),
+				Attribution: "recorded", Status: RunRunning, Attempt: 1, StartedAt: &now},
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -804,7 +843,17 @@ func TestAutomationChangeEffectsAcrossRuns(t *testing.T) {
 	if err != nil || confirm != nil || string(receipt) != `{"id":"123"}` {
 		t.Fatalf("retry: %q, %v", receipt, err)
 	}
-	if _, _, err := db.BeginAutomationEffect(ctx, retry.SessionID, "", "unknown", "publish", "issue-2"); !errors.Is(err, operations.ErrUncertain) {
+	if _, _, err := db.BeginAutomationEffect(
+		ctx,
+		retry.SessionID,
+		"",
+		"unknown",
+		"publish",
+		"issue-2",
+	); !errors.Is(
+		err,
+		operations.ErrUncertain,
+	) {
 		t.Fatalf("unknown: %v", err)
 	}
 	prompt, err := db.AutomationContinuation(ctx, job.ID, "one")
@@ -817,5 +866,144 @@ func TestAutomationChangeEffectsAcrossRuns(t *testing.T) {
 	}
 	if prompt, err := db.AutomationContinuation(ctx, job.ID, "one"); err != nil || prompt != "" {
 		t.Fatalf("committed: %s, %v", prompt, err)
+	}
+}
+
+// IT-010. Exercise the SQLite receipt before the dispatcher records its return.
+type precheckLoopStarter struct {
+	*recordingLoopStarter
+	db        *globaldb.GlobalDB
+	committed bool
+}
+
+func (s *precheckLoopStarter) StartLoop(ctx context.Context, req LoopStartRequest) (LoopStartResult, error) {
+	_, err := s.db.DB().ExecContext(ctx, `INSERT INTO loop_runs
+		(id,profile_id,workspace_id,loop_name,status,last_progress_at,inputs_json,start_metadata_json)
+		VALUES ('loop-precheck',?,?,?,'running',CURRENT_TIMESTAMP,'{}',json_object('automation_run_id',?))`,
+		req.ProfileID, req.WorkspaceID, req.LoopName, req.AutomationRunID)
+	if err != nil {
+		return LoopStartResult{}, err
+	}
+	pos, err := s.db.AutomationPosition(ctx, "job", req.SourceKey)
+	s.committed = pos.State == "1" && pos.PendingItems == ""
+	return LoopStartResult{RunID: "loop-precheck"}, err
+}
+
+func TestPrecheckTargetReceipts(t *testing.T) {
+	t.Parallel()
+	for _, target := range []string{"Loop", "Act"} {
+		t.Run(target, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db := openAutomationIntegrationDB(t, ctx)
+			job := testJob(AutomationScopeGlobal, "receipts", "")
+			job.Precheck = &Precheck{Kind: "http", With: []byte(`{"url":"https://example.org"}`), RunOnFirst: true}
+			if target == "Act" {
+				job.TargetKind, job.TargetInstanceScope = TargetKindAgentInstance, "global"
+				job.DeliveryMode, job.AuthoredBy, job.AuthorWordsJSON = DeliveryModeAct, "operator", "[]"
+			} else {
+				job.AgentName, job.Prompt, job.TargetKind = "", "", TargetKindLoop
+				job.LoopTarget = &LoopTarget{WorkspaceID: "ws_alpha", LoopName: "triage"}
+			}
+			job, err := db.CreateJob(ctx, job)
+			if err != nil {
+				t.Fatal(err)
+			}
+			now := time.Now().UTC()
+			reads := 0
+			runtime := &actTestRuntime{db: db}
+			starter := &precheckLoopStarter{recordingLoopStarter: &recordingLoopStarter{}, db: db}
+			fire := func() Run {
+				t.Helper()
+				now = now.Add(time.Minute)
+				checks := &SourceChecks{
+					Store:    db,
+					Now:      func() time.Time { return now },
+					Settings: config.DefaultAutomationPrechecks,
+					Slots: make(
+						chan struct{},
+						1,
+					),
+					Read: func(context.Context, PrecheckOwner, jsontext.Value, bool) (source.Result, error) {
+						reads++
+						return source.Result{
+							State: []byte("1"),
+							Items: []source.Item{{Key: "one", Title: "untrusted-issue"}},
+						}, nil
+					},
+				}
+				d := newTestDispatcher(t, newRecordingSessionCreator(), db, WithDispatcherNow(checks.Now),
+					WithPrechecker(checks), WithDispatcherLoopStarter(starter))
+				d.act = runtime
+				reserved, err := db.CreateRun(ctx, Run{
+					JobID:       job.ID,
+					ProfileID:   job.ProfileID,
+					WorkspaceID: new(""),
+					Attribution: "recorded",
+					Status:      RunScheduled,
+					Attempt:     1,
+					ScheduledAt: new(now),
+					StartedAt:   new(now),
+					Metadata:    map[string]any{"act_revision": actRevision(job)},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				run, err := d.Dispatch(
+					ctx,
+					DispatchRequest{Job: &job, Kind: DispatchKindSchedule, ReservedRun: &reserved},
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return *run
+			}
+			run := fire()
+			if target == "Loop" {
+				if run.Status != RunDelegated || !starter.committed || reads != 1 {
+					t.Fatalf("Loop receipt: %+v, committed=%t, reads=%d", run, starter.committed, reads)
+				}
+				return
+			}
+			if run.Status != RunRunning || strings.Contains(runtime.lastPrompt, "untrusted-issue") ||
+				!strings.Contains(runtime.lastPrompt, "Changed items: 1") {
+				t.Fatalf("Act: %+v, prompt=%q", run, runtime.lastPrompt)
+			}
+			confirm, _, err := db.BeginAutomationEffect(ctx, run.SessionID, "turn", "comment", "comment", "issue-1")
+			if err != nil || confirm == nil {
+				t.Fatalf("reserve comment: %v", err)
+			}
+			if err := confirm(ctx, []byte(`{"id":"done"}`)); err != nil {
+				t.Fatal(err)
+			}
+			run.Status, run.Error, run.EndedAt = RunFailed, "provider failed", new(now)
+			if ok, err := db.FinishAct(ctx, run, nil); !ok || err != nil {
+				t.Fatalf("failure: %v", err)
+			}
+			retry := fire()
+			confirm, result, err := db.BeginAutomationEffect(
+				ctx,
+				retry.SessionID,
+				"turn",
+				"comment",
+				"comment",
+				"issue-1",
+			)
+			if err != nil || confirm != nil || string(result) != `{"id":"done"}` || reads != 1 ||
+				!strings.Contains(
+					runtime.lastPrompt,
+					"comment issue-1",
+				) || strings.Contains(runtime.lastPrompt, "untrusted-issue") {
+				t.Fatalf("resume: result=%q, reads=%d, prompt=%q, error=%v", result, reads, runtime.lastPrompt, err)
+			}
+			retry.Status, retry.EndedAt = RunCompleted, new(now)
+			if ok, err := db.FinishAct(ctx, retry, nil); !ok || err != nil {
+				t.Fatalf("completion: %v", err)
+			}
+			pos, err := db.AutomationPosition(ctx, "job", job.ID)
+			if err != nil || pos.State != "1" || pos.PendingItems != "" {
+				t.Fatalf("Act receipt: %+v, %v", pos, err)
+			}
+		})
 	}
 }

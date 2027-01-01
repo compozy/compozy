@@ -58,11 +58,14 @@ func (h *BaseHandlers) ListAutomationTriggerTemplates(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if _, err := h.resolveProfileReadScope(c); err != nil {
+	scope, err := h.resolveProfileReadScope(c)
+	if err != nil {
 		h.respondProfileReadScopeError(c, err)
 		return
 	}
-	templates, err := manager.TriggerTemplates(c.Request.Context())
+	templates, err := manager.TriggerTemplates(
+		automationpkg.WithTemplateScope(c.Request.Context(), scope.ProfileID, ""),
+	)
 	if err != nil {
 		h.respondError(c, StatusForAutomationError(err), err)
 		return

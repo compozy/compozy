@@ -12584,6 +12584,13 @@ func (f *fakeHookRuntime) DispatchAutomationJobPreFire(
 	return payload, nil
 }
 
+func (f *fakeHookRuntime) DispatchAutomationJobPrechecked(
+	_ context.Context,
+	payload hookspkg.AutomationJobPrecheckedPayload,
+) (hookspkg.AutomationJobPrecheckedPayload, error) {
+	return payload, nil
+}
+
 func (f *fakeHookRuntime) DispatchAutomationJobPostFire(
 	_ context.Context,
 	payload hookspkg.AutomationJobPostFirePayload,

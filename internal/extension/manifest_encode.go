@@ -114,6 +114,12 @@ func resourcesTOMLTable(resources ResourcesConfig) (map[string]any, error) {
 		}
 		table[manifestCommandGroupsKey] = groups
 	}
+	if len(resources.PrecheckKinds) > 0 {
+		table["precheck_kinds"] = resources.PrecheckKinds
+	}
+	if len(resources.TriggerTemplates) > 0 {
+		table["trigger_templates"] = resources.TriggerTemplates
+	}
 	if len(resources.SessionPanels) > 0 {
 		table["session_panels"] = resources.SessionPanels
 	}

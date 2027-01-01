@@ -58,7 +58,8 @@ func (n *daemonNativeTools) automationTriggerTemplates(
 	if _, err := n.nativeProfileReadScope(ctx, scope); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	templates, err := n.automationManager().TriggerTemplates(ctx)
+	templates, err := n.automationManager().
+		TriggerTemplates(automationpkg.WithTemplateScope(ctx, scope.ProfileID, scope.WorkspaceID))
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeAutomationToolError(req.ToolID, err)
 	}

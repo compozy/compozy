@@ -211,6 +211,10 @@ type HookDispatcher interface {
 		ctx context.Context,
 		payload hookspkg.AutomationJobPreFirePayload,
 	) (hookspkg.AutomationJobPreFirePayload, error)
+	DispatchAutomationJobPrechecked(
+		ctx context.Context,
+		payload hookspkg.AutomationJobPrecheckedPayload,
+	) (hookspkg.AutomationJobPrecheckedPayload, error)
 	DispatchAutomationJobPostFire(
 		ctx context.Context,
 		payload hookspkg.AutomationJobPostFirePayload,

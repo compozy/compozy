@@ -71,8 +71,16 @@ func (d *Daemon) automationManagerDependencies(
 			}
 			return cfg
 		}
-		checks = &automationpkg.SourceChecks{Store: repo, Slots: make(chan struct{}, settings().MaxConcurrent),
-			Read: d.automationSourceReader(state), Settings: settings, Now: d.now}
+		checks = &automationpkg.SourceChecks{
+			Store: repo,
+			Slots: make(chan struct{}, settings().MaxConcurrent),
+			Templates: d.automationTemplateCatalog(
+				state,
+			),
+			Read:     d.automationSourceReader(state),
+			Settings: settings,
+			Now:      d.now,
+		}
 	}
 	return automationManagerDeps{
 		Prechecker:        checks,

@@ -241,3 +241,20 @@ func scanAutomationItems(items []source.Item) error {
 	}
 	return nil
 }
+
+func (d *Daemon) automationTemplateCatalog(
+	state *bootState,
+) func(context.Context, source.CatalogScope) ([]automation.TriggerTemplate, error) {
+	return func(ctx context.Context, scope source.CatalogScope) ([]automation.TriggerTemplate, error) {
+		if !d.serving.Load() {
+			return nil, source.Failure("source_starting", "the extension catalog is not ready")
+		}
+		catalog, ok := state.currentExtensionRuntime().(interface {
+			AutomationTemplates(context.Context, source.CatalogScope) ([]automation.TriggerTemplate, error)
+		})
+		if !ok {
+			return nil, nil
+		}
+		return catalog.AutomationTemplates(ctx, scope)
+	}
+}

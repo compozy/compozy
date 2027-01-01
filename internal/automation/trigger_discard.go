@@ -38,20 +38,37 @@ func rejectedRule(t *Trigger, env ActivationEnvelope) (int, string) {
 	return -1, ""
 }
 
-func (e *TriggerEngine) saveFiltered(ctx context.Context, t *Trigger, env ActivationEnvelope, request *WebhookRequest) error {
+func (e *TriggerEngine) saveFiltered(
+	ctx context.Context,
+	t *Trigger,
+	env ActivationEnvelope,
+	request *WebhookRequest,
+) error {
 	repo, ok := e.webhookDeliveries.(discardStore)
 	if !ok {
 		return nil
 	}
+	event, err := e.filteredEvent(t, env, request)
+	if err != nil || event.ID == "" {
+		return err
+	}
+	return repo.SaveDiscard(ctx, event)
+}
+
+func (e *TriggerEngine) filteredEvent(
+	t *Trigger,
+	env ActivationEnvelope,
+	request *WebhookRequest,
+) (DiscardedEvent, error) {
 	index, rule := rejectedRule(t, env)
 	if index < 0 {
-		return nil
+		return DiscardedEvent{}, nil
 	}
 	id, _ := env.Data[triggerDeliveryIDKey].(string)
 	if id == "" {
 		generated, err := store.NewID("evt")
 		if err != nil {
-			return err
+			return DiscardedEvent{}, err
 		}
 		id = generated
 	}
@@ -60,8 +77,22 @@ func (e *TriggerEngine) saveFiltered(ctx context.Context, t *Trigger, env Activa
 		title = env.Kind
 	}
 	summary, _ := env.Data["summary"].(string)
-	event := DiscardedEvent{TriggerID: t.ID, DeliveryID: id, At: e.now().UTC(), RuleIndex: index, Title: title, Summary: summary}
-	route := discardRoute{ProfileID: t.ProfileID, WorkspaceID: t.WorkspaceID, Scope: t.Scope, Source: env.Source, Kind: env.Kind, FailedRule: rule}
+	event := DiscardedEvent{
+		TriggerID:  t.ID,
+		DeliveryID: id,
+		At:         e.now().UTC(),
+		RuleIndex:  index,
+		Title:      title,
+		Summary:    summary,
+	}
+	route := discardRoute{
+		ProfileID:   t.ProfileID,
+		WorkspaceID: t.WorkspaceID,
+		Scope:       t.Scope,
+		Source:      env.Source,
+		Kind:        env.Kind,
+		FailedRule:  rule,
+	}
 	var raw []byte
 	if request != nil {
 		route.EndpointSlug, route.WebhookID, route.Timestamp = t.EndpointSlug, t.WebhookID, request.Timestamp
@@ -71,13 +102,9 @@ func (e *TriggerEngine) saveFiltered(ctx context.Context, t *Trigger, env Activa
 		delete(data, triggerDeliveryIDKey)
 		body, err := json.Marshal(data)
 		if err != nil {
-			return err
+			return DiscardedEvent{}, err
 		}
 		raw = body
 	}
-	saved, err := prepareDiscard(event, route, raw)
-	if err != nil {
-		return err
-	}
-	return repo.SaveDiscard(ctx, saved)
+	return prepareDiscard(event, route, raw)
 }

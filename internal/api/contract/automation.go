@@ -38,6 +38,8 @@ type AutomationSchedulerStatePayload struct {
 // AutomationHealthPayload describes additive automation health state inside
 // the runtime status response.
 type AutomationHealthPayload struct {
+	FailingPrechecks int                               `json:"failing_prechecks,omitzero"`
+	PrecheckResults  map[string]int64                  `json:"precheck_results,omitempty"`
 	Enabled          bool                              `json:"enabled"`
 	Jobs             AutomationResourceStatusPayload   `json:"jobs"`
 	Triggers         AutomationResourceStatusPayload   `json:"triggers"`
@@ -125,6 +127,7 @@ type AutomationSuggestionPayload struct {
 
 // TriggerPayload is the shared automation trigger response payload.
 type TriggerPayload struct {
+	DisabledReason       string                        `json:"disabled_reason,omitempty"`
 	FilterRules          []automationpkg.FilterRule    `json:"filter_rules,omitzero"`
 	TemplateID           string                        `json:"template_id,omitempty"`
 	TemplateConfig       jsontext.Value                `json:"template_config,omitzero"`
@@ -162,6 +165,7 @@ type TriggerPayload struct {
 func TriggerPayloadFromTrigger(trigger automationpkg.Trigger) TriggerPayload {
 	webhookSecretPresent, webhookSecretHash := webhookSecretMetadataFromRef(trigger.WebhookSecretRef)
 	return TriggerPayload{
+		DisabledReason:       trigger.DisabledReason,
 		FilterRules:          trigger.FilterRules,
 		TemplateID:           trigger.TemplateID,
 		TemplateConfig:       trigger.TemplateConfig,

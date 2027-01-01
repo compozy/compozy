@@ -20,22 +20,39 @@ const (
 )
 
 func (m *Manager) TriggerTemplates(ctx context.Context) ([]TriggerTemplate, error) {
-	operators := []string{"equals", "not_equals", "contains", "not_contains", "starts_with", "in", "exists", "gt", "lt"}
+	operators := templateOperators()
 	templates := []TriggerTemplate{
 		{ID: fileChangedTemplate, Source: "Files", Needs: "a project", Fields: []string{"path", "change"},
 			Operators: slices.Clone(operators), Sample: jsontext.Value(`{"path":"notes/a.md","change":"modified"}`)},
-		{ID: issueOpenedTemplate, Source: "GitHub", Needs: "the GitHub extension",
-			Fields: []string{"number", "title", "author", "labels", "url"}, Operators: operators,
-			Sample: jsontext.Value(`{"number":1,"title":"Crash","author":"sam","labels":["bug"],"url":"https://github.com/example/repo/issues/1"}`)},
+		{
+			ID:        issueOpenedTemplate,
+			Source:    "GitHub",
+			Needs:     "the GitHub extension",
+			Fields:    []string{"number", "title", "author", "labels", "url"},
+			Operators: operators,
+			Sample: jsontext.Value(
+				`{"number":1,"title":"Crash","author":"sam","labels":["bug"],"url":"https://github.com/example/repo/issues/1"}`,
+			),
+		},
 	}
-	extra, err := m.extensionTemplates(ctx, source.CatalogScope{})
+	scope, _ := ctx.Value(templateScopeKey{}).(source.CatalogScope)
+	extra, err := m.extensionTemplates(ctx, scope)
 	if err != nil {
 		return nil, err
 	}
-	return append(templates, extra...), nil
+	templates = append(templates, extra...)
+	for _, item := range templates {
+		if err := item.Validate(); err != nil {
+			return nil, err
+		}
+	}
+	return templates, nil
 }
 
 func (m *Manager) extensionTemplates(ctx context.Context, scope source.CatalogScope) ([]TriggerTemplate, error) {
+	if m.dispatcher == nil {
+		return nil, nil
+	}
 	checks, ok := m.dispatcher.checks.(*SourceChecks)
 	if !ok || checks.Templates == nil {
 		return nil, nil
@@ -44,7 +61,13 @@ func (m *Manager) extensionTemplates(ctx context.Context, scope source.CatalogSc
 }
 
 func (m *Manager) templateOwner(ctx context.Context, t *Trigger) (PrecheckOwner, error) {
-	o := PrecheckOwner{Kind: "trigger", ID: t.ID, ProfileID: t.ProfileID, WorkspaceID: t.WorkspaceID, Interval: time.Minute}
+	o := PrecheckOwner{
+		Kind:        "trigger",
+		ID:          t.ID,
+		ProfileID:   t.ProfileID,
+		WorkspaceID: t.WorkspaceID,
+		Interval:    time.Minute,
+	}
 	switch t.TemplateID {
 	case fileChangedTemplate:
 		o.Precheck.Kind = "file"
@@ -52,7 +75,10 @@ func (m *Manager) templateOwner(ctx context.Context, t *Trigger) (PrecheckOwner,
 		o.Precheck.Kind = "github/issues"
 		o.Interval = 5 * time.Minute
 	default:
-		templates, err := m.extensionTemplates(ctx, source.CatalogScope{ProfileID: t.ProfileID, WorkspaceID: t.WorkspaceID})
+		templates, err := m.extensionTemplates(
+			ctx,
+			source.CatalogScope{ProfileID: t.ProfileID, WorkspaceID: t.WorkspaceID},
+		)
 		if err != nil {
 			return o, err
 		}
@@ -130,8 +156,11 @@ func (m *Manager) pollTemplate(ctx context.Context, e *TriggerEngine, reg *Trigg
 		result, err = m.dispatcher.checks.Poll(ctx, owner, t.ID)
 	}
 	if err != nil {
-		if failure, ok := errors.AsType[*source.Error](err); ok && failure.DiagnosticCode() == "source_kind_unavailable" &&
-			t.TemplateID != fileChangedTemplate && owner.Current() {
+		if failure, ok := errors.AsType[*source.Error](
+			err,
+		); ok && failure.DiagnosticCode() == "source_kind_unavailable" &&
+			t.TemplateID != fileChangedTemplate &&
+			owner.Current() {
 			return m.disableUnavailableTemplate(ctx, t)
 		}
 		return err
@@ -139,7 +168,7 @@ func (m *Manager) pollTemplate(ctx context.Context, e *TriggerEngine, reg *Trigg
 	if result.Result != "changed" {
 		return nil
 	}
-	for _, item := range result.Items {
+	for index, item := range result.Items {
 		if !owner.Current() {
 			return model.ErrPositionChanged
 		}
@@ -151,13 +180,26 @@ func (m *Manager) pollTemplate(ctx context.Context, e *TriggerEngine, reg *Trigg
 		data[triggerDeliveryIDKey], data["event_key"] = delivery, delivery
 		env := ActivationEnvelope{Kind: model.SourceChanged, Scope: t.Scope, WorkspaceID: t.WorkspaceID,
 			Source: ActivationSourceObserver, Data: data}
+		var discarded []DiscardedEvent
 		if !registrationPassesFilter(*reg, env) {
-			if err := e.saveFiltered(ctx, t, env, nil); err != nil {
+			event, err := e.filteredEvent(t, env, nil)
+			if err != nil {
 				return err
 			}
-			continue
+			if event.ID == "" {
+				return errors.New("automation: no rule explains the discarded item")
+			}
+			discarded = append(discarded, event)
+		} else if err := m.deliverTemplateItem(ctx, e, t, &env, delivery); err != nil {
+			return err
 		}
-		if err := m.deliverTemplateItem(ctx, e, t, &env, delivery); err != nil {
+		if err := m.recordTemplateProgress(
+			ctx,
+			t.ID,
+			result.Generation,
+			result.Items[index+1:],
+			discarded,
+		); err != nil {
 			return err
 		}
 	}
@@ -175,14 +217,32 @@ func (m *Manager) disableUnavailableTemplate(ctx context.Context, t *Trigger) er
 	return nil
 }
 
-func (m *Manager) deliverTemplateItem(ctx context.Context, e *TriggerEngine, t *Trigger, env *ActivationEnvelope, delivery string) error {
+func (m *Manager) deliverTemplateItem(
+	ctx context.Context,
+	e *TriggerEngine,
+	t *Trigger,
+	env *ActivationEnvelope,
+	delivery string,
+) error {
 	id := webhookDeliveryRunID(t.ID, delivery, 0)
 	run, err := m.store.GetRun(ctx, id)
 	switch {
 	case errors.Is(err, ErrRunNotFound):
-		run, err = m.store.CreateRun(ctx, Run{ID: id, TriggerID: t.ID, ProfileID: t.ProfileID, WorkspaceID: new(t.WorkspaceID),
-			FireID: delivery, Attribution: runAttributionRecorded, Status: RunScheduled, StartedAt: new(m.now()), Attempt: 1,
-			Metadata: map[string]any{triggerDeliveryIDKey: delivery}})
+		run, err = m.store.CreateRun(
+			ctx,
+			Run{
+				ID:          id,
+				TriggerID:   t.ID,
+				ProfileID:   t.ProfileID,
+				WorkspaceID: new(t.WorkspaceID),
+				FireID:      delivery,
+				Attribution: runAttributionRecorded,
+				Status:      RunScheduled,
+				StartedAt:   new(m.now()),
+				Attempt:     1,
+				Metadata:    map[string]any{triggerDeliveryIDKey: delivery},
+			},
+		)
 		if err != nil {
 			return err
 		}
@@ -194,8 +254,11 @@ func (m *Manager) deliverTemplateItem(ctx context.Context, e *TriggerEngine, t *
 		return model.ErrPositionChanged
 	}
 	result, err := m.dispatchUntilAccepted(ctx, func(ctx context.Context, accept func(Run)) (TriggerResult, error) {
-		current, err := m.dispatcher.Dispatch(ctx, DispatchRequest{Kind: DispatchKindTrigger, Trigger: t, ReservedRun: &run,
-			Envelope: env, eventCurrent: e.eventCurrent, onAdmitted: accept})
+		current, err := m.dispatcher.Dispatch(
+			ctx,
+			DispatchRequest{Kind: DispatchKindTrigger, Trigger: t, ReservedRun: &run,
+				Envelope: env, eventCurrent: e.eventCurrent, onAdmitted: accept},
+		)
 		if current == nil {
 			return TriggerResult{}, err
 		}
@@ -219,4 +282,46 @@ func templateDelivered(run *Run) bool {
 		return false
 	}
 	return run.Status == RunCancelled || run.Error == ErrTriggerTargetInstanceNotFound.Error()
+}
+
+func (m *Manager) templateDisabledReason(ctx context.Context, t *Trigger) error {
+	repo, ok := m.store.(PositionStore)
+	if !ok || t.Enabled || t.TemplateID == "" {
+		return nil
+	}
+	pos, err := repo.AutomationPosition(ctx, "trigger", t.ID)
+	if err != nil {
+		return err
+	}
+	t.DisabledReason = pos.LastErrorCode
+	return nil
+}
+
+// A discarded item and its removal from the pending batch share a transaction.
+// A crash after dispatch but before this write is safe because the run ID is stable.
+func (m *Manager) recordTemplateProgress(
+	ctx context.Context,
+	id string,
+	generation int64,
+	remaining []source.Item,
+	discarded []DiscardedEvent,
+) error {
+	repo, ok := m.store.(PositionStore)
+	if !ok {
+		return errors.New("automation: trigger position storage is unavailable")
+	}
+	p, err := repo.AutomationPosition(ctx, "trigger", id)
+	if err != nil {
+		return err
+	}
+	if p.Generation != generation || p.PendingRunID != id {
+		return model.ErrPositionChanged
+	}
+	data, err := json.Marshal(remaining)
+	if err != nil {
+		return err
+	}
+	update := model.PositionUpdate{Before: p, After: p, Discards: discarded}
+	update.After.PendingItems = string(data)
+	return repo.SaveAutomationPosition(ctx, &update)
 }

@@ -21,7 +21,16 @@ func (m *Manager) ListTriggers(ctx context.Context, query TriggerListQuery) (Tri
 	if ctx == nil {
 		return TriggerListPage{}, errors.New("automation: list triggers context is required")
 	}
-	return m.loadEffectiveTriggerPage(ctx, modelpkg.TriggerListQueryWithDefaultLimit(query))
+	page, err := m.loadEffectiveTriggerPage(ctx, modelpkg.TriggerListQueryWithDefaultLimit(query))
+	if err != nil {
+		return TriggerListPage{}, err
+	}
+	for i := range page.Triggers {
+		if err := m.templateDisabledReason(ctx, &page.Triggers[i]); err != nil {
+			return TriggerListPage{}, err
+		}
+	}
+	return page, nil
 }
 
 // GetTrigger returns one overlay-aware trigger definition by id.
@@ -29,7 +38,14 @@ func (m *Manager) GetTrigger(ctx context.Context, id string) (Trigger, error) {
 	if ctx == nil {
 		return Trigger{}, errors.New("automation: get trigger context is required")
 	}
-	return m.effectiveTrigger(ctx, strings.TrimSpace(id))
+	t, err := m.effectiveTrigger(ctx, strings.TrimSpace(id))
+	if err != nil {
+		return Trigger{}, err
+	}
+	if err := m.templateDisabledReason(ctx, &t); err != nil {
+		return Trigger{}, err
+	}
+	return t, nil
 }
 
 // CreateTrigger stores a new dynamic trigger definition plus its write-only
@@ -49,6 +65,11 @@ func (m *Manager) CreateTrigger(
 	trigger.ProfileID = strings.TrimSpace(trigger.ProfileID)
 	if trigger.ProfileID == "" {
 		trigger.ProfileID = store.DefaultProfileID
+	}
+	if trigger.TemplateID != "" {
+		if _, err := m.templateOwner(ctx, &trigger); err != nil {
+			return Trigger{}, err
+		}
 	}
 	if m.resourceDefinitionsEnabled() {
 		return m.createTriggerResource(ctx, trigger, webhookSecret)
@@ -120,6 +141,11 @@ func (m *Manager) UpdateTrigger(
 	}
 	if err := ValidateTriggerEvent(trigger.Event, "trigger"); err != nil {
 		return Trigger{}, err
+	}
+	if trigger.TemplateID != "" && trigger.Enabled {
+		if _, err := m.templateOwner(ctx, &trigger); err != nil {
+			return Trigger{}, err
+		}
 	}
 	if m.resourceDefinitionsEnabled() {
 		return m.updateTriggerResource(ctx, trigger, webhookSecret)

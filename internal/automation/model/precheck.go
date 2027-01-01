@@ -17,9 +17,9 @@ type Precheck struct {
 }
 
 type FilterRule struct {
-	Field string   `json:"field"`
-	Op    string   `json:"op"`
-	Value []string `json:"value,omitempty"`
+	Field string   `json:"field"           toml:"field"`
+	Op    string   `json:"op"              toml:"op"`
+	Value []string `json:"value,omitempty" toml:"value,omitempty"`
 }
 
 func (p *Precheck) Validate(workspace string) error {

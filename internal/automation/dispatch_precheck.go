@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/automation/model"
+	"github.com/compozy/compozy/internal/hooks"
 )
 
 func WithPrechecker(checks Prechecker) DispatcherOption {
@@ -34,6 +35,15 @@ func (d *Dispatcher) checkScheduled(ctx context.Context, r *DispatchRequest) (*R
 	run.Metadata["precheck_result"] = result.Result
 	run.Metadata["change_count"] = result.ChangeCount
 	run.PrecheckResult, run.ChangeCount = result.Result, result.ChangeCount
+	if d.hooks != nil {
+		if _, hookErr := d.hooks.DispatchAutomationJobPrechecked(ctx, hooks.AutomationJobPrecheckedPayload{
+			ProfileID: owner.ProfileID, WorkspaceID: owner.WorkspaceID, AgentName: owner.Agent,
+			JobID: owner.ID, JobName: r.Job.Name, RunID: run.ID,
+			Result: result.Result, ChangeCount: result.ChangeCount, FilteredCount: result.FilteredCount,
+		}); hookErr != nil {
+			d.logger.WarnContext(ctx, "automation.precheck.hook_failed", "job_id", owner.ID, "error", hookErr)
+		}
+	}
 	if result.Result != "changed" {
 		run.Metadata[SchedulerSkipReasonMetadataKey] = result.Result
 		if result.Result == "check_failed" {
