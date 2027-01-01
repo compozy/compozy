@@ -19,14 +19,16 @@ type RestartCounts struct {
 }
 
 type RestartSummary struct {
-	ID        string        `json:"id"`
-	Kind      RestartKind   `json:"kind"`
-	Cause     string        `json:"cause"`
-	StoppedAt *time.Time    `json:"stopped_at"`
-	ReadyAt   *time.Time    `json:"ready_at"`
-	SettledAt *time.Time    `json:"settled_at"`
-	Counts    RestartCounts `json:"counts"`
-	Hidden    RestartHidden `json:"hidden"`
+	ID          string        `json:"id"`
+	Kind        RestartKind   `json:"kind"`
+	Cause       string        `json:"cause"`
+	FromVersion string        `json:"from_version,omitempty"`
+	ToVersion   string        `json:"to_version,omitempty"`
+	StoppedAt   *time.Time    `json:"stopped_at"`
+	ReadyAt     *time.Time    `json:"ready_at"`
+	SettledAt   *time.Time    `json:"settled_at"`
+	Counts      RestartCounts `json:"counts"`
+	Hidden      RestartHidden `json:"hidden"`
 }
 
 type RestartHistory struct {
@@ -56,6 +58,10 @@ type RestartReportItem struct {
 	Label          string          `json:"label"`
 	Outcome        RestartOutcome  `json:"outcome"`
 	Reason         string          `json:"reason,omitempty"`
+	SessionName    string          `json:"session_name,omitempty"`
+	WorkspaceName  string          `json:"workspace_name,omitempty"`
+	Run            int             `json:"run,omitempty"`
+	CanRunAgain    *bool           `json:"can_run_again,omitempty"`
 	CanContinue    bool            `json:"can_continue"`
 }
 

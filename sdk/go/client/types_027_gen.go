@@ -96,17 +96,19 @@ type RestartProgressPhase string
 
 // RestartReport is a daemon API value.
 type RestartReport struct {
-	ID         string               `json:"id"`
-	Kind       RestartKind          `json:"kind"`
-	Cause      string               `json:"cause"`
-	StoppedAt  *time.Time           `json:"stopped_at"`
-	ReadyAt    *time.Time           `json:"ready_at"`
-	SettledAt  *time.Time           `json:"settled_at"`
-	Counts     RestartCounts        `json:"counts"`
-	Hidden     RestartHidden        `json:"hidden"`
-	Earlier    EarlierInterruptions `json:"earlier"`
-	Items      []RestartReportItem  `json:"items"`
-	NextCursor string               `json:"next_cursor,omitempty"`
+	ID          string               `json:"id"`
+	Kind        RestartKind          `json:"kind"`
+	Cause       string               `json:"cause"`
+	FromVersion string               `json:"from_version,omitempty"`
+	ToVersion   string               `json:"to_version,omitempty"`
+	StoppedAt   *time.Time           `json:"stopped_at"`
+	ReadyAt     *time.Time           `json:"ready_at"`
+	SettledAt   *time.Time           `json:"settled_at"`
+	Counts      RestartCounts        `json:"counts"`
+	Hidden      RestartHidden        `json:"hidden"`
+	Earlier     EarlierInterruptions `json:"earlier"`
+	Items       []RestartReportItem  `json:"items"`
+	NextCursor  string               `json:"next_cursor,omitempty"`
 }
 
 // RestartReportItem is a daemon API value.
@@ -122,6 +124,10 @@ type RestartReportItem struct {
 	Label          string          `json:"label"`
 	Outcome        RestartOutcome  `json:"outcome"`
 	Reason         string          `json:"reason,omitempty"`
+	SessionName    string          `json:"session_name,omitempty"`
+	WorkspaceName  string          `json:"workspace_name,omitempty"`
+	Run            int             `json:"run,omitempty"`
+	CanRunAgain    *bool           `json:"can_run_again,omitempty"`
 	CanContinue    bool            `json:"can_continue"`
 }
 
@@ -141,14 +147,16 @@ type RestartStatus struct {
 
 // RestartSummary is a daemon API value.
 type RestartSummary struct {
-	ID        string        `json:"id"`
-	Kind      RestartKind   `json:"kind"`
-	Cause     string        `json:"cause"`
-	StoppedAt *time.Time    `json:"stopped_at"`
-	ReadyAt   *time.Time    `json:"ready_at"`
-	SettledAt *time.Time    `json:"settled_at"`
-	Counts    RestartCounts `json:"counts"`
-	Hidden    RestartHidden `json:"hidden"`
+	ID          string        `json:"id"`
+	Kind        RestartKind   `json:"kind"`
+	Cause       string        `json:"cause"`
+	FromVersion string        `json:"from_version,omitempty"`
+	ToVersion   string        `json:"to_version,omitempty"`
+	StoppedAt   *time.Time    `json:"stopped_at"`
+	ReadyAt     *time.Time    `json:"ready_at"`
+	SettledAt   *time.Time    `json:"settled_at"`
+	Counts      RestartCounts `json:"counts"`
+	Hidden      RestartHidden `json:"hidden"`
 }
 
 // RestartWait is a daemon API value.
@@ -420,31 +428,4 @@ type RunOutcome struct {
 	NodeID     NodeID    `json:"node_id,omitempty"`
 	Message    string    `json:"message,omitempty"`
 	At         time.Time `json:"at"`
-}
-
-// RunPayload is a daemon API value.
-type RunPayload struct {
-	WorkspaceID     *string        `json:"workspace_id,omitempty"`
-	Attribution     string         `json:"attribution"`
-	ID              string         `json:"id"`
-	ProfileID       string         `json:"profile_id"`
-	ProfileName     string         `json:"profile_name"`
-	ProfileColor    string         `json:"profile_color,omitempty"`
-	ProfileIcon     string         `json:"profile_icon,omitempty"`
-	JobID           string         `json:"job_id,omitempty"`
-	TriggerID       string         `json:"trigger_id,omitempty"`
-	SessionID       string         `json:"session_id,omitempty"`
-	TaskID          string         `json:"task_id,omitempty"`
-	TaskRunID       string         `json:"task_run_id,omitempty"`
-	LoopRunID       string         `json:"loop_run_id,omitempty"`
-	FireID          string         `json:"fire_id,omitempty"`
-	Status          RunStatus      `json:"status"`
-	Attempt         int            `json:"attempt"`
-	ScheduledAt     *time.Time     `json:"scheduled_at,omitempty"`
-	StartedAt       *time.Time     `json:"started_at,omitempty"`
-	EndedAt         *time.Time     `json:"ended_at,omitempty"`
-	Error           string         `json:"error,omitempty"`
-	DeliveryError   string         `json:"delivery_error,omitempty"`
-	DeliveryErrorAt *time.Time     `json:"delivery_error_at,omitempty"`
-	Metadata        map[string]any `json:"metadata,omitempty"`
 }

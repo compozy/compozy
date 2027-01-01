@@ -11127,6 +11127,7 @@ export type RestartReport = {
   cause: string;
   counts: RestartCounts;
   earlier: EarlierInterruptions;
+  from_version?: string;
   hidden: RestartHidden;
   id: string;
   items: Array<RestartReportItem>;
@@ -11135,10 +11136,12 @@ export type RestartReport = {
   ready_at: string | null;
   settled_at: string | null;
   stopped_at: string | null;
+  to_version?: string;
 };
 
 export type RestartReportItem = {
   can_continue: boolean;
+  can_run_again?: boolean | null;
   id: string;
   interrupted_at?: string;
   interruption_id?: string;
@@ -11148,8 +11151,11 @@ export type RestartReportItem = {
   profile_id: string;
   reason?: string;
   restart_id: string;
+  run?: number;
   session_id?: string;
+  session_name?: string;
   workspace_id?: string;
+  workspace_name?: string;
 };
 
 export type RestartStatus = {
@@ -11165,12 +11171,14 @@ export type RestartStatus = {
 export type RestartSummary = {
   cause: string;
   counts: RestartCounts;
+  from_version?: string;
   hidden: RestartHidden;
   id: string;
   kind: "planned" | "system" | "crash" | "operator_stop";
   ready_at: string | null;
   settled_at: string | null;
   stopped_at: string | null;
+  to_version?: string;
 };
 
 export type RestartWait = {

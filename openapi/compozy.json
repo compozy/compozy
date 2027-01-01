@@ -40543,6 +40543,9 @@
           "earlier": {
             "$ref": "#/components/schemas/EarlierInterruptions"
           },
+          "from_version": {
+            "type": "string"
+          },
           "hidden": {
             "$ref": "#/components/schemas/RestartHidden"
           },
@@ -40581,6 +40584,9 @@
             "format": "date-time",
             "nullable": true,
             "type": "string"
+          },
+          "to_version": {
+            "type": "string"
           }
         },
         "required": [
@@ -40600,6 +40606,10 @@
       "RestartReportItem": {
         "properties": {
           "can_continue": {
+            "type": "boolean"
+          },
+          "can_run_again": {
+            "nullable": true,
             "type": "boolean"
           },
           "id": {
@@ -40645,10 +40655,19 @@
           "restart_id": {
             "type": "string"
           },
+          "run": {
+            "type": "integer"
+          },
           "session_id": {
             "type": "string"
           },
+          "session_name": {
+            "type": "string"
+          },
           "workspace_id": {
+            "type": "string"
+          },
+          "workspace_name": {
             "type": "string"
           }
         },
@@ -40701,6 +40720,9 @@
           "counts": {
             "$ref": "#/components/schemas/RestartCounts"
           },
+          "from_version": {
+            "type": "string"
+          },
           "hidden": {
             "$ref": "#/components/schemas/RestartHidden"
           },
@@ -40729,6 +40751,9 @@
           "stopped_at": {
             "format": "date-time",
             "nullable": true,
+            "type": "string"
+          },
+          "to_version": {
             "type": "string"
           }
         },
