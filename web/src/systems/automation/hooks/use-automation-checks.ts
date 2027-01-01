@@ -104,25 +104,15 @@ export interface AutomationDiscarded {
   onRun: (eventId: string) => void;
 }
 
-/** The events that the filter stopped, and the run that a person starts from one of them. */
-export function useAutomationDiscarded(
-  entity: AutomationEntity | undefined,
-  runs: readonly AutomationRun[],
-  options: { enabled: boolean; profileScope?: ProfileScopeParams }
-): AutomationDiscarded | undefined {
-  const locale = useLocale();
+/** Starts the run of one discarded event, and reads again the lists that the run changes. */
+function useDiscardedReplay(
+  kind: "job" | "trigger",
+  profile: string,
+  scope: ProfileScopeParams
+): Pick<AutomationDiscarded, "startingId" | "failure" | "onRun"> {
   const queryClient = useQueryClient();
-  const { params } = useProfileReadScope();
-  const scope = options.profileScope ?? params;
-  const kind = entity && isAutomationTrigger(entity) ? "trigger" : "job";
-  const id = entity?.id ?? "";
-  const applies = entity !== undefined && automationHasFilter(entity);
-  const query = useQuery(automationDiscardedOptions(kind, id, scope, options.enabled && applies));
-  const events = query.data ?? [];
-
-  const replay = useMutation({
-    mutationFn: (eventId: string) =>
-      replayAutomationDiscardedEvent(eventId, entity?.profile_name ?? ""),
+  const { error, isPending, mutate, variables } = useMutation({
+    mutationFn: (eventId: string) => replayAutomationDiscardedEvent(eventId, profile),
     onSuccess: run => queryClient.setQueryData(automationKeys.run(run.id, scope), run),
     onSettled: () =>
       Promise.all([
@@ -132,25 +122,52 @@ export function useAutomationDiscarded(
         queryClient.invalidateQueries({ queryKey: automationKeys.runLists() }),
       ]),
   });
+  return {
+    startingId: isPending ? (variables ?? null) : null,
+    failure: error ? { id: variables ?? "", message: error.message } : null,
+    onRun: eventId => mutate(eventId),
+  };
+}
 
-  const missing = events.flatMap(event =>
-    event.replay_run_id && !runs.some(run => run.id === event.replay_run_id)
-      ? [event.replay_run_id]
-      : []
-  );
+/** The runs that a person started from these events. The ones outside `runs` are read one by one. */
+function useReplayedRuns(
+  events: readonly { replay_run_id?: string | null }[],
+  runs: readonly AutomationRun[],
+  scope: ProfileScopeParams
+): readonly AutomationRun[] {
+  const known = new Set(runs.map(run => run.id));
+  const missing = events.flatMap(({ replay_run_id: id }) => (id && !known.has(id) ? [id] : []));
   const replayed = useQueries({
     queries: missing.map(runId => automationRunOptions(runId, scope)),
     combine: results => results.flatMap(result => (result.data ? [result.data] : [])),
   });
+  return [...runs, ...replayed];
+}
+
+/** The events that the filter stopped, and the run that a person starts from one of them. */
+export function useAutomationDiscarded(
+  entity: AutomationEntity | undefined,
+  runs: readonly AutomationRun[],
+  options: { enabled: boolean; profileScope?: ProfileScopeParams }
+): AutomationDiscarded | undefined {
+  const locale = useLocale();
+  const { params } = useProfileReadScope();
+  const scope = options.profileScope ?? params;
+  const kind = entity && isAutomationTrigger(entity) ? "trigger" : "job";
+  const applies = entity !== undefined && automationHasFilter(entity);
+  const query = useQuery(
+    automationDiscardedOptions(kind, entity?.id ?? "", scope, options.enabled && applies)
+  );
+  const events = query.data ?? [];
+  const replay = useDiscardedReplay(kind, entity?.profile_name ?? "", scope);
+  const allRuns = useReplayedRuns(events, runs, scope);
 
   if (!entity || !applies || isMissingRoute(query.error)) return undefined;
   return {
-    rows: automationDiscardedRows(events, entity, [...runs, ...replayed], locale),
+    rows: automationDiscardedRows(events, entity, allRuns, locale),
     isLoading: query.isLoading,
     error: query.data ? null : query.error,
-    startingId: replay.isPending ? (replay.variables ?? null) : null,
-    failure: replay.error ? { id: replay.variables ?? "", message: replay.error.message } : null,
     onRetry: () => void query.refetch(),
-    onRun: eventId => replay.mutate(eventId),
+    ...replay,
   };
 }

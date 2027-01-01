@@ -134,6 +134,30 @@ export function AutomationForm(props: AutomationFormProps) {
   );
 }
 
+/** The step between Starts and Does: conditions for an event, or a check for a schedule. */
+function middleStep(
+  draft: AutomationFormDraft,
+  checksSupported: boolean
+): "only-if" | "check-first" | null {
+  if (draft.start !== "schedule") return "only-if";
+  return checksSupported || draft.precheck ? "check-first" : null;
+}
+
+/** The rules of the source and its example. The rules of a ready trigger do not go to a link. */
+function onlyIfSource(
+  draft: AutomationFormDraft,
+  templates: ReturnType<typeof useAutomationTemplates>["templates"]
+) {
+  const templateId = draft.start === "event" ? draft.template_id : undefined;
+  const sample = templates.find(template => template.id === templateId)?.sample;
+  const kept = draft.template_id && !templateId ? undefined : draft.rules;
+  return {
+    template: Boolean(templateId),
+    rules: kept ?? EMPTY_RULES,
+    sample: isCheckObject(sample) ? sample : undefined,
+  };
+}
+
 function AutomationFormFields({
   form,
   formProps,
@@ -156,14 +180,10 @@ function AutomationFormFields({
     profile: form.profile,
     computerId: draft.computerId,
   });
-  const hasConditions = draft.start !== "schedule";
-  const hasCheck = !hasConditions && (checks.supported || Boolean(draft.precheck));
-  const showWhere = !formProps.suggestionID && hasComputerStep && draft.start === "schedule";
+  const { suggestionID } = formProps;
+  const showWhere = !suggestionID && hasComputerStep && draft.start === "schedule";
   const startsNumber = showWhere ? 3 : 2;
-  const templateId = draft.start === "event" ? draft.template_id : undefined;
-  const sample = checks.templates.find(template => template.id === templateId)?.sample;
-  // The rules of a ready trigger do not go to a link.
-  const rules = draft.template_id && !templateId ? undefined : draft.rules;
+  const step = middleStep(draft, checks.supported);
   return (
     <>
       <AutomationNameSection error={nameError} name={draft.name} onName={form.onName} />
@@ -177,24 +197,22 @@ function AutomationFormFields({
         />
       ) : null}
       <StartsSection
-        routine={Boolean(formProps.suggestionID)}
+        routine={Boolean(suggestionID)}
         draft={draft}
         form={form}
         mode={mode}
         number={startsNumber}
         readyTriggers={checks.supported}
       />
-      {hasConditions ? (
+      {step === "only-if" ? (
         <OnlyIfSection
+          {...onlyIfSource(draft, checks.templates)}
           conditions={draft.conditions}
           form={form}
           number={startsNumber + 1}
-          rules={rules ?? EMPTY_RULES}
-          sample={isCheckObject(sample) ? sample : undefined}
-          template={Boolean(templateId)}
         />
       ) : null}
-      {hasCheck ? (
+      {step === "check-first" ? (
         <CheckFirstSection
           automationId={formProps.automationId}
           draft={draft}
@@ -209,8 +227,8 @@ function AutomationFormFields({
         draft={draft}
         form={form}
         lockedLoop={formProps.lockedLoop}
-        mode={formProps.suggestionID ? "edit" : mode}
-        number={hasConditions || hasCheck ? startsNumber + 2 : startsNumber + 1}
+        mode={suggestionID ? "edit" : mode}
+        number={startsNumber + (step ? 2 : 1)}
       />
       <AutomationOptions
         draft={draft}

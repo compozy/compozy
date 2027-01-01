@@ -23,6 +23,7 @@ import { CheckScriptFields } from "./check-script-fields";
 import { CheckAddressFields, CheckFileFields, CheckToolFields } from "./check-source-fields";
 import { CheckSwitchLine } from "./check-switch-line";
 import { CheckTestLine } from "./check-test-line";
+import type { ComputerId } from "@/lib/computer-scope";
 import { useProfileReadScope } from "@/systems/profiles";
 
 interface CheckFirstSectionProps {
@@ -122,12 +123,7 @@ function CheckFields({
   const locale = useLocale();
   const { destination } = useProfileReadScope();
   const profile = form.profile ?? destination;
-  const owner = {
-    agentName: form.does === "loop" ? null : draft.agent_name.trim(),
-    workspaceId: form.effectiveScope === "workspace" ? (draft.workspace_id ?? "") : "",
-    profile,
-    computerId: draft.computerId,
-  };
+  const owner = checkOwner(draft, form, profile);
   const test = useAutomationCheckTest({
     id: automationId ?? "",
     profile,
@@ -144,15 +140,13 @@ function CheckFields({
     <>
       <div className="overflow-hidden rounded-lg bg-sunken">
         <div className="flex flex-col gap-4 p-3.5">
-          {choice === "script" ? (
-            <CheckScriptFields check={check} onChange={change} {...owner} />
-          ) : null}
-          {choice === "http" ? (
-            <CheckAddressFields check={check} computerId={draft.computerId} onChange={change} />
-          ) : null}
-          {choice === "file" ? <CheckFileFields check={check} onChange={change} /> : null}
-          {choice === "mcp" ? <CheckToolFields check={check} onChange={change} {...owner} /> : null}
-          {choice === "extension" ? <ExtensionCheck kind={check.kind} /> : null}
+          <CheckKindFields
+            check={check}
+            choice={choice}
+            computerId={draft.computerId}
+            onChange={change}
+            owner={owner}
+          />
           <CheckSwitchLine
             checked={check.run_on_first ?? false}
             hint={m.automation_check_first_run_hint({}, { locale })}
@@ -171,6 +165,56 @@ function CheckFields({
       </FieldDescription>
     </>
   );
+}
+
+interface CheckOwner {
+  /** `null` for a Loop, which has no agent. */
+  agentName: string | null;
+  workspaceId: string;
+  profile: string;
+}
+
+/** Whose scripts and tools the check can use. */
+function checkOwner(
+  draft: AutomationFormDraft,
+  form: AutomationFormModel,
+  profile: string
+): CheckOwner {
+  return {
+    agentName: form.does === "loop" ? null : draft.agent_name.trim(),
+    workspaceId: form.effectiveScope === "workspace" ? (draft.workspace_id ?? "") : "",
+    profile,
+  };
+}
+
+function CheckKindFields({
+  choice,
+  check,
+  owner,
+  computerId,
+  onChange,
+}: {
+  choice: AutomationCheckChoice;
+  check: AutomationPrecheck;
+  owner: CheckOwner;
+  computerId?: ComputerId;
+  onChange: (check: AutomationPrecheck) => void;
+}) {
+  const fields = { check, computerId, onChange };
+  switch (choice) {
+    case "script":
+      return <CheckScriptFields {...fields} {...owner} />;
+    case "http":
+      return <CheckAddressFields {...fields} />;
+    case "file":
+      return <CheckFileFields check={check} onChange={onChange} />;
+    case "mcp":
+      return <CheckToolFields {...fields} {...owner} />;
+    case "extension":
+      return <ExtensionCheck kind={check.kind} />;
+    default:
+      return null;
+  }
 }
 
 function ExtensionCheck({ kind }: { kind: string }) {

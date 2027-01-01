@@ -17,7 +17,7 @@ import {
   Spinner,
 } from "@compozy/ui";
 
-import { useCheckScripts } from "../../../hooks/use-check-scripts";
+import { useCheckScripts, type CheckScripts } from "../../../hooks/use-check-scripts";
 import { checkText, patchCheckParams } from "../../../lib/automation-precheck";
 import { PROJECT_CHECK_SCRIPTS } from "../../../lib/query-options";
 import type { AutomationPrecheck } from "../../../types";
@@ -46,11 +46,11 @@ export function CheckScriptFields({
   const script = checkText(check, "script");
   const approved = checkText(check, "approved_digest");
   const scripts = useCheckScripts({ agentName, workspaceId, profile, computerId, script });
-  const gone =
-    script !== "" && !scripts.isLoading && !scripts.isError && !scripts.names.includes(script);
-  const options = gone ? [script, ...scripts.names] : scripts.names;
+  const listed = script === "" || scripts.names.includes(script);
+  const gone = !listed && !scripts.isLoading && !scripts.isError;
+  // A list that did not load, or that lost the saved script, still names it.
+  const options = listed ? scripts.names : [script, ...scripts.names];
   const waits = !gone && scripts.digest !== null && scripts.digest !== approved;
-  const noAgent = agentName === "";
 
   return (
     <>
@@ -73,10 +73,6 @@ export function CheckScriptFields({
           <NativeSelectOption disabled value="">
             {m.automation_check_choose_script({}, { locale })}
           </NativeSelectOption>
-          {/* A list that did not load cannot name the saved script, so the value names it. */}
-          {script !== "" && !options.includes(script) ? (
-            <NativeSelectOption value={script}>{script}</NativeSelectOption>
-          ) : null}
           {options.map(name => (
             <NativeSelectOption key={name} value={name}>
               {name}
@@ -89,38 +85,16 @@ export function CheckScriptFields({
           </FieldError>
         ) : (
           <FieldDescription id="automation-check-script-hint">
-            {scripts.isLoading ? (
-              <span className="inline-flex items-center gap-1.5">
-                <Spinner className="size-3" />
-                {m.automation_check_reading_scripts({}, { locale })}
-              </span>
-            ) : noAgent ? (
-              m.automation_check_script_needs_agent({}, { locale })
-            ) : script !== "" && scripts.digest !== null && !waits ? (
-              m.automation_check_script_approved({}, { locale })
-            ) : scripts.place === "agent" ? (
-              m.automation_check_scripts_of_agent({}, { locale })
-            ) : (
-              <>
-                {m.automation_check_scripts_of_project({}, { locale })}{" "}
-                <code className="font-mono text-mono-id wrap-anywhere">
-                  {PROJECT_CHECK_SCRIPTS}
-                </code>
-              </>
-            )}
+            <ScriptHint
+              approved={scripts.digest !== null && !waits}
+              noAgent={agentName === ""}
+              scripts={scripts}
+            />
           </FieldDescription>
         )}
       </Field>
       {scripts.isError ? (
-        <Alert data-testid="automation-check-script-error" variant="warning">
-          <TriangleAlert aria-hidden="true" className="size-4" />
-          <AlertTitle>{m.automation_check_script_unread({}, { locale })}</AlertTitle>
-          <AlertActions>
-            <Button onClick={scripts.onRetry} size="xs" type="button" variant="secondary">
-              {m.automation_try_again({}, { locale })}
-            </Button>
-          </AlertActions>
-        </Alert>
+        <ScriptsUnread onRetry={scripts.onRetry} />
       ) : waits ? (
         <ScriptApproval
           changed={approved !== ""}
@@ -131,6 +105,51 @@ export function CheckScriptFields({
         />
       ) : null}
     </>
+  );
+}
+
+/** One line under the list: what it waits for, or where the scripts are. */
+function ScriptHint({
+  scripts,
+  noAgent,
+  approved,
+}: {
+  scripts: CheckScripts;
+  noAgent: boolean;
+  approved: boolean;
+}) {
+  const locale = useLocale();
+  if (scripts.isLoading) {
+    return (
+      <span className="inline-flex items-center gap-1.5">
+        <Spinner className="size-3" />
+        {m.automation_check_reading_scripts({}, { locale })}
+      </span>
+    );
+  }
+  if (noAgent) return m.automation_check_script_needs_agent({}, { locale });
+  if (approved) return m.automation_check_script_approved({}, { locale });
+  if (scripts.place === "agent") return m.automation_check_scripts_of_agent({}, { locale });
+  return (
+    <>
+      {m.automation_check_scripts_of_project({}, { locale })}{" "}
+      <code className="font-mono text-mono-id wrap-anywhere">{PROJECT_CHECK_SCRIPTS}</code>
+    </>
+  );
+}
+
+function ScriptsUnread({ onRetry }: { onRetry: () => void }) {
+  const locale = useLocale();
+  return (
+    <Alert data-testid="automation-check-script-error" variant="warning">
+      <TriangleAlert aria-hidden="true" className="size-4" />
+      <AlertTitle>{m.automation_check_script_unread({}, { locale })}</AlertTitle>
+      <AlertActions>
+        <Button onClick={onRetry} size="xs" type="button" variant="secondary">
+          {m.automation_try_again({}, { locale })}
+        </Button>
+      </AlertActions>
+    </Alert>
   );
 }
 

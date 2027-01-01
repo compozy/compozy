@@ -158,12 +158,21 @@ function kindProblem(
 }
 
 /** The Vault references that a check can use. */
-export function isCheckSecret(ref: string): boolean {
-  return ref.startsWith(VAULT_PREFIX);
+/** The secrets that a check can use, and the saved one even when the Vault does not list it. */
+export function checkSecretRefs(
+  secrets: readonly { ref: string }[],
+  saved: string
+): readonly string[] {
+  const refs = new Set<string>();
+  for (const { ref } of secrets) {
+    if (ref.startsWith(VAULT_PREFIX)) refs.add(ref);
+  }
+  if (saved !== "") refs.add(saved);
+  return [...refs];
 }
 
 export function checkSecretLabel(ref: string): string {
-  return isCheckSecret(ref) ? ref.slice(VAULT_PREFIX.length) : ref;
+  return ref.startsWith(VAULT_PREFIX) ? ref.slice(VAULT_PREFIX.length) : ref;
 }
 
 /** True when both values save the same check. The order of the keys does not count. */

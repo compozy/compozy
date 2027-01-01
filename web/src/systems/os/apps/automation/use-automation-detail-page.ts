@@ -110,7 +110,7 @@ export function useAutomationDetailPage(
   const check = useAutomationCheckTest({
     id,
     profile: entity?.profile_name ?? "",
-    check: entity && "schedule" in entity ? (entity.precheck ?? null) : null,
+    check: savedCheckOf(entity),
   });
   const discarded = useAutomationDiscarded(entity, runs, {
     enabled: liveDataEnabled,
@@ -158,6 +158,11 @@ export function useAutomationDetailPage(
       onToggleEnabled: (enabled: boolean) => void actions.toggleEnabled(enabled),
     },
   };
+}
+
+/** Only a schedule has a check. */
+function savedCheckOf(entity: AutomationEntity | undefined) {
+  return entity && "schedule" in entity ? (entity.precheck ?? null) : null;
 }
 
 function readableProjectWorkspaceId(windowScope: ReturnType<typeof useWindowDataWorkspace>) {

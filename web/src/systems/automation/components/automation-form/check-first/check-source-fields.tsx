@@ -20,9 +20,9 @@ import {
   checkParams,
   checkPathValid,
   checkSecretLabel,
+  checkSecretRefs,
   checkText,
   isCheckObject,
-  isCheckSecret,
   parseCheckArguments,
   patchCheckParams,
 } from "../../../lib/automation-precheck";
@@ -51,8 +51,7 @@ export function CheckAddressFields({
   const invalid = address !== "" && !checkAddressValid(address);
   const local = !isRemoteComputerId(normalizeComputerId(computerId));
   const secrets = useVaultSecrets({ namespace: "automation" }, { enabled: local });
-  const refs = new Set((secrets.data ?? []).map(item => item.ref).filter(isCheckSecret));
-  if (secret !== "") refs.add(secret);
+  const refs = checkSecretRefs(secrets.data ?? [], secret);
   return (
     <div className="grid grid-cols-1 gap-3 @lg/automation:grid-cols-[minmax(0,1fr)_12rem]">
       <Field data-invalid={invalid || undefined}>
@@ -96,7 +95,7 @@ export function CheckAddressFields({
           <NativeSelectOption value="">
             {m.automation_check_no_secret({}, { locale })}
           </NativeSelectOption>
-          {[...refs].map(ref => (
+          {refs.map(ref => (
             <NativeSelectOption key={ref} value={ref}>
               {checkSecretLabel(ref)}
             </NativeSelectOption>
