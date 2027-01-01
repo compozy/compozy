@@ -190,6 +190,9 @@ func profileSelectionExemptCommand(cmd *cobra.Command) bool {
 		return false
 	}
 	switch parts[1] {
+	case computerFlagName:
+		// Adding a project registers the workspace on the computer for all profiles.
+		return cmd.Name() == "add-project"
 	case configDaemonKey, doctorCommandKey, updateUpdateKey:
 		return true
 	default:
