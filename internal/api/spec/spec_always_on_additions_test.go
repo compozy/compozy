@@ -71,9 +71,9 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/WorktreePayload", []string{"empty_submodules"}},
 	{"#/components/schemas/AutomationSuggestionPayload", []string{"evidence", "person_only"}},
 	{"#/components/schemas/AutomationHealthPayload", []string{"failing_prechecks", "precheck_results"}},
-	{"#/components/schemas/JobPayload", []string{"precheck"}},
-	{"#/components/schemas/CreateJobRequest", []string{"precheck"}},
-	{"#/components/schemas/UpdateJobRequest", []string{"precheck", "clear_precheck"}},
+	{"#/components/schemas/JobPayload", []string{"action_id", "action_linked_by", "precheck"}},
+	{"#/components/schemas/CreateJobRequest", []string{"action_id", "precheck"}},
+	{"#/components/schemas/UpdateJobRequest", []string{"action_id", "precheck", "clear_precheck"}},
 	{
 		"#/components/schemas/TriggerPayload",
 		[]string{"disabled_reason", "filter_rules", "template_id", "template_config"},
@@ -212,8 +212,8 @@ var alwaysOnHardeningAdditions = []struct {
 		"expects", "answer_message_id", "answer_at", "answer_text", "answer_verdict",
 	}},
 	{"#/components/schemas/JobPayload", []string{"warning", "authored_by", "author_level"}},
-	{"#/components/schemas/CreateTriggerRequest", []string{"delivery_mode"}},
-	{"#/components/schemas/UpdateTriggerRequest", []string{"delivery_mode"}},
+	{"#/components/schemas/CreateTriggerRequest", []string{"action_id", "delivery_mode"}},
+	{"#/components/schemas/UpdateTriggerRequest", []string{"action_id", "delivery_mode"}},
 	{"#/components/schemas/AgentInstanceUpdateRequest", []string{"skill_auto_approve"}},
 	// Provider summaries: the reviewer mode the `auto` level selects.
 	{"#/", []string{"reviewer_mode"}},
