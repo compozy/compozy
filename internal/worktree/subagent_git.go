@@ -127,11 +127,21 @@ func (s *Service) CreateSubagentWorktree(
 	return s.Create(ctx, workspaceID, opts)
 }
 
+type SubagentCodeState string
+
+const (
+	SubagentCodePending   SubagentCodeState = "pending"
+	SubagentCodeReturned  SubagentCodeState = "returned"
+	SubagentCodeNoCommits SubagentCodeState = "no_commits"
+	SubagentCodeTooLarge  SubagentCodeState = "too_large"
+	SubagentCodeFailed    SubagentCodeState = "failed"
+)
+
 type SubagentReturn struct {
 	Base, Head                string
 	Commits, UncommittedFiles int
 	ChangedFiles              []string
-	State                     string
+	State                     SubagentCodeState
 }
 
 // Persist these facts before export. The bundle excludes the starting commit.
@@ -147,7 +157,9 @@ func (s *Service) InspectSubagentReturn(ctx context.Context, path, base string) 
 	if err != nil {
 		return SubagentReturn{}, err
 	}
-	result := SubagentReturn{Base: base, Head: status.HeadSHA, UncommittedFiles: status.DirtyFiles, State: "pending"}
+	result := SubagentReturn{
+		Base: base, Head: status.HeadSHA, UncommittedFiles: status.DirtyFiles, State: SubagentCodePending,
+	}
 	if !moveOID(result.Head) {
 		return SubagentReturn{}, ErrRefInvalid
 	}
@@ -160,7 +172,7 @@ func (s *Service) InspectSubagentReturn(ctx context.Context, path, base string) 
 		return SubagentReturn{}, err
 	}
 	if result.Commits == 0 {
-		result.State = "no_commits"
+		result.State = SubagentCodeNoCommits
 		return result, nil
 	}
 	result.ChangedFiles, err = git.changedPaths(ctx, base, result.Head)

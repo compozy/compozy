@@ -147,7 +147,7 @@ func TestSubagentGit(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		checkMoveEqual(t, empty.State, "no_commits")
+		checkMoveEqual(t, empty.State, SubagentCodeNoCommits)
 		checkMoveEqual(t, empty.UncommittedFiles, 1)
 		f.write(f.target, "b.txt", "child\n")
 		head := commitSubagentFile(f, f.target, "b.txt")
@@ -156,7 +156,12 @@ func TestSubagentGit(t *testing.T) {
 			t.Fatal(err)
 		}
 		checkMoveEqual(t, facts, SubagentReturn{
-			Base: base, Head: head, Commits: 1, ChangedFiles: []string{"b.txt"}, UncommittedFiles: 1, State: "pending",
+			Base:             base,
+			Head:             head,
+			Commits:          1,
+			ChangedFiles:     []string{"b.txt"},
+			UncommittedFiles: 1,
+			State:            SubagentCodePending,
 		})
 		if err := s.PinSubagentCommit(ctx, f.target, "result-1", head); err != nil {
 			t.Fatal(err)
