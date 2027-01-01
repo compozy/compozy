@@ -73,11 +73,22 @@ func (m *Manager) deliveryRequest(ctx context.Context, sessionID, turnID string)
 		}
 		switch e.Synthetic.InputKind() {
 		case restartContinuationKind:
-			previous, ok := strings.CutPrefix(r.id, "restart:")
-			if !ok || previous == turnID {
+			// Older events contain the source turn directly. New receipts identify the interruption.
+			if previous, ok := strings.CutPrefix(r.id, "restart:"); ok {
+				turnID = previous
+				continue
+			}
+			interruption, ok := strings.CutPrefix(r.id, "interruption:")
+			if !ok || e.Synthetic.WakeEventID == "" {
 				return empty, nil
 			}
-			turnID = previous
+			source, err := m.Events(ctx, sessionID, store.EventQuery{
+				ID: e.Synthetic.WakeEventID, Type: restartInterruptedEvent, Limit: 1,
+			})
+			if err != nil || len(source) == 0 || interruptionID(sessionID, source[0].TurnID) != interruption {
+				return empty, err
+			}
+			turnID = source[0].TurnID
 			continue
 		case acp.PromptSyntheticKindAutomationAct:
 			if e.Synthetic.Reason != daemonRestartedReason {
