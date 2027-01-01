@@ -130,6 +130,7 @@ type subagentFlight struct {
 }
 
 type subagentService struct {
+	remote             RemoteDelegator
 	files              subagentFiles
 	starts             *subagentStartQueue
 	worktrees          SubagentWorktrees

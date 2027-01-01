@@ -352,3 +352,8 @@ func ProbeState(status int, err error) CandidateState {
 		return ""
 	}
 }
+
+// RetryPlacement selects again without acquiring a second slot before peer admission.
+func RetryPlacement(previous PlacementDecision, state CandidateState) (PlacementDecision, error) {
+	return refuse(PlacementRequest{}, previous, state)
+}

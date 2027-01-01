@@ -2,6 +2,9 @@ package daemon
 
 import (
 	"context"
+	"sync"
+
+	"github.com/compozy/compozy/internal/workspaceaccess"
 
 	"github.com/compozy/compozy/internal/api/httpapi"
 	"github.com/compozy/compozy/internal/delegation"
@@ -30,6 +33,41 @@ func (d *Daemon) bootDelegations(ctx context.Context, state *bootState, cleanup 
 		Host:   host,
 		Linked: func(ctx context.Context, id remoteproto.ComputerID) error { _, err := links.Get(ctx, id); return err },
 	}
+	roster, ok := state.subagents.(session.RemoteRoster)
+	if !ok {
+		return nil
+	}
+	source := &delegation.Source{
+		DB:          journal,
+		Roster:      roster,
+		Parents:     manager,
+		Trees:       state.worktrees,
+		Slots:       manager,
+		Home:        d.homePaths.HomeDir,
+		BundleLimit: move.MaxBundleBytes,
+		Now:         d.now,
+		Client:      &delegation.Client{Links: links, Host: host, Timeout: move.PhaseTimeout},
+		Reach: func(ctx context.Context, p *session.Info, id string) bool {
+			if handlers.WorkspaceAccess == nil {
+				return false
+			}
+			decision, err := handlers.WorkspaceAccess.Authorize(ctx, workspaceaccess.Request{
+				Actor: workspaceaccess.ActorRef{
+					Kind:        workspaceaccess.ActorAgentSession,
+					SessionID:   p.ID,
+					WorkspaceID: p.WorkspaceID,
+					AgentName:   p.AgentName,
+				},
+				Target: workspaceaccess.TargetRef{
+					Kind:       workspaceaccess.TargetComputer,
+					ComputerID: id,
+				},
+				Seam: workspaceaccess.SeamTool,
+			})
+			return err == nil && decision.Allowed
+		},
+	}
+	roster.BindRemote(source)
 	workerCtx, cancel := context.WithCancel(ctx)
 	worker := newOwnedWorkerGroup(cancel)
 	state.runtimeWorkers.delegations = worker
@@ -41,7 +79,10 @@ func (d *Daemon) bootDelegations(ctx context.Context, state *bootState, cleanup 
 	}
 	go func() {
 		defer finish()
+		var wg sync.WaitGroup
+		wg.Go(func() { source.Run(workerCtx, state.logger) })
 		target.Run(workerCtx, state.logger)
+		wg.Wait()
 	}()
 	return nil
 }

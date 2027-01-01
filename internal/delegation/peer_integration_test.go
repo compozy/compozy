@@ -28,6 +28,7 @@ import (
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/worktree"
 )
 
@@ -165,7 +166,12 @@ func (l *peerLink) seed(t *testing.T, id string, files []worktree.PackedFile) *d
 		t.Fatal(err)
 	}
 	at := store.FormatTimestamp(time.Now())
+	state, err := json.Marshal(&delegation.State{ID: id, Phase: "reserved", Revision: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
 	row := store.TargetDelegation{
+		StateJson:        string(state),
 		SourceComputerID: "source",
 		DelegationID:     id,
 		WorkspaceID:      "project",
@@ -245,12 +251,28 @@ func TestPrivateDelegationRoute(t *testing.T) {
 			t.Fatalf("prepare: %+v %v", plan, err)
 		}
 		link.lost = true
-		if _, err := client.Send(ctx, "target", "start", call, ""); !errors.Is(err, computers.ErrRequestFailed) {
+		source := link.source(t, client, call)
+		if err := source.Dispatch(ctx, "sub"); err != nil {
 			t.Fatal(err)
+		}
+		row, err := link.db.GetSubagentByID(ctx, "sub")
+		var facts delegation.RemoteFacts
+		if err != nil || row.Status != store.SubagentStatusQueued ||
+			json.Unmarshal([]byte(row.RemoteJSON), &facts) != nil ||
+			facts.Start != "unknown" {
+			t.Fatalf("lost start: %+v %v", facts, err)
 		}
 		before, err := link.db.TargetDelegation(ctx, "source", call.ID)
 		if err != nil || before.RequestJson == "" {
 			t.Fatal("start did not commit")
+		}
+		if err := source.Dispatch(ctx, "sub"); err != nil {
+			t.Fatal(err)
+		}
+		confirmed, err := link.db.AttachedDelegation(ctx, "sub")
+		if err != nil || confirmed.Phase != "running" || confirmed.Revision != before.Revision ||
+			confirmed.DelegationID != call.ID {
+			t.Fatalf("confirmation: %+v %v", confirmed, err)
 		}
 		replay, err := client.Send(ctx, "target", "start", call, "")
 		if err != nil || replay.State == nil || replay.State.Revision != before.Revision {
@@ -267,3 +289,67 @@ func TestPrivateDelegationRoute(t *testing.T) {
 type zeroStream struct{}
 
 func (zeroStream) Read(p []byte) (int, error) { clear(p); return len(p), nil }
+
+func (l *peerLink) source(t *testing.T, client *delegation.Client, call *delegation.Call) *delegation.Source {
+	t.Helper()
+	now := time.Now().UTC()
+	ctx := t.Context()
+	if err := l.db.InsertWorkspace(
+		ctx,
+		workspace.Workspace{ID: "project", Name: "project", RootDir: t.TempDir(), CreatedAt: now, UpdatedAt: now},
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.db.RegisterSession(
+		ctx,
+		&store.SessionInfo{
+			ID:            "parent",
+			WorkspaceID:   "project",
+			ProfileID:     store.DefaultProfileID,
+			AgentName:     "coder",
+			Provider:      "claude",
+			RuntimeStatus: store.SessionRuntimeUnbound,
+			SessionType:   "user",
+			State:         "stopped",
+			CreatedAt:     now,
+			UpdatedAt:     now,
+		},
+	); err != nil {
+		t.Fatal(err)
+	}
+	row := store.SessionSubagent{
+		ID:                 "sub",
+		WorkspaceID:        "project",
+		ParentSessionID:    "parent",
+		ParentTurnID:       "turn",
+		Depth:              1,
+		Origin:             store.SubagentOriginDelegated,
+		WakePolicy:         store.SubagentWakePolicySettledOnly,
+		RequestFingerprint: "original",
+		IdempotencyKey:     "same",
+		PendingTask:        new("task"),
+		RemoteJSON:         `{"start":"unknown"}`,
+	}
+	grant, err := json.Marshal(call.Grant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := store.FormatTimestamp(now)
+	journal := store.SourceDelegation{
+		DelegationID:  call.ID,
+		SubagentID:    row.ID,
+		Attached:      1,
+		ComputerID:    "target",
+		Phase:         "starting",
+		CreatedAt:     at,
+		UpdatedAt:     at,
+		LastContactAt: at,
+		StartSentAt:   at,
+		GrantJson:     string(grant),
+		RequestJson:   "{}",
+	}
+	if _, _, err := l.db.ReserveRemoteSubagent(ctx, &row, &journal); err != nil {
+		t.Fatal(err)
+	}
+	return &delegation.Source{DB: l.db, Client: client, Now: time.Now}
+}

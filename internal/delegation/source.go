@@ -1,0 +1,314 @@
+package delegation
+
+import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"errors"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/compozy/compozy/internal/computers"
+	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/worktree"
+)
+
+const (
+	admitting = "admitting"
+	sending   = "sending"
+	returning = "returning"
+	unknown   = "unknown"
+	removed   = "removed"
+	offline   = "offline"
+	connected = "connected"
+)
+
+type Sender interface {
+	Send(context.Context, string, string, *Call, string) (Answer, error)
+}
+type ParentReader interface {
+	StoredStatus(context.Context, string) (*session.Info, error)
+	EffectiveMCPAuthority(context.Context, string) (store.SessionPermissionPolicy, error)
+	RemoteChildDepth(context.Context, *session.Info) (int, error)
+}
+type Source struct {
+	DB          Journals
+	Client      Sender
+	Roster      session.RemoteRoster
+	Parents     ParentReader
+	Reach       func(context.Context, *session.Info, string) bool
+	Trees       *worktree.Service
+	Slots       Slots
+	Home        string
+	BundleLimit int64
+	Now         func() time.Time
+	locks       locks
+	workers     sync.Map
+}
+
+var _ session.RemoteDelegator = (*Source)(nil)
+
+type sourceRequest struct {
+	Wire               Request
+	Checkout, PackPath string
+	Local              session.SubagentCaller
+	Choice             computers.PlacementDecision
+	Dirty              int
+}
+
+type attempt struct {
+	Computer, Reason string
+	Pending          bool
+}
+type transfer struct {
+	Decision computers.PlacementDecision
+	Prepared *worktree.SubagentPreparation
+	Bundle   worktree.GitBundle
+	Files    Part
+}
+type sendEntry struct {
+	row      store.SourceDelegation
+	req      sourceRequest
+	grant    Grant
+	transfer transfer
+	attempts []attempt
+}
+
+// NewRemoteTarget keeps the placement package outside the session dependency graph.
+func NewRemoteTarget(
+	decision computers.PlacementDecision,
+	profile, branch string,
+	named bool,
+) (*session.RemoteTarget, error) {
+	raw, err := encode(&decision)
+	if err != nil {
+		return nil, err
+	}
+	return &session.RemoteTarget{DecisionJSON: raw, Profile: profile, Branch: branch, Named: named}, nil
+}
+
+func (s *Source) Begin(
+	ctx context.Context,
+	row *store.SessionSubagent,
+	to session.RemoteTarget,
+) (store.SessionSubagent, bool, error) {
+	var d computers.PlacementDecision
+	if err := decode(to.DecisionJSON, &d); err != nil {
+		return store.SessionSubagent{}, false, err
+	}
+	id := string(d.Chosen.ComputerID)
+	if id == "" || d.Chosen.ComputerID == computers.LocalID {
+		return store.SessionSubagent{}, false, errInvalid
+	}
+	req := &to.Request
+	constraint, err := LocalConstraint(req, false, false, false, nil)
+	if err != nil {
+		return store.SessionSubagent{}, false, err
+	}
+	if constraint.Reason != "" {
+		return store.SessionSubagent{}, false, errDenied
+	}
+	g, parent, err := s.currentGrant(ctx, row.ParentSessionID, id)
+	if err != nil {
+		return store.SessionSubagent{}, false, err
+	}
+	if parent.WorkspaceID != row.WorkspaceID || req.Caller.SessionID != parent.ID {
+		return store.SessionSubagent{}, false, errDenied
+	}
+	if err := g.restrict(req); err != nil {
+		return store.SessionSubagent{}, false, err
+	}
+	fixed, err := s.snapshot(ctx, row, parent, &to, d)
+	if err != nil {
+		return store.SessionSubagent{}, false, err
+	}
+	now := timestamp(s.Now())
+	journal := store.SourceDelegation{
+		DelegationID:  "del-" + rand.Text(),
+		SubagentID:    row.ID,
+		Attached:      1,
+		ComputerID:    id,
+		Phase:         admitting,
+		LastContactAt: now,
+		CreatedAt:     now,
+		UpdatedAt:     now,
+	}
+	journal.RequestJson, err = encode(&fixed)
+	if err != nil {
+		return store.SessionSubagent{}, false, err
+	}
+	journal.GrantJson, err = encode(&g)
+	if err != nil {
+		return store.SessionSubagent{}, false, err
+	}
+	if err := place(row, &fixed, &d); err != nil {
+		return store.SessionSubagent{}, false, err
+	}
+	if err := s.Trees.PinSubagentCommit(ctx, fixed.Checkout, journal.DelegationID, fixed.Wire.Head); err != nil {
+		return store.SessionSubagent{}, false, err
+	}
+	saved, created, err := s.DB.ReserveRemoteSubagent(ctx, row, &journal)
+	if !created {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		err = errors.Join(err, s.Trees.DropSubagentPins(cleanup, fixed.Checkout, journal.DelegationID))
+	}
+	return saved, created, err
+}
+
+func (s *Source) snapshot(
+	ctx context.Context,
+	row *store.SessionSubagent,
+	p *session.Info,
+	to *session.RemoteTarget,
+	d computers.PlacementDecision,
+) (sourceRequest, error) {
+	ws, err := s.Trees.DelegationWorkspace(ctx, p.WorkspaceID, p.ProfileID)
+	if err != nil {
+		return sourceRequest{}, err
+	}
+	if len(ws.AdditionalDirs) > 0 {
+		return sourceRequest{}, errDenied
+	}
+	var pack worktree.FilePack
+	if err := decode(row.FilesJSON, &pack); err != nil {
+		return sourceRequest{}, err
+	}
+	input, err := s.Trees.ResolvePackInput(
+		ctx,
+		p.WorkspaceID,
+		p.ProfileID,
+		p.WorktreeID,
+		p.Workspace,
+		cmp.Or(pack.Commit, to.Request.BaseRef, "HEAD"),
+	)
+	if err != nil {
+		return sourceRequest{}, err
+	}
+	git, err := s.Trees.InspectSubagentSource(ctx, input.CheckoutRoot, input.Commit)
+	if err != nil {
+		return sourceRequest{}, err
+	}
+	key, err := s.Trees.RepositoryKey(ctx, input.CheckoutRoot)
+	if err != nil {
+		return sourceRequest{}, err
+	}
+	if key == "" || pack.Commit != "" && pack.Commit != git.Head {
+		return sourceRequest{}, errInvalid
+	}
+	fixed := sourceRequest{
+		Checkout: input.CheckoutRoot,
+		PackPath: pack.Path,
+		Local:    to.Request.Caller,
+		Choice:   d,
+		Dirty:    git.UncommittedFiles,
+	}
+	pack.Path = ""
+	pack.Commit = git.Head
+	fixed.Wire = Request{
+		RepositoryKey: key,
+		Profile:       to.Profile,
+		Runtime:       to.Request.Target,
+		Task:          to.Prompt,
+		Branch:        to.Branch,
+		Head:          git.Head,
+		Pack:          pack,
+		Candidates:    git.Candidates,
+		ProjectSkills: to.ProjectSkills,
+		Choice:        Automatic,
+	}
+	if to.Named {
+		fixed.Wire.Choice = Named
+	}
+	return fixed, nil
+}
+
+func (s *Source) currentGrant(ctx context.Context, parent, id string) (Grant, *session.Info, error) {
+	p, err := s.Parents.StoredStatus(ctx, parent)
+	if err != nil {
+		return Grant{}, nil, err
+	}
+	if p == nil || p.State != session.StateActive || p.ID != parent {
+		return Grant{}, nil, session.ErrSubagentParentNotActive
+	}
+	if p.Lineage.RemoteSubagentRoot(p.ID) {
+		return Grant{}, nil, &Refusal{Code: "computer_not_transitive"}
+	}
+	if p.InstanceID != "" || s.Reach == nil || !s.Reach(ctx, p, id) {
+		return Grant{}, nil, errDenied
+	}
+	policy, err := s.Parents.EffectiveMCPAuthority(session.WithMCPAuthoritySession(ctx, p), parent)
+	if err != nil {
+		return Grant{}, nil, err
+	}
+	if policy.ConfinedToPaths() {
+		return Grant{}, nil, errDenied
+	}
+	depth, err := s.Parents.RemoteChildDepth(ctx, p)
+	if err != nil {
+		return Grant{}, nil, err
+	}
+	g := Grant{SessionID: p.ID, WorkspaceID: p.WorkspaceID, ProfileID: p.ProfileID, Agent: p.AgentName, Depth: depth,
+		Level: config.PermissionMode(p.EffectivePermissions), Approvals: remoteproto.CallerApprovalsAny,
+		Tools: Bound{store.PermissionInherit, policy.Tools}, Skills: Bound{store.PermissionInherit, policy.Skills},
+		MCPServers: Bound{store.PermissionInherit, policy.MCPServers}}
+	if !g.valid() {
+		return Grant{}, nil, errDenied
+	}
+	return g, p, nil
+}
+
+func (g *Grant) restrict(req *session.SubagentRequest) error {
+	if level := req.PermissionMode; level != "" && level != "inherit" {
+		if level.Rank() < 0 || level.Rank() > g.Level.Rank() {
+			return errDenied
+		}
+		g.Level = level
+	}
+	n := req.Narrowing
+	if n == nil {
+		return nil
+	}
+	if n.WorkspacePaths != nil {
+		return errDenied
+	}
+	for b, names := range map[*Bound][]string{&g.Tools: n.Tools, &g.Skills: n.Skills, &g.MCPServers: n.MCPServers} {
+		if names == nil {
+			continue
+		}
+		for _, name := range names {
+			if !slices.Contains(b.Names, name) {
+				return errDenied
+			}
+		}
+		b.Mode = store.PermissionList
+		b.Names = slices.Clone(names)
+	}
+	return nil
+}
+
+func (s *Source) Owns(ctx context.Context, id string) (bool, error) {
+	row, err := s.DB.AttachedDelegation(ctx, id)
+	if errors.Is(err, store.ErrDelegationNotFound) {
+		return false, nil
+	}
+	return row.Attached == 1 && row.Phase != closed, err
+}
+
+func loadSend(row store.SourceDelegation) (*sendEntry, error) {
+	e := &sendEntry{row: row}
+	err := errors.Join(
+		decode(row.RequestJson, &e.req),
+		decode(row.GrantJson, &e.grant),
+		decode(row.BundleJson, &e.transfer),
+		decode(row.AttemptsJson, &e.attempts),
+	)
+	if e.transfer.Decision.Chosen.ComputerID == "" {
+		e.transfer.Decision = e.req.Choice
+	}
+	return e, err
+}

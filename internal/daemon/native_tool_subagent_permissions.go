@@ -53,6 +53,12 @@ func (n *daemonNativeTools) validateSubagentPermissions(ctx context.Context, req
 	if parent.Lineage != nil {
 		budget = parent.Lineage.PermissionPolicy.Thaw()
 	}
+	if resolver, ok := n.deps.Sessions.(session.MCPAuthorityResolver); ok {
+		budget, err = resolver.EffectiveMCPAuthority(session.WithMCPAuthoritySession(ctx, parent), parent.ID)
+		if err != nil {
+			return err
+		}
+	}
 	for _, category := range []struct {
 		name          string
 		parent, child []string
