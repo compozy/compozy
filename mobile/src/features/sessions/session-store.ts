@@ -166,7 +166,8 @@ export class SessionStore {
   loadOlder = async (): Promise<void> => {
     const next = this.olderPage();
     if (!next || this.snapshot.loadingOlder) return;
-    this.publish({ loadingOlder: true });
+    this.publish({ loadingOlder: true, olderFailed: false });
+    let olderFailed = false;
     try {
       const { beforeSequence } = next;
       const response = await this.deps.api.transcript(this.ref, { beforeSequence });
@@ -182,8 +183,9 @@ export class SessionStore {
       }
     } catch {
       // The reader stays at the top of the loaded rows. The next scroll tries again.
+      olderFailed = true;
     }
-    this.publish({ loadingOlder: false });
+    this.publish({ loadingOlder: false, olderFailed });
   };
 
   /** Stops the turn (US-015). False when the computer did not get the request. */

@@ -21,7 +21,22 @@ export {
 } from "./agent-message-equality";
 export { messageIndexFacts } from "./agent-message-facts";
 export { agentMessageIndex, EMPTY_AGENT_MESSAGE_INDEX } from "./agent-message-index";
+export {
+  agentMessageSectionSpan,
+  nearestAgentMessageItem,
+  resolveActiveItemKey,
+  resolveMarkNavigation,
+  summarizeAgentMessageMark,
+  type AgentMessageMarkFaceSummary,
+  type AgentMessageMarkSummary,
+} from "./agent-message-marks";
 export { contextOf, itemOfRow, talkOfTurn } from "./agent-message-queries";
+export {
+  agentMessageDeliveryKinds,
+  agentMessageReplyOutcome,
+  agentMessageShownOutcome,
+  type AgentMessageDeliveryKind,
+} from "./agent-message-status";
 export {
   parseTranscriptRowKey,
   transcriptRowKey,

@@ -3,19 +3,18 @@ import * as m from "@compozy/i18n/messages/mobile_transcript";
 
 import type { TranscriptMessage } from "@/data/sessions";
 
+import type { MarkedRows } from "./agent-messages";
 import { eventOf, eventRow, type Place, type Steer } from "./event-model";
 import { parseMoveArrival } from "./move-arrival";
 import { componentOf, messageMetadata, receivedRow, wakeRow } from "./session-message-model";
 import type { TranscriptAttachment, TranscriptRow } from "./transcript-rows";
-import { instantOf, isRecord, type UnknownRecord } from "./values";
+import { instantOf, isRecord } from "./values";
 
 const ATTACHMENT_URI = /^compozy:\/\/session-attachments\/([^/?#]+)$/;
 
-function attachmentsOf(
-  message: TranscriptMessage,
-  metadata: UnknownRecord,
-  locale: Locale
-): TranscriptAttachment[] {
+/** The files of a message, with the sizes that the computer recorded. */
+export function attachmentsOf(message: TranscriptMessage, locale: Locale): TranscriptAttachment[] {
+  const metadata = messageMetadata(message);
   const sizes = new Map(
     (Array.isArray(metadata.attachments) ? metadata.attachments : [])
       .filter(isRecord)
@@ -49,10 +48,13 @@ function steerFact(steer: Steer | null, locale: Locale): string | null {
 export function userRows(
   message: TranscriptMessage,
   steer: Steer | null,
-  locale: Locale
+  locale: Locale,
+  marked?: MarkedRows
 ): TranscriptRow[] {
   const metadata = messageMetadata(message);
+  const mark = marked?.get(null);
   if (isRecord(metadata.synthetic)) {
+    if (mark !== undefined) return mark ? [mark] : [];
     const wake = wakeRow(metadata.synthetic, message.id, locale);
     return wake ? [wake] : [];
   }
@@ -68,13 +70,14 @@ export function userRows(
     const key = `${message.id}:arrival`;
     rows.push({ kind: "notice", key, tone: "info", text: arrival.facts, count: 1, event: key });
   }
+  if (mark !== undefined) return mark ? [...rows, mark] : rows;
   const received = receivedRow(metadata, message.id, {
     text,
     steer: steerFact(steer, locale),
     locale,
   });
   if (received) return [...rows, received];
-  const attachments = attachmentsOf(message, metadata, locale);
+  const attachments = attachmentsOf(message, locale);
   if (!text && attachments.length === 0) return rows;
   rows.push({
     kind: "user",
@@ -90,7 +93,13 @@ export function userRows(
 }
 
 /** A system message is context for the agent. Only its events and wakes are for the reader. */
-export function systemRows(message: TranscriptMessage, place: Place): TranscriptRow[] {
+export function systemRows(
+  message: TranscriptMessage,
+  place: Place,
+  marked?: MarkedRows
+): TranscriptRow[] {
+  const mark = marked?.get(null);
+  if (mark !== undefined) return mark ? [mark] : [];
   const { synthetic } = messageMetadata(message);
   if (isRecord(synthetic)) {
     const wake = wakeRow(synthetic, message.id, place.locale);

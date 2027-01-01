@@ -15,5 +15,6 @@
     "mobile_session_moved": "Esta sessão foi movida para {computer}.",
     "mobile_session_moved_unnamed": "Esta sessão foi movida para outro computador.",
     "mobile_session_gone": "Esta sessão não existe mais.",
-    "mobile_session_back_to_sessions": "Voltar às sessões"
+    "mobile_session_back_to_sessions": "Voltar às sessões",
+    "mobile_session_no_agent_messages": "Nenhuma mensagem entre agentes"
 }

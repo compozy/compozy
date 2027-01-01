@@ -18,9 +18,10 @@ export function LiveTranscript({ store, computerName, ...props }: LiveTranscript
     store.subscribe,
     () => store.getSnapshot().summary?.turn_running ?? false
   );
+  const atStart = useSyncExternalStore(store.subscribe, () => store.getSnapshot().atStart);
   const rows = useMemo(
-    () => transcriptRows(entries, turnRunning, locale, computerName),
-    [entries, turnRunning, locale, computerName]
+    () => transcriptRows(entries, turnRunning, locale, computerName, atStart),
+    [entries, turnRunning, locale, computerName, atStart]
   );
   return <SessionTranscript {...props} rows={rows} />;
 }

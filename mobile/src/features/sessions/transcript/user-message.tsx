@@ -2,8 +2,8 @@ import * as m from "@compozy/i18n/messages/mobile_transcript";
 import { useLocale } from "@compozy/i18n/react";
 import CornerDownRight from "lucide-react-native/icons/corner-down-right";
 import FileText from "lucide-react-native/icons/file-text";
-import { useState, type ReactNode } from "react";
-import { Pressable, useWindowDimensions, View, type AccessibilityActionEvent } from "react-native";
+import type { ReactNode } from "react";
+import { Pressable, View, type AccessibilityActionEvent } from "react-native";
 import Animated from "react-native-reanimated";
 
 import { Icon, Text } from "@/components/ui";
@@ -11,13 +11,11 @@ import { cn } from "@/lib/cn";
 import { haptic } from "@/lib/haptics";
 
 import { AttachmentThumbnail, type LoadAttachment } from "./attachment-thumbnail";
+import { Clamped } from "./clamped";
 import { steerText } from "./event-model";
 import { MessageActions } from "./message-actions";
 import { DETAIL_ENTER } from "./detail-enter";
 import type { UserRow } from "./transcript-rows";
-
-/** About seven lines at the normal text size. A longer message starts cut. */
-const CLAMP_HEIGHT = 182;
 
 /** The user's side of the transcript: images above the text, and a status below it. */
 export function MessageBlock({
@@ -46,41 +44,14 @@ export function MessageBlock({
 
 /** The text of a bubble. A long one starts cut and opens with "Show more". */
 export function MessageText({ text }: { text: string }) {
-  const locale = useLocale();
-  const { fontScale } = useWindowDimensions();
-  const [height, setHeight] = useState(0);
-  const [open, setOpen] = useState(false);
-  const limit = CLAMP_HEIGHT * fontScale;
-  const long = height > limit;
   return (
-    <>
-      <View className="px-3.75 py-2">
-        {/* With "hidden", the layout gives the limit to the text, and the text then reports the
-            limit as its height. "scroll" measures the full text. A plain view does not scroll. */}
-        <View style={open ? undefined : { maxHeight: limit, overflow: "scroll" }}>
-          <View className="shrink-0" onLayout={event => setHeight(event.nativeEvent.layout.height)}>
-            <Text variant="body">{text}</Text>
-          </View>
-        </View>
-      </View>
-      {long && (
-        <Pressable
-          className="min-h-11 justify-center border-t border-line-soft px-3.75 active:opacity-60"
-          accessibilityRole="button"
-          onPress={() => setOpen(current => !current)}
-        >
-          <Text variant="meta" tone="muted" weight="medium">
-            {open
-              ? m.mobile_transcript_show_less({}, { locale })
-              : m.mobile_transcript_show_more({}, { locale })}
-          </Text>
-        </Pressable>
-      )}
-    </>
+    <Clamped className="px-3.75 py-2" toggleClassName="border-t border-line-soft px-3.75">
+      <Text variant="body">{text}</Text>
+    </Clamped>
   );
 }
 
-function FileTile({ name }: { name: string }) {
+export function FileTile({ name }: { name: string }) {
   return (
     <View className="flex-row items-center gap-2 rounded-lg border border-line-soft px-3 py-2">
       <Icon icon={FileText} size={16} color="muted-foreground" />

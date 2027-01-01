@@ -93,7 +93,7 @@ Walk (E2E-004, E2E-012, US-013–US-015, Decision D8):
     Compare the edited lines with the [file permission preview](ET-mobile-needs-you-answers.md).
     A single final newline ends the last line. A second newline adds one blank line.
 26. Open a session that has a plan, subagents, a compaction, a move to another computer, and a
-    message from another session. Each one shows as its own line or card, and not as raw text.
+    message from another session. Each one shows as its own line, mark, or card, and not as raw text.
 27. Touch and hold a message that you sent. Its actions show. An answer of the agent shows its
     actions without a touch. Copy the text and paste it, open the share sheet, and quote the text
     into the field. While a request or a queued message waits, **Fork from here** is disabled.
@@ -150,6 +150,27 @@ Walk (E2E-004, E2E-012, US-013–US-015, Decision D8):
     In another empty session, enter a slash command. Check suggestions when the computer advertises commands.
 43. Send the first message with a provider that needs a login. Check the provider error and the computer name.
     Restore access on the computer. Retry the message and check for one user message in the transcript.
+44. Ask an agent to message two other sessions, one of them an always-on agent, and to wait for the
+    answers. The transcript shows one mark with a face for each session and the number of messages.
+    The mark has the same number as the desktop. The message text does not show in the transcript.
+45. Tap the mark. The messages open as one conversation at the first message of the mark. Tap a face.
+    The conversation opens at the first message of that session with a ring around it. Use the
+    arrows to go to the previous and the next mark. Tap the name of a session to open it.
+46. Ask one agent to message a deleted session. The mark says that a message was not sent, and the
+    conversation shows the reason. Pause an always-on agent and message it. The conversation says
+    that the message is held until the agent resumes.
+47. While agents talk, let the agent ask you a question and ask for a permission. Both stay in the
+    transcript and above the composer, and not behind a mark. **See the talk** opens the messages
+    of that turn.
+48. Open an always-on session from the list, from a notification, and from a mark. The header shows
+    the name and the face of the agent and the same state as its row. The details also show the
+    name of the session.
+49. Open an always-on session with a proposal, a failed check, a lost wake-up, and an approval that
+    expired. Each report says the same as on the desktop. A proposal that you picked or dismissed
+    on the desktop says so.
+
+QA impact 2027-01-01: steps 44 to 49 added for the messages between agents, the header of an
+always-on session, and its reports. Step 26 now names the mark. Not walked.
 
 QA impact 2026-12-26: steps 42 and 43 cover the composer before the first turn. Not walked.
 

@@ -1,4 +1,5 @@
 import { resolveSessionTitle } from "@compozy/client-core";
+import { humanizeAgentSlug } from "@compozy/client-core/identity";
 
 import type { SessionRef } from "@/data/sessions";
 
@@ -29,14 +30,17 @@ export const sessionRefOf = (params: SessionRouteParams): SessionRef => ({
 
 /**
  * The parameters with the title that the session has, for the screen before it loads. A session
- * without one sends none, because the words for it follow the language.
+ * without one sends none, because the words for it follow the language. An always-on session sends
+ * the name of its agent, as its row shows it.
  */
 export function titledSessionParams({
   ref,
   session,
 }: SessionTarget): SessionRouteParams & { title?: string } {
   const params = sessionParams(ref);
-  const title = resolveSessionTitle(session);
+  const title = session.instance_summary
+    ? humanizeAgentSlug(session.agent_name)
+    : resolveSessionTitle(session);
   return title ? { ...params, title } : params;
 }
 

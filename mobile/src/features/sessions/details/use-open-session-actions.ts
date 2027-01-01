@@ -61,11 +61,15 @@ export function useOpenSessionActions({ session, store, summary, onClosed }: Ope
 
   const target = useMemo<SessionTarget | null>(() => {
     if (!summary) return null;
-    // Only the list read carries the labels.
-    const labels = listed.find(({ id }) => id === sessionId)?.session_labels;
+    // Only the list read carries the labels, and the state of an always-on agent.
+    const row = listed.find(({ id }) => id === sessionId);
     return {
       ref: { computerId, workspaceId, sessionId },
-      session: { ...summary, session_labels: summary.session_labels ?? labels },
+      session: {
+        ...summary,
+        session_labels: summary.session_labels ?? row?.session_labels,
+        instance_summary: summary.instance_summary ?? row?.instance_summary,
+      },
     };
   }, [summary, listed, computerId, workspaceId, sessionId]);
 

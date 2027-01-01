@@ -2,6 +2,8 @@ import {
   type AgentMessageIndex,
   type AgentMessageMark,
   EMPTY_AGENT_MESSAGE_INDEX,
+  resolveActiveItemKey,
+  resolveMarkNavigation,
 } from "@compozy/client-core/transcript";
 import * as m from "@compozy/i18n/messages/transcript_messages";
 import { useLocale } from "@compozy/i18n/react";
@@ -42,8 +44,6 @@ import {
   MESSAGES_DRAWER_INLINE_BREAKPOINT,
   MESSAGES_DRAWER_MAX_WIDTH,
   MESSAGES_DRAWER_MIN_WIDTH,
-  resolveActiveItemKey,
-  resolveMarkNavigation,
   scrollTranscriptToMark,
   sectionTimeRange,
   useSessionMessagesDrawerBody,

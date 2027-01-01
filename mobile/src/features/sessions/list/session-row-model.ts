@@ -229,7 +229,7 @@ export const agentFaceState = ({ agent, staleLabel }: ListedSession): AgentAvata
   agent && staleLabel === null ? agent.avatarState : "idle";
 
 /** The session title of an always-on agent. Null when it only repeats the name of the agent. */
-function agentSubtitle({ session }: ListedSession, name: string): string | null {
+export function agentSubtitle(session: SessionSummary, name: string): string | null {
   const title = resolveSessionTitle(session);
   const names = [name, session.agent_name, humanizeAgentSlug(session.agent_name)];
   return title && !names.some(own => own.toLowerCase() === title.toLowerCase()) ? title : null;
@@ -257,7 +257,7 @@ export function rowView(
   const live = staleLabel === null;
   const below = live ? signalBelow(row, branch) : null;
   const title = agent ? agentName : sessionTitle(session, locale);
-  const subtitle = agent && agentSubtitle(row, agentName);
+  const subtitle = agent && agentSubtitle(session, agentName);
   const project = sessionPlace(session, locale);
   const detail = detailOf(row, locale);
   const notes = sessionNotes(session, locale);

@@ -1,7 +1,11 @@
-import type {
-  AgentMessageContent,
-  AgentMessageItem,
-  SessionReplyOutcome,
+import {
+  agentMessageDeliveryKinds,
+  agentMessageReplyOutcome,
+  agentMessageShownOutcome,
+  type AgentMessageContent,
+  type AgentMessageDeliveryKind,
+  type AgentMessageItem,
+  type SessionReplyOutcome,
 } from "@compozy/client-core/transcript";
 import * as m from "@compozy/i18n/messages/transcript_messages";
 import { useLocale } from "@compozy/i18n/react";
@@ -28,48 +32,6 @@ import {
 } from "@/systems/session/components/session-messages/session-reply-outcome";
 
 import type { AgentMessagePeerView } from "./hooks/use-agent-message-peer";
-
-type DeliveryChipKind = "interim" | "held" | "steered" | "interrupted" | "superseded";
-
-function resolveReplyOutcome(
-  item: AgentMessageItem,
-  content: AgentMessageContent
-): SessionReplyOutcome {
-  if (content.outcome !== null) return content.outcome;
-  if (item.wait !== null && item.wait !== "open") return item.wait;
-  return "completed";
-}
-
-function resolveDisplayedOutcome(
-  item: AgentMessageItem,
-  content: AgentMessageContent
-): SessionReplyOutcome | null {
-  if (item.source === "reply") {
-    const outcome = resolveReplyOutcome(item, content);
-    return outcome === "completed" ? null : outcome;
-  }
-  if (item.source !== "sent" || item.send === "failed" || item.send === "sending") {
-    return null;
-  }
-  if (item.wait === null || item.wait === "open" || item.wait === "completed") {
-    return null;
-  }
-  return item.wait;
-}
-
-function collectDeliveryChips(
-  item: AgentMessageItem,
-  content: AgentMessageContent,
-  showHeld: boolean
-): readonly DeliveryChipKind[] {
-  const chips: DeliveryChipKind[] = [];
-  if (item.interim) chips.push("interim");
-  if (showHeld) chips.push("held");
-  if (content.mode === "steer" || content.delivery === "steered") chips.push("steered");
-  if (content.mode === "interrupt" || content.delivery === "interrupted") chips.push("interrupted");
-  if (content.delivery === "superseded") chips.push("superseded");
-  return chips;
-}
 
 function AgentMessageSendStatus({
   send,
@@ -119,7 +81,7 @@ function AgentMessageSendStatus({
   );
 }
 
-function AgentMessageDeliveryChip({ kind }: { kind: DeliveryChipKind }) {
+function AgentMessageDeliveryChip({ kind }: { kind: AgentMessageDeliveryKind }) {
   const locale = useLocale();
   switch (kind) {
     case "interim":
@@ -168,8 +130,8 @@ export function AgentMessageStatusChips({
   content: AgentMessageContent;
   showHeld: boolean;
 }) {
-  const outcome = resolveDisplayedOutcome(item, content);
-  const chips = collectDeliveryChips(item, content, showHeld);
+  const outcome = agentMessageShownOutcome(item, content);
+  const chips = agentMessageDeliveryKinds(item, content, showHeld);
   const hasSendStatus = item.send === "sending" || item.send === "failed" || outcome !== null;
   if (!hasSendStatus && chips.length === 0) return null;
 
@@ -191,7 +153,7 @@ function AgentMessageReplyBody({
   content: AgentMessageContent;
 }) {
   const locale = useLocale();
-  const outcome = resolveReplyOutcome(item, content);
+  const outcome = agentMessageReplyOutcome(item, content);
   const resolved = resolveSessionReplyBody(outcome, content.text, locale);
   if (resolved.kind === "fixed") {
     return <p className="whitespace-pre-wrap text-subtle">{resolved.text}</p>;

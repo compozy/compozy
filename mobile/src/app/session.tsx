@@ -5,6 +5,7 @@ import { useCallback } from "react";
 
 import type { SessionRef } from "@/data/sessions";
 import { PasswordRow } from "@/features/credentials/password-row";
+import type { TalkTarget } from "@/features/sessions/agent-messages/talk-target";
 import {
   sessionParams,
   sessionRefOf,
@@ -44,12 +45,27 @@ function Session({
   const locale = useLocale();
   const router = useRouter();
   const toSessions = () => router.dismissTo("/sessions");
+  const params = sessionParams(session);
+  const { computer, workspace, session: sessionId } = params;
+  const openTalk = useCallback(
+    ({ itemKey, ring }: TalkTarget) =>
+      router.push({
+        pathname: "/session-messages",
+        params: {
+          computer,
+          workspace,
+          session: sessionId,
+          item: itemKey,
+          ...(ring ? { ring: "1" } : {}),
+        },
+      }),
+    [computer, router, sessionId, workspace]
+  );
   const { header, menu, source, screen } = useSessionScreen(session, {
     initialTitle: title,
     onClosed: toSessions,
+    onOpenTalk: openTalk,
   });
-  const params = sessionParams(session);
-  const { computer, workspace, session: sessionId } = params;
   // The rows of the transcript get this function. A new one draws all of them again.
   const pushChanges = useCallback(
     () =>

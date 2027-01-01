@@ -90,12 +90,12 @@ export function SessionsEmpty({
       />
     );
   }
-  return <NoRow {...props} />;
+  return <NoRow {...props} computers={state.computers} />;
 }
 
 /** The computers answered, or none of them is online, and no row matches. */
 function NoRow({
-  state,
+  computers,
   filter,
   search,
   shelf = false,
@@ -105,15 +105,18 @@ function NoRow({
   onShelfChange,
   onNewSession,
   onShowComputers,
-}: Omit<SessionsEmptyProps, "blockedComputer" | "searching" | "refreshing" | "onRefresh">) {
+}: Omit<
+  SessionsEmptyProps,
+  "state" | "blockedComputer" | "searching" | "refreshing" | "onRefresh"
+> & { computers: readonly ComputerSessions[] }) {
   const locale = useLocale();
   const profile = chosenProfile(filter);
   // Automation runs and "All profiles" only add sessions.
   const count = filterCount(filter) - Number(filter.automation) - Number(profile === null);
-  if (!state.computers.some(entry => entry.live)) {
+  if (!computers.some(entry => entry.live)) {
     return (
       <OfflineSessions
-        computers={filteredComputers(state.computers, filter)}
+        computers={filteredComputers(computers, filter)}
         filtered={count > 0}
         onClearFilter={onClearFilter}
         onShowComputers={onShowComputers}
@@ -125,11 +128,11 @@ function NoRow({
     return <NoMatch filtered={count > 0} onClearFilter={onClearFilter} />;
   }
   if (shelf) return <NoAgent onShowAll={() => onShelfChange?.(false)} />;
-  if (profile === DEFAULT_PROFILE && hasOtherProfiles(state.computers, filter)) {
+  if (profile === DEFAULT_PROFILE && hasOtherProfiles(computers, filter)) {
     const showAll = () => onFilterChange?.(toggleFilter(filter, "profile", ALL_PROFILES));
     return <OtherProfiles onShowAll={showAll} />;
   }
-  const stale = onlyComputer ? staleComputer(state.computers, filter, now, locale) : null;
+  const stale = onlyComputer ? staleComputer(computers, filter, now, locale) : null;
   if (stale) return <ComputersEmpty {...stale} onShowComputers={onShowComputers} />;
   return <NoSessionYet onlyComputer={onlyComputer} onNewSession={onNewSession} />;
 }

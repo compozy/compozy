@@ -1,10 +1,9 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/mobile_transcript";
 
-import type { TranscriptMessage, TranscriptMessagePart } from "@/data/sessions";
+import type { TranscriptMessage } from "@/data/sessions";
 
 import type { Message } from "./messages";
-import type { ToolCallView } from "./tool-call-model";
 import type { DividerRow, SessionMessageRow, TranscriptRow } from "./transcript-rows";
 import { asRecord, isRecord, textOf, type UnknownRecord } from "./values";
 
@@ -16,17 +15,6 @@ export function messageMetadata(message: TranscriptMessage): UnknownRecord {
   return isRecord(metadata.custom) ? metadata.custom : metadata;
 }
 
-const REPLY_OUTCOME: Readonly<Record<string, Message>> = {
-  completed: m.mobile_transcript_reply_completed,
-  failed: m.mobile_transcript_reply_failed,
-  canceled: m.mobile_transcript_reply_canceled,
-  dropped: m.mobile_transcript_reply_dropped,
-  expired: m.mobile_transcript_reply_expired,
-};
-const REPLY_WITHOUT_TEXT: Readonly<Record<string, Message>> = {
-  dropped: m.mobile_transcript_reply_dropped_text,
-  expired: m.mobile_transcript_reply_expired_text,
-};
 const MONITOR_OUTCOME: Readonly<Record<string, Message>> = {
   exit: m.mobile_transcript_monitor_exit,
   match: m.mobile_transcript_monitor_match,
@@ -49,19 +37,13 @@ const CHILD_OUTCOME: Readonly<Record<string, Message>> = {
 };
 const CHILD_KINDS = new Set(["", "session_child", "session_child_settled"]);
 
-/** The watch that a reply settles, so its sent message no longer waits. */
-export function settledReplyWatch(message: TranscriptMessage): string | null {
-  const synthetic = asRecord(messageMetadata(message).synthetic);
-  return synthetic.kind === "session_reply" ? textOf(synthetic.wake_event_id) : null;
-}
-
 function divider(key: string, icon: DividerRow["icon"], text: string): DividerRow {
   return { kind: "divider", key, icon, tone: "default", text, detail: null, busy: false };
 }
 
 /**
  * A message that CompozyOS wrote to wake the agent. The user did not send it, so only the wakes
- * that say something to the user have a row.
+ * that say something to the user have a row. A mark holds the reply of another session.
  */
 export function wakeRow(
   synthetic: UnknownRecord,
@@ -72,28 +54,6 @@ export function wakeRow(
   const reason = textOf(synthetic.reason) ?? "";
   const agentName = textOf(synthetic.child_agent_name);
   const childId = textOf(synthetic.child_session_id);
-  if (kind === "session_reply" && childId) {
-    const facts = [(REPLY_OUTCOME[reason] ?? m.mobile_transcript_reply_unknown)({}, { locale })];
-    if (synthetic.reply_truncated === true) {
-      facts.push(m.mobile_transcript_reply_truncated({}, { locale }));
-    }
-    const noText = REPLY_WITHOUT_TEXT[reason] ?? m.mobile_transcript_reply_no_text;
-    return {
-      kind: "session-message",
-      key,
-      direction: "reply",
-      title: agentName
-        ? m.mobile_transcript_reply_from({ name: agentName }, { locale })
-        : m.mobile_transcript_reply_from_session({}, { locale }),
-      agentName,
-      text: textOf(synthetic.summary) ?? noText({}, { locale }),
-      earlier: [],
-      facts,
-      failed: reason === "failed",
-      busy: false,
-      sender: `reply:${key}`,
-    };
-  }
   if (kind === "monitor") {
     const message =
       MONITOR_OUTCOME[reason.replace(/^monitor_/u, "")] ?? m.mobile_transcript_monitor_other;
@@ -136,8 +96,6 @@ export function receivedRow(
     key,
     text,
     earlier: [],
-    failed: false,
-    busy: false,
   } as const;
   if (origin.kind === "session" && textOf(origin.session_id)) {
     const agentName = textOf(origin.agent_name);
@@ -186,64 +144,6 @@ export function componentOf(metadata: UnknownRecord): string | null {
   );
 }
 
-/** The text of a `compozy__session_prompt` call. */
-export function sentText(part: TranscriptMessagePart): string {
-  const input = asRecord(part.input);
-  return textOf(input.message) ?? textOf(asRecord(input.arguments).message) ?? "";
-}
-
-export interface SentMessage {
-  /** The call that sent the message, with its text. */
-  call: ToolCallView | undefined;
-  text: string;
-  replied(watchId: string): boolean;
-  locale: Locale;
-}
-
-/** The card of a message that this session sent to another one. */
-export function sentRow(
-  part: TranscriptMessagePart,
-  key: string,
-  { call, text, replied, locale }: SentMessage
-): SessionMessageRow | null {
-  const data = asRecord(part.data);
-  const target = textOf(data.target_session_id);
-  if (!target) return null;
-  const failed = data.state === "error";
-  const busy = data.state === "running";
-  const watchId = textOf(data.reply_watch_id);
-  const facts: Message[] = [];
-  if (data.delivery === "interrupt_then_prompt") {
-    const steered = data.mode === "steer" && data.steer_delivery !== "interrupt_fallback";
-    facts.push(steered ? m.mobile_transcript_fact_steered : m.mobile_transcript_fact_interrupted);
-  }
-  if (data.delivery === "held" && !failed) facts.push(m.mobile_transcript_fact_held);
-  if (watchId && !failed && !busy) {
-    facts.push(
-      replied(watchId) ? m.mobile_transcript_fact_replied : m.mobile_transcript_fact_waiting
-    );
-  }
-  const title = failed
-    ? m.mobile_transcript_sent_failed
-    : busy
-      ? m.mobile_transcript_sent_busy
-      : m.mobile_transcript_sent;
-  return {
-    kind: "session-message",
-    key,
-    direction: "sent",
-    // The transcript has only the ID of the target, and an ID says nothing to the user.
-    title: title({}, { locale }),
-    agentName: null,
-    text: failed ? (call?.error ?? text) : text,
-    earlier: [],
-    facts: facts.map(fact => fact({}, { locale })),
-    failed,
-    busy,
-    sender: `sent:${target}`,
-  };
-}
-
 /** Messages in a row from one sender join into one card that shows the newest one. */
 export function joinSenders(rows: readonly TranscriptRow[]): TranscriptRow[] {
   const joined: TranscriptRow[] = [];
@@ -251,7 +151,6 @@ export function joinSenders(rows: readonly TranscriptRow[]): TranscriptRow[] {
     const last = joined.at(-1);
     if (
       row.kind === "session-message" &&
-      (row.direction === "received" || row.direction === "automated") &&
       last?.kind === "session-message" &&
       last.sender === row.sender
     ) {

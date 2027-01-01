@@ -15,6 +15,7 @@ export function fixtureAgentSession(
   return fixtureSessionSummary({
     updated_at: minutesAgo(38),
     ...session,
+    instance_id: `inst_${session.agent_name}`,
     instance_summary: {
       instance_id: `inst_${session.agent_name}`,
       state: "active",

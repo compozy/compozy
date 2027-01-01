@@ -12,17 +12,23 @@ import {
 
 import { useDataSource } from "@/data/data-source-context";
 import type { SessionRef } from "@/data/sessions";
+import { useAgentName } from "@/features/agents/session-agent-face";
+import { useNow } from "@/lib/use-now";
 
+import { TalkLink } from "./agent-messages/talk-link";
+import type { TalkTarget } from "./agent-messages/talk-target";
 import { discardImage } from "./composer/prepare-image";
 import { useSessionComposer } from "./composer/use-session-composer";
 import { shareOpenSession } from "./details/open-sessions";
 import { forkSource } from "./details/session-details-model";
 import { useOpenSessionActions } from "./details/use-open-session-actions";
+import { agentSummary, rowSignal } from "./list/session-agent-rows";
 import { useForkSession } from "./list/use-fork-session";
+import { useFreshSessionsList } from "./list/use-sessions-list";
 import { openSessionViewReader } from "./open-session-view";
 import type { SessionScreenProps } from "./session-screen";
 import { sessionScreenModel } from "./session-screen-state";
-import { sessionPlace, sessionStatus, sessionTitle, staleStatus } from "./session-status";
+import { sessionPlace, sessionTitle, staleStatus } from "./session-status";
 import { SessionStore } from "./session-store";
 import { LiveTranscript } from "./transcript/live-transcript";
 
@@ -31,7 +37,11 @@ const createId = () => Crypto.randomUUID();
 /** Connects one session to its screen. The route gives it a new instance for each session. */
 export function useSessionScreen(
   ref: SessionRef,
-  { initialTitle, onClosed }: { initialTitle?: string; onClosed(): void }
+  {
+    initialTitle,
+    onClosed,
+    onOpenTalk,
+  }: { initialTitle?: string; onClosed(): void; onOpenTalk(target: TalkTarget): void }
 ) {
   const locale = useLocale();
   const { sessions, storage } = useDataSource();
@@ -51,12 +61,19 @@ export function useSessionScreen(
 
   const { summary } = session;
   const project = summary ? sessionPlace(summary, locale) : null;
-  const { computerName, live, staleLabel, listed, verbs, onAction } = useOpenSessionActions({
-    session: ref,
-    store,
-    summary,
-    onClosed,
-  });
+  const { computerName, live, staleLabel, listed, target, verbs, onAction } = useOpenSessionActions(
+    {
+      session: ref,
+      store,
+      summary,
+      onClosed,
+    }
+  );
+  // An always-on session shows its agent, and the list read has the state of that agent.
+  const now = useNow();
+  const agent = target && agentSummary(target.session, now, locale);
+  useFreshSessionsList(Boolean(summary?.instance_id));
+  const agentName = useAgentName({ ...ref, agentName: summary?.agent_name ?? "" });
   const model = useMemo(() => sessionScreenModel(session), [session]);
   // The draft lives in this hook, so it stays while a request takes the place of the composer.
   const composer = useSessionComposer({ session: ref, store, view: session, computerName });
@@ -86,16 +103,18 @@ export function useSessionScreen(
     header: {
       session: ref,
       title: summary
-        ? sessionTitle(summary, locale)
+        ? summary.instance_id
+          ? agentName
+          : sessionTitle(summary, locale)
         : (initialTitle ?? m.mobile_session_title({}, { locale })),
       computerName,
       projectName: project,
       agentName: summary?.agent_name ?? null,
       status:
-        summary && model.state.status === "ready"
+        target && model.state.status === "ready"
           ? staleLabel
             ? staleStatus(staleLabel)
-            : sessionStatus(summary, locale)
+            : rowSignal(target.session, agent, locale)
           : null,
     },
     screen: {
@@ -114,9 +133,12 @@ export function useSessionScreen(
         interactions: model.interactions,
         permissions: model.permissions,
         onChanged: store.refresh,
+        renderTalk: (turnId: string) =>
+          createElement(TalkLink, { store, turnId, onOpen: onOpenTalk }),
       },
       composer: composer.props,
       onQuote: composer.onQuote,
+      onOpenTalk,
       onFork: canFork ? forkAt : undefined,
       forkDisabled: model.interactions.length > 0 || session.queued.length > 0,
     },

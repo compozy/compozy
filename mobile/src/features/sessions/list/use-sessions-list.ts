@@ -8,13 +8,16 @@ import { chosenProfile } from "./session-list-filter";
 import { useSessionListPreferences, useSessionView } from "./session-view-store";
 import { sessionsListStoreFor } from "./sessions-list-store";
 
+const NOTHING = () => undefined;
+
 /**
  * Keeps the sessions of every computer fresh while this screen has the focus. Without such a screen,
- * for example under an open session, the list keeps its last rows and reads nothing.
+ * for example under an open session, the list keeps its last rows and reads nothing. `needed` is
+ * false for a screen that takes nothing from the list now.
  */
-export function useFreshSessionsList(): void {
+export function useFreshSessionsList(needed = true): void {
   const { sessions } = useDataSource();
-  useFocusEffect(sessionsListStoreFor(sessions).show);
+  useFocusEffect(needed ? sessionsListStoreFor(sessions).show : NOTHING);
 }
 
 /** Loads the sessions of every computer. `useFreshSessionsList` keeps them fresh. */

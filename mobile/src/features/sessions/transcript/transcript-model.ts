@@ -4,6 +4,7 @@ import * as m from "@compozy/i18n/messages/mobile_transcript";
 
 import type { TranscriptMessage } from "@/data/sessions";
 
+import { agentMessagesOf, markedRows, type MarkedRows } from "./agent-messages";
 import {
   eventOf,
   steerOf,
@@ -12,7 +13,7 @@ import {
   type Steer,
   type TurnOutcome,
 } from "./event-model";
-import { joinSenders, messageMetadata, settledReplyWatch } from "./session-message-model";
+import { joinSenders, messageMetadata } from "./session-message-model";
 import type { TranscriptRow } from "./transcript-rows";
 import { turnRows } from "./turn-rows";
 import { systemRows, userRows } from "./user-rows";
@@ -28,7 +29,6 @@ interface MessageFacts {
   steers: readonly Steer[];
   outcomes: readonly TurnOutcome[];
   replacedTurns: readonly string[];
-  replyWatch: string | null;
 }
 
 const ASIDE_PARTS = new Set(["data-compozy-compaction", "data-compozy-report"]);
@@ -54,7 +54,6 @@ function readFacts(message: TranscriptMessage): MessageFacts {
     steers,
     outcomes,
     replacedTurns,
-    replyWatch: settledReplyWatch(message),
   };
 }
 
@@ -75,15 +74,18 @@ interface TranscriptFacts {
   steers: ReadonlyMap<string, Steer>;
   outcomes: ReadonlyMap<string, TurnOutcome>;
   replaced: ReadonlySet<string>;
-  replied: ReadonlySet<string>;
+  /** The rows that the marks of the agent messages replace, by message ID. */
+  marked: ReadonlyMap<string, MarkedRows>;
 }
 
-function transcriptFacts(messages: readonly TranscriptMessage[]): TranscriptFacts {
+function transcriptFacts(
+  messages: readonly TranscriptMessage[],
+  marked: TranscriptFacts["marked"]
+): TranscriptFacts {
   const prompts = new Map<string, string>();
   const steers = new Map<string, Steer>();
   const outcomes = new Map<string, TurnOutcome>();
   const replaced = new Set<string>();
-  const replied = new Set<string>();
   for (const message of messages) {
     if (message.role !== "user") continue;
     prompts.set(message.id, message.id);
@@ -103,9 +105,8 @@ function transcriptFacts(messages: readonly TranscriptMessage[]): TranscriptFact
       outcomes.set(outcome.turnId, outcome);
     }
     for (const turnId of facts.replacedTurns) replaced.add(turnId);
-    if (facts.replyWatch) replied.add(facts.replyWatch);
   }
-  return { steers, outcomes, replaced, replied };
+  return { steers, outcomes, replaced, marked };
 }
 
 /** Messages that show together: one message to the agent, or the messages of one turn. */
@@ -169,9 +170,10 @@ function blockRows(
 ): TranscriptRow[] {
   const [first] = block.messages;
   if (!first) return [];
+  const marked = facts.marked.get(first.id);
   if (first.role === "user")
-    return userRows(first, facts.steers.get(first.id) ?? null, place.locale);
-  if (first.role !== "assistant") return systemRows(first, place);
+    return userRows(first, facts.steers.get(first.id) ?? null, place.locale, marked);
+  if (first.role !== "assistant") return systemRows(first, place, marked);
   return turnRows({
     id: first.id,
     messages: block.messages,
@@ -181,7 +183,7 @@ function blockRows(
     replaced: facts.replaced.has(block.turnId),
     ...place,
     steerShown: steer => steer.messageId !== null && facts.steers.has(steer.messageId),
-    replied: watchId => facts.replied.has(watchId),
+    marked: facts.marked,
   });
 }
 
@@ -207,24 +209,27 @@ function signatureOf(
     facts.replaced.has(block.turnId),
     steer && [steer.status, steer.position],
     shown,
-    [...facts.replied],
+    block.messages.map(({ id }) => [...(facts.marked.get(id) ?? [])]),
   ]);
 }
 
 /**
  * The rows of the loaded transcript, oldest first. `turnRunning` marks the last turn as live: its
  * work stays open. A finished turn puts its work behind one line. The rows hold text in the language
- * of `locale`, and their keys do not change with it.
+ * of `locale`, and their keys do not change with it. `atStart` says that the first message of the
+ * session is loaded, so a message of another session there opened this one and keeps its card.
  */
 export function transcriptRows(
   entries: readonly TranscriptEntry<TranscriptMessage>[],
   turnRunning: boolean,
   locale: Locale,
-  computerName = m.mobile_transcript_your_computer({}, { locale })
+  computerName = m.mobile_transcript_your_computer({}, { locale }),
+  atStart = true
 ): TranscriptRow[] {
   const place = { computerName, locale };
   const messages = entries.map(({ message }) => message);
-  const facts = transcriptFacts(messages);
+  const { index } = agentMessagesOf(messages, { atStart, running: turnRunning });
+  const facts = transcriptFacts(messages, markedRows(index));
   const blocks = blocksOf(messages);
   const liveTurn = turnRunning ? liveTurnId(blocks) : "";
   const lastBlocks = new Map(

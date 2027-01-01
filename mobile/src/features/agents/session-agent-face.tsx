@@ -1,7 +1,9 @@
-import { humanizeAgentSlug } from "@compozy/client-core/identity";
+import { humanizeAgentSlug, writerInk } from "@compozy/client-core/identity";
 import { memo, useCallback, useSyncExternalStore } from "react";
+import { useUniwind } from "uniwind";
 
 import { AgentFace, type AgentFaceProps } from "@/components/ui";
+import { agentColor } from "@/components/ui/agent-color";
 import { useOptionalDataSource } from "@/data/data-source-context";
 
 import { agentFacesStoreFor, type AgentFacesStore } from "./agent-faces-store";
@@ -52,6 +54,14 @@ const displayNameIn = (store: AgentFacesStore, ...agent: [string, string, string
 /** The name of an agent for the user. Without a saved one, the slug makes it. */
 export function useAgentName(agent: AgentKey): string {
   return useAgentValue(agent, displayNameIn) ?? humanizeAgentSlug(agent.agentName);
+}
+
+/** The color of the name of an agent that writes a message. Null means the color of the text. */
+export function useAgentInk(agent: AgentKey): string | null {
+  const { theme } = useUniwind();
+  const appearance = useAgentValue(agent, appearanceIn);
+  if (!agent.agentName) return null;
+  return writerInk(agentColor(agent.agentName, appearance), theme === "dark" ? "dark" : "light");
 }
 
 /**

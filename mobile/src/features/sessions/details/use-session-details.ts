@@ -7,6 +7,7 @@ import { Alert } from "react-native";
 
 import { useDataSource } from "@/data/data-source-context";
 import type { SessionRef, SessionsApi } from "@/data/sessions";
+import { useAgentName } from "@/features/agents/session-agent-face";
 import { useNow } from "@/lib/use-now";
 
 import { contextReading } from "../composer/context-usage";
@@ -52,6 +53,7 @@ export function useSessionDetails(ref: SessionRef, onClosed: () => void) {
   );
   // The sheet shows the state of the child sessions from the list.
   useFreshSessionsList();
+  const agentLabel = useAgentName({ ...ref, agentName: summary?.agent_name ?? "" });
   const moment = { live, turnRunning: summary?.turn_running ?? false };
   const usage = useSessionRead(ref, moment, readUsage);
   const changes = useSessionRead(ref, moment, readChanges);
@@ -91,8 +93,16 @@ export function useSessionDetails(ref: SessionRef, onClosed: () => void) {
     changes,
     stopping,
     details:
-      summary &&
-      sessionDetails({ computerId: ref.computerId, summary, listed, staleLabel, now, locale }),
+      target &&
+      sessionDetails({
+        computerId: ref.computerId,
+        summary: target.session,
+        listed,
+        staleLabel,
+        agentLabel,
+        now,
+        locale,
+      }),
     onStop: summary?.turn_running ? stop : undefined,
     onCopyBranch: (branch: string) => Clipboard.setStringAsync(branch).catch(() => false),
   };

@@ -1,6 +1,7 @@
-import type {
-  AgentMessageIndex,
-  AgentMessageMark as AgentMessageMarkData,
+import {
+  summarizeAgentMessageMark,
+  type AgentMessageIndex,
+  type AgentMessageMark as AgentMessageMarkData,
 } from "@compozy/client-core/transcript";
 import { useLocale } from "@compozy/i18n/react";
 import {
@@ -28,7 +29,6 @@ import {
   markCountLabel,
   markFaceLabel,
   markNotSentLabel,
-  summarizeAgentMessageMark,
   type AgentMessageMarkFaceItem,
 } from "./agent-message-mark-summary";
 import { useResolvedMarkFaces } from "./hooks/use-resolved-mark-faces";

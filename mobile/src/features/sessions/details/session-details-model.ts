@@ -1,3 +1,4 @@
+import { humanizeAgentSlug } from "@compozy/client-core/identity";
 import type { Locale } from "@compozy/i18n";
 import { mobile_composer_worktree_missing } from "@compozy/i18n/messages/mobile_composer";
 import * as m from "@compozy/i18n/messages/mobile_details";
@@ -11,6 +12,8 @@ import { numberFormat } from "@/lib/number-format";
 import { pluralForm } from "@/lib/plural";
 import { formatShortTime } from "@/lib/time";
 
+import { agentSummary, rowSignal } from "../list/session-agent-rows";
+import { agentSubtitle } from "../list/session-row-model";
 import { listParentId } from "../list/session-threads";
 import {
   projectName,
@@ -48,6 +51,8 @@ export interface ChildSession {
 export interface SessionDetails {
   ref: SessionRef;
   title: string;
+  /** The title of the session of an always-on agent, when it says more than the agent. */
+  subtitle: string | null;
   agentName: string;
   signal: SessionSignal;
   /** Start of the running turn. The sheet counts from it. */
@@ -77,6 +82,8 @@ export interface SessionDetailsInput {
   listed: readonly SessionSummary[];
   /** Status line of a computer that does not answer. The session is then its last known state. */
   staleLabel?: string | null;
+  /** The name that the user gave the agent. */
+  agentLabel?: string;
   now: Date;
   locale: Locale;
 }
@@ -237,6 +244,8 @@ function linkedText(linked: SessionSummary["linked_work"], locale: Locale): stri
 /** Everything that the details sheet shows. A fact that the phone did not receive is absent. */
 export function sessionDetails(input: SessionDetailsInput): SessionDetails {
   const { computerId, summary, listed, staleLabel, now, locale } = input;
+  const { agentLabel = humanizeAgentSlug(summary.agent_name) } = input;
+  const alwaysOn = Boolean(summary.instance_id);
   const { current, next } = sessionRuntimeProjection(summary.runtime);
   // The labels belong to the top session of a tree. Only the list read carries them, so an open
   // session takes them from its row.
@@ -250,9 +259,12 @@ export function sessionDetails(input: SessionDetailsInput): SessionDetails {
   const pr = summary.pull_request;
   return {
     ref: { computerId, workspaceId: summary.workspace_id, sessionId: summary.id },
-    title: sessionTitle(summary, locale),
+    title: alwaysOn ? agentLabel : sessionTitle(summary, locale),
+    subtitle: alwaysOn ? agentSubtitle(summary, agentLabel) : null,
     agentName: summary.agent_name,
-    signal: staleLabel ? staleStatus(staleLabel) : sessionStatus(summary, locale),
+    signal: staleLabel
+      ? staleStatus(staleLabel)
+      : rowSignal(summary, agentSummary(summary, now, locale), locale),
     workingSince: summary.turn_running ? (summary.activity?.turn_started_at ?? null) : null,
     failure: missingWorktreeError(summary.failure?.summary)
       ? mobile_composer_worktree_missing({}, { locale })

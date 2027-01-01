@@ -1,9 +1,10 @@
 import {
   type AgentMessageIndex,
-  type AgentMessageItem,
   type AgentMessageMark,
   type AgentMessageSourceMessage,
+  agentMessageSectionSpan,
   agentMessageSourcesById,
+  nearestAgentMessageItem,
   sessionMessageReplyIndex,
   steerProvenanceForMessages,
   type TranscriptRowKey,
@@ -32,7 +33,6 @@ import {
 import { sessionRightRegionStore } from "@/systems/session-panels/right-region";
 import type { AgentMessageListReadingPosition } from "@/systems/session/components/agent-messages/hooks/agent-message-list-reading";
 import type {
-  MessagesDrawerTarget,
   MessagesDrawerTargetRequest,
   MessagesReturnFocus,
   SessionWindowDrawerStore,
@@ -134,110 +134,17 @@ export function scrollTranscriptToMark(
   store.trigger.messagesTranscriptRevealed({ row: mark.anchor });
 }
 
-/** Finds the item in `index` closest in time to `referenceTimestampMs`, or the first loaded item. */
-export function nearestAgentMessageItem(
-  index: AgentMessageIndex,
-  referenceTimestampMs: number | null
-): AgentMessageItem | null {
-  let firstItem: AgentMessageItem | null = null;
-  let bestItem: AgentMessageItem | null = null;
-  let bestDistance = Number.POSITIVE_INFINITY;
-  for (const section of index.sections) {
-    for (const item of section.items) {
-      if (firstItem === null) firstItem = item;
-      if (
-        referenceTimestampMs !== null &&
-        item.timestampMs !== null &&
-        Number.isFinite(item.timestampMs)
-      ) {
-        const distance = Math.abs(item.timestampMs - referenceTimestampMs);
-        if (distance < bestDistance) {
-          bestDistance = distance;
-          bestItem = item;
-        }
-      }
-    }
-  }
-  return bestItem ?? firstItem;
-}
-
-/** Active item driving header range and mark navigation (visible item when loaded, else target). */
-export function resolveActiveItemKey(
-  index: AgentMessageIndex,
-  target: MessagesDrawerTarget | string | null,
-  visibleKey: string | null
-): string | null {
-  if (visibleKey && index.itemByKey.has(visibleKey)) return visibleKey;
-  const targetKey = typeof target === "string" ? target : (target?.itemKey ?? null);
-  if (targetKey && index.itemByKey.has(targetKey)) return targetKey;
-  return null;
-}
-
-/** Previous and next marks relative to `activeItemKey`, including items outside a mark (R4/R5). */
-export function resolveMarkNavigation(
-  index: AgentMessageIndex,
-  activeItemKey: string | null
-): { previousMark: AgentMessageMark | null; nextMark: AgentMessageMark | null } {
-  if (!activeItemKey || index.marks.length === 0) {
-    return { previousMark: null, nextMark: null };
-  }
-  const activeMark = index.markOfItem.get(activeItemKey) ?? null;
-  if (activeMark) {
-    const markIndex = index.marks.findIndex(mark => mark.anchor === activeMark.anchor);
-    return {
-      previousMark: markIndex > 0 ? (index.marks[markIndex - 1] ?? null) : null,
-      nextMark:
-        markIndex >= 0 && markIndex < index.marks.length - 1
-          ? (index.marks[markIndex + 1] ?? null)
-          : null,
-    };
-  }
-  let seenActive = false;
-  let previousMark: AgentMessageMark | null = null;
-  let nextMark: AgentMessageMark | null = null;
-  for (const section of index.sections) {
-    for (const item of section.items) {
-      if (item.key === activeItemKey) {
-        seenActive = true;
-        continue;
-      }
-      const mark = index.markOfItem.get(item.key) ?? null;
-      if (!mark) continue;
-      if (!seenActive) {
-        previousMark = mark;
-      } else {
-        nextMark = mark;
-        return { previousMark, nextMark };
-      }
-    }
-  }
-  return { previousMark, nextMark };
-}
-
 /** Formats the time span of the section holding `activeItemKey`. */
 export function sectionTimeRange(
   index: AgentMessageIndex,
   activeItemKey: string | null,
   locale: Locale
 ): string | null {
-  if (!activeItemKey) return null;
-  const section = index.sections.find(candidate =>
-    candidate.items.some(item => item.key === activeItemKey)
-  );
-  if (!section) return null;
-  let firstMs: number | null = null;
-  let lastMs: number | null = null;
-  for (const item of section.items) {
-    if (item.timestampMs === null || !Number.isFinite(item.timestampMs) || item.timestampMs <= 0) {
-      continue;
-    }
-    if (firstMs === null) firstMs = item.timestampMs;
-    lastMs = item.timestampMs;
-  }
-  if (firstMs === null) return null;
-  const from = formatMessageTimestamp(firstMs, locale);
+  const span = agentMessageSectionSpan(index, activeItemKey);
+  if (!span) return null;
+  const from = formatMessageTimestamp(span.fromMs, locale);
   if (from === "") return null;
-  const to = lastMs !== null ? formatMessageTimestamp(lastMs, locale) : "";
+  const to = formatMessageTimestamp(span.toMs, locale);
   if (to === "" || to === from) return from;
   return m.transcript_messages_agent_time_range({ from, to }, { locale });
 }
