@@ -63,6 +63,9 @@ func instanceCeilingReader(repo *globaldb.InstanceRepo) session.InstanceCeilingR
 			activeMainID = instance.MainSessionID
 		}
 		return &session.InstanceCeiling{
+			InstanceID:   instanceID,
+			PauseReason:  instance.PauseReason,
+			Swarm:        compozyconfig.DefaultAlwaysOnConfig().Swarm,
 			CreatorLevel: level,
 			Policy:       ceiling,
 			Grant:        grant,
@@ -70,5 +73,16 @@ func instanceCeilingReader(repo *globaldb.InstanceRepo) session.InstanceCeilingR
 			ActiveMain:   activeMainID != "" && sessionID == activeMainID,
 			ActiveMainID: activeMainID,
 		}, nil
+	}
+}
+
+func liveInstanceCeilingReader(repo *globaldb.InstanceRepo, state *bootState) session.InstanceCeilingReader {
+	read := instanceCeilingReader(repo)
+	return func(ctx context.Context, id, instanceID string) (*session.InstanceCeiling, error) {
+		ceiling, err := read(ctx, id, instanceID)
+		if ceiling != nil {
+			ceiling.Swarm = state.currentConfig().Agents.AlwaysOn.Swarm
+		}
+		return ceiling, err
 	}
 }

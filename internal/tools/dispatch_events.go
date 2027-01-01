@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"slices"
 	"time"
+	"unicode/utf8"
 
 	"github.com/compozy/compozy/internal/store"
 )
@@ -56,6 +57,9 @@ func buildToolCallEvent(
 	data ToolEventData,
 ) ToolCallEvent {
 	descriptor := target.descriptor
+	if descriptor.ID == ToolIDNativeAppAct {
+		req.SensitiveInputFields = append(slices.Clone(req.SensitiveInputFields), "key", "menu")
+	}
 	event := ToolCallEvent{
 		RoutedBy:      req.RoutedBy,
 		Kind:          kind,
@@ -185,6 +189,25 @@ func LogBackendFailure(ctx context.Context, id ToolID, phase string, err error) 
 
 // ReviewInput removes sensitive fields without changing the arguments bound to execution.
 func (r CallRequest) ReviewInput() (json.RawMessage, error) {
+	if r.ToolID == ToolIDNativeAppAct {
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(r.Input, &fields); err != nil {
+			return nil, err
+		}
+		if raw, ok := fields["text"]; ok {
+			var text string
+			if err := json.Unmarshal(raw, &text); err != nil {
+				return nil, err
+			}
+			delete(fields, "text")
+			count, err := json.Marshal(utf8.RuneCountInString(text))
+			if err != nil {
+				return nil, err
+			}
+			fields["character_count"] = count
+		}
+		return json.Marshal(fields)
+	}
 	input, _, err := redactRawJSON(
 		normalizeCallInput(r.Input),
 		"$.input",

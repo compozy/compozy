@@ -8,16 +8,12 @@ import (
 	"github.com/compozy/compozy/internal/modelcatalog"
 )
 
-// HasInstanceCeiling reports whether the current session belongs to an instance lineage.
-func (m *Manager) HasInstanceCeiling(ctx context.Context, sessionID, instanceID string) (bool, error) {
-	if instanceID != "" {
-		return true, nil
-	}
+// ChildCeiling reads the current binding and the parent's persisted permissions.
+func (m *Manager) ChildCeiling(ctx context.Context, id string) (*InstanceCeiling, error) {
 	if m.instanceCeiling == nil {
-		return false, nil
+		return nil, nil
 	}
-	ceiling, err := m.instanceCeiling(ctx, sessionID, instanceID)
-	return ceiling != nil, err
+	return m.instanceCeiling(ctx, id, "")
 }
 
 // ValidateChildRuntime checks a proposed explicit selection before provisioning a checkout.

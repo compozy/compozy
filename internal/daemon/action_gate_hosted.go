@@ -120,6 +120,7 @@ func (b *toolApprovalBridge) askHosted(
 		if err != nil {
 			return err
 		}
+		request.PersonApproved = true
 		setToolApprovalLabel(request, toolApprovalApprovedOnceLabel)
 		return b.actions.answer(ctx, result.record, true)
 	}
@@ -153,6 +154,7 @@ func (b *toolApprovalBridge) askHosted(
 		}
 	}
 	if err == nil {
+		request.PersonApproved = true
 		setToolApprovalLabel(request, toolApprovalOutcomeLabel(response.Outcome))
 		b.logToolApprovalApplied(ctx, scope, *request, "permission_response")
 	}
@@ -169,6 +171,7 @@ func (b *toolApprovalBridge) dispatchApprovedAction(
 		actiongate.Classify(action.call).Denied {
 		return tools.ErrApprovalNoLongerValid
 	}
+	request.PersonApproved = true
 	setToolApprovalLabel(request, toolApprovalApprovedOnceLabel)
 	if b.operationState == nil {
 		return tools.ErrApprovalNoLongerValid

@@ -46,6 +46,8 @@ type swarmSummary struct {
 }
 
 type statusResult struct {
+	Team              *contracts.AgentInstanceTeam `json:"team,omitempty"`
+	instanceLed       bool
 	LandingWorktreeID string `json:"landing_worktree_id,omitempty"`
 	swarmSummary
 	PauseCause    string           `json:"pause_cause,omitempty"`
@@ -198,6 +200,9 @@ func status(ctx context.Context, c call, input statusInput) (statusResult, error
 		}
 		return statusResult{}, err
 	}
+	if err := r.loadTeam(ctx, c); err != nil {
+		return statusResult{}, err
+	}
 	r.applySessionActivity(nil)
 	r.Counts.NeedsOperator = operatorAttention(&r).count
 	if input.Compact {
@@ -246,6 +251,9 @@ func (r *statusResult) applySessionActivity(catalog map[string]contracts.Annotat
 		}
 	}
 	r.applyLeadPresence(catalog)
+	if row, ok := catalog[r.LeadSessionID]; ok && row.Annotation.Key == r.SwarmID {
+		r.applyTeam(row.InstanceTeam)
+	}
 	r.applyStopCauses()
 }
 

@@ -310,6 +310,10 @@ func createRestartChild(ctx context.Context, c call, r *restartIntent) error {
 	child, err := c.host.CreateChildSession(ctx, params)
 	if err != nil {
 		code, _ := hostError(err)
+		if refusal := instanceRefusal(code, err); refusal != nil {
+			r.noChild = true
+			return refusal
+		}
 		switch code {
 		case codeRuntimeUnavailable:
 			r.noChild = true

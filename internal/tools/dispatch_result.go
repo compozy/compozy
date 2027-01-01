@@ -82,7 +82,7 @@ func (op *operationCall) recordResult(sanitized ToolResult, semanticError bool) 
 		op.answer = &answer
 		op.answered, op.semantic = true, semanticError
 	}
-	if op.read && !semanticError {
+	if op.read && !semanticError && !isDesktopAppTool(ToolID(op.op.ToolID)) {
 		proof, err := json.Marshal(sanitized)
 		op.proof = proof
 		return err

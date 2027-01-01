@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/compozy/compozy/internal/nativeapps"
+
 	"github.com/compozy/compozy/internal/sessionpanel"
 
 	"github.com/compozy/compozy/internal/agentmemory"
@@ -138,6 +140,7 @@ type daemonNativeToolsDeps struct {
 	Credentials          *credential.Engine
 	CredentialSources    credential.Connections
 	Terminals            func() terminalpkg.Manager
+	NativeApps           *nativeapps.Service
 	Browser              func() core.BrowserService
 	TerminalExecApprover terminalExecApprover
 	Monitors             func() *monitorpkg.Service

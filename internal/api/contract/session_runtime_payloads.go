@@ -344,3 +344,16 @@ type MoveSessionToProfileResponse struct {
 	WorktreeID string         `json:"worktree_id,omitempty"`
 	Branch     string         `json:"branch,omitempty"`
 }
+
+func AgentInstanceTeamFromSession(info *session.Info, ceiling *session.InstanceCeiling, live int64) *AgentInstanceTeam {
+	team := &AgentInstanceTeam{Live: live, Limit: ceiling.Swarm.MaxLiveMembers, State: "active"}
+	if a := info.Annotation; a != nil && a.Kind == store.SessionAnnotationKindLead && a.Outcome == "" {
+		team.SwarmID = a.Key
+	}
+	if !ceiling.ActiveMain {
+		team.State, team.Reason = "paused", ceiling.PauseReason
+	} else if !ceiling.Swarm.Enabled {
+		team.State, team.Reason = "disabled", "instance_children_disabled"
+	}
+	return team
+}

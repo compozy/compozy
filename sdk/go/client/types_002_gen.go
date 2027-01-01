@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// AgentCapabilitySectionPayload is a daemon API value.
+type AgentCapabilitySectionPayload struct {
+	Section      AgentContextSectionMetaPayload `json:"section"`
+	Capabilities []AgentCapabilityPayload       `json:"capabilities"`
+}
+
 // AgentCatalogFacetsPayload is a daemon API value.
 type AgentCatalogFacetsPayload struct {
 	Categories []string `json:"categories"`
@@ -315,6 +321,7 @@ type AgentInstanceOperationsResponse struct {
 
 // AgentInstancePayload is a daemon API value.
 type AgentInstancePayload struct {
+	Team                 *AgentInstanceTeam              `json:"team,omitempty"`
 	MonthlyBudget        *AgentInstanceMonthlyBudget     `json:"monthly_budget,omitempty"`
 	GlobalMonthlyBudget  *AgentInstanceMonthlyBudget     `json:"global_monthly_budget,omitempty"`
 	AutoMemoryEnabled    bool                            `json:"auto_memory_enabled"`

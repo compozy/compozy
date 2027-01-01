@@ -4,6 +4,9 @@ package contracts
 
 import "time"
 
+// HeartbeatWakeResult classifies the outcome of an advisory Heartbeat wake attempt.
+type HeartbeatWakeResult string
+
 // HeartbeatWakeSource classifies who requested an advisory Heartbeat wake.
 type HeartbeatWakeSource string
 
@@ -200,12 +203,4 @@ type InputMentionMetadata struct {
 	Label  string           `json:"label"`
 	Start  int              `json:"start"`
 	End    int              `json:"end"`
-}
-
-// InputPreSubmitPatch mutates or denies the submitted input.
-type InputPreSubmitPatch struct {
-	Deny          bool           `json:"deny,omitempty"`
-	DenyReason    string         `json:"deny_reason,omitempty"`
-	Message       *string        `json:"message,omitempty"`
-	ContextBlocks []ContextBlock `json:"context_blocks,omitempty"`
 }

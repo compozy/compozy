@@ -18,6 +18,9 @@ import (
 
 // InstanceCeiling is the authority an instance lineage imposes on one session.
 type InstanceCeiling struct {
+	InstanceID   string
+	PauseReason  string
+	Swarm        compozyconfig.AlwaysOnSwarmConfig
 	CreatorLevel compozyconfig.PermissionMode
 	Policy       store.SessionPermissionPolicy
 	Grant        string
@@ -42,13 +45,7 @@ func (m *Manager) applyInstanceCeiling(
 	if m.instanceCeiling == nil {
 		return nil
 	}
-	ceiling, err := m.instanceCeiling(ctx, spec.sessionID, spec.instanceID)
-	if err == nil && ceiling == nil && spec.lineage != nil && spec.lineage.ParentSessionID != "" {
-		ceiling, err = m.instanceCeiling(ctx, spec.lineage.ParentSessionID, "")
-		if ceiling != nil {
-			ceiling.Main = false
-		}
-	}
+	ceiling, err := m.startInstanceCeiling(ctx, spec)
 	if err != nil || ceiling == nil {
 		return err
 	}
@@ -97,12 +94,30 @@ func (m *Manager) applyInstanceCeiling(
 	return nil
 }
 
+func (m *Manager) startInstanceCeiling(ctx context.Context, spec *sessionStartSpec) (*InstanceCeiling, error) {
+	ceiling, err := m.instanceCeiling(ctx, spec.sessionID, spec.instanceID)
+	if err == nil && ceiling == nil && spec.lineage != nil && spec.lineage.ParentSessionID != "" {
+		ceiling, err = m.instanceCeiling(ctx, spec.lineage.ParentSessionID, "")
+		if ceiling != nil {
+			ceiling.Main = false
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if spec.spendInstanceID != "" && spec.annotation != nil && spec.startAction == sessionStartActionCreate &&
+		(ceiling == nil || !ceiling.ActiveMain || ceiling.InstanceID != spec.spendInstanceID) {
+		return nil, fmt.Errorf("%w: the parent is no longer the active main session", ErrValidation)
+	}
+	return ceiling, nil
+}
+
 func (m *Manager) instanceToolPolicy(
 	spec *sessionStartSpec,
 	resolved *compozyconfig.ResolvedAgent,
 	policy store.SessionPermissionPolicy,
 ) (store.SessionPermissionPolicy, error) {
-	tools, err := concreteDelegationTools(*resolved, m.toolsetCatalog, m.toolUniverse)
+	tools, err := m.DelegationTools(*resolved, policy.Tools)
 	if err != nil {
 		return store.SessionPermissionPolicy{}, err
 	}

@@ -4,8 +4,15 @@ package extensionpkg
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"slices"
 	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/agentinstance"
+	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/worktree"
 
 	apicontract "github.com/compozy/compozy/internal/api/contract"
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
@@ -435,7 +442,7 @@ func assertChildHostCode(t *testing.T, err error, want string) {
 	if !ok {
 		t.Fatalf("error = %v, want RPC error %q", err, want)
 	}
-	var data map[string]string
+	var data map[string]any
 	decodeResult(t, rpcErr.Data, &data)
 	if data["code"] != want {
 		t.Fatalf("RPC error = %#v, want %q", rpcErr, want)
@@ -493,4 +500,230 @@ func childHostTestRows(t *testing.T, env *hostAPITestEnv) []store.SessionInfo {
 		t.Fatal(err)
 	}
 	return rows
+}
+
+// IT-015 uses the host acceptance boundary, real managed worktrees and the durable budget ledger.
+func TestHostAPIIntegrationInstanceChildren(t *testing.T) {
+	t.Parallel()
+	t.Run("Should block rotation until the lead publishes an outcome", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		env := newChildHostAPITestEnv(t, nil)
+		parent := childHostTestParent(t, env, store.DefaultProfileID)
+		repo := env.registry.Instances()
+		a := apicontract.SessionAnnotationPayload{
+			Namespace: childTestExtension,
+			Key:       "team",
+			Name:      "lead",
+			Kind:      "lead",
+		}
+		params := extensioncontract.SessionsAnnotateParams{
+			InvocationID:         childInvocation(t, env, ctx, parent),
+			Annotation:           &a,
+			RequireChildEligible: true,
+		}
+		for _, outcome := range []string{"", "finished"} {
+			a.Outcome = outcome
+			mustAnnotateHostTestSession(t, env, parent, params)
+			blockers, err := repo.RotationBlockers(ctx, parent)
+			if err != nil || slices.Contains(blockers, "open_swarm") != (outcome == "") {
+				t.Fatalf("blockers: %v %v", blockers, err)
+			}
+			ready, err := repo.RotationPersistenceReady(ctx, parent)
+			if err != nil || ready != (outcome != "") {
+				t.Fatalf("rotation ready: %v %v", ready, err)
+			}
+			params.ExpectKey = &a.Key
+		}
+	})
+	t.Run("Should refuse disabled teams and missing tools before provisioning", func(t *testing.T) {
+		t.Parallel()
+		trees := &childHostTestTrees{}
+		env := newChildHostAPITestEnv(t, trees)
+		parent := childHostTestParent(t, env, store.DefaultProfileID)
+		ceiling := testChildCeiling(t, env, parent)
+		params := childHostWorktreeParams(t, env, parent)
+		ceiling.Swarm.Enabled = false
+		_, err := callChildHost(t, env, t.Context(), childTestExtension, "sessions/children/create", params)
+		assertChildHostCode(t, err, "instance_children_disabled")
+		ceiling.Swarm.Enabled = true
+		_, err = callChildHost(
+			t,
+			env,
+			t.Context(),
+			childTestExtension,
+			"sessions/annotate",
+			extensioncontract.SessionsAnnotateParams{
+				InvocationID:         params.InvocationID,
+				Annotation:           &params.Annotation,
+				RequireChildEligible: true,
+				RequiredChildTools:   []string{"missing"},
+			},
+		)
+		assertChildHostCode(t, err, "instance_child_tools_denied")
+		_, err = callChildHost(
+			t,
+			env,
+			t.Context(),
+			childTestExtension,
+			"sessions/children/create",
+			childHostTestParams(t, env, parent),
+		)
+		assertChildHostCode(t, err, "instance_child_needs_worktree")
+		assertNoHostTestChildWorktree(t, env, trees, params.Worktree)
+	})
+	t.Run("Should admit one last member and replay its receipt after the budget pause", testLastInstanceSlot)
+}
+
+func testChildCeiling(t *testing.T, env *hostAPITestEnv, parent string) *session.InstanceCeiling {
+	t.Helper()
+	instance, err := env.registry.Instances().Adopt(t.Context(), agentinstance.Instance{
+		ProfileID:         store.DefaultProfileID,
+		WorkspaceID:       env.workspaceID,
+		AgentName:         "coder",
+		PermissionCeiling: "{}",
+		CreatedByKind:     "human",
+	}, parent, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	main := &session.InstanceCeiling{InstanceID: instance.ID, Main: true, ActiveMain: true, ActiveMainID: parent,
+		Swarm: compozyconfig.AlwaysOnSwarmConfig{Enabled: true, MaxLiveMembers: 1},
+		Policy: store.SessionPermissionPolicy{
+			ToolsMode:          store.PermissionList,
+			Tools:              []string{"ext__swarm__read"},
+			WorkspacePathsMode: store.PermissionList,
+			WorkspacePaths:     []string{env.workspace.RootDir},
+			MCPServersMode:     store.PermissionList,
+		}}
+	env.sessions.SetInstanceCeilingReader(func(ctx context.Context, id, _ string) (*session.InstanceCeiling, error) {
+		if id == parent {
+			copy := *main
+			return &copy, nil
+		}
+		if id == "" {
+			return nil, nil
+		}
+		caller, err := env.registry.Instances().InstanceCaller(ctx, id)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && caller.InstanceID == "") {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		child := *main
+		child.Main, child.ActiveMain = false, false
+		return &child, nil
+	})
+	return main
+}
+
+func testLastInstanceSlot(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	trees := &childHostTestTrees{}
+	env := newChildHostAPITestEnv(t, trees)
+	parent := childHostTestParent(t, env, store.DefaultProfileID)
+	main := testChildCeiling(t, env, parent)
+	requests := []extensioncontract.SessionsChildCreateParams{
+		childHostWorktreeParams(t, env, parent),
+		childHostWorktreeParams(t, env, parent),
+	}
+	requests[1].Annotation.Name = "second"
+	requests[1].Worktree.ID, requests[1].Worktree.Name = "wt-second", "second"
+	requests[1].Worktree.Branch = "swarm/group/second"
+	type answer struct {
+		index  int
+		result any
+		err    error
+	}
+	results := make(chan answer, 2)
+	for i, params := range requests {
+		data, err := marshalParams(params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			result, err := env.handler.Handle(ctx, childTestExtension, "sessions/children/create", data)
+			results <- answer{i, result, err}
+		}()
+	}
+	win, lose := <-results, <-results
+	if win.err != nil {
+		win, lose = lose, win
+	}
+	if win.err != nil {
+		t.Fatal(win.err)
+	}
+	assertChildHostCode(t, lose.err, "instance_child_limit")
+	_, err := trees.service.Get(ctx, env.workspaceID, requests[lose.index].Worktree.ID)
+	if !errors.Is(err, worktree.ErrNotFound) {
+		t.Fatalf("refusal left a checkout: %v", err)
+	}
+	var created extensioncontract.SessionsChildCreateResult
+	decodeResult(t, win.result, &created)
+	rows := childHostTestRows(t, env)
+	if len(rows) != 1 || rows[0].SpendInstanceID != main.InstanceID || rows[0].InstanceID != "" {
+		t.Fatalf("unexpected child ownership: %+v", rows)
+	}
+	info, err := env.sessions.Status(ctx, created.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := info.Lineage.PermissionPolicy.Thaw()
+	if policy.ToolsMode != store.PermissionList || !slices.Equal(policy.Tools, main.Policy.Tools) ||
+		!policy.ConfinedToPaths() || len(policy.WorkspacePaths) != 2 || created.Worktree == nil ||
+		!slices.Contains(policy.WorkspacePaths, created.Worktree.Path) {
+		t.Fatalf("unexpected member policy: %+v", policy)
+	}
+	nested := childHostTestParams(t, env, created.SessionID)
+	nested.Annotation.Name = "nested"
+	_, err = callChildHost(t, env, ctx, childTestExtension, "sessions/children/create", nested)
+	assertChildHostCode(t, err, "instance_child_depth")
+	checkMemberBudget(t, env, main.InstanceID, created.SessionID)
+	_, err = callChildHost(t, env, ctx, childTestExtension, "sessions/children/create", requests[lose.index])
+	assertChildHostCode(t, err, childBudgetCode)
+	replay := mustCreateHostTestChild(t, env, ctx, requests[win.index])
+	if replay.Created || replay.SessionID != created.SessionID {
+		t.Fatalf("lost receipt: %+v", replay)
+	}
+}
+
+func checkMemberBudget(t *testing.T, env *hostAPITestEnv, id, member string) {
+	t.Helper()
+	ctx := t.Context()
+	repo := env.registry.Instances()
+	tokens := int64(100)
+	if err := repo.SetDailyBudgetLimits(ctx, id, agentinstance.DailyBudgetLimits{Tokens: &tokens}); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.sessions.CheckInstanceBudget(ctx, member); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	stats := store.TokenStatsUpdate{SessionID: member, AgentName: "coder", TurnID: "member-turn", TotalTokens: &tokens,
+		CostStatus: "unknown", CostSource: "none", Turns: 1, UpdatedAt: now}
+	daily := store.TokenUsageDailyUpdate{
+		ProfileID:   store.DefaultProfileID,
+		Day:         store.LocalDay(now),
+		AgentName:   "coder",
+		TotalTokens: &tokens,
+		CostStatus:  "unknown",
+		CostSource:  "none",
+		Turns:       1,
+		UpdatedAt:   now,
+	}
+	for _, want := range []bool{true, false} {
+		accepted, err := env.registry.RecordTokenUsageOnce(ctx, stats, daily)
+		if err != nil || accepted != want {
+			t.Fatalf("receipt accepted: %v %v", accepted, err)
+		}
+	}
+	usage, err := repo.ReadDailyBudgetUsage(ctx, id, now)
+	if err != nil || usage.Tokens != tokens {
+		t.Fatalf("usage: %+v %v", usage, err)
+	}
+	if err := env.sessions.CheckInstanceBudget(ctx, member); !errors.Is(err, store.ErrDailyBudgetTurnBlocked) {
+		t.Fatalf("next turn: %v", err)
+	}
 }

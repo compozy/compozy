@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -32,16 +33,23 @@ func (r *nativeToolHookRunner) PreCall(
 	if err != nil {
 		return call, allowed, err
 	}
+	safeInput := nativeHookInput(call)
 	payload, err := r.hooks.DispatchToolPreCall(ctx, hookspkg.ToolPreCallPayload{
 		PayloadBase: r.base(hookspkg.HookToolPreCall), SessionContext: sessionCtx,
 		TurnID:      call.TurnID,
-		ToolCallRef: nativeHookToolRef(&descriptor, &call, scope.RemoteCaller), ToolInput: call.Input,
+		ToolCallRef: nativeHookToolRef(&descriptor, &call, scope.RemoteCaller), ToolInput: safeInput,
 	})
 	if err != nil {
 		return call, allowed, err
 	}
 	if payload.ReadOnly != descriptor.ReadOnly {
 		return call, allowed, errors.New("native tool hook cannot change read-only classification")
+	}
+	if call.ToolID == toolspkg.ToolIDNativeAppAct {
+		if payload.ToolID != call.ToolID.String() || !bytes.Equal(payload.ToolInput, safeInput) {
+			return call, allowed, errors.New("A hook cannot change desktop app input.")
+		}
+		return call, allowed, nil
 	}
 	// Only native tools accept workspace binding. The dispatcher revalidates all patched inputs.
 	if call.ForwardComputer != "" || descriptor.Backend.Kind != toolspkg.BackendNativeGo {
@@ -83,18 +91,26 @@ func (r *nativeToolHookRunner) PostCall(
 	if err != nil {
 		return result, err
 	}
-	encoded, err := json.Marshal(result)
+	visible := result
+	private := strings.HasPrefix(call.ToolID.String(), nativeAppToolPrefix)
+	if private {
+		visible = toolspkg.ToolResult{Preview: result.Preview}
+	}
+	encoded, err := json.Marshal(visible)
 	if err != nil {
 		return result, err
 	}
 	payload, err := r.hooks.DispatchToolPostCall(ctx, hookspkg.ToolPostCallPayload{
 		PayloadBase: r.base(hookspkg.HookToolPostCall), SessionContext: sessionCtx,
 		TurnID:      call.TurnID,
-		ToolCallRef: nativeHookToolRef(&descriptor, &call, scope.RemoteCaller), ToolInput: call.Input,
+		ToolCallRef: nativeHookToolRef(&descriptor, &call, scope.RemoteCaller), ToolInput: nativeHookInput(call),
 		Title: result.Preview, ToolResult: encoded, ResultView: string(call.View),
 	})
 	if err != nil {
 		return result, err
+	}
+	if private {
+		return result, nil
 	}
 	var patched toolspkg.ToolResult
 	if err := json.Unmarshal(payload.ToolResult, &patched); err != nil {
@@ -129,7 +145,7 @@ func (r *nativeToolHookRunner) PostError(
 			&call,
 			scope.RemoteCaller,
 		),
-		ToolInput: call.Input,
+		ToolInput: nativeHookInput(call),
 		Error:     callErr.Error(),
 	})
 	if err != nil || payload.Error == callErr.Error() {
@@ -253,4 +269,22 @@ func nativeHookWorkspaceChanged(
 		}
 	}
 	return false
+}
+
+func nativeHookInput(call toolspkg.CallRequest) json.RawMessage {
+	if call.ToolID != toolspkg.ToolIDNativeAppAct {
+		return call.Input
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(call.Input, &fields) != nil {
+		return json.RawMessage("{}")
+	}
+	for _, key := range []string{nativeToolsTextKey, "key", "menu"} {
+		delete(fields, key)
+	}
+	data, err := json.Marshal(fields)
+	if err != nil {
+		return json.RawMessage("{}")
+	}
+	return data
 }

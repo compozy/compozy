@@ -146,7 +146,7 @@ func rejectedWake(err error, code string) (wakeSettlement, bool) {
 	case wakeRefusalHopLimit, "message_rate_limited", "session_not_active",
 		"session_archive_requires_stopped", wakeIdentityConflict:
 		return wakeSettlement{state: wakeRefused, reason: code}, true
-	case sessionInLater:
+	case sessionInLater, codeChildBudget:
 		return wakeSettlement{state: wakeHeld, reason: code}, true
 	case "session_stopped":
 		return wakeSettlement{state: wakeRefused, reason: wakeRefusalStopped}, true

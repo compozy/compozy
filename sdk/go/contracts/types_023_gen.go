@@ -4,6 +4,9 @@ package contracts
 
 import "time"
 
+// Scope identifies the visibility boundary of an automation resource.
+type Scope string
+
 type Section struct {
 	Title string `json:"title,omitempty"`
 	Rows  []Row  `json:"rows"`
@@ -253,10 +256,4 @@ type SessionFailurePayload struct {
 	ReasonCode      FailureReasonCode `json:"reason_code,omitempty"`
 	Summary         string            `json:"summary,omitempty"`
 	CrashBundlePath string            `json:"crash_bundle_path,omitempty"`
-}
-
-// SessionFirstMessagePayload is the first message of a side chat before its agent gets it.
-type SessionFirstMessagePayload struct {
-	Text        string                `json:"text,omitempty"`
-	Attachments []PromptAttachmentRef `json:"attachments,omitempty"`
 }

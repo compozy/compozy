@@ -3,6 +3,7 @@ package udsapi
 import (
 	"github.com/compozy/compozy/internal/api/core"
 	mcppkg "github.com/compozy/compozy/internal/mcp"
+	"github.com/compozy/compozy/internal/nativeapps"
 )
 
 type udsExtendedServices struct {
@@ -11,6 +12,7 @@ type udsExtendedServices struct {
 	hostedMCP        *mcppkg.HostedService
 	mcpHostAPI       mcppkg.HostAPIInvoker
 	windowManager    core.WindowManagerProvider
+	nativeApps       *nativeapps.Service
 	browser          core.BrowserService
 	browserLogins    core.BrowserLoginService
 	terminal         core.TerminalProvider
@@ -31,4 +33,8 @@ func WithTerminalProvider(provider core.TerminalProvider) Option {
 	return func(server *Server) {
 		server.terminal = provider
 	}
+}
+
+func WithNativeApps(service *nativeapps.Service) Option {
+	return func(s *Server) { s.nativeApps = service }
 }

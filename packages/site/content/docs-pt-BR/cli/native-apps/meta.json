@@ -1,0 +1,15 @@
+{
+    "title": "Native Apps",
+    "pages": [
+        "index",
+        "act",
+        "allow",
+        "list",
+        "open",
+        "revoke",
+        "snapshot",
+        "status",
+        "stop",
+        "windows"
+    ]
+}

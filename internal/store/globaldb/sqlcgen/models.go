@@ -2683,6 +2683,17 @@ type MonthlyBudgetState struct {
 	GlobalResumedAt sql.NullInt64 `json:"global_resumed_at"`
 }
 
+type NativeAppGrant struct {
+	ProfileID   string `json:"profile_id"`
+	WorkspaceID string `json:"workspace_id"`
+	AgentName   string `json:"agent_name"`
+	Platform    string `json:"platform"`
+	AppID       string `json:"app_id"`
+	DisplayName string `json:"display_name"`
+	Access      string `json:"access"`
+	CreatedAt   int64  `json:"created_at"`
+}
+
 type NotificationCursor struct {
 	ScopeKind       string         `json:"scope_kind"`
 	ProfileID       string         `json:"profile_id"`

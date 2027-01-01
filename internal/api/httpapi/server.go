@@ -323,6 +323,7 @@ func New(opts ...Option) (*Server, error) {
 	server.ensureEngine()
 	server.staticSource = staticSource.source
 	server.handlers = newHandlers(server.handlerConfig(staticSource.fs))
+	server.handlers.NativeApps = server.nativeApps
 	server.handlers.Browser = server.browser
 	server.handlers.BrowserLogins = server.browserLogins
 	ginutil.QuietDebug(func() {

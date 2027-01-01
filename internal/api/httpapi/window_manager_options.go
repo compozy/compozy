@@ -3,6 +3,7 @@ package httpapi
 import (
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/ingress"
+	"github.com/compozy/compozy/internal/nativeapps"
 	"github.com/compozy/compozy/internal/remotehost"
 )
 
@@ -10,6 +11,7 @@ type httpExtendedServices struct {
 	resources        core.ResourceService
 	extensions       ExtensionService
 	windowManager    core.WindowManagerProvider
+	nativeApps       *nativeapps.Service
 	browser          core.BrowserService
 	browserLogins    core.BrowserLoginService
 	terminal         core.TerminalProvider
@@ -35,4 +37,8 @@ func WithTerminalProvider(provider core.TerminalProvider) Option {
 	return func(server *Server) {
 		server.terminal = provider
 	}
+}
+
+func WithNativeApps(service *nativeapps.Service) Option {
+	return func(s *Server) { s.nativeApps = service }
 }

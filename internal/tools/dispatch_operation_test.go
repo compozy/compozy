@@ -274,3 +274,41 @@ func TestConfirmedOperationPostCallFailure(t *testing.T) {
 		})
 	}
 }
+
+func TestDesktopAppReceipts(t *testing.T) {
+	t.Parallel()
+	recorder := &operationRecorderProbe{}
+	operation := operationCall{
+		op:     operations.Operation{ID: "op", ToolID: ToolIDNativeAppAct.String()},
+		store:  recorder,
+		effect: true,
+	}
+	answer := ToolResult{Preview: "Desktop app act", Structured: json.RawMessage(`{"snapshot":{"value":"private"}}`)}
+	var saved []byte
+	confirm := func(_ context.Context, receipt []byte) error {
+		saved = receipt
+		return nil
+	}
+	if err := confirmAutomationEffect(t.Context(), ToolIDNativeAppAct, confirm, answer); err != nil {
+		t.Fatal(err)
+	}
+	cached, err := operationResult(operations.Operation{Receipt: saved})
+	if err != nil || bytes.Contains(saved, []byte("private")) || string(cached.Structured) != `{"effect":"confirmed"}` {
+		t.Fatalf("unexpected automation receipt: %v", err)
+	}
+	operation.observeBackend(answer, nil)
+	result, err := operation.finish(t.Context(), answer, nil)
+	if err != nil || !bytes.Equal(result.Structured, answer.Structured) ||
+		bytes.Contains(recorder.receipt.Result, []byte("private")) {
+		t.Fatalf("unexpected desktop receipt or result: %v", err)
+	}
+	partial := ToolResult{
+		Structured: json.RawMessage(`{"effect_may_have_committed":true,"details":{"characters_sent":32}}`),
+	}
+	interruption := NewToolError("operator_active", ToolIDNativeAppAct, "interrupted", nil).WithPartialResult(partial)
+	operation.observeBackend(ToolResult{}, interruption)
+	_, err = operation.finish(t.Context(), ToolResult{}, interruption)
+	if !errors.Is(err, interruption) || recorder.receipt.State != operations.Uncertain {
+		t.Fatalf("interruption state = %s, error = %v", recorder.receipt.State, err)
+	}
+}
