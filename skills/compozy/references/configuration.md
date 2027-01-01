@@ -319,7 +319,8 @@ without moving existing paths or changing an accepted creation.
 `worktrees.clone_checkouts` (boolean, default `true`) lets each new worktree share unchanged files with an
 existing checkout. It applies live to later creations only. Set it to `false` for a full Git checkout. Use
 the user or workspace scope. Creation reads the profile scopes only for a session that arrives from
-another computer and for a fork of that session. Read `references/worktrees.md` for conditions and the log event.
+another computer and for a fork of that session. Read
+`references/worktrees-shared-files.md` for conditions and the log event.
 
 `worktrees.clone_child_checkouts` is the older name, with the same effect on every worktree. A saved file can
 keep it, without a removal release. `compozy config get|set|unset` and `compozy__config_get`,
