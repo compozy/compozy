@@ -157,7 +157,7 @@ func cmdPaletteInspectOutput(command contract.CmdPaletteCommand) outputBundle {
 				{Label: "ID", Value: string(command.ID)},
 				{Label: "Title", Value: humanPaletteTitle(&command)},
 				{Label: authoredContextSourceValue, Value: command.Source},
-				{Label: "Available", Value: humanBool(command.Available)},
+				{Label: cliAvailableValue, Value: humanBool(command.Available)},
 				{Label: "Reason", Value: humanPaletteReason(&command)},
 			})
 		},

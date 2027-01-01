@@ -90,11 +90,11 @@ func (h *BaseHandlers) createLocalSession(
 	req contract.CreateSessionRequest,
 	computerID remoteproto.ComputerID,
 	replay bool,
-) (result placementAttempt) {
+) placementAttempt {
 	parent, err := h.resolveCreateSessionParent(c, req)
 	if err != nil {
 		h.respondError(c, StatusForAgentIdentityError(err), err)
-		return
+		return placementAttempt{}
 	}
 	if h.SessionAcceptance == nil {
 		h.respondError(
@@ -102,12 +102,12 @@ func (h *BaseHandlers) createLocalSession(
 			http.StatusServiceUnavailable,
 			errors.New("api: asynchronous session acceptance is unavailable"),
 		)
-		return
+		return placementAttempt{}
 	}
 	mutationScope, err := h.resolveProfileMutationScope(c)
 	if err != nil {
 		h.respondProfileReadScopeError(c, err)
-		return
+		return placementAttempt{}
 	}
 	// The parent can come from the caller, so a repeat must have the same one.
 	req.ParentSessionID = parent.sessionID
@@ -127,7 +127,7 @@ func (h *BaseHandlers) createLocalSession(
 			return placementAttempt{refusal: hostExecutionOff}
 		}
 		h.admitLocalSessionCreation(c)
-		return
+		return placementAttempt{}
 	}
 	release, ok, refused := h.beginHostSession(c, &req)
 	if !ok {
@@ -135,11 +135,11 @@ func (h *BaseHandlers) createLocalSession(
 	}
 	defer release()
 	info, folderID = h.acceptLocalSession(c, req, parent, mutationScope)
-	if info != nil {
-		result.outcome = placementAccepted
-		h.respondCreatedSession(c, info, folderID, computerID)
+	if info == nil {
+		return placementAttempt{}
 	}
-	return
+	h.respondCreatedSession(c, info, folderID, computerID)
+	return placementAttempt{outcome: placementAccepted}
 }
 
 // acceptLocalSession creates the session of a checked request. It responds and returns nil when the
@@ -224,7 +224,7 @@ func (h *BaseHandlers) resolveCreateSessionWorktree(
 		return materializedSessionWorktree{}, err
 	}
 	var target materializedSessionWorktree
-	if req.Placed != nil && req.Placed.Reason != "named" {
+	if req.Placed != nil && req.Placed.Reason != placementNamed {
 		fetcher, ok := h.Worktrees.(interface {
 			PlacementBase(context.Context, string, string) (string, bool, error)
 		})

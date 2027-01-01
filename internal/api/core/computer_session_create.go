@@ -124,7 +124,10 @@ func (h *BaseHandlers) createPlacedRemoteSession(
 	if err != nil {
 		return unconfirmedSession(c, target.Name, req.IdempotencyKey)
 	}
-	defer closePlacementBody(response.Body)
+	defer func() {
+		drainErr := drainPlacementBody(response.Body)
+		recordPlacementCloseError(drainErr, response.Body.Close())
+	}()
 	reader := http.MaxBytesReader(nil, response.Body, maxComputerResponseBytes)
 	if response.StatusCode != http.StatusCreated {
 		var failure contract.ErrorPayload

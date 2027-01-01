@@ -33,6 +33,7 @@ const (
 	cliAppliedValue          = "Applied"
 	cliApplyRecordIDKey      = "apply_record_id"
 	cliAuthModeKey           = "auth_mode"
+	cliAvailableValue        = "Available"
 	cliPriorityValue         = "Priority"
 	cliCodeValue             = "Code"
 	cliCommandValue          = "Command"
