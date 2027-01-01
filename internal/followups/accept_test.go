@@ -270,7 +270,7 @@ func TestFollowUpEvidence(t *testing.T) {
 			t.Fatal("duplicate nudge")
 		}
 		later := now.Add(time.Hour)
-		snoozed, err := change(item, UpdateInput{State: "snoozed", SnoozedUntil: &later}, now)
+		snoozed, err := item.Change(UpdateInput{State: "snoozed", SnoozedUntil: &later}, now)
 		if err != nil || snoozed.Due(now) {
 			t.Fatal(err)
 		}
@@ -288,7 +288,7 @@ func TestFollowUpEvidence(t *testing.T) {
 			nudge {
 			t.Fatal(got)
 		}
-		next, err := change(item, UpdateInput{DueAt: &later}, now)
+		next, err := item.Change(UpdateInput{DueAt: &later}, now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -296,7 +296,7 @@ func TestFollowUpEvidence(t *testing.T) {
 			t.Fatal(got)
 		}
 		for _, state := range []string{"dismissed", "done"} {
-			_, err := change(i, UpdateInput{State: state, Agent: true}, now)
+			_, err := i.Change(UpdateInput{State: state, Agent: true}, now)
 			if !errors.Is(err, ErrForbidden) {
 				t.Fatal(err)
 			}
@@ -339,6 +339,15 @@ func TestExpectedAnswer(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should redact and bound the saved answer [UT-001]", func(t *testing.T) {
+		t.Parallel()
+		secret := "private-example-key"
+		text := "Authorization: Bearer " + secret + "\n" + strings.Repeat("á", 500)
+		got, _ := (Check{Item: item, Messages: []Proof{proof(t, "x", text)}}).Settle(at, nil)
+		if strings.Contains(got.AnswerText, secret) || got.AnswerText == "" || len(got.AnswerText) > 500 {
+			t.Fatal(got.AnswerText)
+		}
+	})
 	t.Run("Should keep the last decision in message order [UT-001]", func(t *testing.T) {
 		t.Parallel()
 		yes, no, ack := proof(t, "a", "Approved"), proof(t, "b", "I withdraw my approval"), proof(t, "c", "Recebi")
@@ -367,6 +376,12 @@ func TestExpectedAnswer(t *testing.T) {
 			if (got.State == stateDone) != tc.done {
 				t.Fatal(got)
 			}
+		}
+		named := proof(t, "a", "Budget approved")
+		otherRefusal := proof(t, "b", "Contract not approved")
+		separate, _ := (Check{Item: item, Messages: []Proof{named, otherRefusal}}).Settle(at, []Item{item, other})
+		if separate.State != stateDone || separate.AnswerMessageID != "a" {
+			t.Fatal(separate)
 		}
 		protected := item
 		protected.NameRequiredUntil = &at
@@ -398,20 +413,46 @@ func TestExpectedAnswer(t *testing.T) {
 			t.Fatal(got)
 		}
 	})
+	t.Run("Should default unrecognized extraction values to reply [UT-001]", func(t *testing.T) {
+		t.Parallel()
+		turn := Turn{SessionID: "s", TurnID: "t", At: at, Operator: "I am waiting for Ana to approve the budget."}
+		for _, tc := range []struct{ input, want string }{{"", kindReply}, {"unknown", kindReply}, {Approval, Approval}} {
+			c := Candidate{Title: "Budget", Quote: turn.Operator, Kind: kindReply, Person: "Ana", Subject: "Budget",
+				Expects: tc.input, Owner: "third_party", Speaker: ownerPerson}
+			got, err := accept("instance", turn, c)
+			if err != nil || got.Expects != tc.want {
+				t.Fatalf("%+v: %v", got, err)
+			}
+		}
+	})
+	t.Run("Should keep an incomplete source as a reminder [UT-001]", func(t *testing.T) {
+		t.Parallel()
+		for _, mutate := range []func(*Item){
+			func(i *Item) { i.Person = " " }, func(i *Item) { i.SourceAccount = "" },
+			func(i *Item) { i.SourceRef, i.Subject = "", "" },
+		} {
+			reminder := item
+			mutate(&reminder)
+			got, nudge := (Check{Item: reminder, Messages: []Proof{proof(t, "x", "Approved")}}).Settle(at, nil)
+			if got.State != stateOpen || !nudge || got.Bound() {
+				t.Fatal(got)
+			}
+		}
+	})
 	t.Run("Should reserve closure and weaker rules for a person [UT-001]", func(t *testing.T) {
 		t.Parallel()
 		for _, input := range []UpdateInput{
 			{State: stateDone, Evidence: "approved"}, {State: stateDismissed}, {Expects: kindReply},
 			{Expects: ExpectedItem, DueAt: &at}, {Expects: kindReply, ClearDue: true},
 		} {
-			if _, err := change(item, input, at); err != nil {
+			if _, err := item.Change(input, at); err != nil {
 				t.Fatal(err)
 			}
 			input.Agent = true
 			for _, state := range []string{stateOpen, stateSnoozed} {
 				wait := item
 				wait.State = state
-				if _, err := change(wait, input, at); !errors.Is(err, ErrNeedsPerson) {
+				if _, err := wait.Change(input, at); !errors.Is(err, ErrNeedsPerson) {
 					t.Fatal(err)
 				}
 			}

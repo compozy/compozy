@@ -83,6 +83,12 @@ type AgentFollowUp struct {
 	LastCheckError     string         `json:"last_check_error"`
 	ClosedReason       string         `json:"closed_reason"`
 	ClosedAt           sql.NullInt64  `json:"closed_at"`
+	Expects            string         `json:"expects"`
+	AnswerMessageID    string         `json:"answer_message_id"`
+	AnswerText         string         `json:"answer_text"`
+	AnswerAt           sql.NullInt64  `json:"answer_at"`
+	AnswerVerdict      string         `json:"answer_verdict"`
+	NameRequiredUntil  sql.NullInt64  `json:"name_required_until"`
 }
 
 type AgentHeartbeatRevision struct {

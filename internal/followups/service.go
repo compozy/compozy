@@ -88,7 +88,7 @@ type Store interface {
 	ListFollowUps(context.Context, Filter) ([]Item, error)
 	GetFollowUp(context.Context, string) (Item, error)
 	InsertFollowUp(context.Context, Item) (Item, bool, error)
-	ChangeFollowUp(context.Context, Item, Item) (Item, error)
+	ChangeFollowUp(context.Context, UpdateInput, time.Time) (Item, error)
 }
 
 type Service struct {
@@ -175,27 +175,23 @@ func (s *Service) insert(ctx context.Context, item Item) (Item, error) {
 }
 
 func (s *Service) Update(ctx context.Context, in UpdateInput) (Item, error) {
-	before, err := s.GetByID(ctx, in.ID)
-	if err != nil {
-		return Item{}, err
+	if in.ID == "" || in.InstanceID == "" {
+		return Item{}, ErrInvalid
 	}
-	if in.InstanceID == "" || before.InstanceID != in.InstanceID {
-		return Item{}, ErrNotFound
-	}
-	item, err := change(before, in, s.Now())
-	if err != nil {
-		return Item{}, err
-	}
-	saved, err := s.store.ChangeFollowUp(ctx, before, item)
+	saved, err := s.store.ChangeFollowUp(ctx, in, s.Now())
 	if err == nil && s.Changed != nil {
 		s.Changed(ctx, saved)
 	}
 	return saved, err
 }
 
-func validateChange(state string, in UpdateInput) error {
-	if state != stateOpen && state != stateSnoozed {
+func (item Item) validateChange(in UpdateInput) error {
+	if item.State != stateOpen && item.State != stateSnoozed {
 		return ErrConflict
+	}
+	if in.Agent && item.Expects == Approval &&
+		(in.State == stateDone || in.State == stateDismissed || in.Expects != "" && in.Expects != Approval) {
+		return ErrNeedsPerson
 	}
 	if in.Agent && in.State == stateDone && strings.TrimSpace(in.Evidence) == "" {
 		return ErrEvidenceRequired
@@ -209,12 +205,8 @@ func validateChange(state string, in UpdateInput) error {
 	return nil
 }
 
-func change(item Item, in UpdateInput, now time.Time) (Item, error) {
-	if in.Agent && item.Expects == Approval && (item.State == stateOpen || item.State == stateSnoozed) &&
-		(in.State == stateDone || in.State == stateDismissed || in.Expects != "" && in.Expects != Approval) {
-		return Item{}, ErrNeedsPerson
-	}
-	if err := validateChange(item.State, in); err != nil {
+func (item Item) Change(in UpdateInput, now time.Time) (Item, error) {
+	if err := item.validateChange(in); err != nil {
 		return Item{}, err
 	}
 	if in.Expects != "" && in.Expects != item.Expects {
@@ -225,41 +217,51 @@ func change(item Item, in UpdateInput, now time.Time) (Item, error) {
 		item.AnswerMessageID, item.AnswerAt, item.AnswerText, item.AnswerVerdict = "", nil, "", ""
 	}
 	if in.DueAt != nil || in.ClearDue {
-		if in.State != "" && in.State != stateOpen {
-			return Item{}, ErrInvalid
-		}
-		if _, err := time.LoadLocation(in.Timezone); err != nil {
-			return Item{}, ErrInvalid
-		}
-		item.DueAt, item.DueDateOnly = in.DueAt, in.DueAt != nil && in.DueDateOnly
-		item.Timezone = namedTimezone(in.Timezone)
-		item.State, item.SnoozedUntil = stateOpen, nil
-		item.DeadlineGeneration++
-	} else {
-		switch in.State {
-		case "":
-			if in.Expects == "" {
-				return Item{}, ErrInvalid
-			}
-		case stateDone, stateDismissed:
-			item.State, item.ClosedAt, item.ClosedReason, item.SnoozedUntil = in.State, &now, strings.TrimSpace(
-				in.Evidence,
-			), nil
-		case stateSnoozed:
-			if in.SnoozedUntil == nil || !in.SnoozedUntil.After(now) {
-				return Item{}, ErrInvalid
-			}
-			item.State, item.SnoozedUntil = stateSnoozed, in.SnoozedUntil
-			item.DeadlineGeneration++
-		case stateOpen:
-			if item.State != stateSnoozed {
-				return Item{}, ErrConflict
-			}
-			item.State, item.SnoozedUntil = stateOpen, nil
-		default:
-			return Item{}, ErrInvalid
-		}
+		return item.reschedule(in)
+	}
+	if in.State == "" && in.Expects == "" {
+		return Item{}, ErrInvalid
 	}
 	item.LastCheckError = ""
+	return item.transition(in, now)
+}
+
+func (item Item) reschedule(in UpdateInput) (Item, error) {
+	if in.State != "" && in.State != stateOpen {
+		return Item{}, ErrInvalid
+	}
+	if _, err := time.LoadLocation(in.Timezone); err != nil {
+		return Item{}, ErrInvalid
+	}
+	item.DueAt, item.DueDateOnly = in.DueAt, in.DueAt != nil && in.DueDateOnly
+	item.Timezone = namedTimezone(in.Timezone)
+	item.State, item.SnoozedUntil = stateOpen, nil
+	item.DeadlineGeneration++
+	item.LastCheckError = ""
+	return item, nil
+}
+
+func (item Item) transition(in UpdateInput, now time.Time) (Item, error) {
+	switch in.State {
+	case "":
+		return item, nil
+	case stateDone, stateDismissed:
+		item.State, item.ClosedAt, item.ClosedReason, item.SnoozedUntil = in.State, &now, strings.TrimSpace(
+			in.Evidence,
+		), nil
+	case stateSnoozed:
+		if in.SnoozedUntil == nil || !in.SnoozedUntil.After(now) {
+			return Item{}, ErrInvalid
+		}
+		item.State, item.SnoozedUntil = stateSnoozed, in.SnoozedUntil
+		item.DeadlineGeneration++
+	case stateOpen:
+		if item.State != stateSnoozed {
+			return Item{}, ErrConflict
+		}
+		item.State, item.SnoozedUntil = stateOpen, nil
+	default:
+		return Item{}, ErrInvalid
+	}
 	return item, nil
 }

@@ -15,7 +15,8 @@ func (i Item) Key() string {
 }
 func (i Item) Bound() bool {
 	return strings.TrimSpace(i.Person) != "" && strings.TrimSpace(i.SourceTool) != "" &&
-		strings.TrimSpace(i.SourceAccount) != "" && (strings.TrimSpace(i.SourceRef) != "" || strings.TrimSpace(i.Subject) != "")
+		strings.TrimSpace(i.SourceAccount) != "" &&
+		(strings.TrimSpace(i.SourceRef) != "" || strings.TrimSpace(i.Subject) != "")
 }
 func (i Item) Due(now time.Time) bool {
 	if i.State == stateSnoozed {
@@ -129,7 +130,8 @@ func (file attachment) matches(subject string) bool {
 
 func (i Item) ambiguousFile(file attachment, open []Item) bool {
 	for _, other := range open {
-		if other.ID == i.ID || other.InstanceID != i.InstanceID || (other.Kind != kindCommitment && other.Expects != ExpectedItem) ||
+		if other.ID == i.ID || other.InstanceID != i.InstanceID ||
+			(other.Kind != kindCommitment && other.Expects != ExpectedItem) ||
 			(other.State != stateOpen && other.State != stateSnoozed) {
 			continue
 		}
@@ -153,11 +155,9 @@ func (c Check) Settle(now time.Time, open []Item) (Item, bool) {
 		return i, false
 	}
 	i.State, i.SnoozedUntil = stateOpen, nil
-	if i.Bound() && c.Error == "" {
-		if i.applyAnswers(c.Messages, open) {
-			i.State, i.ClosedAt, i.ClosedReason = stateDone, &now, "message:"+i.AnswerMessageID
-			return i, false
-		}
+	if i.Bound() && c.Error == "" && i.applyAnswers(c.Messages, open) {
+		i.State, i.ClosedAt, i.ClosedReason = stateDone, &now, "message:"+i.AnswerMessageID
+		return i, false
 	}
 	if !snoozed && i.DueAt == nil || i.NudgedGeneration >= i.DeadlineGeneration {
 		return i, false

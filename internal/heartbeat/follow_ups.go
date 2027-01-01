@@ -7,7 +7,9 @@ import (
 
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/followups"
+	"github.com/compozy/compozy/internal/telemetry"
 	"github.com/compozy/compozy/internal/tools"
+	"go.opentelemetry.io/otel/metric"
 )
 
 type FollowUpToolCatalog interface {
@@ -196,4 +198,24 @@ func (s *CheckService) followUpChecks(
 		checks = append(checks, target.FollowUpReads.check(i, calls, out.ReadEvidence))
 	}
 	return checks
+}
+
+// Count new answers only after commit. A repeated read or a status change is not another answer.
+func recordFollowUpAnswers(ctx context.Context, checks []followups.Check, changed []followups.Item) {
+	if len(changed) == 0 {
+		return
+	}
+	counter, err := telemetry.Meter(telemetry.ScopeObserve).Int64Counter(telemetry.MetricFollowUpAnswers)
+	if err != nil || !counter.Enabled(ctx) {
+		return
+	}
+	previous := make(map[string]string, len(checks))
+	for _, c := range checks {
+		previous[c.Item.ID] = c.Item.AnswerMessageID
+	}
+	for _, item := range changed {
+		if item.AnswerMessageID != "" && item.AnswerMessageID != previous[item.ID] {
+			counter.Add(ctx, 1, metric.WithAttributes(telemetry.AttrOutcome.String(item.AnswerVerdict)))
+		}
+	}
 }

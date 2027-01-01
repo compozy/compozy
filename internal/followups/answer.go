@@ -112,11 +112,21 @@ func (i *Item) applyAnswers(messages []Proof, open []Item) bool {
 }
 
 var (
-	replyHeader      = regexp.MustCompile(`(?i)^(?:on .+ wrote:|em .+ escreveu:|(?:from|de):\s+.+|[- ]+(?:original message|mensagem original)[- ]+)$`)
-	greeting         = regexp.MustCompile(`^(?:hi|hello|hey|good morning|good afternoon|good evening|oi|olá|ola|bom dia|boa tarde|boa noite)(?:[ ,.!\n]+|$)`)
-	thanks           = regexp.MustCompile(`(?:^|[, .!]+)(?:thanks|thank you|many thanks|obrigad[oa]|muito obrigad[oa]|valeu)$`)
-	refusal          = regexp.MustCompile(`(?:^|[ ,.!:])(?:no|not|never|reject(?:ed)?|declined|withdraw(?:n)?|revoke[dt]?|cancel(?:led)?|hold off|stop|don't|do not|não|nao|nunca|recusad[oa]|reprovad[oa]|rejeitad[oa]|retiro|revogo|cancelad[oa]|cancelo|suspendo|pare)(?:$|[ ,.!:])`)
-	approvalSentence = regexp.MustCompile(`^(?:yes,? |sim,? )?(?:approved(?: by me| on my end| as is)?|(?:i|we) approve(?: it| this)?|you have my approval|i give my approval|go ahead|please proceed|you can proceed|aprovad[oa](?: por mim| sem ressalvas)?|(?:eu )?aprovo(?: isso)?|aprovamos|minha aprovação|tem minha aprovação|pode seguir|pode prosseguir|autorizo)$`)
+	replyHeader = regexp.MustCompile(`(?i)^(?:on .+ wrote:|em .+ escreveu:|(?:from|de):\s+.+|` +
+		`[- ]+(?:original message|mensagem original)[- ]+)$`)
+	greeting = regexp.MustCompile(`^(?:hi|hello|hey|good morning|good afternoon|good evening|` +
+		`oi|olá|ola|bom dia|boa tarde|boa noite)(?:[ ,.!]+|$)`)
+	thanks  = regexp.MustCompile(`(?:^|[, .!]+)(?:thanks|thank you|many thanks|obrigad[oa]|muito obrigad[oa]|valeu)$`)
+	refusal = regexp.MustCompile(`(?:^|[ ,.!:])(?:no|not|never|reject(?:ed)?|declined|denied|withdraw(?:n)?|` +
+		`revoked?|cancel(?:led)?|hold off|stop|don't|do not|take it back|disregard|não|nao|nunca|` +
+		`recusad[oa]|reprovad[oa]|rejeitad[oa]|negad[oa]|retiro|revogo|revogad[oa]|cancelad[oa]|` +
+		`desconsidere|cancelo|suspendo|pare)(?:$|[ ,.!:])`)
+	condition = regexp.MustCompile(`(?:^|[ ,.:])(?:if|unless|provided|except|only|subject to|se|caso|` +
+		`desde que|somente|exceto|apenas)(?:$|[ ,.:])`)
+	approvalSentence = regexp.MustCompile(`^(?:yes,? |sim,? )?(?:(?:it's |it is )?approved(?: by me| on my end| as is)?|` +
+		`(?:i|we) approve(?: it| this)?|you have my approval|i give my approval|go ahead|please proceed|` +
+		`you can proceed|(?:está )?aprovad[oa](?: por mim| sem ressalvas)?|(?:eu )?aprovo(?: isso)?|` +
+		`aprovamos|(?:você )?tem minha aprovação|pode seguir|pode prosseguir|autorizo)$`)
 )
 
 func originalText(text string) string {
@@ -144,35 +154,83 @@ func (i Item) approvalVerdict(text string, at time.Time, open []Item) string {
 		return unclear
 	}
 	if refusal.MatchString(s) {
-		return refused
-	}
-	required := i.NameRequiredUntil != nil && at.UnixMilli() <= i.NameRequiredUntil.UnixMilli()
-	subject := strings.ToLower(strings.Join(strings.Fields(i.Subject), " "))
-	for _, other := range open {
-		if !i.ApprovalPeer(other) {
-			continue
-		}
-		if strings.EqualFold(strings.TrimSpace(other.Subject), subject) {
+		if i.refusesOther(s, open) {
 			return unclear
 		}
-		required = true
+		return refused
 	}
-	if !required && approvalSentence.MatchString(s) {
-		return accepted
-	}
-	if subject == "" {
+	if condition.MatchString(s) {
 		return unclear
 	}
-	const punctuation = " ,:.-!–—"
-	if rest, ok := strings.CutPrefix(s, subject); ok && strings.TrimLeft(rest, punctuation) != rest &&
-		approvalSentence.MatchString(strings.TrimLeft(rest, punctuation)) {
+	if i.approvedByName(s, open) {
 		return accepted
 	}
-	if rest, ok := strings.CutSuffix(s, subject); ok && strings.TrimRight(rest, punctuation) != rest {
-		rest = strings.TrimRight(rest, punctuation)
-		if approvalSentence.MatchString(rest) {
-			return accepted
+	if !approvalSentence.MatchString(s) || slices.ContainsFunc(open, i.ApprovalPeer) ||
+		i.NameRequiredUntil != nil && at.UnixMilli() <= i.NameRequiredUntil.UnixMilli() {
+		return unclear
+	}
+	return accepted
+}
+
+// Ignore a refusal only when a distinct subject introduces it explicitly.
+func (i Item) refusesOther(s string, open []Item) bool {
+	subject := normalizedSubject(i.Subject)
+	for _, peer := range open {
+		if !i.ApprovalPeer(peer) {
+			continue
+		}
+		name := normalizedSubject(peer.Subject)
+		if name == "" || name == subject {
+			continue
+		}
+		rest, ok := strings.CutPrefix(s, name)
+		if !ok || strings.TrimLeft(rest, " ,:-–—") == rest {
+			continue
+		}
+		switch strings.TrimLeft(rest, " ,:-–—") {
+		case "not approved", "rejected", "declined", "não aprovado", "não aprovada", "reprovado", "reprovada":
+			return true
 		}
 	}
-	return unclear
+	return false
+}
+
+func normalizedSubject(subject string) string {
+	return strings.ToLower(strings.Join(strings.Fields(subject), " "))
+}
+
+func (i Item) approvedByName(s string, open []Item) bool {
+	subject := normalizedSubject(i.Subject)
+	if subject == "" || !namedSentence(s, subject) {
+		return false
+	}
+	for _, other := range open {
+		if i.ApprovalPeer(other) && namedSentence(s, normalizedSubject(other.Subject)) {
+			return false
+		}
+	}
+	return true
+}
+
+func namedSentence(s, subject string) bool {
+	if subject == "" {
+		return false
+	}
+	const punctuation = " ,:.-!–—"
+	if rest, ok := strings.CutPrefix(s, subject); ok && strings.TrimLeft(rest, punctuation) != rest {
+		rest = strings.TrimLeft(rest, punctuation)
+		return approvalSentence.MatchString(strings.TrimPrefix(rest, "is "))
+	}
+	rest, ok := strings.CutSuffix(s, subject)
+	if !ok || strings.TrimRight(rest, punctuation) == rest {
+		return false
+	}
+	rest = strings.TrimRight(rest, punctuation)
+	for _, article := range []string{" the", " o", " a"} {
+		if prefix, ok := strings.CutSuffix(rest, article); ok {
+			return prefix == "i approve" || prefix == "we approve" || prefix == "aprovo" || prefix == "eu aprovo" ||
+				prefix == "aprovamos"
+		}
+	}
+	return approvalSentence.MatchString(rest)
 }
