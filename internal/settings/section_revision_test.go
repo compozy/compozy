@@ -711,6 +711,28 @@ func (f failingAutomationRuntimeProvider) AutomationRuntimeStatus(
 
 func TestAlwaysOnSettingsRevision(t *testing.T) {
 	t.Parallel()
+	t.Run("Should apply both Swarm settings to the active configuration", func(t *testing.T) {
+		t.Parallel()
+		svc := testSectionRevisionService(t, testHomePaths(t))
+		req := SectionRequest{Section: SectionAlwaysOn, Scope: ScopeUser}
+		before, err := svc.GetSection(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		patch := compozyconfig.AlwaysOnSwarmOverlay{Enabled: new(false), MaxLiveMembers: new(7)}
+		result, err := svc.ApplySection(
+			t.Context(),
+			SectionUpdateRequest{SectionRequest: req, ExpectedRevision: before.Revision,
+				AlwaysOn: &AlwaysOnPatch{Config: compozyconfig.AlwaysOnOverlay{Swarm: patch}}},
+		)
+		if err != nil || !result.Applied || result.RestartRequired {
+			t.Fatalf("live change: %+v %v", result, err)
+		}
+		active, err := svc.ActiveConfig(t.Context())
+		if err != nil || active.Agents.AlwaysOn.Swarm.Enabled || active.Agents.AlwaysOn.Swarm.MaxLiveMembers != 7 {
+			t.Fatalf("active team: %+v %v", active.Agents.AlwaysOn.Swarm, err)
+		}
+	})
 	t.Run("Should apply inspection live while a port change waits for restart", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

@@ -25,6 +25,8 @@ export const alwaysOnFixture: SettingsAlwaysOnSection = {
     max_active_instances: 10,
     max_proposals: 1,
     repeat_limit: 3,
+    swarm_enabled: true,
+    swarm_max_live_members: 4,
     rotation_threshold: 0.85,
     triage_timeout: "5m",
     unattended_turn_limit: 20,

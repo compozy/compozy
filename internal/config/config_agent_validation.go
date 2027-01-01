@@ -60,6 +60,9 @@ func (c AgentsConfig) Validate() error {
 	if !(c.AlwaysOn.RotationThreshold > 0 && c.AlwaysOn.RotationThreshold <= 1) {
 		return fmt.Errorf("agents.always_on.rotation_threshold must be greater than zero and at most one")
 	}
+	if n := c.AlwaysOn.Swarm.MaxLiveMembers; n < 1 || n > 16 {
+		return errors.New("agents.always_on.swarm.max_live_members must be between 1 and 16")
+	}
 	if c.AlwaysOn.UnattendedTurnLimit < 0 {
 		return fmt.Errorf("agents.always_on.unattended_turn_limit must be nonnegative")
 	}
