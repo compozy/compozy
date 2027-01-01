@@ -13,6 +13,7 @@ import (
 
 // AutomationConfig holds TOML-defined automation defaults, jobs, and triggers.
 type AutomationConfig struct {
+	Prechecks         AutomationPrechecks           `toml:"prechecks"`
 	Enabled           bool                          `toml:"enabled"`
 	Timezone          string                        `toml:"timezone,omitempty"`
 	MaxConcurrentJobs int                           `toml:"max_concurrent_jobs"`
@@ -67,6 +68,7 @@ type AutomationTrigger struct {
 }
 
 type automationOverlay struct {
+	Prechecks         *automationPrechecksOverlay    `toml:"prechecks"`
 	Enabled           *bool                          `toml:"enabled"`
 	Timezone          *string                        `toml:"timezone"`
 	MaxConcurrentJobs *int                           `toml:"max_concurrent_jobs"`
@@ -124,6 +126,11 @@ func (c AutomationConfig) Validate() error {
 func (c AutomationConfig) validateWithEnv(lookup envLookup) error {
 	if err := ValidateTimezone(configAutomationTimezonePath, c.Timezone); err != nil {
 		return err
+	}
+	if c.Prechecks != (AutomationPrechecks{}) {
+		if err := c.Prechecks.Validate(); err != nil {
+			return err
+		}
 	}
 	if c.MaxConcurrentJobs <= 0 {
 		return fmt.Errorf("automation.max_concurrent_jobs must be positive: %d", c.MaxConcurrentJobs)
@@ -323,6 +330,7 @@ func (o automationOverlay) Apply(dst *AutomationConfig) error {
 	if o.Timezone != nil {
 		dst.Timezone = *o.Timezone
 	}
+	o.Prechecks.apply(&dst.Prechecks)
 	if o.MaxConcurrentJobs != nil {
 		dst.MaxConcurrentJobs = *o.MaxConcurrentJobs
 	}

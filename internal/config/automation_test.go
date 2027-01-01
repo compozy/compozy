@@ -20,6 +20,11 @@ timezone = "UTC"
 max_concurrent_jobs = 7
 default_fire_limit = { max = 9, window = "30m" }
 
+[automation.prechecks]
+enabled = false
+max_concurrent = 2
+timeout = "1m"
+
 [automation.suggestions]
 pending_cap = 4
 
@@ -45,6 +50,13 @@ prompt = "Summarize {{ index .Data \"session_id\" }}"
 		t.Fatalf("Load() error = %v", err)
 	}
 
+	wantChecks := DefaultAutomationPrechecks()
+	wantChecks.Enabled = false
+	wantChecks.MaxConcurrent = 2
+	wantChecks.Timeout = "1m"
+	if cfg.Automation.Prechecks != wantChecks {
+		t.Fatalf("prechecks = %+v", cfg.Automation.Prechecks)
+	}
 	if got, want := cfg.Automation.Timezone, "UTC"; got != want {
 		t.Fatalf("Automation.Timezone = %q, want %q", got, want)
 	}
