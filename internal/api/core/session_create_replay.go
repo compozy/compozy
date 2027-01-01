@@ -32,9 +32,10 @@ func sessionCreateTTL(forwarded bool) time.Duration {
 var errSessionCreateKeyReused = errors.New("api: idempotency key belongs to another create request")
 
 type sessionCreateKey struct {
-	deviceID  remoteproto.DeviceID
-	profileID string
-	id        string
+	nativeSender string
+	deviceID     remoteproto.DeviceID
+	profileID    string
+	id           string
 }
 
 // sessionCreateReplay is one keyed create request. Its result is final when done closes.
@@ -150,23 +151,38 @@ func (h *BaseHandlers) claimSessionCreate(
 		key.deviceID = principal.DeviceID
 	}
 	ttl := sessionCreateTTL(forwarded && linked)
+	info, folder, settle, err := h.claimCreateResult(ctx, key, req, ttl, forwarded)
+	if errors.Is(err, errSessionCreateKeyReused) {
+		c.AbortWithStatusJSON(http.StatusConflict, contract.ErrorPayload{
+			Code:  deriveCodeIdempotencyConflict,
+			Error: "This idempotency key was already used for a different create request.",
+		})
+		return nil, placementUnbound
+	}
+	if err != nil {
+		h.respondError(c, StatusForSessionError(err), err)
+		return nil, placementUnconfirmed
+	}
+	if settle != nil {
+		return settle, placementUnbound
+	}
+	h.respondCreatedSession(c, info, folder, computerID)
+	return nil, placementAccepted
+}
+
+// claimCreateResult checks for a previous result before either transport consumes a reservation.
+func (h *BaseHandlers) claimCreateResult(
+	ctx context.Context, key sessionCreateKey, req contract.CreateSessionRequest, ttl time.Duration, refresh bool,
+) (*session.Info, string, func(*session.Info, string), error) {
 	for {
 		entry, owner, err := h.sessionCreates.claim(ctx, key, req, h.nowUTC())
-		if errors.Is(err, errSessionCreateKeyReused) {
-			c.AbortWithStatusJSON(http.StatusConflict, contract.ErrorPayload{
-				Code:  deriveCodeIdempotencyConflict,
-				Error: "This idempotency key was already used for a different create request.",
-			})
-			return nil, placementUnbound
-		}
 		if err != nil {
-			h.respondError(c, StatusForSessionError(err), err)
-			return nil, placementUnconfirmed
+			return nil, "", nil, err
 		}
 		if owner {
-			return func(info *session.Info, folderID string) {
+			return nil, "", func(info *session.Info, folderID string) {
 				h.sessionCreates.settle(key, info, folderID, h.nowUTC(), ttl)
-			}, placementUnbound
+			}, nil
 		}
 		info, err := h.Sessions.Status(ctx, entry.sessionID)
 		if errors.Is(err, session.ErrSessionNotFound) {
@@ -174,16 +190,14 @@ func (h *BaseHandlers) claimSessionCreate(
 			continue
 		}
 		if err != nil {
-			h.respondError(c, StatusForSessionError(err), err)
-			return nil, placementUnconfirmed
+			return nil, "", nil, err
 		}
-		if forwarded {
+		if refresh {
 			h.sessionCreates.mu.Lock()
 			entry.expiresAt = h.nowUTC().Add(ttl)
 			h.sessionCreates.mu.Unlock()
 		}
-		h.respondCreatedSession(c, info, entry.folderID, computerID)
-		return nil, placementAccepted
+		return info, entry.folderID, nil, nil
 	}
 }
 

@@ -21,3 +21,12 @@ Without a key, inspect existing sessions before another attempt. An invalid rese
 - Set weights on `/api/computers/local` or `/api/computers/{id}` with `load_balancing_weight`. Prefer is `100`, Normal is `50`, Less often is `25`, and Manual only is `0`.
 - Preview Auto with `POST /api/computers/placement`, using the draft workspace in `workspace` and its computer in `project_computer_id` if it belongs to a linked computer. With `computer` set to `auto`, `POST /api/sessions` selects the matching repository workspace again and returns the chosen `computer_id`. `no_eligible_computer` means the draft cannot be placed.
 - A computer with a live route remains eligible for Auto when an SSH service warning sets its display status to `needs_attention`.
+
+## Create a project session as an agent
+
+1. With Load balancing on, call `compozy__session_create` with the local project, agent and `computer: "auto"`.
+2. Read `session.placement` for the original reason and slot counts. Keep `_meta.computer_id` for later calls.
+3. On `session_create_unconfirmed`, repeat the same tool call ID within ten minutes. A restart on either computer ends replay.
+
+Auto skips computers outside your reach without asking for access. Folder limits keep work local.
+An existing computer named `auto` keeps that name as a selector until v0.10.0. Use the ID in the warning.

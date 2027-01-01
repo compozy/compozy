@@ -3619,3 +3619,134 @@ func TestApprovalDeclaration(t *testing.T) {
 		t.Fatal("The current declaration must match the held fields.")
 	}
 }
+
+func TestSessionComputerSelector(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, selector, want string
+		legacy               bool
+	}{
+		{"absent", "", "", false}, {"automatic", "auto", "auto", false}, {"local", "local", "local", false},
+		{"named", "studio", "cmp_studio", false}, {"legacy name", "auto", "cmp_studio", true},
+	} {
+		for _, id := range []ToolID{ToolIDSessionCreate, ToolIDSubagentDelegate} {
+			for _, wrapped := range []bool{false, true} {
+				t.Run(
+					fmt.Sprintf("Should bind %s for %s with wrapped=%t [UT-049]", tc.name, id, wrapped),
+					func(t *testing.T) {
+						t.Parallel()
+						d := validDispatchDescriptor()
+						d.ID, d.Backend.NativeName = id, strings.TrimPrefix(id.String(), "compozy__")
+						d.InputSchema = []byte(
+							`{"type":"object","properties":{"computer":{"type":"string"}},"additionalProperties":false}`,
+						)
+						d.ToolExecutionMetadata = &ToolExecutionMetadata{RemoteScope: remoteproto.ScopeSessions}
+						bridge := &recordingApprovalBridge{}
+						var hook, handler, reach string
+						read := func(req CallRequest) string {
+							t.Helper()
+							parsed, err := splitComputerInput(req)
+							if err != nil {
+								t.Fatal(err)
+							}
+							return parsed.ForwardComputer
+						}
+						hooks := &recordingHookRunner{
+							pre: func(_ context.Context, req CallRequest) (CallRequest, EffectiveToolDecision, error) {
+								hook = read(req)
+								return req, hookAllowedDecision(), nil
+							},
+						}
+						sends := 0
+						forwarder := recordingComputerForwarder{
+							resolve: func(req CallRequest) (remoteproto.ComputerID, error) {
+								if req.ForwardComputer != tc.selector {
+									t.Fatalf("unexpected name %q", req.ForwardComputer)
+								}
+								return remoteproto.ComputerID(tc.want), nil
+							},
+							authorize: func(req CallRequest) error { reach = read(req); return nil },
+							call: func(id remoteproto.ComputerID, req CallRequest) (ToolResult, error) {
+								sends++
+								if string(id) != tc.want || read(req) != "" {
+									t.Fatalf("remote call: %s %s", id, req.Input)
+								}
+								return ToolResult{Preview: "created"}, nil
+							},
+						}
+						handle := &registryTestHandle{
+							descriptor:   d,
+							availability: availableDispatchHandle(),
+							call: func(ctx context.Context, req CallRequest) (ToolResult, error) {
+								handler = read(req)
+								if req.ToolID == ToolIDSessionCreate && req.ForwardComputer != "" {
+									return SendSessionCreate(ctx, req, remoteproto.ComputerID(req.ForwardComputer))
+								}
+								return ToolResult{Preview: "local"}, nil
+							},
+						}
+						registry := mustDispatchRegistry(
+							t,
+							dispatchProviderWithHandle(d, handle),
+							WithComputerForwarder(forwarder),
+							WithHookRunner(hooks),
+							WithApprovalBridge(bridge),
+							WithPolicyEvaluator(staticPolicyEvaluator{decision: approvalRequiredDispatchDecision()}),
+						)
+						req := CallRequest{ToolID: d.ID, Input: json.RawMessage(`{}`)}
+						if tc.selector != "" {
+							req.Input = json.RawMessage(fmt.Sprintf(`{"computer":%q}`, tc.selector))
+						}
+						if wrapped {
+							req.ToolID = ToolIDToolCall
+							req.Input = json.RawMessage(fmt.Sprintf(`{"tool_id":%q,"arguments":%s}`, d.ID, req.Input))
+						}
+						result, err := registry.Call(t.Context(), Scope{SessionID: "source"}, req)
+						if err != nil || len(bridge.calls) != 1 || read(bridge.calls[0].req) != tc.want ||
+							hook != tc.want ||
+							handler != tc.want {
+							t.Fatalf("hook=%q handler=%q approvals=%d err=%v", hook, handler, len(bridge.calls), err)
+						}
+						if id == ToolIDSubagentDelegate && sends != 0 {
+							t.Fatalf("sent %d delegations before the source selected a route", sends)
+						}
+						if id == ToolIDSessionCreate && tc.want == "cmp_studio" &&
+							(reach != tc.want || sends != 1 || string(result.ComputerID) != tc.want) {
+							t.Fatalf("reach=%q sends=%d result=%+v", reach, sends, result)
+						}
+						if bytes.Contains(result.Metadata["warnings"], []byte("cmp_studio")) != tc.legacy {
+							t.Fatalf("warnings=%s", result.Metadata["warnings"])
+						}
+					},
+				)
+			}
+		}
+	}
+	t.Run("Should deny a pre-call hook that changes Auto to local [UT-049]", func(t *testing.T) {
+		t.Parallel()
+		d := validDispatchDescriptor()
+		d.ID, d.Backend.NativeName = ToolIDSessionCreate, "session_create"
+		d.InputSchema = []byte(
+			`{"type":"object","properties":{"computer":{"type":"string"}},"additionalProperties":false}`,
+		)
+		hooks := &recordingHookRunner{
+			pre: func(_ context.Context, req CallRequest) (CallRequest, EffectiveToolDecision, error) {
+				req.Input = json.RawMessage(`{"computer":"local"}`)
+				return req, hookAllowedDecision(), nil
+			},
+		}
+		handle := &registryTestHandle{descriptor: d, availability: availableDispatchHandle(),
+			call: func(context.Context, CallRequest) (ToolResult, error) {
+				t.Fatal("the hook changed the destination")
+				return ToolResult{}, nil
+			},
+		}
+		registry := mustDispatchRegistry(t, dispatchProviderWithHandle(d, handle), WithHookRunner(hooks))
+		_, err := registry.Call(t.Context(), Scope{SessionID: "source"}, CallRequest{
+			ToolID: d.ID, Input: json.RawMessage(`{"computer":"auto"}`),
+		})
+		if failure, ok := errors.AsType[*ToolError](err); !ok || failure.Code != ErrorCodeDenied {
+			t.Fatalf("unexpected hook result: %v", err)
+		}
+	})
+}

@@ -414,3 +414,26 @@ func TestPlacementProtocol(t *testing.T) {
 		}
 	})
 }
+
+func TestSubagentSetupAccess(t *testing.T) {
+	t.Parallel()
+	t.Run("Should exclude a remote setup script below Full access [UT-017]", func(t *testing.T) {
+		t.Parallel()
+		h := BaseHandlers{Computers: remoteComputerStub{roundTrip: func(r *http.Request) (*http.Response, error) {
+			body := `{"capabilities":["placement/1"]}`
+			if r.URL.Path == contract.HostCapacityPath {
+				body = `{"state":"available","has_setup_command":true,"workspace_id":"target"}`
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+		}}}
+		for _, full := range []bool{false, true} {
+			candidate := computers.PlacementCandidate{ComputerID: "peer"}
+			h.SubagentPlacementService(full).
+				Capacity(t.Context(), computers.PlacementRequest{RepositoryKey: "repo"}, &candidate)
+			if full && candidate.State != computers.Available ||
+				!full && candidate.State != "setup_requires_full_access" {
+				t.Fatalf("full=%t candidate=%+v", full, candidate)
+			}
+		}
+	})
+}

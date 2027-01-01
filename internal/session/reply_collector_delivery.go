@@ -308,7 +308,14 @@ func (s *replyWatchService) remoteWake(
 		ReplyTruncated:  r.Truncated,
 	}
 	if r.Interim {
-		w.InterimWait = "other work"
+		switch r.Outcome {
+		case store.PendingInteractionKindClarify:
+			w.InterimWait = "an answer"
+		case store.PendingInteractionKindPermission:
+			w.InterimWait = "an approval"
+		default:
+			w.InterimWait = "other work"
+		}
 	}
 	if r.Revision > 1 {
 		w.FollowUpAfter = 1

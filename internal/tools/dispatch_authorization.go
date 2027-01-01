@@ -35,14 +35,19 @@ func (r *RuntimeRegistry) AuthorizeHeldInput(
 		if err := r.resolveComputerCall(ctx, scope, d, &req); err != nil {
 			return ctx, err
 		}
-		if req.ForwardComputer != destination {
+		if sourceSelectsComputer(req.ToolID) {
+			bound, splitErr := splitComputerInput(req)
+			if splitErr != nil || bound.ForwardComputer != destination {
+				return ctx, ErrApprovalUnauthorized
+			}
+		} else if req.ForwardComputer != destination {
 			return ctx, ErrApprovalUnauthorized
 		}
 	}
 	if err := r.authorizeDispatchInput(ctx, scope, d, req); err != nil {
 		return ctx, err
 	}
-	if req.ForwardComputer != "" {
+	if req.ForwardComputer != "" && req.ToolID != ToolIDSubagentDelegate {
 		remote, err := r.computerForwarder.PrepareComputer(ctx, scope, d, req)
 		if err != nil {
 			return ctx, err

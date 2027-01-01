@@ -34,7 +34,7 @@ func (h *Host) setCustomName(name string) {
 // rename renames the linked computer at Cloud and then records the Cloud-normalized name locally.
 func (h *Host) rename(ctx context.Context, value string) error {
 	name, ok := remoteproto.NormalizeName(value)
-	if !ok {
+	if !ok || name == "auto" {
 		return errInvalidComputerName
 	}
 	h.linkMu.Lock()

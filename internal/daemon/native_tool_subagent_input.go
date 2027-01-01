@@ -44,6 +44,7 @@ type nativeSubagentHandoffInput struct {
 }
 
 type nativeSubagentDelegateInput struct {
+	Computer        string                      `json:"computer,omitempty"`
 	Files           []string                    `json:"files"`
 	ReturnFiles     []string                    `json:"return_files"`
 	PriorSubagentID string                      `json:"prior_subagent_id"`

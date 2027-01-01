@@ -11,6 +11,8 @@ import (
 	"github.com/compozy/compozy/internal/admission"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/computers"
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -23,6 +25,7 @@ type sessionCreateWorktreeInput struct {
 }
 
 type sessionCreateInput struct {
+	Computer    string                      `json:"computer,omitempty"`
 	Workspace   string                      `json:"workspace,omitempty"`
 	Agent       string                      `json:"agent"`
 	Name        string                      `json:"name,omitempty"`
@@ -52,16 +55,31 @@ func (n *daemonNativeTools) sessionCreate(
 	scope toolspkg.Scope,
 	req toolspkg.CallRequest,
 ) (toolspkg.ToolResult, error) {
+	if req.ForwardComputer != "" {
+		return toolspkg.SendSessionCreate(ctx, req, remoteproto.ComputerID(req.ForwardComputer))
+	}
+	var input sessionCreateInput
+	if err := decodeNativeInput(req, &input); err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	if input.Computer == computers.AutoPlacement {
+		return n.autoSessionCreate(ctx, scope, req, input)
+	}
+	if placement, ok := core.NativeSessionPlacementFrom(ctx); ok {
+		return n.placedSessionCreate(ctx, scope, req, input, placement)
+	}
+	return n.acceptNativeSession(ctx, scope, req, input, store.ComputerPlacement{}, nil)
+}
+
+func (n *daemonNativeTools) acceptNativeSession(ctx context.Context, scope toolspkg.Scope, req toolspkg.CallRequest,
+	input sessionCreateInput, placement store.ComputerPlacement, accepted func(*session.Info),
+) (toolspkg.ToolResult, error) {
 	if service := n.computersService(); service != nil && !service.LocalSettings().LocalRunAgents {
 		return toolspkg.ToolResult{}, nativeHTTPStatusToolError(
 			req.ToolID,
 			admission.ErrLocalExecutionDisabled,
 			http.StatusConflict,
 		)
-	}
-	var input sessionCreateInput
-	if err := decodeNativeInput(req, &input); err != nil {
-		return toolspkg.ToolResult{}, err
 	}
 	agent, err := requiredNativeString(req.ToolID, "agent", input.Agent)
 	if err != nil {
@@ -86,7 +104,13 @@ func (n *daemonNativeTools) sessionCreate(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	worktreeTarget, err := n.resolveNativeSessionWorktree(ctx, workspaceID, scope.ProfileID, input)
+	worktreeTarget, err := n.resolveNativeSessionWorktree(
+		ctx,
+		workspaceID,
+		scope.ProfileID,
+		input,
+		&placement,
+	)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
@@ -94,13 +118,14 @@ func (n *daemonNativeTools) sessionCreate(
 	// operator's resolved profile), so agent-created sessions stay in the
 	// caller's profile instead of falling back to default.
 	opts := session.CreateOpts{
-		Scope:     resolved.Scope,
-		ProfileID: scope.ProfileID,
-		AgentName: agent,
-		Name:      strings.TrimSpace(input.Name),
-		Workspace: workspaceID,
-		Worktree:  worktreeTarget.ID,
-		Type:      session.SessionTypeUser,
+		ComputerPlacement: placement,
+		Scope:             resolved.Scope,
+		ProfileID:         scope.ProfileID,
+		AgentName:         agent,
+		Name:              strings.TrimSpace(input.Name),
+		Workspace:         workspaceID,
+		Worktree:          worktreeTarget.ID,
+		Type:              session.SessionTypeUser,
 	}
 	opts.Creator, opts.Origin = creator, creator.Origin
 	if scope.RemoteCaller == nil && scope.SessionID != "" && scope.WorkspaceID == workspaceID {
@@ -114,9 +139,17 @@ func (n *daemonNativeTools) sessionCreate(
 		}
 		return toolspkg.ToolResult{}, failure
 	}
+	if accepted != nil {
+		accepted(info)
+	}
+	return n.nativeCreatedSessionResult(ctx, scope, req.View, info)
+}
+
+func (n *daemonNativeTools) nativeCreatedSessionResult(ctx context.Context, scope toolspkg.Scope,
+	view toolspkg.ResultView, info *session.Info) (toolspkg.ToolResult, error) {
 	payload := core.SessionPayloadFromInfo(info, n.deps.Config.Session.Spawn.MaxChildren)
 	payload.StartedBy = n.creatorViewer(scope).StartedBy(ctx, info.StartedBy)
-	return sessionRecordViews.result(req.View, payload)
+	return sessionRecordViews.result(view, payload)
 }
 
 const (
@@ -135,6 +168,7 @@ func (n *daemonNativeTools) resolveNativeSessionWorktree(
 	workspaceID string,
 	profileID string,
 	input sessionCreateInput,
+	placement *store.ComputerPlacement,
 ) (nativeSessionWorktreeTarget, error) {
 	ref := strings.TrimSpace(input.Worktree)
 	if ref != "" && input.NewWorktree != nil {
@@ -146,7 +180,21 @@ func (n *daemonNativeTools) resolveNativeSessionWorktree(
 	if n.deps.Worktrees == nil {
 		return nativeSessionWorktreeTarget{}, errors.New("daemon: worktree creation is unavailable")
 	}
+	if placement.Reason != "" {
+		fetcher, ok := n.deps.Worktrees.(interface {
+			PlacementBase(context.Context, string, string) (string, bool, error)
+		})
+		if !ok {
+			return nativeSessionWorktreeTarget{}, errors.New("daemon: automatic worktree creation is unavailable")
+		}
+		var err error
+		placement.StartingCommit, placement.FetchFailed, err = fetcher.PlacementBase(ctx, workspaceID, profileID)
+		if err != nil {
+			return nativeSessionWorktreeTarget{}, err
+		}
+	}
 	item, err := n.deps.Worktrees.CreateReady(ctx, workspaceID, worktree.CreateOptions{
+		BaseRef:   placement.StartingCommit,
 		ProfileID: profileID,
 		Name:      strings.TrimSpace(input.NewWorktree.Name),
 		Origin:    worktree.OriginManual,

@@ -133,6 +133,10 @@ func (n *daemonNativeTools) subagentDelegate(
 	if err := decodeNativeInput(req, &input); err != nil {
 		return subagentInputFailure(err)
 	}
+	if input.Computer != "" && input.Computer != "local" {
+		return toolspkg.ToolResult{}, toolspkg.NewToolError(toolspkg.ErrorCodeNotForwardable, req.ToolID,
+			"Subagents cannot run on another computer.", toolspkg.ErrToolDenied)
+	}
 	caller, err := n.subagentCaller(ctx, scope, req)
 	if err != nil {
 		return subagentFailure(err, "")

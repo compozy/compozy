@@ -22737,3 +22737,39 @@ func TestNativeRemoteMonitorAdmission(t *testing.T) {
 		)
 	}
 }
+
+func TestNativePlacementReach(t *testing.T) {
+	t.Parallel()
+	t.Run("Should skip denied computers before a probe without a reach request [UT-017]", func(t *testing.T) {
+		t.Parallel()
+		policy := &recordingNativeWorkspaceAccessPolicy{decision: workspaceaccess.Decision{PromptEligible: true}}
+		n := daemonNativeTools{deps: &daemonNativeToolsDeps{WorkspaceAccess: policy}}
+		scope := toolspkg.Scope{SessionID: "source", WorkspaceID: "project"}
+		candidates := func(context.Context, computers.PlacementRequest) ([]computers.PlacementCandidate, error) {
+			return []computers.PlacementCandidate{{ComputerID: "peer", Preference: 50}}, nil
+		}
+		calls := 0
+		service := computers.PlacementService{
+			Candidates: candidates,
+			Capacity: func(_ context.Context, _ computers.PlacementRequest, c *computers.PlacementCandidate) {
+				calls++
+				c.WorkspaceID, c.Limit = "peer-project", 1
+			},
+		}
+		request := computers.PlacementRequest{Reach: n.placementReach(t.Context(), scope, false)}
+		d, err := service.Preview(t.Context(), request)
+		if err == nil || calls != 0 || len(d.Candidates) != 1 || d.Candidates[0].State != "not_permitted" ||
+			policy.calls != 1 || policy.last.Target.ComputerID != "peer" || policy.last.Actor.SessionID != scope.SessionID {
+			t.Fatalf("denied preview=%+v err=%v probes=%d policy=%+v", d, err, calls, policy)
+		}
+		policy.decision = workspaceaccess.Decision{Allowed: true, Source: workspaceaccess.SourceSessionConsent}
+		d, err = service.Preview(t.Context(), request)
+		if err != nil || calls != 1 || d.Chosen.ComputerID != "peer" {
+			t.Fatalf("permitted preview=%+v err=%v", d, err)
+		}
+		confined := n.placementReach(t.Context(), scope, true)
+		if !confined(computers.LocalID) || confined("peer") {
+			t.Fatal("a folder limit did not keep work local")
+		}
+	})
+}

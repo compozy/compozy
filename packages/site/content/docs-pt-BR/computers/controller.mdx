@@ -164,3 +164,25 @@ Quando não há computador elegível no modo automático, a seleção retorna `4
 Use `compozy__computer_list` para listar os computadores do controlador e `compozy__computer_status` com `id` para consultar um deles. Gerencie entradas com `compozy__computer_add` ou `compozy__computer_remove`. A ferramenta `compozy__computer_rename` recebe `id` e `name`. Para este computador, use `local` como `id`. As ferramentas `compozy__account_device_list` e `compozy__account_device_rename` listam e renomeiam os dispositivos conectados à conta. Use `compozy__remote_status` e `compozy__account_status` para consultar o estado do acesso remoto e da conta nesta instalação.
 
 Uma ferramenta nativa com `remote_scope` aceita o nome ou o ID de um computador em `computer`. Chame `compozy__session_list` com `{"computer":"devbox"}` para listar as sessões em Usuário no destino. Para listar as sessões de um projeto, informe em `workspace` o nome ou ID do workspace naquele computador. O controlador aplica a política de ferramentas, os hooks e as aprovações da sessão de origem. O destino aplica as permissões do dispositivo e a política do operador. O resultado da ferramenta mantém o formato original e `_meta.computer_id` identifica o destino.
+
+#### Permita que um agente selecione o computador
+
+Ative o **Balanceamento de carga**. Chame `compozy__session_create` com o projeto no computador de origem.
+
+```json
+{ "workspace": "backend", "agent": "reviewer", "computer": "auto" }
+```
+
+O modo automático ignora computadores fora do alcance da sessão sem pedir acesso. Uma restrição de pastas mantém a sessão neste computador.
+Omita `computer` ou use `"local"` para criar a sessão aqui. Use o nome ou o ID para escolher um computador específico.
+
+Consulte `_meta.computer_id` e `session.placement`. O motivo e a ocupação das vagas descrevem a escolha original.
+O campo `from_computer_id` só aparece quando o destino verifica a identidade do computador de origem.
+Por dez minutos, o mesmo remetente e o mesmo ID da chamada retornam a mesma sessão. Reiniciar qualquer um dos daemons encerra essa garantia.
+
+Se um computador vinculado já tiver o nome exato `auto`, esse nome ainda seleciona o computador até a v0.10.0.
+Use o ID do aviso. Não é possível usar esse nome ao adicionar ou renomear um computador.
+
+Passe os IDs do computador e da sessão para `compozy__session_prompt` com `notify_on_complete: true`.
+Cada pergunta ou pedido de aprovação em aberto acorda o agente uma vez. O agente ainda recebe a resposta final.
+Confira a solicitação pendente nesse computador antes de responder com `compozy__session_clarify_answer` ou `compozy__session_approve`.
