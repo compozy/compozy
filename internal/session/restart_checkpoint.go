@@ -265,8 +265,8 @@ func (m *Manager) restartInterruptionHold(
 		if err != nil {
 			return true, false, err
 		}
-		if row != nil &&
-			(row.State == store.InterruptionClaimed || row.State == store.InterruptionClosed && row.Reason == restartSupersededReason) {
+		if row != nil && (row.State == store.InterruptionClaimed ||
+			row.State == store.InterruptionClosed && row.Reason == restartSupersededReason) {
 			return false, false, nil
 		}
 	}

@@ -96,11 +96,8 @@ func (m *Manager) projectRestartEvent(
 		if err != nil {
 			return err
 		}
-		for _, p := range pending {
-			if p.Kind == store.PendingInteractionKindClarify && (p.TurnID == "" || p.TurnID == cp.TurnID) {
-				u.State, u.QuestionID = store.InterruptionAsking, p.InteractionID
-				break
-			}
+		if questionID := restartBlockingQuestion(pending, cp.TurnID); questionID != "" {
+			u.State, u.QuestionID = store.InterruptionAsking, questionID
 		}
 	}
 	if err := repo.ProjectInterruption(ctx, u); err != nil {

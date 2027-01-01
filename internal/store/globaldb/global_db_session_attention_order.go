@@ -23,7 +23,8 @@ const sessionCatalogNameExpression = "compozy_unicode_lower(" + sessionCatalogDi
 func stoppedQuotaWaitSQL(owner string) string {
 	return `(CASE WHEN ` + owner + `state = 'stopped' THEN COALESCE((
  SELECT json_extract(q.quota_wait_json, '$.attempt') < ` + strconv.Itoa(store.SessionQuotaRefusalLimit) + `
- FROM session_input_queue q WHERE q.session_id = ` + owner + `id AND q.session_generation = ` + owner + `input_generation
+ FROM session_input_queue q WHERE q.session_id = ` + owner + `id
+ AND q.session_generation = ` + owner + `input_generation
  AND q.quota_wait_json IS NOT NULL AND q.status IN ('queued','dispatching')
  ORDER BY q.enqueued_at, q.id LIMIT 1), 0) ELSE 0 END)`
 }
