@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// InputRefKind is a daemon API value.
+type InputRefKind string
+
+// InputType is a daemon API value.
+type InputType string
+
 // InspectRequest is a daemon API value.
 type InspectRequest struct {
 	Protocol     string `json:"protocol"`
@@ -423,27 +429,4 @@ type LoginImportSource struct {
 type LoginImportSourceProfile struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
-}
-
-// LoginImportStatus is a daemon API value.
-type LoginImportStatus struct {
-	Supported            bool                      `json:"supported"`
-	Enabled              bool                      `json:"enabled"`
-	State                ImporterState             `json:"state"`
-	Source               string                    `json:"source"`
-	Sources              []LoginImportSource       `json:"sources"`
-	SourceProfile        *LoginImportSourceProfile `json:"source_profile,omitempty"`
-	KeepInSync           bool                      `json:"keep_in_sync"`
-	SiteCount            int                       `json:"site_count"`
-	KeptCount            int                       `json:"kept_count"`
-	LastSyncedAt         *time.Time                `json:"last_synced_at,omitempty"`
-	PausedReason         LoginPausedReason         `json:"paused_reason"`
-	AllSites             *bool                     `json:"all_sites,omitempty"`
-	Offer                bool                      `json:"offer"`
-	NeedsMacOSPrompt     bool                      `json:"needs_macos_prompt"`
-	UnsupportedReason    ErrorCode                 `json:"unsupported_reason,omitempty"`
-	WaitingDestinations  []LoginImportDestination  `json:"waiting_destinations"`
-	RemovingDestinations []LoginImportDestination  `json:"removing_destinations"`
-	FailedDestinations   []LoginImportDestination  `json:"failed_destinations"`
-	OperationID          string                    `json:"operation_id,omitempty"`
 }

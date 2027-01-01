@@ -42,7 +42,12 @@ func nativeAppOperations() []OperationSpec {
 		description := "Desktop app result"
 		if r.path == nativeapps.OpStatus {
 			description = "Each status.permissions item has a name and a granted flag. " +
-				"macOS reports accessibility, screen_recording and input_monitoring."
+				"macOS reports accessibility, screen_recording and input_monitoring. " +
+				"Only the operator can see active and stopped sessions."
+		}
+		if r.path == nativeapps.GrantsPath && r.method == http.MethodGet {
+			description = "Omit agent_name and workspace_id to list all permissions in the selected profile as the operator. " +
+				"Each agent can see only its own permissions."
 		}
 		ops = append(ops, OperationSpec{
 			AppAccess:   AppAccessDenied,

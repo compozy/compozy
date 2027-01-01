@@ -4,6 +4,14 @@ package client
 
 import "time"
 
+// SettingsAttentionPayload is a daemon API value.
+type SettingsAttentionPayload struct {
+	Toasts          bool     `json:"toasts"`
+	Sound           bool     `json:"sound"`
+	System          bool     `json:"system"`
+	MutedWorkspaces []string `json:"muted_workspaces"`
+}
+
 // SettingsAttentionResponse is a daemon API value.
 type SettingsAttentionResponse struct {
 	Section         SettingsSectionName        `json:"section"`
@@ -434,13 +442,4 @@ type SettingsMCPAuthConfigPayload struct {
 	ClientID        string   `json:"client_id,omitempty"`
 	ClientSecretRef string   `json:"client_secret_ref,omitempty"`
 	Scopes          []string `json:"scopes,omitempty"`
-}
-
-// SettingsMCPAuthConfigViewPayload is a daemon API value.
-type SettingsMCPAuthConfigViewPayload struct {
-	Registration           string   `json:"registration,omitempty"`
-	IssuerURL              string   `json:"issuer_url,omitempty"`
-	ClientID               string   `json:"client_id,omitempty"`
-	ClientSecretConfigured bool     `json:"client_secret_configured"`
-	Scopes                 []string `json:"scopes,omitempty"`
 }

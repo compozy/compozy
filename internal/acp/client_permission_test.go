@@ -1868,9 +1868,11 @@ func TestFirstTaskPermissions(t *testing.T) {
 				t.Fatalf("%s: %v", req.ToolID, err)
 			}
 		}
-		p.firstTask = &FirstTaskScope{}
-		if _, err := read("tracked.md"); !errors.Is(err, ErrPermissionDenied) {
-			t.Fatalf("pasted input read: %v", err)
+		p.firstTask = &FirstTaskScope{Paths: []string{}}
+		for _, path := range []string{"tracked.md", filepath.Join(root, "tracked.md"), "../tracked.md"} {
+			if _, err := read(path); !errors.Is(err, ErrPermissionDenied) {
+				t.Fatalf("pasted input read %q: %v", path, err)
+			}
 		}
 		p.firstTask = scope
 		if err := os.Remove(filepath.Join(root, "tracked.md")); err != nil {

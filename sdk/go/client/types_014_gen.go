@@ -317,6 +317,8 @@ type Grant struct {
 	DisplayName string `json:"display_name"`
 	Access      string `json:"access,omitempty"`
 	Refusal     string `json:"refusal,omitempty"`
+	AgentName   string `json:"agent_name"`
+	WorkspaceID string `json:"workspace_id"`
 	CreatedAt   int64  `json:"created_at"`
 }
 
@@ -440,10 +442,4 @@ type HeartbeatFrontmatterPreferencesPayload struct {
 type HeartbeatHistoryResponse struct {
 	Revisions  []HeartbeatRevisionPayload `json:"revisions"`
 	NextCursor string                     `json:"next_cursor,omitempty"`
-}
-
-// HeartbeatMutationResponse is a daemon API value.
-type HeartbeatMutationResponse struct {
-	Heartbeat HeartbeatPolicyPayload   `json:"heartbeat"`
-	Revision  HeartbeatRevisionPayload `json:"revision"`
 }

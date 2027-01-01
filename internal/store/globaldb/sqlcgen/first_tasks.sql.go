@@ -67,8 +67,11 @@ func (q *Queries) FindFirstTask(ctx context.Context, arg FindFirstTaskParams) (F
 }
 
 const finishFirstTask = `-- name: FinishFirstTask :execrows
-UPDATE first_task_runs SET state = ?, result = ?, failure_code = ?, finished_at = ?
-WHERE id = ? AND profile_id = ? AND workspace_id = ? AND state = 'running'
+UPDATE first_task_runs
+SET state = ?1, result = ?2, failure_code = ?3,
+    finished_at = ?4
+WHERE id = ?5 AND profile_id = ?6
+  AND workspace_id IS ?7 AND state = 'running'
 `
 
 type FinishFirstTaskParams struct {
@@ -78,7 +81,7 @@ type FinishFirstTaskParams struct {
 	FinishedAt  sql.NullString `json:"finished_at"`
 	ID          string         `json:"id"`
 	ProfileID   string         `json:"profile_id"`
-	WorkspaceID string         `json:"workspace_id"`
+	WorkspaceID sql.NullString `json:"workspace_id"`
 }
 
 func (q *Queries) FinishFirstTask(ctx context.Context, arg FinishFirstTaskParams) (int64, error) {
@@ -98,13 +101,14 @@ func (q *Queries) FinishFirstTask(ctx context.Context, arg FinishFirstTaskParams
 }
 
 const getFirstTask = `-- name: GetFirstTask :one
-SELECT id, profile_id, workspace_id, task_id, state, provider, model, reads_json, result, failure_code, idempotency_key, created_at, finished_at FROM first_task_runs WHERE profile_id = ? AND workspace_id = ? AND id = ?
+SELECT id, profile_id, workspace_id, task_id, state, provider, model, reads_json, result, failure_code, idempotency_key, created_at, finished_at FROM first_task_runs
+WHERE profile_id = ?1 AND workspace_id IS ?2 AND id = ?3
 `
 
 type GetFirstTaskParams struct {
-	ProfileID   string `json:"profile_id"`
-	WorkspaceID string `json:"workspace_id"`
-	ID          string `json:"id"`
+	ProfileID   string         `json:"profile_id"`
+	WorkspaceID sql.NullString `json:"workspace_id"`
+	ID          string         `json:"id"`
 }
 
 func (q *Queries) GetFirstTask(ctx context.Context, arg GetFirstTaskParams) (FirstTaskRun, error) {
@@ -130,20 +134,21 @@ func (q *Queries) GetFirstTask(ctx context.Context, arg GetFirstTaskParams) (Fir
 
 const insertFirstTask = `-- name: InsertFirstTask :execrows
 INSERT INTO first_task_runs (id, profile_id, workspace_id, task_id, state, provider, model, reads_json, idempotency_key, created_at)
-VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?, ?)
+VALUES (?1, ?2, ?3, ?4, 'running',
+        ?5, ?6, ?7, ?8, ?9)
 ON CONFLICT DO NOTHING
 `
 
 type InsertFirstTaskParams struct {
-	ID             string `json:"id"`
-	ProfileID      string `json:"profile_id"`
-	WorkspaceID    string `json:"workspace_id"`
-	TaskID         string `json:"task_id"`
-	Provider       string `json:"provider"`
-	Model          string `json:"model"`
-	ReadsJson      string `json:"reads_json"`
-	IdempotencyKey string `json:"idempotency_key"`
-	CreatedAt      string `json:"created_at"`
+	ID             string         `json:"id"`
+	ProfileID      string         `json:"profile_id"`
+	WorkspaceID    sql.NullString `json:"workspace_id"`
+	TaskID         string         `json:"task_id"`
+	Provider       string         `json:"provider"`
+	Model          string         `json:"model"`
+	ReadsJson      string         `json:"reads_json"`
+	IdempotencyKey string         `json:"idempotency_key"`
+	CreatedAt      string         `json:"created_at"`
 }
 
 func (q *Queries) InsertFirstTask(ctx context.Context, arg InsertFirstTaskParams) (int64, error) {

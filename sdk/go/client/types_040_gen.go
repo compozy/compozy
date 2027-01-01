@@ -4,6 +4,41 @@ package client
 
 import "time"
 
+// TabLife is a daemon API value.
+type TabLife struct {
+	TabID string `json:"tab_id"`
+	Life  int64  `json:"life"`
+}
+
+// TabLoadError is a daemon API value.
+type TabLoadError struct {
+	Certificate *CertificateDetails `json:"certificate,omitempty"`
+	Code        string              `json:"code"`
+	URL         string              `json:"url"`
+	RetryURL    string              `json:"retry_url,omitempty"`
+}
+
+// TabOrigin is a daemon API value.
+type TabOrigin struct {
+	CreatorKind ActorKind `json:"creator_kind"`
+	CreatorID   string    `json:"creator_id,omitempty"`
+	SessionID   string    `json:"session_id,omitempty"`
+	Background  bool      `json:"background"`
+}
+
+// TabPage is a daemon API value.
+type TabPage struct {
+	WindowClose   bool          `json:"window_close,omitempty"`
+	Awake         int           `json:"awake"`
+	AgentsActive  int           `json:"agents_active"`
+	Audible       int           `json:"audible"`
+	Catalog       CatalogCursor `json:"catalog"`
+	Total         int           `json:"total"`
+	PendingLogins int           `json:"pending_logins"`
+	Tabs          []TabSnapshot `json:"tabs"`
+	NextCursor    string        `json:"next_cursor"`
+}
+
 // TabSnapshot is a daemon API value.
 type TabSnapshot struct {
 	WaitingForServer    *ServerWait   `json:"waiting_for_server,omitempty"`
@@ -399,50 +434,4 @@ type TerminalRemoteOwnerPayload struct {
 	AgentName    string `json:"agent_name,omitempty"`
 	SessionID    string `json:"session_id,omitempty"`
 	Title        string `json:"title,omitempty"`
-}
-
-// TerminalResolvedInputRequest is a daemon API value.
-type TerminalResolvedInputRequest struct {
-	ID          string                         `json:"id"`
-	TerminalID  TerminalID                     `json:"terminal_id"`
-	WorkspaceID string                         `json:"workspace_id,omitempty"`
-	ProfileID   string                         `json:"profile_id"`
-	ProfileName string                         `json:"profile_name"`
-	Requester   TerminalInputActorPayload      `json:"requester"`
-	Outcome     TerminalInputResolutionOutcome `json:"outcome"`
-	ResolvedBy  TerminalInputActorPayload      `json:"resolved_by"`
-	Reason      string                         `json:"reason,omitempty"`
-	Redacted    bool                           `json:"redacted"`
-	Length      int                            `json:"length"`
-	RequestedAt time.Time                      `json:"requested_at"`
-	ResolvedAt  time.Time                      `json:"resolved_at"`
-}
-
-// TerminalResponse is a daemon API value.
-type TerminalResponse struct {
-	Terminal TerminalInfoPayload `json:"terminal"`
-}
-
-// TerminalRunPayload is a daemon API value.
-type TerminalRunPayload struct {
-	SessionID  string `json:"session_id"`
-	RunID      string `json:"run_id"`
-	Generation int64  `json:"generation"`
-}
-
-// TerminalSequence is a daemon API value.
-type TerminalSequence string
-
-// TerminalSignal is a daemon API value.
-type TerminalSignal string
-
-// TerminalSignalRequest is a daemon API value.
-type TerminalSignalRequest struct {
-	Signal TerminalSignal `json:"signal"`
-}
-
-// TerminalSpillPayload is a daemon API value.
-type TerminalSpillPayload struct {
-	ArtifactID string `json:"artifact_id"`
-	Bytes      int64  `json:"bytes"`
 }

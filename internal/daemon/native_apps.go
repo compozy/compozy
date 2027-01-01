@@ -15,6 +15,41 @@ import (
 
 const nativeAppToolPrefix = "compozy__native_app_"
 
+const nativeAppActivityLabel = "desktop app activity"
+
+func attachNativeAppActivity(ctx context.Context, state *bootState, cleanup *bootCleanup) {
+	apps := state.nativeApps
+	manager, ok := state.sessions.(interface {
+		sessionCatalogChangePublisher
+		SetPromptRunObserver(func(string, string, bool))
+	})
+	if apps == nil || !ok {
+		return
+	}
+	workerCtx, cancel := context.WithCancel(ctx)
+	worker := newOwnedWorkerGroup(func() {
+		cancel()
+		manager.SetPromptRunObserver(nil)
+		apps.SetActivityObserver(nil)
+	})
+	state.runtimeWorkers.nativeAppActivity = worker
+	cleanup.add(func(cleanupCtx context.Context) error {
+		return stopOwnedWorker(cleanupCtx, nativeAppActivityLabel, worker)
+	})
+	manager.SetPromptRunObserver(apps.PromptRunChanged)
+	apps.SetActivityObserver(func(id string) {
+		// The service holds its lock. Read the session and publish outside that lock.
+		complete, ok := worker.Begin()
+		if !ok {
+			return
+		}
+		go func() {
+			defer complete()
+			manager.PublishSessionCatalogChanged(workerCtx, id)
+		}()
+	})
+}
+
 type nativeAppSessionObserver struct{ apps *nativeapps.Service }
 
 func (nativeAppSessionObserver) OnSessionCreated(context.Context, *session.Session) {}

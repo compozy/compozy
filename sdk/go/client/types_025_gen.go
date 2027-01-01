@@ -4,6 +4,18 @@ package client
 
 import "time"
 
+// ProposalRef is a daemon API value.
+type ProposalRef struct {
+	ReportID      string `json:"report_id"`
+	ProposalIndex int    `json:"proposal_index"`
+}
+
+// ProtocolRange is a daemon API value.
+type ProtocolRange struct {
+	Min int `json:"min"`
+	Max int `json:"max"`
+}
+
 // ProvenancePayload is a daemon API value.
 type ProvenancePayload struct {
 	Slug                   string                    `json:"slug,omitempty"`
@@ -423,27 +435,4 @@ type ProviderUsageTraySignal struct {
 	ResetsAt    *time.Time `json:"resets_at"`
 	Severity    string     `json:"severity"`
 	Stale       bool       `json:"stale"`
-}
-
-// ProviderUsageWindow is a daemon API value.
-type ProviderUsageWindow struct {
-	ID              string               `json:"id"`
-	Label           string               `json:"label"`
-	Kind            string               `json:"kind"`
-	DurationSeconds *int64               `json:"duration_seconds"`
-	UsedPercent     *float64             `json:"used_percent"`
-	Used            *ProviderUsageAmount `json:"used"`
-	Limit           *ProviderUsageAmount `json:"limit"`
-	ResetsAt        *time.Time           `json:"resets_at"`
-	ResetText       string               `json:"reset_text"`
-}
-
-// PullRequestState is a daemon API value.
-type PullRequestState string
-
-// PushError is a daemon API value.
-type PushError struct {
-	Code    string    `json:"code"`
-	Message string    `json:"message"`
-	At      time.Time `json:"at"`
 }

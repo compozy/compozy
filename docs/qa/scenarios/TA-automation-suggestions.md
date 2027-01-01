@@ -39,6 +39,8 @@ Forensic evidence contract (SD-006) — each item cites timestamp, exact command
 3. Verify `person_only: true`. Attempt acceptance from an agent. Expect refusal and no job.
 4. Change the schedule as the operator and accept once. Verify exactly one job with the edited schedule.
 5. Try a failed, canceled and interrupted run. Verify that none can create a suggestion.
+6. Complete a text task with `--workspace @user`. Run `compozy first-task routine <run-id> --workspace @user` twice.
+7. Expect one pending global suggestion in that profile. Check that it requests fresh text and contains no pasted text.
 
 ## Missing project folder
 

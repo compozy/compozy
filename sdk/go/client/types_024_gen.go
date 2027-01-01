@@ -7,6 +7,26 @@ import (
 	"time"
 )
 
+// PatchLocalComputerRequest is a daemon API value.
+type PatchLocalComputerRequest struct {
+	RunAgents           *bool `json:"run_agents,omitempty"`
+	LoadBalancing       *bool `json:"load_balancing,omitempty"`
+	LoadBalancingWeight *int  `json:"load_balancing_weight,omitempty"`
+}
+
+// PatchLoopRequest is a daemon API value.
+type PatchLoopRequest struct {
+	ExpectedVersion *int                   `json:"expected_version,omitzero"`
+	Definition      LoopDefinitionDocument `json:"definition"`
+}
+
+// PatchOp is a daemon API value.
+type PatchOp struct {
+	Op    string          `json:"op"`
+	Path  string          `json:"path"`
+	Value json.RawMessage `json:"value,omitempty"`
+}
+
 // PendingInteractionPayload is a daemon API value.
 type PendingInteractionPayload struct {
 	Agent              string               `json:"agent,omitempty"`
@@ -427,16 +447,4 @@ type ProposalKind struct {
 	PickRate   float64    `json:"pick_rate"`
 	HeldUntil  *time.Time `json:"held_until,omitempty"`
 	ReleasedAt *time.Time `json:"released_at,omitempty"`
-}
-
-// ProposalRef is a daemon API value.
-type ProposalRef struct {
-	ReportID      string `json:"report_id"`
-	ProposalIndex int    `json:"proposal_index"`
-}
-
-// ProtocolRange is a daemon API value.
-type ProtocolRange struct {
-	Min int `json:"min"`
-	Max int `json:"max"`
 }

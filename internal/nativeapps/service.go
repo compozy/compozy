@@ -25,14 +25,17 @@ type Service struct {
 	queue     chan struct{}
 	refusals  atomic.Uint64
 
-	mu         sync.Mutex
-	driver     Driver
-	generation chan struct{}
-	epoch      uint64
-	lastInput  time.Time
-	active     *Activity
-	runs       map[string]desktopRun
-	latest     *target
+	mu            sync.Mutex
+	driver        Driver
+	generation    chan struct{}
+	epoch         uint64
+	lastInput     time.Time
+	active        *Activity
+	activityUntil time.Time
+	activityTimer *time.Timer
+	notify        func(string)
+	runs          map[string]desktopRun
+	latest        *target
 }
 
 type target struct {
@@ -72,6 +75,7 @@ func (s *Service) Attach(d Driver) func() {
 }
 func (s *Service) invalidateLocked() {
 	s.epoch++
+	s.clearActivityLocked()
 	s.latest = nil
 	close(s.generation)
 	s.generation = make(chan struct{})
@@ -81,6 +85,7 @@ func (s *Service) PhysicalInput() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.lastInput = time.Now()
+	s.refreshActivityLocked()
 	// Keep only the fingerprint for an exact person-approved call. Normal input must match the new epoch.
 	s.epoch++
 	close(s.generation)
@@ -125,19 +130,25 @@ func (s *Service) Status(ctx context.Context, a Scope) Status {
 		State:    s.stateLocked(a),
 		Refusals: s.refusals.Load(),
 	}
-	if a.Operator {
-		status.Active = s.active
-	}
 	s.mu.Unlock()
-	if status.State != stateReady {
-		return status
+	if status.State == stateReady {
+		s.readDriverStatus(ctx, d, a.Operator, &status)
 	}
+	if a.Operator && !a.Remote {
+		s.mu.Lock()
+		s.operatorStatusLocked(a.ProfileID, &status)
+		s.mu.Unlock()
+	}
+	return status
+}
+
+func (s *Service) readDriverStatus(ctx context.Context, d Driver, operator bool, status *Status) {
 	ctx, cancel := context.WithTimeout(ctx, s.config().ActionTimeout)
 	defer cancel()
 	reply, err := d.Exchange(ctx, Command{Op: OpStatus, QuietMS: s.config().OperatorQuiet.Milliseconds()})
 	if err != nil || reply.Status == nil {
 		status.State = stateDriverStopped
-		return status
+		return
 	}
 	info := reply.Status
 	switch info.State {
@@ -147,7 +158,7 @@ func (s *Service) Status(ctx context.Context, a Scope) Status {
 		status.State = stateDriverStopped
 	}
 	status.Permissions = info.Permissions
-	if a.Operator {
+	if operator {
 		status.Apps = info.Apps
 		for i := range status.Apps {
 			app := &status.Apps[i]
@@ -157,7 +168,6 @@ func (s *Service) Status(ctx context.Context, a Scope) Status {
 			}
 		}
 	}
-	return status
 }
 
 func isWrite(op string) bool { return op == OpAct || op == OpOpen }
@@ -201,7 +211,9 @@ func (s *Service) authorizeLocked(ctx context.Context, a Scope, op string, in In
 		}
 	}
 	if run, used := s.runs[a.SessionID]; op != OpList && !a.Operator && (!used || run.id != a.RunID) {
-		s.runs[a.SessionID] = desktopRun{id: a.RunID}
+		s.retireLocked(a.SessionID, false)
+		s.runs[a.SessionID] = desktopRun{id: a.RunID, profileID: a.ProfileID,
+			owner: StoppedRun{SessionID: a.SessionID, WorkspaceID: a.WorkspaceID, AgentName: a.AgentName}}
 	}
 	return apps, nil
 }
@@ -219,7 +231,7 @@ func (s *Service) validateLocked(a Scope, op string, in Input) error {
 	if op != OpList && op != OpWindows && op != OpSnapshot && !isWrite(op) {
 		return Denied()
 	}
-	if a.Operator && op != OpWindows && op != OpList {
+	if a.Operator && op != OpList && (op != OpWindows || a.AgentName == "") {
 		return Denied()
 	}
 	if op == OpAct && !validText(in) {
@@ -280,7 +292,7 @@ func (s *Service) Execute(ctx context.Context, a Scope, op string, in Input) (Re
 	result, err := d.Exchange(ctx, cmd)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.active = nil
+	s.finishActivityLocked(a)
 	if err != nil && isWrite(op) {
 		s.stopLocked()
 	}
@@ -331,13 +343,8 @@ func (s *Service) prepare(
 	}
 	if isWrite(op) {
 		s.latest = nil
-		s.active = &Activity{AgentName: a.AgentName, AppID: in.AppID}
-		for _, app := range apps {
-			if app.AppID == in.AppID {
-				s.active.DisplayName = app.DisplayName
-			}
-		}
 	}
+	s.beginActivityLocked(a, op, in, apps)
 	deadline, _ := ctx.Deadline()
 	return Command{
 		ApprovedEpoch: approvedEpoch,

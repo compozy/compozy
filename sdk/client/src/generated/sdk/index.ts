@@ -3771,6 +3771,7 @@ export type {
   NativeAppStopData,
   NativeAppStopError,
   NativeAppStopErrors,
+  NativeAppStoppedRun,
   NativeAppStopResponse,
   NativeAppStopResponses,
   NativeAppTicket,
