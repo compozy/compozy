@@ -3,10 +3,10 @@
 INSERT INTO session_restart_notes(session_id, restart_id, items_json, state, updated_at)
 SELECT t.session_id, '', json_object('terminals', json_group_array(json_object(
     'kind', 'terminal', 'id', t.terminal_id, 'run', t.run,
-    'monitors', (SELECT json_group_array(m.id) FROM session_monitors m
+    'monitors', json((SELECT json_group_array(m.id) FROM session_monitors m
         WHERE m.session_id = t.session_id AND m.workspace_id = t.workspace_id AND m.profile_id = t.profile_id
         AND m.computer_id = '' AND m.kind = 'terminal' AND m.terminal_id = t.terminal_id AND m.terminal_run = t.run
-        AND (m.status = 'active' OR (m.status = 'delivering' AND m.reason = 'daemon_restarted')))
+        AND (m.status = 'active' OR (m.status = 'delivering' AND m.reason = 'daemon_restarted'))))
 ))), 'pending', sqlc.arg(stamp)
 FROM terminal_records t JOIN sessions s ON s.id = t.session_id AND s.profile_id = t.profile_id AND s.workspace_id = t.workspace_id
 WHERE t.state IN ('launching','live') AND t.owner_kind = 'session' AND t.owner_ref = t.session_id
