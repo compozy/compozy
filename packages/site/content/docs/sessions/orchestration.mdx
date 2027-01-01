@@ -64,6 +64,8 @@ Agents use `compozy__session_prompt` to address another session. Supply `session
 receiver a full turn, so send at milestones instead of streaming status updates.
 Outside an instance lineage, inspect a stopped receiver's stop reason and omit `mode` to deliberately
 reopen it. An explicit `queue`, `steer`, or `interrupt` returns `session_not_promptable` while it is stopped.
+Only an operator can use `queue` to replace an open interruption after a daemon stop.
+This exception does not apply when a person stops one session or the message targets a specific turn.
 Instance messages can instead be queued or held; that disposition alone does not confirm runtime recovery.
 A prompt refused during boot with `daemon_starting` and `retryable: true` can be retried after readiness
 with the same IDs.

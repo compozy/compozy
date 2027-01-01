@@ -116,7 +116,7 @@ func (m *Manager) submitTargetedPrompt(
 			return result, true, err
 		}
 	}
-	if err := m.prepareInterruptionInput(ctx, &preparation.request); err != nil {
+	if err := m.prepareInterruptionInput(ctx, &preparation.request, preparation.mode); err != nil {
 		return SendPromptResult{}, true, err
 	}
 	if m.needsPromptAdmission(&preparation.request) {
