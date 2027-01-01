@@ -56,6 +56,7 @@ var expectedCompozyReferences = []string{
 	"references/loops.md",
 	"references/native-tools-always-on.md",
 	"references/native-tools-cases.md",
+	"references/native-tools-check-ins.md",
 	"references/native-tools-desktop.md",
 	"references/native-tools-discovery.md",
 	"references/native-tools-management.md",
