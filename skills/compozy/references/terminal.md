@@ -382,17 +382,16 @@ Read the previous output with its run number while the new process runs.
 
 ### Automatic starts
 
-Set `restartable: true` on `compozy__terminal_exec` only for a server or watcher that is safe to start again.
-Never mark a migration, deployment, build or test.
-Use `"ready": {"port": 5173}` for a TCP server or `"ready": {"pattern": "Watching"}` for a watcher.
-Use credential references with `env`. Do not include secrets in arguments, environment values or readiness patterns.
-A restartable command cannot receive a credential through stdin.
+In `compozy__terminal_exec`, set `restartable: true` only for safe servers or watchers.
+Never mark migrations, deployments, builds or tests.
+Optionally set `ready.port` or `ready.pattern`.
+Use `env` references. Never use inline secrets or stdin credentials.
 
-Read `relaunch.state` before you act. Wait during `pending` or `starting`.
-For `unconfirmed`, inspect the running command. Do not start a second copy.
-For `stopped`, read `relaunch.reason`. Never stop another process to release a port.
-Only the operator can change the mark on an existing terminal.
-Automatic starts do not create a model turn or request new approval.
+Check `relaunch.state`. Wait during `pending` or `starting`.
+For `unconfirmed`, inspect the process. Never start a copy.
+For `stopped`, read `relaunch.reason`. Never kill another process.
+Only operators can change a mark.
+No model turn or approval prompt follows.
 
 ## Journal And Recording
 
