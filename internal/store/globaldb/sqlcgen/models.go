@@ -30,6 +30,35 @@ type AgentAlwaysAsk struct {
 	CreatedAt  int64  `json:"created_at"`
 }
 
+type AgentDelivery struct {
+	DedupeKey string `json:"dedupe_key"`
+	Kind      string `json:"kind"`
+	Title     string `json:"title"`
+	Ref       string `json:"ref"`
+	Digest    string `json:"digest"`
+	FirstAt   string `json:"first_at"`
+	LastAt    string `json:"last_at"`
+}
+
+type AgentDeliverySource struct {
+	DeliveryID   string `json:"delivery_id"`
+	ProfileID    string `json:"profile_id"`
+	WorkspaceID  string `json:"workspace_id"`
+	AgentName    string `json:"agent_name"`
+	SourceAgent  string `json:"source_agent"`
+	SessionID    string `json:"session_id"`
+	SessionTitle string `json:"session_title"`
+	TurnID       string `json:"turn_id"`
+	Title        string `json:"title"`
+	Proof        string `json:"proof"`
+	ForgeAccount string `json:"forge_account"`
+	RepoKey      string `json:"repo_key"`
+	Branch       string `json:"branch"`
+	PrNumber     int64  `json:"pr_number"`
+	CheckoutRoot string `json:"checkout_root"`
+	At           string `json:"at"`
+}
+
 type AgentExtractionCursor struct {
 	InstanceID string `json:"instance_id"`
 	Extractor  string `json:"extractor"`

@@ -202,6 +202,7 @@ func (g *WorktreeRepo) SavePullRequest(ctx context.Context, entry worktree.PullR
 	if err != nil {
 		return fmt.Errorf("store: save pull request: %w", err)
 	}
+	g.projectDeliveryLinks(ctx, entry.Key)
 	g.recordCasePullRequest(ctx, entry.Key)
 	return nil
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -15,8 +16,10 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/agentoutput"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/credential"
+	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/listcursor"
 	"github.com/compozy/compozy/internal/mobilepush"
 	"github.com/compozy/compozy/internal/session"
@@ -8323,5 +8326,218 @@ func TestSessionBlockerAcknowledgement(t *testing.T) {
 			band != 3 {
 			t.Fatalf("rank %d band %d: %v", rank, band, err)
 		}
+	})
+}
+
+// IT-028. A visible source owns the proof, title, time and session count.
+func TestAgentDeliverySources(t *testing.T) {
+	t.Parallel()
+	t.Run("Should group numbered links after access filtering and retain deleted sessions", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		ctx := t.Context()
+		left := registerWorkspaceForGlobalTests(t, db, "left", filepath.Join(t.TempDir(), "left"))
+		right := registerWorkspaceForGlobalTests(t, db, "right", filepath.Join(t.TempDir(), "right"))
+		now := time.Date(2027, 1, 3, 12, 0, 0, 0, time.UTC)
+		const repo = "github.com/example/repo"
+		for _, w := range []string{left, right} {
+			id := "session-" + w
+			info := sessionInfoForWorkspaceStateIndexTest(id, w, globalDBSessionStateStopped, now)
+			if err := db.RegisterSession(ctx, &info); err != nil {
+				t.Fatal(err)
+			}
+			link := store.SessionWorkLink{
+				SessionID:   id,
+				WorkspaceID: w,
+				Repository:  repo,
+				Branch:      "main",
+				PRNumber:    42,
+				Provenance:  "agent",
+			}
+			if err := db.SaveSessionWorkLink(ctx, link, false); err != nil {
+				t.Fatal(err)
+			}
+			link.Branch, link.PRNumber = "other", 0
+			if err := db.SaveSessionWorkLink(ctx, link, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		entry := worktreepkg.PullRequestEntry{
+			Key: worktreepkg.PullRequestKey{WorkspaceID: right, RepoKey: repo, Branch: "main"}, LookupState: "ok",
+			Facts: &worktreepkg.ForgeStatus{Title: "Private title", PRNumber: new(42), PRState: new("open"),
+				PRURL: "https://github.com/example/repo/pull/42", FetchedAt: &now},
+		}
+		if err := db.Worktrees.SavePullRequest(ctx, entry); err != nil {
+			t.Fatal(err)
+		}
+		list := func(ids ...string) agentoutput.Page {
+			t.Helper()
+			page, err := db.Instances().ListAgentDeliveries(ctx, agentoutput.Query{
+				Agent: "coder", ProfileID: store.DefaultProfileID, WorkspaceIDs: ids})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return page
+		}
+		all := list(left, right)
+		if all.Total != 1 || all.Confirmed != 1 || len(all.Items) != 1 || all.Items[0].SessionCount != 2 ||
+			all.Items[0].ID != "pr:"+repo+"#42" || all.Items[0].PRState != "open" || len(all.Items[0].Sources) != 2 {
+			t.Fatal(all)
+		}
+		visible := list(left)
+		if visible.Declared != 1 || len(visible.Items) != 1 || visible.Items[0].SessionCount != 1 ||
+			len(visible.Items[0].Sources) != 1 || visible.Items[0].PRState != "" ||
+			strings.Contains(visible.Items[0].Title, "Private") {
+			t.Fatal(visible)
+		}
+		// Reuse of this branch does not replace the numbered link.
+		entry.Key.OriginOnly = true
+		entry.Facts.PRNumber = new(43)
+		entry.Facts.PRURL = "https://github.com/example/repo/pull/43"
+		if err := db.Worktrees.SavePullRequest(ctx, entry); err != nil {
+			t.Fatal(err)
+		}
+		if kept := list(right); kept.Total != 1 || kept.Items[0].ID != "pr:"+repo+"#42" || kept.Items[0].PRState != "" {
+			t.Fatal(kept)
+		}
+		if err := db.DeleteSession(ctx, "session-"+right); err != nil {
+			t.Fatal(err)
+		}
+		page := list(right)
+		if len(page.Items) != 1 || !page.Items[0].Sources[0].SessionDeleted ||
+			page.Items[0].Sources[0].SessionID != "" {
+			t.Fatal(page)
+		}
+		if err := db.DeleteWorkspace(ctx, right); err != nil {
+			t.Fatal(err)
+		}
+		if got := list(left, right); got.Total != 1 || got.Confirmed != 0 || got.Items[0].SessionCount != 1 {
+			t.Fatal(got)
+		}
+		if err := db.DeleteSession(ctx, "session-"+left); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.DeleteWorkspace(ctx, left); err != nil {
+			t.Fatal(err)
+		}
+		var n int
+		if err := db.DB().QueryRowContext(ctx, "SELECT count(*) FROM agent_deliveries").Scan(&n); err != nil || n != 0 {
+			t.Fatal(n, err)
+		}
+	})
+}
+
+func TestAgentDeliveryFiles(t *testing.T) {
+	t.Parallel()
+	t.Run("Should credit the root agent and retain the file state and child source", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		dir, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		workspace := registerWorkspaceForGlobalTests(t, db, "reports", dir)
+		now := time.Now().UTC()
+		root := sessionInfoForWorkspaceStateIndexTest("root", workspace, globalDBSessionStateStopped, now)
+		child := sessionInfoForWorkspaceStateIndexTest("child", workspace, globalDBSessionStateStopped, now)
+		child.AgentName = "writer"
+		child.Lineage = &store.SessionLineage{
+			Kind: store.LineageKindSpawn, RootSessionID: root.ID, ParentSessionID: root.ID, SpawnDepth: 1,
+		}
+		if err := db.RegisterSession(ctx, &root); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.RegisterSession(ctx, &child); err != nil {
+			t.Fatal(err)
+		}
+		const path = "report.md"
+		write := func(text string) {
+			t.Helper()
+			if err := os.WriteFile(filepath.Join(dir, path), []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		write("first")
+		digest, err := fileutil.DeliveryDigest(ctx, dir, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pos := agentoutput.Position{SessionID: child.ID, Sequence: 42}
+		files := []agentoutput.File{{Path: path, Digest: digest, Proof: agentoutput.Proven}}
+		if err := db.SaveDeliveryFiles(ctx, pos, "turn", dir, now, files); err != nil {
+			t.Fatal(err)
+		}
+		positions, err := db.DeliveryPositions(ctx, child.ID, "")
+		if err != nil || len(positions) != 1 || positions[0].Sequence != pos.Sequence || positions[0].Since.IsZero() {
+			t.Fatal(positions, err)
+		}
+		assertFile := func(state string) {
+			t.Helper()
+			page, err := db.Instances().ListAgentDeliveries(ctx, agentoutput.Query{
+				ProfileID: root.ProfileID, WorkspaceIDs: []string{workspace}, Agent: root.AgentName, Kind: "report",
+			})
+			if err != nil || page.Total != 1 || len(page.Items) != 1 || page.Items[0].FileState != state ||
+				len(page.Items[0].Sources) != 1 || page.Items[0].Sources[0].Agent != child.AgentName ||
+				page.Items[0].Sources[0].TurnID != "turn" {
+				t.Fatal(state, page, err)
+			}
+		}
+		assertFile("unchanged")
+		write("second")
+		assertFile("changed")
+		if err := os.Remove(filepath.Join(dir, path)); err != nil {
+			t.Fatal(err)
+		}
+		assertFile("missing")
+	})
+}
+
+func TestAgentDeliveryUpgrade(t *testing.T) {
+	t.Parallel()
+	t.Run("Should migrate existing numbered pull requests once without historical files", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		prefix, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00295_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := globalMigrationTestContext(t)
+		_, err = prefix.ExecContext(ctx, `INSERT INTO workspaces(id,root_dir,name,created_at,updated_at)
+    VALUES ('p','/project','project','2026-01-01','2026-01-01');
+    INSERT INTO sessions(id,profile_id,agent_name,workspace_id,state,created_at,updated_at)
+    VALUES ('s','00000000000000000000000000','coder','p','stopped','2026-01-01','2026-01-01');
+    INSERT INTO session_work_links(session_id,workspace_id,repo_key,branch,pr_number,provenance)
+    VALUES ('s','p','github.com/example/repo','one',42,'user'),('s','p','github.com/example/repo','two',NULL,'user')`)
+		if err = errors.Join(err, prefix.Close()); err != nil {
+			t.Fatal(err)
+		}
+		db, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+		db, err = reopenGlobalMigrationDB(ctx, t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		page, err := db.Instances().
+			ListAgentDeliveries(ctx, agentoutput.Query{Agent: "coder", ProfileID: store.DefaultProfileID, WorkspaceIDs: []string{"p"}})
+		if err != nil || page.FilesSince == "" || page.Total != 1 || len(page.Items) != 1 ||
+			page.Items[0].ID != "pr:github.com/example/repo#42" {
+			t.Fatal(page, err)
+		}
+		status, err := store.Status(ctx, db.db, MigrationStream())
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertCompleteMigrationStream(t, status, MigrationStream())
 	})
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentoutput"
 	"github.com/compozy/compozy/internal/session"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
@@ -63,6 +64,11 @@ func (d *Daemon) bootSessionRuntime(
 		return err
 	}
 	configureSessionObservers(state, sessions)
+	if manager, ok := sessions.(*session.Manager); ok {
+		if index, ok := state.registry.(agentoutput.Index); ok {
+			manager.EnableAgentOutput(index)
+		}
+	}
 	if err := d.bootWorkspaceAccess(state, sessions); err != nil {
 		return err
 	}

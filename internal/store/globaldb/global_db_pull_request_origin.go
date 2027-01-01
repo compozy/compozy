@@ -92,6 +92,7 @@ func (g *WorktreeRepo) saveOriginObservation(ctx context.Context, entry worktree
 		},
 	)
 	if err == nil {
+		g.projectDeliveryLinks(ctx, entry.Key)
 		g.recordCasePullRequest(ctx, entry.Key)
 	}
 	return err
