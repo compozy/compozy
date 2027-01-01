@@ -421,16 +421,21 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 		if err != nil || !pending {
 			t.Fatalf("pending = %t, %v", pending, err)
 		}
-		if err := h.manager.skipRestartContinuation(
-			ctx,
-			&meta,
-			checkpoint,
-			"binding_changed",
-		); !errors.Is(
-			err,
-			ErrRestartContinuationSkipped,
-		) {
-			t.Fatal(err)
+		var changes atomic.Int32
+		h.manager.SetExtensionSessionCatalogObserver(func(event CatalogEvent) {
+			if event.SessionID == child.ID && event.ActivityOnly {
+				changes.Add(1)
+			}
+		})
+		defer h.manager.SetExtensionSessionCatalogObserver(nil)
+		for range 2 {
+			err := h.manager.skipRestartContinuation(ctx, &meta, checkpoint, "binding_changed")
+			if !errors.Is(err, ErrRestartContinuationSkipped) {
+				t.Fatal(err)
+			}
+		}
+		if got := changes.Load(); got != 1 {
+			t.Fatalf("catalog changes for one refusal = %d, want 1", got)
 		}
 		for range 2 {
 			if err := h.manager.recoverSpawnShutdownWakes(ctx, []*Info{stopped}); err != nil {

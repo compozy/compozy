@@ -112,6 +112,9 @@ func (m *Manager) appendRestartEvent(
 	}
 	if inserted {
 		m.publishSessionEventByID(ctx, meta.ID, persisted)
+		if eventType == restartSkippedEvent {
+			m.PublishSessionCatalogChanged(ctx, meta.ID)
+		}
 	}
 	return nil
 }
