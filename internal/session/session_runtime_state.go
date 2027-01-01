@@ -12,6 +12,8 @@ import (
 )
 
 type runtimeBindingSnapshot struct {
+	limitFallback           *store.SessionLimitFallback
+	selectionRevision       int64
 	activation              activationState
 	hostedMCPDigest         string
 	directMCPDigest         string
@@ -53,6 +55,8 @@ func (s *Session) runtimeBindingSnapshot() runtimeBindingSnapshot {
 	defer s.mu.RUnlock()
 	return runtimeBindingSnapshot{
 		activation:              s.activation.clone(),
+		limitFallback:           s.limitFallback.Clone(),
+		selectionRevision:       s.RuntimeSelectionRevision,
 		hostedMCPDigest:         s.hostedMCPDigest,
 		directMCPDigest:         s.directMCPDigest,
 		hostedMCPRequiresReload: s.hostedMCPRequiresReload,
@@ -297,6 +301,9 @@ func (s *Session) restoreRecoveryBinding(
 
 // restoreRuntimeBindingLocked restores the accepted binding and its auth failure after an unsuccessful transition.
 func (s *Session) restoreRuntimeBindingLocked(snapshot *runtimeBindingSnapshot, failure string, now time.Time) {
+	if s.RuntimeSelectionRevision == snapshot.selectionRevision {
+		s.limitFallback = snapshot.limitFallback.Clone()
+	}
 	s.process = snapshot.process
 	s.attachCommandsHandlerLocked()
 	if s.failure == nil && snapshot.sessionFailure != nil && snapshot.sessionFailure.Kind == store.FailureProviderAuth {

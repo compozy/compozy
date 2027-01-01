@@ -13,6 +13,7 @@ import (
 // quotaRefusalPlan captures the single refusal decision made before recordEvent(error) so
 // settleProviderQuotaTurn applies its effects without re-evaluating live pool state.
 type quotaRefusalPlan struct {
+	wait          *store.SessionInputQuotaWait
 	routed        bool
 	excluded      bool
 	key           quotaGateKey
@@ -96,8 +97,28 @@ func (m *Manager) prepareQuotaRefusalPlan(
 		return plan.suppressFailureMarker()
 	}
 	pool, key, routed := m.quotaPoolForTurn(turnState)
-	if !routed {
+	var episode *store.SessionLimitFallback
+	if !quotaWaitExcludedOwner(turnState) {
+		if routed {
+			episode = m.planLimitFallback(ctx, target, key, pool, m.now().UTC())
+		} else if event.ProviderError.RetryAt != nil {
+			route := target.turnProviderRoute(turnState.turnID)
+			if route.proxyRoute == "" {
+				key = makeQuotaGateKey("", route.provider, route.model)
+				pool = ProviderPoolState{
+					Status:         ProviderPoolWaiting,
+					ResumeSessions: true,
+					ReopensAt:      event.ProviderError.RetryAt,
+				}
+				episode = m.planLimitFallback(ctx, target, key, pool, m.now().UTC())
+			}
+		}
+	}
+	if !routed && episode == nil {
 		return false
+	}
+	if episode != nil {
+		pool.Status = ProviderPoolWaiting
 	}
 	if pool.ReopensAt != nil && event.ProviderError != nil && event.ProviderError.RetryAt == nil {
 		cloned := *event.ProviderError
@@ -119,7 +140,7 @@ func (m *Manager) prepareQuotaRefusalPlan(
 		plan.resumeOff = true
 		return false
 	}
-	m.persistQuotaRefusalRow(ctx, target, turnState, plan, event)
+	m.persistQuotaRefusalRow(ctx, target, turnState, plan, event, episode)
 	return plan.suppressFailureMarker()
 }
 
@@ -129,6 +150,7 @@ func (m *Manager) persistQuotaRefusalRow(
 	turnState *promptTurnDispatchState,
 	plan *quotaRefusalPlan,
 	event *acp.AgentEvent,
+	episode *store.SessionLimitFallback,
 ) {
 	schedule := m.computeQuotaWaitSchedule(
 		target.ID, turnState.quotaWait, turnState.quotaProgressObserved, plan.now,
@@ -163,6 +185,10 @@ func (m *Manager) persistQuotaRefusalRow(
 		Attempt:       plan.attempt,
 		NotBefore:     notBefore,
 	}
+	m.setLimitWaitRoute(wait, episode)
+	if episode != nil && (target.stopWasRequested() || target.isTurnStopOperatorJoined(turnState.turnID)) {
+		return
+	}
 	entry, created, err := m.enqueueRefusedTurnWait(ctx, turnState, wait)
 	if err != nil {
 		msg := "session: persist quota wait row failed"
@@ -178,6 +204,7 @@ func (m *Manager) persistQuotaRefusalRow(
 		plan.withdrawn = true
 		return
 	}
+	plan.wait = entry.QuotaWait
 	plan.entryID = entry.ID
 	plan.rowWritten = true
 	plan.rowCreated = created
@@ -334,6 +361,10 @@ func (m *Manager) applyQuotaRefusalPlan(
 func (m *Manager) startQuotaWait(ctx context.Context, target *Session, turnID string, plan *quotaRefusalPlan) {
 	m.commitQuotaAttempt(target.ID, plan.attempt, plan.waitStartedAt, plan.key, plan.pool.ReopensAt)
 	m.pauseQuotaWaitLifetimes(ctx, target, plan.waitStartedAt, plan.now)
+	if m.registerLimitWait(ctx, target.ID, plan.wait, plan.entryID, false) {
+		m.refreshQuotaWaitSession(ctx, target)
+		return
+	}
 	m.registerQuotaGateWait(target.ID, plan.key, plan.waitStartedAt, plan.notBefore, false, false, plan.entryID)
 	if plan.rowCreated && plan.attempt == 1 && m.quotaWaitTrack.claimWaitStarted(target.ID, turnID) {
 		m.emitQuotaWaitStartedMarker(ctx, target, turnID, plan.key, plan.mode, plan.pool.ReopensAt)

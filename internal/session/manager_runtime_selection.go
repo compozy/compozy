@@ -132,6 +132,7 @@ func (m *Manager) persistActiveRuntimeSelection(
 	}
 
 	meta := active.metaLocked()
+	meta.LimitFallback = nil
 	meta.SetRuntimeSelection(store.NewSessionRuntimeSelectionState(
 		storeSessionRuntimeSelection(selection), expectedRevision+1,
 	))
@@ -145,6 +146,7 @@ func (m *Manager) persistActiveRuntimeSelection(
 		return err
 	}
 
+	active.limitFallback = nil
 	active.SelectedRuntime = cloneRuntimeSelection(selection)
 	active.RuntimeSelectionRevision = expectedRevision + 1
 	if active.runtimeFailureFromLiveApply {
@@ -204,6 +206,7 @@ func (m *Manager) updateStoppedRuntimeSelection(
 	if selectionRevision != expectedRevision {
 		return nil, runtimeSelectionConflict(expectedRevision, selectionRevision)
 	}
+	meta.LimitFallback = nil
 	meta.SetRuntimeSelection(store.NewSessionRuntimeSelectionState(
 		storeSessionRuntimeSelection(selection),
 		selectionRevision+1,

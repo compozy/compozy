@@ -2474,6 +2474,8 @@
     "Main session: %s\n": "Sessão principal: %s\n",
     "%s main session cleared in %s. Queued inputs and memory are kept.\nMain session: %s\n": "Sessão principal de %s limpa em %s. As entradas na fila e a memória foram mantidas.\nSessão principal: %s\n",
     "%s\t%s\t%s\nProfile: %s\nMain session: %s\nPause reason: %s\nUnattended turns: %s/%s\nHeld wakes: %s\n": "%s\t%s\t%s\nPerfil: %s\nSessão principal: %s\nMotivo da pausa: %s\nTurnos sem supervisão: %s/%s\nAtivações retidas: %s\n",
+    "Model: %s (%s), until %s\nReason: %s reached its limit. The first turn after %s uses %s.": "Modelo: %s (%s), até %s\nMotivo: %s atingiu o limite. O primeiro turno após %s usa %s.",
+    "Model: %s (%s)\nReason: %s reached its limit. The first turn after recovery uses %s.": "Modelo: %s (%s)\nMotivo: %s atingiu o limite. O primeiro turno após a recuperação usa %s.",
     "Team: %s/%s\n": "Equipe: %s/%s\n",
     "Checks: %s\nSkill auto-approve: %s\n": "Verificações: %s\nAprovação automática de skills: %s\n",
     "Next cursor: %s\n": "Próximo cursor: %s\n",

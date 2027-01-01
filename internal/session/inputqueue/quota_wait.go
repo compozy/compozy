@@ -195,3 +195,12 @@ func (s *Service) ReplaceDispatchingQuotaWait(
 	}
 	return owner.ReplaceDispatchingQuotaWaitInput(ctx, sessionID, entryID, prepared, s.now())
 }
+
+func (s *Service) UpdateQuotaWaitRoute(ctx context.Context, sessionID, entryID string,
+	before, after *store.SessionInputQuotaWait) (bool, error) {
+	owner, ok := s.store.(store.SessionInputQuotaWaitStore)
+	if !ok {
+		return false, nil
+	}
+	return owner.UpdateQuotaWaitRoute(ctx, sessionID, entryID, before, after)
+}

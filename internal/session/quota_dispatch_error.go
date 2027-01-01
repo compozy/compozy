@@ -101,6 +101,7 @@ func (m *Manager) requeueQuotaWaitOnDispatchError(ctx context.Context, failure *
 		notBefore = &notBeforeVal
 	}
 	nextWait := &store.SessionInputQuotaWait{
+		LimitFallback: prev.LimitFallback.Clone(),
 		Mode:          prev.Mode,
 		SourceTurnID:  failure.attemptTurnID,
 		UserTurnID:    quotaWaitUserTurnID(prev, prev.SourceTurnID),
@@ -120,13 +121,18 @@ func (m *Manager) requeueQuotaWaitOnDispatchError(ctx context.Context, failure *
 		return
 	}
 	m.commitQuotaAttempt(failure.target, failure.attempt, failure.waitStartedAt, failure.key, failure.reopensAt)
-	m.requeueQuotaGateAfterDispatchFailure(
-		failure.target,
-		failure.key,
-		failure.waitStartedAt,
-		notBeforeVal,
-		keptEntryID,
-	)
+	if nextWait.LimitFallback != nil {
+		m.unregisterQuotaGateSession(failure.target)
+		m.registerLimitWait(ctx, failure.target, nextWait, keptEntryID, false)
+	} else {
+		m.requeueQuotaGateAfterDispatchFailure(
+			failure.target,
+			failure.key,
+			failure.waitStartedAt,
+			notBeforeVal,
+			keptEntryID,
+		)
+	}
 	m.emitQuotaDispatchFailureMarker(
 		ctx, failure.session, failure.attemptTurnID, failure.entry, keptEntryID,
 		store.SessionInputQueueStatusQueued, quotaWaitWaitingMessagePrefix+failure.redactedCause,
@@ -210,6 +216,7 @@ func (m *Manager) exhaustQuotaWaitOnDispatchError(ctx context.Context, failure *
 		)
 	} else {
 		nextWait := &store.SessionInputQuotaWait{
+			LimitFallback: prev.LimitFallback.Clone(),
 			Mode:          prev.Mode,
 			SourceTurnID:  failure.attemptTurnID,
 			UserTurnID:    quotaWaitUserTurnID(prev, prev.SourceTurnID),
@@ -359,7 +366,11 @@ func (m *Manager) buildQuotaWaitRetryInsert(
 				return store.SessionInputQueueInsert{}, runErr
 			}
 			synthetic.RunID = runID
-			insert.Text = quotaContinuePromptHeader
+			if nextWait.LimitFallback != nil {
+				insert.Text = quotaSwitchHeader
+			} else {
+				insert.Text = quotaContinuePromptHeader
+			}
 		}
 		insert.OwnerKind = store.SessionInputOwnerSynthetic
 		insert.OriginClass = store.SessionInputOriginClassSynthetic

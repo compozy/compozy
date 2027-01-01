@@ -20,16 +20,17 @@ const (
 
 // SessionInputQuotaWait stores durable provider-quota wait state on a session_input_queue row.
 type SessionInputQuotaWait struct {
-	Mode          string     `json:"mode"`
-	SourceTurnID  string     `json:"source_turn_id"`
-	UserTurnID    string     `json:"user_turn_id,omitempty"`
-	Provider      string     `json:"provider"`
-	Model         string     `json:"model,omitempty"`
-	RouteID       string     `json:"route_id,omitempty"`
-	WaitStartedAt time.Time  `json:"wait_started_at"`
-	RefusedAt     time.Time  `json:"refused_at"`
-	Attempt       int        `json:"attempt"`
-	NotBefore     *time.Time `json:"not_before,omitempty"`
+	LimitFallback *SessionLimitFallback `json:"limit_fallback,omitempty"`
+	Mode          string                `json:"mode"`
+	SourceTurnID  string                `json:"source_turn_id"`
+	UserTurnID    string                `json:"user_turn_id,omitempty"`
+	Provider      string                `json:"provider"`
+	Model         string                `json:"model,omitempty"`
+	RouteID       string                `json:"route_id,omitempty"`
+	WaitStartedAt time.Time             `json:"wait_started_at"`
+	RefusedAt     time.Time             `json:"refused_at"`
+	Attempt       int                   `json:"attempt"`
+	NotBefore     *time.Time            `json:"not_before,omitempty"`
 }
 
 // SessionQuotaWaitTTL records the worker TTL shift already persisted for one quota wait
@@ -73,6 +74,7 @@ func (w *SessionInputQuotaWait) Normalize() *SessionInputQuotaWait {
 		return nil
 	}
 	normalized := &SessionInputQuotaWait{
+		LimitFallback: w.LimitFallback.Clone(),
 		Mode:          strings.TrimSpace(w.Mode),
 		SourceTurnID:  strings.TrimSpace(w.SourceTurnID),
 		UserTurnID:    strings.TrimSpace(w.UserTurnID),
@@ -96,6 +98,7 @@ func (w *SessionInputQuotaWait) Clone() *SessionInputQuotaWait {
 		return nil
 	}
 	cloned := *w
+	cloned.LimitFallback = w.LimitFallback.Clone()
 	if w.NotBefore != nil {
 		notBefore := *w.NotBefore
 		cloned.NotBefore = &notBefore
@@ -139,6 +142,11 @@ type SessionInputQuotaWaitStore interface {
 		ctx context.Context,
 		req SessionInputQueueInsert,
 	) (entry SessionInputQueueEntry, created bool, err error)
+	UpdateQuotaWaitRoute(
+		ctx context.Context,
+		sessionID, entryID string,
+		before, after *SessionInputQuotaWait,
+	) (bool, error)
 	ListPendingQuotaWaitInputsForSession(ctx context.Context, sessionID string) ([]SessionInputQueueEntry, error)
 	ListPendingQuotaWaitInputs(ctx context.Context) ([]SessionInputQueueEntry, error)
 	ListStoppedQuotaWaitSessionIDs(ctx context.Context) ([]string, error)

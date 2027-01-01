@@ -20,12 +20,14 @@ const (
 
 // QuotaWaitInfo summarizes a session's provider-quota wait for session payloads and UI state.
 type QuotaWaitInfo struct {
-	Provider       string         `json:"provider"`
-	Since          time.Time      `json:"since"`
-	Until          *time.Time     `json:"until,omitempty"`
-	Attempt        int            `json:"attempt"`
-	State          QuotaWaitState `json:"state"`
-	MessageWaiting bool           `json:"message_waiting"`
+	AllLimited      bool           `json:"all_limited,omitzero"`
+	NextSelectionAt *time.Time     `json:"next_selection_at,omitempty"`
+	Provider        string         `json:"provider"`
+	Since           time.Time      `json:"since"`
+	Until           *time.Time     `json:"until,omitempty"`
+	Attempt         int            `json:"attempt"`
+	State           QuotaWaitState `json:"state"`
+	MessageWaiting  bool           `json:"message_waiting"`
 }
 
 // Clone returns an isolated copy of QuotaWaitInfo.
@@ -34,6 +36,7 @@ func (q *QuotaWaitInfo) Clone() *QuotaWaitInfo {
 		return nil
 	}
 	cloned := *q
+	cloned.NextSelectionAt = cloneTimePtr(q.NextSelectionAt)
 	if q.Until != nil {
 		until := *q.Until
 		cloned.Until = &until
@@ -46,6 +49,10 @@ func quotaWaitInfoEqual(a, b *QuotaWaitInfo) bool {
 		return true
 	}
 	if a == nil || b == nil {
+		return false
+	}
+	if a.AllLimited != b.AllLimited || (a.NextSelectionAt == nil) != (b.NextSelectionAt == nil) ||
+		a.NextSelectionAt != nil && !a.NextSelectionAt.Equal(*b.NextSelectionAt) {
 		return false
 	}
 	if a.Provider != b.Provider || !a.Since.Equal(b.Since) || a.Attempt != b.Attempt ||
@@ -373,6 +380,9 @@ func (m *Manager) prepareQueuedQuotaWaitDispatch(
 		req.inputRecorded = true
 	case store.SessionInputQuotaWaitModeContinue:
 		prompt := m.buildQuotaContinuePrompt(ctx, target)
+		if entry.quotaWait.LimitFallback != nil {
+			prompt = quotaSwitchHeader + strings.TrimPrefix(prompt, quotaContinuePromptHeader)
+		}
 		req.message = prompt
 		req.authoredMessage = prompt
 	}

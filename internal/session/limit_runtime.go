@@ -1,0 +1,166 @@
+package session
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/transcript"
+)
+
+type limitChange struct {
+	episode   *store.SessionLimitFallback
+	returning bool
+}
+
+func (m *Manager) prepareTurnSlot(
+	ctx context.Context, s *Session, req *promptRequest, proc *AgentProcess,
+) (*AgentProcess, error) {
+	s.mu.RLock()
+	current := s.limitFallback.Clone()
+	revision := s.RuntimeSelectionRevision
+	s.mu.RUnlock()
+	var change *limitChange
+	if wait := req.quotaWaitValue(); wait != nil && wait.LimitFallback != nil {
+		next := wait.LimitFallback
+		switch {
+		case revision != next.Revision:
+			req.runtime = s.selectedRuntimeSnapshot()
+		case next.Index > 0 && next.Selected != nil:
+			req.runtime = runtimeSelectionFromSessionStore(next.Selected)
+			if current == nil ||
+				!runtimeSelectionsEqual(*req.runtime, *runtimeSelectionFromSessionStore(current.Selected)) {
+				change = &limitChange{episode: next}
+			}
+		default:
+			req.runtime = runtimeSelectionFromSessionStore(next.Original)
+			if current != nil {
+				change = &limitChange{episode: current, returning: true}
+			}
+		}
+	} else if current != nil && req.quotaWaitValue() == nil {
+		if m.originalRouteReady(current) {
+			req.runtime = runtimeSelectionFromSessionStore(current.Original)
+			change = &limitChange{episode: current, returning: true}
+		} else {
+			req.runtime = runtimeSelectionFromSessionStore(current.Selected)
+		}
+	}
+	if change == nil {
+		return m.prepareReservedPromptSlot(ctx, s, req.runtime, proc)
+	}
+	bound, err := m.switchLimitRuntime(ctx, s, change, proc)
+	if err != nil {
+		return nil, &promptRuntimeError{cause: refuseProviderStart(s, req.runtime, err)}
+	}
+	m.markLimitChange(ctx, s, req.turnID, change)
+	return bound, nil
+}
+
+func (m *Manager) originalRouteReady(episode *store.SessionLimitFallback) bool {
+	if episode.Original == nil {
+		return false
+	}
+	if !episode.Until.IsZero() {
+		return !episode.Until.After(m.now())
+	}
+	pool, routed := m.lookupProviderPool(episode.Original.Provider, episode.Original.Model)
+	return routed && pool.Status == ProviderPoolOpen
+}
+
+func (m *Manager) switchLimitRuntime(
+	ctx context.Context, s *Session, change *limitChange, proc *AgentProcess,
+) (*AgentProcess, error) {
+	if err := s.lockRuntimeApply(ctx); err != nil {
+		return nil, fmt.Errorf("session: wait for runtime configuration: %w", err)
+	}
+	defer s.unlockRuntimeApply()
+	snapshot := s.runtimeBindingSnapshot()
+	if proc != snapshot.process || s.stopWasRequested() {
+		return nil, ErrSessionNotActive
+	}
+	meta := s.Meta()
+	_, revision := store.SessionRuntimeSelectionStateValues(meta.RuntimeSelectionValue())
+	episode := change.episode
+	if revision != episode.Revision {
+		return nil, ErrRuntimeSelectionConflict
+	}
+	index := 0
+	route := FallbackRoute{}
+	next := runtimeSelectionFromSessionStore(episode.Original)
+	if !change.returning {
+		list, err := m.currentLimitRoutes(ctx, &meta)
+		if err != nil {
+			return nil, err
+		}
+		index = episode.Index
+		if list.digest != episode.Digest || index < 1 || index > len(list.routes) {
+			return nil, errors.New("session: the reserve model list changed")
+		}
+		route = list.routes[index-1]
+		next = runtimeSelectionFromSessionStore(episode.Selected)
+		if next == nil || !list.admit(*next) {
+			return nil, ErrInvalidRuntimeOverride
+		}
+	}
+	plan, err := m.preparePromptRuntimePlanForRoute(ctx, s, *next, route.Command, route.SessionEnv)
+	if err != nil {
+		return nil, err
+	}
+	if err := m.validateExplicitStartModel(ctx, &plan.runtime, &plan.spec); err != nil {
+		return nil, err
+	}
+	if snapshot.runtimeRelease != nil {
+		if err := m.waitRuntimeRelease(ctx, s, snapshot.runtimeRelease); err != nil {
+			return nil, err
+		}
+	}
+	plan.replayHistory = true
+	plan.attempt, plan.spec.fallbackAttempt = index, index
+	plan.limitChange = change
+	return m.replacePromptRuntime(ctx, s, &snapshot, plan)
+}
+
+// Commit the episode and the accepted binding in the same metadata write.
+func (s *Session) commitPromptBinding(
+	candidate *AgentProcess, plan *promptRuntimePlan, strategy RuntimeTransitionStrategy, now time.Time,
+) (*AgentProcess, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if change := plan.limitChange; change != nil {
+		if s.RuntimeSelectionRevision != change.episode.Revision {
+			return nil, ErrRuntimeSelectionConflict
+		}
+		if s.State != StateActive || s.stopCause == CauseUserRequested {
+			return nil, ErrSessionNotActive
+		}
+		s.limitFallback = change.episode.Clone()
+		if change.returning {
+			s.limitFallback = nil
+		}
+	}
+	return s.completeRuntimeTransitionLocked(candidate, plan.selection, strategy, now), nil
+}
+
+func (m *Manager) markLimitChange(ctx context.Context, s *Session, turn string, change *limitChange) {
+	e := change.episode
+	from, to := e.Original, e.Selected
+	reason := InputHeldProviderLimit
+	summary := fmt.Sprintf("%s reached its limit. This conversation continues on %s.", from.Provider, to.Model)
+	if change.returning {
+		from, to = to, from
+		reason = "provider_limit_return"
+		summary = fmt.Sprintf("The conversation returned to %s after the provider limit.", to.Model)
+	}
+	evidence := map[string]any{
+		"reason": reason, "provider": to.Provider, "model": to.Model,
+		"from_provider": from.Provider, "from_model": from.Model, "return_state": e.ReturnState,
+		"at": m.now().UTC().Format(time.RFC3339Nano),
+	}
+	if !e.Until.IsZero() {
+		evidence["until"] = e.Until.UTC().Format(time.RFC3339Nano)
+	}
+	m.emitTranscriptMarker(ctx, s, turn, transcript.MarkerRuntimeChanged, summary, evidence)
+}

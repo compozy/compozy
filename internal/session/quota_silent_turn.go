@@ -46,7 +46,8 @@ func (m *Manager) checkSilentQuotaTurn(ctx context.Context, target *Session, sta
 	if !ok {
 		return
 	}
-	plan, claimed := m.claimSilentQuotaWait(target, turnID, pool, key, now)
+	episode := m.planLimitFallback(ctx, target, key, pool, now)
+	plan, claimed := m.claimSilentQuotaWait(target, turnID, pool, key, now, episode)
 	if !claimed {
 		return
 	}
@@ -210,13 +211,18 @@ func (m *Manager) commitSilentQuotaTurnTransition(ctx context.Context, plan *sil
 		return
 	}
 	if m.commitSilentQuotaAttempt(ctx, plan) {
-		if plan.schedule.attempt == 1 && m.quotaWaitTrack.claimWaitStarted(target.ID, plan.turnID) {
+		if plan.wait.LimitFallback == nil && plan.schedule.attempt == 1 &&
+			m.quotaWaitTrack.claimWaitStarted(target.ID, plan.turnID) {
 			m.emitQuotaWaitStartedMarker(ctx, target, plan.turnID, plan.key, plan.mode, plan.pool.ReopensAt)
 		}
 		m.logQuotaWaitStarted(ctx, target, plan.key, plan.mode, plan.schedule.attempt, plan.pool.ReopensAt, entryID)
 	}
 	m.finishSilentQuotaTurn(ctx, plan)
 	m.refreshQuotaWaitSession(ctx, target)
+	if plan.wait.LimitFallback != nil && !m.quotaWaitTrack.isWaitTaken(target.ID, plan.turnID) {
+		m.registerLimitWait(ctx, target.ID, plan.wait, entryID, false)
+		return
+	}
 	if livePool, stillRouted := m.lookupProviderPool(plan.key.provider, plan.key.model); !stillRouted ||
 		(livePool.Status == ProviderPoolOpen && livePool.ResumeSessions) {
 		m.evaluateQuotaPools(plan.key.provider, false)
