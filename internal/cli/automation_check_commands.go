@@ -54,7 +54,7 @@ func newTriggerTemplatesCommand(deps commandDeps) *cobra.Command {
 					"Needs",
 				},
 				"automation_trigger_templates",
-				[]string{"id", "source", "needs"},
+				[]string{"id", automationSourceKey, "needs"},
 				func(t contract.AutomationTriggerTemplate) []string {
 					return []string{t.ID, humanLabel(t.Source), humanLabel(t.Needs)}
 				},
@@ -136,11 +136,11 @@ func automationPrecheckBundle(result contract.AutomationPrecheckResponse) output
 				{Label: "Result", Value: humanPrecheckResult(result.Result)},
 				{Label: "Checked", Value: stringOrDash(result.Checked)},
 				{Label: "Changes", Value: OutputHuman.count(result.ChangeCount)},
-				{Label: "State", Value: humanLabel("The test did not change the state.")},
+				{Label: cliOutputStateValue, Value: humanLabel("The test did not change the state.")},
 			}), nil
 		},
 		toon: func() (string, error) {
-			return renderToonObject("automation_precheck", []string{"result", "checked", "change_count"},
+			return renderToonObject("automation_precheck", []string{clientResultKey, "checked", "change_count"},
 				[]string{result.Result, result.Checked, strconv.Itoa(result.ChangeCount)}), nil
 		},
 	}
