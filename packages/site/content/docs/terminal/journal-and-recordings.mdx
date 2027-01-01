@@ -81,7 +81,7 @@ does not add a recording to terminals that are already open.
 Recording uses a bounded writer. Storage failure stops the recording and reports the failure; it does
 not stop the live terminal. Redacted submissions contribute only the trusted
 `hidden input · N characters` marker. This does not hide text that a foreground program prints.
-On Unix, raw-mode input is not automatically classified as secret; use an explicit redacted
+Raw-mode input is not automatically classified as secret; use an explicit redacted
 request with a foreground reader that keeps the value private. See
 [input requests](/docs/terminal/agents-and-safety#input-requests).
 Output not explicitly recorded cannot be reconstructed
