@@ -3839,7 +3839,7 @@ func (s restartCommandCrashStore) ReserveTerminalRun(ctx context.Context, row te
 func crashRestartCommand(t *testing.T, root string) {
 	t.Helper()
 	ctx := t.Context()
-	db, err := openDaemonTestGlobalDBAtPath(ctx, filepath.Join(root, store.GlobalDatabaseName))
+	db, err := globaldb.OpenGlobalDB(ctx, filepath.Join(root, store.GlobalDatabaseName))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -4022,6 +4022,20 @@ func TestTerminalRecoveryPortOwnership(t *testing.T) {
 	}
 }
 
+type restartAttemptJournal struct {
+	nativeTerminalJournalStub
+	rows chan terminalpkg.CommandRow
+}
+
+func (j restartAttemptJournal) RecordQueued(ctx context.Context, _ terminalpkg.Info, row terminalpkg.CommandRow) error {
+	select {
+	case j.rows <- row:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 func TestTerminalRelaunchFailures(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -4058,7 +4072,8 @@ func TestTerminalRelaunchFailures(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(ws.root, "fail"), nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		after := ws.manager(t, db)
+		journal := restartAttemptJournal{rows: make(chan terminalpkg.CommandRow, 4)}
+		after := ws.manager(t, db, terminalpkg.WithJournal(journal))
 		scope := terminalpkg.RecordScope{
 			ID:            *result.TerminalID,
 			ProfileID:     operator.ProfileID,
@@ -4097,6 +4112,11 @@ func TestTerminalRelaunchFailures(t *testing.T) {
 				return row.Relaunch.State == terminalpkg.RelaunchStopped && row.Relaunch.Reason == "attempt_limit" &&
 					len(after.LiveTerminals()) == 0
 			})
+			entry := testutil.Receive(t, "journal entry for the failed start", 5*time.Second, journal.rows)
+			if entry.TerminalID == nil || *entry.TerminalID != scope.ID || entry.ExitCause != "exited" ||
+				entry.ExitCode == nil || *entry.ExitCode != 1 {
+				t.Fatalf("run %d: terminal=%v cause=%q code=%v", run, entry.TerminalID, entry.ExitCause, entry.ExitCode)
+			}
 		}
 		if err := os.Remove(filepath.Join(ws.root, "fail")); err != nil {
 			t.Fatal(err)

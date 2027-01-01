@@ -113,8 +113,11 @@ WHERE terminal_id = sqlc.arg(terminal_id) AND run = sqlc.arg(run)
 UPDATE terminal_records SET relaunch = sqlc.arg(relaunch), relaunch_reason = sqlc.arg(relaunch_reason)
 WHERE terminal_id = sqlc.arg(terminal_id) AND run = sqlc.arg(run)
     AND workspace_id = sqlc.arg(workspace_id) AND profile_id = sqlc.arg(profile_id)
-    AND restartable = 1 AND ((state = 'live' AND relaunch = 'starting' AND sqlc.arg(relaunch) IN ('ready','unconfirmed'))
-        OR (state = 'ended' AND relaunch = 'pending' AND sqlc.arg(relaunch) = 'stopped'));
+    AND restartable = 1 AND (
+        (state = 'live' AND relaunch = 'starting'
+            AND (sqlc.arg(relaunch) = 'ready' OR sqlc.arg(relaunch) = 'unconfirmed'))
+        OR (state = 'ended' AND relaunch = 'pending' AND sqlc.arg(relaunch) = 'stopped')
+    );
 
 -- name: SettleInactiveTerminalRestarts :exec
 UPDATE daemon_restart_items

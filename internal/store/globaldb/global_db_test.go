@@ -4919,6 +4919,56 @@ func TestTerminalRecordTransitions(t *testing.T) {
 			LaunchJSON:  `{"argv":["echo"]}`,
 		}
 	}
+	t.Run("Should keep readiness and refusal results on the matching run [IT-060, IT-062]", func(t *testing.T) {
+		t.Parallel()
+		ctx, db := t.Context(), openTestGlobalDB(t)
+		for i, result := range []terminal.RelaunchInfo{
+			{State: terminal.RelaunchStopped, Reason: "port_in_use", Process: "server", Port: 5173},
+			{State: terminal.RelaunchReady, Port: 5173},
+			{State: terminal.RelaunchUnconfirmed, Port: 5173},
+		} {
+			r := record(i + 1)
+			r.Restartable = true
+			r.Ready = &terminal.ReadyCheck{Port: result.Port}
+			if err := db.ReserveTerminalRun(ctx, r); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.EndTerminalRuns(ctx, r.InstanceID, terminal.DaemonRestarted, now); err != nil {
+				t.Fatal(err)
+			}
+			if result.State != terminal.RelaunchStopped {
+				r.Run++
+				r.SeqBase, r.SeqLimit = r.SeqLimit, r.SeqLimit+terminal.SequenceBlock
+				r.Relaunch = &terminal.RelaunchInfo{State: terminal.RelaunchStarting}
+				if err := db.ReserveTerminalRun(ctx, r); err != nil {
+					t.Fatal(err)
+				}
+				start := terminal.RunChange{PID: 42, ProcessStartedAt: now}
+				if ok, err := db.AdvanceTerminalRun(
+					ctx,
+					r.RunRef,
+					terminal.Launching,
+					terminal.Live,
+					start,
+				); err != nil ||
+					!ok {
+					t.Fatalf("activate: %v, %v", ok, err)
+				}
+			}
+			if err := db.UpdateTerminalRelaunch(ctx, r.RunRef, result); err != nil {
+				t.Fatal(err)
+			}
+			active := scope
+			active.ID, active.IncludeActive = r.ID, true
+			rows, err := db.ListEndedTerminalRecords(ctx, active)
+			if err != nil || len(rows) != 1 || rows[0].Relaunch == nil || *rows[0].Relaunch != result {
+				t.Fatalf("want %+v, got %+v, %v", result, rows, err)
+			}
+			if err := db.UpdateTerminalRelaunch(ctx, r.RunRef, result); err == nil {
+				t.Fatal("accepted a second decision")
+			}
+		}
+	})
 	t.Run("Should settle only inactive terminal items after a crash [IT-063]", func(t *testing.T) {
 		t.Parallel()
 		ctx, db := t.Context(), openTestGlobalDB(t)

@@ -3125,9 +3125,45 @@ func TestManagerRetentionAndReaper(t *testing.T) {
 	})
 }
 
+type blockedRestartRead struct {
+	relaunchTestStore
+	started  chan struct{}
+	released chan struct{}
+}
+
+func (db *blockedRestartRead) ListEndedTerminalRecords(ctx context.Context, _ RecordScope) ([]Record, error) {
+	close(db.started)
+	<-ctx.Done()
+	// Simulate a read that needs time to release the database after cancellation.
+	time.Sleep(time.Millisecond)
+	close(db.released)
+	return nil, ctx.Err()
+}
+
 func TestManagerProfileAndShutdownLifecycle(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should cancel and join the restart query before shutdown returns", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			db := &blockedRestartRead{started: make(chan struct{}), released: make(chan struct{})}
+			manager, _, _ := newTestManager(t, DefaultSettings(), WithRecordStore(db))
+			ready := make(chan struct{})
+			close(ready)
+			if err := manager.StartRelaunch(t.Context(), ready, RelaunchBoot{}); err != nil {
+				t.Fatal(err)
+			}
+			<-db.started
+			if err := manager.Shutdown(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-db.released:
+			default:
+				t.Fatal("restart query still holds the database")
+			}
+		})
+	})
 	t.Run("Should release the signal barrier before an exited terminal finishes its journal", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {

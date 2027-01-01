@@ -612,8 +612,11 @@ const updateTerminalRelaunch = `-- name: UpdateTerminalRelaunch :execrows
 UPDATE terminal_records SET relaunch = ?1, relaunch_reason = ?2
 WHERE terminal_id = ?3 AND run = ?4
     AND workspace_id = ?5 AND profile_id = ?6
-    AND restartable = 1 AND ((state = 'live' AND relaunch = 'starting' AND sqlc.arg(relaunch) IN ('ready','unconfirmed'))
-        OR (state = 'ended' AND relaunch = 'pending' AND ?1 = 'stopped'))
+    AND restartable = 1 AND (
+        (state = 'live' AND relaunch = 'starting'
+            AND (?1 = 'ready' OR ?1 = 'unconfirmed'))
+        OR (state = 'ended' AND relaunch = 'pending' AND ?1 = 'stopped')
+    )
 `
 
 type UpdateTerminalRelaunchParams struct {
