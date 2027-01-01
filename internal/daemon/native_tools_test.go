@@ -585,6 +585,32 @@ func TestNativeTerminalBodiesShouldEnforceScopeAndUntrustedResults(
 		req.Generation = scope.Generation
 		return req
 	}
+	t.Run("Should fence writes, waits and signals from the previous run [UT-011]", func(t *testing.T) {
+		handle.info.Run = 2
+		defer func() { handle.info.Run = 0 }()
+		for _, tc := range []struct {
+			id    toolspkg.ToolID
+			call  func(context.Context, toolspkg.Scope, toolspkg.CallRequest) (toolspkg.ToolResult, error)
+			input string
+		}{
+			{toolspkg.ToolIDTerminalWrite, adapter.terminalWrite, `{"terminal_id":"term-aaaaaaaaaaaa","data":"test"}`},
+			{toolspkg.ToolIDTerminalSignal, adapter.terminalSignal, `{"terminal_id":"term-aaaaaaaaaaaa","signal":"INT"}`},
+			{toolspkg.ToolIDTerminalWait, adapter.terminalWait, `{"terminal_id":"term-aaaaaaaaaaaa","until":"exit","timeout_ms":1000}`},
+		} {
+			_, err := tc.call(
+				t.Context(),
+				scope,
+				normalizedRequest(toolspkg.CallRequest{ToolID: tc.id, Input: json.RawMessage(tc.input)}),
+			)
+			typed, ok := errors.AsType[*toolspkg.ToolError](err)
+			if !ok || !slices.Contains(typed.ReasonCodes, toolspkg.ReasonCode(terminalpkg.ErrorCodeRunChanged)) {
+				t.Fatalf("%s error = %v", tc.id, err)
+			}
+		}
+		if handle.writeCalls != 0 || handle.signal != "" || handle.condition.Until != "" {
+			t.Fatal("a stale request reached the process")
+		}
+	})
 	registry := newDaemonNativeRegistry(t, adapter.deps, nativeApproveAllPolicyInputs())
 	_, err := registry.Call(t.Context(), scope, toolspkg.CallRequest{
 		ToolID: toolspkg.ToolIDTerminalWrite,

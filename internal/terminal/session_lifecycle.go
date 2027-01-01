@@ -71,6 +71,7 @@ func (s *session) finalize(exit Exit) {
 		info := s.infoSnapshotLocked()
 		s.mu.Unlock()
 		s.eventMu.Unlock()
+		s.finishRecord(s.ctx, false)
 		s.recordingMu.Lock()
 		s.recordingSealed = true
 		s.recordingMu.Unlock()
@@ -116,7 +117,7 @@ func (s *session) finalize(exit Exit) {
 		}
 		if emitClosed {
 			s.manager.events.Notify(s.ctx, Event{
-				Kind: EventKindClosed, WorkspaceID: info.WS, ProfileID: info.ProfileID,
+				Cause: s.endCause(), Kind: EventKindClosed, WorkspaceID: info.WS, ProfileID: info.ProfileID,
 				ProfileName: s.profileName, TerminalID: info.ID, Actor: actor, Origin: s.origin,
 				Info: &info, Exit: cloneExit(&exit), Reason: reason, At: s.manager.now(),
 			})

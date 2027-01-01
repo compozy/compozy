@@ -83,6 +83,10 @@ func (n *daemonNativeTools) terminalRead(
 	if err != nil {
 		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
 	}
+	if info := handle.Info(); (info.Ended != nil || input.Run > 0 && input.Run != info.Run) &&
+		!info.CanReadRecord(actor) {
+		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, terminalpkg.ErrNotFound)
+	}
 	result, err := handle.Screen(ctx, terminalpkg.ReadOptions{
 		Run: input.Run, View: input.View, MaxBytes: input.MaxBytes, SinceSeq: sinceSeq,
 		FromLine: input.From, ToLine: input.To, Grep: input.Grep,

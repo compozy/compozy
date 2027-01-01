@@ -2,6 +2,7 @@ package cli
 
 func terminalConfigSetPathKinds() map[string]configSetValueKind {
 	return map[string]configSetValueKind{
+		"terminal.save_output":                       configSetBool,
 		"terminal.default_shell":                     configSetString,
 		"terminal.shell_integration":                 configSetBool,
 		"terminal.scrollback_bytes":                  configSetInt,

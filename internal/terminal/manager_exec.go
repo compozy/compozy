@@ -27,7 +27,7 @@ const (
 
 // Remote commands need a catalog entry even when a pipe exits before the first yield.
 func (r ExecRequest) publishOnStart() bool {
-	return r.Visible || r.Actor.Kind == ActorKindRemoteAgent
+	return r.previous != nil || r.Visible || r.Actor.Kind == ActorKindRemoteAgent
 }
 
 type execRun struct {
@@ -123,6 +123,10 @@ func (m *Service) Exec(ctx context.Context, request ExecRequest) (*ExecResult, e
 	}
 	m.startExecLifecycle(run, request, argv)
 	releaseMove()
+	if request.previous != nil {
+		run.finishCaptureRead()
+		return &ExecResult{TerminalID: new(run.item.Info().ID), StillRunning: true, Untrusted: true}, nil
+	}
 	return m.awaitExecResult(ctx, run, request, yield)
 }
 
@@ -275,6 +279,9 @@ func (m *Service) startExec(
 	var startedProc Proc
 	defer func() { m.releaseWorktreeAfterExit(startedProc, releaseWorktree) }()
 	id, err := newTerminalID(m.entropy)
+	if request.previous != nil {
+		id = request.previous.ID
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -305,6 +312,23 @@ func (m *Service) startExec(
 	if request.Approval == ApprovalInspection {
 		ApplyInspectionEnvironment(&spec)
 	}
+	info := m.execInfo(id, mode, request, argv)
+	if m.records != nil {
+		info.Owner = m.agentOwner(ctx, request.WS, request.Actor)
+	}
+	if request.previous != nil {
+		info.Owner = request.previous.owner()
+	}
+	recipe := launchRequest{Argv: argv, Env: request.Env, Credentials: request.Credentials, Visible: request.Visible}
+	record, err := m.reserveRecord(ctx, &info, request.previous, request.Worktree, recipe, spec)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if !transferred {
+			m.failRecord(ctx, record)
+		}
+	}()
 	delivery, err := m.prepareCredentials(ctx, request, id, &spec)
 	if err != nil {
 		return nil, err
@@ -314,7 +338,7 @@ func (m *Service) startExec(
 		delivery.filter.close()
 		return nil, delivery.request.Err()
 	}
-	markTerminalRun(&spec, id, 1)
+	markTerminalRun(&spec, id, info.Run)
 	proc, err := m.startTerminalProcess(ctx, request.Actor, spec)
 	if err != nil {
 		if delivery != nil {
@@ -327,12 +351,13 @@ func (m *Service) startExec(
 		delivery.receipt.Outcome = credential.Delivered
 		request.Cwd = spec.Cwd
 	}
-	info := m.execInfo(id, mode, request, argv)
+	info.Cwd = spec.Cwd
 	profileName := m.eventProfileName(ctx, request.Actor.ProfileID)
 	item := newSession(ctx, m, proc, info, request.Actor, settings, spec.MarkerNonce, profileName, 80, 24, true)
 	if delivery != nil {
 		item.secrets.Store(delivery.filter)
 	}
+	item.bindRecord(record)
 	item.captureOutput = true
 	item.runsCommand = true
 	item.monitorCommand = strings.Join(redact.Args(argv), " ")
@@ -341,6 +366,7 @@ func (m *Service) startExec(
 	if err := m.registerExec(ctx, item, spec, delivery); err != nil {
 		return nil, err
 	}
+	item.activateRecord(ctx)
 	item.worktreeRelease = releaseWorktree
 	releaseWorktree = nil
 	releaseCommandID = false
@@ -389,7 +415,7 @@ func (m *Service) execInfo(id ID, mode Mode, request ExecRequest, argv []string)
 	createdAt := m.now()
 	return boundInfo(Info{
 		ID: id, WS: request.WS, ProfileID: request.Actor.ProfileID,
-		Title: SanitizeTitle(strings.Join(argv, " ")),
+		Title: SanitizeTitle(strings.Join(redact.Args(argv), " ")),
 		Shell: argv[0], Cwd: request.Cwd, Mode: mode, State: terminalStateRunning,
 		Foreground:   commandForeground(argv[0], createdAt),
 		Capabilities: request.Capabilities, CreatedAt: createdAt,
@@ -416,8 +442,10 @@ func (m *Service) publishExec(ctx context.Context, run *execRun, request ExecReq
 	if err := requestContextError(ctx, "publish exec"); err != nil {
 		return err
 	}
-	// Only a published command has a catalog row, so a short hidden command skips the lineage read.
-	owner := m.agentOwner(ctx, run.key.workspaceID, request.Actor)
+	owner := run.item.Info().Owner
+	if owner == nil && request.previous == nil {
+		owner = m.agentOwner(ctx, run.key.workspaceID, request.Actor)
+	}
 	run.item.mu.Lock()
 	run.item.info.Owner = owner
 	run.item.mu.Unlock()
@@ -439,56 +467,4 @@ func (m *Service) publishExec(ctx context.Context, run *execRun, request ExecReq
 	// A pipe has no terminal state to read.
 	run.item.watched.Store(info.Mode == ModePTY)
 	return nil
-}
-
-func (m *Service) recordExecAfterExit(run *execRun, request ExecRequest, argv []string) {
-	defer close(run.journalFinished)
-	<-run.item.done
-	<-run.decision
-	ctx, cancel := boundedCleanupContext(run.item.ctx, defaultJournalShutdownTimeout)
-	defer cancel()
-	run.journaled <- m.recordExecRow(ctx, run, request, argv, run.item.Info())
-}
-
-func (m *Service) recordExecRow(
-	ctx context.Context,
-	run *execRun,
-	request ExecRequest,
-	argv []string,
-	info Info,
-) error {
-	defer m.untrackUnpublishedExec(run)
-	defer run.producer.Release()
-	defer run.releaseCommandIdentity()
-	duration := m.now().Sub(run.startedAt).Milliseconds()
-	digest := argvDigest(argv)
-	approval := terminalApprovalLabel(request.Approval)
-	if request.Actor.Kind == ActorKindHuman {
-		approval = "human"
-	}
-	content, captureTruncated, outputBytes := run.item.capturedOutput()
-	run.finishCaptureRead()
-	row := CommandRow{
-		ID: run.commandID, ProfileID: info.ProfileID, ProfileName: run.item.profileName, Actor: request.Actor,
-		Command: redact.String(strings.Join(argv, " ")), ArgvDigest: &digest, Cwd: info.Cwd, StartedAt: run.startedAt,
-		DurationMs: &duration, ExitCause: info.Exit.Cause, ExitCode: info.Exit.Code, ExitSignal: info.Exit.Signal,
-		DetectedBy: "exact", Approval: approval, OutputBytes: outputBytes, Truncated: captureTruncated,
-		OutputTail: OutputTailFromBytes(content),
-	}
-	if run.registered.Load() {
-		id := info.ID
-		row.TerminalID = &id
-	}
-	return m.journal.RecordQueued(ctx, info, row)
-}
-
-func (r *execRun) settlePublication() {
-	r.decideOnce.Do(func() { close(r.decision) })
-}
-
-func (r *execRun) releaseCommandIdentity() {
-	if r == nil || r.releaseCommandID == nil {
-		return
-	}
-	r.releaseOnce.Do(r.releaseCommandID)
 }

@@ -93,6 +93,19 @@ type Destination struct {
 
 // TerminalDestination rejects ambiguous IDs before any caller selects a handle.
 func (m *Service) TerminalDestination(id ID) (Destination, bool) {
+	if dst, ok := m.liveDestination(id); ok || m.records == nil || id == "" {
+		return dst, ok
+	}
+	rows, err := m.records.ListEndedTerminalRecords(
+		context.Background(),
+		RecordScope{ID: id, AllWorkspaces: true, AllProfiles: true},
+	)
+	if err != nil || len(rows) != 1 {
+		return Destination{}, false
+	}
+	return Destination{WorkspaceID: rows[0].WorkspaceID, ProfileID: rows[0].ProfileID}, true
+}
+func (m *Service) liveDestination(id ID) (Destination, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	var owner Destination

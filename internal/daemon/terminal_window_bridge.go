@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/retry"
+	"github.com/compozy/compozy/internal/store"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	"github.com/compozy/compozy/internal/windowmanager"
 )
@@ -59,6 +60,14 @@ func attachTerminalWindowBridge(
 		backlogs: make(map[terminalWindowOwner]*terminalWindowBacklog),
 	}
 	terminals.Observe(func(ctx context.Context, event terminalpkg.Event) {
+		if event.Cause == "restart" || event.Kind == terminalpkg.EventKindOpened {
+			retirer.mu.Lock()
+			if backlog := retirer.backlogs[terminalWindowOwner{profileID: event.ProfileID, workspaceID: event.WorkspaceID}]; backlog != nil {
+				delete(backlog.ids, string(event.TerminalID))
+			}
+			retirer.mu.Unlock()
+			return
+		}
 		retire := event.Kind == terminalpkg.EventKindDeleted ||
 			(event.Kind == terminalpkg.EventKindClosed && event.Origin.IsAgent())
 		if !retire {
@@ -110,14 +119,30 @@ func retireTerminalWindows(
 	return errors.Join(failures...)
 }
 
-// Only local terminal processes end when this daemon stops.
 func (r *windowManagerRegistry) reconcileBootTerminals(ctx context.Context) error {
+	return r.reconcileBootTerminalRecords(ctx, nil)
+}
+
+func (r *windowManagerRegistry) reconcileBootTerminalRecords(
+	ctx context.Context,
+	terminals *terminalpkg.Service,
+) error {
+	keep := map[string]bool{}
+	if terminals != nil {
+		items, err := terminals.ListAggregate(ctx, store.ReadScope{AllProfiles: true})
+		if err != nil {
+			return err
+		}
+		for _, info := range items {
+			keep[string(info.ID)] = true
+		}
+	}
 	return r.reconcilePartitions(ctx, true, func(
 		ctx context.Context,
 		manager *windowmanager.Manager,
 		partition windowmanager.WorkspaceID,
 	) error {
-		return manager.RetireTerminals(ctx, partition, nil)
+		return manager.RetainTerminals(ctx, partition, keep)
 	})
 }
 

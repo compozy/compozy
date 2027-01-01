@@ -7752,3 +7752,124 @@ func TestInspectionExecutable(t *testing.T) {
 		}
 	})
 }
+
+func TestTerminalRestartRecords(t *testing.T) {
+	t.Parallel()
+	t.Run("Should redact the complete ring before clipping and omit a failed filter [UT-010]", func(t *testing.T) {
+		t.Parallel()
+		filter := func(v string) (string, error) { return redact.String(v), nil }
+		value := strings.Repeat("a", savedTailBytes)
+		tail, ok := filterOutputTail([]byte("z"+value), filter)
+		if !ok || !tail.Clipped || string(tail.Bytes) != value {
+			t.Fatalf("saved %d bytes, clipped=%v", len(tail.Bytes), tail.Clipped)
+		}
+		const secret = "clip-point-private-example"
+		defer redact.RegisterRequiredSecret(secret)()
+		tail, ok = filterOutputTail([]byte(secret+value[10:]), filter)
+		if !ok || bytes.Contains(tail.Bytes, []byte("private-example")) {
+			t.Fatal("saved a suffix of a secret")
+		}
+		tail, ok = filterOutputTail(
+			[]byte(secret),
+			func(string) (string, error) { return secret, errors.New("filter unavailable") },
+		)
+		if ok || len(tail.Bytes) != 0 {
+			t.Fatal("saved an unfiltered tail")
+		}
+	})
+	t.Run("Should omit launch data when an argument or environment contains a secret [UT-012]", func(t *testing.T) {
+		t.Parallel()
+		const secret = "terminal-private-fixture"
+		defer redact.RegisterRequiredSecret(secret)()
+		for _, tc := range []struct {
+			req      launchRequest
+			declared map[string]string
+		}{
+			{launchRequest{Argv: []string{"echo", secret}}, nil},
+			{launchRequest{Argv: []string{"echo"}, Env: map[string]string{"KEY": secret}}, nil},
+			{launchRequest{Argv: []string{"echo"}}, map[string]string{"SECRET": secret}},
+		} {
+			r := Record{Title: redact.String(secret)}
+			r.setLaunch(tc.req, tc.declared)
+			if r.LaunchJSON != "" || r.NotRunnableReason != "secret" || strings.Contains(fmt.Sprint(r), secret) {
+				t.Fatal("unsafe launch record")
+			}
+		}
+		r := Record{}
+		r.setLaunch(
+			launchRequest{
+				Argv: []string{"echo"},
+				Credentials: []credential.FieldBinding{
+					{Ref: credential.Ref("op://vault/item/password"), Env: "API_KEY"},
+				},
+			},
+			nil,
+		)
+		if !strings.Contains(r.LaunchJSON, "op://vault/item/password") {
+			t.Fatal("credential reference missing")
+		}
+	})
+	t.Run("Should reserve a block before output crosses a run boundary [UT-015]", func(t *testing.T) {
+		t.Parallel()
+		manager, _, _ := newTestManager(t, DefaultSettings())
+		item := openTestTerminal(t, manager, "workspace-a", "profile-a").(*session)
+		db := &sequenceStore{}
+		manager.records = db
+		t.Cleanup(func() { manager.records = nil; item.record = nil })
+		item.bindRecord(&Record{RunRef: item.Info().ref(), State: Live, SeqLimit: SequenceBlock})
+		item.ring.next = SequenceBlock - 2
+		item.ring.oldest = item.ring.next
+		item.acceptOutput([]byte("abc"))
+		if data, _ := item.ring.Snapshot(); len(data) != 0 || db.limit != SequenceBlock*2 {
+			t.Fatal("output crossed an uncommitted limit")
+		}
+		db.allow = true
+		item.acceptOutput([]byte("abc"))
+		data, cursor := item.ring.Snapshot()
+		if string(data) != "abc" || cursor != SequenceBlock+1 {
+			t.Fatalf("sequence=%d content=%q", cursor, data)
+		}
+		next := &session{ring: NewRing(256)}
+		next.bindRecord(&Record{SeqBase: db.limit, SeqLimit: db.limit + SequenceBlock})
+		next.ring.Append(bytes.Repeat([]byte("x"), 50))
+		replay := next.ring.ReplayFrom(cursor)
+		if !replay.Truncated || len(replay.Bytes()) != 50 {
+			t.Fatalf("previous cursor skipped output: %#v", replay)
+		}
+	})
+	t.Run("Should restrict an ended run to the operator and recorded caller [UT-017]", func(t *testing.T) {
+		t.Parallel()
+		local := testAgentActor()
+		remote := Actor{Kind: ActorKindRemoteAgent, SenderKey: "paired", ProfileID: local.ProfileID}
+		for _, tc := range []struct {
+			kind, ref string
+			actor     Actor
+			want      bool
+		}{
+			{"session", local.SessionID, local, true}, {"session", "different", local, false},
+			{"operator", local.SessionID, local, false}, {"remote", "paired", remote, true},
+			{"remote", "revoked", remote, false}, {"remote", "", remote, false}, {"remote", "paired", local, false},
+		} {
+			r := Record{
+				RunRef:    RunRef{ProfileID: local.ProfileID},
+				OwnerKind: tc.kind,
+				OwnerRef:  tc.ref,
+				SessionID: tc.ref,
+			}
+			if got := r.info().CanReadRecord(tc.actor); got != tc.want {
+				t.Errorf("owner=%s, caller=%s, got %t", tc.kind, tc.actor.Kind, got)
+			}
+		}
+	})
+}
+
+type sequenceStore struct {
+	RecordStore
+	allow bool
+	limit uint64
+}
+
+func (s *sequenceStore) AdvanceTerminalRun(_ context.Context, _ RunRef, from, to RunState, c RunChange) (bool, error) {
+	s.limit = c.SeqLimit
+	return from == Live && to == Live && s.allow, nil
+}

@@ -1,0 +1,238 @@
+package terminal
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+
+	"github.com/compozy/compozy/internal/credential"
+	"github.com/compozy/compozy/internal/procutil"
+	"github.com/compozy/compozy/internal/redact"
+)
+
+type continuity struct {
+	records     RecordStore
+	instance    string
+	stopping    atomic.Bool
+	captureOnce sync.Once
+	scan        func(context.Context) (procutil.ProcessSnapshot, error)
+}
+
+func WithRecordStore(store RecordStore) Option {
+	return func(m *Service) error {
+		if store == nil {
+			return errors.New("terminal: record store is required")
+		}
+		m.records = store
+		m.instance = rand.Text()
+		m.scan = procutil.ScanProcessesForExit
+		return nil
+	}
+}
+
+// Only caller inputs belong here. A ProcSpec can contain expanded credentials.
+type launchRequest struct {
+	Argv        []string                  `json:"argv"`
+	Env         map[string]string         `json:"env,omitempty"`
+	Credentials []credential.FieldBinding `json:"credentials,omitempty"`
+	Shell       bool                      `json:"shell,omitempty"`
+	Visible     bool                      `json:"visible,omitempty"`
+}
+
+func secretEnvironment(env map[string]string) bool {
+	for k, v := range env {
+		if redact.IsSecretName(k) || redact.String(k) != k || redact.String(v) != v ||
+			redact.ContainsRegisteredSecret(v) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *Record) setLaunch(req launchRequest, declared map[string]string) {
+	argv := redact.Args(req.Argv)
+	r.Command = redact.String(strings.Join(argv, " "))
+	r.LaunchJSON = ""
+	if !slices.Equal(argv, req.Argv) || r.Command != strings.Join(req.Argv, " ") || secretEnvironment(req.Env) || secretEnvironment(declared) ||
+		redact.String(r.Cwd) != r.Cwd ||
+		redact.String(r.WorktreeID) != r.WorktreeID {
+		r.Cwd = redact.String(r.Cwd)
+		r.WorktreeID = redact.String(r.WorktreeID)
+		r.NotRunnableReason = "secret"
+		return
+	}
+	encoded, err := json.Marshal(req)
+	if err != nil || redact.ContainsRegisteredSecret(string(encoded)) {
+		r.NotRunnableReason = "secret"
+		return
+	}
+	r.LaunchJSON = string(encoded)
+	if req.Shell {
+		r.Command = ""
+	}
+}
+
+func (m *Service) reserveRecord(
+	ctx context.Context,
+	info *Info,
+	previous *Record,
+	worktree string,
+	req launchRequest,
+	spec ProcSpec,
+) (*Record, error) {
+	info.Run = 1
+	info.Title = redact.String(info.Title)
+	info.Shell = redact.String(info.Shell)
+	if m.records == nil {
+		return nil, nil
+	}
+	if m.stopping.Load() {
+		return nil, ErrShuttingDown
+	}
+	r := &Record{
+		OwnerKind:  "operator",
+		WorktreeID: worktree,
+		Mode:       info.Mode,
+		Title:      info.Title,
+		Shell:      info.Shell,
+		Cwd:        info.Cwd,
+		Cols:       spec.Cols,
+		Rows:       spec.Rows,
+		InstanceID: m.instance,
+		State:      Launching,
+		StartedAt:  info.CreatedAt,
+	}
+	if o := info.Owner; o != nil {
+		r.SessionID, r.HomeSessionID = o.SessionID, o.HomeSessionID
+		switch o.OpenedBy {
+		case ActorKindRemoteAgent:
+			r.OwnerKind, r.OwnerRef = "remote", o.senderKey
+		case ActorKindAgent:
+			r.OwnerKind, r.OwnerRef = "session", o.SessionID
+		}
+	}
+	r.setLaunch(req, spec.Env)
+	if previous != nil {
+		if r.NotRunnableReason != "" {
+			return nil, unavailableRun(r.NotRunnableReason)
+		}
+		if previous.Cwd != r.Cwd || previous.WorkspaceID != info.WS || previous.ProfileID != info.ProfileID ||
+			previous.WorktreeID != r.WorktreeID {
+			return nil, unavailableRun("scope_changed")
+		}
+		info.Run = previous.Run + 1
+		r.SeqBase = previous.SeqLimit
+	}
+	r.RunRef = info.ref()
+	r.SeqLimit = r.SeqBase + SequenceBlock
+	if err := m.records.ReserveTerminalRun(ctx, *r); err != nil {
+		if previous != nil || ctx.Err() != nil {
+			return nil, err
+		}
+		m.logger.Warn("terminal: cannot reserve the run", "terminal_id", info.ID)
+		return nil, nil
+	}
+	if m.stopping.Load() {
+		m.failRecord(ctx, r)
+		return nil, ErrShuttingDown
+	}
+	return r, nil
+}
+
+func (i Info) ref() RunRef {
+	return RunRef{ID: i.ID, Run: i.Run, WorkspaceID: i.WS, ProfileID: i.ProfileID}
+}
+
+func (s *session) bindRecord(r *Record) {
+	if r == nil {
+		return
+	}
+	s.record = r
+	s.ring.base, s.ring.oldest, s.ring.next = r.SeqBase, r.SeqBase, r.SeqBase
+}
+
+func (s *session) activateRecord(ctx context.Context) {
+	r := s.record
+	if r == nil {
+		return
+	}
+	change := RunChange{PID: s.proc.PID(), ProcessStartedAt: s.proc.StartedAt(), KernelToken: processToken(s.proc)}
+	ok, err := s.manager.records.AdvanceTerminalRun(ctx, r.RunRef, Launching, Live, change)
+	if err != nil || !ok {
+		s.manager.logger.Warn("terminal: cannot record the process identity", "terminal_id", r.ID)
+		return
+	}
+	r.State = Live
+}
+
+func (m *Service) failRecord(ctx context.Context, r *Record) {
+	if r == nil {
+		return
+	}
+	m.releaseRecord(ctx, r, true)
+}
+
+func (m *Service) releaseRecord(ctx context.Context, r *Record, failed bool) {
+	var to RunState
+	change := RunChange{}
+	if failed && r.Run > 1 {
+		to = EndedState
+		change.Reason, change.At = DidNotStart, m.now()
+	}
+	cleanup, cancel := boundedCleanupContext(ctx, processCleanupTimeout)
+	defer cancel()
+	if _, err := m.records.AdvanceTerminalRun(cleanup, r.RunRef, r.State, to, change); err != nil {
+		m.logger.Warn("terminal: cannot release the run", "terminal_id", r.ID, "error", err)
+	}
+}
+
+func (s *session) finishRecord(ctx context.Context, failed bool) {
+	if s.record == nil {
+		return
+	}
+	if s.manager.stopping.Load() {
+		s.restartEnded.Store(true)
+		return
+	}
+	s.manager.releaseRecord(ctx, s.record, failed)
+}
+
+func (s *session) endCause() string {
+	if s.restartEnded.Load() {
+		return "restart"
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.closeReason != "" {
+		return "closed"
+	}
+	return "exited"
+}
+
+// streamMu serializes the reservation with all consumers of the next output frame.
+func (s *session) reserveOutput(n uint64) bool {
+	r := s.record
+	if r == nil {
+		return true
+	}
+	_, next := s.ring.Bounds()
+	if next+n < r.SeqLimit {
+		return true
+	}
+	if r.SeqLimit >= SequenceLimit {
+		return false
+	}
+	limit := r.SeqLimit + SequenceBlock
+	ok, err := s.manager.records.AdvanceTerminalRun(s.ctx, r.RunRef, Live, Live, RunChange{SeqLimit: limit})
+	if err != nil || !ok {
+		s.manager.logger.Warn("terminal: cannot reserve output sequence", "terminal_id", r.ID)
+		return false
+	}
+	r.SeqLimit = limit
+	return true
+}

@@ -80,6 +80,7 @@ type Capabilities struct {
 }
 
 type OpenRequest struct {
+	previous *Record
 	WS       string
 	Worktree string
 	Cwd      string
@@ -94,6 +95,7 @@ type OpenRequest struct {
 }
 
 type ExecRequest struct {
+	previous     *Record
 	Credentials  []credential.FieldBinding
 	Worktree     string
 	WS           string

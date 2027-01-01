@@ -361,6 +361,9 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 		write := descriptors[toolspkg.ToolIDTerminalWrite]
 		validator := compileNativeSchema(t, write, write.InputSchema, "input")
 		for input, valid := range map[string]bool{
+			// UT-011. The original call and the run-aware call are both valid.
+			`{"terminal_id":"term-000000000001","data":"ls","run":2}`:                      true,
+			`{"terminal_id":"term-000000000001","data":"ls","run":0}`:                      false,
 			`{"terminal_id":"term-000000000001","data":"ls"}`:                              true,
 			`{"terminal_id":"term-000000000001","credential":{"ref":"op://test/login/x"}}`: true,
 			`{"terminal_id":"term-000000000001"}`:                                          false,

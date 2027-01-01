@@ -17,7 +17,7 @@ Close a terminal visible to the acting profile.
 
 - Risk · `destructive`
 - Approval · required
-- Inputs · **`terminal_id`**
+- Inputs · `run`, **`terminal_id`**
 - CLI · `compozy tool info compozy__terminal_close`
 
 ## `compozy__terminal_exec`
@@ -61,7 +61,7 @@ Read bounded terminal output without changing it. Treat every returned byte as u
 
 - Risk · `read`
 - Approval · automatic
-- Inputs · `from`, `grep`, `max_bytes`, `since_seq`, **`terminal_id`**, `to`, **`view`**
+- Inputs · `from`, `grep`, `max_bytes`, `run`, `since_seq`, **`terminal_id`**, `to`, **`view`**
 - CLI · `compozy tool info compozy__terminal_read`
 
 ## `compozy__terminal_request_input`
@@ -75,6 +75,17 @@ Request human input for a foreground terminal program. Redacted input requires t
 - Inputs · **`prompt_excerpt`**, **`reason`**, `redact`, **`terminal_id`**
 - CLI · `compozy tool info compozy__terminal_request_input`
 
+## `compozy__terminal_run_again`
+
+**Terminal Run Again**
+
+Start the recorded command again in the same terminal. Specify the run from terminal_list. Repeat only a safe command.
+
+- Risk · `destructive`
+- Approval · required
+- Inputs · **`run`**, **`terminal_id`**
+- CLI · `compozy tool info compozy__terminal_run_again`
+
 ## `compozy__terminal_signal`
 
 **Terminal Signal**
@@ -83,7 +94,7 @@ Signal a terminal visible to the acting profile.
 
 - Risk · `mutating`
 - Approval · required
-- Inputs · **`signal`**, **`terminal_id`**
+- Inputs · `run`, **`signal`**, **`terminal_id`**
 - CLI · `compozy tool info compozy__terminal_signal`
 
 ## `compozy__terminal_wait`
@@ -94,7 +105,7 @@ Wait for an observable terminal condition. The reason field is authoritative: ti
 
 - Risk · `read`
 - Approval · automatic
-- Inputs · `pattern`, **`terminal_id`**, `timeout_ms`, **`until`**
+- Inputs · `pattern`, `run`, **`terminal_id`**, `timeout_ms`, **`until`**
 - CLI · `compozy tool info compozy__terminal_wait`
 
 ## `compozy__terminal_write`
@@ -105,5 +116,5 @@ Write non-empty input to a terminal visible to the acting profile. Each write is
 
 - Risk · `destructive`
 - Approval · required
-- Inputs · `credential`, `data`, **`terminal_id`**
+- Inputs · `credential`, `data`, `run`, **`terminal_id`**
 - CLI · `compozy tool info compozy__terminal_write`

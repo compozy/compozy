@@ -90,6 +90,10 @@ func (m *Service) open(
 		return nil, err
 	}
 	id, nonce, err := m.newShellIdentity()
+	if request.previous != nil {
+		id = request.previous.ID
+		owner = request.previous.owner()
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -107,13 +111,22 @@ func (m *Service) open(
 	titlePinned := strings.TrimSpace(request.Title) != ""
 	launched = true
 	item, key, err := m.launchTerminal(ctx, &terminalLaunch{
-		spec: spec, info: info, origin: request.Actor, settings: settings, nonce: nonce, titlePinned: titlePinned,
-		startLabel: fmt.Sprintf("shell %q", shell), worktreeRelease: releaseWorktree,
+		previous:        request.previous,
+		worktree:        request.Worktree,
+		spec:            spec,
+		info:            info,
+		origin:          request.Actor,
+		settings:        settings,
+		nonce:           nonce,
+		titlePinned:     titlePinned,
+		startLabel:      fmt.Sprintf("shell %q", shell),
+		worktreeRelease: releaseWorktree,
 	})
 	if err != nil {
 		return nil, err
 	}
 	if err := m.startOpenedSession(ctx, item, request.Actor, settings.Recording); err != nil {
+		item.finishRecord(ctx, true)
 		m.removeInserted(key, item)
 		item.cancel()
 		cleanupErr := cleanupRegisteredProcess(ctx, item.proc, item.processRecord, err)

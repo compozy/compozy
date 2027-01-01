@@ -76,6 +76,7 @@ type RunChange struct {
 }
 
 type OutputTail struct {
+	Off     bool
 	Bytes   []byte
 	Clipped bool
 	Seq     uint64
@@ -83,6 +84,7 @@ type OutputTail struct {
 }
 
 type RecordScope struct {
+	ID                         ID
 	WorkspaceID, ProfileID     string
 	AllWorkspaces, AllProfiles bool
 }
@@ -94,6 +96,9 @@ type RecordStore interface {
 	SaveTerminalOutputTail(context.Context, RunRef, OutputTail) error
 	ListEndedTerminalRecords(context.Context, RecordScope) ([]Record, error)
 	DeleteTerminalRecord(context.Context, RunRef) error
+	GetTerminalLaunch(context.Context, RunRef) (string, error)
+	ReadTerminalOutput(context.Context, RunRef) (OutputTail, error)
+	PruneTerminalRecords(context.Context, time.Time) ([]RunRef, error)
 }
 
 type RunManager interface {
