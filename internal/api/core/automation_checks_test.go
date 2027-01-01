@@ -72,7 +72,10 @@ type automationCheckFixture struct {
 	event automationpkg.DiscardedEvent
 }
 
-func (f automationCheckFixture) GetDiscardedEvent(context.Context, string) (automationpkg.DiscardedEvent, error) {
+func (f automationCheckFixture) GetDiscardedEvent(_ context.Context, id string) (automationpkg.DiscardedEvent, error) {
+	if id != f.event.ID {
+		return automationpkg.DiscardedEvent{}, automationpkg.ErrDiscardedEventNotFound
+	}
 	return f.event, nil
 }
 
@@ -170,12 +173,22 @@ func TestAutomationCheckAccess(t *testing.T) {
 				return automationpkg.Job{ID: id, ProfileID: "foreign"}, nil
 			},
 		})
-		for _, path := range []string{"/automation/jobs/job/precheck/test", "/automation/discarded/d/run"} {
-			res := performAutomationCoreRequest(t, router, http.MethodPost, path, nil, nil)
-			if res.Code != http.StatusNotFound ||
-				!strings.Contains(res.Body.String(), automationpkg.ErrJobNotFound.Error()) {
-				t.Fatalf("response = %d %s", res.Code, res.Body)
+		res := performAutomationCoreRequest(t, router, http.MethodPost, "/automation/jobs/job/precheck/test", nil, nil)
+		if res.Code != http.StatusNotFound ||
+			!strings.Contains(res.Body.String(), automationpkg.ErrJobNotFound.Error()) {
+			t.Fatalf("response = %d %s", res.Code, res.Body)
+		}
+		replay := func(id string) string {
+			t.Helper()
+			path := "/automation/discarded/" + id + "/run"
+			response := performAutomationCoreRequest(t, router, http.MethodPost, path, nil, nil)
+			if response.Code != http.StatusNotFound {
+				t.Fatalf("response = %d %s", response.Code, response.Body)
 			}
+			return response.Body.String()
+		}
+		if foreign, missing := replay("d"), replay("missing"); foreign != missing {
+			t.Fatalf("foreign event returned %s, missing event returned %s", foreign, missing)
 		}
 	})
 }

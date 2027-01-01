@@ -120,17 +120,17 @@ func (h *BaseHandlers) ReplayAutomationDiscardedEvent(c *gin.Context) {
 	ctx := c.Request.Context()
 	event, err := manager.GetDiscardedEvent(ctx, c.Param("event_id"))
 	if err != nil {
-		h.respondError(c, StatusForAutomationError(err), err)
+		h.respondDiscardedReplayError(c, err)
 		return
 	}
 	profileID, err := h.automationCheckOwner(c, manager, scope, event.JobID, event.TriggerID)
 	if err != nil {
-		h.respondError(c, StatusForAutomationError(err), err)
+		h.respondDiscardedReplayError(c, err)
 		return
 	}
 	run, err := manager.ReplayDiscardedEvent(ctx, event.ID)
 	if err != nil {
-		h.respondError(c, StatusForAutomationError(err), err)
+		h.respondDiscardedReplayError(c, err)
 		return
 	}
 	run.ProfileID = profileID
@@ -190,4 +190,13 @@ func (h *BaseHandlers) canReadAutomationSource(c *gin.Context, workspaceID, prof
 	req.Target.ProfileID = profileID
 	req.ReadOnly = true
 	return agentidentity.ValidateWorkspaceAccess(ctx, h.WorkspaceAccess, req) == nil
+}
+
+// A foreign event must have the same response as a missing event.
+func (h *BaseHandlers) respondDiscardedReplayError(c *gin.Context, err error) {
+	status := StatusForAutomationError(err)
+	if status == http.StatusNotFound {
+		err = automationpkg.ErrDiscardedEventNotFound
+	}
+	h.respondError(c, status, err)
 }

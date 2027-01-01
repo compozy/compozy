@@ -81,4 +81,5 @@ Verification pending for the always-on parity change. Use a disposable project a
 11. Try to save a script digest, MCP approval or HTTP Vault reference as an agent. Expect `precheck_not_approved`.
 12. Repeat as the operator with valid inputs. Change the approved script and confirm that the daemon refuses it.
 13. Use a private HTTPS address. Expect `precheck_private_address`. Verify that responses contain no credentials.
-14. Send `clear_precheck: true`. Verify that the next scheduled run starts without a source read.
+14. Add a test marker to the HTTPS query. Check that test summaries and history omit the marker.
+15. Send `clear_precheck: true`. Verify that the next scheduled run starts without a source read.
