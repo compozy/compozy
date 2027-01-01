@@ -2742,3 +2742,263 @@ func TestAutonomyHistoryRetention(t *testing.T) {
 		}
 	}
 }
+
+// IT-002 exercises admission, the call ledger, settlement and report projection in the same database.
+func TestObservedReadSettlement(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, interveningJob               string
+		scheduled, proposal, possibleWrite bool
+	}{
+		{name: "keep an ambient event and its digest open"},
+		{name: "skip a successful job between equal heartbeat failures", interveningJob: "ok"},
+		{name: "separate equal job and heartbeat failures", interveningJob: "failed"},
+		{name: "settle a briefing on the third failure", scheduled: true},
+		{name: "keep a new proposal on an equal retry", scheduled: true, proposal: true},
+		{name: "stop after a possible write", scheduled: true, possibleWrite: true},
+	} {
+		t.Run("Should "+tc.name+" [IT-002]", func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db, target, id := instanceEventTestTarget(t)
+			repo := db.Instances()
+			now := time.Date(2030, 5, 1, 8, 0, 0, 0, time.UTC)
+			jobsByEvent := make(map[string]automation.Job)
+			createEvent := func(event string, scheduled bool) {
+				t.Helper()
+				var job automation.Job
+				kind := "trigger"
+				if scheduled {
+					kind = "job"
+					job = automationJobForTest(
+						automation.AutomationScopeWorkspace,
+						event,
+						target.WorkspaceID,
+						automation.JobSourceDynamic,
+					)
+					job.TargetKind, job.AgentName = automation.TargetKindAgentInstance, target.AgentName
+					job.DeliveryMode = "report_always"
+					var err error
+					job, err = db.CreateJob(ctx, job)
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				_, err := db.DB().ExecContext(ctx, `INSERT INTO agent_instance_events
+    (id,instance_id,trigger_id,run_id,summary,received_at,source_kind,job_id,delivery_mode)
+    VALUES (?,?,'',?,'Read',?,?,?,'report_always')`, event, id, event, store.FormatTimestamp(now), kind, job.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				jobsByEvent[event] = job
+			}
+			createEvent("first", tc.scheduled)
+			run := func(event, digest string, attempt, wantReports int, proposal, settled bool) {
+				t.Helper()
+				job := jobsByEvent[event]
+				scheduled := job.ID != ""
+				now = now.Add(time.Hour)
+				occ := fmt.Sprintf("read-%s-%d", event, attempt)
+				admitted, err := repo.Admit(ctx, heartbeat.AdmitRequest{
+					InstanceID: id, OccurrenceID: occ, Now: now, NextWakeAt: now.Add(time.Minute), MaxConcurrent: 1,
+					Scheduled: scheduled, EventIDs: []string{event},
+				})
+				if err != nil || !admitted {
+					t.Fatalf("admit %s: %v %v", occ, admitted, err)
+				}
+				policy := toolspkg.CheckInPolicy{InstanceID: id, OccurrenceID: occ, MaxToolCalls: 5, MaxWriteCalls: 1}
+				const tool = "mcp__fixture__read"
+				decision, err := repo.Begin(ctx, toolspkg.CheckInAttempt{
+					ToolID: tool, Access: toolspkg.AccessRead, Backend: toolspkg.BackendMCP, InputDigest: digest,
+				}, policy)
+				if err != nil || !decision.Allowed {
+					t.Fatalf("begin: %+v %v", decision, err)
+				}
+				if err := repo.FinishToolCall(
+					ctx,
+					occ,
+					decision.Seq,
+					string(heartbeat.WakeResultCancelled),
+					"tool_timed_out",
+					time.Second,
+				); err != nil {
+					t.Fatal(err)
+				}
+				if tc.possibleWrite {
+					write, err := repo.Begin(
+						ctx,
+						toolspkg.CheckInAttempt{ToolID: "mcp__fixture__write", Access: toolspkg.AccessWrite},
+						policy,
+					)
+					if err != nil || !write.Allowed {
+						t.Fatalf("write: %+v %v", write, err)
+					}
+				}
+				missing := []automation.UnsatisfiedRead{
+					{ReadID: tool, Reason: "call_incomplete", Observed: true, CallSeq: int64(decision.Seq)},
+				}
+				detail, report, err := heartbeat.ObservedFailureReport(missing)
+				if err != nil {
+					t.Fatal(err)
+				}
+				req := &heartbeat.FinishRequest{
+					InstanceID:          id,
+					OccurrenceID:        occ,
+					Now:                 now,
+					ExpiresAt:           now.Add(24 * time.Hour),
+					Source:              "timer",
+					Scheduled:           scheduled,
+					Interval:            time.Minute,
+					MaxInterval:         time.Hour,
+					FatigueLimit:        1,
+					UnattendedTurnLimit: 1,
+					Digest:              "new",
+					AutomationCursor:    "new",
+					Result:              "failed",
+					Reason:              heartbeat.ReasonIncompleteRead,
+					ReadStatus:          heartbeat.ReasonIncompleteRead,
+					UnsatisfiedReads:    missing,
+					ObservedReadFailure: true,
+					Detail:              detail,
+					Report:              report,
+				}
+				if proposal {
+					req.Result, req.Reason, req.Detail = "reported", string(heartbeat.WakeReasonScheduledBriefing), ""
+					req.Report = &agentinstance.ReportInput{
+						Kind:    "proposal",
+						Payload: []byte(`{"proposals":[{"title":"Review","body":"Read this","item_keys":["one"]}]}`),
+					}
+				}
+				result, err := repo.Finish(ctx, req)
+				if err != nil || !result.Changed || result.Paused != nil {
+					t.Fatalf("finish: %+v %v", result, err)
+				}
+				if again, err := repo.Finish(ctx, req); err != nil || again.Changed {
+					t.Fatalf("repeat: %+v %v", again, err)
+				}
+				state, err := repo.WakeState(ctx, id)
+				if err != nil || state.LastDigest != "" || state.AutomationCursor != "" || state.FailureStreak != 0 ||
+					state.UnattendedTurns != 0 {
+					t.Fatalf("wake: %+v %v", state, err)
+				}
+				next := heartbeat.NextCheckTime(now, 2*time.Minute, id)
+				// A different pending event retains its earlier deadline.
+				if event == "between" || tc.interveningJob == "failed" && attempt == 2 {
+					next = now.Add(time.Minute)
+				}
+				if !proposal && state.NextWakeAt != store.FormatTimestamp(next) {
+					t.Fatalf("next wake: got %s, want %s", state.NextWakeAt, next)
+				}
+				var consumed bool
+				var attempts int
+				err = db.DB().
+					QueryRowContext(ctx, `SELECT consumed_at IS NOT NULL,attempt_count FROM agent_instance_events WHERE id=?`, event).
+					Scan(&consumed, &attempts)
+				if err != nil || consumed != settled || scheduled && attempts != attempt {
+					t.Fatalf("event: %v %d %v", consumed, attempts, err)
+				}
+				if scheduled {
+					jobs := []automation.Job{job}
+					if err := db.HydrateJobReadStatuses(ctx, jobs); err != nil {
+						t.Fatal(err)
+					}
+					status := jobs[0].LastReadStatus
+					if status == nil || status.ReadStatus != heartbeat.ReasonIncompleteRead ||
+						status.VerifiedAt != nil ||
+						status.OccurrenceID != occ {
+						t.Fatalf("job: %+v", status)
+					}
+				}
+				row, err := repo.Occurrence(ctx, id, occ)
+				if err != nil || row.Result != req.Result || row.ReadStatus != heartbeat.ReasonIncompleteRead ||
+					!slices.Equal(
+						row.UnsatisfiedReads,
+						missing,
+					) || len(row.ToolCalls) == 0 || row.ToolCalls[0].InputDigest != digest {
+					t.Fatalf("occurrence: %+v %v", row, err)
+				}
+				reports, err := db.InstanceReports().
+					ListReports(ctx, agentinstance.ReportQuery{InstanceID: id, Limit: 10})
+				if err != nil || len(reports) != wantReports {
+					t.Fatalf("reports: %+v %v", reports, err)
+				}
+				last := reports[len(reports)-1]
+				if last.Kind != req.Report.Kind || !bytes.Contains(last.Payload, []byte(tool)) ||
+					!bytes.Contains(
+						last.Payload,
+						[]byte(`"errors":1`),
+					) || bytes.Contains(last.Payload, []byte("input_digest")) {
+					t.Fatalf("report: %s %s", last.Kind, last.Payload)
+				}
+				if proposal {
+					publications, err := db.InstanceReports().UnpublishedReports(ctx, "", 10)
+					if err != nil {
+						t.Fatal(err)
+					}
+					found := false
+					for _, publication := range publications {
+						if publication.Report.ID == last.ID {
+							payload := publication.Report.Payload
+							found = bytes.Contains(payload, []byte("Review")) &&
+								bytes.Contains(payload, []byte(`"observed":true`)) &&
+								bytes.Contains(payload, []byte(`"read_status":"incomplete_read"`))
+						}
+					}
+					if !found {
+						t.Fatal("missing proposal or audit in the conversation")
+					}
+				}
+			}
+			run("first", "a", 1, 1, false, tc.possibleWrite)
+			if tc.interveningJob != "" {
+				createEvent("between", true)
+				want := 1
+				if tc.interveningJob == "failed" {
+					run("between", "a", 1, 2, false, false)
+					want = 2
+				} else {
+					now = now.Add(time.Hour)
+					admitted, err := repo.Admit(ctx, heartbeat.AdmitRequest{
+						InstanceID: id, OccurrenceID: "successful-job", Now: now, NextWakeAt: now.Add(time.Minute),
+						MaxConcurrent: 1, Scheduled: true, EventIDs: []string{"between"},
+					})
+					if err != nil || !admitted {
+						t.Fatalf("admit job: %v %v", admitted, err)
+					}
+					result, err := repo.Finish(ctx, &heartbeat.FinishRequest{
+						InstanceID:   id,
+						OccurrenceID: "successful-job",
+						Now:          now,
+						ExpiresAt:    now.Add(time.Hour),
+						Source:       "timer",
+						Scheduled:    true,
+						Result:       "quiet",
+						Reason:       "quiet",
+						ReadStatus:   "ok",
+					})
+					if err != nil || !result.Changed {
+						t.Fatalf("finish job: %+v %v", result, err)
+					}
+				}
+				run("first", "a", 2, want, false, false)
+				return
+			}
+			if tc.possibleWrite {
+				return
+			}
+			if tc.proposal {
+				run("first", "a", 2, 2, true, true)
+				return
+			}
+			run("first", "a", 2, 1, false, false)
+			if !tc.scheduled {
+				run("first", "b", 3, 2, false, false)
+				return
+			}
+			run("first", "a", 3, 1, false, true)
+			createEvent("second", true)
+			run("second", "a", 1, 2, false, false)
+			run("second", "b", 2, 3, false, false)
+		})
+	}
+}

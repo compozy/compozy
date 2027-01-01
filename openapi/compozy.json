@@ -64462,6 +64462,13 @@
       },
       "UnsatisfiedRead": {
         "properties": {
+          "call_seq": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "observed": {
+            "type": "boolean"
+          },
           "read_id": {
             "type": "string"
           },

@@ -12,8 +12,10 @@ var ErrInvalidRequiredRead = errors.New("invalid_required_read_spec")
 type RequiredReadSpec = tools.RequiredReadSpec
 
 type UnsatisfiedRead struct {
-	ReadID string `json:"read_id"`
-	Reason string `json:"reason"`
+	CallSeq  int64  `json:"call_seq,omitzero"`
+	Observed bool   `json:"observed,omitzero"`
+	ReadID   string `json:"read_id"`
+	Reason   string `json:"reason"`
 }
 
 func ValidateRequiredReads(reads []RequiredReadSpec) error {

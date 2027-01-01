@@ -71,6 +71,7 @@ func (r *InstanceRepo) Begin(
 					DenyReason:   sourceText(decision.Reason),
 					Outcome:      outcome,
 					Effect:       effect,
+					InputDigest:  a.InputDigest,
 					ArgsPreview:  sourceText(a.ArgsPreview), MatchedReadIds: string(matched),
 					CreatedAt: now,
 					UpdatedAt: now,
@@ -168,7 +169,15 @@ func (r *InstanceRepo) CheckInToolCalls(
 	ctx context.Context,
 	instance, occurrence string,
 ) ([]agentinstance.CheckInToolCall, error) {
-	rows, err := r.readQueries.ListCheckInToolCalls(
+	return checkInToolCalls(ctx, r.readQueries, instance, occurrence)
+}
+
+func checkInToolCalls(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	instance, occurrence string,
+) ([]agentinstance.CheckInToolCall, error) {
+	rows, err := q.ListCheckInToolCalls(
 		ctx,
 		sqlcgen.ListCheckInToolCallsParams{InstanceID: instance, OccurrenceID: occurrence},
 	)
@@ -194,6 +203,7 @@ func (r *InstanceRepo) CheckInToolCalls(
 				Outcome:     row.Outcome,
 				Effect:      row.Effect,
 				ErrorCode:   row.ErrorCode.String,
+				InputDigest: row.InputDigest,
 				ArgsPreview: row.ArgsPreview.String,
 				DurationMS:  row.DurationMs.Int64,
 			},
