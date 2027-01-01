@@ -28,6 +28,18 @@ Só uma pessoa pode importar agentes do Hermes, OpenClaw ou OpenBot. O daemon l�
 
 Se um aplicativo aparecer em `unreadable`, a lista pode omitir agentes dele. Feche o aplicativo e tente novamente. Os outros aplicativos continuam disponíveis.
 
+No aplicativo web:
+
+1. Em **Agentes**, selecione **Novo agente**. Depois selecione **Trazer um agente de outro app**.
+2. Escolha um agente. Se a página pedir para fechar um aplicativo, feche-o e selecione **Procurar novamente**.
+3. Leia **Entra** e **Fica de fora**. Desmarque um item para deixá-lo de fora. Cada item que fica de fora mostra o motivo.
+4. Selecione **Importar**. Nada é salvo antes desse passo.
+
+Se o outro aplicativo mudar depois da prévia, a página mostra uma nova prévia e mantém as escolhas que ainda valem.
+Leia a nova prévia e selecione **Importar** outra vez.
+
+No terminal:
+
 1. Execute `compozy agent import` para listar os agentes disponíveis.
 2. Se houver vários agentes no aplicativo, use `--source <id>` com o ID da lista.
 3. Leia o texto da prévia em JSON. Confira as linhas omitidas e o motivo de cada exclusão.

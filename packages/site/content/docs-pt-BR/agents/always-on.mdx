@@ -137,6 +137,16 @@ Quando o agente altera algo ou informa uma entrega, o modelo de segundo plano co
 Ele pode pedir uma correção por pedido. Se o resultado continuar incompleto, o estado muda para **Bloqueado**.
 **Entrega não verificada** indica que a verificação falhou. Leia a resposta original antes de considerar a tarefa concluída.
 
+### Veja o que o agente entregou
+
+Abra o agente em **Agentes** e selecione o número de entregas. A página tem dois grupos:
+
+- **Confirmado**: o arquivo mudou ou o pull request existe. Isso não significa que o trabalho está correto.
+- **Declarado pelo agente**: o agente disse que entregou o item. O CompozyOS não tem prova dele.
+
+Filtre por tipo ou período. Cada entrega tem um link para a sessão de origem.
+No terminal, use `compozy agent deliveries triage`.
+
 ### Veja o que falta na entrega
 
 Execute `compozy agent instance reports triage --workspace my-project -o json`.

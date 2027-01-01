@@ -136,6 +136,16 @@ When the agent makes a change or reports a delivery, the background model compar
 It can request one correction per request. If the result remains incomplete, the state changes to **Blocked**.
 **Delivery not checked** means that the check failed. Read the original reply before you consider the task complete.
 
+### See what the agent delivered
+
+Open the agent in **Agents** and select the number of deliveries. The page has two groups:
+
+- **Confirmed**: the file changed or the pull request exists. This does not mean that the work is correct.
+- **Stated by the agent**: the agent said that it delivered the item. CompozyOS has no proof of it.
+
+Filter by type or period. Each delivery links to the session it came from.
+From a terminal, use `compozy agent deliveries triage`.
+
 ### Find what a delivery still needs
 
 Run `compozy agent instance reports triage --workspace my-project -o json`.
