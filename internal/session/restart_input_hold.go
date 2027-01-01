@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"time"
 
@@ -32,13 +33,25 @@ func (m *Manager) bootProcessesCheckpoint(meta *store.SessionMeta, checkpoint st
 }
 
 func (m *Manager) reserveRestartInput(id string) {
+	hold := m.newRestartInputHold(id)
+	if _, loaded := m.restartInputsHeld.LoadOrStore(id, hold); loaded {
+		hold.timer.Stop()
+	}
+}
+
+func (m *Manager) renewRestartInput(id string) {
+	hold := m.newRestartInputHold(id)
+	if !m.restartInputsHeld.CompareAndSwap(id, true, hold) {
+		hold.timer.Stop()
+	}
+}
+
+func (m *Manager) newRestartInputHold(id string) *restartInputHold {
 	hold := &restartInputHold{}
 	hold.timer = time.AfterFunc(m.restartInputHoldLimit(), func() {
 		m.restartInputsHeld.CompareAndDelete(id, hold)
 	})
-	if _, loaded := m.restartInputsHeld.LoadOrStore(id, hold); loaded {
-		hold.timer.Stop()
-	}
+	return hold
 }
 
 func (m *Manager) needsPromptAdmission(req *promptRequest) bool {
@@ -63,6 +76,45 @@ func (m *Manager) claimRestartInput(id string) bool {
 	}
 	hold.timer.Stop()
 	return true
+}
+
+// A boot attempt holds input through the retry decision. Direct recovery has no retry budget.
+func (m *Manager) resumeInterruptedAttempt(ctx context.Context, id, expectedTurn string, attempt int) (bool, error) {
+	ctx, releaseMove, err := m.guardMove(ctx, id, moveRestart)
+	if MoveErrorCode(err) != "" {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer releaseMove()
+	bootCtx := ctx
+	ctx, cancel := context.WithTimeout(ctx, m.restartInputHoldLimit())
+	defer cancel()
+	// Leave manual input available for idle sessions and known refusals.
+	if _, reserved := m.restartInputsHeld.Load(id); !reserved && expectedTurn == "" {
+		var eligible bool
+		eligible, err = m.QualifyRestartContinuation(ctx, id)
+		if !eligible && (attempt == 0 || !restartCanRetry(err, 0)) {
+			return false, err
+		}
+	}
+	if !m.claimRestartInput(id) {
+		return false, fmt.Errorf("%w: restart recovery already running", ErrPromptInProgress)
+	}
+	var resumed bool
+	if err == nil {
+		resumed, err = m.resumeClaimedInterruption(ctx, id, expectedTurn)
+	}
+	if attempt > 0 && !resumed && restartCanRetry(err, 0) && bootCtx.Err() == nil && !m.daemonShuttingDown() {
+		err = m.reconcileRestartFailure(bootCtx, id, false, attempt, err)
+		if restartCanRetry(err, attempt) {
+			m.renewRestartInput(id)
+			return false, err
+		}
+	}
+	m.finishRestartInput(ctx, id, resumed)
+	return resumed, err
 }
 
 func (m *Manager) finishRestartInput(ctx context.Context, id string, resumed bool) {

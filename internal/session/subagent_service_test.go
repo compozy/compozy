@@ -2370,6 +2370,41 @@ func TestSubagentRecovery(t *testing.T) {
 			})
 		})
 	}
+	t.Run("Should resume a child after an unreadable snapshot on the last attempt", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			s, db, r := newSubagentTestService(t)
+			row := requireSubagent(t, s, subagentTestRequest())
+			child := *row.ChildSessionID
+			r.snapshots[child] = subagentSnapshot{
+				Info: &Info{ID: child, State: StateStopped, StopReason: store.StopShutdown},
+			}
+			r.errorResume = errors.New("temporary provider error")
+			if err := s.Recover(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			time.Sleep(s.recoveryRetryDelay)
+			synctest.Wait()
+			r.afterSnapshot = func(snap subagentSnapshot) error {
+				if snap.Info.ID == child {
+					return errors.New("temporary snapshot error")
+				}
+				return nil
+			}
+			time.Sleep(2 * s.recoveryRetryDelay)
+			synctest.Wait()
+			if db.rows[row.ID].Status != store.SubagentStatusRunning || len(r.queues) != 0 {
+				t.Fatal("an unreadable snapshot settled the delegation")
+			}
+			r.errorResume, r.afterSnapshot = nil, nil
+			time.Sleep(4 * s.recoveryRetryDelay)
+			synctest.Wait()
+			if r.snapshots[child].Info.State != StateActive || len(r.queues) != 0 {
+				t.Fatal("the child lost its recovery owner after the read failure")
+			}
+		})
+	})
 	t.Run(
 		"Should defer a delegated child while the parent retries without blocking another session",
 		func(t *testing.T) {

@@ -205,6 +205,13 @@ func (m *Manager) restartRuntimeSkipReason(
 	if cwd != checkpoint.CWD {
 		return "worktree_changed", nil
 	}
+	return m.restartRouteSkipReason(ctx, meta, checkpoint, workspace, cwd)
+}
+
+func (m *Manager) restartRouteSkipReason(
+	ctx context.Context, meta *store.SessionMeta, checkpoint store.SessionRestartCheckpoint,
+	workspace *workspacepkg.ResolvedWorkspace, cwd string,
+) (string, error) {
 	spec, err := sessionStartSpecFromMeta(meta, workspace, cwd)
 	if err != nil {
 		return "", &restartFault{reason: "runtime_unavailable", cause: err}
@@ -276,24 +283,16 @@ func (m *Manager) pinRestartRuntime(
 		return nil
 	}
 	spec.restartRuntimePinned = true
-	if checkpoint.RuntimeRevision == spec.runtimeSelectionRevision {
-		return nil
-	}
-	// A steer can share the turn ID. The first input owns the runtime, including
-	// when a quota replay carries an input recorded under the refused turn.
-	inputs, err := m.TurnEvents(ctx, spec.sessionID, store.EventQuery{
-		TurnID: checkpoint.TurnID, Forward: true, TopLevelOnly: true, Limit: 1,
-		Types: []string{acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry},
-	})
-	if err != nil {
-		return err
-	}
-	if len(inputs) == 0 {
-		return &MonitorOwnerIneligibleError{Reason: restartBindingUnknownReason}
-	}
-	runtime, err := recordedPromptRuntime(inputs[0])
-	if err != nil {
-		return err
+	runtime := runtimeSelectionFromSessionStore(checkpoint.Runtime)
+	if runtime == nil {
+		if checkpoint.RuntimeRevision == spec.runtimeSelectionRevision {
+			return nil
+		}
+		var err error
+		runtime, err = m.legacyRestartRuntime(ctx, spec.sessionID, checkpoint)
+		if err != nil {
+			return err
+		}
 	}
 	if runtime == nil || runtime.Provider != checkpoint.Route.Provider {
 		return &MonitorOwnerIneligibleError{Reason: restartBindingUnknownReason}
@@ -301,4 +300,26 @@ func (m *Manager) pinRestartRuntime(
 	spec.model, spec.reasoningEffort = runtime.Model, runtime.ReasoningEffort
 	spec.speed, spec.acpOptions = runtime.Speed, runtime.ACPOptions
 	return nil
+}
+
+// Older checkpoints omit the effective runtime. A request cannot prove which fallback settings were accepted.
+func (m *Manager) legacyRestartRuntime(
+	ctx context.Context, id string, checkpoint *store.SessionRestartCheckpoint,
+) (*RuntimeSelection, error) {
+	if checkpoint.Route.Attempt > 0 {
+		return nil, nil
+	}
+	// A steer can share the turn ID. The first input owns the runtime, including
+	// when a quota replay carries an input recorded under the refused turn.
+	inputs, err := m.TurnEvents(ctx, id, store.EventQuery{
+		TurnID: checkpoint.TurnID, Forward: true, TopLevelOnly: true, Limit: 1,
+		Types: []string{acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(inputs) == 0 {
+		return nil, nil
+	}
+	return recordedPromptRuntime(inputs[0])
 }

@@ -37,6 +37,7 @@ func (m *Manager) recordRestartBoundary(active *Session, req promptRequest) erro
 		return err
 	}
 	checkpoint := restartCheckpointFromMeta(&meta, req.turnID)
+	checkpoint.Runtime = storeSessionRuntimeSelection(effectiveRuntimeFromMeta(&meta))
 	checkpoint.Delivery, checkpoint.PolicyDigest = string(req.delivery), digest
 	active.mu.Lock()
 	// Prompt setup can still fail. startPromptActivity retires the prior settlement.
@@ -302,30 +303,54 @@ func (m *Manager) notifyRestartRefusal(
 		m.sideFamilyMember(ctx, info.ID, info.WorkspaceID, info.ProfileID, info.Lineage) {
 		return
 	}
-	req := NotifyRequest{
-		Kind: "warning", Action: "review_restart", Resource: checkpoint.Reason,
+	bellOnly := isChildOrSubagentSession(info)
+	if m.attentionWorkspaceMutes == nil || (bellOnly && m.operatorNoticeOutbox == nil) {
+		return
+	}
+	digest := sha256.Sum256([]byte(info.ID + ":" + checkpoint.TurnID))
+	notice := OperatorNotification{
+		NotificationID: "ntf_" + hex.EncodeToString(digest[:16]), At: m.now().UTC(),
+		Kind: "warning", Action: "review_restart", Resource: notificationDetail(checkpoint.Reason),
 		SessionID: info.ID, ProfileID: info.ProfileID, WorkspaceID: info.WorkspaceID,
 		Title: "Interrupted by CompozyOS restart.", Body: "Automatic continuation paused. Review this session.",
 	}
-	var err error
-	if isChildOrSubagentSession(info) {
-		// A child appears in the bell without a desktop alert.
-		if m.operatorNoticeOutbox == nil {
-			return
-		}
-		muted, muteErr := m.attentionWorkspaceMuted(ctx, info.ProfileID, info.WorkspaceID)
-		if muted || muteErr != nil {
-			return
-		}
-		var notice OperatorNotification
-		notice, err = m.sanitizedOperatorNotification(req)
-		if err == nil {
-			err = m.operatorNoticeOutbox.EnqueueOperatorNotice(ctx, notice)
-		}
-	} else {
-		_, err = m.publishOperatorNotification(ctx, req, false)
+	if err := m.deliverRestartNotice(ctx, notice, bellOnly); err == nil {
+		return
 	}
-	if err != nil {
-		m.logger.WarnContext(ctx, "session: restart notification failed", "session_id", info.ID, "error", err)
+	// The refusal already settled the turn. Retry only its warning with the same identity.
+	m.startTrackedPromptTask(func() {
+		retryCtx := m.fallbackLifecycleContext()
+		delay := defaultSubagentRecoveryRetryDelay
+		for waitForQueuedInputRetry(retryCtx, delay) {
+			err := m.deliverRestartNotice(retryCtx, notice, bellOnly)
+			if err == nil {
+				return
+			}
+			if delay >= subagentWakeMaxRetryDelay {
+				m.logger.WarnContext(
+					retryCtx,
+					"session: restart notification failed",
+					"session_id",
+					notice.SessionID,
+					"error",
+					err,
+				)
+				return
+			}
+			delay = min(2*delay, subagentWakeMaxRetryDelay)
+		}
+	})
+}
+
+func (m *Manager) deliverRestartNotice(ctx context.Context, notice OperatorNotification, bellOnly bool) error {
+	if !bellOnly {
+		_, err := m.deliverOperatorNotification(ctx, notice, notice.SessionID, false)
+		return err
 	}
+	// A child appears in the bell without a desktop alert.
+	muted, err := m.attentionWorkspaceMuted(ctx, notice.ProfileID, notice.WorkspaceID)
+	if err != nil || muted {
+		return err
+	}
+	return m.operatorNoticeOutbox.EnqueueOperatorNotice(ctx, notice)
 }

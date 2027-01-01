@@ -118,13 +118,16 @@ func (s *subagentService) recoverOrphanedIsolation(ctx context.Context, row *sto
 
 func (s *subagentService) recoverChild(ctx context.Context, row *store.SessionSubagent) error {
 	snap, err := s.runtime.Snapshot(ctx, *row.ChildSessionID)
-	if err != nil {
+	if errors.Is(err, ErrSessionNotFound) {
 		return err
 	}
-	if snap.quotaWaitErr != nil {
+	if err != nil || snap.quotaWaitErr != nil {
 		// The result of a child that waits is the refused turn. Read the wait before any result.
 		s.retryAfterChildQuotaRead("recover", *row.ChildSessionID, false,
 			func(ctx context.Context, row *store.SessionSubagent, _ bool) error { return s.recoverChild(ctx, row) })
+		if err != nil {
+			return err
+		}
 		return childQuotaReadError(*row.ChildSessionID, snap.quotaWaitErr)
 	}
 	if snap.Delivering || snap.WaitingForQuota {

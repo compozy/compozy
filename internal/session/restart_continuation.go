@@ -321,28 +321,10 @@ func (m *Manager) ResumeInterruptedSession(ctx context.Context, id string) (bool
 }
 
 func (m *Manager) resumeInterruptedSession(ctx context.Context, id, expectedTurn string) (bool, error) {
-	ctx, releaseMove, err := m.guardMove(ctx, id, moveRestart)
-	if MoveErrorCode(err) != "" {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	defer releaseMove()
-	ctx, cancel := context.WithTimeout(ctx, m.restartInputHoldLimit())
-	defer cancel()
-	// Without a reservation, qualify before blocking manual input. The claim
-	// still protects the final read against competing recovery attempts.
-	if _, reserved := m.restartInputsHeld.Load(id); !reserved && expectedTurn == "" {
-		if eligible, err := m.QualifyRestartContinuation(ctx, id); err != nil || !eligible {
-			return false, err
-		}
-	}
-	if !m.claimRestartInput(id) {
-		return false, fmt.Errorf("%w: restart recovery already running", ErrPromptInProgress)
-	}
-	var resumed bool
-	defer func() { m.finishRestartInput(ctx, id, resumed) }()
+	return m.resumeInterruptedAttempt(ctx, id, expectedTurn, 0)
+}
+
+func (m *Manager) resumeClaimedInterruption(ctx context.Context, id, expectedTurn string) (bool, error) {
 	meta, err := m.readMetaWithContext(ctx, id)
 	if err != nil {
 		return false, err
@@ -362,8 +344,7 @@ func (m *Manager) resumeInterruptedSession(ctx context.Context, id, expectedTurn
 	if expectedTurn != "" && checkpoint.TurnID != expectedTurn {
 		return false, nil
 	}
-	resumed, err = m.resumeRestartCheckpoint(ctx, id, &meta, checkpoint)
-	return resumed, err
+	return m.resumeRestartCheckpoint(ctx, id, &meta, checkpoint)
 }
 
 func (m *Manager) resumeRestartCheckpoint(

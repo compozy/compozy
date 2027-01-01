@@ -55,9 +55,14 @@ func (jobs *restartJobs) run(ctx context.Context) error {
 			filter.markUnrecovered(id)
 			return
 		}
-		job.attempts++
-		err := job.run(ctx, job.attempts)
-		job.pending = restartCanRetry(err, job.attempts)
+		err := job.run(ctx, job.attempts+1)
+		// The pool retains the child until its state is readable. A failed read never starts a provider.
+		if errors.Is(err, errRestartChildUnreadable) {
+			job.pending = true
+		} else {
+			job.attempts++
+			job.pending = restartCanRetry(err, job.attempts)
+		}
 		if err != nil {
 			filter.markUnrecovered(id)
 		} else if filter.unrecovered != nil {
@@ -103,7 +108,7 @@ func (m *Manager) bootResumeAttempt(ctx context.Context, id string, waiting bool
 	if m.daemonShuttingDown() {
 		return false, ErrDaemonShuttingDown
 	}
-	resumed, err := m.ResumeInterruptedSession(ctx, id)
+	resumed, err := m.resumeInterruptedAttempt(ctx, id, "", attempt)
 	idle := err == nil && !resumed && waiting
 	if idle {
 		err = m.resumeRestartWaitingSession(ctx, id)
@@ -114,15 +119,19 @@ func (m *Manager) bootResumeAttempt(ctx context.Context, id string, waiting bool
 		m.logger.ErrorContext(ctx, "session: cannot record restart admission", "session_id", id, "error", err)
 		return true, &restartRetry{cause: err}
 	}
-	if err == nil || ctx.Err() != nil || m.daemonShuttingDown() || !restartCanRetry(err, 0) {
-		return resumed, err
+	if idle && restartCanRetry(err, 0) && ctx.Err() == nil && !m.daemonShuttingDown() {
+		err = m.reconcileRestartFailure(ctx, id, true, attempt, err)
 	}
+	return resumed, err
+}
+
+func (m *Manager) reconcileRestartFailure(ctx context.Context, id string, idle bool, attempt int, err error) error {
 	meta, readErr := m.readMetaWithContext(ctx, id)
 	if readErr != nil {
-		return false, errors.Join(err, readErr)
+		return errors.Join(err, readErr)
 	}
 	if State(meta.State) != StateStopped || sessionMetaStopReason(&meta) != store.StopShutdown {
-		return false, ErrMonitorOwnerStopped
+		return ErrMonitorOwnerStopped
 	}
 	var boundary *store.SessionRestartCheckpoint
 	if idle {
@@ -130,22 +139,17 @@ func (m *Manager) bootResumeAttempt(ctx context.Context, id string, waiting bool
 	} else {
 		checkpoint, pending, pendingErr := m.pendingRestartCheckpoint(ctx, &meta)
 		if pendingErr != nil {
-			return false, errors.Join(err, pendingErr)
+			return errors.Join(err, pendingErr)
 		}
 		if !pending {
-			return false, ErrRestartContinuationSkipped
+			return ErrRestartContinuationSkipped
 		}
 		boundary = &checkpoint
 	}
 	if readErr != nil {
-		return false, errors.Join(err, readErr)
+		return errors.Join(err, readErr)
 	}
-	failure := m.retryRestartFailure(ctx, &meta, boundary, attempt, err)
-	if !idle && restartCanRetry(failure, attempt) {
-		// Keep accepted input behind the interruption during the backoff.
-		m.reserveRestartInput(id)
-	}
-	return false, failure
+	return m.retryRestartFailure(ctx, &meta, boundary, attempt, err)
 }
 
 func (m *Manager) retryRestartFailure(ctx context.Context, meta *store.SessionMeta,

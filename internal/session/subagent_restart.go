@@ -7,6 +7,8 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
+var errRestartChildUnreadable = errors.New("session: cannot read child restart state")
+
 func (s *subagentService) scheduleChildRestart(ctx context.Context, row *store.SessionSubagent, info *Info) error {
 	child := *row.ChildSessionID
 	job := &restartJob{info: info, run: func(ctx context.Context, attempt int) error {
@@ -36,17 +38,21 @@ func (s *subagentService) restartChild(ctx context.Context, child string, attemp
 	if errors.Is(err, store.ErrSubagentNotFound) {
 		return nil
 	}
-	if err != nil || store.IsSubagentStatusTerminal(row.Status) || row.PendingTask != nil {
-		return err
+	if err != nil {
+		return errors.Join(errRestartChildUnreadable, err)
+	}
+	if store.IsSubagentStatusTerminal(row.Status) || row.PendingTask != nil {
+		return nil
 	}
 	snap, err := s.runtime.Snapshot(ctx, child)
-	if err != nil || snap.Delivering || snap.WaitingForQuota || snap.Info.State != StateStopped ||
-		snap.Info.StopReason != store.StopShutdown {
+	if errors.Is(err, ErrSessionNotFound) {
 		return err
 	}
-	if snap.quotaWaitErr != nil {
-		s.retryAfterChildQuotaRead("recover", child, false,
-			func(ctx context.Context, row *store.SessionSubagent, _ bool) error { return s.recoverChild(ctx, row) })
+	if err != nil || snap.quotaWaitErr != nil {
+		return errors.Join(errRestartChildUnreadable, err, snap.quotaWaitErr)
+	}
+	if snap.Delivering || snap.WaitingForQuota || snap.Info.State != StateStopped ||
+		snap.Info.StopReason != store.StopShutdown {
 		return nil
 	}
 	err = s.runtime.ResumeChild(ctx, &row, attempt)
