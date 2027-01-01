@@ -4,8 +4,13 @@ package automation
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"errors"
+	"fmt"
+	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/heartbeat/source"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -665,5 +670,84 @@ func testIndependentActRecovery(t *testing.T) {
 				t.Fatalf("reads=%v deliveries=%d stops=%d", runtime.reads, runtime.deliveries, runtime.stops)
 			}
 		})
+	}
+}
+
+// IT-010
+func TestDispatchPrecheckHandover(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := openAutomationIntegrationDB(t, ctx)
+	now := time.Date(2026, 4, 10, 12, 0, 0, 0, time.UTC)
+	job := testJob(AutomationScopeGlobal, "precheck", "")
+	job.Precheck = &Precheck{Kind: "http", With: jsontext.Value(`{"url":"https://example.org"}`)}
+	job, err := db.CreateJob(ctx, job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reads := 0
+	checks := &SourceChecks{Store: db, Now: func() time.Time { return now }, Settings: config.DefaultAutomationPrechecks, Slots: make(chan struct{}, 1),
+		Read: func(_ context.Context, _ PrecheckOwner, _ jsontext.Value, dry bool) (source.Result, error) {
+			if !dry {
+				reads++
+			}
+			return source.Result{State: jsontext.Value(fmt.Sprintf(`{"at":%d}`, reads)), Items: []source.Item{{Key: "1", Title: "saved change"}}}, nil
+		}}
+	creator := newRecordingSessionCreator(sessionAttemptPlan{promptErr: errors.New("provider unavailable")})
+	dispatcher := newTestDispatcher(t, creator, db, WithPrechecker(checks), WithDispatcherMaxConcurrent(1))
+	fire := func(current func() bool) (*Run, error) {
+		t.Helper()
+		now = now.Add(time.Minute)
+		run, err := db.CreateRun(ctx, Run{JobID: job.ID, ProfileID: job.ProfileID, WorkspaceID: new(""), Attribution: "recorded",
+			Status: RunScheduled, Attempt: 1, ScheduledAt: new(now), StartedAt: new(now)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return dispatcher.Dispatch(ctx, DispatchRequest{Kind: DispatchKindSchedule, Job: &job, ReservedRun: &run, jobCurrent: current})
+	}
+	if _, err := checks.Poll(ctx, jobOwner(&job), ""); err != nil {
+		t.Fatal(err)
+	}
+	before, err := db.AutomationPosition(ctx, "job", job.ID)
+	if err != nil || before.Generation != 0 {
+		t.Fatalf("test changed state: %+v, %v", before, err)
+	}
+	run, err := fire(nil)
+	if err != nil || run.Status != RunCancelled || len(creator.createCalls()) != 0 {
+		t.Fatalf("baseline: %+v %v", run, err)
+	}
+	if run, err = fire(func() bool { return false }); err != nil || run.Status != RunCancelled {
+		t.Fatalf("changed definition: %+v %v", run, err)
+	}
+	if run, err = fire(nil); err == nil || run.Status != RunFailed {
+		t.Fatalf("provider failure: %+v %v", run, err)
+	}
+	pending, err := db.AutomationPosition(ctx, "job", job.ID)
+	if err != nil || pending.PendingRunID != run.ID || pending.PendingItems == "" {
+		t.Fatalf("pending: %+v %v", pending, err)
+	}
+	dispatcher = newTestDispatcher(t, creator, db, WithPrechecker(checks))
+	if run, err = fire(nil); err != nil || run.Status != RunCompleted || reads != 3 {
+		t.Fatalf("resume: %+v %v reads=%d", run, err, reads)
+	}
+	after, err := db.AutomationPosition(ctx, "job", job.ID)
+	if err != nil || after.PendingItems != "" || after.State != pending.PendingState {
+		t.Fatalf("receipt: %+v %v", after, err)
+	}
+	if _, err := dispatcher.Dispatch(ctx, DispatchRequest{Job: &job, Kind: DispatchKindManual}); err != nil || reads != 3 {
+		t.Fatalf("manual dispatch: reads=%d err=%v", reads, err)
+	}
+	if got := creator.promptCalls(); len(got) != 3 || !strings.Contains(got[1].message, "saved change") || strings.Contains(got[2].message, "saved change") {
+		t.Fatalf("prompts: %+v", got)
+	}
+}
+
+func TestPrecheckedActSeparatesData(t *testing.T) {
+	t.Parallel()
+	req := DispatchRequest{Job: &Job{TargetKind: TargetKindAgentInstance, DeliveryMode: DeliveryModeAct},
+		reading: &PrecheckResult{PrecheckTestResult: PrecheckTestResult{ChangeCount: 1}, Items: []source.Item{{Title: "external"}}, Continuation: "external"}}
+	prompt, err := req.withReading("approved")
+	if err != nil || strings.Contains(prompt, "external") || !strings.Contains(prompt, "1") || len(req.envelopeData()) != 1 {
+		t.Fatalf("Act data: %q %+v %v", prompt, req.envelopeData(), err)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/compozy/compozy/internal/automation/model"
 	"github.com/compozy/compozy/internal/heartbeat/source"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
@@ -14,10 +15,11 @@ import (
 var (
 	ErrPrecheckNotApproved    = errors.New("automation: the precheck requires operator approval")
 	ErrPrecheckPrivateAddress = errors.New("automation: the precheck cannot use a private address")
-	ErrDiscardedEventNotFound = errors.New("automation: discarded event not found")
+	ErrDiscardedEventNotFound = model.ErrDiscardedEventNotFound
 )
 
 type PrecheckOwner struct {
+	Current                                 func() bool
 	ID, Kind, WorkspaceID, ProfileID, Agent string
 	Precheck                                Precheck
 	Interval                                time.Duration

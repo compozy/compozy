@@ -51,6 +51,7 @@ func (d *Daemon) applyAutomationManagerFactoryDefault() {
 
 		managerOpts := []automationpkg.Option{
 			automationpkg.WithDispatcherOptions(
+				automationpkg.WithPrechecker(deps.Prechecker),
 				automationpkg.WithDispatcherInstanceEvents(deps.InstanceEvents),
 				automationpkg.WithDispatcherLocalExecution(d.checkLocalExecution),
 				automationpkg.WithDispatcherSignInWait(deps.WaitForSignIn),

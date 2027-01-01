@@ -62,7 +62,20 @@ func (d *Daemon) automationManagerDependencies(
 	if service := state.runtimeWorkers.account; service != nil {
 		waitForSignIn = service.WaitForWorkAdmission
 	}
+	var checks automationpkg.Prechecker
+	if repo, ok := store.(automationpkg.PositionStore); ok {
+		settings := func() compozyconfig.AutomationPrechecks {
+			cfg := state.currentConfig().Automation.Prechecks
+			if cfg == (compozyconfig.AutomationPrechecks{}) {
+				return compozyconfig.DefaultAutomationPrechecks()
+			}
+			return cfg
+		}
+		checks = &automationpkg.SourceChecks{Store: repo, Slots: make(chan struct{}, settings().MaxConcurrent),
+			Read: d.automationSourceReader(state), Settings: settings, Now: d.now}
+	}
 	return automationManagerDeps{
+		Prechecker:        checks,
 		InstanceEvents:    automationInstanceEventSink(state),
 		Store:             store,
 		Sessions:          state.sessions,

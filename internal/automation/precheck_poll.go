@@ -1,0 +1,258 @@
+package automation
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/compozy/compozy/internal/automation/model"
+	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/heartbeat/source"
+	"github.com/compozy/compozy/internal/store"
+)
+
+type PositionStore interface {
+	AutomationPosition(context.Context, string, string) (model.Position, error)
+	SaveAutomationPosition(context.Context, *model.PositionUpdate) error
+	AutomationContinuation(context.Context, string, string) (string, error)
+	GetRun(context.Context, string) (Run, error)
+}
+
+type SourceReader func(context.Context, PrecheckOwner, jsontext.Value, bool) (source.Result, error)
+
+type SourceChecks struct {
+	Store    PositionStore
+	Read     SourceReader
+	Settings func() config.AutomationPrechecks
+	Now      func() time.Time
+	Slots    chan struct{}
+}
+
+var _ Prechecker = (*SourceChecks)(nil)
+
+func jobOwner(j *Job) PrecheckOwner {
+	return PrecheckOwner{Kind: "job", ID: j.ID, WorkspaceID: j.WorkspaceID, ProfileID: j.ProfileID, Agent: j.AgentName, Precheck: *j.Precheck}
+}
+
+func (m *Manager) TestPrecheck(ctx context.Context, id string) (PrecheckTestResult, error) {
+	job, err := m.GetJob(ctx, id)
+	if err != nil {
+		return PrecheckTestResult{}, err
+	}
+	if job.Precheck == nil || m.dispatcher.checks == nil {
+		return PrecheckTestResult{}, errors.New("automation: no precheck is available")
+	}
+	result, err := m.dispatcher.checks.Poll(ctx, jobOwner(&job), "")
+	return result.PrecheckTestResult, precheckError(err)
+}
+
+func (s *SourceChecks) Poll(ctx context.Context, o PrecheckOwner, runID string) (PrecheckResult, error) {
+	cfg := s.Settings()
+	if !cfg.Enabled {
+		return PrecheckResult{}, errors.New("automation: prechecks are disabled")
+	}
+	timeout, err := time.ParseDuration(cfg.Timeout)
+	if err != nil {
+		return PrecheckResult{}, err
+	}
+	readCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	select {
+	case s.Slots <- struct{}{}:
+		defer func() { <-s.Slots }()
+	case <-readCtx.Done():
+		return PrecheckResult{}, readCtx.Err()
+	}
+	before, err := s.Store.AutomationPosition(ctx, o.Kind, o.ID)
+	if err != nil {
+		return PrecheckResult{}, err
+	}
+	raw, err := json.Marshal(o.Precheck, json.Deterministic(true))
+	if err != nil {
+		return PrecheckResult{}, err
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256(raw))
+	update := model.PositionUpdate{Before: before, After: before, ProfileID: o.ProfileID, WorkspaceID: o.WorkspaceID}
+	p := &update.After
+	if p.RefDigest != digest {
+		*p = model.Position{OwnerKind: o.Kind, OwnerID: o.ID, RefDigest: digest, Generation: before.Generation}
+	}
+	if runID != "" && p.PendingItems != "" {
+		return s.pending(ctx, &update, runID)
+	}
+	now := s.Now().UTC()
+	if runID != "" && p.NextCheckAt != "" && p.NextCheckAt > store.FormatTimestamp(now) {
+		return PrecheckResult{PrecheckTestResult: PrecheckTestResult{Result: "no_change"}}, nil
+	}
+	interval, err := time.ParseDuration(cfg.MinInterval)
+	if err != nil {
+		return PrecheckResult{}, err
+	}
+	p.LastCheckedAt = store.FormatTimestamp(now)
+	p.NextCheckAt = store.FormatTimestamp(now.Add(max(interval, o.Interval)))
+	reading, err := s.Read(readCtx, o, jsontext.Value(p.State), runID == "")
+	if err != nil {
+		return s.failure(ctx, &update, runID, cfg.FailureThreshold, err)
+	}
+	p.FailureStreak, p.LastErrorCode = 0, ""
+	result, err := evaluateReading(&update, o, runID, reading, now)
+	if err != nil || runID == "" {
+		return result, err
+	}
+	if o.Current != nil && !o.Current() {
+		return PrecheckResult{}, model.ErrPositionChanged
+	}
+	return result, s.Store.SaveAutomationPosition(ctx, &update)
+}
+
+func (s *SourceChecks) failure(ctx context.Context, u *model.PositionUpdate, id string, threshold int, cause error) (PrecheckResult, error) {
+	result := PrecheckResult{PrecheckTestResult: PrecheckTestResult{Result: "check_failed"}}
+	if id == "" {
+		return result, cause
+	}
+	p := &u.After
+	p.FailureStreak++
+	p.LastErrorCode = "check_failed"
+	if e, ok := errors.AsType[*source.Error](cause); ok {
+		p.LastErrorCode = e.DiagnosticCode()
+	}
+	if p.FailureStreak == int64(threshold) {
+		noticeID, err := store.NewID("notice")
+		if err != nil {
+			return result, errors.Join(cause, err)
+		}
+		u.NoticeID = noticeID
+	}
+	return result, errors.Join(cause, s.Store.SaveAutomationPosition(ctx, u))
+}
+
+func (s *SourceChecks) pending(ctx context.Context, u *model.PositionUpdate, id string) (PrecheckResult, error) {
+	p := &u.After
+	var r PrecheckResult
+	if p.OwnerKind == "job" && p.PendingRunID != id {
+		prior, err := s.Store.GetRun(ctx, p.PendingRunID)
+		if err != nil && !errors.Is(err, ErrRunNotFound) {
+			return r, err
+		}
+		if prior.Status == RunRunning || prior.Status == RunScheduled || prior.Status == RunDelegated {
+			r.Result = "pending"
+			return r, nil
+		}
+		p.PendingRunID = id
+		if err := s.Store.SaveAutomationPosition(ctx, u); err != nil {
+			return r, err
+		}
+	}
+	if err := json.Unmarshal([]byte(p.PendingItems), &r.Items); err != nil {
+		return r, err
+	}
+	r.Result, r.Generation, r.ChangeCount = "changed", p.Generation, len(r.Items)
+	if p.OwnerKind == "job" {
+		continuation, err := s.Store.AutomationContinuation(ctx, p.OwnerID, p.ChangeKey)
+		if err != nil {
+			return r, err
+		}
+		r.Continuation = continuation
+	}
+	return r, nil
+}
+
+func evaluateReading(u *model.PositionUpdate, o PrecheckOwner, id string, reading source.Result, now time.Time) (PrecheckResult, error) {
+	p := &u.After
+	var result PrecheckResult
+	result.Checked = o.Precheck.Kind
+	first := p.State == ""
+	next := string(reading.State)
+	if next == "" {
+		next = p.State
+	}
+	if next == "" {
+		next = "null"
+	}
+	p.Generation++
+	result.Generation = p.Generation
+	result.Result = "no_change"
+	switch {
+	case first && !o.Precheck.RunOnFirst:
+		result.Result = "baseline"
+	case len(reading.Items) > 0:
+		result.Result = "filtered"
+		for _, item := range reading.Items {
+			data, err := itemData(item)
+			if err != nil {
+				return result, err
+			}
+			index := failedRule(o.Precheck.Filter, ActivationEnvelope{Data: data})
+			if index < 0 {
+				result.Items = append(result.Items, item)
+				continue
+			}
+			if id != "" {
+				event, err := discardItem(o, id, item, index, now)
+				if err != nil {
+					return result, err
+				}
+				u.Discards = append(u.Discards, event)
+			}
+		}
+	}
+	result.ChangeCount = len(result.Items)
+	if result.ChangeCount == 0 {
+		p.State = next
+		return result, nil
+	}
+	raw, err := json.Marshal(result.Items)
+	if err != nil {
+		return result, err
+	}
+	result.Result = "changed"
+	p.PendingItems, p.PendingState, p.PendingRunID = string(raw), next, id
+	p.ChangeKey = fmt.Sprintf("%s:%d", p.RefDigest, p.Generation)
+	p.LastChangedAt = p.LastCheckedAt
+	return result, nil
+}
+
+func itemData(item source.Item) (map[string]any, error) {
+	data := map[string]any{}
+	if len(item.Attributes) > 0 && string(item.Attributes) != "null" {
+		if err := json.Unmarshal(item.Attributes, &data); err != nil {
+			return nil, err
+		}
+	}
+	data["key"], data["title"] = item.Key, item.Title
+	if item.Summary != "" {
+		data["summary"] = item.Summary
+	}
+	if item.URL != "" {
+		data["url"] = item.URL
+	}
+	return data, nil
+}
+
+func (s *SourceChecks) Commit(ctx context.Context, o PrecheckOwner, id string) error {
+	p, err := s.Store.AutomationPosition(ctx, o.Kind, o.ID)
+	if err != nil || p.PendingRunID != id {
+		return err
+	}
+	if o.Kind == "job" {
+		return model.ErrPositionChanged
+	}
+	u := model.PositionUpdate{Before: p, After: p}
+	u.After.State = p.PendingState
+	u.After.PendingState, u.After.PendingItems, u.After.ChangeKey, u.After.PendingRunID = "", "", "", ""
+	return s.Store.SaveAutomationPosition(ctx, &u)
+}
+
+func (s *SourceChecks) Drop(ctx context.Context, o PrecheckOwner, id string) error {
+	p, err := s.Store.AutomationPosition(ctx, o.Kind, o.ID)
+	if err != nil || p.PendingRunID != id {
+		return err
+	}
+	return s.Store.SaveAutomationPosition(ctx, &model.PositionUpdate{Before: p, After: model.Position{
+		OwnerKind: o.Kind, OwnerID: o.ID, Generation: p.Generation,
+	}})
+}

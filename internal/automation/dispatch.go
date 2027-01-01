@@ -102,6 +102,8 @@ func (k DispatchKind) Validate(path string) error {
 // job lifecycle hooks. Prompt allows later callers to inject a pre-render
 // override after pre-fire hooks patch the outbound prompt.
 type DispatchRequest struct {
+	reading         *PrecheckResult
+	jobCurrent      func() bool
 	Kind            DispatchKind           `json:"kind"`
 	Job             *Job                   `json:"job,omitzero"`
 	Trigger         *Trigger               `json:"trigger,omitzero"`
@@ -239,6 +241,7 @@ type DispatcherOption func(*Dispatcher)
 
 // Dispatcher routes every automation activation through one execution path.
 type Dispatcher struct {
+	checks         Prechecker
 	sessions       SessionCreator
 	runs           RunStore
 	loopStarter    LoopStarter
@@ -384,6 +387,9 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (_ *Run,
 		}
 	}
 
+	if req.Kind == DispatchKindSchedule && req.Job != nil && req.Job.Precheck != nil {
+		req.reading = &PrecheckResult{}
+	}
 	attempt := 1
 	reservedDispatch := req.ReservedRun != nil || req.retainRunID
 	var lastRun *Run
