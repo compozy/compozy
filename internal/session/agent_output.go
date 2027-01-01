@@ -104,7 +104,7 @@ func deliveredFiles(
 			if path == "" || seen[path] || checkpoint != nil && !changed[path] {
 				continue
 			}
-			digest, err := fileutil.DeliveryDigest(ctx, root, filepath.FromSlash(path))
+			digest, size, err := fileutil.DeliveryDigest(ctx, root, filepath.FromSlash(path), nil)
 			if err != nil {
 				if ctx.Err() != nil {
 					return nil, ctx.Err()
@@ -113,7 +113,7 @@ func deliveredFiles(
 			}
 			last = match[1]
 			seen[path] = true
-			files = append(files, agentoutput.File{Path: path, Digest: digest, Proof: proof})
+			files = append(files, agentoutput.File{Path: path, Digest: digest, Size: size, Proof: proof})
 			if len(files) == agentoutput.MaxFiles {
 				return files, nil
 			}
@@ -124,9 +124,7 @@ func deliveredFiles(
 
 func (m *Manager) EnableAgentOutput(index agentoutput.Index) {
 	m.AddTurnEndNotifier(func(_ context.Context, id PromptRunIdentity) {
-		if id.WorkspaceID != "" {
-			m.startTrackedPromptTask(func() { m.scanAgentOutput(index, id.SessionID) })
-		}
+		m.startTrackedPromptTask(func() { m.scanAgentOutput(index, id.SessionID) })
 	})
 	m.startTrackedPromptTask(func() { m.scanAgentOutput(index, "") })
 }
@@ -176,12 +174,14 @@ func (m *Manager) scanDeliverySession(ctx context.Context, index agentoutput.Ind
 		}
 		for i := range events {
 			e := &events[i]
-			if err := m.awaitTurnRecord(ctx, pos.SessionID); err != nil {
-				return err
-			}
 			root, files, err := m.turnDeliveries(ctx, pos.SessionID, e.TurnID)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			if err != nil {
-				return err
+				m.logger.WarnContext(ctx, "Cannot read the delivery evidence",
+					"session_id", pos.SessionID, "turn_id", e.TurnID, "error", err)
+				root, files = "", nil
 			}
 			pos.Sequence = e.Sequence
 			if err := index.SaveDeliveryFiles(ctx, pos, e.TurnID, root, e.Timestamp, files); err != nil {
@@ -194,6 +194,9 @@ func (m *Manager) scanDeliverySession(ctx context.Context, index agentoutput.Ind
 func (m *Manager) turnDeliveries(ctx context.Context, id, turnID string) (string, []agentoutput.File, error) {
 	if turnID == "" {
 		return "", nil, nil
+	}
+	if err := m.awaitTurnRecord(ctx, id); err != nil {
+		return "", nil, err
 	}
 	result, err := m.TurnResult(ctx, id, turnID)
 	if err != nil || result.Outcome != store.ReplyOutcomeCompleted || result.Text == "" {

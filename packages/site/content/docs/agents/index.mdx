@@ -122,7 +122,9 @@ The default page contains up to 50 items. Use `--limit` for up to 100 items and 
 CompozyOS lists up to 20 files per turn, starting at `files_since`. The upgrade includes existing numbered pull requests.
 One pull request can have sources in several projects. You see only sources in authorized projects of one profile.
 The root agent receives credit. Each source names the agent that performed the work.
+Files from **All projects** appear only if you have access to that scope.
 A deleted session loses its link. A file can show `changed`, `missing` or `unavailable` after delivery.
+CompozyOS checks size first. For files larger than 64 MiB, equal sizes give `unavailable`. Different sizes give `changed`.
 
 Use `-o json` for sources, totals and the observation time of the current pull request state.
 HTTP and UDS expose `GET /api/agents/{name}/deliveries`. Agents can use `compozy__agent_deliveries` in an authorized project.

@@ -18,6 +18,7 @@ const (
 
 type File struct {
 	Path, Digest, Proof string
+	Size                int64
 }
 
 func (f File) Kind() string {
@@ -120,15 +121,24 @@ type Delivery struct {
 }
 
 type DeliveryLabels struct {
-	Proven   string `json:"proven"`
-	Declared string `json:"declared"`
+	Proven      string `json:"proven"`
+	Declared    string `json:"declared"`
+	Unavailable string `json:"unavailable"`
 }
 
 func Labels(locale string) DeliveryLabels {
 	if locale == "pt-BR" {
-		return DeliveryLabels{Proven: "Confirmado", Declared: "Declarado pelo agente"}
+		return DeliveryLabels{
+			Proven:      "Confirmado",
+			Declared:    "Declarado pelo agente",
+			Unavailable: "Não foi possível verificar o arquivo.",
+		}
 	}
-	return DeliveryLabels{Proven: "Confirmed", Declared: "Stated by the agent"}
+	return DeliveryLabels{
+		Proven:      "Confirmed",
+		Declared:    "Stated by the agent",
+		Unavailable: "Could not verify the file.",
+	}
 }
 
 type Page struct {

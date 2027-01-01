@@ -62,8 +62,16 @@ func (g *InstanceRepo) ListAgentDeliveries(ctx context.Context, q agentoutput.Qu
 	if err != nil {
 		return page, fmt.Errorf("store: list deliveries: %w", err)
 	}
-	if err := readDeliveryPage(ctx, rows, &page); err != nil {
+	files, err := readDeliveryPage(rows, &page)
+	if err != nil {
 		return page, err
+	}
+	for _, file := range files {
+		item := &page.Items[file.index]
+		item.FileState = file.state(ctx, item.Ref)
+		if err := ctx.Err(); err != nil {
+			return page, err
+		}
 	}
 	page.Declared = page.Total - page.Confirmed
 	if len(page.Items) > q.Limit {
@@ -81,7 +89,7 @@ func deliveryCatalog(q agentoutput.Query, cursor deliveryCursor, until string) (
 	for _, id := range q.WorkspaceIDs {
 		args = append(args, id)
 	}
-	where := "s.workspace_id IN (?" + strings.Repeat(",?", len(q.WorkspaceIDs)-1) + ")"
+	where := "COALESCE(s.workspace_id,'') IN (?" + strings.Repeat(",?", len(q.WorkspaceIDs)-1) + ")"
 	if q.Kind != "" {
 		where += " AND d.kind=?"
 		args = append(args, q.Kind)
@@ -117,8 +125,9 @@ func deliveryCatalog(q agentoutput.Query, cursor deliveryCursor, until string) (
  SELECT COUNT(*) AS total,COUNT(*) FILTER(WHERE strength='proven') AS confirmed FROM grouped
  )
  SELECT t.total,t.confirmed,p.delivery_id,p.strength,p.first_at,p.last_at,p.sessions,
- d.kind,d.ref,d.digest,v.profile_id,v.workspace_id,w.name,v.source_agent,v.session_id,v.session_title,
- v.turn_id,v.title,v.proof,v.forge_account,v.at,v.checkout_root,s.id IS NULL,
+ d.kind,d.ref,d.digest,d.file_size,v.profile_id,v.workspace_id,COALESCE(w.name,'Global'),
+ v.source_agent,v.session_id,v.session_title,v.turn_id,v.title,v.proof,v.forge_account,
+ v.at,v.checkout_root,s.id IS NULL,
  CASE WHEN f.origin_observation IS NOT NULL THEN json_extract(f.origin_observation,'$.state') ELSE f.pr_state END,
  CASE WHEN f.origin_observation IS NOT NULL THEN json_extract(f.origin_observation,'$.fetched_at') ELSE f.observed_at END,
  CASE WHEN f.origin_observation IS NOT NULL THEN json_extract(f.origin_observation,'$.url') ELSE f.pr_url END
@@ -126,7 +135,7 @@ func deliveryCatalog(q agentoutput.Query, cursor deliveryCursor, until string) (
  LEFT JOIN agent_deliveries d ON d.dedupe_key=p.delivery_id
  LEFT JOIN visible v ON v.delivery_id=p.delivery_id
  LEFT JOIN workspaces w ON w.id=v.workspace_id
- LEFT JOIN sessions s ON s.id=v.session_id AND s.profile_id=v.profile_id AND s.workspace_id=v.workspace_id
+ LEFT JOIN sessions s ON s.id=v.session_id AND s.profile_id=v.profile_id AND s.workspace_id=COALESCE(v.workspace_id,'')
  LEFT JOIN forge_pull_requests f ON f.workspace_id=v.workspace_id AND f.repo_key=v.repo_key AND f.branch=v.branch
  AND v.pr_number=CASE WHEN f.origin_observation IS NOT NULL THEN json_extract(f.origin_observation,'$.number')
  ELSE f.pr_number END
@@ -135,13 +144,19 @@ func deliveryCatalog(q agentoutput.Query, cursor deliveryCursor, until string) (
 
 type agentDeliveryRow struct {
 	id, proof, first, last, kind, ref, digest                                                         sql.NullString
-	sessions                                                                                          sql.NullInt64
+	sessions, size                                                                                    sql.NullInt64
 	profile, workspace, label, agent, session, sessionTitle, turn, title, evidence, account, at, root sql.NullString
 	deleted                                                                                           bool
 	state, observed, url                                                                              sql.NullString
 }
 
-func readDeliveryPage(ctx context.Context, rows *sql.Rows, page *agentoutput.Page) (err error) {
+type deliveryFile struct {
+	index        int
+	root, digest string
+	size         int64
+}
+
+func readDeliveryPage(rows *sql.Rows, page *agentoutput.Page) (files []deliveryFile, err error) {
 	defer func() { err = errors.Join(err, rows.Close()) }()
 	var item *agentoutput.Delivery
 	for rows.Next() {
@@ -157,6 +172,7 @@ func readDeliveryPage(ctx context.Context, rows *sql.Rows, page *agentoutput.Pag
 			&r.kind,
 			&r.ref,
 			&r.digest,
+			&r.size,
 			&r.profile,
 			&r.workspace,
 			&r.label,
@@ -174,7 +190,7 @@ func readDeliveryPage(ctx context.Context, rows *sql.Rows, page *agentoutput.Pag
 			&r.observed,
 			&r.url,
 		); err != nil {
-			return err
+			return nil, err
 		}
 		if !r.id.Valid {
 			continue
@@ -195,12 +211,14 @@ func readDeliveryPage(ctx context.Context, rows *sql.Rows, page *agentoutput.Pag
 			}
 			item = &page.Items[len(page.Items)-1]
 			if item.Kind != agentoutput.PullRequest {
-				item.FileState = deliveryFileState(ctx, r.root.String, item.Ref, r.digest.String)
+				files = append(files, deliveryFile{
+					index: len(page.Items) - 1, root: r.root.String, digest: r.digest.String, size: r.size.Int64,
+				})
 			}
 		}
 		r.addSource(item)
 	}
-	return errors.Join(rows.Err(), ctx.Err())
+	return files, rows.Err()
 }
 
 func (r *agentDeliveryRow) addSource(item *agentoutput.Delivery) {
@@ -232,14 +250,18 @@ func (r *agentDeliveryRow) addSource(item *agentoutput.Delivery) {
 	item.Ref = cmp.Or(r.url.String, r.ref.String)
 }
 
-func deliveryFileState(ctx context.Context, root, path, digest string) string {
-	current, err := fileutil.DeliveryDigest(ctx, root, filepath.FromSlash(path))
+func (f deliveryFile) state(ctx context.Context, path string) string {
+	current, size, err := fileutil.DeliveryDigest(ctx, f.root, filepath.FromSlash(path), &f.size)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return "missing"
 	case err != nil:
 		return "unavailable"
-	case current != digest:
+	case size != f.size:
+		return "changed"
+	case current == "" || f.digest == "":
+		return "unavailable"
+	case current != f.digest:
 		return "changed"
 	default:
 		return "unchanged"

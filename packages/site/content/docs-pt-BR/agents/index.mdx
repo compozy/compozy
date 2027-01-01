@@ -107,7 +107,9 @@ Cada página mostra até 50 itens por padrão. Use `--limit` para até 100 itens
 O CompozyOS lista até 20 arquivos por turno desde `files_since`. A atualização inclui os pull requests existentes com número.
 Um pull request pode ter fontes em vários projetos. Você vê somente as fontes dos projetos autorizados em um perfil.
 O agente da sessão raiz recebe o crédito. Cada fonte identifica o agente que executou o trabalho.
+Arquivos de **Todos os projetos** aparecem somente se você tiver acesso a esse escopo.
 Uma sessão excluída perde o link. Após a entrega, um arquivo pode aparecer como alterado (`changed`), ausente (`missing`) ou indisponível (`unavailable`).
+O CompozyOS compara o tamanho primeiro. Para arquivos maiores que 64 MiB, tamanhos iguais resultam em `unavailable`. Tamanhos diferentes resultam em `changed`.
 
 Use `-o json` para ver as fontes, os totais e a data da observação do estado atual do pull request.
 HTTP e UDS oferecem `GET /api/agents/{name}/deliveries`. Agentes podem usar `compozy__agent_deliveries` em um projeto autorizado.

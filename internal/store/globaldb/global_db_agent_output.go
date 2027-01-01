@@ -50,7 +50,7 @@ func (g *SessionRepo) SaveDeliveryFiles(
 		for _, file := range files[:min(len(files), agentoutput.MaxFiles)] {
 			id := fmt.Sprintf("file:%x", sha256.Sum256([]byte(pos.SessionID+"\x00"+turnID+"\x00"+file.Path)))
 			item := sqlcgen.SaveAgentDeliveryParams{DedupeKey: id, Kind: file.Kind(), Title: file.Path, Ref: file.Path,
-				Digest: file.Digest, FirstAt: timestamp, LastAt: timestamp}
+				Digest: file.Digest, FileSize: file.Size, FirstAt: timestamp, LastAt: timestamp}
 			src := sqlcgen.SaveDeliverySourceParams{SessionID: pos.SessionID, TurnID: turnID, Title: file.Path,
 				Proof: file.Proof, CheckoutRoot: root, At: timestamp}
 			if err := saveAgentOutput(ctx, q, &item, &src); err != nil {
@@ -72,7 +72,7 @@ func saveAgentOutput(
 	if err != nil {
 		return err
 	}
-	src.ProfileID, src.WorkspaceID = owner.ProfileID, owner.WorkspaceID
+	src.ProfileID, src.WorkspaceID = owner.ProfileID, store.SQLNullString(owner.WorkspaceID)
 	src.SourceAgent, src.AgentName = owner.AgentName, owner.OwnerAgent
 	src.SessionTitle = redact.String(owner.SessionTitle)
 	src.DeliveryID = item.DedupeKey
@@ -140,7 +140,7 @@ func updateDeliveryLinks(
 		return nil
 	}
 	base := sqlcgen.DeleteObsoleteDeliveryLinksParams{
-		WorkspaceID: key.WorkspaceID,
+		WorkspaceID: store.SQLNullString(key.WorkspaceID),
 		RepoKey:     key.RepoKey,
 		Branch:      key.Branch,
 	}
@@ -151,8 +151,11 @@ func updateDeliveryLinks(
 			confirmed = int64(*f.PRNumber)
 			title = strings.TrimSpace(fmt.Sprintf("#%d %s", confirmed, redact.String(f.Title)))
 			base.DeliveryID = fmt.Sprintf("pr:%s#%d", normalized, confirmed)
-			if err := q.ConfirmDeliveryLinks(ctx, sqlcgen.ConfirmDeliveryLinksParams{WorkspaceID: key.WorkspaceID,
-				RepoKey: key.RepoKey, Branch: key.Branch, DeliveryID: base.DeliveryID, Title: title}); err != nil {
+			if err := q.ConfirmDeliveryLinks(
+				ctx,
+				sqlcgen.ConfirmDeliveryLinksParams{WorkspaceID: store.SQLNullString(key.WorkspaceID),
+					RepoKey: key.RepoKey, Branch: key.Branch, DeliveryID: base.DeliveryID, Title: title},
+			); err != nil {
 				return err
 			}
 		}

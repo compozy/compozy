@@ -8459,12 +8459,12 @@ func TestAgentDeliveryFiles(t *testing.T) {
 			}
 		}
 		write("first")
-		digest, err := fileutil.DeliveryDigest(ctx, dir, path)
+		digest, size, err := fileutil.DeliveryDigest(ctx, dir, path, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		pos := agentoutput.Position{SessionID: child.ID, Sequence: 42}
-		files := []agentoutput.File{{Path: path, Digest: digest, Proof: agentoutput.Proven}}
+		files := []agentoutput.File{{Path: path, Digest: digest, Size: size, Proof: agentoutput.Proven}}
 		if err := db.SaveDeliveryFiles(ctx, pos, "turn", dir, now, files); err != nil {
 			t.Fatal(err)
 		}
@@ -8484,6 +8484,8 @@ func TestAgentDeliveryFiles(t *testing.T) {
 			}
 		}
 		assertFile("unchanged")
+		write("other")
+		assertFile("changed")
 		write("second")
 		assertFile("changed")
 		if err := os.Remove(filepath.Join(dir, path)); err != nil {
@@ -8493,12 +8495,85 @@ func TestAgentDeliveryFiles(t *testing.T) {
 	})
 }
 
+// IT-028. All projects is a distinct scope. A large file has no content digest.
+func TestUserScopeDeliveryFiles(t *testing.T) {
+	t.Parallel()
+	t.Run("Should show large user files only to readers with access to All projects", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		dir, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		project := registerWorkspaceForGlobalTests(t, db, "other", filepath.Join(dir, "other"))
+		now := time.Now().UTC()
+		info := sessionInfoForWorkspaceStateIndexTest("global-files", "", globalDBSessionStateStopped, now)
+		if err := db.RegisterSession(ctx, &info); err != nil {
+			t.Fatal(err)
+		}
+		positions, err := db.DeliveryPositions(ctx, info.ID, "")
+		if err != nil || len(positions) != 1 {
+			t.Fatal(positions, err)
+		}
+		const path = "video.mp4"
+		const length = (64 << 20) + 1
+		full := filepath.Join(dir, path)
+		if err := os.WriteFile(full, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Truncate(full, length); err != nil {
+			t.Fatal(err)
+		}
+		digest, size, err := fileutil.DeliveryDigest(ctx, dir, path, nil)
+		if err != nil || size != length || digest != "" {
+			t.Fatal(digest, size, err)
+		}
+		files := []agentoutput.File{{Path: path, Digest: digest, Size: size, Proof: agentoutput.Declared}}
+		positions[0].Sequence = 1
+		if err := db.SaveDeliveryFiles(ctx, positions[0], "turn", dir, now, files); err != nil {
+			t.Fatal(err)
+		}
+		list := func(scope string) agentoutput.Page {
+			t.Helper()
+			page, err := db.Instances().ListAgentDeliveries(ctx, agentoutput.Query{
+				Agent: info.AgentName, ProfileID: info.ProfileID, WorkspaceIDs: []string{scope},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return page
+		}
+		if hidden := list(project); hidden.Total != 0 || len(hidden.Items) != 0 {
+			t.Fatal(hidden)
+		}
+		page := list("")
+		if page.Total != 1 || len(page.Items) != 1 || page.Items[0].FileState != "unavailable" ||
+			page.Labels.Unavailable == "" || len(page.Items[0].Sources) != 1 {
+			t.Fatal(page)
+		}
+		src := page.Items[0].Sources[0]
+		if src.WorkspaceID != "" || src.WorkspaceName != "Global" || src.SessionDeleted || src.SessionID != info.ID {
+			t.Fatal(src)
+		}
+		if err := os.Truncate(full, 5); err != nil {
+			t.Fatal(err)
+		}
+		if current, n, err := fileutil.DeliveryDigest(ctx, dir, path, &size); err != nil || n != 5 || current != "" {
+			t.Fatal(current, n, err)
+		}
+		if changed := list(""); len(changed.Items) != 1 || changed.Items[0].FileState != "changed" {
+			t.Fatal(changed)
+		}
+	})
+}
+
 func TestAgentDeliveryUpgrade(t *testing.T) {
 	t.Parallel()
 	t.Run("Should migrate existing numbered pull requests once without historical files", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
-		prefix, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00295_schema.sql"))
+		prefix, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00301_schema.sql"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -8534,6 +8609,13 @@ func TestAgentDeliveryUpgrade(t *testing.T) {
 			page.Items[0].ID != "pr:github.com/example/repo#42" {
 			t.Fatal(page, err)
 		}
+		assertTableColumns(t, db.DB(), "agent_deliveries", []string{
+			"dedupe_key", "kind", "title", "ref", "digest", "file_size", "first_at", "last_at",
+		})
+		assertTableColumns(t, db.DB(), "agent_delivery_sources", []string{
+			"delivery_id", "profile_id", "workspace_id", "agent_name", "source_agent", "session_id", "session_title",
+			"turn_id", "title", "proof", "forge_account", "repo_key", "branch", "pr_number", "checkout_root", "at",
+		})
 		status, err := store.Status(ctx, db.db, MigrationStream())
 		if err != nil {
 			t.Fatal(err)

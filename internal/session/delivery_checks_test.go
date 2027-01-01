@@ -705,3 +705,48 @@ func TestDeliveredFiles(t *testing.T) {
 		}
 	})
 }
+
+// UT-017. A damaged answer must not prevent indexing of subsequent turns.
+func TestDeliveryScanAfterUnreadableTurn(t *testing.T) {
+	t.Parallel()
+	t.Run("Should skip a malformed answer and advance to the next delivery", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openManagerInputQueueStore(t)
+		h := newHarness(t, WithSessionInputQueueStore(db), WithEventLedger(db))
+		registerManagerInputQueueWorkspace(t, db, h)
+		s := createSession(t, h)
+		registerManagerInputQueueSession(t, db, h, s)
+		t.Cleanup(func() { reportSessionStop(t, h, s.ID) })
+		if err := os.WriteFile(filepath.Join(h.workspace, "report.md"), []byte("ready"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		recordRawReplyEvent(t, h, s, "bad", "broken-answer", acp.EventTypeAgentMessage, "{")
+		recordReplyEvent(t, h, s, acp.AgentEvent{Type: acp.EventTypeDone, TurnID: "bad"})
+		recordReplyEvent(t, h, s, acp.AgentEvent{
+			Type: acp.EventTypeAgentMessage, TurnID: "good", Text: "I saved report.md.",
+		})
+		recordReplyEvent(t, h, s, acp.AgentEvent{Type: acp.EventTypeDone, TurnID: "good"})
+		if _, err := h.manager.TurnResult(ctx, s.ID, "bad"); err == nil {
+			t.Fatal("expected an unreadable turn")
+		}
+		if err := h.manager.scanDeliverySession(ctx, db, agentoutput.Position{SessionID: s.ID}); err != nil {
+			t.Fatal(err)
+		}
+		page, err := db.Instances().ListAgentDeliveries(ctx, agentoutput.Query{
+			Agent: "coder", ProfileID: store.DefaultProfileID, WorkspaceIDs: []string{h.workspaceID},
+		})
+		if err != nil || page.Declared != 1 || len(page.Items) != 1 || page.Items[0].Ref != "report.md" ||
+			len(page.Items[0].Sources) != 1 || page.Items[0].Sources[0].TurnID != "good" {
+			t.Fatal(page, err)
+		}
+		events, err := h.manager.Events(ctx, s.ID, store.EventQuery{Type: acp.EventTypeDone, Forward: true, Limit: 2})
+		if err != nil || len(events) != 2 {
+			t.Fatal(events, err)
+		}
+		positions, err := db.DeliveryPositions(ctx, s.ID, "")
+		if err != nil || len(positions) != 1 || positions[0].Sequence != events[1].Sequence {
+			t.Fatal(positions, err)
+		}
+	})
+}

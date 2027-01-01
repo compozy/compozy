@@ -93,3 +93,5 @@ see [the CI1 report](../reports/2026-10-21-all-projects-ci1.md). The broader wal
 8. Change the report, then remove it. Check `changed` and `missing` on successive reads.
 9. Delete the session. Check that the source remains without a session link.
 10. Remove the last project. Check that its delivery disappears.
+11. Save a file larger than 64 MiB in All projects. Expect `unavailable` and a translated `labels.unavailable`.
+12. Change its size. Expect `changed`. A project-only reader must see neither the source nor its count.

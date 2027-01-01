@@ -11570,7 +11570,8 @@ func TestAgentDeliveryHandlers(t *testing.T) {
 			return page
 		}
 		page := get("limit=1&locale=pt-BR", 200)
-		if page.Labels.Proven != "Confirmado" || page.Labels.Declared != "Declarado pelo agente" {
+		if page.Labels.Proven != "Confirmado" || page.Labels.Declared != "Declarado pelo agente" ||
+			page.Labels.Unavailable != "Não foi possível verificar o arquivo." {
 			t.Fatal(page.Labels)
 		}
 		if page.Total != 2 || page.Declared != 2 || len(page.Items) != 1 || page.Items[0].SessionCount != 1 ||

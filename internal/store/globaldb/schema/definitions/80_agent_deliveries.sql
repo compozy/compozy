@@ -4,6 +4,7 @@ CREATE TABLE agent_deliveries (
     title TEXT NOT NULL,
     ref TEXT NOT NULL,
     digest TEXT NOT NULL DEFAULT '',
+    file_size INTEGER NOT NULL DEFAULT 0,
     first_at TEXT NOT NULL,
     last_at TEXT NOT NULL
 );
@@ -11,7 +12,7 @@ CREATE TABLE agent_deliveries (
 CREATE TABLE agent_delivery_sources (
     delivery_id TEXT NOT NULL REFERENCES agent_deliveries(dedupe_key) ON DELETE CASCADE,
     profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
-    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    workspace_id TEXT REFERENCES workspaces(id) ON DELETE CASCADE,
     agent_name TEXT NOT NULL,
     source_agent TEXT NOT NULL,
     session_id TEXT NOT NULL,

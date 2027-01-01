@@ -2482,7 +2482,8 @@ func TestAgentReadCommands(t *testing.T) {
 		{"Should forward check-in evidence filters", "GET", "/api/agent-instances/ainst-test/check-ins", `{"check_ins":[],"next_cursor":""}`, []string{"agent", "instance", "check-ins", "ainst-test", "--global", "--limit", "10", "--quiet-reason", "source_failed", "--evidence", "recorded", "--failed-source", "alarms", "--since", "2026-11-01T00:00:00Z", "--until", "2h", "-o", "json"}},
 		{
 			"Should forward the delivery filters", "GET", "/api/agents/coder/deliveries",
-			`{"labels":{"proven":"Confirmed","declared":"Stated by the agent"},"items":[],"total":0,` +
+			`{"labels":{"proven":"Confirmed","declared":"Stated by the agent",` +
+				`"unavailable":"Could not verify the file."},"items":[],"total":0,` +
 				`"confirmed":0,"declared":0,"files_since":"2027-01-01T00:00:00Z","limit":5}`,
 			[]string{"agent", "deliveries", "coder", "--kind", "report", "--proof", "declared", "--since", "7d",
 				"--until", "2027-01-10T00:00:00Z", "--workspace", "demo", "--cursor", "next", "--limit", "5", "-o", "json"},

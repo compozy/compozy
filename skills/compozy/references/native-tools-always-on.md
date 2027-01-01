@@ -301,7 +301,8 @@ Repeat the same filters with `cursor: next_cursor`. The default limit is 50 and 
 Read `files_since` before you report missing history. The upgrade includes only numbered pull requests.
 A confirmed item proves a file change or an observed pull request. Check correctness separately.
 Use `sources` for the session and subagent. Omit the link when `session_deleted` is true.
-Check `file_state` before you refer to a file. Include `observed_at` when you report `pr_state`.
+Check `file_state` before you refer to a file. For `unavailable`, use `labels.unavailable`.
+CompozyOS compares only the sizes of files larger than 64 MiB. Include `observed_at` when you report `pr_state`.
 
 ## Instance Metrics
 
