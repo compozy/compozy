@@ -3187,7 +3187,8 @@ func TestAgentImportCommand(t *testing.T) {
 					}
 					switch req.Method + " " + req.URL.Path {
 					case "GET /api/agent-imports/sources":
-						res.Body.WriteString(`{"sources":[{"id":"a","name":"Review","product":"hermes"}]}`)
+						res.Body.WriteString(`{"unreadable":["openbot"],
+							"sources":[{"id":"a","name":"Review","product":"hermes"}]}`)
 					case "POST /api/agent-imports/plans":
 						var plan contract.PlanAgentImportRequest
 						if err := json.NewDecoder(req.Body).Decode(&plan); err != nil || plan.SourceID != "a" {
@@ -3212,7 +3213,10 @@ func TestAgentImportCommand(t *testing.T) {
 				})},
 			}
 			deps := newWorkspaceTestDeps(t, client)
-			out, _, err := executeRootCommand(t, deps, "agent", "import", "--from", "hermes", flag, "-o", "json")
+			out, warnings, err := executeRootCommand(t, deps, "agent", "import", "--from", "hermes", flag, "-o", "json")
+			if !strings.Contains(warnings, "Close OpenBot and try again.") {
+				t.Fatalf("missing retry guidance: %s", warnings)
+			}
 			if err != nil || !json.Valid([]byte(out)) {
 				t.Fatalf("output = %q, err = %v", out, err)
 			}

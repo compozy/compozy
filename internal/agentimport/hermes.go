@@ -17,7 +17,7 @@ func (h hermes) Detect(ctx context.Context) ([]Candidate, error) {
 	root := cmp.Or(h.override, filepath.Join(h.home, ".hermes"))
 	r, err := openReader(ctx, root)
 	if err != nil {
-		return nil, nil
+		return nil, detectionError(err)
 	}
 	defer closeImportFile(r.root)
 	var out []Candidate

@@ -21,13 +21,17 @@ func (o openBot) Detect(ctx context.Context) ([]Candidate, error) {
 	if o.appdata != "" {
 		dirs = append(dirs, filepath.Join(o.appdata, openBotDir))
 	}
+	var failure error
 	var out []Candidate
 	for _, dir := range dirs {
 		r, err := openReader(ctx, dir)
 		if err != nil {
+			if detectionError(err) != nil {
+				failure = ErrUnavailable
+			}
 			continue
 		}
-		r.database("openbot.db", func(p *projection) {
+		r.database(openBotDatabase, func(p *projection) {
 			for _, row := range p.rows("projection_agents", agentColumn, "agent_json") {
 				id := row[agentColumn]
 				if !validID(id) || len(out) >= maxAgents {
@@ -46,11 +50,14 @@ func (o openBot) Detect(ctx context.Context) ([]Candidate, error) {
 			}
 		})
 		closeImportFile(r.root)
+		if r.err != nil {
+			failure = ErrUnavailable
+		}
 		if len(out) > 0 {
-			return out, r.err
+			break
 		}
 	}
-	return out, nil
+	return out, failure
 }
 
 func (openBot) Read(ctx context.Context, c Candidate) (Bundle, error) {
@@ -60,7 +67,7 @@ func (openBot) Read(ctx context.Context, c Candidate) (Bundle, error) {
 	}
 	defer closeImportFile(r.root)
 	b := Bundle{Source: c}
-	r.database("openbot.db", func(p *projection) {
+	r.database(openBotDatabase, func(p *projection) {
 		agents := p.rows("projection_agents", agentColumn)
 		if !slices.ContainsFunc(agents, func(row map[string]string) bool { return row[agentColumn] == c.key }) {
 			p.err = ErrInvalid

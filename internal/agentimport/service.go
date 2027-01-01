@@ -52,11 +52,11 @@ func (s *Service) Sources(ctx context.Context) (Sources, error) {
 	if err != nil {
 		return Sources{}, ErrUnavailable
 	}
-	out := Sources{Computer: host, Sources: []Candidate{}}
+	out := Sources{Computer: host, Sources: []Candidate{}, Unreadable: []string{}}
 	for _, source := range s.sources {
 		found, err := source.Detect(ctx)
 		if err != nil {
-			return Sources{}, ErrUnavailable
+			out.Unreadable = append(out.Unreadable, source.ID())
 		}
 		out.Sources = append(out.Sources, found...)
 	}
@@ -86,10 +86,11 @@ func (s *Service) Preview(ctx context.Context, profile string, req PlanRequest) 
 	if req.SourceID == "" || profile == "" {
 		return ImportPlan{}, ErrInvalid
 	}
+	missing := ErrExpired
 	for _, source := range s.sources {
 		found, err := source.Detect(ctx)
 		if err != nil {
-			return ImportPlan{}, ErrUnavailable
+			missing = ErrUnavailable
 		}
 		for _, c := range found {
 			if c.ID != req.SourceID {
@@ -110,7 +111,7 @@ func (s *Service) Preview(ctx context.Context, profile string, req PlanRequest) 
 			return plan, err
 		}
 	}
-	return ImportPlan{}, ErrExpired
+	return ImportPlan{}, missing
 }
 
 func (s *Service) remember(t ticket, p *ImportPlan) {

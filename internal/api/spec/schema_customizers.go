@@ -190,8 +190,11 @@ var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
 			agentimport.ReasonScheduleChanged,
 		})
 	},
+	reflect.TypeFor[contract.AgentImportSources](): func(schema *openapi3.Schema) {
+		setStringEnum(schema.Properties["unreadable"].Value.Items.Value, agentImportProducts)
+	},
 	reflect.TypeFor[agentimport.Candidate](): func(schema *openapi3.Schema) {
-		setStringEnum(schema.Properties["product"].Value, []string{"hermes", "openclaw", "openbot"})
+		setStringEnum(schema.Properties["product"].Value, agentImportProducts)
 	},
 	reflect.TypeFor[contract.AgentInstanceCheckRequest](): func(schema *openapi3.Schema) {
 		customizeClosedObjectSchema(schema)
@@ -394,3 +397,5 @@ func customizeSchedulerDrainRequestSchema(schema *openapi3.Schema) {
 func customizeReadStatusSchema(schema *openapi3.Schema) {
 	setStringEnum(schema.Properties["read_status"].Value, []string{"ok", "incomplete_read", "skipped", "failed"})
 }
+
+var agentImportProducts = []string{"hermes", "openclaw", "openbot"}

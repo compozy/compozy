@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"hash"
 	"io"
@@ -52,8 +53,11 @@ func openReader(ctx context.Context, path string) (*reader, error) {
 		return nil, ErrInvalid
 	}
 	root, err := fileutil.OpenDirectory(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, os.ErrNotExist
+	}
 	if err != nil {
-		return nil, ErrInvalid
+		return nil, ErrUnavailable
 	}
 	return &reader{root: root, ctx: ctx, sum: sha256.New(), remaining: maxTotal}, nil
 }
@@ -75,6 +79,9 @@ func (r *reader) directory(path string) *fileutil.Directory {
 			closeImportFile(d)
 		}
 		if err != nil {
+			if errors.Is(err, os.ErrPermission) {
+				r.err = ErrUnavailable
+			}
 			return nil
 		}
 		d = next
@@ -123,6 +130,9 @@ func (r *reader) open(path string) *os.File {
 	}
 	f, err := d.OpenRegularFile(filepath.Base(path))
 	if err != nil {
+		if errors.Is(err, os.ErrPermission) || !errors.Is(err, os.ErrNotExist) && isDatabaseFile(path) {
+			r.err = ErrUnavailable
+		}
 		return nil
 	}
 	r.files++
@@ -267,4 +277,11 @@ func closeImportFile(file io.Closer) {
 	if err := file.Close(); err != nil {
 		slog.Warn("Could not close an agent import file.")
 	}
+}
+
+func detectionError(err error) error {
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return ErrUnavailable
 }

@@ -9,10 +9,7 @@ import (
 )
 
 const (
-	toolOperatorToolsValue = "Tools"
-)
-
-const (
+	toolOperatorToolsValue   = "Tools"
 	agentKernelProviderValue = "Provider"
 )
 

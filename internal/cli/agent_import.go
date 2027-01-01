@@ -61,17 +61,10 @@ func (f *importFlags) execute(cmd *cobra.Command, deps commandDeps) error {
 	); err != nil {
 		return err
 	}
-	var ids, lines []string
-	filtered := sources.Sources[:0]
-	for _, source := range sources.Sources {
-		if f.from != "" && source.Product != f.from || f.source != "" && source.ID != f.source {
-			continue
-		}
-		filtered = append(filtered, source)
-		ids = append(ids, source.ID)
-		lines = append(lines, source.Product+"  "+source.Name+"  "+source.ID)
+	ids, lines := f.filterSources(cmd, &sources)
+	if len(ids) == 0 && !f.yes && len(sources.Unreadable) > 0 {
+		return writeFirstTask(cmd, sources, sources.Computer)
 	}
-	sources.Sources = filtered
 	if len(ids) == 0 {
 		return cliErrorf("No matching agents found.")
 	}
@@ -210,4 +203,25 @@ var importReasons = map[string]string{
 	agentimport.ReasonTooLarge:            "Item too large",
 	agentimport.ReasonExisting:            "Already present",
 	agentimport.ReasonScheduleChanged:     "Review the converted schedule",
+}
+
+func (f *importFlags) filterSources(cmd *cobra.Command, sources *contract.AgentImportSources) ([]string, []string) {
+	products := map[string]string{"hermes": "Hermes", "openclaw": "OpenClaw", "openbot": "OpenBot"}
+	for _, product := range sources.Unreadable {
+		if name, ok := products[product]; ok {
+			cmd.PrintErrln(fmt.Sprintf(commandLabel(cmd, "Close %s and try again."), name))
+		}
+	}
+	var ids, lines []string
+	filtered := sources.Sources[:0]
+	for _, source := range sources.Sources {
+		if f.from != "" && source.Product != f.from || f.source != "" && source.ID != f.source {
+			continue
+		}
+		filtered = append(filtered, source)
+		ids = append(ids, source.ID)
+		lines = append(lines, source.Product+"  "+source.Name+"  "+source.ID)
+	}
+	sources.Sources = filtered
+	return ids, lines
 }

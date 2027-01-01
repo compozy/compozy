@@ -16,10 +16,49 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+const (
+	openClawDatabase = "state/openclaw.sqlite"
+	openBotDatabase  = "openbot.db"
+)
+
+var errSnapshotChanged = errors.New("source database changed during the copy")
+
+func isDatabaseFile(path string) bool {
+	base := strings.TrimSuffix(path, walSuffix)
+	return base == openClawDatabase || base == openBotDatabase
+}
+
 // SQLite can open auxiliary files on its own, even in read-only mode.
 // Give it only a private snapshot of the database and committed WAL frames.
 // Never copy the live shared memory index. SQLite reconstructs it privately.
 func (r *reader) database(path string, read func(*projection)) {
+	r.readSnapshot(path, (*reader).snapshot, read)
+}
+
+// Attempts use separate directories and digests. Only a stable copy can
+// contribute bytes to the preview or deliver rows to the product reader.
+func (r *reader) readSnapshot(path string, copyFiles func(*reader, string, string) bool, read func(*projection)) {
+	if r.err != nil {
+		return
+	}
+	for range 3 {
+		attempt := *r
+		attempt.sum = sha256.New()
+		attempt.databaseAttempt(path, copyFiles, read)
+		r.files = attempt.files
+		if errors.Is(attempt.err, errSnapshotChanged) {
+			continue
+		}
+		r.err, r.remaining = attempt.err, attempt.remaining
+		if _, err := r.sum.Write(attempt.sum.Sum(nil)); err != nil {
+			r.err = ErrInvalid
+		}
+		return
+	}
+	r.err = ErrUnavailable
+}
+
+func (r *reader) databaseAttempt(path string, copyFiles func(*reader, string, string) bool, read func(*projection)) {
 	dir, err := os.MkdirTemp("", "compozy-import-")
 	if err != nil {
 		r.err = ErrUnavailable
@@ -31,7 +70,7 @@ func (r *reader) database(path string, read func(*projection)) {
 		}
 	}()
 	name := filepath.Join(dir, "snapshot.db")
-	if !r.snapshot(path, name) {
+	if !copyFiles(r, path, name) {
 		return
 	}
 	uri := url.URL{
@@ -65,8 +104,11 @@ func (r *reader) snapshot(path, name string) bool {
 	}
 	defer closeImportFile(db)
 	before, err := db.Stat()
-	if err != nil || !r.copyDatabaseFile(db, path, name) {
+	if err != nil {
 		r.err = ErrInvalid
+		return false
+	}
+	if !r.copyDatabaseFile(db, path, name) {
 		return false
 	}
 	if wal := r.open(path + walSuffix); wal != nil {
@@ -76,11 +118,7 @@ func (r *reader) snapshot(path, name string) bool {
 		}
 	}
 	// A checkpoint can also happen between the two copies.
-	current, err := db.Stat()
-	if err != nil || current.Size() != before.Size() || !current.ModTime().Equal(before.ModTime()) {
-		r.err = ErrInvalid
-	}
-	return r.err == nil
+	return r.unchanged(db, before)
 }
 
 func (r *reader) copyDatabaseFile(f *os.File, path, destination string) bool {
@@ -97,9 +135,14 @@ func (r *reader) copyDatabaseFile(f *os.File, path, destination string) bool {
 	digest := sha256.New()
 	n, copyErr := io.Copy(io.MultiWriter(out, digest), io.LimitReader(f, before.Size()))
 	closeErr := out.Close()
-	current, err := f.Stat()
-	if err != nil || copyErr != nil || closeErr != nil || n != before.Size() || current.Size() != n ||
-		!current.ModTime().Equal(before.ModTime()) {
+	if copyErr != nil || closeErr != nil {
+		r.err = ErrInvalid
+		return false
+	}
+	if !r.unchanged(f, before) {
+		return false
+	}
+	if n != before.Size() {
 		r.err = ErrInvalid
 		return false
 	}
@@ -194,4 +237,17 @@ func (p *projection) rows(table string, columns ...string) []map[string]string {
 	}
 	p.err = rows.Err()
 	return result
+}
+
+func (r *reader) unchanged(f *os.File, before os.FileInfo) bool {
+	if r.err != nil {
+		return false
+	}
+	current, err := f.Stat()
+	if err != nil {
+		r.err = ErrInvalid
+	} else if current.Size() != before.Size() || !current.ModTime().Equal(before.ModTime()) {
+		r.err = errSnapshotChanged
+	}
+	return r.err == nil
 }

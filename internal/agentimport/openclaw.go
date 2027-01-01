@@ -15,34 +15,35 @@ type openClaw struct{ home, override string }
 func (openClaw) ID() string { return "openclaw" }
 
 func (o openClaw) Detect(ctx context.Context) ([]Candidate, error) {
-	roots := []string{o.override}
-	if o.override == "" {
-		roots = nil
-		home, err := openReader(ctx, o.home)
-		if err != nil {
-			return nil, nil
-		}
-		defer closeImportFile(home.root)
-		for _, name := range home.names("") {
-			if name == ".openclaw" || name == ".clawdbot" || name == ".moltbot" ||
-				strings.HasPrefix(name, ".openclaw-") {
-				roots = append(roots, filepath.Join(o.home, name))
-			}
-		}
+	roots, err := o.roots(ctx)
+	if err != nil {
+		return nil, err
 	}
+	var failure error
 	var out []Candidate
 	for _, root := range roots {
 		r, err := openReader(ctx, root)
 		if err != nil {
+			if detectionError(err) != nil {
+				failure = ErrUnavailable
+			}
 			continue
 		}
-		out = append(out, o.candidates(r, root, maxAgents-len(out))...)
+		r.database(openClawDatabase, func(p *projection) {
+			p.selectColumns("cron_jobs", []string{agentColumn})
+		})
+		found := o.candidates(r, root, maxAgents-len(out))
 		closeImportFile(r.root)
+		if r.err != nil {
+			failure = ErrUnavailable
+			continue
+		}
+		out = append(out, found...)
 		if len(out) == maxAgents {
 			break
 		}
 	}
-	return out, nil
+	return out, failure
 }
 
 func (openClaw) Read(ctx context.Context, c Candidate) (Bundle, error) {
@@ -64,7 +65,7 @@ func (openClaw) Read(ctx context.Context, c Candidate) (Bundle, error) {
 	}
 	b.skills(r, filepath.Join(c.folder, skillsDir), 1, nil)
 	seen := map[string]bool{}
-	r.database("state/openclaw.sqlite", func(p *projection) { b.clawJobs(p, seen) })
+	r.database(openClawDatabase, func(p *projection) { b.clawJobs(p, seen) })
 	b.readJobs(r.text("cron/jobs.json"), seen)
 	if !slices.ContainsFunc(b.entries, func(e entry) bool { return e.kind == KindHeartbeat }) {
 		b.add(KindHeartbeat, heartbeatFile, r.text(filepath.Join(c.folder, heartbeatFile)), KindHeartbeat)
@@ -150,4 +151,24 @@ func (o openClaw) candidates(r *reader, root string, limit int) []Candidate {
 		}
 	}
 	return out
+}
+
+func (o openClaw) roots(ctx context.Context) ([]string, error) {
+	roots := []string{o.override}
+	if o.override == "" {
+		roots = nil
+		home, err := openReader(ctx, o.home)
+		if err != nil {
+			return nil, detectionError(err)
+		}
+		defer closeImportFile(home.root)
+		for _, name := range home.names("") {
+			if name == ".openclaw" || name == ".clawdbot" || name == ".moltbot" ||
+				strings.HasPrefix(name, ".openclaw-") {
+				roots = append(roots, filepath.Join(o.home, name))
+			}
+		}
+		return roots, home.err
+	}
+	return roots, nil
 }

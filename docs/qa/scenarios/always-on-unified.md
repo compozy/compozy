@@ -208,6 +208,7 @@ Use fixture usage records and the lab clock. Keep daily usage below its limit un
 ## Import a local agent (US-003)
 
 1. In an isolated home, prepare synthetic Hermes, OpenClaw and OpenBot agents with notes, instructions and routines.
+   Make one database unreadable. Check that `unreadable` identifies only that app and the CLI lists agents from other apps. Restore the fixture.
 2. Include a fake secret, a linked file, a scripted routine, a critical skill and an ordinary note with `[rule]`.
 3. Compare `compozy agent import --from hermes --dry-run -o json` with the HTTP and UDS previews. Repeat for both other apps.
 4. Check the exclusion reasons, selection, omitted line count and redacted text in English and Brazilian Portuguese.

@@ -31,8 +31,9 @@ type Candidate struct {
 }
 
 type Sources struct {
-	Computer string      `json:"computer"`
-	Sources  []Candidate `json:"sources"`
+	Unreadable []string    `json:"unreadable"`
+	Computer   string      `json:"computer"`
+	Sources    []Candidate `json:"sources"`
 }
 
 type PlanRequest struct {

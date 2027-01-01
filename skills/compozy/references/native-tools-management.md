@@ -95,6 +95,7 @@ Only a person can use `first-task` and `/api/first-tasks`. No native tool starts
 
 Only a person can use `compozy agent import` and `/api/agent-imports`. No native tool can list sources, preview or apply an import.
 For Hermes, OpenClaw or OpenBot, direct the person to `compozy agent import --from hermes --dry-run` with the applicable app name.
+If `unreadable` lists an app, tell the person to close that app and try again. Other apps remain available.
 The person can use `--yes` after review. Imported routines stay paused. The original app can still run them.
 
 Use `compozy__automation_precheck_test` with `job_id` to test a saved job check. The test preserves the source position.

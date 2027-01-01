@@ -94,6 +94,64 @@ func previewJSON(t *testing.T, p *ImportPlan) string {
 // UT-019. Every fixture lives in an isolated source directory.
 func TestImportReaders(t *testing.T) {
 	t.Parallel()
+	t.Run("Should report unreadable databases without hiding a readable agent", func(t *testing.T) {
+		t.Parallel()
+		home := tempHome(t)
+		fixture(t, home, ".config/OpenBot/openbot.db", "invalid database")
+		fixture(t, home, ".openclaw/state/openclaw.sqlite", "invalid database")
+		fixture(t, home, ".hermes/SOUL.md", "Review changes.")
+		s := New(filepath.Join(home, "agents"), agentmemory.NewStore(home))
+		s.sources = []Source{openBot{home: home}, openClaw{home: home}, hermes{home: home}}
+		list, err := s.Sources(t.Context())
+		if err != nil || len(list.Sources) != 1 || !slices.Equal(list.Unreadable, []string{"openbot", "openclaw"}) {
+			t.Fatalf("readable = %d, unreadable = %v, err = %v", len(list.Sources), list.Unreadable, err)
+		}
+		if _, err := s.Preview(t.Context(), "profile", PlanRequest{SourceID: list.Sources[0].ID}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("Should use three private copies at most when the source changes", func(t *testing.T) {
+		t.Parallel()
+		for _, changes := range []int{2, 3} {
+			root := tempHome(t)
+			path := fixture(t, root, openBotDatabase, "")
+			r, err := openReader(t.Context(), root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { closeImportFile(r.root) })
+			var dirs []string
+			reads := 0
+			r.readSnapshot(openBotDatabase, func(a *reader, source, name string) bool {
+				dir := filepath.Dir(name)
+				if slices.Contains(dirs, dir) || !a.snapshot(source, name) {
+					t.Fatal("expected a fresh copy")
+				}
+				dirs = append(dirs, dir)
+				if len(dirs) > changes {
+					return true
+				}
+				f := a.open(source)
+				if f == nil {
+					t.Fatal("missing fixture")
+				}
+				defer closeImportFile(f)
+				before, err := f.Stat()
+				if err != nil || os.Truncate(path, before.Size()+1) != nil {
+					t.Fatal("could not change the source")
+				}
+				return a.unchanged(f, before)
+			}, func(*projection) { reads++ })
+			if len(dirs) != 3 || reads != 3-changes || (r.err != nil) != (changes == 3) {
+				t.Fatalf("attempts = %d, reads = %d, err = %v", len(dirs), reads, r.err)
+			}
+			for _, dir := range dirs {
+				if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+					t.Fatal("snapshot directory survived the attempt")
+				}
+			}
+		}
+	})
 	t.Run("Should filter Hermes profiles before scanning and refuse links at every level", func(t *testing.T) {
 		t.Parallel()
 		root := tempHome(t)
