@@ -7,32 +7,6 @@ import (
 	"time"
 )
 
-// ProviderProxyPoolStatus is a daemon API value.
-type ProviderProxyPoolStatus string
-
-// ProviderProxyProblem is a daemon API value.
-type ProviderProxyProblem struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-	Action  string `json:"action"`
-}
-
-// ProviderProxyProviderStatus is a daemon API value.
-type ProviderProxyProviderStatus struct {
-	ProviderID      string            `json:"provider_id"`
-	Route           string            `json:"route"`
-	ActiveRoute     string            `json:"active_route"`
-	Pool            ProviderProxyPool `json:"pool"`
-	CommandOverride bool              `json:"command_override"`
-}
-
-// ProviderProxyRecheckStatus is a daemon API value.
-type ProviderProxyRecheckStatus struct {
-	Enabled   bool   `json:"enabled"`
-	Available bool   `json:"available"`
-	Reason    string `json:"reason,omitempty"`
-}
-
 // ProviderProxyStatus is a daemon API value.
 type ProviderProxyStatus struct {
 	Enabled          bool                          `json:"enabled"`
@@ -439,4 +413,33 @@ type RecapPayload struct {
 	PendingInputs  int                       `json:"pending_inputs"`
 	PendingMarkers int                       `json:"pending_markers"`
 	Snapshot       RecapSnapshotPayload      `json:"snapshot"`
+}
+
+// RecapSnapshotPayload is a daemon API value.
+type RecapSnapshotPayload struct {
+	GeneratedAt      time.Time `json:"generated_at"`
+	EventCursor      int64     `json:"event_cursor"`
+	TranscriptCursor int64     `json:"transcript_cursor"`
+	QueueGeneration  int64     `json:"queue_generation"`
+	Consistency      string    `json:"consistency"`
+}
+
+// RecentVisit is a daemon API value.
+type RecentVisit struct {
+	URL       string    `json:"url"`
+	Title     string    `json:"title"`
+	VisitedAt time.Time `json:"visited_at"`
+}
+
+// RecentVisits is a daemon API value.
+type RecentVisits struct {
+	Visits []RecentVisit `json:"visits"`
+}
+
+// ReconfirmRequest is a daemon API value.
+type ReconfirmRequest struct {
+	Protocol         string   `json:"protocol"`
+	ControllerID     string   `json:"controller_computer_id"`
+	WritersRevision  int64    `json:"writers_revision"`
+	ConfirmedWriters []string `json:"confirmed_writers"`
 }

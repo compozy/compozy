@@ -7,22 +7,6 @@ import (
 	"time"
 )
 
-// LoopCatalogEntryPayload is a daemon API value.
-type LoopCatalogEntryPayload struct {
-	WorkspaceID   string                      `json:"workspace_id,omitempty"`
-	Name          string                      `json:"name"`
-	Version       int                         `json:"version"`
-	Description   string                      `json:"description,omitempty"`
-	Source        LoopSource                  `json:"source"`
-	Catalog       LoopCatalogResourceSpec     `json:"catalog"`
-	Inputs        map[string]LoopInput        `json:"inputs,omitempty"`
-	Start         []LoopStartBinding          `json:"start,omitempty"`
-	Contract      LoopContract                `json:"contract"`
-	LastRun       *LoopCatalogLastRunPayload  `json:"last_run,omitzero"`
-	Aggregate30d  LoopCatalogAggregatePayload `json:"aggregate_30d"`
-	SuccessRate30 float64                     `json:"success_rate_30d"`
-}
-
 // LoopCatalogFacetsPayload is a daemon API value.
 type LoopCatalogFacetsPayload struct {
 	Kinds      map[string]int `json:"kinds"`
@@ -446,4 +430,16 @@ type LoopLintErrorPayload struct {
 	Code     string           `json:"code"`
 	Message  string           `json:"message"`
 	Severity LoopLintSeverity `json:"severity"`
+}
+
+// LoopLintSeverity is a daemon API value.
+type LoopLintSeverity string
+
+// LoopMetricDirection is a daemon API value.
+type LoopMetricDirection string
+
+// LoopMetricSpec is a daemon API value.
+type LoopMetricSpec struct {
+	Direction LoopMetricDirection `json:"direction"`
+	MinDelta  *float64            `json:"min_delta,omitzero"`
 }

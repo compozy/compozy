@@ -4,6 +4,19 @@ package client
 
 import "time"
 
+// AgentInstanceProposalSource is a daemon API value.
+type AgentInstanceProposalSource struct {
+	SourceID   string `json:"source_id,omitempty"`
+	SourceRef  string `json:"source_ref,omitempty"`
+	ItemKey    string `json:"item_key,omitempty"`
+	URL        string `json:"url,omitempty"`
+	Kind       string `json:"kind"`
+	EventID    string `json:"event_id"`
+	TriggerID  string `json:"trigger_id"`
+	RunID      string `json:"run_id"`
+	ReceivedAt string `json:"received_at"`
+}
+
 // AgentInstanceReportPayload is a daemon API value.
 type AgentInstanceReportPayload struct {
 	Gap              string                     `json:"gap,omitempty"`
@@ -429,22 +442,4 @@ type AgentSkillBaseFile struct {
 type AgentSkillDraftFile struct {
 	Path    string `json:"path"`
 	Content string `json:"content"`
-}
-
-// AgentSkillFileChange is a daemon API value.
-type AgentSkillFileChange struct {
-	Path   string `json:"path"`
-	Change string `json:"change"`
-}
-
-// AgentSkillInstallConflictPayload is a daemon API value.
-type AgentSkillInstallConflictPayload struct {
-	OpID         string     `json:"op_id"`
-	Skill        string     `json:"skill"`
-	ReviewID     string     `json:"review_id,omitempty"`
-	Action       string     `json:"action"`
-	State        string     `json:"state"`
-	Keep         string     `json:"keep,omitempty"`
-	RetainedCopy string     `json:"retained_copy,omitempty"`
-	Since        *time.Time `json:"since,omitempty"`
 }

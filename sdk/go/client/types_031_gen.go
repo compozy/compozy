@@ -7,30 +7,6 @@ import (
 	"time"
 )
 
-// SessionHistoryCleanupChoices is a daemon API value.
-type SessionHistoryCleanupChoices struct {
-	Everything int `json:"everything"`
-	Children   int `json:"children"`
-	Subagents  int `json:"subagents"`
-}
-
-// SessionHistoryCleanupCounts is a daemon API value.
-type SessionHistoryCleanupCounts struct {
-	Sessions  int `json:"sessions"`
-	Children  int `json:"children"`
-	Subagents int `json:"subagents"`
-	Total     int `json:"total"`
-}
-
-// SessionHistoryCleanupFailure is a daemon API value.
-type SessionHistoryCleanupFailure struct {
-	SessionID   string `json:"session_id"`
-	WorkspaceID string `json:"workspace_id"`
-	Title       string `json:"title"`
-	Code        string `json:"code"`
-	Message     string `json:"message"`
-}
-
 // SessionHistoryCleanupPlan is a daemon API value.
 type SessionHistoryCleanupPlan struct {
 	ArchivedBefore *time.Time                       `json:"archived_before,omitempty"`

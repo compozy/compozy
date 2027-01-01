@@ -292,46 +292,12 @@ type FocusPolicy string
 
 // FollowUpResponse is a daemon API value.
 type FollowUpResponse struct {
-	FollowUp FollowupsItem `json:"follow_up"`
+	FollowUp Item `json:"follow_up"`
 }
 
 // FollowUpsResponse is a daemon API value.
 type FollowUpsResponse struct {
-	FollowUps []FollowupsItem `json:"follow_ups"`
-}
-
-// FollowupsItem is a daemon API value.
-type FollowupsItem struct {
-	Expects            string     `json:"expects"`
-	AnswerMessageID    string     `json:"answer_message_id,omitempty"`
-	AnswerText         string     `json:"answer_text,omitempty"`
-	AnswerAt           *time.Time `json:"answer_at,omitempty"`
-	AnswerVerdict      string     `json:"answer_verdict,omitempty"`
-	ID                 string     `json:"id"`
-	InstanceID         string     `json:"instance_id"`
-	Origin             string     `json:"origin"`
-	Kind               string     `json:"kind"`
-	Owner              string     `json:"owner"`
-	Title              string     `json:"title"`
-	Quote              string     `json:"quote,omitempty"`
-	DueAt              *time.Time `json:"due_at,omitempty"`
-	DueDateOnly        bool       `json:"due_date_only"`
-	Timezone           string     `json:"timezone,omitempty"`
-	Person             string     `json:"person,omitempty"`
-	Subject            string     `json:"subject,omitempty"`
-	SourceTool         string     `json:"source_tool,omitempty"`
-	SourceAccount      string     `json:"source_account,omitempty"`
-	SourceRef          string     `json:"source_ref,omitempty"`
-	SourceSessionID    string     `json:"source_session_id,omitempty"`
-	SourceTurnID       string     `json:"source_turn_id,omitempty"`
-	State              string     `json:"state"`
-	SnoozedUntil       *time.Time `json:"snoozed_until,omitempty"`
-	DeadlineGeneration int64      `json:"deadline_generation"`
-	NudgedGeneration   int64      `json:"nudged_generation"`
-	LastCheckAt        *time.Time `json:"last_check_at,omitempty"`
-	LastCheckError     string     `json:"last_check_error,omitempty"`
-	ClosedReason       string     `json:"closed_reason,omitempty"`
-	ClosedAt           *time.Time `json:"closed_at,omitempty"`
+	FollowUps []Item `json:"follow_ups"`
 }
 
 // ForkLoopRequest is a daemon API value.
@@ -447,3 +413,37 @@ type GlobalShortcutRegistration struct {
 	Reason        string               `json:"reason,omitempty"`
 	SettingsURL   string               `json:"settings_url,omitempty"`
 }
+
+// GlobalShortcutStatus is a daemon API value.
+type GlobalShortcutStatus string
+
+// GoalBlockingIssue is a daemon API value.
+type GoalBlockingIssue struct {
+	ID   string `json:"id"`
+	Note string `json:"note"`
+}
+
+// GoalCommandOutcome is a daemon API value.
+type GoalCommandOutcome string
+
+// GoalCommandResult is a daemon API value.
+type GoalCommandResult struct {
+	Outcome       GoalCommandOutcome `json:"outcome"`
+	ReasonCode    *GoalReasonCode    `json:"reason_code"`
+	Snapshot      *GoalSnapshot      `json:"snapshot"`
+	ReplacedRunID *string            `json:"replaced_run_id"`
+}
+
+// GoalContextSnapshot is a daemon API value.
+type GoalContextSnapshot struct {
+	State      GoalContextState `json:"state"`
+	Diagnostic string           `json:"diagnostic,omitempty"`
+	Used       *int64           `json:"used"`
+	Size       *int64           `json:"size"`
+	Ratio      *float64         `json:"ratio"`
+	NudgeRatio float64          `json:"nudge_ratio"`
+	ReportedAt *time.Time       `json:"reported_at"`
+}
+
+// GoalContextState is a daemon API value.
+type GoalContextState string

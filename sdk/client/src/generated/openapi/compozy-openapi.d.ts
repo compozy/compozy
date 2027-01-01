@@ -12475,20 +12475,55 @@ export interface components {
       error: string;
       plan?: components["schemas"]["AgentImportPlan"] | null;
     };
+    AgentImportItem: {
+      entered: boolean;
+      id: string;
+      /** @enum {string} */
+      kind: "instructions" | "note" | "routine" | "skill" | "heartbeat" | "excluded";
+      /** @enum {string} */
+      reason:
+        | "included"
+        | "secret"
+        | "suspicious"
+        | "critical"
+        | "memory_limit"
+        | "unsupported_schedule"
+        | "script"
+        | "chained"
+        | "bundled"
+        | "permissions"
+        | "channels"
+        | "credentials"
+        | "history"
+        | "settings"
+        | "unsupported"
+        | "too_large"
+        | "existing"
+        | "schedule_changed";
+      rule?: string;
+      schedule?: components["schemas"]["ScheduleSpec"] | null;
+      secret_lines: number;
+      selectable: boolean;
+      selected: boolean;
+      text?: string;
+      title: string;
+    };
     AgentImportPlan: {
       agent: string;
       digest: string;
       /** Format: date-time */
       expires_at: string;
       id: string;
-      items: components["schemas"]["AgentimportItem"][];
+      items: components["schemas"]["AgentImportItem"][];
       secret_lines: number;
       source: components["schemas"]["Candidate"];
     };
     AgentImportResult: {
       agent: string;
+      catalog_pending?: boolean;
       failed_routines: string[];
       paused_routines: number;
+      provenance_pending?: boolean;
       source_may_still_run: boolean;
     };
     AgentImportSources: {
@@ -13482,19 +13517,6 @@ export interface components {
       name?: string;
       root_dir?: string;
     };
-    AgentimportItem: {
-      entered: boolean;
-      id: string;
-      kind: string;
-      reason: string;
-      rule?: string;
-      schedule?: components["schemas"]["ScheduleSpec"] | null;
-      secret_lines: number;
-      selectable: boolean;
-      selected: boolean;
-      text?: string;
-      title: string;
-    };
     AgentsResponse: {
       agents: components["schemas"]["AgentPayload"][];
     };
@@ -14053,7 +14075,8 @@ export interface components {
     Candidate: {
       id: string;
       name: string;
-      product: string;
+      /** @enum {string} */
+      product: "hermes" | "openclaw" | "openbot";
     };
     Case: {
       batch?: components["schemas"]["CaseBatch"] | null;
@@ -17081,49 +17104,10 @@ export interface components {
       workspace_id: string;
     };
     FollowUpResponse: {
-      follow_up: components["schemas"]["FollowupsItem"];
+      follow_up: components["schemas"]["Item"];
     };
     FollowUpsResponse: {
-      follow_ups: components["schemas"]["FollowupsItem"][];
-    };
-    FollowupsItem: {
-      /** Format: date-time */
-      answer_at?: string | null;
-      answer_message_id?: string;
-      answer_text?: string;
-      answer_verdict?: string;
-      /** Format: date-time */
-      closed_at?: string | null;
-      closed_reason?: string;
-      /** Format: int64 */
-      deadline_generation: number;
-      /** Format: date-time */
-      due_at?: string | null;
-      due_date_only: boolean;
-      expects: string;
-      id: string;
-      instance_id: string;
-      kind: string;
-      /** Format: date-time */
-      last_check_at?: string | null;
-      last_check_error?: string;
-      /** Format: int64 */
-      nudged_generation: number;
-      origin: string;
-      owner: string;
-      person?: string;
-      quote?: string;
-      /** Format: date-time */
-      snoozed_until?: string | null;
-      source_account?: string;
-      source_ref?: string;
-      source_session_id?: string;
-      source_tool?: string;
-      source_turn_id?: string;
-      state: string;
-      subject?: string;
-      timezone?: string;
-      title: string;
+      follow_ups: components["schemas"]["Item"][];
     };
     ForkLoopRequest: {
       /** Format: int64 */
@@ -18508,6 +18492,45 @@ export interface components {
     };
     /** @enum {string} */
     IssueSeverity: "error" | "warning" | "warn" | "info";
+    Item: {
+      /** Format: date-time */
+      answer_at?: string | null;
+      answer_message_id?: string;
+      answer_text?: string;
+      answer_verdict?: string;
+      /** Format: date-time */
+      closed_at?: string | null;
+      closed_reason?: string;
+      /** Format: int64 */
+      deadline_generation: number;
+      /** Format: date-time */
+      due_at?: string | null;
+      due_date_only: boolean;
+      expects: string;
+      id: string;
+      instance_id: string;
+      kind: string;
+      /** Format: date-time */
+      last_check_at?: string | null;
+      last_check_error?: string;
+      /** Format: int64 */
+      nudged_generation: number;
+      origin: string;
+      owner: string;
+      person?: string;
+      quote?: string;
+      /** Format: date-time */
+      snoozed_until?: string | null;
+      source_account?: string;
+      source_ref?: string;
+      source_session_id?: string;
+      source_tool?: string;
+      source_turn_id?: string;
+      state: string;
+      subject?: string;
+      timezone?: string;
+      title: string;
+    };
     JobPayload: {
       agent_name: string;
       author_level?: string;

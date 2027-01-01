@@ -4,6 +4,24 @@ package client
 
 import "time"
 
+// AgentSkillFileChange is a daemon API value.
+type AgentSkillFileChange struct {
+	Path   string `json:"path"`
+	Change string `json:"change"`
+}
+
+// AgentSkillInstallConflictPayload is a daemon API value.
+type AgentSkillInstallConflictPayload struct {
+	OpID         string     `json:"op_id"`
+	Skill        string     `json:"skill"`
+	ReviewID     string     `json:"review_id,omitempty"`
+	Action       string     `json:"action"`
+	State        string     `json:"state"`
+	Keep         string     `json:"keep,omitempty"`
+	RetainedCopy string     `json:"retained_copy,omitempty"`
+	Since        *time.Time `json:"since,omitempty"`
+}
+
 // AgentSkillInstallConflictResolveRequest is a daemon API value.
 type AgentSkillInstallConflictResolveRequest struct {
 	Keep string `json:"keep"`
@@ -429,21 +447,3 @@ type Argument struct {
 
 // ArgumentType is a daemon API value.
 type ArgumentType string
-
-// ArtifactAvailability is a daemon API value.
-type ArtifactAvailability string
-
-// ArtifactRef is a daemon API value.
-type ArtifactRef struct {
-	URI      string `json:"uri"`
-	Name     string `json:"name,omitempty"`
-	MIMEType string `json:"mime_type,omitempty"`
-	Bytes    int64  `json:"bytes,omitempty"`
-	SHA256   string `json:"sha256,omitempty"`
-}
-
-// AttachSessionRequest is a daemon API value.
-type AttachSessionRequest struct {
-	AttachedTo string `json:"attached_to,omitempty"`
-	TTLSeconds int    `json:"ttl_seconds,omitzero"`
-}

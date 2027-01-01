@@ -7,6 +7,24 @@ import (
 	"time"
 )
 
+// ArtifactAvailability is a daemon API value.
+type ArtifactAvailability string
+
+// ArtifactRef is a daemon API value.
+type ArtifactRef struct {
+	URI      string `json:"uri"`
+	Name     string `json:"name,omitempty"`
+	MIMEType string `json:"mime_type,omitempty"`
+	Bytes    int64  `json:"bytes,omitempty"`
+	SHA256   string `json:"sha256,omitempty"`
+}
+
+// AttachSessionRequest is a daemon API value.
+type AttachSessionRequest struct {
+	AttachedTo string `json:"attached_to,omitempty"`
+	TTLSeconds int    `json:"ttl_seconds,omitzero"`
+}
+
 // AttentionClass is a daemon API value.
 type AttentionClass string
 
@@ -425,24 +443,4 @@ type BrowserProfileSummary struct {
 // BrowserProfilesResult is a daemon API value.
 type BrowserProfilesResult struct {
 	Profiles []BrowserProfileSummary `json:"profiles"`
-}
-
-// BrowserServersResult is a daemon API value.
-type BrowserServersResult struct {
-	NextCursor string          `json:"next_cursor,omitempty"`
-	Total      int             `json:"total,omitempty"`
-	Servers    []DevServerInfo `json:"servers"`
-}
-
-// BrowserSessionRequest is a daemon API value.
-type BrowserSessionRequest struct {
-	Code         string `json:"code"`
-	CodeVerifier string `json:"code_verifier"`
-}
-
-// BrowserSessionResponse is a daemon API value.
-type BrowserSessionResponse struct {
-	SessionID string  `json:"session_id"`
-	ExpiresAt int64   `json:"expires_at"`
-	Scopes    []Scope `json:"scopes"`
 }

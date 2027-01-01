@@ -141,19 +141,36 @@ type AgentIdentityPayload struct {
 	Model     string `json:"model,omitempty"`
 }
 
+// AgentImportItem is a daemon API value.
+type AgentImportItem struct {
+	ID          string        `json:"id"`
+	Kind        string        `json:"kind"`
+	Title       string        `json:"title"`
+	Entered     bool          `json:"entered"`
+	Selected    bool          `json:"selected"`
+	Selectable  bool          `json:"selectable"`
+	Reason      string        `json:"reason"`
+	SecretLines int           `json:"secret_lines"`
+	Text        string        `json:"text,omitempty"`
+	Rule        string        `json:"rule,omitempty"`
+	Schedule    *ScheduleSpec `json:"schedule,omitempty"`
+}
+
 // AgentImportPlan is a daemon API value.
 type AgentImportPlan struct {
-	ID          string    `json:"id"`
-	Digest      string    `json:"digest"`
-	Agent       string    `json:"agent"`
-	Source      Candidate `json:"source"`
-	Items       []Item    `json:"items"`
-	SecretLines int       `json:"secret_lines"`
-	ExpiresAt   time.Time `json:"expires_at"`
+	ID          string            `json:"id"`
+	Digest      string            `json:"digest"`
+	Agent       string            `json:"agent"`
+	Source      Candidate         `json:"source"`
+	Items       []AgentImportItem `json:"items"`
+	SecretLines int               `json:"secret_lines"`
+	ExpiresAt   time.Time         `json:"expires_at"`
 }
 
 // AgentImportResult is a daemon API value.
 type AgentImportResult struct {
+	CatalogPending    bool     `json:"catalog_pending,omitzero"`
+	ProvenancePending bool     `json:"provenance_pending,omitzero"`
 	Agent             string   `json:"agent"`
 	PausedRoutines    int      `json:"paused_routines"`
 	FailedRoutines    []string `json:"failed_routines"`
@@ -428,17 +445,4 @@ type AgentInstanceProposalAction struct {
 type AgentInstanceProposalKindsResponse struct {
 	RoutineModel *RoutineModel  `json:"routine_model,omitempty"`
 	Kinds        []ProposalKind `json:"kinds"`
-}
-
-// AgentInstanceProposalSource is a daemon API value.
-type AgentInstanceProposalSource struct {
-	SourceID   string `json:"source_id,omitempty"`
-	SourceRef  string `json:"source_ref,omitempty"`
-	ItemKey    string `json:"item_key,omitempty"`
-	URL        string `json:"url,omitempty"`
-	Kind       string `json:"kind"`
-	EventID    string `json:"event_id"`
-	TriggerID  string `json:"trigger_id"`
-	RunID      string `json:"run_id"`
-	ReceivedAt string `json:"received_at"`
 }

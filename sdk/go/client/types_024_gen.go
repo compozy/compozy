@@ -4,44 +4,6 @@ package client
 
 import "time"
 
-// ProfileFolderRef is a daemon API value.
-type ProfileFolderRef struct {
-	WorkspaceID   string `json:"workspace_id"`
-	WorkspaceName string `json:"workspace"`
-	Path          string `json:"path"`
-}
-
-// ProfileLens is a daemon API value.
-type ProfileLens struct {
-	ID   ProfileLensID `json:"profile_lens_id"`
-	Name string        `json:"profile_name"`
-}
-
-// ProfileLensID is a daemon API value.
-type ProfileLensID string
-
-// ProfileOperation is a daemon API value.
-type ProfileOperation struct {
-	ID      string `json:"id"`
-	Kind    string `json:"kind"`
-	Profile string `json:"profile"`
-	Status  string `json:"status"`
-	Step    string `json:"step"`
-	Error   string `json:"error,omitempty"`
-}
-
-// ProfilePlacement is a daemon API value.
-type ProfilePlacement struct {
-	Extension string `json:"extension"`
-	Resource  string `json:"resource"`
-	Profile   string `json:"profile"`
-}
-
-// ProfilePlanRequest is a daemon API value.
-type ProfilePlanRequest struct {
-	PlanRevision string `json:"plan_revision"`
-}
-
 // ProfileRemovalSummary is a daemon API value.
 type ProfileRemovalSummary struct {
 	SessionLabelGroups      int `json:"session_label_groups,omitempty"`
@@ -445,4 +407,30 @@ type ProviderProxyPool struct {
 	Total     int                     `json:"accounts_total"`
 	Available int                     `json:"accounts_available"`
 	ReopensAt *time.Time              `json:"reopens_at"`
+}
+
+// ProviderProxyPoolStatus is a daemon API value.
+type ProviderProxyPoolStatus string
+
+// ProviderProxyProblem is a daemon API value.
+type ProviderProxyProblem struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Action  string `json:"action"`
+}
+
+// ProviderProxyProviderStatus is a daemon API value.
+type ProviderProxyProviderStatus struct {
+	ProviderID      string            `json:"provider_id"`
+	Route           string            `json:"route"`
+	ActiveRoute     string            `json:"active_route"`
+	Pool            ProviderProxyPool `json:"pool"`
+	CommandOverride bool              `json:"command_override"`
+}
+
+// ProviderProxyRecheckStatus is a daemon API value.
+type ProviderProxyRecheckStatus struct {
+	Enabled   bool   `json:"enabled"`
+	Available bool   `json:"available"`
+	Reason    string `json:"reason,omitempty"`
 }

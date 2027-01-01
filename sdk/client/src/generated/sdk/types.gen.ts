@@ -509,20 +509,54 @@ export type AgentImportConflict = {
   plan?: AgentImportPlan | null;
 };
 
+export type AgentImportItem = {
+  entered: boolean;
+  id: string;
+  kind: "instructions" | "note" | "routine" | "skill" | "heartbeat" | "excluded";
+  reason:
+    | "included"
+    | "secret"
+    | "suspicious"
+    | "critical"
+    | "memory_limit"
+    | "unsupported_schedule"
+    | "script"
+    | "chained"
+    | "bundled"
+    | "permissions"
+    | "channels"
+    | "credentials"
+    | "history"
+    | "settings"
+    | "unsupported"
+    | "too_large"
+    | "existing"
+    | "schedule_changed";
+  rule?: string;
+  schedule?: ScheduleSpec | null;
+  secret_lines: number;
+  selectable: boolean;
+  selected: boolean;
+  text?: string;
+  title: string;
+};
+
 export type AgentImportPlan = {
   agent: string;
   digest: string;
   expires_at: string;
   id: string;
-  items: Array<AgentimportItem>;
+  items: Array<AgentImportItem>;
   secret_lines: number;
   source: Candidate;
 };
 
 export type AgentImportResult = {
   agent: string;
+  catalog_pending?: boolean;
   failed_routines: Array<string>;
   paused_routines: number;
+  provenance_pending?: boolean;
   source_may_still_run: boolean;
 };
 
@@ -1509,20 +1543,6 @@ export type AgentWorkspacePayload = {
   root_dir?: string;
 };
 
-export type AgentimportItem = {
-  entered: boolean;
-  id: string;
-  kind: string;
-  reason: string;
-  rule?: string;
-  schedule?: ScheduleSpec | null;
-  secret_lines: number;
-  selectable: boolean;
-  selected: boolean;
-  text?: string;
-  title: string;
-};
-
 export type AgentsResponse = {
   agents: Array<AgentPayload>;
 };
@@ -2084,7 +2104,7 @@ export type CancelWorktreeExitActionRequest = {
 export type Candidate = {
   id: string;
   name: string;
-  product: string;
+  product: "hermes" | "openclaw" | "openbot";
 };
 
 export type Case = {
@@ -5168,44 +5188,11 @@ export type FirstTaskRun = {
 };
 
 export type FollowUpResponse = {
-  follow_up: FollowupsItem;
+  follow_up: Item;
 };
 
 export type FollowUpsResponse = {
-  follow_ups: Array<FollowupsItem>;
-};
-
-export type FollowupsItem = {
-  answer_at?: string | null;
-  answer_message_id?: string;
-  answer_text?: string;
-  answer_verdict?: string;
-  closed_at?: string | null;
-  closed_reason?: string;
-  deadline_generation: number;
-  due_at?: string | null;
-  due_date_only: boolean;
-  expects: string;
-  id: string;
-  instance_id: string;
-  kind: string;
-  last_check_at?: string | null;
-  last_check_error?: string;
-  nudged_generation: number;
-  origin: string;
-  owner: string;
-  person?: string;
-  quote?: string;
-  snoozed_until?: string | null;
-  source_account?: string;
-  source_ref?: string;
-  source_session_id?: string;
-  source_tool?: string;
-  source_turn_id?: string;
-  state: string;
-  subject?: string;
-  timezone?: string;
-  title: string;
+  follow_ups: Array<Item>;
 };
 
 export type ForkLoopRequest = {
@@ -6569,6 +6556,39 @@ export type InteractionResolver = {
 export type Inventory = {
   generated_at: string;
   runtimes: Array<Snapshot>;
+};
+
+export type Item = {
+  answer_at?: string | null;
+  answer_message_id?: string;
+  answer_text?: string;
+  answer_verdict?: string;
+  closed_at?: string | null;
+  closed_reason?: string;
+  deadline_generation: number;
+  due_at?: string | null;
+  due_date_only: boolean;
+  expects: string;
+  id: string;
+  instance_id: string;
+  kind: string;
+  last_check_at?: string | null;
+  last_check_error?: string;
+  nudged_generation: number;
+  origin: string;
+  owner: string;
+  person?: string;
+  quote?: string;
+  snoozed_until?: string | null;
+  source_account?: string;
+  source_ref?: string;
+  source_session_id?: string;
+  source_tool?: string;
+  source_turn_id?: string;
+  state: string;
+  subject?: string;
+  timezone?: string;
+  title: string;
 };
 
 export type JobPayload = {
