@@ -17,6 +17,7 @@ import (
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
 	"github.com/compozy/compozy/internal/modelcatalog"
 	"github.com/compozy/compozy/internal/providerusage"
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/settings"
 	"github.com/compozy/compozy/internal/skills"
@@ -290,6 +291,54 @@ func TestPlacementProtocol(t *testing.T) {
 				t.Fatalf("preview after %v: %+v, %v", time.Since(start), d, err)
 			}
 		})
+	})
+	t.Run("Should respect reach and retry through the same sender on replay [IT-002]", func(t *testing.T) {
+		t.Parallel()
+		h := BaseHandlers{SessionCreateRegistry: &SessionCreateRegistry{}}
+		key := sessionCreateKey{profileID: "profile", id: "replay"}
+		in := autoSessionRequest{request: contract.CreateSessionRequest{
+			Computer: computers.AutoPlacement, Workspace: "source", IdempotencyKey: key.id,
+			PlacementRuntime: &contract.PlacementRuntime{Provider: "private"},
+		}}
+		entry, finish, err := h.placements.claim(t.Context(), key, in.request, h.nowUTC)
+		if err != nil {
+			t.Fatal(err)
+		}
+		target := computers.PlacementCandidate{
+			ComputerID: "target", WorkspaceID: "destination", State: computers.Available, Preference: 50, Limit: 1,
+		}
+		entry.decision, err = computers.SelectPlacement([]computers.PlacementCandidate{target})
+		if err != nil {
+			t.Fatal(err)
+		}
+		entry.reservationID = "ended"
+		finish()
+		var sends int
+		send := func(d computers.PlacementDecision, req *contract.CreateSessionRequest, replay bool) placementAttempt {
+			sends++
+			if req.PlacementRuntime != nil || req.Workspace != "destination" || req.Computer != "" ||
+				req.IdempotencyKey != key.id || req.Placed == nil {
+				t.Fatalf("misdirected request: %+v", req)
+			}
+			if sends == 1 {
+				if !replay || req.ReservationID != "ended" {
+					t.Fatalf("expected original replay, got %+v", req)
+				}
+				return placementAttempt{refusal: computers.AutomaticLimitReached}
+			}
+			if sends != 2 || replay || req.ReservationID != "" || d.Reason != computers.AllFull {
+				t.Fatalf("expected one normal admission, got %+v", req)
+			}
+			return placementAttempt{outcome: placementAccepted}
+		}
+		in.reach = func(remoteproto.ComputerID) bool { return false }
+		if err := h.placeAutoSession(t.Context(), key, in, "default", send); err == nil || sends != 0 {
+			t.Fatalf("unreachable replay: %v, sends %d", err, sends)
+		}
+		in.reach = func(id remoteproto.ComputerID) bool { return id == target.ComputerID }
+		if err := h.placeAutoSession(t.Context(), key, in, "default", send); err != nil || sends != 2 {
+			t.Fatalf("retry: %v, sends %d", err, sends)
+		}
 	})
 	t.Run("Should preserve a confirmed session through a lost worktree response [IT-002]", func(t *testing.T) {
 		t.Parallel()
