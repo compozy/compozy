@@ -78,6 +78,7 @@ QA impact 2027-01-01 (always-on parity S27): not walked.
 
 1. Open a schedule with a check. How it works shows Check first with the kind and what it reads. Test
    now shows the result there and adds no run.
+   An address shows its path. A query shows only as `?…`, because it can hold a key.
 2. Let the check find nothing several times. Runs shows one line, Checked N times since a date, with
    nothing to open. The next real run starts a new line.
 3. Use Run now on the same schedule. It starts without the check.

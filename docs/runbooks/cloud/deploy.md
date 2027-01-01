@@ -29,6 +29,15 @@ An older replica rejects the registration. It also deletes notice receipts after
 For rollback, stop new notices and keep a compatible relay until the last receipt expires after 30 days.
 Keep the schema while any registration has notices enabled. The downgrade refuses these preferences and all remaining notice rows.
 
+## Agent ownership after a move
+
+Apply migration `00021` and deploy all replicas before any daemon starts an agent move.
+The table keeps ownership decisions and token digests. It contains no agent content.
+
+For rollback, stop new moves. Keep a compatible replica set available for decisions, activation and recovery.
+Downgrade the schema only if `agent_owner_generations` is empty. A released reservation still protects its generation number.
+Never delete decisions to permit a downgrade.
+
 ## Release order for the mobile gate
 
 Deploy the cloud to production before you publish the first CompozyOS release that contains the mobile gate (`mobile_gate.v1`). A computer with the gate treats a device without a `kind` as a phone, and an older cloud sends no `kind`, so the opposite order locks out desktop devices.

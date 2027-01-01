@@ -1,19 +1,30 @@
 // Suite: home dashboard loading shapes
 // Invariant: a Home zone whose read has not answered shows its loading shape under one named busy
 // region and never claims a zero or an empty list; a read that already has data keeps the loaded
-// zone through a refetch.
-// Boundary IN: the overview's loading and error branches, first-run CTAs, and the zones that read
-// on their own.
-// Boundary OUT: query composition and scope isolation (use-home-dashboard.test.tsx).
-import { render, screen } from "@testing-library/react";
+// zone through a refetch. A first task starts only after the person confirms what it reads, and
+// one confirmation gives one run (UT-035).
+// Boundary IN: the overview's loading and error branches, first-run CTAs, the first task against
+// its daemon routes, and the zones that read on their own.
+// Boundary OUT: query composition and scope isolation (use-home-dashboard.test.tsx), and the
+// automation editor that reviews a routine.
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { http, HttpResponse } from "msw";
+import { setupServer } from "msw/node";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { statusFixture } from "@/systems/status/mocks";
 
 import type { HomeDashboardModel } from "../hooks/use-home-dashboard";
 import { buildHomeSystemModel } from "../lib/home-system";
-import type { HomeActivityEvent, HomeRunCardModel } from "../types";
+import type {
+  FirstTaskCatalog,
+  FirstTaskRun,
+  HomeActivityEvent,
+  HomeRunCardModel,
+  StartFirstTaskRequest,
+} from "../types";
 
 vi.mock("@tanstack/react-router", async importOriginal => {
   const actual = await importOriginal<typeof import("@tanstack/react-router")>();
@@ -33,14 +44,21 @@ vi.mock("@tanstack/react-router", async importOriginal => {
   };
 });
 
+const openForAgent = vi.hoisted(() => vi.fn());
 vi.mock("@/systems/session/hooks/use-session-create", async importOriginal => {
   const actual =
     await importOriginal<typeof import("@/systems/session/hooks/use-session-create")>();
   return {
     ...actual,
-    useSessionCreateActions: () => ({ openForAgent: vi.fn() }),
+    useSessionCreateActions: () => ({ openForAgent }),
   };
 });
+
+vi.mock("../components/first-run/first-task-routine-editor", () => ({
+  FirstTaskRoutineEditor: ({ suggestion }: { suggestion: { payload: { name: string } } }) => (
+    <div role="dialog">{suggestion.payload.name}</div>
+  ),
+}));
 
 const dashboardModel = vi.hoisted(() => ({ current: null as unknown }));
 vi.mock("../hooks/use-home-dashboard", () => ({
@@ -58,6 +76,9 @@ const { HomeSystemPanel } = await import("../components/home-system-panel");
 const { HomeWorkingNow } = await import("../components/home-working-now");
 const { homeWorkingNowDetail, homeWorkingNowTotal } = await import("../lib/home-working-now");
 const { makeHomeOverview } = await import("../mocks/fixtures");
+const { firstProjectTaskFixtures, firstTextTaskFixtures, makeFirstTaskCatalog, makeFirstTaskRun } =
+  await import("../mocks/first-task-fixtures");
+const { automationSuggestionFixtures } = await import("@/systems/automation/mocks");
 
 const AGENT_ROW = {
   name: "writer",
@@ -140,6 +161,8 @@ function loadingDashboardModel(): HomeDashboardModel {
     },
     hasNoWork: false,
     hasSeenWork: false,
+    showsFirstRun: false,
+    firstRunTarget: null,
     activity: undefined,
     activityStatus: "loading",
     activityErrorMessage: null,
@@ -426,7 +449,7 @@ describe("Home dashboard loading shapes", () => {
   });
 
   it("Should offer session, Loop, and Always-on starts in First run without Task creation", () => {
-    const { container } = render(<HomeFirstRun workspaceName="compozy" />);
+    const { container } = render(<HomeFirstRun target={null} workspaceName="compozy" />);
 
     expect(screen.getByText("No agent work yet in compozy")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start a session" })).toBeInTheDocument();
@@ -437,5 +460,337 @@ describe("Home dashboard loading shapes", () => {
     );
     expect(container.querySelector('a[href*="/tasks"]')).toBeNull();
     expect(screen.queryByText(/task/i)).not.toBeInTheDocument();
+  });
+});
+
+const server = setupServer();
+
+let projects = 0;
+
+/** The daemon routes of first tasks, and what Home sent to them. Each case has its own project. */
+function firstTaskDaemon(
+  catalogFor: (provider: string | null) => FirstTaskCatalog | Response = () =>
+    makeFirstTaskCatalog()
+) {
+  projects += 1;
+  const workspace = `ws-first-${projects}`;
+  const starts: StartFirstTaskRequest[] = [];
+  const daemon = {
+    workspace,
+    starts,
+    /** What the run reads answer. A start answers the same run in progress. */
+    run: makeFirstTaskRun({ workspace_id: workspace }) as FirstTaskRun,
+    refuse: null as (() => Response) | null,
+  };
+  server.use(
+    http.get("*/api/providers", () =>
+      HttpResponse.json({
+        providers: [
+          { name: "claude", display_name: "Claude Code", auth_status: { state: "authenticated" } },
+          { name: "codex", display_name: "Codex", auth_status: { state: "authenticated" } },
+        ],
+      })
+    ),
+    http.get("*/api/first-tasks", ({ request }) => {
+      const answer = catalogFor(new URL(request.url).searchParams.get("provider"));
+      return answer instanceof Response ? answer : HttpResponse.json(answer);
+    }),
+    http.post("*/api/first-tasks/runs", async ({ request }) => {
+      const body = (await request.json()) as StartFirstTaskRequest;
+      starts.push(body);
+      if (daemon.refuse) return daemon.refuse();
+      const { result: _result, ...run } = daemon.run;
+      return HttpResponse.json({ ...run, state: "running" }, { status: 202 });
+    }),
+    http.get("*/api/first-tasks/runs/:id", () => HttpResponse.json(daemon.run))
+  );
+  return daemon;
+}
+
+function renderFirstRun(workspace: string, projectName: string | null = "launch") {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const onAddProject = vi.fn();
+  const view = render(
+    <QueryClientProvider client={client}>
+      <HomeFirstRun
+        onAddProject={onAddProject}
+        target={{ scope: { profile: "default", workspace }, projectName }}
+        workspaceName={projectName}
+      />
+    </QueryClientProvider>
+  );
+  return { ...view, onAddProject };
+}
+
+async function openTask(user: ReturnType<typeof userEvent.setup>, goal: RegExp, task: RegExp) {
+  await user.click(await screen.findByRole("radio", { name: goal }));
+  await user.click(screen.getByRole("button", { name: task }));
+  return await screen.findByTestId("home-first-task-preview");
+}
+
+const runButton = () => screen.getByTestId("home-first-task-run");
+
+describe("First task of Home [UT-035]", () => {
+  beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+  beforeEach(() => openForAgent.mockClear());
+  afterEach(() => server.resetHandlers());
+  afterAll(() => server.close());
+
+  it("Should go from the goal to a result and a routine, and start only after the confirmation", async () => {
+    const user = userEvent.setup();
+    const daemon = firstTaskDaemon();
+    daemon.run = makeFirstTaskRun({ state: "done", result: "It sells tickets." });
+    server.use(
+      http.post("*/api/first-tasks/runs/:id/routine", () =>
+        HttpResponse.json({ suggestion: automationSuggestionFixtures[0] })
+      )
+    );
+    renderFirstRun(daemon.workspace);
+
+    await user.click(await screen.findByRole("radio", { name: /Understand a project/ }));
+    expect(
+      within(screen.getByRole("region", { name: "Understand a project" })).getAllByRole("button")
+    ).toHaveLength(3);
+    await user.click(screen.getByRole("button", { name: /Project overview/ }));
+
+    const preview = await screen.findByTestId("home-first-task-preview");
+    expect(await within(preview).findByText("Claude Code · claude-sonnet-5")).toBeVisible();
+    expect(preview).toHaveTextContent(
+      "This run uses your provider credits. It cannot change your files."
+    );
+    await user.click(screen.getByRole("button", { name: "Show the files" }));
+    expect(screen.getByText("README.md")).toBeVisible();
+    expect(screen.getByText("src/main.ts")).toBeVisible();
+    expect(daemon.starts).toHaveLength(0);
+
+    await user.dblClick(runButton());
+    expect(await screen.findByText("It sells tickets.")).toBeVisible();
+    expect(daemon.starts).toHaveLength(1);
+    expect(daemon.starts[0]).toMatchObject({
+      workspace: daemon.workspace,
+      task_id: "project-overview",
+      preview_id: "preview-project-overview",
+      provider: "claude",
+      model: "claude-sonnet-5",
+      locale: "en",
+    });
+    expect(daemon.starts[0]).not.toHaveProperty("input");
+
+    await user.click(screen.getByRole("button", { name: "Make it a routine" }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      automationSuggestionFixtures[0].payload.name
+    );
+  });
+
+  it("Should continue in a session of the same project", async () => {
+    const user = userEvent.setup();
+    const daemon = firstTaskDaemon();
+    daemon.run = makeFirstTaskRun({ state: "done", result: "It sells tickets." });
+    renderFirstRun(daemon.workspace);
+    await openTask(user, /Understand a project/, /Project overview/);
+    await user.click(runButton());
+
+    await user.click(await screen.findByRole("button", { name: "Continue in a session" }));
+    expect(openForAgent).toHaveBeenCalledWith(
+      "",
+      expect.objectContaining({ workspaceId: daemon.workspace, profile: "default" })
+    );
+  });
+
+  it("Should send only the pasted text, and wait for it", async () => {
+    const user = userEvent.setup();
+    const daemon = firstTaskDaemon();
+    renderFirstRun(daemon.workspace);
+    const preview = await openTask(user, /Organize my work/, /Summarize text/);
+
+    expect(preview).toHaveTextContent("Only the text below. It cannot open any file.");
+    expect(runButton()).toBeDisabled();
+    await user.type(screen.getByRole("textbox", { name: "Text" }), "Call the printer");
+    await user.click(runButton());
+    await waitFor(() => expect(daemon.starts).toHaveLength(1));
+    expect(daemon.starts[0]).toMatchObject({
+      task_id: "text-to-summary",
+      input: "Call the printer",
+    });
+  });
+
+  it("Should show the present starts after a skip, also on the next visit", async () => {
+    const user = userEvent.setup();
+    const daemon = firstTaskDaemon();
+    const first = renderFirstRun(daemon.workspace);
+
+    await user.click(await screen.findByRole("button", { name: "Skip" }));
+    expect(screen.getByRole("button", { name: "Start a session" })).toBeVisible();
+    expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
+    first.unmount();
+
+    renderFirstRun(daemon.workspace);
+    expect(screen.getByText("No agent work yet in launch")).toBeVisible();
+    expect(daemon.starts).toHaveLength(0);
+  });
+
+  it("Should show an interrupted run and start again only when the person asks", async () => {
+    const user = userEvent.setup();
+    const daemon = firstTaskDaemon();
+    daemon.run = makeFirstTaskRun({ state: "interrupted" });
+    renderFirstRun(daemon.workspace);
+    await openTask(user, /Understand a project/, /Project overview/);
+    await user.click(runButton());
+
+    expect(await screen.findByText("The task was interrupted")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Make it a routine" })).not.toBeInTheDocument();
+    expect(daemon.starts).toHaveLength(1);
+
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(daemon.starts).toHaveLength(2));
+    expect(daemon.starts[1]?.idempotency_key).not.toBe(daemon.starts[0]?.idempotency_key);
+  });
+
+  it("Should offer only tasks with pasted text without a project, and a way to add one", async () => {
+    const user = userEvent.setup();
+    const daemon = firstTaskDaemon(() =>
+      makeFirstTaskCatalog({ workspace: "@user", tasks: firstTextTaskFixtures })
+    );
+    const { onAddProject } = renderFirstRun(daemon.workspace, null);
+
+    expect(await screen.findAllByRole("radio")).toHaveLength(2);
+    expect(screen.queryByRole("radio", { name: /Understand a project/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add a project" }));
+    expect(onAddProject).toHaveBeenCalledOnce();
+  });
+
+  it("Should refuse a provider without a read-only mode and offer the one that has it", async () => {
+    const user = userEvent.setup();
+    const daemon = firstTaskDaemon(provider =>
+      provider === "claude"
+        ? makeFirstTaskCatalog()
+        : makeFirstTaskCatalog({
+            provider: "codex",
+            model: "gpt-5.6-sol",
+            read_only_supported: false,
+            alternate_providers: ["claude"],
+          })
+    );
+    renderFirstRun(daemon.workspace);
+    await openTask(user, /Understand a project/, /Project overview/);
+
+    expect(await screen.findByText("Codex cannot run in read-only mode")).toBeVisible();
+    expect(runButton()).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "Use Claude Code" }));
+    await waitFor(() => expect(runButton()).toBeEnabled());
+    expect(screen.queryByText("Codex cannot run in read-only mode")).not.toBeInTheDocument();
+    expect(daemon.starts).toHaveLength(0);
+    await user.click(runButton());
+    await waitFor(() => expect(daemon.starts[0]).toMatchObject({ provider: "claude" }));
+  });
+
+  it("Should show what changed after a refused preview and ask for a new confirmation", async () => {
+    const user = userEvent.setup();
+    let changed = false;
+    const daemon = firstTaskDaemon(() =>
+      changed
+        ? makeFirstTaskCatalog({
+            tasks: [
+              {
+                ...firstProjectTaskFixtures[0],
+                reads: [...firstProjectTaskFixtures[0].reads, "docs/plan.md"],
+                preview_id: "preview-new",
+              },
+            ],
+          })
+        : makeFirstTaskCatalog()
+    );
+    daemon.refuse = () => {
+      changed = true;
+      return HttpResponse.json(
+        { error: "The preview changed", code: "first_task_preview_changed" },
+        { status: 409 }
+      );
+    };
+    renderFirstRun(daemon.workspace);
+    await openTask(user, /Understand a project/, /Project overview/);
+    await user.click(runButton());
+
+    expect(await screen.findByText("The preview changed after you opened this task")).toBeVisible();
+    const added = screen.getByText("docs/plan.md").closest("li");
+    expect(added).toHaveTextContent("New");
+    expect(screen.getByText("README.md").closest("li")).not.toHaveTextContent("New");
+    expect(daemon.starts).toHaveLength(1);
+
+    daemon.refuse = null;
+    await user.click(runButton());
+    await waitFor(() => expect(daemon.starts).toHaveLength(2));
+    expect(daemon.starts[1]).toMatchObject({ preview_id: "preview-new" });
+  });
+
+  it("Should say why a task without a preview cannot start", async () => {
+    const user = userEvent.setup();
+    const daemon = firstTaskDaemon(() =>
+      makeFirstTaskCatalog({
+        tasks: [
+          {
+            ...firstProjectTaskFixtures[2],
+            preview_id: "",
+            reads: [],
+            notice: "No tracked file has an open note.",
+          },
+        ],
+      })
+    );
+    renderFirstRun(daemon.workspace);
+    await openTask(user, /Understand a project/, /Open notes in the code/);
+
+    expect(screen.getByText("No tracked file has an open note.")).toBeVisible();
+    expect(runButton()).toBeDisabled();
+  });
+
+  it("Should show the run in progress when a second start arrives", async () => {
+    const user = userEvent.setup();
+    const daemon = firstTaskDaemon();
+    daemon.refuse = () =>
+      HttpResponse.json(
+        { error: "A task runs", code: "first_task_running", details: { run_id: "first-run-1" } },
+        { status: 409 }
+      );
+    renderFirstRun(daemon.workspace);
+    await openTask(user, /Understand a project/, /Next steps/);
+    await user.click(runButton());
+
+    expect(await screen.findByText("Reading the project files")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Project overview" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+  });
+
+  it("Should repeat the same confirmation after a lost answer", async () => {
+    const user = userEvent.setup();
+    const daemon = firstTaskDaemon();
+    daemon.refuse = () => HttpResponse.error();
+    renderFirstRun(daemon.workspace);
+    await openTask(user, /Understand a project/, /Project overview/);
+    await user.click(runButton());
+    expect(await screen.findByText("Couldn't start the task")).toBeVisible();
+
+    daemon.refuse = null;
+    await user.click(runButton());
+    await waitFor(() => expect(daemon.starts).toHaveLength(2));
+    expect(daemon.starts[1]?.idempotency_key).toBe(daemon.starts[0]?.idempotency_key);
+  });
+
+  it("Should offer Retry and the present starts when the tasks cannot load", async () => {
+    const user = userEvent.setup();
+    let fails = true;
+    const daemon = firstTaskDaemon(() =>
+      fails
+        ? HttpResponse.json({ error: "First tasks are off", code: "internal" }, { status: 500 })
+        : makeFirstTaskCatalog()
+    );
+    renderFirstRun(daemon.workspace);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't load the first tasks");
+    expect(screen.getByRole("button", { name: "Start a session" })).toBeVisible();
+    fails = false;
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("radio", { name: /Understand a project/ })).toBeVisible();
   });
 });

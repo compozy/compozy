@@ -17,35 +17,24 @@ import {
   Spinner,
 } from "@compozy/ui";
 
-import { useCheckScripts, type CheckScripts } from "../../../hooks/use-check-scripts";
+import type { CheckScripts } from "../../../hooks/use-check-scripts";
 import { checkText, patchCheckParams } from "../../../lib/automation-precheck";
 import { PROJECT_CHECK_SCRIPTS } from "../../../lib/query-options";
 import type { AutomationPrecheck } from "../../../types";
-import type { ComputerId } from "@/lib/computer-scope";
 
 interface CheckScriptFieldsProps {
   check: AutomationPrecheck;
   /** `null` for a Loop, whose scripts are in the project. */
   agentName: string | null;
-  workspaceId: string;
-  profile: string;
-  computerId?: ComputerId;
+  scripts: CheckScripts;
   onChange: (check: AutomationPrecheck) => void;
 }
 
 /** The script and its approval. An approval is for the bytes that the person saw. */
-export function CheckScriptFields({
-  check,
-  agentName,
-  workspaceId,
-  profile,
-  computerId,
-  onChange,
-}: CheckScriptFieldsProps) {
+export function CheckScriptFields({ check, agentName, scripts, onChange }: CheckScriptFieldsProps) {
   const locale = useLocale();
   const script = checkText(check, "script");
   const approved = checkText(check, "approved_digest");
-  const scripts = useCheckScripts({ agentName, workspaceId, profile, computerId, script });
   const listed = script === "" || scripts.names.includes(script);
   const gone = !listed && !scripts.isLoading && !scripts.isError;
   // A list that did not load, or that lost the saved script, still names it.

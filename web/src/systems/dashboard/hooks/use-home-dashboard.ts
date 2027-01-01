@@ -23,6 +23,8 @@ import type {
   HomeUsageWindow,
   HomeWorkingNowModel,
 } from "../types";
+import { firstRunScopeKey, useFirstRunProgress } from "./first-run-progress-store";
+import { useFirstRunTarget, type FirstRunTarget } from "./use-first-run-target";
 import { useHomeAgents, type HomeAgentsModel } from "./use-home-agents";
 import { useHomeAttentionActions, type HomeAttentionActions } from "./use-home-attention-actions";
 import { useHomeLive } from "./use-home-live";
@@ -46,6 +48,9 @@ export interface HomeDashboardModel {
   overviewErrorMessage: string | null;
   /** The overview and live sources report no work at all — the first-run read. */
   hasNoWork: boolean;
+  /** Home has no work, or the person is in the middle of a first task. */
+  showsFirstRun: boolean;
+  firstRunTarget: FirstRunTarget | null;
   /** A read beside the overview reports work: Home is not a first run, whatever the overview says. */
   hasSeenWork: boolean;
   needsYou: HomeNeedsYouModel;
@@ -242,6 +247,11 @@ export function useHomeDashboard({
     liveReady
   );
 
+  const firstRunTarget = useFirstRunTarget();
+  const firstRun = useFirstRunProgress(
+    firstRunTarget ? firstRunScopeKey(firstRunTarget.scope) : null
+  );
+
   const notificationScope: AttentionNotificationScope = {
     profile: destination,
     receipt_profile: destination,
@@ -280,6 +290,9 @@ export function useHomeDashboard({
     overviewStatus: overviewPresentation.status,
     overviewErrorMessage: overviewPresentation.errorMessage,
     hasNoWork,
+    // The daemon can count the tokens of a first task as work before the person reads the result.
+    showsFirstRun: hasNoWork || firstRun.started === true,
+    firstRunTarget,
     hasSeenWork,
     needsYou,
     outcomes: summaries.outcomes,

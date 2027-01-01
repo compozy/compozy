@@ -955,6 +955,18 @@ describe("AutomationDetailPanel", () => {
       );
     });
 
+    it("Should tell two checks of one host apart and keep the query of an address hidden", () => {
+      const at = (url: string) =>
+        makeDetailJob({ ...lateOrdersJob, precheck: { kind: "http", with: { url } } });
+      const { rerenderPanel } = renderPanel(at("https://status.example.com/stock?key=abc123"));
+      const check = () => screen.getByTestId("automation-rule-check");
+      expect(check()).toHaveTextContent("https://status.example.com/stock?…");
+      expect(check()).not.toHaveTextContent("abc123");
+
+      rerenderPanel(at("https://status.example.com/"));
+      expect(check()).toHaveTextContent("https://status.example.com ·");
+    });
+
     it("Should have no check row for a schedule without a check", () => {
       renderPanel(morningDigestJob, { check: { outcome: null, pending: false, run: vi.fn() } });
       expect(screen.queryByTestId("automation-rule-check")).not.toBeInTheDocument();

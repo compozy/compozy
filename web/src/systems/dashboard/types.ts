@@ -1,5 +1,5 @@
 import type { WorkspaceBadgeIdentity } from "@/systems/workspace";
-import type { OperationQuery, OperationResponse } from "@/lib/api-contract";
+import type { OperationQuery, OperationRequestBody, OperationResponse } from "@/lib/api-contract";
 
 export type HomeOverview = OperationResponse<"getObserveOverview", 200>["overview"];
 export type HomeOverviewWireFilter = OperationQuery<"getObserveOverview">;
@@ -188,4 +188,16 @@ export const HOME_USAGE_WINDOWS: readonly HomeUsageWindow[] = [7, 30, 90];
 
 export function normalizeHomeUsageWindow(value: number): HomeUsageWindow {
   return HOME_USAGE_WINDOWS.find(window => window === value) ?? 30;
+}
+
+export type FirstTaskCatalog = OperationResponse<"listFirstTasks", 200>;
+export type FirstTaskOption = FirstTaskCatalog["tasks"][number];
+export type FirstTaskRun = OperationResponse<"getFirstTaskRun", 200>;
+export type StartFirstTaskRequest = OperationRequestBody<"startFirstTask">;
+export type FirstTaskGoal = "project" | "work" | "messages";
+
+/** Who owns a first task: one profile and one project, or `@user` for User. */
+export interface FirstTaskScope {
+  profile: string;
+  workspace: string;
 }

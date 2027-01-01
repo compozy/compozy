@@ -3,7 +3,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { Puzzle } from "@compozy/ui/icons";
 import { Link } from "@tanstack/react-router";
 
-import { Alert, AlertActions, AlertDescription, AlertTitle, Button } from "@compozy/ui";
+import { Alert, AlertActions, AlertDescription, AlertTitle, buttonVariants } from "@compozy/ui";
 
 import { triggerOffReason } from "../../lib/automation-check-results";
 import { isAutomationTrigger, type AutomationEntity } from "../../lib/automation-entity";
@@ -20,14 +20,13 @@ export function AutomationOffNotice({ entity }: { entity: AutomationEntity }) {
       <AlertDescription>{reason.text}</AlertDescription>
       {reason.needsExtension ? (
         <AlertActions>
-          <Button
-            nativeButton={false}
-            render={<Link search={{}} to="/marketplace" />}
-            size="xs"
-            variant="secondary"
+          <Link
+            className={buttonVariants({ size: "xs", variant: "secondary" })}
+            search={{}}
+            to="/marketplace"
           >
             {m.automation_open_marketplace({}, { locale })}
-          </Button>
+          </Link>
         </AlertActions>
       ) : null}
     </Alert>

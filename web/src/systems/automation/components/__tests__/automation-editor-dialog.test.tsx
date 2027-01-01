@@ -46,7 +46,10 @@ const checkScripts = vi.hoisted(() => ({
 }));
 vi.mock("@/systems/agent/adapters/agent-heartbeat-api", async importOriginal => ({
   ...(await importOriginal<object>()),
-  fetchAgentHeartbeatSources: async () => ({ scripts: checkScripts.value }),
+  fetchAgentHeartbeatSources: async (agent: string) => {
+    const { heartbeatSourceCatalogFixture } = await import("@/systems/agent/mocks/fixtures");
+    return { ...heartbeatSourceCatalogFixture(agent), scripts: checkScripts.value };
+  },
 }));
 
 const extensions = vi.hoisted(() => ({
@@ -1092,6 +1095,9 @@ describe("AutomationEditorDialog", () => {
         expect(screen.getByTestId("automation-github-missing")).toHaveTextContent(
           "Needs the GitHub extension"
         );
+        expect(
+          within(screen.getByTestId("automation-github-missing")).getByRole("link")
+        ).toHaveAttribute("href", "/marketplace");
         expect(screen.queryByLabelText("Repository")).not.toBeInTheDocument();
         expect(submit()).toBeDisabled();
       } finally {
