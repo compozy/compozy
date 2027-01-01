@@ -1,4 +1,8 @@
 {
+    "daemon_errors_native_apps_unavailable": "Os apps do computador estão indisponíveis. Consulte o estado dos apps.",
+    "daemon_errors_native_app_not_allowed": "O operador precisa permitir este app para este agente.",
+    "daemon_errors_stale_target": "A janela mudou. Leia a janela novamente.",
+    "daemon_errors_operator_active": "A pessoa está usando o computador. Leia a janela novamente antes da próxima ação.",
     "daemon_errors_provider_proxy_status": "Verifique o estado do proxy dos provedores.",
     "daemon_errors_provider_proxy_checking": "Verificando o proxy dos provedores.",
     "daemon_errors_provider_proxy_management_key_missing": "O proxy dos provedores não tem chave de gerenciamento. Adicione a chave de gerenciamento para testar contas e ver os limites.",

@@ -1,0 +1,50 @@
+---
+title: "Desktop apps on macOS"
+description: "Permit one agent to read or control a local app and stop an action at any time."
+---
+
+Desktop app access starts off. It requires the CompozyOS desktop app on the same Mac.
+Linked computers, Windows and Linux cannot use this feature.
+
+## Give an agent access
+
+Only the operator can enable access or change a permission.
+Use the app's bundle ID. This example permits the assistant in the site project to use TextEdit.
+
+```sh
+compozy config set native_apps.enabled true
+compozy native-apps status
+compozy native-apps allow com.apple.TextEdit --agent assistant --workspace site --access control
+compozy native-apps list --agent assistant --workspace site
+```
+
+Use `read` to list windows and read their contents. Use `control` to also open the app and send input.
+The permission applies to one profile, project, agent, platform and app. Full access and saved approvals cannot replace it.
+CompozyOS refuses terminals, browsers, password managers, System Settings and CompozyOS itself.
+
+If status reports `permission_missing`, open **System Settings → Privacy & Security**.
+Check the named permission for Accessibility, Screen Recording or Input Monitoring.
+If the desktop app is closed or out of date, start or update it before you continue.
+
+## Stop input or remove access
+
+Move the mouse or press a key to interrupt input. You can also stop all queued actions from the CLI.
+Remove the permission to stop work and prevent further access.
+
+```sh
+compozy native-apps stop
+compozy native-apps revoke com.apple.TextEdit --agent assistant --workspace site
+```
+
+In the global `[native_apps]` section, `operator_quiet` defaults to `3s` and accepts `1s` to `60s`.
+The `action_timeout` default is `30s`. Its range is `5s` to `120s`. Changes apply immediately.
+
+## What the agent can do
+
+An active agent session can use `windows`, `snapshot`, `open` and `act` under `compozy native-apps`.
+The agent reads a window before each action. A snapshot contains at most 500 elements and 64 KiB.
+It hides secure fields. Images require an explicit request. A locked screen or a security prompt blocks input.
+
+After `stale_target` or `operator_active`, wait for the quiet interval and read the window again.
+Check `details.characters_sent` and send only the missing text. Never repeat an action with an unknown result.
+For `native_app_not_allowed`, check the agent's permission. For `native_apps_unavailable`, check the status and the reason.

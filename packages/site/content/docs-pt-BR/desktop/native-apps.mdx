@@ -1,0 +1,50 @@
+---
+title: "Apps do computador no macOS"
+description: "Permita que um agente leia ou controle um app local e interrompa a ação quando quiser."
+---
+
+O acesso aos apps começa desativado. Ele exige o aplicativo CompozyOS no mesmo Mac.
+O recurso não está disponível em computadores vinculados, no Windows ou no Linux.
+
+## Permita o acesso de um agente
+
+Só o operador pode ativar o acesso ou alterar uma permissão.
+Use o identificador do pacote do app. Neste exemplo, o agente assistant pode usar o TextEdit no projeto site.
+
+```sh
+compozy config set native_apps.enabled true
+compozy native-apps status
+compozy native-apps allow com.apple.TextEdit --agent assistant --workspace site --access control
+compozy native-apps list --agent assistant --workspace site
+```
+
+Use `read` para listar janelas e ler o conteúdo delas. Use `control` para também abrir o app e enviar comandos.
+A permissão vale para um perfil, projeto, agente, sistema e app. Acesso total e aprovações salvas não substituem essa permissão.
+O CompozyOS bloqueia terminais, navegadores, gerenciadores de senhas, Ajustes do Sistema e o próprio CompozyOS.
+
+Se o estado indicar `permission_missing`, abra **Ajustes do Sistema → Privacidade e Segurança**.
+Confira a permissão indicada para Acessibilidade, Gravação de Tela ou Monitoramento de Entrada.
+Se o aplicativo estiver fechado ou desatualizado, abra ou atualize o aplicativo antes de continuar.
+
+## Interrompa uma ação ou remova o acesso
+
+Mova o mouse ou pressione uma tecla para interromper a ação. Você também pode cancelar a fila pela CLI.
+Remova a permissão para interromper o trabalho e impedir novos acessos.
+
+```sh
+compozy native-apps stop
+compozy native-apps revoke com.apple.TextEdit --agent assistant --workspace site
+```
+
+Na seção global `[native_apps]`, o padrão de `operator_quiet` é `3s`. O intervalo aceito vai de `1s` a `60s`.
+O padrão de `action_timeout` é `30s`. O intervalo vai de `5s` a `120s`. As alterações têm efeito imediato.
+
+## O que o agente pode fazer
+
+Uma sessão ativa pode usar `windows`, `snapshot`, `open` e `act` em `compozy native-apps`.
+O agente lê a janela antes de cada ação. Cada snapshot contém até 500 elementos e 64 KiB.
+O snapshot oculta campos protegidos. As imagens exigem um pedido explícito. A tela bloqueada e os avisos de segurança impedem ações.
+
+Depois de `stale_target` ou `operator_active`, espere o intervalo sem atividade e leia a janela novamente.
+Confira `details.characters_sent` e envie apenas o texto que falta. Nunca repita uma ação com resultado desconhecido.
+Para `native_app_not_allowed`, confira a permissão do agente. Para `native_apps_unavailable`, consulte o estado e o motivo.

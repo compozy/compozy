@@ -1,4 +1,12 @@
 {
+    "Project ID or @user": "ID do projeto ou @user",
+    "App bundle ID": "Identificador do pacote do app",
+    "Desktop app result": "Resultado do app do computador",
+    "Permission required": "Permissão necessária",
+    "Input interrupted": "Ação interrompida",
+    "Desktop app unavailable": "App do computador indisponível",
+    "Local desktop relay": "Conexão local com o aplicativo",
+    "Single-use relay ticket": "Ticket de conexão de uso único",
     "Project declaration ID": "ID da declaração do projeto",
     "Invalid declaration request": "Solicitação de declaração inválida",
     "Project or declaration not found": "Projeto ou declaração não encontrado",
