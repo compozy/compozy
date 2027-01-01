@@ -40,7 +40,12 @@ func (s *daemonLoopAPIService) GetSessionGoal(
 	return s.hydrateGoal(ctx, ws, projection, sessionID)
 }
 
-func (s *daemonLoopAPIService) hydrateGoal(ctx context.Context, ws looppkg.WorkspaceID, projection goalpkg.SessionProjection, sessionID string) (*session.GoalSnapshot, error) {
+func (s *daemonLoopAPIService) hydrateGoal(
+	ctx context.Context,
+	ws looppkg.WorkspaceID,
+	projection goalpkg.SessionProjection,
+	sessionID string,
+) (*session.GoalSnapshot, error) {
 	workspaceID := string(ws)
 	params, nodeID, contractSummary, err := s.goalDefinitionProjection(ctx, ws, projection)
 	if err != nil {

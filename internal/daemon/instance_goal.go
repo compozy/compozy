@@ -33,8 +33,14 @@ type instanceGoalStart struct {
 	Model      string
 }
 
-func (s *daemonLoopAPIService) routeInstanceGoal(ctx context.Context, ws, id string, caller session.PromptCaller,
-	cmd session.GoalCommand, runtime *looppkg.RuntimeSpec, actor actorpkg.Context) (session.GoalDispatchDecision, error) {
+func (s *daemonLoopAPIService) routeInstanceGoal(
+	ctx context.Context,
+	ws, id string,
+	caller session.PromptCaller,
+	cmd session.GoalCommand,
+	runtime *looppkg.RuntimeSpec,
+	actor actorpkg.Context,
+) (session.GoalDispatchDecision, error) {
 	instance, err := s.goalInstance(ctx, ws, id)
 	if err != nil {
 		return session.GoalDispatchDecision{}, err
@@ -123,7 +129,10 @@ func (s *daemonLoopAPIService) controlInstanceGoal(ctx context.Context, instance
 	return decision, err
 }
 
-func (s *daemonLoopAPIService) checkGoalAdmission(ctx context.Context, instance agentinstance.Instance) (session.GoalReasonCode, error) {
+func (s *daemonLoopAPIService) checkGoalAdmission(
+	ctx context.Context,
+	instance agentinstance.Instance,
+) (session.GoalReasonCode, error) {
 	if instance.State != instanceStateActive || instance.ArchivedAt != nil {
 		if strings.Contains(instance.PauseReason, "budget") {
 			return goalInstanceLimited, nil
@@ -135,7 +144,10 @@ func (s *daemonLoopAPIService) checkGoalAdmission(ctx context.Context, instance 
 		return "", errors.New("daemon: linked Goal sessions are unavailable")
 	}
 	if err := manager.CheckInstanceBudget(ctx, instance.MainSessionID); err != nil {
-		if _, blocked := errors.AsType[*store.DailyBudgetTurnBlockedError](err); blocked || errors.Is(err, store.ErrDailyBudgetRecoveryPending) {
+		if _, blocked := errors.AsType[*store.DailyBudgetTurnBlockedError](
+			err,
+		); blocked ||
+			errors.Is(err, store.ErrDailyBudgetRecoveryPending) {
 			return goalInstanceLimited, nil
 		}
 		return "", err
@@ -168,7 +180,11 @@ func (s *daemonLoopAPIService) startInstanceGoal(ctx context.Context, instance a
 		decision, err := s.replayInstanceGoal(ctx, ws, previous, digest)
 		if cmd.Verb == session.GoalCommandVerbReplace && decision.Result != nil &&
 			decision.Result.Outcome == session.GoalOutcomeStarted && cmd.ExpectedRunID != previous.RunID {
-			return goalCommandSuccessDecision(session.GoalOutcomeReplaced, decision.Result.Snapshot, &cmd.ExpectedRunID), nil
+			return goalCommandSuccessDecision(
+				session.GoalOutcomeReplaced,
+				decision.Result.Snapshot,
+				&cmd.ExpectedRunID,
+			), nil
 		}
 		return decision, err
 	}
@@ -185,7 +201,16 @@ func (s *daemonLoopAPIService) startInstanceGoal(ctx context.Context, instance a
 			return s.instanceGoalConflict(ctx, ws, instance.MainSessionID, session.GoalReasonReplaceStale)
 		}
 		link.RequestKey, link.ObjectiveDigest = key, digest
-		decision, err := s.replaceSessionGoal(ctx, ws, link.SessionID, cmd.ExpectedRunID, objective, runtime, actor, &link)
+		decision, err := s.replaceSessionGoal(
+			ctx,
+			ws,
+			link.SessionID,
+			cmd.ExpectedRunID,
+			objective,
+			runtime,
+			actor,
+			&link,
+		)
 		if decision.Result != nil {
 			annotateGoal(decision.Result.Snapshot, link)
 		}

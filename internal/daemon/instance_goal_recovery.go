@@ -160,10 +160,18 @@ func ensureGoalSession(ctx context.Context, manager *session.Manager, instance a
 	info, err := manager.StoredStatus(ctx, link.SessionID)
 	if errors.Is(err, session.ErrSessionNotFound) || errors.Is(err, store.ErrSessionNotFound) {
 		opts := session.CreateOpts{
-			DesiredSessionID: link.SessionID, ProfileID: instance.ProfileID, Workspace: instance.WorkspaceID,
-			SpendInstanceID: instance.ID, AgentName: instance.AgentName, Type: session.SessionTypeUser,
-			Worktree: link.WorktreeID, Creator: creator, Origin: creator.Origin, Provider: data.Provider, Model: data.Model,
-			Lineage: &store.SessionLineage{ParentSessionID: data.ParentID, Kind: store.LineageKindProvenance},
+			DesiredSessionID: link.SessionID,
+			ProfileID:        instance.ProfileID,
+			Workspace:        instance.WorkspaceID,
+			SpendInstanceID:  instance.ID,
+			AgentName:        instance.AgentName,
+			Type:             session.SessionTypeUser,
+			Worktree:         link.WorktreeID,
+			Creator:          creator,
+			Origin:           creator.Origin,
+			Provider:         data.Provider,
+			Model:            data.Model,
+			Lineage:          &store.SessionLineage{ParentSessionID: data.ParentID, Kind: store.LineageKindProvenance},
 		}
 		if instance.WorkspaceID == "" {
 			opts.Scope = workspacepkg.ScopeUser
@@ -273,7 +281,13 @@ func (s *daemonLoopAPIService) stopArchivedGoal(ctx context.Context, instance ag
 		return agentinstance.ErrScopeMismatch
 	}
 	if run.Status.Live() {
-		if err := s.aggregate.CancelRun(ctx, run.WorkspaceID, run.ID, "The operator archived the agent.", actor); err != nil {
+		if err := s.aggregate.CancelRun(
+			ctx,
+			run.WorkspaceID,
+			run.ID,
+			"The operator archived the agent.",
+			actor,
+		); err != nil {
 			return err
 		}
 	}

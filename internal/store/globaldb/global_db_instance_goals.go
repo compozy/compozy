@@ -28,17 +28,21 @@ func instanceGoal(g sqlcgen.AgentInstanceGoal) InstanceGoal {
 }
 
 func (r *InstanceRepo) ReserveGoal(ctx context.Context, mainID string, g InstanceGoal) error {
-	return r.executeWriteQuery(ctx, "globaldb.ReserveInstanceGoal", func(ctx context.Context, q *sqlcgen.Queries) error {
-		n, err := q.ReserveInstanceGoal(ctx, sqlcgen.ReserveInstanceGoalParams{
-			ID: g.ID, InstanceID: g.InstanceID, SessionID: g.SessionID, MainSessionID: mainID,
-			RequestKey: g.RequestKey, ObjectiveDigest: g.ObjectiveDigest, StartJson: g.StartJSON,
-			CreatedAt: store.FormatTimestamp(r.now()),
-		})
-		if err == nil && n != 1 {
-			return agentinstance.ErrConflict
-		}
-		return err
-	})
+	return r.executeWriteQuery(
+		ctx,
+		"globaldb.ReserveInstanceGoal",
+		func(ctx context.Context, q *sqlcgen.Queries) error {
+			n, err := q.ReserveInstanceGoal(ctx, sqlcgen.ReserveInstanceGoalParams{
+				ID: g.ID, InstanceID: g.InstanceID, SessionID: g.SessionID, MainSessionID: mainID,
+				RequestKey: g.RequestKey, ObjectiveDigest: g.ObjectiveDigest, StartJson: g.StartJSON,
+				CreatedAt: store.FormatTimestamp(r.now()),
+			})
+			if err == nil && n != 1 {
+				return agentinstance.ErrConflict
+			}
+			return err
+		},
+	)
 }
 
 func (r *InstanceRepo) GoalForSession(ctx context.Context, sessionID string) (InstanceGoal, error) {
@@ -97,15 +101,19 @@ func (r *InstanceRepo) PendingGoals(ctx context.Context) ([]InstanceGoal, error)
 }
 
 func (r *InstanceRepo) SetGoalWorktree(ctx context.Context, g InstanceGoal) error {
-	return r.executeWriteQuery(ctx, "globaldb.SetInstanceGoalWorktree", func(ctx context.Context, q *sqlcgen.Queries) error {
-		n, err := q.SetInstanceGoalWorktree(ctx, sqlcgen.SetInstanceGoalWorktreeParams{
-			ID: g.ID, WorktreeID: g.WorktreeID, Branch: g.Branch,
-		})
-		if err == nil && n != 1 {
-			return agentinstance.ErrConflict
-		}
-		return err
-	})
+	return r.executeWriteQuery(
+		ctx,
+		"globaldb.SetInstanceGoalWorktree",
+		func(ctx context.Context, q *sqlcgen.Queries) error {
+			n, err := q.SetInstanceGoalWorktree(ctx, sqlcgen.SetInstanceGoalWorktreeParams{
+				ID: g.ID, WorktreeID: g.WorktreeID, Branch: g.Branch,
+			})
+			if err == nil && n != 1 {
+				return agentinstance.ErrConflict
+			}
+			return err
+		},
+	)
 }
 
 func attachInstanceGoal(ctx context.Context, exec globalSQLExecutor, run *looppkg.Run, previous looppkg.RunID) error {
@@ -142,11 +150,19 @@ func (r *InstanceRepo) RecoverGoalRun(ctx context.Context, g *InstanceGoal) (loo
 		return "", err
 	}
 	if g.State == "reserved" {
-		err = r.executeWriteQuery(ctx, "globaldb.ActivateInstanceGoal", func(ctx context.Context, q *sqlcgen.Queries) error {
-			return activateInstanceGoal(ctx, q, sqlcgen.ActivateInstanceGoalParams{
-				ID: g.ID, SessionID: g.SessionID, RequestKey: g.RequestKey, ObjectiveDigest: g.ObjectiveDigest, RunID: run.ID,
-			})
-		})
+		err = r.executeWriteQuery(
+			ctx,
+			"globaldb.ActivateInstanceGoal",
+			func(ctx context.Context, q *sqlcgen.Queries) error {
+				return activateInstanceGoal(ctx, q, sqlcgen.ActivateInstanceGoalParams{
+					ID:              g.ID,
+					SessionID:       g.SessionID,
+					RequestKey:      g.RequestKey,
+					ObjectiveDigest: g.ObjectiveDigest,
+					RunID:           run.ID,
+				})
+			},
+		)
 		if err != nil {
 			return "", err
 		}
@@ -191,7 +207,12 @@ func (r *InstanceRepo) FinishGoal(ctx context.Context, g InstanceGoal, status st
 			return err
 		}
 		return q.InsertAgentInstanceReport(ctx, sqlcgen.InsertAgentInstanceReportParams{
-			ID: reportID, InstanceID: g.InstanceID, Kind: kind, SourceKey: source, Payload: string(payload), CreatedAt: now,
+			ID:         reportID,
+			InstanceID: g.InstanceID,
+			Kind:       kind,
+			SourceKey:  source,
+			Payload:    string(payload),
+			CreatedAt:  now,
 		})
 	})
 }

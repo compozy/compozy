@@ -5401,14 +5401,19 @@ func TestInstanceNativeCreateJourney(t *testing.T) {
 				t.Fatal(err)
 			}
 			chatResult, err := manager.SendPrompt(t.Context(), id, session.SendPromptOpts{
-				Message: "/goal Work elsewhere", AllowCommands: true, MessageID: "chat-goal", IdempotencyKey: "chat-goal",
-				Caller: session.PromptCaller{Kind: "human", ID: "operator", Source: "http"},
+				Message:        "/goal Work elsewhere",
+				AllowCommands:  true,
+				MessageID:      "chat-goal",
+				IdempotencyKey: "chat-goal",
+				Caller:         session.PromptCaller{Kind: "human", ID: "operator", Source: "http"},
 			})
-			if err != nil || chatResult.Goal == nil || chatResult.Goal.Outcome != session.GoalOutcomeStarted || chatResult.Goal.Snapshot == nil {
+			if err != nil || chatResult.Goal == nil || chatResult.Goal.Outcome != session.GoalOutcomeStarted ||
+				chatResult.Goal.Snapshot == nil {
 				t.Fatalf("main chat Goal = %+v, %v", chatResult.Goal, err)
 			}
 			snapshot := chatResult.Goal.Snapshot
-			if snapshot.OriginSessionID == id || snapshot.GoalSessionID != snapshot.OriginSessionID || !snapshot.SharedFolder {
+			if snapshot.OriginSessionID == id || snapshot.GoalSessionID != snapshot.OriginSessionID ||
+				!snapshot.SharedFolder {
 				t.Fatalf("linked snapshot = %+v", snapshot)
 			}
 			goalInfo, err := manager.Status(t.Context(), snapshot.GoalSessionID)
@@ -5416,7 +5421,10 @@ func TestInstanceNativeCreateJourney(t *testing.T) {
 				goalInfo.Lineage == nil || goalInfo.Lineage.ParentSessionID != id || goalInfo.Lineage.Kind != store.LineageKindProvenance {
 				t.Fatalf("linked session = %+v, %v", goalInfo, err)
 			}
-			if err := session.ValidatePermissionSubset(info.Lineage.PermissionPolicy.Thaw(), goalInfo.Lineage.PermissionPolicy.Thaw()); err != nil {
+			if err := session.ValidatePermissionSubset(
+				info.Lineage.PermissionPolicy.Thaw(),
+				goalInfo.Lineage.PermissionPolicy.Thaw(),
+			); err != nil {
 				t.Fatal(err)
 			}
 			initialEvents, err := manager.Prompt(t.Context(), id, "child work")
@@ -6170,7 +6178,13 @@ func mustWorkLogCeiling(t *testing.T, path string) []byte {
 }
 
 // IT-013: all three ingress paths use the same request key and the same replacement fence.
-func assertInstanceMainGoalTransports(t *testing.T, d *Daemon, workspace string, info *session.Info, original *session.GoalSnapshot) {
+func assertInstanceMainGoalTransports(
+	t *testing.T,
+	d *Daemon,
+	workspace string,
+	info *session.Info,
+	original *session.GoalSnapshot,
+) {
 	t.Helper()
 	ctx := t.Context()
 	db := d.registry.(*globaldb.GlobalDB)
@@ -6214,13 +6228,18 @@ func assertInstanceMainGoalTransports(t *testing.T, d *Daemon, workspace string,
 		t.Fatalf("conflict = %+v", got)
 	}
 	input["request_id"] = "second-goal"
-	if got := post(input, http.StatusConflict); got.ReasonCode == nil || *got.ReasonCode != compozycontract.GoalReasonReplaceRequired ||
-		got.Snapshot == nil || got.Snapshot.GoalSessionID != original.GoalSessionID {
+	if got := post(
+		input,
+		http.StatusConflict,
+	); got.ReasonCode == nil || *got.ReasonCode != compozycontract.GoalReasonReplaceRequired ||
+		got.Snapshot == nil ||
+		got.Snapshot.GoalSessionID != original.GoalSessionID {
 		t.Fatalf("second Goal = %+v", got)
 	}
 	input["operation"], input["expected_run_id"] = "replace", original.RunID
 	replacement := post(input, http.StatusAccepted)
-	if replacement.Outcome != compozycontract.GoalOutcomeReplaced || replacement.Snapshot == nil || replacement.Snapshot.RunID == original.RunID {
+	if replacement.Outcome != compozycontract.GoalOutcomeReplaced || replacement.Snapshot == nil ||
+		replacement.Snapshot.RunID == original.RunID {
 		t.Fatalf("replacement = %+v", replacement)
 	}
 	stale := map[string]string{
@@ -6246,13 +6265,17 @@ func assertInstanceMainGoalTransports(t *testing.T, d *Daemon, workspace string,
 		*replay.ReplacedRunID != original.RunID || replay.Snapshot.RunID != replacement.Snapshot.RunID {
 		t.Fatalf("native replay = %+v, %v", replay, err)
 	}
-	if got := post(map[string]string{"operation": "stop"}, http.StatusOK); got.Outcome != compozycontract.GoalOutcomeStopped {
+	if got := post(
+		map[string]string{"operation": "stop"},
+		http.StatusOK,
+	); got.Outcome != compozycontract.GoalOutcomeStopped {
 		t.Fatalf("stop = %+v", got)
 	}
 	if got := post(map[string]string{"operation": "stop"}, http.StatusOK); got.Snapshot == nil || got.Snapshot.Live {
 		t.Fatalf("repeat stop = %+v", got)
 	}
-	reports, err := db.InstanceReports().ListReports(ctx, agentinstance.ReportQuery{InstanceID: info.InstanceID, Limit: 100})
+	reports, err := db.InstanceReports().
+		ListReports(ctx, agentinstance.ReportQuery{InstanceID: info.InstanceID, Limit: 100})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -6962,21 +6985,27 @@ func TestLinkedGoalRestartIntegration(t *testing.T) {
 					t.Fatalf("missing worktree = %+v", link)
 				}
 				if step == "terminal" {
-					if result := fixture.command(t, session.GoalCommand{Verb: "stop"}); result.Outcome != session.GoalOutcomeStopped {
+					if result := fixture.command(
+						t,
+						session.GoalCommand{Verb: "stop"},
+					); result.Outcome != session.GoalOutcomeStopped {
 						t.Fatal(result)
 					}
 				}
 				restarted := fixture.restart(t, func(db *globaldb.GlobalDB) {
 					if table != "" {
-						if _, err := db.DB().ExecContext(ctx, "DROP TRIGGER goal_crash; DROP TRIGGER goal_crash_cleanup"); err != nil {
+						if _, err := db.DB().
+							ExecContext(ctx, "DROP TRIGGER goal_crash; DROP TRIGGER goal_crash_cleanup"); err != nil {
 							t.Fatal(err)
 						}
 					} else {
 						// An older writer could commit the run before activation. The request key is the recovery fence.
-						if _, err := db.DB().ExecContext(ctx, `DELETE FROM agent_instance_reports WHERE source_key=?`, "goal:"+link.RunID); err != nil {
+						if _, err := db.DB().
+							ExecContext(ctx, `DELETE FROM agent_instance_reports WHERE source_key=?`, "goal:"+link.RunID); err != nil {
 							t.Fatal(err)
 						}
-						if _, err := db.DB().ExecContext(ctx, `UPDATE agent_instance_goals SET run_id='',state='reserved',
+						if _, err := db.DB().
+							ExecContext(ctx, `UPDATE agent_instance_goals SET run_id='',state='reserved',
  result_report_id='',settled_at='' WHERE id=?`, link.ID); err != nil {
 							t.Fatal(err)
 						}
@@ -7027,7 +7056,9 @@ func TestLinkedGoalRestartIntegration(t *testing.T) {
 			return err == nil && got.State == "failed" && got.ResultReportID != "" && got.StartJSON == ""
 		})
 		var count int
-		err = db.DB().QueryRowContext(t.Context(), "SELECT count(*) FROM agent_instance_reports WHERE source_key=?", "goal-start:"+link.ID).Scan(&count)
+		err = db.DB().
+			QueryRowContext(t.Context(), "SELECT count(*) FROM agent_instance_reports WHERE source_key=?", "goal-start:"+link.ID).
+			Scan(&count)
 		if err != nil || count != 1 {
 			t.Fatalf("failure reports = %d, %v", count, err)
 		}
@@ -7069,14 +7100,30 @@ func newLinkedGoalDaemon(t *testing.T, git bool) *linkedGoalDaemon {
 	f.root = project.RootDir
 	if git {
 		runWorktreeE2EGit(t, ctx, f.root, "init", "-b", "main")
-		runWorktreeE2EGit(t, ctx, f.root, "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "--allow-empty", "-m", "base")
+		runWorktreeE2EGit(
+			t,
+			ctx,
+			f.root,
+			"-c",
+			"user.name=Test",
+			"-c",
+			"user.email=test@example.org",
+			"commit",
+			"--allow-empty",
+			"-m",
+			"base",
+		)
 	}
 	main, err := f.manager.Create(ctx, &session.CreateOpts{AgentName: "subagent-test", Workspace: ws})
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.instance, err = f.db.Instances().Adopt(ctx, agentinstance.Instance{
-		ProfileID: main.ProfileID, WorkspaceID: ws, AgentName: "subagent-test", PermissionCeiling: string(mustWorkLogCeiling(t, main.Info().Workspace)), CreatedByKind: "human",
+		ProfileID:         main.ProfileID,
+		WorkspaceID:       ws,
+		AgentName:         "subagent-test",
+		PermissionCeiling: string(mustWorkLogCeiling(t, main.Info().Workspace)),
+		CreatedByKind:     "human",
 	}, main.ID, 10)
 	if err != nil {
 		t.Fatal(err)
@@ -7146,8 +7193,16 @@ func (f *linkedGoalDaemon) start(t *testing.T, ingress, key string) error {
 		return err
 	}
 	if ingress == "tool" {
-		result, err := f.d.toolRegistry.Call(ctx, toolspkg.Scope{WorkspaceID: ws, SessionID: id, ProfileID: f.instance.ProfileID, AgentName: f.instance.AgentName},
-			toolspkg.CallRequest{ToolID: toolspkg.ToolIDGoalControl, Input: data, ToolCallID: key})
+		result, err := f.d.toolRegistry.Call(
+			ctx,
+			toolspkg.Scope{
+				WorkspaceID: ws,
+				SessionID:   id,
+				ProfileID:   f.instance.ProfileID,
+				AgentName:   f.instance.AgentName,
+			},
+			toolspkg.CallRequest{ToolID: toolspkg.ToolIDGoalControl, Input: data, ToolCallID: key},
+		)
 		if err != nil {
 			return err
 		}
@@ -7223,7 +7278,11 @@ func TestLinkedGoalLifecycleIntegration(t *testing.T) {
 		}
 		repo := f.db.Instances()
 		old := f.instance.MainSessionID
-		watches, err := f.manager.Events(ctx, old, store.EventQuery{ID: "child-watch:" + original.GoalSessionID, Limit: 1})
+		watches, err := f.manager.Events(
+			ctx,
+			old,
+			store.EventQuery{ID: "child-watch:" + original.GoalSessionID, Limit: 1},
+		)
 		if err != nil || len(watches) != 0 {
 			t.Fatalf("linked Goal registered a parent wake: %+v, %v", watches, err)
 		}
@@ -7272,12 +7331,14 @@ func TestLinkedGoalLifecycleIntegration(t *testing.T) {
 			decision, err := f.api.Handle(ctx, f.instance.WorkspaceID, next, session.PromptCaller{
 				Kind: "agent_session", ID: next, Source: "uds",
 			}, session.GoalCommand{Verb: step.verb})
-			if err != nil || decision.Result == nil || decision.Result.Outcome != step.want || decision.Result.Snapshot == nil ||
+			if err != nil || decision.Result == nil || decision.Result.Outcome != step.want ||
+				decision.Result.Snapshot == nil ||
 				decision.Result.Snapshot.RunID != original.RunID {
 				t.Fatalf("after rotation %s = %+v, %v", step.verb, decision.Result, err)
 			}
 		}
-		reports, err := f.db.InstanceReports().ListReports(ctx, agentinstance.ReportQuery{InstanceID: f.instance.ID, Limit: 100})
+		reports, err := f.db.InstanceReports().
+			ListReports(ctx, agentinstance.ReportQuery{InstanceID: f.instance.ID, Limit: 100})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -7319,7 +7380,9 @@ func configureLinkedGoalFixture(t *testing.T, d *Daemon) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config = append(config, []byte("\n[loops.defaults.delivery.runtime_defaults.judge]\nmodel = \"goal-test-judge\"\n")...)
+	config = append(
+		config,
+		[]byte("\n[loops.defaults.delivery.runtime_defaults.judge]\nmodel = \"goal-test-judge\"\n")...)
 	if err := os.WriteFile(d.homePaths.ConfigFile, config, 0600); err != nil {
 		t.Fatal(err)
 	}

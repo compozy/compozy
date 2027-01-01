@@ -14,7 +14,10 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb"
 )
 
-func (s *daemonLoopAPIService) goalInstance(ctx context.Context, workspaceID, sessionID string) (agentinstance.Instance, error) {
+func (s *daemonLoopAPIService) goalInstance(
+	ctx context.Context,
+	workspaceID, sessionID string,
+) (agentinstance.Instance, error) {
 	if s.sessionStatus == nil {
 		return agentinstance.Instance{}, nil
 	}
@@ -52,7 +55,11 @@ func (s *daemonLoopAPIService) latestInstanceGoal(ctx context.Context, id string
 	return links[0], nil
 }
 
-func (s *daemonLoopAPIService) ListInstanceGoals(ctx context.Context, id string, limit, offset int) ([]session.GoalSnapshot, error) {
+func (s *daemonLoopAPIService) ListInstanceGoals(
+	ctx context.Context,
+	id string,
+	limit, offset int,
+) ([]session.GoalSnapshot, error) {
 	provider, ok := s.creationStore.(instanceRepositoryProvider)
 	if !ok {
 		return nil, errors.New("daemon: Goal instance reader is unavailable")
@@ -90,7 +97,12 @@ func annotateGoal(snapshot *session.GoalSnapshot, link globaldb.InstanceGoal) {
 	snapshot.SharedFolder = link.WorktreeID == "" && link.State != "reserved"
 }
 
-func (s *daemonLoopAPIService) linkedSnapshot(ctx context.Context, ws string, link globaldb.InstanceGoal, history bool) (*session.GoalSnapshot, error) {
+func (s *daemonLoopAPIService) linkedSnapshot(
+	ctx context.Context,
+	ws string,
+	link globaldb.InstanceGoal,
+	history bool,
+) (*session.GoalSnapshot, error) {
 	if link.RunID == "" {
 		var data instanceGoalStart
 		if link.StartJSON != "" {
@@ -98,9 +110,15 @@ func (s *daemonLoopAPIService) linkedSnapshot(ctx context.Context, ws string, li
 				return nil, err
 			}
 		}
-		snapshot := &session.GoalSnapshot{OriginSessionID: link.SessionID, BoundSessionID: link.SessionID,
-			Objective: data.Objective, Status: "waiting", RunStatus: string(looppkg.StatusQueued), Live: link.State == "reserved",
-			Context: session.GoalContextSnapshot{State: loopManagedContextStateUnknown}}
+		snapshot := &session.GoalSnapshot{
+			OriginSessionID: link.SessionID,
+			BoundSessionID:  link.SessionID,
+			Objective:       data.Objective,
+			Status:          "waiting",
+			RunStatus:       string(looppkg.StatusQueued),
+			Live:            link.State == "reserved",
+			Context:         session.GoalContextSnapshot{State: loopManagedContextStateUnknown},
+		}
 		if link.State == "failed" {
 			snapshot.Status = "blocked"
 			snapshot.RunStatus = string(looppkg.StatusFailed)
