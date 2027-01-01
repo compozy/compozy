@@ -470,6 +470,7 @@ func TestDaemonComputerAgentToolFamilies(t *testing.T) {
 
 func TestDaemonComputerAgentCreator(t *testing.T) {
 	t.Parallel()
+	t.Run("Should replay Auto on the signed target and wake for each open request [IT-004]", testNativeAutoSession)
 	t.Run("Should persist the remote creator and its limits without a stop cascade (IT-008)", func(t *testing.T) {
 		t.Parallel()
 		const level = config.PermissionModeApproveReads
@@ -548,4 +549,139 @@ func (b *reachBridge) assertStoredCreator(child string, level config.PermissionM
 		by.Title != "Forwarding caller" {
 		t.Fatalf("unexpected stored creator: %+v", by)
 	}
+}
+
+func testNativeAutoSession(t *testing.T) {
+	t.Helper()
+	t.Parallel()
+	const level = config.PermissionModeApproveReads
+	b := reachSetup{placement: true}.start(t, config.PermissionModeApproveAll, level, false)
+	source := registerPlacementProject(t, b.controller, "https://github.com/compozy/agent-placement.git")
+	target := registerPlacementProject(t, b.host, "git@github.com:compozy/agent-placement.git")
+	holdReachTurn(t, b.controller, b.source)
+	raw, err := json.Marshal(map[string]string{"agent": reachAgent(level), "workspace": source, "computer": "auto"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := contract.ToolInvokeRequest{SessionID: b.source, ToolCallID: "create-once", Input: raw}
+	create := func() authReply {
+		t.Helper()
+		return b.controller.uds(t, http.MethodPost, computerInvokePath(toolspkg.ToolIDSessionCreate), call)
+	}
+	create().expect(t, http.StatusConflict, "computers.load_balancing")
+	b.controller.uds(t, http.MethodPatch, contract.ComputersPath+"/local", contract.PatchLocalComputerRequest{
+		LoadBalancing: new(true), LoadBalancingWeight: new(50),
+	}).expect(t, http.StatusOK, "load_balancing")
+	b.controller.uds(t, http.MethodPatch, computerAPI(b.computer), contract.PatchComputerRequest{Weight: new(90)}).
+		expect(t, http.StatusOK, "load_balancing_weight")
+	setLimit := func(limit int) {
+		t.Helper()
+		patch := contract.PatchHostLimitsRequest{AutomaticLimit: new(limit)}
+		b.controller.uds(t, http.MethodPatch, contract.HostLimitsPath, patch).expect(t, http.StatusOK, "effective")
+	}
+	setLimit(4)
+	var first, second contract.SessionResponse
+	b.forwarded(create(), toolspkg.ToolIDSessionCreate, &first)
+	child := first.Session.ID
+	p := first.Session.Placement
+	if child == "" || first.Session.WorkspaceID != target || p == nil || p.Reason != "preferred_computer" ||
+		p.FromComputerID != b.sourceID || p.Limit != 4 || p.Occupied < 1 {
+		t.Fatalf("unexpected placement on B: child=%q workspace=%q choice=%+v", child, first.Session.WorkspaceID, p)
+	}
+	setLimit(1)
+	b.forwarded(create(), toolspkg.ToolIDSessionCreate, &second)
+	if second.Session.ID != child || second.Session.Placement == nil || *second.Session.Placement != *p {
+		t.Fatalf("repeat returned %s with %+v", second.Session.ID, second.Session.Placement)
+	}
+	testutil.Eventually(t, "the new session starts on B", 8*time.Second, func() bool {
+		return reachStatus(t, b.host, child).LifecycleState == session.StateActive
+	})
+	input := reachMessage(child, "review")
+	input["message"] = "ask-before-edit"
+	input["workspace"] = target
+	input["notify_on_complete"] = true
+	input["runtime"] = map[string]string{"provider": acpmock.ProviderName}
+	b.call(b.source, toolspkg.ToolIDSessionPrompt, input).expect(t, http.StatusOK, reachMessageIDField)
+	endTurn := func() {
+		t.Helper()
+		b.controller.uds(t, http.MethodPost, fixturePromptPath("", b.source)+"/cancel", nil).
+			expect(t, http.StatusOK, "canceled")
+	}
+	endTurn()
+	for _, step := range []struct {
+		kind, marker string
+		tool         toolspkg.ToolID
+		field        string
+		answer       any
+	}{
+		{store.PendingInteractionKindClarify, "Reviewing the question.", toolspkg.ToolIDSessionClarifyAnswer, "choice", 1},
+		{
+			store.PendingInteractionKindPermission, "Reviewing the approval.",
+			toolspkg.ToolIDSessionApprove, "decision", "allow-once",
+		},
+	} {
+		waitMoveFixtureTranscript(t, b.controller, workspaceaccess.UserSelector, b.source, step.marker)
+		status := reachStatus(t, b.host, child)
+		if !status.ActivePrompt || len(status.PendingInteractions) != 1 ||
+			status.PendingInteractions[0].Kind != step.kind {
+			t.Fatalf("expected one open %s on B: %+v", step.kind, status.PendingInteractions)
+		}
+		pending := status.PendingInteractions[0]
+		answer := map[string]any{
+			"session_id": child, "request_id": pending.ProviderRequestID, step.field: step.answer,
+		}
+		b.call(b.source, step.tool, answer).expect(t, http.StatusOK, "outcome")
+		endTurn()
+		wake := reachPrompt(t, b.controller, b.source, pending.InteractionID).PromptMeta.Synthetic
+		if wake == nil || wake.ChildComputerID != string(b.computer) || wake.ChildSessionID != child ||
+			wake.Reason != step.kind {
+			t.Fatalf("unexpected interim wake: %+v", wake)
+		}
+	}
+	final := reachPrompt(t, b.controller, b.source, "ok reviewed").PromptMeta.Synthetic
+	if final == nil || final.ChildSessionID != child || final.Reason != store.ReplyOutcomeCompleted {
+		t.Fatalf("final wake: %+v", final)
+	}
+	for _, text := range []string{"needs an answer.", "needs an approval.", "ok reviewed"} {
+		assertOneReachPrompt(t, &b.controller, b.source, text)
+	}
+}
+
+func placementReviewTurns() []acpmock.TurnFixture {
+	return []acpmock.TurnFixture{{
+		Name:  "placement review",
+		Match: acpmock.TurnMatch{UserTextContains: "ask-before-edit"},
+		Steps: []acpmock.Step{
+			{Kind: acpmock.StepKindNativeToolCall, ToolID: toolspkg.ToolIDClarify.String(), ToolCallID: "select-file",
+				RawInput: stdjson.RawMessage(`{"question":"Which file?","choices":["A","B"]}`)},
+			{
+				Kind:           acpmock.StepKindPermission,
+				ToolCallID:     "edit-file",
+				ToolKind:       "edit",
+				Title:          "Edit the selected file",
+				Status:         "pending",
+				Path:           "selected.txt",
+				ExpectDecision: "allow-once",
+			},
+			{Kind: acpmock.StepKindAssistant, Text: "ok reviewed"},
+		},
+	}, {
+		Name: "answer a question", Match: acpmock.TurnMatch{UserTextContains: "needs an answer."},
+		Steps: []acpmock.Step{
+			{Kind: acpmock.StepKindAssistant, Text: "Reviewing the question."},
+			{
+				Kind:          acpmock.StepKindDriverControl,
+				DriverControl: &acpmock.DriverControlStep{Action: acpmock.DriverControlBlockUntilCancel},
+			},
+		},
+	}, {
+		Name: "review an approval", Match: acpmock.TurnMatch{UserTextContains: "needs an approval."},
+		Steps: []acpmock.Step{
+			{Kind: acpmock.StepKindAssistant, Text: "Reviewing the approval."},
+			{
+				Kind:          acpmock.StepKindDriverControl,
+				DriverControl: &acpmock.DriverControlStep{Action: acpmock.DriverControlBlockUntilCancel},
+			},
+		},
+	}}
 }

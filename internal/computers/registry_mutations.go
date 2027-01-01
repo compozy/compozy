@@ -67,6 +67,9 @@ func (s *registryScope) add(ctx context.Context, computer store.Computer, connec
 	if existing := s.entries[computer.ID]; existing != nil {
 		return existing.view, nil
 	}
+	if computer.Name == AutoPlacement {
+		return View{}, invalidComputerRequest("The name auto is reserved for automatic placement.")
+	}
 	if err := s.registry.store.AddComputer(ctx, computer); err != nil {
 		return View{}, err
 	}
@@ -134,6 +137,9 @@ func validatePatch(patch *store.ComputerPatch) error {
 		name, ok := remoteproto.NormalizeName(*patch.Name)
 		if !ok {
 			return invalidComputerRequest("Enter a name of 1 to 128 bytes without control characters.")
+		}
+		if name == AutoPlacement {
+			return invalidComputerRequest("The name auto is reserved for automatic placement.")
 		}
 		if name == string(LocalID) {
 			return invalidComputerRequest("The name local is reserved for this computer.")

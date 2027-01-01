@@ -89,6 +89,9 @@ func (h *BaseHandlers) bindToolInvoke(
 			h.respondToolInvokeDecodeError(c, id, err)
 			return contract.ToolInvokeRequest{}, nil, false
 		}
+		if remote && !bindNativePlacement(c, id, &req) {
+			return req, nil, false
+		}
 		return req, nil, true
 	}
 	if !remote || e.RemoteCaller == nil {
@@ -121,7 +124,8 @@ func (h *BaseHandlers) bindToolInvoke(
 	}
 	caller := remoteCallerFromVerified(&verified)
 	req.ToolCallID, req.TurnID = caller.ToolCallID, caller.TurnID
-	return req, caller, true
+	ok = bindNativePlacement(c, id, &req)
+	return req, caller, ok
 }
 
 func (h *BaseHandlers) bindAgentDestination(

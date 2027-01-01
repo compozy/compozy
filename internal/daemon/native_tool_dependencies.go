@@ -64,6 +64,7 @@ type nativeProfileReader interface {
 }
 
 type daemonNativeToolsDeps struct {
+	Placement        func() *core.BaseHandlers
 	actionAuthors    *actionAuthors
 	SchemaMaxBytes   func() int
 	ComponentActions *components.Service

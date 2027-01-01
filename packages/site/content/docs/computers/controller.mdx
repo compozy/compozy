@@ -181,3 +181,25 @@ When Auto has no eligible computer, placement returns `409 no_eligible_computer`
 Use `compozy__computer_list` to list the controller's computers, `compozy__computer_status` with `id` to inspect one, and `compozy__computer_add` or `compozy__computer_remove` to manage entries. `compozy__computer_rename` takes `id` and `name`; use `id` `local` for this computer. `compozy__account_device_list` and `compozy__account_device_rename` list and rename the devices signed in to your account. `compozy__remote_status` and `compozy__account_status` report this installation's remote and account state.
 
 A native tool with `remote_scope` accepts a computer name or ID in `computer`. Call `compozy__session_list` with `{"computer":"devbox"}` to list sessions in User on the destination. To list a project, pass its workspace name or ID on that computer in `workspace`. The controller applies the source session's tool policy, hooks, and approvals. The destination applies the device scopes and its operator policy. The tool result keeps its original shape and `_meta.computer_id` identifies the destination.
+
+#### Let an agent select a computer
+
+Enable **Load balancing**. Call `compozy__session_create` with the project on the source computer.
+
+```json
+{ "workspace": "backend", "agent": "reviewer", "computer": "auto" }
+```
+
+Auto skips computers outside the caller's reach without asking for access. A folder limit keeps the session local.
+Omit `computer` or use `"local"` to create the session here. Use a name or ID for a specific computer.
+
+Read `_meta.computer_id` and `session.placement`. The reason and slot counts describe the original choice.
+Only a verified computer proof supplies `from_computer_id`.
+For ten minutes, the same sender and tool call ID return the same session. A restart on either computer ends this guarantee.
+
+If a linked computer already has the exact name `auto`, the name still selects that computer until v0.10.0.
+Use the ID in the warning. New computers and renamed computers cannot use that name.
+
+Pass the returned computer and session IDs to `compozy__session_prompt` with `notify_on_complete: true`.
+Each open question or approval request sends one interim wake. The watch stays active until the final reply.
+Check the pending request on that computer before you answer with `compozy__session_clarify_answer` or `compozy__session_approve`.

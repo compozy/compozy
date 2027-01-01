@@ -81,6 +81,10 @@ func newDaemonNativeProvider(deps *daemonNativeToolsDeps) (toolspkg.Provider, er
 				req toolspkg.CallRequest,
 			) (result toolspkg.ToolResult, callErr error) {
 				defer func() { callErr = core.NativeToolError(req.ToolID, callErr) }()
+				if req.ToolID == toolspkg.ToolIDSessionCreate && req.ForwardComputer != "" {
+					// The target owns the profile and workspace named by an explicit remote create.
+					return call(ctx, scope, req)
+				}
 				effectiveScope, err := adapter.nativeEffectiveScope(ctx, scope)
 				if err != nil {
 					return toolspkg.ToolResult{}, err

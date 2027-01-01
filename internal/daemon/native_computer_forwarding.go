@@ -23,6 +23,7 @@ import (
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/remoteproto"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 type nativeComputerForwarder struct {
@@ -77,6 +78,10 @@ func (f *nativeComputerForwarder) ResolveComputer(
 		return "", forwardDenied(req.ToolID)
 	}
 	view, err := computers.ResolveReference(ctx, f.computers.List, req.ForwardComputer)
+	if errors.Is(err, computers.ErrNotFound) && req.ForwardComputer == computers.AutoPlacement &&
+		(req.ToolID == toolspkg.ToolIDSessionCreate || req.ToolID == toolspkg.ToolIDSubagentDelegate) {
+		return computers.AutoPlacement, nil
+	}
 	if !errors.Is(err, computers.ErrNotFound) {
 		return view.ID, asComputerToolError(req.ToolID, err)
 	}
@@ -167,6 +172,14 @@ func withPromptTargetComputer(
 
 func (c *nativeComputerCall) send(ctx context.Context, req toolspkg.CallRequest) (toolspkg.ToolResult, error) {
 	wait, timeout := computers.WaitPatient, 2*time.Minute
+	if req.ToolID == toolspkg.ToolIDSessionCreate {
+		var fields struct {
+			NewWorktree *sessionCreateWorktreeInput `json:"new_worktree"`
+		}
+		if json.Unmarshal(req.Input, &fields) == nil && fields.NewWorktree != nil {
+			wait, timeout = computers.WaitLong, worktree.MoveProjectTimeout
+		}
+	}
 	if req.ToolID == toolspkg.ToolIDSessionWait {
 		wait, timeout = computers.WaitLong, 30*time.Minute+15*time.Second
 	}
@@ -195,6 +208,9 @@ func (c *nativeComputerCall) send(ctx context.Context, req toolspkg.CallRequest)
 func (c *nativeComputerCall) envelope(ctx context.Context, req toolspkg.CallRequest) ([]byte, error) {
 	envelope := contract.ToolInvokeRequest{Input: req.Input, SensitiveInputFields: req.SensitiveInputFields}
 	if c.caller == nil || c.reach.Nonce == "" {
+		if req.ToolID == toolspkg.ToolIDSessionCreate {
+			envelope.ToolCallID = req.ToolCallID
+		}
 		return json.Marshal(envelope)
 	}
 	caller := *c.caller
@@ -305,17 +321,7 @@ func decodeForwardedToolError(id toolspkg.ToolID, status int, body io.Reader) er
 			},
 		)
 		failure.Retryable = remoteError.Retryable
-		if len(remoteError.Details) > 0 {
-			failure.RemoteDetails = make(map[string]stdjson.RawMessage, len(remoteError.Details))
-			for key, value := range remoteError.Details {
-				encoded, err := stdjson.Marshal(value)
-				if err != nil {
-					return err
-				}
-				failure.RemoteDetails[key] = encoded
-			}
-		}
-		return failure
+		return forwardComputerDetails(failure, remoteError.Details)
 	}
 	return nativeComputerToolError(id, toolspkg.ErrorCodeBackendFailed, http.StatusText(status), status, nil)
 }
@@ -349,4 +355,18 @@ func nativeComputerToolError(
 	err := toolspkg.NewToolError(code, id, message, cause)
 	err.PublicMessage, err.HTTPStatus = message, status
 	return err
+}
+
+func forwardComputerDetails(failure *toolspkg.ToolError, details map[string]string) error {
+	if len(details) > 0 {
+		failure.RemoteDetails = make(map[string]stdjson.RawMessage, len(details))
+		for key, value := range details {
+			encoded, err := stdjson.Marshal(value)
+			if err != nil {
+				return err
+			}
+			failure.RemoteDetails[key] = encoded
+		}
+	}
+	return failure
 }

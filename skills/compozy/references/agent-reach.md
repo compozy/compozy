@@ -18,6 +18,8 @@ A remote creator appears in `started_by` for the operator. Agent views show a hi
 Stopping the creator leaves the remote session running. A local-only tool cannot forward a call.
 For link setup, read `references/computers.md`. Never add a computer without authorization.
 
+For automatic session creation, read `references/computers-placement.md`.
+
 ## Check your reach
 
 - Full access (`approve-all`) permits reads and changes across projects, profiles and linked, enabled computers.
@@ -57,6 +59,10 @@ Read `references/native-tools-messaging.md`. Call `compozy__session_prompt` with
 Check acceptance and `prompt.reply_watch`. Keep the returned `prompt.message_id`. The remote computer assigns a different ID.
 For a retry of the same request, reuse both original IDs. Never send again solely because an answer is late.
 End the turn when only the answer remains. An interim wake leaves the watch active.
+A remote question or approval request sends one interim wake while the turn is open.
+Read `compozy__session_status` on that computer. Match the interaction ID and check that the request is still pending.
+Use its `provider_request_id` as `request_id` in `compozy__session_clarify_answer` or `compozy__session_approve` when authorized.
+Keep the same computer and session IDs. The watch still sends the final reply.
 If the link closes after acceptance, the answer can wait for reconnection until the watch expires.
 
 The target sees the sender session and computer. An agent interrupt becomes steer. Slash commands remain text.

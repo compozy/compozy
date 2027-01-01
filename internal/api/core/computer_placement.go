@@ -149,6 +149,21 @@ func (h *BaseHandlers) placementCapacity(
 	r computers.PlacementRequest,
 	c *computers.PlacementCandidate,
 ) {
+	h.readPlacementCapacity(ctx, r, c, false)
+}
+
+// SubagentPlacementService excludes remote setup scripts before a grant when the parent lacks Full access.
+func (h *BaseHandlers) SubagentPlacementService(fullAccess bool) computers.PlacementService {
+	service := h.PlacementService()
+	service.Capacity = func(ctx context.Context, r computers.PlacementRequest, c *computers.PlacementCandidate) {
+		h.readPlacementCapacity(ctx, r, c, !fullAccess)
+	}
+	return service
+}
+
+func (h *BaseHandlers) readPlacementCapacity(
+	ctx context.Context, r computers.PlacementRequest, c *computers.PlacementCandidate, forbidRemoteSetup bool,
+) {
 	input := contract.HostCapacityRequest{
 		RepositoryKey:      r.RepositoryKey,
 		Profile:            r.ProfileID,
@@ -179,6 +194,10 @@ func (h *BaseHandlers) placementCapacity(
 		status, err = h.placementRPC(ctx, c.ComputerID, http.MethodPost, contract.HostCapacityPath, &input, &answer)
 		if state := computers.ProbeState(status, err); state != "" {
 			c.State = state
+			return
+		}
+		if forbidRemoteSetup && answer.HasSetupCommand {
+			c.State = "setup_requires_full_access"
 			return
 		}
 	}

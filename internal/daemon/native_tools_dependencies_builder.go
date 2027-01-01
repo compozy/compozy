@@ -16,6 +16,7 @@ func (d *Daemon) nativeToolsDeps(
 ) daemonNativeToolsDeps {
 	agentCatalog := nativeAgentCatalogDependency(state)
 	deps := daemonNativeToolsDeps{
+		Placement: func() *core.BaseHandlers { return d.nativePlacementHandlers(state, agentCatalog) },
 		HeldApprovals: func() toolspkg.HeldApprovalCoordinator {
 			c, ok := state.approvalCoordinator.(toolspkg.HeldApprovalCoordinator)
 			if !ok {
@@ -58,24 +59,22 @@ func (d *Daemon) nativeToolsDeps(
 
 		Roles: roleResolverForState(state),
 
-		Remote:          state.deps.Remote,
-		Account:         state.deps.Account,
-		Computers:       func() core.ComputersService { return state.deps.Computers },
-		MoveCoordinator: state.moveCoordinator,
-		HomePaths:       d.homePaths,
-		Observer:        state.observer,
-		HookBindings:    state.hookBindings,
-		AgentCatalog:    agentCatalog,
-		Vault:           state.providerVault,
-		AgentResolver:   agentCatalog,
-		HeartbeatStatus: state.deps.HeartbeatStatus,
-		HeartbeatWake:   state.deps.HeartbeatWake,
-		SessionHealth:   state.deps.SessionHealth,
-		WakeEvents:      state.deps.WakeEvents,
-		Automation:      state.deps.Automation,
-		AutomationRuntime: func() core.AutomationManager {
-			return state.deps.Automation
-		},
+		Remote:               state.deps.Remote,
+		Account:              state.deps.Account,
+		Computers:            func() core.ComputersService { return state.deps.Computers },
+		MoveCoordinator:      state.moveCoordinator,
+		HomePaths:            d.homePaths,
+		Observer:             state.observer,
+		HookBindings:         state.hookBindings,
+		AgentCatalog:         agentCatalog,
+		Vault:                state.providerVault,
+		AgentResolver:        agentCatalog,
+		HeartbeatStatus:      state.deps.HeartbeatStatus,
+		HeartbeatWake:        state.deps.HeartbeatWake,
+		SessionHealth:        state.deps.SessionHealth,
+		WakeEvents:           state.deps.WakeEvents,
+		Automation:           state.deps.Automation,
+		AutomationRuntime:    func() core.AutomationManager { return state.deps.Automation },
 		Credentials:          state.deps.Credentials,
 		CredentialSources:    state.deps.CredentialSources,
 		TerminalExecApprover: state.terminalPermissions,
@@ -116,5 +115,29 @@ func (d *Daemon) populateNativeExtensionDeps(deps *daemonNativeToolsDeps, state 
 func nativeAgentCatalogDependency(state *bootState) *resourceAgentCatalog {
 	return agentCatalogDependency(state.agentCatalog, agentSidecarCatalogs{
 		soul: state.soulCatalog, heartbeat: state.heartbeatCatalog,
+	})
+}
+
+func (d *Daemon) nativePlacementHandlers(state *bootState, agentCatalog *resourceAgentCatalog) *core.BaseHandlers {
+	services := &state.deps
+	return core.NewBaseHandlers(&core.BaseHandlerConfig{
+		SessionCreateRegistry: services.CreateRegistry,
+		Sessions:              state.sessions,
+		Computers:             services.Computers,
+		HostLoad:              services.HostLoad,
+		Workspaces:            services.WorkspaceService,
+		Worktrees:             state.worktrees,
+		Profiles:              state.profiles,
+		AgentCatalog:          agentCatalog,
+		ModelCatalog:          services.ModelCatalog,
+		ProviderUsage:         services.ProviderUsage,
+		ProviderAdapters:      services.ProviderAdapters,
+		ProviderProxy:         services.ProviderProxy,
+		ProviderAuthVerdicts:  services.ProviderAuthVerdicts,
+		SkillsRegistry:        services.SkillsRegistry,
+		Settings:              services.Settings,
+		Vault:                 state.providerVault,
+		Config:                *state.currentConfig(),
+		HomePaths:             d.homePaths,
 	})
 }
