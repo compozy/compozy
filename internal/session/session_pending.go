@@ -117,17 +117,13 @@ func (m *Manager) DescendantPendingInteractions(
 	return clonePendingInteractions(interactions), nil
 }
 
-// RecoverPendingInteractions marks requests from a dead turn as restart-orphaned.
+// RecoverPendingInteractions retains questions and discards grants that require the lost provider.
 func (m *Manager) RecoverPendingInteractions(ctx context.Context, sessionID string) (int, error) {
-	return m.recoverPendingInteractions(ctx, sessionID, false)
+	return m.ExpireRestartInteractions(ctx, sessionID)
 }
 
-// ExpireRestartInteractions terminalizes decisions whose provider turn was lost during restart.
+// ExpireRestartInteractions hands questions to the operator and cancels pending permissions.
 func (m *Manager) ExpireRestartInteractions(ctx context.Context, sessionID string) (int, error) {
-	return m.recoverPendingInteractions(ctx, sessionID, true)
-}
-
-func (m *Manager) recoverPendingInteractions(ctx context.Context, sessionID string, expire bool) (int, error) {
 	if m == nil || m.attentionStore == nil {
 		return 0, nil
 	}
@@ -148,19 +144,7 @@ func (m *Manager) recoverPendingInteractions(ctx context.Context, sessionID stri
 	}
 	settled := 0
 	for _, interaction := range interactions {
-		at := m.now().UTC()
-		expired := interaction.ExpiresAt != nil && !at.Before(*interaction.ExpiresAt)
-		if !expire && !expired && interaction.Status == store.PendingInteractionStatusOrphaned {
-			continue
-		}
-		transition := store.PendingInteractionTransition{
-			InteractionID: interaction.InteractionID,
-			Status:        store.PendingInteractionStatusOrphaned, At: at,
-		}
-		if expire || expired {
-			transition = terminalInteractionTransition(interaction, transition.At, "failed-by-restart")
-		}
-		commit, err := m.transitionPendingInteraction(ctx, interaction.SessionID, transition)
+		commit, err := m.commitRestartInteraction(ctx, interaction)
 		if err != nil {
 			return settled, fmt.Errorf(
 				"session: settle interaction %q during restart recovery: %w",
@@ -169,7 +153,8 @@ func (m *Manager) recoverPendingInteractions(ctx context.Context, sessionID stri
 			)
 		}
 		if commit.Outcome != store.PendingInteractionOutcomeAlreadyResolved &&
-			commit.Interaction != nil && commit.Interaction.Status == transition.Status {
+			commit.Interaction != nil {
+			m.publishAttentionCommit(ctx, interaction.SessionID, commit)
 			settled++
 		}
 	}

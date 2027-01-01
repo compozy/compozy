@@ -132,7 +132,7 @@ func (m *Manager) captureRestartInterruption(ctx context.Context, meta *store.Se
 	if reason == "" && PromptDelivery(checkpoint.Delivery).isCommand() {
 		checkpoint.Reason = "maintenance_command"
 	}
-	if m.attentionStore != nil && checkpoint.Reason == "" {
+	if m.attentionStore != nil && (checkpoint.Reason == "" || reason == restartUserStopReason) {
 		interactions, err := m.PendingInteractions(ctx, meta.ID, []string{
 			store.PendingInteractionStatusPending, store.PendingInteractionStatusOrphaned,
 		})
@@ -151,7 +151,7 @@ func restartBlockingQuestion(interactions []store.PendingInteraction, turnID str
 	for i := range interactions {
 		p := &interactions[i]
 		if p.Kind == store.PendingInteractionKindClarify && p.Payload.Mode != toolspkg.ClarifyModeNonblocking &&
-			(p.TurnID == "" || p.TurnID == turnID) {
+			(p.TurnID == "" || p.TurnID == turnID || p.TurnID == "clarify:"+p.ProviderRequestID) {
 			return p.InteractionID
 		}
 	}

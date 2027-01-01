@@ -1330,11 +1330,7 @@ func readAttentionCanceledInteraction(
 	if row.Status != store.PendingInteractionStatusCanceled || row.ResolvedAt == nil {
 		t.Fatalf("canceled permission attribution = %#v", row)
 	}
-	// Provider cancellation during stop may win before disconnect or daemon finalization.
-	providerCanceled := row.ResolvedBy == "provider" && row.Resolution == "canceled"
-	systemCanceled := row.ResolvedBy == "system" &&
-		slices.Contains([]string{"canceled", "session-stopped", "failed-by-restart"}, row.Resolution)
-	if !providerCanceled && !systemCanceled {
+	if row.ResolvedBy != "system" || row.Resolution != store.RestartPermissionCanceled {
 		t.Fatalf("canceled permission attribution = %#v", row)
 	}
 	return row

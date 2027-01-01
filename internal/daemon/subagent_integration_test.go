@@ -5503,8 +5503,9 @@ func assertB4CrashRecovery(t *testing.T, d *Daemon, checkpoint subagentCrashChec
 			}
 			wantErr = session.ErrPendingPermissionExpired
 		case "b4-pending":
-			if row.Status != store.PendingInteractionStatusCanceled || row.Resolution != "failed-by-restart" ||
-				row.ResolvedBy != "system" || row.ResolvedAt == nil {
+			if row.Status != store.PendingInteractionStatusCanceled || row.Resolution != store.RestartPermissionCanceled ||
+				row.ResolvedBy != "system" ||
+				row.ResolvedAt == nil {
 				t.Fatalf("restart = %#v", row)
 			}
 			wantErr = session.ErrPendingPermissionCanceled

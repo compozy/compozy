@@ -19,6 +19,8 @@ func appendPendingInteractionReport(
 ) error {
 	var input agentinstance.ReportInput
 	var payload any
+	restarted := transition.Resolution == "failed-by-restart" ||
+		transition.Resolution == store.RestartPermissionCanceled
 	switch {
 	case transition.Status == store.PendingInteractionStatusTimedOut &&
 		interaction.Kind == store.PendingInteractionKindPermission:
@@ -42,12 +44,12 @@ func appendPendingInteractionReport(
 			Action   string `json:"action,omitempty"`
 			Resource string `json:"resource,omitempty"`
 		}{interaction.SessionID, tool, expiredBy, interaction.Payload.ToolKind, interaction.Payload.Resource}
-	case transition.Status == store.PendingInteractionStatusOrphaned || transition.Resolution == "failed-by-restart":
+	case transition.Status == store.PendingInteractionStatusOrphaned || restarted:
 		if strings.TrimSpace(interaction.TurnID) == "" {
 			return nil
 		}
 		cause := "provider_interrupted"
-		if transition.Resolution == "failed-by-restart" {
+		if restarted {
 			cause = "daemon_restart"
 		}
 		input.Kind, input.SourceKey = "interrupted", "turn:"+interaction.TurnID

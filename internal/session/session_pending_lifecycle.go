@@ -77,11 +77,25 @@ func (m *Manager) commitCanceledSessionInteractions(
 	}
 	var commits []store.SessionAttentionCommit
 	for _, interaction := range interactions {
-		commit, err := m.commitTransitionPendingInteraction(
-			ctx,
-			interaction.SessionID,
-			terminalInteractionTransition(interaction, m.now().UTC(), reason),
-		)
+		var commit store.SessionAttentionCommit
+		if reason == "failed-by-restart" || (reason == "session-stopped" && m.daemonShuttingDown()) {
+			// Boot owns expiry after it has classified the interrupted turn.
+			if interaction.Kind == store.PendingInteractionKindClarify {
+				if interaction.Status == store.PendingInteractionStatusOrphaned {
+					continue
+				}
+				commit, err = m.commitTransitionPendingInteraction(ctx, sessionID, store.PendingInteractionTransition{
+					InteractionID: interaction.InteractionID,
+					Status:        store.PendingInteractionStatusOrphaned,
+					At:            m.now(),
+				})
+			} else {
+				commit, err = m.commitRestartInteraction(ctx, interaction)
+			}
+		} else {
+			commit, err = m.commitTransitionPendingInteraction(ctx, interaction.SessionID,
+				terminalInteractionTransition(interaction, m.now().UTC(), reason))
+		}
 		if err != nil {
 			return commits, err
 		}

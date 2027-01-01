@@ -443,8 +443,10 @@ func (m *Manager) skipRestartContinuation(
 func (m *Manager) admitRestartContinuation(
 	ctx context.Context, active *Session, checkpoint store.SessionRestartCheckpoint, claim InterruptionClaim,
 ) (SendPromptResult, error) {
-	if result, owned, err := m.resumeAutomationAct(ctx, active.ID, checkpoint.TurnID); owned || err != nil {
-		return result, err
+	if claim.Question == nil {
+		if result, owned, err := m.resumeAutomationAct(ctx, active.ID, checkpoint.TurnID); owned || err != nil {
+			return result, err
+		}
 	}
 	identity := "interruption:" + claim.InterruptionID
 	opts := SyntheticPromptOpts{

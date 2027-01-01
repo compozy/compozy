@@ -149,6 +149,12 @@ func transitionPendingInteraction(
 	if err := updatePendingInteraction(ctx, exec, interaction, normalized); err != nil {
 		return store.SessionAttentionCommit{}, err
 	}
+	if normalized.Status == store.PendingInteractionStatusTimedOut &&
+		interaction.Kind == store.PendingInteractionKindClarify {
+		if err := expireQuestionInterruption(ctx, sqlcgen.New(exec), interaction, normalized.At); err != nil {
+			return store.SessionAttentionCommit{}, err
+		}
+	}
 	if normalized.Status == store.PendingInteractionStatusResolved &&
 		(normalized.ResolvedBy == pickActorOperator || strings.HasPrefix(normalized.ResolvedBy, "operator:") ||
 			strings.HasPrefix(normalized.ResolvedBy, "device:")) {

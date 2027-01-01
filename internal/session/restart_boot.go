@@ -68,6 +68,8 @@ func (m *Manager) StartRestartMaintenance() {
 		if err := m.RunInterruptionUpgrade(ctx); err != nil && ctx.Err() == nil {
 			m.logger.WarnContext(ctx, "session: check upgraded interruptions", "error", err)
 		}
+		timer := time.NewTimer(m.nextQuestionExpiry(ctx))
+		defer timer.Stop()
 		ticker := time.NewTicker(5 * time.Minute)
 		defer ticker.Stop()
 		for {
@@ -77,6 +79,10 @@ func (m *Manager) StartRestartMaintenance() {
 			select {
 			case <-ctx.Done():
 				return
+			case <-timer.C:
+				if delay := m.nextQuestionExpiry(ctx); delay > 0 {
+					timer.Reset(delay)
+				}
 			case at := <-ticker.C:
 				if err := repo.TouchRestart(ctx, id, at); err != nil && ctx.Err() == nil {
 					m.logger.WarnContext(ctx, "session: record restart heartbeat", "error", err)

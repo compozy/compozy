@@ -93,7 +93,7 @@ WHERE restart_id = '' AND state IN ('held','asking','claimed','needs_you');
 
 -- name: RecordRestartInterruptions :exec
 INSERT INTO daemon_restart_items (restart_id,kind,item_id,session_id,workspace_id,profile_id,outcome,reason,updated_at)
-SELECT restart_id,'turn',turn_id,session_id,workspace_id,profile_id,
+SELECT restart_id, CASE WHEN question_id <> '' THEN 'question' ELSE 'turn' END, turn_id,session_id,workspace_id,profile_id,
  CASE WHEN state IN ('needs_you','asking') THEN 'needs_you' ELSE 'pending' END, reason,updated_at
  FROM session_interruptions WHERE session_interruptions.restart_id = ? AND state NOT IN ('continued','closed','unchecked')
  ON CONFLICT DO NOTHING;

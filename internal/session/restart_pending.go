@@ -41,6 +41,10 @@ func (m *Manager) pendingRestartCheckpoint(
 			return checkpoint, false, err
 		}
 		if row != nil {
+			// The question owns this turn until an answer, Skip or a new message wins.
+			if row.State == store.InterruptionAsking || row.Reason == store.RestartQuestionExpired {
+				return checkpoint, false, nil
+			}
 			switch row.State {
 			case store.InterruptionClaimed, store.InterruptionContinued, store.InterruptionClosed:
 				return checkpoint, false, nil

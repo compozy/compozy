@@ -321,7 +321,7 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 			skipReason: "maintenance_command",
 		},
 		{
-			name:       "Should continue a turn after its prior permission request expires",
+			name:       "Should continue after the restart cancels a permission request (UT-032)",
 			delivery:   store.SessionInputDeliveryAfterTurn,
 			permission: true,
 			wantResume: true,
@@ -333,7 +333,7 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 			wantResume: true,
 		},
 		{
-			name:       "Should skip the interrupted turn with a blocking question",
+			name:       "Should wait for the answer to a blocking question (UT-030)",
 			delivery:   store.SessionInputDeliveryAfterTurn,
 			mode:       toolspkg.ClarifyModeBlocking,
 			skipReason: "pending_interaction",
@@ -445,6 +445,14 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 				h.manager.SetRestartPolicy(at, time.Time{}, false)
 			}
 			resumed, err := h.manager.ResumeInterruptedSession(t.Context(), target.ID)
+			if tc.mode == toolspkg.ClarifyModeBlocking {
+				row, readErr := admissions.SessionInterruption(t.Context(), target.ID, "")
+				if resumed || err != nil || readErr != nil || row == nil || row.State != store.InterruptionAsking ||
+					row.QuestionID == "" || row.Reason != tc.skipReason {
+					t.Fatalf("waiting for answer = %+v, resumed %t, %v, %v", row, resumed, err, readErr)
+				}
+				return
+			}
 			if resumed != tc.wantResume {
 				t.Fatalf("resumed = %t, want %t; error %v", resumed, tc.wantResume, err)
 			}
@@ -748,4 +756,208 @@ func restartNoteSession(t *testing.T) (*harness, *globaldb.GlobalDB, *Session) {
 	registerManagerInputQueueSession(t, db, h, target)
 	t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
 	return h, db, target
+}
+
+// The provider is fake. The question, interruption, admission and queue share the production database.
+func TestRestartBlockingQuestion(t *testing.T) {
+	for _, action := range []string{"answer", "skip", "replace", "expire"} {
+		t.Run("Should settle a question once on "+action+" (UT-030, UT-031, UT-033)", func(t *testing.T) {
+			ctx := t.Context()
+			db := openManagerInputQueueStore(t)
+			h := newHarness(t, WithSessionCatalog(db), WithSessionInputQueueStore(db),
+				WithSessionPromptAdmissionStore(db), WithDaemonShutdownTurnGrace(daemonShutdownTurnTerminalGrace),
+				WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: time.Millisecond}))
+			registerManagerInputQueueWorkspace(t, db, h)
+			active := createSession(t, h)
+			t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
+			h.driver.promptHook = restartPromptUntilProcessExit(t)
+			stream, err := h.manager.Prompt(ctx, active.ID, "finish the refund")
+			if err != nil {
+				t.Fatal(err)
+			}
+			at := h.manager.now().UTC()
+			deadline := at.Add(time.Hour)
+			scope := toolspkg.Scope{
+				Operator:    true,
+				SessionID:   active.ID,
+				WorkspaceID: h.workspaceID,
+				AgentName:   active.Info().AgentName,
+			}
+			request := toolspkg.ClarifyPending{
+				RequestID:   "refund",
+				SessionID:   active.ID,
+				AgentName:   scope.AgentName,
+				WorkspaceID: h.workspaceID,
+				Mode:        toolspkg.ClarifyModeBlocking,
+				Question:    "Which currency?",
+				AskedAt:     at,
+				Deadline:    deadline,
+			}
+			if err := h.manager.PublishClarifyEvent(ctx, toolspkg.ClarifyEvent{
+				Status: toolspkg.ClarifyStatusPending, Request: request, At: at,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.manager.PrepareDaemonShutdown(ctx, true); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.manager.StopWithCause(ctx, active.ID, CauseShutdown, "daemon restart"); err != nil {
+				t.Fatal(err)
+			}
+			collectEvents(t, stream)
+			h.driver.mu.Lock()
+			h.driver.promptHook = nil
+			h.driver.mu.Unlock()
+			simulateDaemonRestart(h.manager)
+			if _, err := h.manager.ExpireRestartInteractions(ctx, active.ID); err != nil {
+				t.Fatal(err)
+			}
+			row, err := db.SessionInterruption(ctx, active.ID, "")
+			if err != nil || row == nil || row.State != store.InterruptionAsking {
+				t.Fatalf("interruption = %+v, %v", row, err)
+			}
+			question, err := h.manager.interactionForResolution(
+				ctx,
+				active.ID,
+				store.PendingInteractionKindClarify,
+				"refund",
+			)
+			if err != nil || question.InteractionID != row.QuestionID || question.Status != store.PendingInteractionStatusOrphaned ||
+				question.ExpiresAt == nil || !question.ExpiresAt.Equal(deadline) ||
+				question.TurnID != row.TurnID {
+				t.Fatalf("question = %+v, %v", question, err)
+			}
+			page, err := db.PageSessions(ctx, store.SessionCatalogPageQuery{
+				ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID}, WorkspaceID: h.workspaceID,
+				Sort: "recent", Limit: 5, Badges: []string{string(BadgeWaitingForInput)},
+			})
+			if err != nil || len(page.Sessions) != 1 || page.Sessions[0].ID != active.ID ||
+				BadgeForInfo(InfoFromCatalog(&page.Sessions[0])) != BadgeWaitingForInput {
+				t.Fatalf("waiting page = %+v, %v", page, err)
+			}
+			other := scope
+			other.ProfileID = "unrelated"
+			if _, err := h.manager.ResolveOrphanedClarification(
+				ctx,
+				other,
+				"refund",
+				toolspkg.ClarifyAnswerRequest{Cancel: true},
+			); !errors.Is(
+				err,
+				toolspkg.ErrClarifyNotFound,
+			) {
+				t.Fatalf("other profile answered: %v", err)
+			}
+			want := restartContinueMessage
+			switch action {
+			case "answer":
+				want = raceRestartAnswers(t, h.manager, scope)
+			case "skip":
+				result, err := h.manager.ResolveOrphanedClarification(
+					ctx,
+					scope,
+					"refund",
+					toolspkg.ClarifyAnswerRequest{Cancel: true},
+				)
+				if err != nil || !result.Canceled || result.ResolvedAnswer != "" {
+					t.Fatalf("skip = %+v, %v", result, err)
+				}
+			case "expire":
+				if err := h.manager.expireRestartQuestion(ctx, active.ID, row.QuestionID, deadline); err != nil {
+					t.Fatal(err)
+				}
+				expired, err := db.SessionInterruption(ctx, active.ID, "")
+				if err != nil || expired == nil || expired.Reason != store.RestartQuestionExpired ||
+					expired.State != store.InterruptionNeedsYou {
+					t.Fatalf("expired = %+v, %v", expired, err)
+				}
+				if _, err := h.manager.ClaimInterruption(
+					ctx,
+					InterruptionClaim{Actor: restartOperator, SessionID: active.ID, InterruptionID: row.ID},
+				); err != nil {
+					t.Fatal(err)
+				}
+			case "replace":
+				want = "new work"
+				if _, err := h.manager.Resume(ctx, active.ID); err != nil {
+					t.Fatal(err)
+				}
+				result, err := h.manager.SendPrompt(ctx, active.ID, SendPromptOpts{
+					Caller: PromptCaller{Kind: "human"}, Message: want, MessageID: "replace", IdempotencyKey: "replace",
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if result.Events != nil {
+					collectEvents(t, result.Events)
+				}
+				closed, err := db.SessionInterruption(ctx, active.ID, row.ID)
+				if err != nil || closed == nil || closed.State != store.InterruptionClosed ||
+					closed.Reason != restartSupersededReason {
+					t.Fatalf("replacement = %+v, %v", closed, err)
+				}
+			}
+			testutil.Eventually(t, "one new provider prompt", 5*time.Second, func() bool {
+				h.driver.mu.Lock()
+				defer h.driver.mu.Unlock()
+				return len(h.driver.promptCalls) >= 2
+			})
+			if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+				t.Fatal(err)
+			}
+			h.driver.mu.Lock()
+			calls := append([]acp.PromptRequest(nil), h.driver.promptCalls...)
+			h.driver.mu.Unlock()
+			if len(calls) != 2 || !strings.Contains(calls[1].Message, want) ||
+				(action != "answer" && strings.Contains(calls[1].Message, "The operator answered:")) {
+				t.Fatalf("provider prompts = %+v", calls)
+			}
+			final, err := h.manager.interactionForResolution(
+				ctx,
+				active.ID,
+				store.PendingInteractionKindClarify,
+				"refund",
+			)
+			expected := map[string]string{
+				"answer":  "resolved",
+				"skip":    "canceled",
+				"expire":  "timed_out",
+				"replace": "canceled",
+			}
+			if err != nil || final.Status != expected[action] ||
+				(action == "replace" && final.Resolution != "superseded") {
+				t.Fatalf("final question = %+v, %v", final, err)
+			}
+		})
+	}
+}
+
+func raceRestartAnswers(t *testing.T, manager *Manager, scope toolspkg.Scope) string {
+	t.Helper()
+	ctx := t.Context()
+	results := make(chan toolspkg.ClarifyAnswerResult, 2)
+	for _, currency := range []string{"BRL", "USD"} {
+		go func() {
+			result, err := manager.ResolveOrphanedClarification(
+				ctx,
+				scope,
+				"refund",
+				toolspkg.ClarifyAnswerRequest{Text: currency},
+			)
+			if err != nil {
+				t.Errorf("answer = %v", err)
+			}
+			results <- result
+		}()
+	}
+	a, b := <-results, <-results
+	if a.Outcome == store.PendingInteractionOutcomeAlreadyResolved {
+		a, b = b, a
+	}
+	if a.Outcome != store.PendingInteractionOutcomeResolvedAfterRestart || b.Outcome != store.PendingInteractionOutcomeAlreadyResolved ||
+		a.ResolvedAnswer == "" ||
+		a.ResolvedAnswer != b.ResolvedAnswer {
+		t.Fatalf("concurrent answers = %+v, %+v", a, b)
+	}
+	return "You asked: Which currency?\nThe operator answered: " + a.ResolvedAnswer
 }

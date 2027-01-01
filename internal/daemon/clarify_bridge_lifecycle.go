@@ -258,10 +258,18 @@ func (b *clarifyBridge) CancelSession(sessionID string) {
 	}
 }
 
-func (b *clarifyBridge) Close(ctx context.Context) error {
-	if ctx == nil {
-		return errors.New("daemon: clarification close context is required")
+// Suspend detaches callers without recording a cancellation for a question that can survive shutdown.
+func (b *clarifyBridge) Suspend() {
+	for _, handle := range b.detachHandles() {
+		handle.completionMu.Lock()
+		if !handle.terminal {
+			b.release(handle, clarifyResult{err: toolspkg.ErrClarifyClosed})
+		}
+		handle.completionMu.Unlock()
 	}
+}
+
+func (b *clarifyBridge) detachHandles() []*clarifyHandle {
 	b.mu.Lock()
 	b.closed = true
 	handles := make([]*clarifyHandle, 0, len(b.pending))
@@ -269,7 +277,14 @@ func (b *clarifyBridge) Close(ctx context.Context) error {
 		handles = append(handles, handle)
 	}
 	b.mu.Unlock()
-	for _, handle := range handles {
+	return handles
+}
+
+func (b *clarifyBridge) Close(ctx context.Context) error {
+	if ctx == nil {
+		return errors.New("daemon: clarification close context is required")
+	}
+	for _, handle := range b.detachHandles() {
 		b.completeAutomaticWithContext(
 			ctx,
 			handle,
