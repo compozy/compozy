@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"golang.org/x/sync/errgroup"
 
@@ -80,6 +81,10 @@ func (m *Manager) captureStoppedSession(ctx context.Context, id string) error {
 	if err != nil || !pending || !restartResumeOwns(normalizeSessionType(Type(meta.SessionType)), meta.Lineage) {
 		return err
 	}
+	// Repair a crash between the durable checkpoint and the catalog update before qualification.
+	if err := m.projectRestartEvent(ctx, &meta, restartInterruptedEvent, checkpoint); err != nil {
+		return err
+	}
 	// Leave manual admission available when recovery already requires operator input.
 	// A stopped parent can still reopen before its child enters the pool.
 	reason, err := m.restartSkipReason(ctx, &meta, checkpoint)
@@ -117,18 +122,9 @@ func (m *Manager) captureRestartInterruption(ctx context.Context, meta *store.Se
 		return err
 	}
 	if !m.daemonShuttingDown() {
-		// A crash has no shutdown event. Use the last durable activity of this turn,
-		// before boot repair can add events and make an old interruption appear new.
-		rows, err := m.Events(
-			ctx,
-			meta.ID,
-			store.EventQuery{TurnID: checkpoint.TurnID, Limit: 1, Archive: store.EventArchiveUnarchived},
-		)
+		checkpoint.InterruptedAt, err = m.crashInterruptionTime(ctx, meta.ID, checkpoint.TurnID)
 		if err != nil {
 			return err
-		}
-		if len(rows) > 0 {
-			checkpoint.InterruptedAt = rows[0].Timestamp
 		}
 	}
 	checkpoint.Reason = reason
@@ -177,4 +173,18 @@ func (m *Manager) RestartInterruptionSettled(ctx context.Context, id string) (bo
 		}
 	}
 	return false, nil
+}
+
+// A release without a ledger only has the last durable activity of this turn.
+func (m *Manager) crashInterruptionTime(ctx context.Context, id, turn string) (time.Time, error) {
+	if !m.restartBoot.crashAt.IsZero() {
+		return m.restartBoot.crashAt, nil
+	}
+	rows, err := m.Events(ctx, id, store.EventQuery{
+		TurnID: turn, Limit: 1, Archive: store.EventArchiveUnarchived,
+	})
+	if err != nil || len(rows) == 0 {
+		return time.Time{}, err
+	}
+	return rows[0].Timestamp, nil
 }

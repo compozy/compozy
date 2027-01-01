@@ -95,17 +95,41 @@ func (d *Daemon) recordBoot(ctx context.Context, state *bootState, db *globaldb.
 		kind = "planned"
 	case h.PID != 0 && h.Exit == "":
 		kind = "crash"
+		state.restartCrashAt, err = db.LastRestartHeartbeat(ctx)
+		if err != nil {
+			return fmt.Errorf("daemon: read the previous heartbeat: %w", err)
+		}
 	}
 	state.restartBootAt = now
 	state.restartPaused = h.begin(now, Info{PID: d.pid(), StartedAt: state.startedAt}, d.bootRestartOperationID() != "")
 	if err := h.save(ctx, db, ""); err != nil {
 		return err
 	}
+	if err := state.openRestartLedger(ctx, db, kind, now); err != nil {
+		return err
+	}
+	if err := RemoveInfo(path); err != nil {
+		return err
+	}
+	if !state.restartPaused {
+		return nil
+	}
+	return enqueueRestartPauseNotice(ctx, db, now)
+}
+
+func (state *bootState) openRestartLedger(
+	ctx context.Context,
+	db *globaldb.GlobalDB,
+	kind string,
+	now time.Time,
+) error {
+	var err error
 	state.restartID, err = store.NewID("rst")
 	if err != nil {
 		return err
 	}
-	if err := db.OpenRestart(ctx, store.DaemonRestart{ID: state.restartID, Kind: kind, LastSeenAt: now}); err != nil {
+	restart := store.DaemonRestart{ID: state.restartID, Kind: kind, LastSeenAt: now, StoppedAt: state.restartCrashAt}
+	if err := db.OpenRestart(ctx, restart); err != nil {
 		return err
 	}
 	pause := ""
@@ -115,15 +139,10 @@ func (d *Daemon) recordBoot(ctx context.Context, state *bootState, db *globaldb.
 	if kind == "operator_stop" {
 		pause = "operator_stop"
 	}
-	if err := db.AttachRestartInterruptions(ctx, state.restartID, pause); err != nil {
-		return err
-	}
-	if err := RemoveInfo(path); err != nil {
-		return err
-	}
-	if !state.restartPaused {
-		return nil
-	}
+	return db.AttachRestartInterruptions(ctx, state.restartID, pause)
+}
+
+func enqueueRestartPauseNotice(ctx context.Context, db *globaldb.GlobalDB, now time.Time) error {
 	id, err := store.NewID("onot") //nolint:misspell // Existing notice ID prefix.
 	if err != nil {
 		return err

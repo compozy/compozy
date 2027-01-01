@@ -24,6 +24,12 @@ UPDATE daemon_restarts SET ready_at = ? WHERE id = ? AND ready_at = '';
 -- name: TouchDaemonRestart :exec
 UPDATE daemon_restarts SET last_seen_at = ? WHERE id = ?;
 
+-- name: LatestRestartHeartbeat :one
+SELECT last_seen_at FROM daemon_restarts ORDER BY rowid DESC LIMIT 1;
+
+-- name: RestartRetained :one
+SELECT EXISTS(SELECT 1 FROM daemon_restarts WHERE id = ?);
+
 -- name: PruneDaemonRestarts :exec
 DELETE FROM daemon_restarts WHERE rowid IN (SELECT rowid FROM daemon_restarts ORDER BY rowid DESC LIMIT -1 OFFSET 50);
 

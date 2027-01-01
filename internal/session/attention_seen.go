@@ -215,11 +215,7 @@ func (m *Manager) MarkAttentionSeenWithOptions(
 	}
 	fence := observed.Fence()
 	fence.Owner = opts.Expected
-	fence.AcknowledgeBlockers = needsYou && opts.AcknowledgeBlockers && (pendingBlocker(before) ||
-		(before.State != StateStopped && unseenSupervision(before.Supervision)))
-	if before.Restart != nil && before.Restart.State == RestartStateInterrupted && blocker == AttentionBlockerNone {
-		fence.AcknowledgeBlockers = true
-	}
+	fence.AcknowledgeBlockers = needsYou && opts.acknowledgeOccurrence(before, blocker)
 	if opts.Result != nil {
 		opts.Result.Marked = true
 		opts.Result.Acknowledged = fence.AcknowledgeBlockers
@@ -228,6 +224,14 @@ func (m *Manager) MarkAttentionSeenWithOptions(
 		return before, nil
 	}
 	return m.dismissAttention(ctx, before, fence, read)
+}
+
+func (opts AttentionSeenOptions) acknowledgeOccurrence(info *Info, blocker AttentionBlocker) bool {
+	if info.Restart != nil && info.Restart.State == RestartStateInterrupted && blocker == AttentionBlockerNone {
+		return true
+	}
+	return opts.AcknowledgeBlockers && (pendingBlocker(info) ||
+		(info.State != StateStopped && unseenSupervision(info.Supervision)))
 }
 
 func (opts AttentionSeenOptions) checkOccurrence(before *Info, observed store.SessionAttention) error {

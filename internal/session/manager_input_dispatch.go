@@ -416,9 +416,8 @@ func (m *Manager) acceptQueuedInputEntry(
 }
 
 func (m *Manager) emitQueuedInputAccepted(session *Session, entry queuedInput, turnID string) {
-	if strings.HasPrefix(entry.messageID, "interruption:") {
-		meta := session.Meta()
-		m.publishRestartChange(&meta)
+	if id, ok := strings.CutPrefix(entry.messageID, "interruption:"); ok && entry.syntheticPrompt != nil {
+		m.recordRestartDispatch(session, id, entry.id)
 	}
 	if entry.quotaWait != nil {
 		// The first output can arrive before the sent receipt, and its refresh still reads a pending wait.

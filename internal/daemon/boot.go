@@ -91,6 +91,7 @@ type bootState struct {
 	restartHistory       restartHistory
 	restartID            string
 	restartBootAt        time.Time
+	restartCrashAt       time.Time
 	restartPaused        bool
 	sessionWatermarks    *bootSessionWatermarks             // Read last by the restart resume, which releases it.
 	heldSessions         map[string]session.RecoveryFailure // Written only by the start itself.
