@@ -16,6 +16,8 @@ import (
 
 // BackgroundLaunch contains the resolved identity for a single in-memory ACP session.
 type BackgroundLaunch struct {
+	firstTaskReady                    func() error
+	firstTaskScope                    *acp.FirstTaskScope
 	Started                           func(time.Duration)
 	Agent                             config.ResolvedAgent
 	ProfileID, WorkspaceID, SpawnRole string
@@ -53,6 +55,11 @@ func (m *Manager) RunBackgroundModel(
 	if err != nil {
 		return nil, terminal, err
 	}
+	if launch.firstTaskReady != nil {
+		if err := opts.RestrictFirstTask(launch.firstTaskScope); err != nil {
+			return nil, terminal, err
+		}
+	}
 	spec := &sessionStartSpec{
 		sessionID:   id,
 		agentName:   agent.Name,
@@ -70,6 +77,14 @@ func (m *Manager) RunBackgroundModel(
 	}
 	if proc == nil {
 		return nil, terminal, errors.New("session: background process is missing")
+	}
+	if launch.firstTaskReady != nil {
+		if actual := currentACPModel(proc.CapsSnapshot().ConfigOptions); actual != "" && actual != opts.PreferredModel {
+			return nil, terminal, acp.ErrTriageUnsupported
+		}
+		if err := launch.firstTaskReady(); err != nil {
+			return nil, terminal, err
+		}
 	}
 	if launch.Started != nil {
 		launch.Started(time.Since(started))

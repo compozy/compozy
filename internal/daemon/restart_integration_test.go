@@ -34,6 +34,7 @@ import (
 	compozycontract "github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/events"
+	"github.com/compozy/compozy/internal/firsttask"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	monitorpkg "github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/procutil"
@@ -1926,4 +1927,50 @@ func rotateExtractionOwner(t *testing.T, db *globaldb.GlobalDB, owner memoryOwne
 	if _, err := db.ArchiveSessionTree(ctx, "", previous); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// IT-027. Boot must settle an abandoned first task without another provider call.
+func TestFirstTaskRestart(t *testing.T) {
+	t.Parallel()
+	t.Run("Should interrupt the running row and retain its idempotency key", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		home := testHomePaths(t)
+		cfg := testConfig(t, home)
+		db, err := globaldb.OpenGlobalDB(ctx, home.DatabaseFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ws := workspacepkg.Workspace{ID: "ws-first", Name: "first", RootDir: t.TempDir()}
+		if err := db.InsertWorkspace(ctx, ws); err != nil {
+			t.Fatal(err)
+		}
+		run := firsttask.Run{ID: "first-1", Profile: store.DefaultProfileID, Workspace: ws.ID,
+			TaskID: "project-overview", Provider: "claude", Model: "model"}
+		if err := db.FirstTasks().Insert(ctx, &run, "original"); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+		d := newTestDaemon(t, home, &cfg)
+		if err := d.boot(ctx); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := d.Shutdown(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+		})
+		repo := d.registry.(interface {
+			FirstTasks() *globaldb.FirstTaskRepo
+		}).FirstTasks()
+		got, err := repo.Find(ctx, run.Profile, ws.ID, "original")
+		if err != nil || got.ID != run.ID || got.State != "interrupted" || got.Result != "" {
+			t.Fatalf("recovered: %+v, %v", got, err)
+		}
+		if _, err := repo.Find(ctx, run.Profile, ws.ID, "other"); !errors.Is(err, firsttask.ErrNotFound) {
+			t.Fatalf("replay: %v", err)
+		}
+	})
 }

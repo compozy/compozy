@@ -942,6 +942,7 @@ type AutomationSuggestion struct {
 	CreatedAt    string         `json:"created_at"`
 	ResolvedAt   sql.NullString `json:"resolved_at"`
 	EvidenceJson string         `json:"evidence_json"`
+	PersonOnly   int64          `json:"person_only"`
 }
 
 type AutomationTrigger struct {
@@ -1669,6 +1670,21 @@ type ExternalOperation struct {
 	CreatedAt    int64          `json:"created_at"`
 	SentAt       sql.NullInt64  `json:"sent_at"`
 	FinishedAt   sql.NullInt64  `json:"finished_at"`
+}
+
+type FirstTaskRun struct {
+	ID             string         `json:"id"`
+	ProfileID      string         `json:"profile_id"`
+	WorkspaceID    string         `json:"workspace_id"`
+	TaskID         string         `json:"task_id"`
+	State          string         `json:"state"`
+	Provider       string         `json:"provider"`
+	Model          string         `json:"model"`
+	Result         string         `json:"result"`
+	FailureCode    string         `json:"failure_code"`
+	IdempotencyKey string         `json:"idempotency_key"`
+	CreatedAt      string         `json:"created_at"`
+	FinishedAt     sql.NullString `json:"finished_at"`
 }
 
 type ForgePullRequest struct {

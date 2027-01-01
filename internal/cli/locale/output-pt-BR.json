@@ -1,4 +1,13 @@
 {
+    "Only a person can use first tasks.": "Somente uma pessoa pode executar as primeiras tarefas.",
+    "Specify the project with --workspace.": "Informe o projeto com --workspace.",
+    "First tasks are unavailable.": "As primeiras tarefas estão indisponíveis.",
+    "Review the preview and confirm with --yes.": "Revise a prévia e confirme com --yes.",
+    "Run this task? [y/N] ": "Executar esta tarefa? [s/N] ",
+    "The task did not start.": "A tarefa não foi iniciada.",
+    "Paste text on standard input. End the input with EOF.": "Cole o texto na entrada padrão. Termine a entrada com EOF.",
+    "Use up to 20,000 characters.": "Use até 20.000 caracteres.",
+    "Select a task from the current preview.": "Selecione uma tarefa da prévia atual.",
     "PROVIDER\tROUTE\tACCOUNTS": "PROVEDOR\tROTA\tCONTAS",
     "Connected to CLIProxyAPI.": "Conectado ao CLIProxyAPI.",
     "Disconnected. The address and both keys are deleted.": "Desconectado. O endereço e as duas chaves foram excluídos.",

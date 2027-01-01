@@ -77,6 +77,7 @@ type SuggestionEvidence struct {
 // the pending cap and payload to one profile. WorkspaceID is empty for global
 // automation and otherwise binds the same proposal and payload to one workspace.
 type Suggestion struct {
+	PersonOnly  bool                 `json:"person_only,omitzero"`
 	Evidence    []SuggestionEvidence `json:"evidence,omitempty"`
 	ID          string               `json:"id"`
 	ProfileID   string               `json:"profile_id"`

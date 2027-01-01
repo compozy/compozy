@@ -1810,3 +1810,78 @@ func TestProviderPermissionTransfer(t *testing.T) {
 		},
 	)
 }
+
+// UT-016. Only the ACP file callback can read an approved first task path.
+func TestFirstTaskPermissions(t *testing.T) {
+	t.Parallel()
+	t.Run("Should enforce the confirmed file set and refuse native tools", func(t *testing.T) {
+		t.Parallel()
+		root, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"tracked.md", "other.md"} {
+			if err := os.WriteFile(filepath.Join(root, name), []byte(name), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		opts := StartOpts{Command: "npx -y @agentclientprotocol/claude-agent-acp@latest",
+			ProviderName: "claude", PreferredModel: "model", CheckInTools: true}
+		scope := &FirstTaskScope{Root: root, Paths: []string{"tracked.md"}}
+		if err := opts.RestrictFirstTask(scope); err != nil {
+			t.Fatal(err)
+		}
+		opts, err = constrainTriageStart(opts)
+		if err != nil || opts.CheckInTools || len(opts.MCPServers) != 0 || !opts.InputOnly {
+			t.Fatalf("unsafe launch: %v", err)
+		}
+		policy, err := newPermissionPolicy(opts.Permissions, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := &AgentProcess{permissions: policy, executionPolicy: opts.ExecutionPolicyValue(), firstTask: opts.PermissionPolicy.FirstTask}
+		active := beginObservedPrompt(t, p)
+		defer drainObservedPrompt(p, active)
+		read := func(path string) (string, error) {
+			result, err := p.handleReadTextFile(t.Context(), acpsdk.ReadTextFileRequest{Path: path})
+			return result.Content, err
+		}
+		if got, err := read("tracked.md"); err != nil || got != "tracked.md" {
+			t.Fatalf("tracked read=%q, %v", got, err)
+		}
+		for _, path := range []string{"other.md", "../other.md", filepath.Join(t.TempDir(), "tracked.md")} {
+			if _, err := read(path); !errors.Is(err, ErrPermissionDenied) {
+				t.Fatalf("read %q: %v", path, err)
+			}
+		}
+		if _, err := p.handleWriteTextFile(t.Context(), acpsdk.WriteTextFileRequest{Path: "tracked.md", Content: "bad"}); !errors.Is(err, ErrPermissionDenied) {
+			t.Fatalf("write: %v", err)
+		}
+		for _, req := range []ToolExecutionRequest{{ToolID: "Bash", Execute: true}, {ToolID: "WebFetch", ReadOnly: true}} {
+			if _, err := p.interceptProviderNativeTool(t.Context(), req); !errors.Is(err, ErrPermissionDenied) {
+				t.Fatalf("%s: %v", req.ToolID, err)
+			}
+		}
+		p.firstTask = &FirstTaskScope{}
+		if _, err := read("tracked.md"); !errors.Is(err, ErrPermissionDenied) {
+			t.Fatalf("pasted input read: %v", err)
+		}
+		p.firstTask = scope
+		if err := os.Remove(filepath.Join(root, "tracked.md")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("other.md", filepath.Join(root, "tracked.md")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := read("tracked.md"); !errors.Is(err, ErrPermissionDenied) {
+			t.Fatalf("changed link: %v", err)
+		}
+	})
+	t.Run("Should reject an adapter that can bypass the file callback", func(t *testing.T) {
+		t.Parallel()
+		opts := StartOpts{ProviderName: "codex", PreferredModel: "model", Command: "codex-acp"}
+		if err := opts.RestrictFirstTask(&FirstTaskScope{}); !errors.Is(err, ErrTriageUnsupported) {
+			t.Fatalf("unsafe adapter: %v", err)
+		}
+	})
+}

@@ -105,6 +105,7 @@ type AutomationSuggestionAcceptRequest struct {
 
 // AutomationSuggestionPayload is a workspace-scoped, consent-first Job proposal.
 type AutomationSuggestionPayload struct {
+	PersonOnly  bool                               `json:"person_only,omitzero"`
 	Evidence    []automationpkg.SuggestionEvidence `json:"evidence,omitempty"`
 	ID          string                             `json:"id"`
 	ProfileID   string                             `json:"profile_id"`
