@@ -259,6 +259,7 @@ var builtinToolsets = []toolspkg.Toolset{
 	{ID: toolspkg.ToolsetIDResources, Tools: []string{"compozy__resources_*"}},
 	terminalToolset(),
 	{ID: toolspkg.ToolsetIDCredentials, Tools: []string{"compozy__credential_*"}},
+	{ID: toolspkg.ToolsetIDNativeApps, Tools: []string{"compozy__native_app_*"}},
 	browserToolset(),
 	{
 		ID: toolspkg.ToolsetIDWindowManager,

@@ -1,0 +1,204 @@
+package nativeapps
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+const editor = "com.apple.TextEdit"
+
+type testStore struct{ Store }
+
+func (testStore) NativeAppGrants(context.Context, Scope, string) ([]Grant, error) {
+	return []Grant{{App: App{AppID: editor, Access: "control"}}}, nil
+}
+
+type testDriver struct {
+	exchange func(context.Context, Command) (Result, error)
+}
+
+func (d testDriver) Exchange(ctx context.Context, c Command) (Result, error) {
+	return d.exchange(ctx, c)
+}
+func (testDriver) Stop() {}
+
+func inputFixture(t *testing.T, dispatch func(context.Context, Command) (Result, error)) (*Service, Scope, Input) {
+	t.Helper()
+	svc := New(testStore{}, "darwin", func() Config {
+		return Config{Enabled: true, OperatorQuiet: 3 * time.Second, ActionTimeout: 30 * time.Second}
+	}, nil)
+	t.Cleanup(svc.Attach(testDriver{exchange: func(ctx context.Context, c Command) (Result, error) {
+		if c.Op == "snapshot" {
+			return Result{
+				Snapshot: &Snapshot{
+					AppID:            c.AppID,
+					WindowID:         "w",
+					SnapshotID:       "s",
+					PID:              42,
+					ProcessStartedAt: "now",
+					Epoch:            c.Epoch,
+				},
+			}, nil
+		}
+		return dispatch(ctx, c)
+	}}))
+	a := Scope{AgentName: "agent", SessionID: "session", ProfileID: "profile"}
+	in := Input{AppID: editor, WindowID: "w", SnapshotID: "s", Action: "type_text", Text: strings.Repeat("é", 64)}
+	if _, err := svc.Execute(t.Context(), a, "snapshot", in); err != nil {
+		t.Fatal(err)
+	}
+	return svc, a, in
+}
+
+// UT-025. Electron owns the live OS checks. These cases verify the daemon's fence and the relay refusals.
+func TestDesktopInput(t *testing.T) {
+	t.Parallel()
+	for _, reason := range []string{"pid", "process_started_at", "window", "snapshot", "security_window", "locked"} {
+		t.Run("Should reject a changed target for "+reason, func(t *testing.T) {
+			t.Parallel()
+			calls := 0
+			svc, a, in := inputFixture(t, func(_ context.Context, c Command) (Result, error) {
+				calls++
+				return Result{Error: &Error{Code: Stale, Reason: reason}}, nil
+			})
+			expected := 1
+			switch reason {
+			case "window":
+				in.WindowID = "other"
+				expected = 0
+			case "snapshot":
+				in.SnapshotID = "other"
+				expected = 0
+			}
+			_, err := svc.Execute(t.Context(), a, "act", in)
+			if err == nil || Failure(err).Code != Stale || Failure(err).EffectMayHaveCommitted || calls != expected {
+				t.Fatalf("calls = %d, error = %v", calls, err)
+			}
+		})
+	}
+	for _, sent := range []int{0, 32} {
+		name := "before input"
+		if sent != 0 {
+			name = "between parts"
+		}
+		t.Run("Should stop "+name, func(t *testing.T) {
+			t.Parallel()
+			var service *Service
+			svc, a, in := inputFixture(t, func(_ context.Context, c Command) (Result, error) {
+				service.PhysicalInput()
+				return Result{Error: interrupted(sent, false)}, nil
+			})
+			service = svc
+			if sent == 0 {
+				svc.PhysicalInput()
+			}
+			_, err := svc.Execute(t.Context(), a, "act", in)
+			e := Failure(err)
+			if e.Code != Active || e.Retryable != (sent == 0) || e.EffectMayHaveCommitted != (sent > 0) ||
+				e.Details == nil ||
+				e.Details.CharactersSent != sent {
+				t.Fatalf("interruption = %+v", e)
+			}
+		})
+	}
+	t.Run("Should consume the snapshot after an unknown result", func(t *testing.T) {
+		t.Parallel()
+		calls := 0
+		svc, a, in := inputFixture(
+			t,
+			func(context.Context, Command) (Result, error) { calls++; return Result{}, context.DeadlineExceeded },
+		)
+		_, err := svc.Execute(t.Context(), a, "act", in)
+		if e := Failure(err); e.Retryable || !e.EffectMayHaveCommitted {
+			t.Fatal(e)
+		}
+		_, err = svc.Execute(t.Context(), a, "act", in)
+		if calls != 1 || Failure(err).Code != Stale {
+			t.Fatalf("dispatches = %d, error = %v", calls, err)
+		}
+	})
+	t.Run("Should fail closed after a partial or unverified effect", func(t *testing.T) {
+		t.Parallel()
+		for _, effect := range []string{"partial", "unverifiable", "suspected_noop", ""} {
+			calls := 0
+			svc, a, in := inputFixture(t, func(_ context.Context, c Command) (Result, error) {
+				calls++
+				return Result{Effect: effect, Snapshot: &Snapshot{AppID: editor, WindowID: "w", SnapshotID: "second",
+					PID: 42, ProcessStartedAt: "now", Epoch: c.Epoch}}, nil
+			})
+			_, err := svc.Execute(t.Context(), a, "act", in)
+			if err == nil || Failure(err).Retryable || !Failure(err).EffectMayHaveCommitted {
+				t.Fatalf("effect %q: %v", effect, err)
+			}
+			_, err = svc.Execute(t.Context(), a, "act", in)
+			if calls != 1 || Failure(err).Code != Stale {
+				t.Fatalf("repeated %q: %v", effect, err)
+			}
+		}
+	})
+	t.Run("Should serialize two agents and clear queued input", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			var calls atomic.Int32
+			unblock := make(chan struct{})
+			svc, a, in := inputFixture(t, func(ctx context.Context, _ Command) (Result, error) {
+				calls.Add(1)
+				select {
+				case <-ctx.Done():
+					return Result{}, ctx.Err()
+				case <-unblock:
+					return Result{}, errors.New("closed")
+				}
+			})
+			done := make(chan error, 2)
+			start := func(actor Scope) { go func() { _, err := svc.Execute(t.Context(), actor, "open", in); done <- err }() }
+			start(a)
+			synctest.Wait()
+			a.AgentName = "second"
+			start(a)
+			synctest.Wait()
+			if calls.Load() != 1 {
+				t.Fatal("overlapping input")
+			}
+			svc.PhysicalInput()
+			synctest.Wait()
+			if err := <-done; Failure(err).Code != Active {
+				t.Fatal(err)
+			}
+			close(unblock)
+			if err := <-done; !Failure(err).EffectMayHaveCommitted || calls.Load() != 1 {
+				t.Fatal(err)
+			}
+		})
+	})
+	t.Run("Should reject oversized snapshots and omit unrequested images", func(t *testing.T) {
+		t.Parallel()
+		svc := new(Service)
+		a := Scope{}
+		cmd := Command{Op: "snapshot", Input: Input{AppID: editor}}
+		r := Result{
+			Snapshot: &Snapshot{
+				AppID:            editor,
+				WindowID:         "win",
+				PID:              1,
+				ProcessStartedAt: "start",
+				SnapshotID:       "one",
+				Image:            "image",
+			},
+		}
+		if err := svc.acceptSnapshot(a, cmd, &r); err != nil || r.Snapshot.Image != "" {
+			t.Fatal(err)
+		}
+		for _, elements := range [][]Element{make([]Element, 501), {{Label: strings.Repeat("x", 65536)}}} {
+			r.Snapshot.Elements = elements
+			if err := svc.acceptSnapshot(a, cmd, &r); err == nil {
+				t.Fatal("oversized snapshot accepted")
+			}
+		}
+	})
+}

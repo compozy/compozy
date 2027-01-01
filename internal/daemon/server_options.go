@@ -52,6 +52,7 @@ func httpServerOptions(deps *RuntimeDeps) []httpapi.Option {
 		httpapi.WithWorkspaceAccessPolicy(deps.WorkspaceAccess),
 		httpapi.WithWindowManagerProvider(deps.WindowManagers),
 		httpapi.WithTerminalProvider(deps.Terminals),
+		httpapi.WithNativeApps(deps.NativeApps),
 		httpapi.WithBrowser(deps.Browser),
 		httpapi.WithBrowserLogins(deps.BrowserLogins),
 		httpapi.WithAgentCatalog(deps.AgentCatalog),
@@ -206,6 +207,7 @@ func udsSessionServiceOptions(deps *RuntimeDeps) []udsapi.Option {
 
 func udsRuntimeOptions(deps *RuntimeDeps) []udsapi.Option {
 	return []udsapi.Option{
+		udsapi.WithNativeApps(deps.NativeApps),
 		udsapi.WithBrowser(deps.Browser),
 		udsapi.WithBrowserLogins(deps.BrowserLogins),
 		udsapi.WithRuntimeMemorySnapshotSource(deps.RuntimeMemory),

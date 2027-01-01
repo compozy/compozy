@@ -9,7 +9,8 @@ import (
 
 func settingsGeneralConfigPayload(value settingspkg.GeneralSettings) contract.SettingsGeneralConfigPayload {
 	payload := contract.SettingsGeneralConfigPayload{
-		Limits: contract.SettingsLimitsPayload{MaxConcurrentAgents: value.Limits.MaxConcurrentAgents},
+		NativeAppsEnabled: value.NativeAppsEnabled,
+		Limits:            contract.SettingsLimitsPayload{MaxConcurrentAgents: value.Limits.MaxConcurrentAgents},
 		Permissions: contract.SettingsPermissionsPayload{
 			Mode: contract.SettingsPermissionMode(value.Permissions.Mode),
 		},

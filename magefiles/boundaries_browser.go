@@ -9,6 +9,7 @@ func appendRuntimeDomainImportBoundaries(forbidden []directImportBoundary) []dir
 	} {
 		forbidden = append(forbidden,
 			directImportBoundary{"internal/terminal", target},
+			directImportBoundary{"internal/nativeapps", target},
 			directImportBoundary{"internal/browser", target},
 		)
 	}
@@ -25,5 +26,6 @@ func appendRuntimeDomainImportBoundaries(forbidden []directImportBoundary) []dir
 	} {
 		forbidden = append(forbidden, directImportBoundary{"internal/providerproxy/agybridge", target})
 	}
+	forbidden = append(forbidden, directImportBoundary{"internal/nativeapps", "internal/store"})
 	return forbidden
 }

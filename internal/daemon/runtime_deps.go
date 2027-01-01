@@ -4,6 +4,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/compozy/compozy/internal/nativeapps"
+
 	"github.com/compozy/compozy/internal/credential"
 
 	"github.com/compozy/compozy/internal/sessionpanel"
@@ -118,6 +120,7 @@ type RuntimeDeps struct {
 	Resources           core.ResourceService
 	WindowManagers      *windowManagerRegistry
 	Terminals           *terminalpkg.Service
+	NativeApps          *nativeapps.Service
 	Browser             core.BrowserService
 	BrowserLogins       core.BrowserLoginService
 	AppTokens           *apptoken.Service

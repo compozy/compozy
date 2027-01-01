@@ -29,6 +29,7 @@ var profileOverlayDeniedRoots = []string{
 var profileOverlayDeniedPaths = [][]string{
 	{"window_manager", "global_shortcuts"},
 	{"terminal", "max_per_daemon"},
+	{"native_apps"},
 	{browserConfigKey, "executable_path"},
 	{browserConfigKey, "sandbox"},
 	{browserConfigKey, "cookie_import_enabled"},

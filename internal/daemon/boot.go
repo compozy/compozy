@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/compozy/compozy/internal/nativeapps"
+
 	"github.com/compozy/compozy/internal/account"
 	"github.com/compozy/compozy/internal/backgroundmodel"
 	"github.com/compozy/compozy/internal/procutil"
@@ -107,6 +109,7 @@ type bootState struct {
 	loopTargetHealth     *loopTargetHealthSlot
 	processRegistry      *toolruntime.Registry
 	terminals            *terminalpkg.Service
+	nativeApps           *nativeapps.Service
 	browser              *browserRuntime
 	terminalPermissions  *terminalPermissionBridge
 	workspaceResolver    *workspacepkg.Resolver

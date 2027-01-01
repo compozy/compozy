@@ -81,6 +81,7 @@ func (n *daemonNativeTools) bindings() map[toolspkg.ToolID]nativeToolBinding {
 	addNativeToolBindings(bindings, n.extensionSetupToolBindings(availability.extensions))
 	addNativeToolBindings(bindings, n.resourceToolBindings(availability.resources))
 	addNativeToolBindings(bindings, n.terminalToolBindings(availability.terminal))
+	addNativeToolBindings(bindings, n.nativeAppBindings())
 	addNativeToolBindings(bindings, n.browserToolBindings())
 	addNativeToolBindings(bindings, n.windowManagerToolBindings(availability.windowManager))
 	addNativeToolBindings(bindings, n.mcpListToolBindings())

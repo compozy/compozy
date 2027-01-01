@@ -33,6 +33,7 @@ func registerRootCommands(cmd *cobra.Command, deps commandDeps) {
 		newWorkspaceCommand(deps),
 		newDesktopCommand(deps),
 		newTerminalCommand(deps),
+		newNativeAppsCommand(deps),
 		newBrowserCommand(deps),
 		newWorktreeCommand(deps),
 		newWindowCommand(deps),

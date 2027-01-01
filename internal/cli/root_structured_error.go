@@ -9,6 +9,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/browser"
 	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/nativeapps"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 )
 
@@ -28,6 +29,9 @@ func marshalStructuredPayload(args []string, payload any) ([]byte, bool) {
 }
 
 func marshalStructuredExecutionError(args []string, err error) ([]byte, bool) {
+	if failure, ok := errors.AsType[*nativeapps.Error](err); ok {
+		return marshalStructuredPayload(args, nativeapps.Result{Error: failure})
+	}
 	if limit, ok := errors.AsType[*browserLimitAPIError](err); ok {
 		return marshalBrowserLimitError(args, limit)
 	}

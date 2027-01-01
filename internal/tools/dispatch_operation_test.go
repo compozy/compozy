@@ -274,3 +274,29 @@ func TestConfirmedOperationPostCallFailure(t *testing.T) {
 		})
 	}
 }
+
+func TestDesktopAppReceipts(t *testing.T) {
+	t.Parallel()
+	recorder := &operationRecorderProbe{}
+	operation := operationCall{
+		op:     operations.Operation{ID: "op", ToolID: ToolIDNativeAppAct.String()},
+		store:  recorder,
+		effect: true,
+	}
+	answer := ToolResult{Preview: "Desktop app act", Structured: json.RawMessage(`{"snapshot":{"value":"private"}}`)}
+	operation.observeBackend(answer, nil)
+	result, err := operation.finish(t.Context(), answer, nil)
+	if err != nil || !bytes.Equal(result.Structured, answer.Structured) ||
+		bytes.Contains(recorder.receipt.Result, []byte("private")) {
+		t.Fatalf("unexpected desktop receipt or result: %v", err)
+	}
+	partial := ToolResult{
+		Structured: json.RawMessage(`{"effect_may_have_committed":true,"details":{"characters_sent":32}}`),
+	}
+	interruption := NewToolError("operator_active", ToolIDNativeAppAct, "interrupted", nil).WithPartialResult(partial)
+	operation.observeBackend(ToolResult{}, interruption)
+	_, err = operation.finish(t.Context(), ToolResult{}, interruption)
+	if !errors.Is(err, interruption) || recorder.receipt.State != operations.Uncertain {
+		t.Fatalf("interruption state = %s, error = %v", recorder.receipt.State, err)
+	}
+}

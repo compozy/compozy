@@ -20,12 +20,13 @@ type SettingsGeneralConfigPayload struct {
 	SessionTimeout string `json:"session_timeout"`
 	// IdleReleaseAfter mirrors session.supervision.idle_release_after. Omitted on
 	// update to keep the current value.
-	IdleReleaseAfter string                  `json:"idle_release_after,omitempty"`
-	HTTP             SettingsHTTPPayload     `json:"http"`
-	Daemon           SettingsDaemonPayload   `json:"daemon"`
-	Redact           SettingsRedactPayload   `json:"redact"`
-	Terminal         SettingsTerminalPayload `json:"terminal"`
-	Browser          *SettingsBrowserPayload `json:"browser,omitzero"`
+	IdleReleaseAfter  string                  `json:"idle_release_after,omitempty"`
+	HTTP              SettingsHTTPPayload     `json:"http"`
+	Daemon            SettingsDaemonPayload   `json:"daemon"`
+	Redact            SettingsRedactPayload   `json:"redact"`
+	Terminal          SettingsTerminalPayload `json:"terminal"`
+	NativeAppsEnabled *bool                   `json:"native_apps_enabled,omitzero"`
+	Browser           *SettingsBrowserPayload `json:"browser,omitzero"`
 	// Desktop mirrors the machine-only [desktop] block. Omitted on update to keep the current value.
 	Desktop *SettingsDesktopPayload `json:"desktop,omitzero"`
 	// Timezone mirrors defaults.timezone, the user's IANA zone. Omitted on update to keep the
