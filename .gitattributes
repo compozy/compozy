@@ -10,3 +10,6 @@ internal/config/lucide_icons.gen.txt text eol=lf
 
 # Keep the embedded list of agent looks identical in source builds on every platform.
 internal/config/agent_looks.gen.json text eol=lf
+
+# iOS and Android read these files. Keep the exact bytes.
+infra/app-links/.well-known/* -text

@@ -1,0 +1,26 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.compozy.app.preview",
+      "sha256_cert_fingerprints": [
+        "FC:E8:99:FA:46:2A:CC:F5:D2:D1:F1:DF:E1:8B:33:71:89:DF:AF:10:0D:9E:B3:27:21:C0:62:78:46:79:9D:5D"
+      ]
+    }
+  },
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.compozy.app",
+      "sha256_cert_fingerprints": [
+        "A1:68:F3:5E:9C:04:82:F9:1F:F2:4D:BC:B8:A7:63:E5:1B:7B:0A:B1:97:24:3E:7F:3A:2F:9E:AB:78:34:85:3F"
+      ]
+    }
+  }
+]
