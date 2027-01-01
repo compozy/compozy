@@ -164,12 +164,24 @@ func (m *Manager) finalizeStoppedRecovery(
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 	defer cancel()
 	cleanupErr := m.cancelRecoveredSessionInteractions(cleanupCtx, id, cause)
-	if !operatorStop || !unboundRuntimeWithoutProcess(meta) ||
-		(meta.StopActor != stopActorDaemon && meta.StopActor != stopActorHuman) {
+	_, held := m.restartInputsHeld.Load(id)
+	stoppedDuringBoot := operatorStop && held && sessionMetaStopReason(meta) == store.StopShutdown
+	if stoppedDuringBoot {
+		if err := m.cancelReservedRestart(cleanupCtx, meta); err != nil {
+			return errors.Join(cleanupErr, ErrRecoveryPersistence, err)
+		}
+		meta.StopReason = new(store.StopUserCanceled)
+		meta.StopDetail = "Stopped by user."
+	}
+	// A previous attempt can have saved metadata before the catalog failed.
+	retryCatalog := operatorStop && held && sessionMetaStopReason(meta) == store.StopUserCanceled &&
+		meta.StopActor == stopActorHuman
+	if !stoppedDuringBoot && !retryCatalog && (!operatorStop || !unboundRuntimeWithoutProcess(meta) ||
+		(meta.StopActor != stopActorDaemon && meta.StopActor != stopActorHuman)) {
 		return cleanupErr
 	}
 	var err error
-	if meta.StopActor == stopActorDaemon {
+	if stoppedDuringBoot || meta.StopActor == stopActorDaemon {
 		recordMetadataStop(meta, stopActorHuman)
 		meta.UpdatedAt = m.now().UTC()
 		path := store.SessionMetaFile(filepath.Join(m.homePaths.SessionsDir, id))
@@ -182,7 +194,18 @@ func (m *Manager) finalizeStoppedRecovery(
 		return errors.Join(cleanupErr, fmt.Errorf("%w: persist recovered operator stop for %s: %w",
 			ErrRecoveryPersistence, id, err))
 	}
+	if stoppedDuringBoot || retryCatalog {
+		m.releaseBootReservation(id)
+	}
 	return cleanupErr
+}
+
+func (m *Manager) cancelReservedRestart(ctx context.Context, meta *store.SessionMeta) error {
+	checkpoint, pending, err := m.pendingRestartCheckpoint(ctx, meta)
+	if err != nil || !pending {
+		return err
+	}
+	return m.recordCanceledRestart(ctx, meta, checkpoint)
 }
 
 func (m *Manager) replayRecoveredStopSettlement(

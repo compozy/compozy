@@ -68,12 +68,17 @@ WHERE queued.session_id = sqlc.arg(session_id)
   AND queued.session_generation = (SELECT input_generation FROM sessions WHERE sessions.id = sqlc.arg(session_id))
   AND ((SELECT cutoff FROM prepared_goal) IS NULL
        OR queued.rowid <= (SELECT cutoff FROM prepared_goal)
+       -- The interrupted turn precedes the frozen Goal. Only its own claim can cross the cutoff.
+       OR (queued.owner_kind = 'synthetic'
+           AND json_extract(queued.synthetic_prompt_json, '$.metadata.kind') = 'restart_continuation')
        OR (queued.delivery = 'interrupt_then_prompt' AND queued.origin_class = 'human')
        OR (queued.origin_class = 'human' AND EXISTS (
          SELECT 1 FROM sessions target JOIN sessions root ON root.id = COALESCE(NULLIF(target.root_session_id, ''), target.id)
          JOIN agent_instances i ON i.id = root.instance_id WHERE target.id = queued.session_id AND i.state = 'paused'
        )))
 ORDER BY CASE
+           WHEN queued.owner_kind = 'synthetic'
+             AND json_extract(queued.synthetic_prompt_json, '$.metadata.kind') = 'restart_continuation' THEN -1
            WHEN queued.delivery = 'interrupt_then_prompt' AND queued.origin_class = 'human' THEN 0
            WHEN queued.owner_kind = 'goal' THEN 2
            WHEN (SELECT cutoff FROM prepared_goal) IS NULL
@@ -152,6 +157,8 @@ WHERE queued.session_id = sqlc.arg(session_id)
   AND (((queued.owner_kind IS NULL OR queued.owner_kind = 'synthetic') AND queued.dispatchable = 1)
        OR (owner_kind = 'goal' AND queued.dispatchable = 0 AND queued.fence_kind IS NULL))
 ORDER BY CASE
+           WHEN queued.owner_kind = 'synthetic'
+             AND json_extract(queued.synthetic_prompt_json, '$.metadata.kind') = 'restart_continuation' THEN -1
            WHEN queued.delivery = 'interrupt_then_prompt' AND queued.origin_class = 'human' THEN 0
            WHEN queued.owner_kind = 'goal' THEN 2
            WHEN (SELECT cutoff FROM prepared_goal) IS NULL
@@ -163,8 +170,8 @@ ORDER BY CASE
 LIMIT 1;
 
 -- name: ListDispatchableSessionInputs :many
--- Dispatch-ordered candidates for batching behind an already claimed head; same filter as
--- GetNextDispatchableSessionInput, so the Goal cutoff still bounds the batch.
+-- A restart continuation can cross the Goal cutoff as the head only.
+-- Keep the cutoff for all followers of an already claimed input.
 WITH RECURSIVE budget_ancestry(id, instance_id, parent_session_id, lineage_kind, profile_id) AS (
   SELECT seed.id, seed.instance_id, seed.parent_session_id, seed.lineage_kind, seed.profile_id
   FROM sessions seed WHERE seed.id = sqlc.arg(session_id)
@@ -238,6 +245,8 @@ WHERE queued.session_id = sqlc.arg(session_id)
          JOIN agent_instances i ON i.id = root.instance_id WHERE target.id = queued.session_id AND i.state = 'paused'
        )))
 ORDER BY CASE
+           WHEN queued.owner_kind = 'synthetic'
+             AND json_extract(queued.synthetic_prompt_json, '$.metadata.kind') = 'restart_continuation' THEN -1
            WHEN queued.delivery = 'interrupt_then_prompt' AND queued.origin_class = 'human' THEN 0
            WHEN (SELECT cutoff FROM prepared_goal) IS NULL
              OR queued.rowid <= (SELECT cutoff FROM prepared_goal) THEN 1

@@ -89,6 +89,12 @@ overlaps: RT-daemon-drain-admission; RT-subagent-restart
     Repeat the restart. Confirm that the main receives each eligible wake once.
     The session and daemon suites cover enrollment read counts, failure recovery, and the readiness fence.
 
+16. Deliver a reply, session message, delivery check, subagent result and operator prompt during recovery.
+    Restart again before continuation. Confirm that accepted inputs follow one continuation in queue order.
+    Repeat with a session stop, archive and deletion. Verify that each operation prevents automatic recovery.
+17. Queue input before the last turn finishes during shutdown. Verify that recovery dispatches it without repeating the completed turn.
+    If a newer turn wins, verify `session.restart_skipped` with reason `superseded` and the next prompt's interruption notice.
+
 ## User service installation and restart
 
 Use a disposable Linux user with systemd and a disposable macOS login with launchd.

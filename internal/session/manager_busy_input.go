@@ -116,7 +116,7 @@ func (m *Manager) submitTargetedPrompt(
 			return result, true, err
 		}
 	}
-	if preparation.request.hasPromptAdmissionIdentity() {
+	if m.needsPromptAdmission(&preparation.request) {
 		result, err := m.submitAdmittedPromptByTarget(ctx, preparation)
 		return result, true, err
 	}

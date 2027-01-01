@@ -30,6 +30,11 @@ Queued inputs remain ordered behind the continuation. Restart notices appear in 
 and in `compozy session events`; interrupted sessions retain `stop_reason: "shutdown"` without a
 fabricated provider failure. Confirmed provider crashes retain their failure classification.
 
+During recovery, the session queues accepted prompts and wakes behind the interrupted turn.
+If a turn finishes during shutdown, eligible sessions reopen for queued input without repeating that turn.
+If a newer turn starts first, the daemon records `session.restart_skipped` with reason `superseded`.
+The next prompt tells the agent about the interruption.
+
 Automatic continuation pauses for pending permission or clarification requests, changed runtime
 selection, provider binding, permissions or worktree, maintenance commands, archived sessions, or
 an exhausted retry budget. A completed turn is never continued again. The default limit is three

@@ -322,6 +322,7 @@ type Session struct {
 	providerRoute       compozyconfig.ResolvedAgent
 	acceptedRoute       *store.SessionAcceptedRoute
 	restartBoundary     *store.SessionRestartCheckpoint
+	restartNoticeRead   atomic.Bool
 	earlyStopRetry      store.SessionEarlyStopRetry
 	earlyStopRetryDirty bool
 	quotaWaitTTL        *store.SessionQuotaWaitTTL
@@ -335,8 +336,7 @@ type Session struct {
 	// deriveCommitted marks the irreversible commit of a derived child's registration
 	// transaction; from then on a failed start retains the child instead of sweeping it.
 	deriveCommitted bool
-	// acceptedCommand is the explicit route command of the accepted attempt ("" when the
-	// route inherited its command); in-memory only, so automatic recovery keeps the seat.
+	// acceptedCommand keeps the explicit route command in memory for automatic recovery.
 	acceptedCommand        string
 	acceptedSessionEnv     compozyconfig.SessionEnv
 	agentDef               compozyconfig.AgentDef

@@ -1049,6 +1049,8 @@ WHERE queued.session_id = ?1
   AND queued.status IN (?2, ?3)
   AND queued.session_generation = (SELECT input_generation FROM sessions WHERE sessions.id = ?1)
 ORDER BY CASE
+           WHEN queued.owner_kind = 'synthetic'
+             AND json_extract(queued.synthetic_prompt_json, '$.metadata.kind') = 'restart_continuation' THEN -1
            WHEN queued.delivery = 'interrupt_then_prompt' AND queued.origin_class = 'human' THEN 0
            WHEN queued.owner_kind = 'goal' THEN 2
            WHEN (SELECT cutoff FROM prepared_goal) IS NULL

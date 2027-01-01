@@ -11,6 +11,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/transcript"
 )
 
 // Invariant: a failure retained on an interrupted session blocks restart continuation only when it
@@ -150,6 +151,117 @@ func TestRestartContinuationRetainedFailure(t *testing.T) {
 // Owner: session manager; restart capture and qualification. The ACP boundary is fake; checkpoints and
 // admissions use SQLite.
 func TestRestartContinuationBoundaryDelivery(t *testing.T) {
+	// A missing checkpoint must not turn a shutdown cancellation into a completed turn.
+	for _, tc := range []struct {
+		name, reason            string
+		cancel, pending, repeat bool
+	}{
+		{"Should recover a canceled shutdown turn", string(acp.PromptStopReasonCancelled), false, true, false},
+		{"Should recover a shutdown terminal", "shutdown", false, true, false},
+		{"Should preserve the operator cancellation marker", string(acp.PromptStopReasonCancelled), true, false, false},
+		{"Should preserve a completed turn", "end_turn", false, false, false},
+		{"Should preserve a repeat guard stop", string(acp.PromptStopReasonCancelled), false, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			h := newHarness(t)
+			target := createSession(t, h)
+			t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
+			const turn = "turn-missed-capture"
+			if err := h.manager.recordRestartBoundary(target, promptRequest{turnID: turn}); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.manager.recordEvent(ctx, target, acp.AgentEvent{
+				Type: acp.EventTypeUserMessage, TurnID: turn, Text: "unfinished work", Timestamp: h.manager.now(),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if tc.cancel {
+				h.manager.emitPromptCancelMarker(ctx, target, turn)
+			}
+			if tc.repeat {
+				h.manager.emitTranscriptMarker(ctx, target, turn, transcript.MarkerPromptInterrupted, repeatDetail,
+					map[string]any{transcriptMarkerEvidenceSourceKey: repeatStoppedSource})
+			}
+			if err := h.manager.recordEvent(ctx, target, acp.AgentEvent{
+				Type: acp.EventTypeDone, TurnID: turn, StopReason: tc.reason, Timestamp: h.manager.now(),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.manager.StopWithCause(ctx, target.ID, CauseShutdown, "daemon restart"); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.manager.CaptureRestartInterruptions(
+				ctx,
+				[]*Info{{ID: target.ID, StopReason: store.StopShutdown}},
+			); err != nil {
+				t.Fatal(err)
+			}
+			pending, err := h.manager.HasPendingRestart(ctx, target.ID)
+			if err != nil || pending != tc.pending {
+				t.Fatalf("pending = %t, %v, want %t", pending, err, tc.pending)
+			}
+		})
+	}
+	t.Run("Should report a superseded turn and notify the next provider prompt once", func(t *testing.T) {
+		ctx := t.Context()
+		h := newHarness(t)
+		target := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
+		meta := target.Meta()
+		checkpoint := restartCheckpointFromMeta(&meta, "turn-interrupted")
+		if err := h.manager.appendRestartEvent(
+			ctx,
+			&meta,
+			restartInterruptedEvent,
+			checkpoint,
+			"Interrupted.",
+		); err != nil {
+			t.Fatal(err)
+		}
+		for _, text := range []string{"newer work", "next work", "later work"} {
+			stream, err := h.manager.Prompt(ctx, target.ID, text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			collectEvents(t, stream)
+			if text == "newer work" {
+				if pending, err := h.manager.HasPendingRestart(ctx, target.ID); err != nil || pending {
+					t.Fatalf("pending = %t, %v", pending, err)
+				}
+				rows, err := h.manager.Events(ctx, target.ID, store.EventQuery{Type: restartSkippedEvent, Limit: 2})
+				if err != nil || len(rows) != 1 {
+					t.Fatalf("skip events = %d, %v", len(rows), err)
+				}
+				skipped, err := decodeRestartCheckpoint(rows[0])
+				if err != nil || skipped.Reason != "superseded" {
+					t.Fatalf("reason = %q, %v", skipped.Reason, err)
+				}
+				unrelated := restartCheckpointFromMeta(&meta, "turn-other")
+				unrelated.Reason = restartDisabledReason
+				if err := h.manager.appendRestartEvent(
+					ctx,
+					&meta,
+					restartSkippedEvent,
+					unrelated,
+					"Disabled.",
+				); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		saved := readMeta(t, target.MetaPath())
+		if saved.RestartBoundary == nil || saved.RestartBoundary.NoticeDeliveredFor != checkpoint.TurnID {
+			t.Fatalf("missing durable notice acknowledgement: %+v", saved.RestartBoundary)
+		}
+		calls := managerPromptCalls(h)
+		const notice = "A newer turn started before recovery"
+		if len(calls) != 3 || strings.Contains(calls[0].Message, notice) ||
+			!strings.Contains(calls[1].Message, notice) ||
+			strings.Contains(calls[2].Message, notice) {
+			t.Fatalf("unexpected interruption notice delivery: %+v", calls)
+		}
+	})
 	for _, tc := range []struct {
 		name       string
 		delivery   string

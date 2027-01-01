@@ -39,6 +39,9 @@ func (m *Manager) recordRestartBoundary(active *Session, req promptRequest) erro
 	checkpoint.Delivery, checkpoint.PolicyDigest = string(req.delivery), digest
 	active.mu.Lock()
 	// Prompt setup can still fail. startPromptActivity retires the prior settlement.
+	if active.restartBoundary != nil {
+		checkpoint.NoticeDeliveredFor = active.restartBoundary.NoticeDeliveredFor
+	}
 	active.restartBoundary = store.CloneSessionRestartCheckpoint(&checkpoint)
 	active.mu.Unlock()
 	return m.persistSessionMetadataOnly(active)
@@ -111,6 +114,11 @@ func (m *Manager) appendRestartEvent(
 		return fmt.Errorf("session: persist restart checkpoint: %w", err)
 	}
 	if inserted {
+		if eventType == restartSkippedEvent && checkpoint.Reason == restartSupersededReason {
+			if active, ok := m.Get(meta.ID); ok {
+				active.restartNoticeRead.Store(false)
+			}
+		}
 		m.publishSessionEventByID(ctx, meta.ID, persisted)
 	}
 	return nil
@@ -163,6 +171,9 @@ func decodeRestartCheckpoint(event store.SessionEvent) (store.SessionRestartChec
 	if checkpoint.TurnID == "" || checkpoint.TurnID != event.TurnID {
 		return store.SessionRestartCheckpoint{}, fmt.Errorf("session: restart checkpoint turn mismatch")
 	}
+	if checkpoint.InterruptedAt.IsZero() && event.Type == restartInterruptedEvent {
+		checkpoint.InterruptedAt = event.Timestamp
+	}
 	return checkpoint, nil
 }
 
@@ -202,10 +213,24 @@ func (m *Manager) latestRestartBoundary(
 	return checkpoint, true, nil
 }
 
-func (m *Manager) restartTurnTerminal(ctx context.Context, id, turnID string) (bool, error) {
-	rows, err := m.Events(ctx, id, store.EventQuery{TurnID: turnID,
+func (m *Manager) restartTurnTerminal(ctx context.Context, meta *store.SessionMeta, turnID string) (bool, error) {
+	rows, err := m.Events(ctx, meta.ID, store.EventQuery{TurnID: turnID,
 		Types: []string{acp.EventTypeDone, acp.EventTypeError}, Limit: 1})
-	return len(rows) > 0, err
+	if err != nil || len(rows) == 0 || rows[0].Type != acp.EventTypeDone ||
+		sessionMetaStopReason(meta) != store.StopShutdown {
+		return len(rows) > 0, err
+	}
+	event, err := transcript.UnmarshalAgentEvent(rows[0].Content)
+	if err != nil || !restartShutdownTerminal(event) {
+		return true, err
+	}
+	return m.restartTurnCanceled(ctx, meta.ID, turnID)
+}
+
+func restartShutdownTerminal(event acp.AgentEvent) bool {
+	return event.PromptStopReason == acp.PromptStopReasonCancelled ||
+		event.StopReason == string(acp.PromptStopReasonCancelled) ||
+		event.StopReason == string(store.StopShutdown)
 }
 
 func (m *Manager) restartEventExists(ctx context.Context, id, turnID, eventType string) (bool, error) {
@@ -214,7 +239,7 @@ func (m *Manager) restartEventExists(ctx context.Context, id, turnID, eventType 
 }
 
 // An instance continuation can be admitted to the queue before a second shutdown.
-// Only the selector can dispatch it. A skipped interruption still requires review.
+// Only the selector can dispatch it. A completed turn needs no operator review.
 func (m *Manager) restartInterruptionHold(
 	ctx context.Context, meta *store.SessionMeta,
 ) (blocked, needsReview bool, err error) {
@@ -226,9 +251,14 @@ func (m *Manager) restartInterruptionHold(
 	if err != nil || !interrupted {
 		return false, false, err
 	}
-	skipped, err := m.restartEventExists(ctx, meta.ID, turnID, restartSkippedEvent)
-	if err != nil || skipped {
-		return true, skipped, err
+	skips, err := m.Events(ctx, meta.ID, store.EventQuery{ID: restartEventID(turnID, restartSkippedEvent), Limit: 1})
+	if err != nil {
+		return true, false, err
+	}
+	if len(skips) != 0 {
+		checkpoint, err := decodeRestartCheckpoint(skips[0])
+		blocked := checkpoint.Reason != restartTurnCompletedReason
+		return blocked, blocked, err
 	}
 	resumed, err := m.restartEventExists(ctx, meta.ID, turnID, restartResumedEvent)
 	if err != nil || !resumed {
@@ -254,7 +284,13 @@ func (m *Manager) restartTurnCanceled(ctx context.Context, id, turnID string) (b
 			if event.Title == transcript.MarkerPromptCancel {
 				return true, nil
 			}
+			if event.Title == transcript.MarkerPromptInterrupted {
+				marker, ok := transcript.ParseMarker(event.Raw)
+				if ok && marker.Evidence[transcriptMarkerEvidenceSourceKey] == repeatStoppedSource {
+					return true, nil
+				}
+			}
 		}
-		before = rows[len(rows)-1].Sequence
+		before = rows[0].Sequence
 	}
 }

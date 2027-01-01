@@ -79,12 +79,17 @@ WHERE queued.session_id = ?1
   AND queued.session_generation = (SELECT input_generation FROM sessions WHERE sessions.id = ?1)
   AND ((SELECT cutoff FROM prepared_goal) IS NULL
        OR queued.rowid <= (SELECT cutoff FROM prepared_goal)
+       -- The interrupted turn precedes the frozen Goal. Only its own claim can cross the cutoff.
+       OR (queued.owner_kind = 'synthetic'
+           AND json_extract(queued.synthetic_prompt_json, '$.metadata.kind') = 'restart_continuation')
        OR (queued.delivery = 'interrupt_then_prompt' AND queued.origin_class = 'human')
        OR (queued.origin_class = 'human' AND EXISTS (
          SELECT 1 FROM sessions target JOIN sessions root ON root.id = COALESCE(NULLIF(target.root_session_id, ''), target.id)
          JOIN agent_instances i ON i.id = root.instance_id WHERE target.id = queued.session_id AND i.state = 'paused'
        )))
 ORDER BY CASE
+           WHEN queued.owner_kind = 'synthetic'
+             AND json_extract(queued.synthetic_prompt_json, '$.metadata.kind') = 'restart_continuation' THEN -1
            WHEN queued.delivery = 'interrupt_then_prompt' AND queued.origin_class = 'human' THEN 0
            WHEN queued.owner_kind = 'goal' THEN 2
            WHEN (SELECT cutoff FROM prepared_goal) IS NULL
@@ -260,6 +265,8 @@ WHERE queued.session_id = ?1
          JOIN agent_instances i ON i.id = root.instance_id WHERE target.id = queued.session_id AND i.state = 'paused'
        )))
 ORDER BY CASE
+           WHEN queued.owner_kind = 'synthetic'
+             AND json_extract(queued.synthetic_prompt_json, '$.metadata.kind') = 'restart_continuation' THEN -1
            WHEN queued.delivery = 'interrupt_then_prompt' AND queued.origin_class = 'human' THEN 0
            WHEN (SELECT cutoff FROM prepared_goal) IS NULL
              OR queued.rowid <= (SELECT cutoff FROM prepared_goal) THEN 1
@@ -276,8 +283,8 @@ type ListDispatchableSessionInputsParams struct {
 	Month     string `json:"month"`
 }
 
-// Dispatch-ordered candidates for batching behind an already claimed head; same filter as
-// GetNextDispatchableSessionInput, so the Goal cutoff still bounds the batch.
+// A restart continuation can cross the Goal cutoff as the head only.
+// Keep the cutoff for all followers of an already claimed input.
 func (q *Queries) ListDispatchableSessionInputs(ctx context.Context, arg ListDispatchableSessionInputsParams) ([]SessionInputQueue, error) {
 	rows, err := q.db.QueryContext(ctx, listDispatchableSessionInputs, arg.SessionID, arg.RowLimit, arg.Month)
 	if err != nil {
@@ -440,6 +447,8 @@ WHERE queued.session_id = ?1
   AND (((queued.owner_kind IS NULL OR queued.owner_kind = 'synthetic') AND queued.dispatchable = 1)
        OR (owner_kind = 'goal' AND queued.dispatchable = 0 AND queued.fence_kind IS NULL))
 ORDER BY CASE
+           WHEN queued.owner_kind = 'synthetic'
+             AND json_extract(queued.synthetic_prompt_json, '$.metadata.kind') = 'restart_continuation' THEN -1
            WHEN queued.delivery = 'interrupt_then_prompt' AND queued.origin_class = 'human' THEN 0
            WHEN queued.owner_kind = 'goal' THEN 2
            WHEN (SELECT cutoff FROM prepared_goal) IS NULL
