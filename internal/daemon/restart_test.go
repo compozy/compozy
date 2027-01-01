@@ -1034,13 +1034,40 @@ func TestRelaunchHelperReleaseConditionsMetBranches(t *testing.T) {
 		helper.inspectProcess = func(int) (procutil.ScannedProcess, error) {
 			return procutil.ScannedProcess{StartedAt: op.OldStartedAt}, nil
 		}
-		if released, err := helper.releaseConditionsMet(op); err != nil || released {
+		if released, err := helper.releaseConditionsMet(t.Context(), op); err != nil || released {
 			t.Fatalf("live owner released=%t, err=%v", released, err)
 		}
 		helper.inspectProcess = func(int) (procutil.ScannedProcess, error) {
 			return procutil.ScannedProcess{StartedAt: op.OldStartedAt.Add(time.Hour)}, nil
 		}
-		if released, err := helper.releaseConditionsMet(op); err != nil || !released {
+		socket, err := os.Lstat(op.OldSocketPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lock, err := AcquireLock(paths.DaemonLock, os.Getpid())
+		if err != nil {
+			t.Fatal(err)
+		}
+		released, probeErr := helper.releaseConditionsMet(t.Context(), op)
+		if err := lock.Release(); err != nil {
+			t.Fatal(err)
+		}
+		if probeErr != nil || released {
+			t.Fatalf("occupied lock released=%t, err=%v", released, probeErr)
+		}
+		canceled, cancel := context.WithCancel(t.Context())
+		cancel()
+		if released, err := helper.releaseConditionsMet(canceled, op); released || !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled release=%t, err=%v", released, err)
+		}
+		if current, err := os.Lstat(op.OldSocketPath); err != nil || !os.SameFile(socket, current) {
+			t.Fatalf("socket changed before release: %v", err)
+		}
+		current, err := ReadInfo(paths.DaemonInfo)
+		if err != nil || op.hasFreshDaemonInfo(current) || current.Socket != op.OldSocketPath {
+			t.Fatalf("discovery changed before release: %+v, %v", current, err)
+		}
+		if released, err := helper.releaseConditionsMet(t.Context(), op); err != nil || !released {
 			t.Fatalf("stale owner released=%t, err=%v", released, err)
 		}
 		for _, path := range []string{op.OldSocketPath, paths.DaemonInfo} {
@@ -1062,7 +1089,7 @@ func TestRelaunchHelperReleaseConditionsMetBranches(t *testing.T) {
 		helper := newRelaunchHelper(&RelaunchHelperConfig{HomePaths: homePaths})
 		helper.processAlive = func(int) bool { return false }
 
-		released, err := helper.releaseConditionsMet(operation)
+		released, err := helper.releaseConditionsMet(t.Context(), operation)
 		if err != nil {
 			t.Fatalf("releaseConditionsMet() error = %v", err)
 		}
@@ -1086,7 +1113,7 @@ func TestRelaunchHelperReleaseConditionsMetBranches(t *testing.T) {
 			t.Fatalf("WriteInfo() error = %v", err)
 		}
 
-		released, err := helper.releaseConditionsMet(baseOperation)
+		released, err := helper.releaseConditionsMet(t.Context(), baseOperation)
 		if err != nil {
 			t.Fatalf("releaseConditionsMet() error = %v", err)
 		}
@@ -1105,7 +1132,7 @@ func TestRelaunchHelperReleaseConditionsMetBranches(t *testing.T) {
 			return nil, errAlreadyRunning{pid: 5151}
 		}
 
-		released, err := helper.releaseConditionsMet(baseOperation)
+		released, err := helper.releaseConditionsMet(t.Context(), baseOperation)
 		if err != nil {
 			t.Fatalf("releaseConditionsMet() error = %v", err)
 		}
@@ -1129,7 +1156,7 @@ func TestRelaunchHelperReleaseConditionsMetBranches(t *testing.T) {
 			}, nil
 		}
 
-		released, err := helper.releaseConditionsMet(baseOperation)
+		released, err := helper.releaseConditionsMet(t.Context(), baseOperation)
 		if err == nil || !strings.Contains(err.Error(), "lock release probe failed") {
 			t.Fatalf("releaseConditionsMet() error = %v, want release probe failure", err)
 		}
@@ -1148,7 +1175,7 @@ func TestRelaunchHelperReleaseConditionsMetBranches(t *testing.T) {
 			return nil, errors.New("probe blew up")
 		}
 
-		released, err := helper.releaseConditionsMet(baseOperation)
+		released, err := helper.releaseConditionsMet(t.Context(), baseOperation)
 		if err == nil || !strings.Contains(err.Error(), "probe blew up") {
 			t.Fatalf("releaseConditionsMet() error = %v, want probe failure", err)
 		}

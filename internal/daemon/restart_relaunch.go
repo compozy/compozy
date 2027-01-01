@@ -196,7 +196,7 @@ func (h *relaunchHelper) waitForRelease(
 			return current, nil
 		}
 
-		released, err := h.releaseConditionsMet(current)
+		released, err := h.releaseConditionsMet(waitCtx, current)
 		if err != nil {
 			return RestartOperation{}, err
 		}
@@ -212,7 +212,7 @@ func (h *relaunchHelper) waitForRelease(
 	}
 }
 
-func (h *relaunchHelper) releaseConditionsMet(operation RestartOperation) (bool, error) {
+func (h *relaunchHelper) releaseConditionsMet(ctx context.Context, operation RestartOperation) (bool, error) {
 	if h.processAlive(operation.OldPID) {
 		process, err := h.inspectProcess(operation.OldPID)
 		if err != nil && !errors.Is(err, procutil.ErrProcessIdentityGone) {
@@ -226,7 +226,7 @@ func (h *relaunchHelper) releaseConditionsMet(operation RestartOperation) (bool,
 	lock, err := h.acquireLock(h.cfg.HomePaths.DaemonLock, os.Getpid())
 	switch {
 	case err == nil:
-		released, cleanupErr := h.removeOldDiscovery(operation)
+		released, cleanupErr := h.removeOldDiscovery(ctx, operation)
 		if releaseErr := lock.Release(); releaseErr != nil {
 			return false, errors.Join(
 				cleanupErr,
@@ -242,7 +242,7 @@ func (h *relaunchHelper) releaseConditionsMet(operation RestartOperation) (bool,
 }
 
 // The singleton lock protects both checks and removal from a concurrent replacement.
-func (h *relaunchHelper) removeOldDiscovery(operation RestartOperation) (bool, error) {
+func (h *relaunchHelper) removeOldDiscovery(ctx context.Context, operation RestartOperation) (bool, error) {
 	path := h.cfg.HomePaths.DaemonInfo
 	info, err := h.readInfo(path)
 	switch {
@@ -254,6 +254,9 @@ func (h *relaunchHelper) removeOldDiscovery(operation RestartOperation) (bool, e
 		return false, err
 	}
 	socket, err := os.Lstat(operation.OldSocketPath)
+	if canceled := ctx.Err(); canceled != nil {
+		return false, fmt.Errorf("daemon: cancel stale discovery cleanup: %w", canceled)
+	}
 	if err == nil {
 		if socket.Mode()&os.ModeSocket == 0 {
 			return false, nil
@@ -262,7 +265,7 @@ func (h *relaunchHelper) removeOldDiscovery(operation RestartOperation) (bool, e
 			return false, err
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return false, err
+		return false, fmt.Errorf("daemon: inspect old socket %q: %w", operation.OldSocketPath, err)
 	}
 	if err := RemoveInfo(path); err != nil {
 		return false, err
