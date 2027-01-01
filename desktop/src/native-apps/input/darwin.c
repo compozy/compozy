@@ -12,9 +12,12 @@ static CGEventRef observe(CGEventTapProxy proxy, CGEventType type,
   // Hardware enters through the HID state. Posted events carry the sender PID.
   int64_t pid = CGEventGetIntegerValueField(event, kCGEventSourceUnixProcessID);
   int64_t state = CGEventGetIntegerValueField(event, kCGEventSourceStateID);
+  // Quartz gives each private source a unique ID after creation.
+  bool private_state = state != kCGEventSourceStateHIDSystemState &&
+                       state != kCGEventSourceStateCombinedSessionState;
   report_input(type == kCGEventKeyDown || type == kCGEventKeyUp ||
                    type == kCGEventFlagsChanged,
-               pid > 0 || state == kCGEventSourceStatePrivate);
+               pid > 0 || private_state);
   return event;
 }
 

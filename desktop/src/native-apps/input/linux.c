@@ -49,7 +49,7 @@ int watch_input(void) {
   XIDeviceInfo *list = XIQueryDevice(display, XIAllDevices, &count);
   if (!list)
     return 2;
-  // X11 device IDs are 16-bit. Ignore unknown devices only by failing closed.
+  // Treat an unknown source as physical so that it stops the action.
   static bool synthetic[65536];
   for (int i = 0; i < count; i++) {
     int id = list[i].deviceid;

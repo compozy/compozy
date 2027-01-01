@@ -38,7 +38,10 @@ function live(): Promise<void> {
   return new Promise((resolve, reject) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let injector: ReturnType<typeof spawn> | undefined;
+    let finished = false;
     function finish(reason?: string) {
+      if (finished) return;
+      finished = true;
       clearTimeout(timer);
       stop();
       injector?.kill();
@@ -63,6 +66,7 @@ function live(): Promise<void> {
         timer = setTimeout(() => finish("injection_timeout"), 30_000);
         injector.once("error", () => finish("injection_failed"));
         injector.once("exit", code => {
+          if (finished) return;
           clearTimeout(timer);
           injector = undefined;
           if (code !== 0) finish("injection_failed");
