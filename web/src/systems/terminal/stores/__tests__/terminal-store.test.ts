@@ -62,6 +62,21 @@ describe("terminal pane state", () => {
   });
 });
 
+describe("terminal runs", () => {
+  it("Should start a new run with an empty pane, and keep the pane of the same run", () => {
+    const store = openStore(WORK_KEY, DEV_SERVER);
+    store.trigger.exited({
+      terminalId: DEV_SERVER,
+      exit: { cause: "signaled", code: null, signal: "TERM" },
+    });
+    store.trigger.paneOpened({ terminalId: DEV_SERVER, run: 1 });
+    expect(paneOf(store.getSnapshot().context, DEV_SERVER).exit).not.toBeNull();
+
+    store.trigger.paneOpened({ terminalId: DEV_SERVER, run: 2 });
+    expect(paneOf(store.getSnapshot().context, DEV_SERVER)).toMatchObject({ run: 2, exit: null });
+  });
+});
+
 describe("terminal profile rebinding", () => {
   it("Should drop the previous profile's panes", () => {
     const store = openStore(WORK_KEY, DEV_SERVER);

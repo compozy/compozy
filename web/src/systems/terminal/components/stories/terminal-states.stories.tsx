@@ -14,6 +14,8 @@ import {
   AGENT_SUDO_TERMINAL,
   DETECTED_PASSWORD_REQUEST,
   DEV_SERVER_TERMINAL,
+  endedByRestart,
+  startedAgain,
   TERMINAL_FIXTURE_PROFILE,
   TERMINAL_FIXTURE_VIEWER,
 } from "../../mocks/terminal-fixtures";
@@ -34,6 +36,14 @@ const COLS = 104;
 /** A shell keeps the padding, a full-screen program takes the whole ground. */
 const SHELL_ROWS = 28;
 const FULL_ROWS = 30;
+/** The room under the earlier output of a command that runs again. */
+const SPLIT_ROWS = 16;
+const NEW_TEST_RUN = [
+  "~/dev/storefront $ go test ./...",
+  "ok      storefront/internal/cart        4.102s",
+  "ok      storefront/internal/catalog     11.377s",
+  "",
+].join("\r\n");
 
 const ACTIONS: TerminalWindowAppProps["actions"] = {
   onOpenTerminal: fn(),
@@ -168,6 +178,7 @@ type Story = StoryObj<typeof meta>;
 // Module scope: a factory with a new identity on each render attaches again.
 const SOCKETS = {
   tests: screenSocket(TEST_RUN_SCREEN),
+  again: screenSocket(NEW_TEST_RUN, SPLIT_ROWS),
   devServer: screenSocket(DEV_SERVER_SCREEN),
   diff: screenSocket(GIT_DIFF_SCREEN),
   scrollback: screenSocket(Array.from({ length: 6 }, () => TEST_RUN_SCREEN).join("\r\n")),
@@ -236,6 +247,86 @@ export const StoppedBySignal: Story = {
   args: {
     terminal: ended("term-story-stopped", { cause: "signaled", signal: "TERM" }),
     socketFactory: SOCKETS.devServer,
+  },
+};
+
+const SAVED_TEST_RUN = [
+  "ok      storefront/internal/cart        4.218s",
+  "ok      storefront/internal/catalog     11.904s",
+  "ok      storefront/internal/checkout    38.112s",
+  "--- FAIL: TestShippingQuote/express (0.03s)",
+  "    quote_test.go:88: got 2490, want 2390",
+  "FAIL",
+  "FAIL    storefront/internal/shipping    6.377s",
+  "ok      storefront/internal/search      52.640s",
+].join("\n");
+const SAVED_LONG_RUN = [
+  ...Array.from({ length: 40 }, (_, index) => {
+    const name = `storefront/internal/package-${String(index + 1).padStart(2, "0")}`;
+    return `ok      ${name}      ${(2.1 + index * 1.37).toFixed(3)}s`;
+  }),
+  SAVED_TEST_RUN,
+].join("\n");
+const SAVED_SHELL = [
+  "~/dev/storefront $ git status --short",
+  " M internal/cart/summary.go",
+  "~/dev/storefront $",
+].join("\n");
+
+/** A restart ended the command. Its saved output is text, without a cursor. */
+export const EndedByRestart: Story = {
+  parameters: endedScreen(SAVED_TEST_RUN),
+  args: { terminal: endedByRestart(), owner: OWNER },
+};
+
+/** The daemon kept only the end of a long output. */
+export const EndedClippedOutput: Story = {
+  parameters: endedScreen(SAVED_LONG_RUN),
+  args: { terminal: endedByRestart({ clipped: true }), owner: OWNER },
+};
+
+export const EndedByCrash: Story = {
+  args: {
+    terminal: endedByRestart({ reason: "daemon_crashed", output: "not_saved" }),
+    owner: OWNER,
+  },
+};
+
+export const EndedSavingOff: Story = {
+  args: { terminal: endedByRestart({ output: "off" }), owner: OWNER },
+};
+
+/** A shell has no command to run again, so the action opens a new shell in its folder. */
+export const EndedShell: Story = {
+  parameters: endedScreen(SAVED_SHELL),
+  args: { terminal: endedByRestart({ command: "" }, { title: "zsh", owner: undefined }) },
+};
+
+/** The record never holds a secret, so the command cannot repeat. */
+export const EndedCommandWithSecret: Story = {
+  parameters: endedScreen("> Ready! You are using Stripe API Version 2026-11-18"),
+  args: {
+    terminal: endedByRestart(
+      {
+        command: "stripe listen --api-key •••••••",
+        can_run_again: false,
+        not_runnable_reason: "secret",
+      },
+      { title: "stripe listen" }
+    ),
+    owner: OWNER,
+  },
+};
+
+/** The earlier output stays over the new run until that run ends. */
+export const RunningAgain: Story = {
+  parameters: endedScreen(SAVED_TEST_RUN),
+  args: {
+    terminal: startedAgain(endedByRestart(), {
+      foreground: { command: "go", started_at: "2026-08-25T13:03:02Z" },
+    }),
+    owner: OWNER,
+    socketFactory: SOCKETS.again,
   },
 };
 
