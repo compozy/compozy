@@ -57,6 +57,7 @@ func udsCoreHandlerConfig(cfg *handlerConfig) *core.BaseHandlerConfig {
 		Worktrees:                    cfg.worktrees,
 		WorkspaceAccess:              cfg.workspaceAccess,
 		Onboarding:                   cfg.onboarding,
+		AgentImports:                 cfg.agentImports,
 		FirstTasks:                   cfg.firstTasks,
 		AgentCatalog:                 cfg.agentCatalog,
 		AgentDefinitionSync:          cfg.agentSync,

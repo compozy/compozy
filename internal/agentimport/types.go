@@ -12,7 +12,7 @@ import (
 var (
 	ErrInvalid     = errors.New("invalid_request")
 	ErrChanged     = errors.New("import_changed")
-	ErrConflict    = errors.New("conflict")
+	ErrConflict    = errors.New("agent_import_conflict")
 	ErrUnavailable = errors.New("service_unavailable")
 	ErrExpired     = errors.New("not_found")
 )

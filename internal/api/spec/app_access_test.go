@@ -657,6 +657,7 @@ func TestAppAccessPolicy(t *testing.T) {
 			"getMarketplaceCatalogEntry",
 			"getObserveOverview",
 			"getOnboardingStatus",
+			"listAgentImportSources", "planAgentImport", "applyAgentImport",
 			"listFirstTasks", "startFirstTask", "getFirstTaskRun", "cancelFirstTaskRun", "suggestFirstTaskRoutine",
 			"getPendingToolApproval",
 			"listPendingToolApprovals",

@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentimport"
 	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/firsttask"
 
@@ -35,6 +36,7 @@ import (
 
 // RuntimeDeps captures the composition-root dependencies available to server factories.
 type RuntimeDeps struct {
+	AgentImports        *agentimport.Service
 	FirstTasks          *firsttask.Service
 	AgentInstances      *core.AgentInstanceAPI
 	Subagents           session.SubagentService

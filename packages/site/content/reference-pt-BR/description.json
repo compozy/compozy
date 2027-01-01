@@ -1,4 +1,10 @@
 {
+    "Agent import plan ID": "ID do plano de importação do agente",
+    "Invalid import selection": "Seleção de importação inválida",
+    "Only a person can import agents": "Só uma pessoa pode importar agentes",
+    "Unknown source or expired plan": "Origem desconhecida ou plano expirado",
+    "Agent name in use or source changed": "O nome do agente já está em uso ou a origem mudou",
+    "Agent import unavailable": "Importação de agente indisponível",
     "Project declaration ID": "ID da declaração do projeto",
     "Invalid declaration request": "Solicitação de declaração inválida",
     "Project or declaration not found": "Projeto ou declaração não encontrado",
