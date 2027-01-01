@@ -15,7 +15,7 @@ codesign --verify --strict --verbose=2 "${target}/input-detector"
 codesign --verify --deep --strict --verbose=2 "${target}/CuaDriver.app"
 codesign --display --entitlements - --xml "${target}/CuaDriver.app" |
   python3 -c 'import plistlib,sys
-if plistlib.load(sys.stdin.buffer).get("com.apple.security.automation.apple-events") is not True:
+if plistlib.loads(sys.stdin.buffer.read()).get("com.apple.security.automation.apple-events") is not True:
     sys.exit("missing_apple_events_entitlement")'
 codesign --verify --deep --strict --verbose=2 "${app}"
 xcrun stapler validate "${app}"
