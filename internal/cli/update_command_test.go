@@ -1585,6 +1585,21 @@ func TestFencedUpdateCommand(t *testing.T) {
 	}
 }
 
+func scheduledAppDeps(t *testing.T, server *httptest.Server) commandDeps {
+	t.Helper()
+	deps := newTestDeps(t, testDaemonHTTPClient(t, server))
+	deps.newUpdateManager = func(compozyconfig.HomePaths) (updateManager, error) {
+		return stubUpdateManager{
+			checkAllFn: func(context.Context, compozyupdate.CheckOptions) (compozyupdate.MultiState, *compozyupdate.Release, error) {
+				return compozyupdate.MultiState{
+					App: &compozyupdate.AppTrackState{Status: compozyupdate.StatusAvailable},
+				}, nil, nil
+			},
+		}, nil
+	}
+	return deps
+}
+
 func TestWhenIdleCommandContract(t *testing.T) {
 	t.Parallel()
 	t.Run("Should reject conflicting idle options before any request (UT-045)", func(t *testing.T) {
@@ -1613,16 +1628,9 @@ func TestWhenIdleCommandContract(t *testing.T) {
 			http.NotFound(w, r)
 		}))
 		t.Cleanup(server.Close)
-		client := testDaemonHTTPClient(t, server)
-		for _, action := range []string{"restart", "update"} {
-			cmd := newDaemonRestartCommand(newTestDeps(t, &stubClient{}))
-			cmd.SetContext(t.Context())
-			err := createSchedule(
-				cmd,
-				client,
-				contract.ScheduleRestartRequest{Action: contract.ScheduledRestartAction(action)},
-				false,
-			)
+		deps := scheduledAppDeps(t, server)
+		for _, args := range [][]string{{"daemon", "restart", "--when-idle"}, {"update", "--when-idle"}} {
+			_, _, err := executeRootCommand(t, deps, args...)
 			if err == nil || !strings.Contains(err.Error(), "when_idle_unsupported") {
 				t.Fatalf("old daemon = %v", err)
 			}

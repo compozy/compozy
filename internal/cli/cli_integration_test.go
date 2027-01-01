@@ -4097,6 +4097,13 @@ func TestRestartCLIIntegration(t *testing.T) {
 				writeRemoteCLIJSON(w, http.StatusOK, contract.ScheduledRestartResponse{})
 				return
 			case r.Method == http.MethodPost && r.URL.Path == contract.ScheduledRestartsPath:
+				var request contract.ScheduleRestartRequest
+				if err := json.NewDecoder(r.Body).Decode(&request); err != nil ||
+					request.Action != "update" || !reflect.DeepEqual(request.Targets, row.Targets) {
+					t.Errorf("scheduled request = %+v, error = %v", request, err)
+					http.Error(w, "invalid request", http.StatusBadRequest)
+					return
+				}
 				writes.Add(1)
 				writeRemoteCLIJSON(w, http.StatusAccepted, contract.ScheduledRestartResponse{ScheduledRestart: &row})
 				return
@@ -4117,20 +4124,23 @@ func TestRestartCLIIntegration(t *testing.T) {
 			}
 		}))
 		t.Cleanup(server.Close)
-		cmd := newDaemonRestartCommand(newTestDeps(t, &stubClient{}))
+		cmd := newRootCommand(scheduledAppDeps(t, server))
+		cmd.SetArgs([]string{"update", "--when-idle", "--wait", "-o", "json"})
 		ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 		defer cancel()
-		cmd.SetContext(ctx)
 		var out bytes.Buffer
 		cmd.SetOut(&out)
-		err := createSchedule(
-			cmd,
-			testDaemonHTTPClient(t, server),
-			contract.ScheduleRestartRequest{Action: "update", Targets: []contract.SettingsUpdateTarget{"app"}},
-			true,
-		)
-		if err != nil || reads.Load() != 3 || writes.Load() != 1 || !strings.Contains(out.String(), "srs-update") {
+		err := cmd.ExecuteContext(ctx)
+		if err != nil || reads.Load() != 3 || writes.Load() != 1 {
 			t.Fatalf("wait = %q, reads %d, posts %d, error %v", out.String(), reads.Load(), writes.Load(), err)
+		}
+		var result contract.ScheduledRestartResponse
+		if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		if row := result.ScheduledRestart; row == nil || row.ID != "srs-update" || row.State != "applied" ||
+			row.OperationID != "operation-a" {
+			t.Fatalf("final schedule = %+v", row)
 		}
 	})
 }
