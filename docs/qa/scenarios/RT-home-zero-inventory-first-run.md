@@ -49,6 +49,11 @@ by definition a first-run surface and New User is the persona that owns first-ru
 12. Add a tracked note after byte 4,096 in a nested file. Confirm its line number in the result.
 13. Add 24 more files with notes. Check that the preview and result report 24 of 25 files.
 14. Try each first-task route with agent credentials. Expect refusal. Confirm that another profile cannot retrieve a result.
+15. Run `compozy first-task list --workspace @user` without a registered project. Expect six text tasks.
+16. Submit `project-overview` with `workspace: "@user"`. Expect `invalid_first_task` and zero provider calls.
+17. Run `compozy first-task run text-to-summary --workspace @user`. Check the empty private folder and zero file reads.
+18. Repeat the same key. Check the same run ID, an empty `workspace_id` and no new project.
+19. Repeat cancellation and restart in User scope. Check that the original key still identifies the interrupted run.
 
 **Cycle notes — taxonomy sweep (branch cycle 2026-08-20, normie-friendly UI foundation pass).**
 

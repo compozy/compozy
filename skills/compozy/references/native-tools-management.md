@@ -215,3 +215,9 @@ Live sessions, delegated executions and admissions with no session are refused; 
 session/Loop/Task stop surface first. CLI: `compozy automation runs cancel <id> -o json`.
 HTTP/UDS: `POST /api/automation/runs/{id}/cancel`, returning the existing `{run: ...}` DTO;
 live or concurrent execution conflicts return 409. No separate finish operation is needed.
+
+## First tasks without a project
+
+Only the operator can run `compozy first-task list --workspace @user`. User scope offers only pasted text tasks.
+Use the same selector for `run`, `show`, `cancel` and `routine`. The run returns an empty `workspace_id`.
+The provider starts in an empty private folder and cannot read files. A global routine requests fresh text each time.

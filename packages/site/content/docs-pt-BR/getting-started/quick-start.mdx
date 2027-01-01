@@ -68,7 +68,18 @@ A visão geral e os próximos passos usam o início de cada arquivo.
 `project-open-notes` busca `TODO` e `FIXME` nos arquivos elegíveis do projeto local.
 A tarefa envia trechos numerados somente após a confirmação. A prévia e o resultado mostram o total quando mais de 24 arquivos contêm notas.
 Sem notas, a tarefa não inicia.
-Na pasta pessoal ou sem arquivos elegíveis, escolha uma tarefa de texto como `text-to-summary`.
+
+Use `--workspace @user` para começar sem um projeto. O escopo do usuário mostra apenas tarefas que usam texto colado.
+
+```bash
+compozy first-task list --workspace @user
+compozy first-task run text-to-summary --workspace @user
+compozy first-task show <run-id> --workspace @user
+```
+
+A execução começa em uma pasta privada vazia. Use o mesmo escopo para `show`, `cancel` e `routine`.
+Uma rotina do usuário vale para o perfil e solicita um novo texto a cada execução.
+
 Cole até 20.000 caracteres. Tarefas de texto não podem ler arquivos.
 O CompozyOS salva o resultado, que pode citar a entrada. Ele não salva o texto colado separadamente.
 

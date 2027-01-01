@@ -24,7 +24,7 @@
     "Show the first task result": "Mostrar o resultado da primeira tarefa",
     "Cancel a first task": "Cancelar uma primeira tarefa",
     "Suggest a routine from a completed first task": "Sugerir uma rotina com base em uma primeira tarefa concluída",
-    "Project name or ID for the first task": "Nome ou ID do projeto da primeira tarefa",
+    "Project name, project ID or @user for pasted text": "Nome do projeto, ID do projeto ou @user para texto colado",
     "Provider for the first task": "Provedor da primeira tarefa",
     "Confirm the preview and provider credit use": "Confirmar a prévia e o uso de créditos do provedor",
     "Repeat a request with the same key": "Repetir uma solicitação com a mesma chave",

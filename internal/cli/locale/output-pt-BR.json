@@ -15,7 +15,7 @@
     "Only the operator can change desktop app access or stop input.": "Só o operador pode alterar o acesso a apps ou interromper as ações.",
     "read_only_unsupported. Select another configured provider with --provider.": "read_only_unsupported. Selecione outro provedor configurado com --provider.",
     "Only a person can use first tasks.": "Somente uma pessoa pode executar as primeiras tarefas.",
-    "Specify the project with --workspace.": "Informe o projeto com --workspace.",
+    "Use --workspace with a project or @user.": "Use --workspace com um projeto ou @user.",
     "First tasks are unavailable.": "As primeiras tarefas estão indisponíveis.",
     "Review the preview and confirm with --yes.": "Revise a prévia e confirme com --yes.",
     "Run this task? [y/N] ": "Executar esta tarefa? [s/N] ",
