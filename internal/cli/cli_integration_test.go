@@ -4182,7 +4182,7 @@ func TestRestartCLIIntegration(t *testing.T) {
 				return
 			}
 			writeRemoteCLIJSON(w, http.StatusOK, contract.RestartReport{
-				RestartSummary: contract.RestartSummary{ID: "rst-test", Counts: contract.RestartCounts{NeedsYou: 2}},
+				ID: "rst-test", Counts: contract.RestartCounts{NeedsYou: 2},
 				Items: []contract.RestartReportItem{
 					{ID: "turn-test", Outcome: "needs_you", Label: "Payments"},
 				},
