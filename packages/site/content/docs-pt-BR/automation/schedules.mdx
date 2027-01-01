@@ -70,6 +70,43 @@ Cada job na lista e o job individual retornado por `get` incluem a execução ma
 | `fire_limit`                 | Não                      | Os padrões são `max = 12` e `window = "1h"`, salvo se o padrão de automação mudar.                                                                                                                                              |
 | `failure_limit`              | Não                      | Falhas seguidas de execuções agendadas que pausam o job. `0` nunca pausa. Consulte [Limite de falhas](#failure-limit).                                                                                                          |
 
+## Inicie um job só quando a fonte mudar
+
+Salve esta verificação em `watch.json`. Substitua a URL e o ponteiro JSON pelos valores da sua fonte.
+
+```json
+{
+  "kind": "http",
+  "with": { "url": "https://docs.example.com/changelog.json", "pointer": "/latest/id" }
+}
+```
+
+Use `--precheck-file` em um job novo ou atualize um job dinâmico. Substitua `job_31` pelo ID do job.
+
+```bash
+compozy automation jobs update job_31 --precheck-file ./watch.json
+compozy automation jobs precheck test job_31
+compozy automation jobs history job_31
+```
+
+O teste lê a fonte sem alterar a posição salva nem iniciar o job.
+A primeira leitura agendada com sucesso estabelece a referência. Defina `run_on_first` como `true` para iniciar o job nessa leitura.
+Depois, o agendamento só inicia o destino quando uma mudança atende a todas as regras de `precheck.filter`.
+Execuções manuais dispensam a verificação. Novas tentativas usam as mudanças salvas até o destino confirmar a entrega.
+Um job do tipo Act recebe só a contagem de mudanças.
+
+O histórico agrupa verificações consecutivas sem mudanças em uma linha. Consulte a quantidade em `quiet_count` e o início em `quiet_since`.
+A execução e `last_run` incluem `precheck_result` e `change_count` quando aplicáveis.
+Consulte [regras de filtro e eventos descartados](/docs/automation/events#regras-de-filtro-e-eventos-descartados).
+
+Use `file` para um caminho ou padrão do projeto, `http` para HTTPS público ou `extension/kind` para um leitor de extensão.
+Só o operador pode salvar scripts com `approved_digest`, ferramentas MCP com argumentos fixos e `read_only: true` ou `vault_ref` para HTTP.
+Use uma referência do Vault para cada segredo. Endereços privados retornam `precheck_private_address`.
+Se o script mudar, revise o novo conteúdo antes de aprovar outro digest.
+
+HTTP, UDS e ferramentas nativas aceitam o objeto JSON em `precheck`. Omitir o campo na atualização preserva a verificação.
+Use `--clear-precheck` ou envie `"clear_precheck": true` para removê-la.
+
 ## Agende uma verificação de um agente sempre ativo
 
 Use o mesmo perfil e escopo da instância. Um job global aponta para o agente no escopo do usuário. Um job de workspace aponta para o agente desse projeto. Se especificar `target_instance_scope`, use o escopo do job. Omita `loop_target`.

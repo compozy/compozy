@@ -283,6 +283,9 @@ O histórico dos swarms concluídos indica uso incompleto quando faltam datas de
 
 ## Recupere os dados após atualizar o Swarm
 
+Um Swarm aberto antes da atualização continua aberto. Ele mantém os limites e a opção de ajudantes.
+As regras do agente se aplicam aos novos Swarms que ele inicia na sessão principal.
+
 Na primeira abertura para escrita, o Swarm atualiza cada banco de dados para o schema 26. Um binário que só aceita um schema mais antigo não consegue abrir o banco atualizado nem desfazer a migração.
 
 Antes de atualizar, mantenha um binário compatível com o schema 26 disponível para recuperação. Um [backup completo do diretório de dados](/docs/operations/backup-and-restore#back-up-the-complete-home) inclui os bancos do Swarm nesse diretório. Os comandos de banco de dados por si só omitem esses bancos. Para copiá-los separadamente, siga estas etapas com o daemon desligado.

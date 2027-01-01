@@ -2,7 +2,10 @@
 
 package contracts
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // AutomationJobPostFirePayload is delivered after a job fire hands off to a session.
 type AutomationJobPostFirePayload struct {
@@ -28,6 +31,19 @@ type AutomationJobPreFirePayload struct {
 	Attempt     int                        `json:"attempt,omitempty"`
 }
 
+// AutomationJobPrecheckedPayload reports counts without source content.
+type AutomationJobPrecheckedPayload struct {
+	ProfileID     string `json:"profile_id,omitempty"`
+	JobID         string `json:"job_id"`
+	JobName       string `json:"job_name,omitempty"`
+	AgentName     string `json:"agent_name,omitempty"`
+	WorkspaceID   string `json:"workspace_id,omitempty"`
+	RunID         string `json:"run_id,omitempty"`
+	Result        string `json:"result"`
+	ChangeCount   int    `json:"change_count"`
+	FilteredCount int    `json:"filtered_count"`
+}
+
 // AutomationJobRunsParams filters run history for one automation job.
 type AutomationJobRunsParams struct {
 	ID     string    `json:"id"`
@@ -44,6 +60,8 @@ type AutomationJobTriggerParams struct {
 // AutomationJobUpdateParams patches one automation job definition by id.
 type AutomationJobUpdateParams struct {
 	ID                  string              `json:"id"`
+	Precheck            *Precheck           `json:"precheck,omitempty"`
+	ClearPrecheck       bool                `json:"clear_precheck,omitzero"`
 	TargetInstanceScope *string             `json:"target_instance_scope,omitempty"`
 	ExpiresAt           *time.Time          `json:"expires_at,omitempty"`
 	ClearExpiresAt      bool                `json:"clear_expires_at,omitempty"`
@@ -84,13 +102,17 @@ It equals the first run of the owner's run list; skipped scheduled fires
 carry the reason stored in the run metadata.
 */
 type AutomationLastRunPayload struct {
-	ID            string              `json:"id"`
-	Status        RunStatus           `json:"status"`
-	StartedAt     *time.Time          `json:"started_at,omitzero"`
-	EndedAt       *time.Time          `json:"ended_at,omitzero"`
-	SkipReason    SchedulerSkipReason `json:"skip_reason,omitempty"`
-	FailureStreak int                 `json:"failure_streak,omitempty"`
-	PausedJob     bool                `json:"paused_job,omitempty"`
+	QuietCount     int                 `json:"quiet_count,omitzero"`
+	QuietSince     time.Time           `json:"quiet_since,omitzero"`
+	PrecheckResult string              `json:"precheck_result,omitempty"`
+	ChangeCount    int                 `json:"change_count,omitzero"`
+	ID             string              `json:"id"`
+	Status         RunStatus           `json:"status"`
+	StartedAt      *time.Time          `json:"started_at,omitzero"`
+	EndedAt        *time.Time          `json:"ended_at,omitzero"`
+	SkipReason     SchedulerSkipReason `json:"skip_reason,omitempty"`
+	FailureStreak  int                 `json:"failure_streak,omitempty"`
+	PausedJob      bool                `json:"paused_job,omitempty"`
 }
 
 // AutomationObservationPatch is the no-op patch surface for async automation observation hooks.
@@ -144,8 +166,20 @@ type AutomationTargetParams struct {
 	ID string `json:"id"`
 }
 
+// AutomationTemplateDeclaration binds filter metadata to an existing extension reader.
+type AutomationTemplateDeclaration struct {
+	ID        string         `json:"id"`
+	Kind      string         `json:"kind"`
+	Fields    []string       `json:"fields"`
+	Operators []string       `json:"operators"`
+	Sample    map[string]any `json:"sample"`
+}
+
 // AutomationTriggerCreateParams is the shared automation trigger create payload.
 type AutomationTriggerCreateParams struct {
+	FilterRules         []FilterRule      `json:"filter_rules,omitzero"`
+	TemplateID          string            `json:"template_id,omitempty"`
+	TemplateConfig      json.RawMessage   `json:"template_config,omitzero"`
 	DeliveryMode        string            `json:"delivery_mode,omitempty"`
 	TargetInstanceScope string            `json:"target_instance_scope,omitempty"`
 	Scope               Scope             `json:"scope"`
@@ -154,7 +188,7 @@ type AutomationTriggerCreateParams struct {
 	AgentName           string            `json:"agent_name"`
 	WorkspaceID         string            `json:"workspace_id,omitempty"`
 	Prompt              string            `json:"prompt,omitempty"`
-	Event               string            `json:"event"`
+	Event               string            `json:"event,omitempty"`
 	Filter              map[string]string `json:"filter,omitempty"`
 	LoopTarget          *LoopTarget       `json:"loop_target,omitempty"`
 	Enabled             *bool             `json:"enabled,omitempty"`
@@ -208,6 +242,9 @@ type AutomationTriggerRunsParams struct {
 // AutomationTriggerUpdateParams patches one automation trigger definition by id.
 type AutomationTriggerUpdateParams struct {
 	ID                  string            `json:"id"`
+	FilterRules         *[]FilterRule     `json:"filter_rules,omitzero"`
+	TemplateID          *string           `json:"template_id,omitempty"`
+	TemplateConfig      json.RawMessage   `json:"template_config,omitzero"`
 	DeliveryMode        *string           `json:"delivery_mode,omitempty"`
 	TargetInstanceScope *string           `json:"target_instance_scope,omitempty"`
 	Name                *string           `json:"name,omitempty"`
@@ -238,25 +275,4 @@ type AutomationTriggersParams struct {
 type AutomationTriggersResult struct {
 	Triggers []Trigger                `json:"triggers"`
 	Page     CountedCursorPagePayload `json:"page"`
-}
-
-// AutonomyMatcher narrows autonomy hooks by task, coordinator, and spawn correlation fields.
-type AutonomyMatcher struct {
-	TaskID               string `json:"task_id,omitempty"`
-	RunID                string `json:"run_id,omitempty"`
-	LoopRunID            string `json:"loop_run_id,omitempty"`
-	LoopName             string `json:"loop_name,omitempty"`
-	NodeID               string `json:"node_id,omitempty"`
-	WorkflowID           string `json:"workflow_id,omitempty"`
-	CoordinatorSessionID string `json:"coordinator_session_id,omitempty"`
-	ParentSessionID      string `json:"parent_session_id,omitempty"`
-	RootSessionID        string `json:"root_session_id,omitempty"`
-	ChildSessionID       string `json:"child_session_id,omitempty"`
-	SpawnRole            string `json:"spawn_role,omitempty"`
-	ReleaseReason        string `json:"release_reason,omitempty"`
-}
-
-// AutonomyObservationPatch captures optional labels for committed autonomy lifecycle events.
-type AutonomyObservationPatch struct {
-	Labels map[string]string `json:"labels,omitempty"`
 }

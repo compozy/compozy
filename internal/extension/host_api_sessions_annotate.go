@@ -31,22 +31,8 @@ func (h *HostAPIHandler) handleSessionsAnnotate(ctx context.Context, raw json.Ra
 		return nil, err
 	}
 
-	repair := params.InvocationID == "" && !params.Clear
-	closing := repair && target.InstanceID != "" && params.Annotation.Outcome != "" && target.Annotation != nil &&
-		target.Annotation.Key == params.Annotation.Key && target.Annotation.Kind == params.Annotation.Kind
-	if params.RequireChildEligible || (repair && !closing) {
-		if h.children.manager == nil {
-			return nil, unavailableRPCError(errors.New("child session manager is not configured"))
-		}
-		ceiling, err := h.authorizeChildParent(ctx, target)
-		if err != nil {
-			return nil, err
-		}
-		if ceiling != nil {
-			if err := requireChildTools(ctx, ceiling, params.RequiredChildTools); err != nil {
-				return nil, err
-			}
-		}
+	if err := h.checkAnnotationEligibility(ctx, target, &params); err != nil {
+		return nil, err
 	}
 	annotation, err := ownedSessionAnnotation(ctx, params.Annotation)
 	if err != nil {
@@ -78,6 +64,25 @@ func (h *HostAPIHandler) handleSessionsAnnotate(ctx context.Context, raw json.Ra
 	return extensioncontract.SessionsAnnotateResult{
 		SessionID: target.ID, Annotation: apicontract.SessionAnnotationPayloadFromStore(annotation),
 	}, nil
+}
+
+func (h *HostAPIHandler) checkAnnotationEligibility(
+	ctx context.Context, target *session.Info, params *extensioncontract.SessionsAnnotateParams,
+) error {
+	repair := params.InvocationID == "" && !params.Clear
+	closing := repair && target.InstanceID != "" && params.Annotation.Outcome != "" && target.Annotation != nil &&
+		target.Annotation.Key == params.Annotation.Key && target.Annotation.Kind == params.Annotation.Kind
+	if !params.RequireChildEligible && (!repair || closing) {
+		return nil
+	}
+	if h.children.manager == nil {
+		return unavailableRPCError(errors.New("child session manager is not configured"))
+	}
+	ceiling, err := h.authorizeChildParent(ctx, target)
+	if err != nil || ceiling == nil {
+		return err
+	}
+	return requireChildTools(ctx, ceiling, params.RequiredChildTools)
 }
 
 func (h *HostAPIHandler) sessionAnnotationTarget(

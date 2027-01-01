@@ -74,11 +74,9 @@ func (h *HostAPIHandler) listAnnotatedSessions(
 				errors.New("annotated catalog row is missing its annotation")
 		}
 		summary := annotatedSessionSummary(info)
-		if info.Annotation.Kind == store.SessionAnnotationKindLead && info.Annotation.Outcome == "" {
-			summary.InstanceTeam, err = h.instanceTeam(ctx, info)
-			if err != nil {
-				return result, err
-			}
+		summary.InstanceTeam, err = h.annotatedTeam(ctx, info)
+		if err != nil {
+			return result, err
 		}
 		summary.CreatedByExtension = summary.CreatedByExtension ||
 			extensionChildReceiptMatches(receipts[info.ID], info.Lineage, info.Annotation.Namespace)
@@ -91,6 +89,15 @@ func (h *HostAPIHandler) listAnnotatedSessions(
 		result.Sessions = append(result.Sessions, summary)
 	}
 	return result, nil
+}
+
+func (h *HostAPIHandler) annotatedTeam(
+	ctx context.Context, info *session.Info,
+) (*apicontract.AgentInstanceTeam, error) {
+	if info.Annotation.Kind != store.SessionAnnotationKindLead || info.Annotation.Outcome != "" {
+		return nil, nil
+	}
+	return h.instanceTeam(ctx, info)
 }
 
 func (h *HostAPIHandler) annotatedChildReceipts(

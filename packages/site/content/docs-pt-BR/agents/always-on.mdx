@@ -137,6 +137,16 @@ Quando o agente altera algo ou informa uma entrega, o modelo de segundo plano co
 Ele pode pedir uma correção por pedido. Se o resultado continuar incompleto, o estado muda para **Bloqueado**.
 **Entrega não verificada** indica que a verificação falhou. Leia a resposta original antes de considerar a tarefa concluída.
 
+### Veja o que falta na entrega
+
+Execute `compozy agent instance reports triage --workspace my-project -o json`.
+Localize o relatório com `reason: "delivery_check"`. O campo `gap` pode indicar, por exemplo, qual teste faltou.
+O campo `next_action` sugere um próximo passo. Cada item de `evidence` mostra apenas a ferramenta e seu estado.
+Se a verificação não indicar o motivo, leia `delivery_state` e `detail`.
+
+A correção recebe a pendência como dado. Se a segunda verificação não indicar outro motivo, o relatório mantém a pendência original.
+O daemon remove segredos conhecidos antes de salvar a pendência. O hook `turn.delivery_checked` omite esses três campos opcionais.
+
 Para conferir o que o agente aprendeu, consulte a [memória do agente](/docs/agents/memory).
 
 ## Pause ou arquive

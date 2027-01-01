@@ -43,6 +43,12 @@ func (h *HostAPIHandler) authorizeChildParent(
 		}
 		return nil, nil
 	}
+	return h.authorizeInstanceParent(ctx, parent.ID, ceiling)
+}
+
+func (h *HostAPIHandler) authorizeInstanceParent(
+	ctx context.Context, id string, ceiling *session.InstanceCeiling,
+) (*session.InstanceCeiling, error) {
 	// A budget pause clears ActiveMainID, but the published main still owns the pause.
 	if (!ceiling.ActiveMain && !(ceiling.Main && budgetPause(ceiling.PauseReason))) || ceiling.InstanceID == "" {
 		return nil, childDepthError()
@@ -57,7 +63,7 @@ func (h *HostAPIHandler) authorizeChildParent(
 	if budgetPause(ceiling.PauseReason) {
 		return nil, childBudgetError()
 	}
-	if err := h.children.manager.CheckInstanceBudget(ctx, parent.ID); err != nil {
+	if err := h.children.manager.CheckInstanceBudget(ctx, id); err != nil {
 		if errors.Is(err, store.ErrDailyBudgetTurnBlocked) || errors.Is(err, store.ErrDailyBudgetRecoveryPending) {
 			return nil, childBudgetError()
 		}
@@ -114,7 +120,7 @@ func (h *HostAPIHandler) checkChildCapacity(ctx context.Context, ceiling *sessio
 		return subprocess.NewRPCError(
 			CapabilityDeniedCode,
 			fmt.Sprintf("The agent has %d live members. The limit is %d.", live, limit),
-			map[string]any{hostAPIErrorCodeKey: "instance_child_limit", "live": live, "limit": limit},
+			map[string]any{hostAPIErrorCodeKey: "instance_child_limit", "live": live, hostAPILimitKey: limit},
 		)
 	}
 	return nil

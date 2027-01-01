@@ -246,6 +246,7 @@ type AutomationFirePatch struct {
 
 // AutomationJobCreateParams is the shared automation job create payload.
 type AutomationJobCreateParams struct {
+	Precheck            *Precheck          `json:"precheck,omitempty"`
 	TargetInstanceScope string             `json:"target_instance_scope,omitempty"`
 	ExpiresAt           *time.Time         `json:"expires_at,omitempty"`
 	DeliveryMode        string             `json:"delivery_mode,omitempty"`

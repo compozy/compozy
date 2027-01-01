@@ -3053,6 +3053,19 @@ new zone; intervals and absolute timestamps keep their timing. A fire already de
 is honored once, followed by the next cron time in the new zone. Upgrading alone preserves legacy
 cursors and catch-up work.
 
+## `[automation.prechecks]`
+
+These limits apply to job prechecks and trigger readers. Restart the daemon after you change `max_concurrent`.
+Other changes apply immediately.
+
+| Key                 | Default | Allowed values  | Purpose                                                 |
+| ------------------- | ------- | --------------- | ------------------------------------------------------- |
+| `enabled`           | `true`  | `true`, `false` | Enable source checks.                                   |
+| `timeout`           | `30s`   | `1s` to `5m`    | Limit the duration of each check.                       |
+| `max_concurrent`    | `4`     | 1 to 32         | Limit simultaneous checks.                              |
+| `min_interval`      | `1m`    | `10s` to `24h`  | Set the shortest interval between checks.               |
+| `failure_threshold` | `3`     | 1 to 20         | Set the number of consecutive failures before a notice. |
+
 ## `[automation.suggestions]`
 
 | Field         | Type    | Default | Valid values      | Description                                              |

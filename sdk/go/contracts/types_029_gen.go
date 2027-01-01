@@ -7,6 +7,91 @@ import (
 	"time"
 )
 
+// TaskStatusChangedPayload is delivered after a task status transition is committed.
+type TaskStatusChangedPayload struct {
+	Event          HookEvent `json:"event"`
+	Timestamp      time.Time `json:"timestamp"`
+	ProfileID      string    `json:"profile_id,omitempty"`
+	TaskID         string    `json:"task_id,omitempty"`
+	ParentTaskID   string    `json:"parent_task_id,omitempty"`
+	WorkspaceID    string    `json:"workspace_id,omitempty"`
+	WorkflowID     string    `json:"workflow_id,omitempty"`
+	AgentName      string    `json:"agent_name,omitempty"`
+	ActorKind      string    `json:"actor_kind,omitempty"`
+	ActorID        string    `json:"actor_id,omitempty"`
+	OriginKind     string    `json:"origin_kind,omitempty"`
+	OriginRef      string    `json:"origin_ref,omitempty"`
+	TaskStatus     string    `json:"task_status,omitempty"`
+	RunID          string    `json:"run_id,omitempty"`
+	ReleaseReason  string    `json:"release_reason,omitempty"`
+	ClaimTokenHash string    `json:"claim_token_hash,omitempty"`
+	FromStatus     string    `json:"from_status"`
+	ToStatus       string    `json:"to_status"`
+}
+
+// TaskUnblockedPayload is shared by task block and unblock hooks.
+type TaskUnblockedPayload struct {
+	Event          HookEvent       `json:"event"`
+	Timestamp      time.Time       `json:"timestamp"`
+	ProfileID      string          `json:"profile_id,omitempty"`
+	TaskID         string          `json:"task_id,omitempty"`
+	ParentTaskID   string          `json:"parent_task_id,omitempty"`
+	WorkspaceID    string          `json:"workspace_id,omitempty"`
+	WorkflowID     string          `json:"workflow_id,omitempty"`
+	AgentName      string          `json:"agent_name,omitempty"`
+	ActorKind      string          `json:"actor_kind,omitempty"`
+	ActorID        string          `json:"actor_id,omitempty"`
+	OriginKind     string          `json:"origin_kind,omitempty"`
+	OriginRef      string          `json:"origin_ref,omitempty"`
+	TaskStatus     string          `json:"task_status,omitempty"`
+	RunID          string          `json:"run_id,omitempty"`
+	ReleaseReason  string          `json:"release_reason,omitempty"`
+	ClaimTokenHash string          `json:"claim_token_hash,omitempty"`
+	BlockID        string          `json:"block_id,omitempty"`
+	Kind           string          `json:"kind,omitempty"`
+	Reason         string          `json:"reason,omitempty"`
+	Details        json.RawMessage `json:"details,omitempty"`
+	ClearedAt      time.Time       `json:"cleared_at,omitzero"`
+	ClearNote      string          `json:"clear_note,omitempty"`
+}
+
+type TerminalClosedPayload struct {
+	Event       HookEvent    `json:"event"`
+	Timestamp   time.Time    `json:"timestamp"`
+	WorkspaceID string       `json:"workspace_id"`
+	ProfileID   string       `json:"profile_id"`
+	TerminalID  string       `json:"terminal_id,omitempty"`
+	ActorKind   string       `json:"actor_kind"`
+	ActorID     string       `json:"actor_id"`
+	SessionID   string       `json:"session_id,omitempty"`
+	RunID       string       `json:"run_id,omitempty"`
+	Generation  int64        `json:"generation,omitempty"`
+	At          time.Time    `json:"at"`
+	Exit        TerminalExit `json:"exit"`
+	Reason      string       `json:"reason"`
+}
+
+type TerminalCommandFinishedPayload struct {
+	Event       HookEvent `json:"event"`
+	Timestamp   time.Time `json:"timestamp"`
+	WorkspaceID string    `json:"workspace_id"`
+	ProfileID   string    `json:"profile_id"`
+	TerminalID  string    `json:"terminal_id,omitempty"`
+	ActorKind   string    `json:"actor_kind"`
+	ActorID     string    `json:"actor_id"`
+	SessionID   string    `json:"session_id,omitempty"`
+	RunID       string    `json:"run_id,omitempty"`
+	Generation  int64     `json:"generation,omitempty"`
+	At          time.Time `json:"at"`
+	CommandID   string    `json:"command_id"`
+	ExitCode    *int      `json:"exit_code,omitempty"`
+	Signal      *string   `json:"signal,omitempty"`
+	ExitCause   string    `json:"exit_cause"`
+	DurationMS  int64     `json:"duration_ms"`
+	DetectedBy  string    `json:"detected_by"`
+	Approval    string    `json:"approval"`
+}
+
 type TerminalCommandStartedPayload struct {
 	Event       HookEvent `json:"event"`
 	Timestamp   time.Time `json:"timestamp"`
@@ -277,94 +362,4 @@ type ToolPostErrorPatch struct {
 	Title      *string         `json:"title,omitempty"`
 	ToolResult json.RawMessage `json:"tool_result,omitempty"`
 	Error      *string         `json:"error,omitempty"`
-}
-
-// ToolPostErrorPayload is delivered after a tool fails.
-type ToolPostErrorPayload struct {
-	Event            HookEvent         `json:"event"`
-	Timestamp        time.Time         `json:"timestamp"`
-	LineageKind      string            `json:"lineage_kind,omitempty"`
-	ParentSessionID  string            `json:"parent_session_id,omitempty"`
-	ProfileID        string            `json:"profile_id,omitempty"`
-	SessionID        string            `json:"session_id,omitempty"`
-	SessionName      string            `json:"session_name,omitempty"`
-	SessionType      string            `json:"session_type,omitempty"`
-	AgentName        string            `json:"agent_name,omitempty"`
-	WorkspaceID      string            `json:"workspace_id,omitempty"`
-	Workspace        string            `json:"workspace,omitempty"`
-	WorktreeID       string            `json:"worktree_id,omitempty"`
-	ACPSessionID     string            `json:"acp_session_id,omitempty"`
-	State            string            `json:"state,omitempty"`
-	SoulSnapshotID   string            `json:"soul_snapshot_id,omitempty"`
-	SoulDigest       string            `json:"soul_digest,omitempty"`
-	CreatedAt        time.Time         `json:"created_at"`
-	UpdatedAt        time.Time         `json:"updated_at"`
-	TurnID           string            `json:"turn_id,omitempty"`
-	RemoteCaller     *ToolRemoteCaller `json:"remote_caller,omitempty"`
-	ComputerID       string            `json:"computer_id,omitempty"`
-	ToolCallID       string            `json:"tool_call_id,omitempty"`
-	ToolID           string            `json:"tool_id,omitempty"`
-	ReadOnly         bool              `json:"read_only,omitempty"`
-	HasResultViews   bool              `json:"has_result_views,omitempty"`
-	PinnedResultView string            `json:"pinned_result_view,omitempty"`
-	Title            string            `json:"title,omitempty"`
-	ToolInput        json.RawMessage   `json:"tool_input,omitempty"`
-	Error            string            `json:"error,omitempty"`
-}
-
-// ToolPreCallPayload is delivered before a tool runs.
-type ToolPreCallPayload struct {
-	Event            HookEvent         `json:"event"`
-	Timestamp        time.Time         `json:"timestamp"`
-	LineageKind      string            `json:"lineage_kind,omitempty"`
-	ParentSessionID  string            `json:"parent_session_id,omitempty"`
-	ProfileID        string            `json:"profile_id,omitempty"`
-	SessionID        string            `json:"session_id,omitempty"`
-	SessionName      string            `json:"session_name,omitempty"`
-	SessionType      string            `json:"session_type,omitempty"`
-	AgentName        string            `json:"agent_name,omitempty"`
-	WorkspaceID      string            `json:"workspace_id,omitempty"`
-	Workspace        string            `json:"workspace,omitempty"`
-	WorktreeID       string            `json:"worktree_id,omitempty"`
-	ACPSessionID     string            `json:"acp_session_id,omitempty"`
-	State            string            `json:"state,omitempty"`
-	SoulSnapshotID   string            `json:"soul_snapshot_id,omitempty"`
-	SoulDigest       string            `json:"soul_digest,omitempty"`
-	CreatedAt        time.Time         `json:"created_at"`
-	UpdatedAt        time.Time         `json:"updated_at"`
-	TurnID           string            `json:"turn_id,omitempty"`
-	RemoteCaller     *ToolRemoteCaller `json:"remote_caller,omitempty"`
-	ComputerID       string            `json:"computer_id,omitempty"`
-	ToolCallID       string            `json:"tool_call_id,omitempty"`
-	ToolID           string            `json:"tool_id,omitempty"`
-	ReadOnly         bool              `json:"read_only,omitempty"`
-	HasResultViews   bool              `json:"has_result_views,omitempty"`
-	PinnedResultView string            `json:"pinned_result_view,omitempty"`
-	ToolInput        json.RawMessage   `json:"tool_input,omitempty"`
-}
-
-// ToolRemoteCaller contains only the public origin of a verified remote call.
-type ToolRemoteCaller struct {
-	Kind         string `json:"kind"`
-	ComputerID   string `json:"computer_id,omitempty"`
-	ComputerName string `json:"computer_name,omitempty"`
-	SessionID    string `json:"session_id,omitempty"`
-	WorkspaceID  string `json:"workspace_id,omitempty"`
-	ProfileID    string `json:"profile_id,omitempty"`
-	AgentName    string `json:"agent_name,omitempty"`
-	Title        string `json:"title,omitempty"`
-}
-
-// ToolResult is the canonical result envelope for all backends.
-type ToolResult struct {
-	Content    []ToolContent              `json:"content,omitempty"`
-	Structured json.RawMessage            `json:"structured,omitempty"`
-	Preview    string                     `json:"preview,omitempty"`
-	Artifacts  []ArtifactRef              `json:"artifacts,omitempty"`
-	Metadata   map[string]json.RawMessage `json:"metadata,omitempty"`
-	Redactions []Redaction                `json:"redactions,omitempty"`
-	Truncated  bool                       `json:"truncated"`
-	Bytes      int64                      `json:"bytes"`
-	DurationMS int64                      `json:"duration_ms"`
-	Trust      ResultTrust                `json:"trust,omitempty"`
 }

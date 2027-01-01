@@ -28,6 +28,7 @@ func AutomationJobFromCreateRequest(req CreateJobRequest) automationpkg.Job {
 	}
 	schedule := req.Schedule
 	return automationpkg.Job{
+		Precheck:            req.Precheck,
 		TargetInstanceScope: strings.TrimSpace(req.TargetInstanceScope),
 		ExpiresAt:           req.ExpiresAt,
 		DeliveryMode:        req.DeliveryMode,
@@ -53,6 +54,12 @@ func AutomationJobFromCreateRequest(req CreateJobRequest) automationpkg.Job {
 // ApplyAutomationJobPatch applies the shared patch payload to an automation job model.
 func ApplyAutomationJobPatch(current automationpkg.Job, req UpdateJobRequest) (automationpkg.Job, error) {
 	next := current
+	if req.ClearPrecheck && req.Precheck != nil {
+		return automationpkg.Job{}, errors.New("use either precheck or clear_precheck")
+	}
+	if req.ClearPrecheck || req.Precheck != nil {
+		next.Precheck = req.Precheck
+	}
 	if req.TargetInstanceScope != nil {
 		next.TargetInstanceScope = strings.TrimSpace(*req.TargetInstanceScope)
 	}
@@ -143,7 +150,13 @@ func AutomationTriggerFromCreateRequest(req CreateTriggerRequest) automationpkg.
 	if req.FireLimit != nil {
 		fireLimit = *req.FireLimit
 	}
+	if req.TemplateID != "" && req.Event == "" {
+		req.Event = "source.changed"
+	}
 	return automationpkg.Trigger{
+		FilterRules:         req.FilterRules,
+		TemplateID:          req.TemplateID,
+		TemplateConfig:      req.TemplateConfig,
 		DeliveryMode:        req.DeliveryMode,
 		TargetInstanceScope: strings.TrimSpace(req.TargetInstanceScope),
 		Scope:               req.Scope.Normalize(),
@@ -183,6 +196,21 @@ func ApplyAutomationTriggerPatch(
 	}
 	if req.Prompt != nil {
 		next.Prompt = strings.TrimSpace(*req.Prompt)
+	}
+	if req.FilterRules != nil {
+		next.FilterRules = *req.FilterRules
+	}
+	if req.TemplateID != nil {
+		if next.TemplateID != *req.TemplateID {
+			next.TemplateConfig = nil
+		}
+		next.TemplateID = *req.TemplateID
+		if next.TemplateID != "" && req.Event == nil {
+			next.Event = "source.changed"
+		}
+	}
+	if len(req.TemplateConfig) > 0 {
+		next.TemplateConfig = req.TemplateConfig
 	}
 	if req.Event != nil {
 		next.Event = *req.Event

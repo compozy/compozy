@@ -4,6 +4,56 @@ package contracts
 
 import "time"
 
+// InputPreSubmitPatch mutates or denies the submitted input.
+type InputPreSubmitPatch struct {
+	Deny          bool           `json:"deny,omitempty"`
+	DenyReason    string         `json:"deny_reason,omitempty"`
+	Message       *string        `json:"message,omitempty"`
+	ContextBlocks []ContextBlock `json:"context_blocks,omitempty"`
+}
+
+// InputPreSubmitPayload is delivered before prompt submission.
+type InputPreSubmitPayload struct {
+	Event           HookEvent                 `json:"event"`
+	Timestamp       time.Time                 `json:"timestamp"`
+	LineageKind     string                    `json:"lineage_kind,omitempty"`
+	ParentSessionID string                    `json:"parent_session_id,omitempty"`
+	ProfileID       string                    `json:"profile_id,omitempty"`
+	SessionID       string                    `json:"session_id,omitempty"`
+	SessionName     string                    `json:"session_name,omitempty"`
+	SessionType     string                    `json:"session_type,omitempty"`
+	AgentName       string                    `json:"agent_name,omitempty"`
+	WorkspaceID     string                    `json:"workspace_id,omitempty"`
+	Workspace       string                    `json:"workspace,omitempty"`
+	WorktreeID      string                    `json:"worktree_id,omitempty"`
+	ACPSessionID    string                    `json:"acp_session_id,omitempty"`
+	State           string                    `json:"state,omitempty"`
+	SoulSnapshotID  string                    `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string                    `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time                 `json:"created_at"`
+	UpdatedAt       time.Time                 `json:"updated_at"`
+	TurnID          string                    `json:"turn_id,omitempty"`
+	InputClass      string                    `json:"input_class,omitempty"`
+	Message         string                    `json:"message,omitempty"`
+	ContextBlocks   []ContextBlock            `json:"context_blocks,omitempty"`
+	Attachments     []InputAttachmentMetadata `json:"attachments,omitempty"`
+	Mentions        []InputMentionMetadata    `json:"mentions,omitempty"`
+}
+
+/*
+InteractionResolver names the agent that decided an interaction, with the names of that moment.
+It never holds a device ID. It contains only Hidden when the viewer cannot read the agent.
+*/
+type InteractionResolver struct {
+	Kind         string `json:"kind,omitempty"`
+	Hidden       bool   `json:"hidden,omitempty"`
+	AgentName    string `json:"agent_name,omitempty"`
+	ComputerID   string `json:"computer_id,omitempty"`
+	ComputerName string `json:"computer_name,omitempty"`
+	SessionID    string `json:"session_id,omitempty"`
+	SessionTitle string `json:"session_title,omitempty"`
+}
+
 // IssueSeverity classifies one extension-package validation issue.
 type IssueSeverity string
 
@@ -16,6 +66,7 @@ const (
 
 // Job is the canonical scheduled automation definition used by runtime and storage layers.
 type Job struct {
+	Precheck            *Precheck          `json:"precheck,omitempty"`
 	AuthoredBy          string             `json:"authored_by,omitempty"`
 	AuthorLevel         string             `json:"author_level,omitempty"`
 	Warning             string             `json:"warning,omitempty"`
@@ -273,59 +324,4 @@ type LoopExecutionLeaseExpiredPayload struct {
 	ExpiredAt          time.Time `json:"expired_at"`
 	RecoveryCount      int64     `json:"recovery_count"`
 	Reason             string    `json:"reason,omitempty"`
-}
-
-// LoopExecutionLeaseExtendedPayload is delivered after a Loop execution lease heartbeat commits.
-type LoopExecutionLeaseExtendedPayload struct {
-	Event       HookEvent `json:"event"`
-	Timestamp   time.Time `json:"timestamp"`
-	ProfileID   string    `json:"profile_id"`
-	WorkspaceID string    `json:"workspace_id"`
-	ExecutionID string    `json:"execution_id"`
-	LoopRunID   string    `json:"loop_run_id"`
-	LoopName    string    `json:"loop_name"`
-	NodeID      string    `json:"node_id"`
-	Kind        string    `json:"kind"`
-	Attempt     int64     `json:"attempt"`
-	SessionID   string    `json:"session_id"`
-	AgentName   string    `json:"agent_name,omitempty"`
-	Status      string    `json:"status"`
-	LeaseUntil  time.Time `json:"lease_until"`
-	TokensUsed  int64     `json:"tokens_used"`
-}
-
-// LoopExecutionLeaseRecoveredPayload is delivered after expired Loop execution lease recovery commits.
-type LoopExecutionLeaseRecoveredPayload struct {
-	Event              HookEvent `json:"event"`
-	Timestamp          time.Time `json:"timestamp"`
-	ProfileID          string    `json:"profile_id"`
-	WorkspaceID        string    `json:"workspace_id"`
-	ExecutionID        string    `json:"execution_id"`
-	LoopRunID          string    `json:"loop_run_id"`
-	LoopName           string    `json:"loop_name"`
-	NodeID             string    `json:"node_id"`
-	Kind               string    `json:"kind"`
-	Attempt            int64     `json:"attempt"`
-	SessionID          string    `json:"session_id,omitempty"`
-	AgentName          string    `json:"agent_name,omitempty"`
-	ActorKind          string    `json:"actor_kind"`
-	ActorID            string    `json:"actor_id"`
-	OriginKind         string    `json:"origin_kind"`
-	OriginRef          string    `json:"origin_ref"`
-	Status             string    `json:"status"`
-	PreviousStatus     string    `json:"previous_status"`
-	PreviousSessionID  string    `json:"previous_session_id,omitempty"`
-	PreviousLeaseUntil time.Time `json:"previous_lease_until"`
-	RecoveredAt        time.Time `json:"recovered_at"`
-	RecoveryAction     string    `json:"recovery_action,omitempty"`
-	RecoveryReason     string    `json:"recovery_reason,omitempty"`
-	RecoveryCount      int64     `json:"recovery_count"`
-}
-
-// LoopExecutionPage describes pagination metadata for execution list reads.
-type LoopExecutionPage struct {
-	Total      int64  `json:"total"`
-	Limit      int    `json:"limit"`
-	HasMore    bool   `json:"has_more"`
-	NextCursor string `json:"next_cursor"`
 }

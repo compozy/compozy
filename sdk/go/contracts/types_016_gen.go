@@ -7,6 +7,46 @@ import (
 	"time"
 )
 
+// LoopObservationPatch captures optional labels for committed autonomy lifecycle events.
+type LoopObservationPatch struct {
+	Labels map[string]string `json:"labels,omitempty"`
+}
+
+// LoopRunUsage is the measured token usage of one loop run.
+type LoopRunUsage struct {
+	RunID      string `json:"run_id"`
+	LoopName   string `json:"loop_name,omitempty"`
+	TokensUsed int64  `json:"tokens_used"`
+}
+
+// LoopStartedPayload is shared by loop started and terminal events.
+type LoopStartedPayload struct {
+	Event           HookEvent       `json:"event"`
+	Timestamp       time.Time       `json:"timestamp"`
+	ExecutionID     string          `json:"execution_id,omitempty"`
+	ProfileID       string          `json:"profile_id,omitempty"`
+	LoopRunID       string          `json:"loop_run_id,omitempty"`
+	ParentLoopRunID string          `json:"parent_loop_run_id,omitempty"`
+	WorkspaceID     string          `json:"workspace_id,omitempty"`
+	LoopName        string          `json:"loop_name,omitempty"`
+	Generation      int             `json:"generation,omitempty"`
+	TaskID          string          `json:"task_id,omitempty"`
+	RunID           string          `json:"run_id,omitempty"`
+	RunKind         string          `json:"run_kind,omitempty"`
+	NodeID          string          `json:"node_id,omitempty"`
+	WorkflowID      string          `json:"workflow_id,omitempty"`
+	AgentName       string          `json:"agent_name,omitempty"`
+	SessionID       string          `json:"session_id,omitempty"`
+	ActorKind       string          `json:"actor_kind,omitempty"`
+	ActorID         string          `json:"actor_id,omitempty"`
+	OriginKind      string          `json:"origin_kind,omitempty"`
+	OriginRef       string          `json:"origin_ref,omitempty"`
+	Status          string          `json:"status,omitempty"`
+	Cause           string          `json:"cause,omitempty"`
+	ReasonCode      string          `json:"reason_code,omitempty"`
+	Details         json.RawMessage `json:"details,omitempty"`
+}
+
 // LoopTarget configures an automation fire to start a Loop instead of an agent session.
 type LoopTarget struct {
 	WorkspaceID  string            `json:"workspace_id"`
@@ -290,29 +330,4 @@ type ModelSourceOptionDescriptor struct {
 	CurrentValueID string                   `json:"current_value_id,omitempty"`
 	CurrentBool    *bool                    `json:"current_bool,omitempty"`
 	Values         []ModelSourceOptionValue `json:"values,omitempty"`
-}
-
-// ModelSourceOptionKind identifies the value shape of an extension-provided model option.
-type ModelSourceOptionKind string
-
-const (
-	ModelSourceOptionKindSelect  ModelSourceOptionKind = "select"
-	ModelSourceOptionKindBoolean ModelSourceOptionKind = "boolean"
-)
-
-// ModelSourceOptionSelection selects one typed option value for a transport binding.
-type ModelSourceOptionSelection struct {
-	ID        string `json:"id"`
-	ValueID   string `json:"value_id,omitempty"`
-	BoolValue *bool  `json:"bool_value,omitempty"`
-}
-
-// ModelSourceOptionValue is one grouped value of a select option.
-type ModelSourceOptionValue struct {
-	ValueID     string `json:"value_id"`
-	Label       string `json:"label,omitempty"`
-	Description string `json:"description,omitempty"`
-	GroupID     string `json:"group_id,omitempty"`
-	GroupLabel  string `json:"group_label,omitempty"`
-	Order       int    `json:"order,omitempty"`
 }

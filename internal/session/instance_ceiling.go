@@ -45,22 +45,9 @@ func (m *Manager) applyInstanceCeiling(
 	if m.instanceCeiling == nil {
 		return nil
 	}
-	ceiling, err := m.instanceCeiling(ctx, spec.sessionID, spec.instanceID)
-	if err == nil && ceiling == nil && spec.lineage != nil && spec.lineage.ParentSessionID != "" {
-		ceiling, err = m.instanceCeiling(ctx, spec.lineage.ParentSessionID, "")
-		if ceiling != nil {
-			ceiling.Main = false
-		}
-	}
-	if err != nil {
+	ceiling, err := m.startInstanceCeiling(ctx, spec)
+	if err != nil || ceiling == nil {
 		return err
-	}
-	if spec.spendInstanceID != "" && spec.annotation != nil && spec.startAction == sessionStartActionCreate &&
-		(ceiling == nil || !ceiling.ActiveMain || ceiling.InstanceID != spec.spendInstanceID) {
-		return fmt.Errorf("%w: the parent is no longer the active main session", ErrValidation)
-	}
-	if ceiling == nil {
-		return nil
 	}
 	policy, err := m.instanceToolPolicy(spec, resolved, ceiling.Policy)
 	if err != nil {
@@ -105,6 +92,24 @@ func (m *Manager) applyInstanceCeiling(
 	spec.origin = workspaceaccess.Origin{Kind: workspaceaccess.ActorDaemon, Ceiling: ceiling.Grant}
 	spec.effectiveWorkspaceAccess = workspaceaccess.NarrowGrant(spec.effectiveWorkspaceAccess, ceiling.Grant)
 	return nil
+}
+
+func (m *Manager) startInstanceCeiling(ctx context.Context, spec *sessionStartSpec) (*InstanceCeiling, error) {
+	ceiling, err := m.instanceCeiling(ctx, spec.sessionID, spec.instanceID)
+	if err == nil && ceiling == nil && spec.lineage != nil && spec.lineage.ParentSessionID != "" {
+		ceiling, err = m.instanceCeiling(ctx, spec.lineage.ParentSessionID, "")
+		if ceiling != nil {
+			ceiling.Main = false
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if spec.spendInstanceID != "" && spec.annotation != nil && spec.startAction == sessionStartActionCreate &&
+		(ceiling == nil || !ceiling.ActiveMain || ceiling.InstanceID != spec.spendInstanceID) {
+		return nil, fmt.Errorf("%w: the parent is no longer the active main session", ErrValidation)
+	}
+	return ceiling, nil
 }
 
 func (m *Manager) instanceToolPolicy(

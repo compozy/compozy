@@ -1605,7 +1605,8 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 
 				createTrigger := operationFor(t, doc, "/api/automation/triggers", "POST")
 				createTriggerSchema := jsonRequestSchema(t, createTrigger)
-				assertRequired(t, createTriggerSchema, "scope", "name", "agent_name", "event")
+				assertRequired(t, createTriggerSchema, "scope", "name", "agent_name")
+				assertNotRequired(t, createTriggerSchema, "event", "template_id", "template_config", "filter_rules")
 				// The prompt is optional for an agent_instance target; agent targets still need it.
 				assertNotRequired(t, createTriggerSchema, "prompt")
 				assertNotRequired(

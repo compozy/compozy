@@ -8,7 +8,10 @@ import (
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
-const agentDailyLimit = "daily_budget"
+const (
+	agentDailyLimit    = "daily_budget"
+	agentDailyRecovery = "daily_budget_recovery"
+)
 
 // MemberToolIDs returns the concrete IDs that an agent must permit for Swarm members.
 func MemberToolIDs() ([]string, error) {
@@ -48,7 +51,7 @@ func (r *statusResult) loadTeam(ctx context.Context, c call) error {
 
 func teamBudgetPaused(team *contracts.AgentInstanceTeam) bool {
 	return team != nil && team.State == statePaused &&
-		(team.Reason == agentDailyLimit || team.Reason == "daily_budget_recovery")
+		(team.Reason == agentDailyLimit || team.Reason == agentDailyRecovery)
 }
 
 func (r *statusResult) applyTeam(team *contracts.AgentInstanceTeam) {

@@ -136,6 +136,16 @@ When the agent makes a change or reports a delivery, the background model compar
 It can request one correction per request. If the result remains incomplete, the state changes to **Blocked**.
 **Delivery not checked** means that the check failed. Read the original reply before you consider the task complete.
 
+### Find what a delivery still needs
+
+Run `compozy agent instance reports triage --workspace my-project -o json`.
+Find the report with `reason: "delivery_check"`. The `gap` field can name a missing test, for example.
+The `next_action` field suggests one step. Each item in `evidence` shows only the tool and its status.
+If the check gives no reason, read `delivery_state` and `detail`.
+
+The correction receives the finding as data. If the second check gives no new reason, the report keeps the original gap.
+The daemon removes known secrets before it saves the finding. The `turn.delivery_checked` hook omits these three optional fields.
+
 To review what the agent learned, see [Agent memory](/docs/agents/memory).
 
 ## Pause or archive

@@ -4,6 +4,43 @@ package contracts
 
 import "time"
 
+// Scope identifies the visibility boundary of an automation resource.
+type Scope string
+
+type Section struct {
+	Title string `json:"title,omitempty"`
+	Rows  []Row  `json:"rows"`
+}
+
+type ServerWait struct {
+	Address string    `json:"address"`
+	Since   time.Time `json:"since"`
+}
+
+/*
+SessionActivityHealth captures the active runtime supervision state exposed
+through the daemon health view.
+*/
+type SessionActivityHealth struct {
+	SessionID          string     `json:"session_id"`
+	TurnID             string     `json:"turn_id,omitempty"`
+	TurnSource         string     `json:"turn_source,omitempty"`
+	TurnStartedAt      *time.Time `json:"turn_started_at,omitempty"`
+	LastActivityAt     *time.Time `json:"last_activity_at,omitempty"`
+	LastActivityKind   string     `json:"last_activity_kind,omitempty"`
+	LastActivityDetail string     `json:"last_activity_detail,omitempty"`
+	CurrentTool        string     `json:"current_tool,omitempty"`
+	ToolCallID         string     `json:"tool_call_id,omitempty"`
+	LastProgressAt     *time.Time `json:"last_progress_at,omitempty"`
+	IterationCurrent   int        `json:"iteration_current,omitempty"`
+	IterationMax       int        `json:"iteration_max,omitempty"`
+	IdleSeconds        int64      `json:"idle_seconds,omitempty"`
+	ElapsedSeconds     int64      `json:"elapsed_seconds,omitempty"`
+	Status             string     `json:"status"`
+	StallState         string     `json:"stall_state,omitempty"`
+	StallReason        string     `json:"stall_reason,omitempty"`
+}
+
 type SessionAnnotationFilter struct {
 	Namespace string `json:"namespace"`
 	Key       string `json:"key,omitempty"`
@@ -219,40 +256,4 @@ type SessionFailurePayload struct {
 	ReasonCode      FailureReasonCode `json:"reason_code,omitempty"`
 	Summary         string            `json:"summary,omitempty"`
 	CrashBundlePath string            `json:"crash_bundle_path,omitempty"`
-}
-
-// SessionFirstMessagePayload is the first message of a side chat before its agent gets it.
-type SessionFirstMessagePayload struct {
-	Text        string                `json:"text,omitempty"`
-	Attachments []PromptAttachmentRef `json:"attachments,omitempty"`
-}
-
-// SessionHealthGetParams identifies an existing session.
-type SessionHealthGetParams struct {
-	WorkspaceID string `json:"workspace_id"`
-	SessionID   string `json:"session_id"`
-}
-
-// SessionHealthIneligibilityReason is the closed reason for wake-ineligible health rows.
-type SessionHealthIneligibilityReason string
-
-// SessionHealthPayload is the metadata-only runtime health row for one session.
-type SessionHealthPayload struct {
-	LifecycleState      State                            `json:"lifecycle_state,omitempty"`
-	Verified            *bool                            `json:"verified,omitempty"`
-	Escalated           *bool                            `json:"escalated,omitempty"`
-	Attention           string                           `json:"attention,omitempty"`
-	SessionID           string                           `json:"session_id"`
-	WorkspaceID         string                           `json:"workspace_id"`
-	AgentName           string                           `json:"agent_name"`
-	State               SessionHealthState               `json:"state"`
-	Health              SessionHealthStatus              `json:"health"`
-	ActivePrompt        bool                             `json:"active_prompt"`
-	Attachable          bool                             `json:"attachable"`
-	EligibleForWake     bool                             `json:"eligible_for_wake"`
-	IneligibilityReason SessionHealthIneligibilityReason `json:"ineligibility_reason,omitempty"`
-	LastActivityAt      *time.Time                       `json:"last_activity_at,omitempty"`
-	LastPresenceAt      *time.Time                       `json:"last_presence_at,omitempty"`
-	LastError           string                           `json:"last_error,omitempty"`
-	UpdatedAt           time.Time                        `json:"updated_at"`
 }

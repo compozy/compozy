@@ -128,7 +128,7 @@ func (m *Manager) fireSessionEvent(ctx context.Context, sess *session.Session, e
 		warn(err)
 		return
 	}
-	registrations, err := engine.matchActivation(envelope)
+	registrations, err := engine.matchActivation(ctx, envelope)
 	if err != nil {
 		warn(err)
 		return

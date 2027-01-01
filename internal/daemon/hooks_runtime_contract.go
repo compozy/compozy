@@ -52,6 +52,10 @@ type hookRuntime interface {
 		context.Context,
 		hookspkg.AutomationJobPreFirePayload,
 	) (hookspkg.AutomationJobPreFirePayload, error)
+	DispatchAutomationJobPrechecked(
+		context.Context,
+		hookspkg.AutomationJobPrecheckedPayload,
+	) (hookspkg.AutomationJobPrecheckedPayload, error)
 	DispatchAutomationJobPostFire(
 		context.Context,
 		hookspkg.AutomationJobPostFirePayload,

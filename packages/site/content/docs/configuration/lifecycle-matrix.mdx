@@ -45,6 +45,8 @@ description: Generated CompozyOS config lifecycle matrix for live apply, session
 | `app.*`                                            | `restart-required` | `restart-required` | `restart-daemon`                        |
 | `attention.*`                                      | `live`             | `live`             | `none`                                  |
 | `automation.*`                                     | `restart-required` | `restart-required` | `restart-daemon`                        |
+| `automation.prechecks.*`                           | `live`             | `live`             | `none`                                  |
+| `automation.prechecks.max_concurrent`              | `restart-required` | `restart-required` | `restart-daemon`                        |
 | `autonomy`                                         | `live`             | `live`             | `none`                                  |
 | `autonomy.*`                                       | `live`             | `live`             | `none`                                  |
 | `browser.*`                                        | `live`             | `live`             | `none`                                  |

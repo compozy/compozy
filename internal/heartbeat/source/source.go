@@ -55,9 +55,10 @@ type Item struct {
 	Attributes jsontext.Value `json:"attributes,omitempty"`
 }
 type Result struct {
-	Items []Item         `json:"items"`
-	State jsontext.Value `json:"state,omitempty"`
-	More  bool           `json:"more,omitzero"`
+	Checked string         `json:"-"` // Local test details. Exclude these from the source protocol.
+	Items   []Item         `json:"items"`
+	State   jsontext.Value `json:"state,omitempty"`
+	More    bool           `json:"more,omitzero"`
 }
 type ErrorCode string
 

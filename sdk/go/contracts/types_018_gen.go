@@ -4,6 +4,41 @@ package contracts
 
 import "encoding/json"
 
+// PanelCause tells why a member stopped or cannot continue. Until is an RFC 3339 time.
+type PanelCause struct {
+	Code   string `json:"code"`
+	Until  string `json:"until,omitempty"`
+	Detail string `json:"detail,omitempty"`
+}
+
+type PanelCommit struct {
+	ID              string `json:"id"`
+	Title           string `json:"title"`
+	Author          string `json:"author"`
+	Status          string `json:"status"`
+	SHA             string `json:"sha,omitempty"`
+	SourceSHA       string `json:"source_sha,omitempty"`
+	SourceBranch    string `json:"source_branch,omitempty"`
+	BaseCommitID    string `json:"base_commit_id,omitempty"`
+	ConflictsWithID string `json:"conflicts_with_id,omitempty"`
+	Tag             string `json:"tag,omitempty"`
+	Trailer         string `json:"trailer,omitempty"`
+	At              *int64 `json:"at,omitempty"`
+	TimeLabel       string `json:"time_label,omitempty"`
+	Files           *int   `json:"files,omitempty"`
+	Added           *int   `json:"added,omitempty"`
+	Removed         *int   `json:"removed,omitempty"`
+	ConflictCount   *int   `json:"conflict_count,omitempty"`
+	ConflictSummary string `json:"conflict_summary,omitempty"`
+	Body            string `json:"body,omitempty"`
+}
+
+type PanelConfirmation struct {
+	Title       string `json:"title"`
+	Body        string `json:"body"`
+	ActionLabel string `json:"action_label"`
+}
+
 type PanelEdge struct {
 	From     string  `json:"from"`
 	To       string  `json:"to"`
@@ -219,23 +254,4 @@ type PanelPart struct {
 type PanelPartError struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
-}
-
-// PanelPresentation selects a host layout for a whole panel tree.
-type PanelPresentation string
-
-const (
-	PanelPresentationTeam PanelPresentation = "team"
-)
-
-type PanelRange struct {
-	From int64 `json:"from"`
-	To   int64 `json:"to"`
-}
-
-// PanelReceipt tells what one reader did with a message.
-type PanelReceipt struct {
-	Name  string      `json:"name"`
-	State string      `json:"state"`
-	Cause *PanelCause `json:"cause,omitempty"`
 }

@@ -141,6 +141,26 @@ starts the app in the background opens no connection. Not walked. They need a ne
 11. Request a password in the same session. Restart the daemon while the request is pending.
 12. Check that a turn completion alert does not replace the password alert. Tap the alert and check the request.
 
+### One held action from a closed app
+
+This walk is SC-005. Use an always-on agent in **All projects** and repeat it with an agent in one
+project. Use one iPhone and one Android phone with the release build.
+
+1. In **Settings → Notifications** on each phone, turn **Needs you** and **Finished** on. Check that the computer is not muted.
+2. Close the app from the app switcher on each phone. Do not use Android **Force stop**. Lock both phones.
+3. Close each desktop window that shows the session. Ask the agent for an action that its rules hold, for example an email from a test account.
+4. Check that the computer lists one waiting action. Within 15 seconds, each phone shows one alert with the computer, the session and the title of the action.
+5. Wait until the turn of the agent ends, and wait one more minute. The same alert stays. No "finished" alert replaces it, and no second alert shows.
+6. Tap the alert on the iPhone. Unlock the phone and the app. The card of this action opens, with **Needs you** behind it. Do not decide yet.
+7. Repeat step 6 on the Android phone. The card of the same action opens.
+8. Tap the session on the card. The transcript of the session opens. Go back.
+9. Approve the action on one phone. The card shows the result. On the other phone, the alert goes away when the system wakes the app, or when the user opens it. Its card shows the same decision.
+10. Check the effect of the action once at its destination, for example one email.
+
+QA impact 2027-01-01: a held action of an **All projects** session opened no screen, and a finished
+turn replaced its alert. Both defects are repaired in the code. Not walked on a phone. The first
+repair needs a new app build, and the second needs a new CompozyOS release on the computer.
+
 ### Relay refusals and temporary failures
 
 1. Confirm a linked phone for password approvals. Configure a test relay to return HTTP 400 with `invalid_request`.

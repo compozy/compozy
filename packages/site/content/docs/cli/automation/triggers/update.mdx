@@ -14,14 +14,18 @@ compozy automation triggers update <id> [flags]
 ### Options
 
 ```
+      --clear-filter-rules            Remove all filter rules
       --enabled                       Update the enabled state
       --endpoint-slug string          Update the webhook endpoint slug
       --event string                  Trigger event: session.created, session.stopped, hook.<hook_name>.completed, webhook, or ext.*
       --filter stringArray            Replace filters with key=value entries
+      --filter-rule stringArray       Filter rule in the form 'field operator value'. Repeat for each rule.
   -h, --help                          help for update
       --name string                   Update the trigger name
       --prompt string                 Update the prompt template body
       --retry string                  Update retry policy: "none", "backoff", or "backoff:<max_retries>:<base_delay>"
+      --template string               Trigger template ID
+      --template-config string        Template configuration as a JSON object
       --webhook-id string             Update the stable webhook identifier
       --webhook-secret-value string   Write-only webhook secret value
 ```

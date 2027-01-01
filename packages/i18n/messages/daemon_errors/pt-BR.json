@@ -237,6 +237,8 @@
     "daemon_errors_instance_event_queue_full": "Este agente tem eventos pendentes demais.",
     "daemon_errors_trigger_target_instance_not_found": "O agente desta automação não existe mais.",
     "daemon_errors_automation_target_retired": "Esta automação inicia uma tarefa, e o CompozyOS não tem mais Tarefas. Altere o que ela inicia.",
+    "daemon_errors_precheck_not_approved": "Peça ao operador que aprove a verificação novamente.",
+    "daemon_errors_precheck_private_address": "Use um endereço HTTPS público para a verificação.",
     "daemon_errors_automation_job_expired": "Esta automação expirou.",
     "daemon_errors_invalid_schedule_timezone": "Este fuso horário é inválido.",
     "daemon_errors_invalid_schedule_time": "O horário de um agendamento único precisa estar no futuro.",

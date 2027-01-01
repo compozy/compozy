@@ -462,6 +462,9 @@ before the swarm's finish time.
 
 ## Recover after a Swarm upgrade
 
+A Swarm that was open before the upgrade stays open. It keeps its limits and helper setting.
+The agent rules apply to new Swarms that the agent starts in its main session.
+
 Swarm upgrades each store to schema 26 the first time it opens that store for writing.
 A binary that supports only an older schema cannot open the upgraded store. It does not reverse the migration.
 

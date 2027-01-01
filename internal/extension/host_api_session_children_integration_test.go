@@ -656,23 +656,14 @@ func testLastInstanceSlot(t *testing.T) {
 		t.Fatal(win.err)
 	}
 	assertChildHostCode(t, lose.err, "instance_child_limit")
-	if _, err := trees.service.Get(
-		ctx,
-		env.workspaceID,
-		requests[lose.index].Worktree.ID,
-	); !errors.Is(
-		err,
-		worktree.ErrNotFound,
-	) {
+	_, err := trees.service.Get(ctx, env.workspaceID, requests[lose.index].Worktree.ID)
+	if !errors.Is(err, worktree.ErrNotFound) {
 		t.Fatalf("refusal left a checkout: %v", err)
 	}
 	var created extensioncontract.SessionsChildCreateResult
 	decodeResult(t, win.result, &created)
-	if rows := childHostTestRows(
-		t,
-		env,
-	); len(rows) != 1 || rows[0].SpendInstanceID != main.InstanceID ||
-		rows[0].InstanceID != "" {
+	rows := childHostTestRows(t, env)
+	if len(rows) != 1 || rows[0].SpendInstanceID != main.InstanceID || rows[0].InstanceID != "" {
 		t.Fatalf("unexpected child ownership: %+v", rows)
 	}
 	info, err := env.sessions.Status(ctx, created.SessionID)

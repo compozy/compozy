@@ -159,7 +159,7 @@ func (s *CheckService) finishPreview(ctx context.Context, req *FinishRequest) er
 		}
 		total = len(calls)
 		for _, call := range calls {
-			if call.Decision == checkInCallAllowed && call.Outcome == "error" {
+			if call.Decision == checkInCallAllowed && call.Outcome != "ok" && call.Outcome != "denied" {
 				failures++
 			}
 		}

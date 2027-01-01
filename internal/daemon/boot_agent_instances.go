@@ -41,16 +41,7 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 		return err
 	}
 	repo := provider.Instances()
-	readCeiling := instanceCeilingReader(repo)
-	manager.SetInstanceCeilingReader(
-		func(ctx context.Context, id, instanceID string) (*session.InstanceCeiling, error) {
-			ceiling, err := readCeiling(ctx, id, instanceID)
-			if ceiling != nil {
-				ceiling.Swarm = state.currentConfig().Agents.AlwaysOn.Swarm
-			}
-			return ceiling, err
-		},
-	)
+	manager.SetInstanceCeilingReader(liveInstanceCeilingReader(repo, state))
 	definitions := d.bootInstanceDefinitions(state, manager)
 	prepare := backgroundModelPreparation(state, definitions, provider)
 	state.backgroundModel = backgroundmodel.New(prepare)

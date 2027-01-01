@@ -1,25 +1,5 @@
 package cli
 
-type completionArgSpec struct {
-	kind completionKind
-	file bool
-}
-
-type completionCommandSpec struct {
-	args     []completionArgSpec
-	variadic bool
-	// textFlag names the flag that makes the arguments free text, which has no candidate.
-	textFlag string
-}
-
-func singleArgSpec(kind completionKind) completionCommandSpec {
-	return completionCommandSpec{args: []completionArgSpec{{kind: kind}}}
-}
-
-func variadicArgSpec(kind completionKind) completionCommandSpec {
-	return completionCommandSpec{args: []completionArgSpec{{kind: kind}}, variadic: true}
-}
-
 var completionCommandTable = map[string]completionCommandSpec{
 	// Browser tab IDs
 	"browser close":             variadicArgSpec(kindBrowserTab),
@@ -237,11 +217,13 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"profile delete":    singleArgSpec(kindProfile),
 
 	// Automation job commands
-	"automation jobs get":     singleArgSpec(kindAutomation),
-	"automation jobs update":  singleArgSpec(kindAutomation),
-	"automation jobs delete":  singleArgSpec(kindAutomation),
-	"automation jobs trigger": singleArgSpec(kindAutomation),
-	"automation jobs history": singleArgSpec(kindAutomation),
+	"automation jobs precheck test":  singleArgSpec(kindAutomation),
+	"automation jobs discarded list": singleArgSpec(kindAutomation),
+	"automation jobs get":            singleArgSpec(kindAutomation),
+	"automation jobs update":         singleArgSpec(kindAutomation),
+	"automation jobs delete":         singleArgSpec(kindAutomation),
+	"automation jobs trigger":        singleArgSpec(kindAutomation),
+	"automation jobs history":        singleArgSpec(kindAutomation),
 
 	// Worktree commands
 	"worktree cancel":      singleArgSpec(kindWorktree),

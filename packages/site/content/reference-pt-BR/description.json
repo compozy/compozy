@@ -1650,5 +1650,14 @@
     "Active run, changed preview or pending limit": "Execução ativa, prévia alterada ou limite de pendências",
     "The provider cannot enforce read-only access": "O provedor não consegue garantir acesso somente leitura",
     "First tasks are unavailable": "As primeiras tarefas não estão disponíveis",
-    "First task run ID": "ID da execução da primeira tarefa"
+    "First task run ID": "ID da execução da primeira tarefa",
+    "Discarded event ID": "ID do evento descartado",
+    "Invalid automation request": "Solicitação de automação inválida",
+    "Access denied": "Acesso negado",
+    "Automation or event not found": "Automação ou evento não encontrado",
+    "Automation conflict": "Conflito de automação",
+    "Invalid precheck": "Verificação inválida",
+    "Precheck needs operator approval": "A verificação requer a aprovação do operador",
+    "Job ID": "ID do job",
+    "Trigger ID": "ID do gatilho"
 }

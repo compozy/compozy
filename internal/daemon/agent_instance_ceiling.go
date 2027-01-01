@@ -75,3 +75,14 @@ func instanceCeilingReader(repo *globaldb.InstanceRepo) session.InstanceCeilingR
 		}, nil
 	}
 }
+
+func liveInstanceCeilingReader(repo *globaldb.InstanceRepo, state *bootState) session.InstanceCeilingReader {
+	read := instanceCeilingReader(repo)
+	return func(ctx context.Context, id, instanceID string) (*session.InstanceCeiling, error) {
+		ceiling, err := read(ctx, id, instanceID)
+		if ceiling != nil {
+			ceiling.Swarm = state.currentConfig().Agents.AlwaysOn.Swarm
+		}
+		return ceiling, err
+	}
+}

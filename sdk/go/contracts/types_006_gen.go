@@ -4,6 +4,16 @@ package contracts
 
 import "time"
 
+// BrowserProfileSummary keeps the public schema name when generators inspect the Go type.
+type BrowserProfileSummary struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Kind        string `json:"kind"`
+	CookieCount int    `json:"cookie_count"`
+}
+
+type BrowserProfilesListParams struct{}
+
 type BrowserProfilesResult struct {
 	Profiles []BrowserProfileSummary `json:"profiles"`
 }
@@ -213,16 +223,4 @@ type CloseFailure struct {
 	Code    ErrorCode `json:"code"`
 	Reason  string    `json:"reason,omitempty"`
 	Message string    `json:"message"`
-}
-
-type CloseReason string
-
-// CmdPaletteAction is the closed extension action union.
-type CmdPaletteAction struct {
-	Kind string         `json:"kind"`
-	Tool string         `json:"tool,omitempty"`
-	View string         `json:"view,omitempty"`
-	App  string         `json:"app,omitempty"`
-	URL  string         `json:"url,omitempty"`
-	Args map[string]any `json:"args,omitempty"`
 }

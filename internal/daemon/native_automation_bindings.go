@@ -15,6 +15,9 @@ func (n *daemonNativeTools) automationToolBindings(
 		toolspkg.ToolIDAutomationSuggestionsDismiss: {
 			call: n.automationSuggestionsDismiss, availability: availability,
 		},
+		toolspkg.ToolIDAutomationDiscardedEvents:  {call: n.automationDiscardedEvents, availability: availability},
+		toolspkg.ToolIDAutomationPrecheckTest:     {call: n.automationPrecheckTest, availability: availability},
+		toolspkg.ToolIDAutomationTriggerTemplates: {call: n.automationTriggerTemplates, availability: availability},
 		toolspkg.ToolIDAutomationJobsList: {
 			call: n.automationJobsList, availability: availability,
 		},

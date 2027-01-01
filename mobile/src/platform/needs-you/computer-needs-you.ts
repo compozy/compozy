@@ -25,6 +25,7 @@ import {
   type RequestRecord,
   type RequestTarget,
 } from "@/data/needs-you";
+import { ALL_PROJECTS_ID } from "@/data/session-summary";
 import type { SessionRef, SessionsApi, SessionSummary, StreamHandle } from "@/data/sessions";
 import type { ComputerSnapshot } from "@/data/types";
 import { deriveComputerStatus } from "@/features/computers/computer-status";
@@ -220,7 +221,8 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
       if (!sessionsById.has(item.session_id))
         sessionsById.set(item.session_id, {
           id: item.session_id,
-          workspace_id: data.workspace_id,
+          // A computer leaves out the workspace of a session of "All projects".
+          workspace_id: data.workspace_id || ALL_PROJECTS_ID,
           agent_name: action.approval?.agent_name,
         });
     }
@@ -431,7 +433,7 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
           },
           session: {
             id: target.sessionId,
-            workspace_id: (held.approval ?? held.operation).workspace_id ?? target.workspaceId,
+            workspace_id: (held.approval ?? held.operation).workspace_id || target.workspaceId,
             agent_name: held.approval?.agent_name,
           },
           permission: null,

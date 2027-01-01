@@ -65,6 +65,9 @@ func ValidatePublicResource(kind resources.ResourceKind, raw []byte) error {
 	if err := json.Unmarshal(raw, &input); err != nil {
 		return fmt.Errorf("%w: invalid job: %w", resources.ErrValidation, err)
 	}
+	if NeedsPrecheckApproval(input.Precheck) {
+		return fmt.Errorf("%w: use automation jobs to approve the precheck", resources.ErrValidation)
+	}
 	if input.DeliveryMode == DeliveryModeAct || input.AuthoredBy != "" || input.AuthorLevel != "" ||
 		input.Words != "" ||
 		input.AuthorInstance != "" {

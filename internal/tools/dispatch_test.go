@@ -2528,6 +2528,7 @@ func (r *checkInRecorderProbe) Finish(
 var _ CheckInRecorder = (*checkInRecorderProbe)(nil)
 
 func TestCheckInDispatchAccounting(t *testing.T) {
+	const patched = `{"token":"private-fixture","query":"after"}`
 	for _, tc := range []struct {
 		name, input   string
 		auditFails    bool
@@ -2538,6 +2539,8 @@ func TestCheckInDispatchAccounting(t *testing.T) {
 		wantError     bool
 		wantCalls     int
 	}{
+		{name: "Should digest the final hook input on timeout [UT-004]", input: `{"query":"before"}`,
+			hookMode: "patch", backendError: ErrToolTimedOut, wantCalls: 1, wantError: true},
 		{name: "Should record semantic MCP failure", semanticError: true, input: `{"query":"ok"}`, wantCalls: 1},
 		{name: "Should record successful backend invocation", input: `{"query":"ok"}`, wantCalls: 1},
 		{name: "Should record invalid input before backend invocation", input: `{}`, wantError: true},
@@ -2562,6 +2565,9 @@ func TestCheckInDispatchAccounting(t *testing.T) {
 				pre: func(_ context.Context, req CallRequest) (CallRequest, EffectiveToolDecision, error) {
 					if tc.hookMode == "deny" {
 						return req, EffectiveToolDecision{Callable: false}, nil
+					}
+					if tc.hookMode == "patch" {
+						req.Input = json.RawMessage(patched)
 					}
 					if tc.hookMode == "rewrite" {
 						req.Input = json.RawMessage(`{"query":"write"}`)
@@ -2625,8 +2631,20 @@ func TestCheckInDispatchAccounting(t *testing.T) {
 				if tc.backendError != nil || tc.semanticError {
 					wantOutcome = "error"
 				}
-				if tc.cancelAfter || errors.Is(tc.backendError, context.Canceled) {
+				if tc.cancelAfter || errors.Is(tc.backendError, context.Canceled) ||
+					errors.Is(tc.backendError, ErrToolTimedOut) {
 					wantOutcome = "cancelled" //nolint:misspell // persisted enum
+				}
+			}
+			if tc.hookMode == "patch" {
+				want, err := ApprovalInputDigest(json.RawMessage(`{"query":"after","token":"private-fixture"}`), "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if recorder.attempt.InputDigest != want ||
+					strings.Contains(recorder.attempt.ArgsPreview, "private-fixture") ||
+					!strings.Contains(recorder.attempt.ArgsPreview, "after") {
+					t.Fatal("incorrect digest or unsafe preview")
 				}
 			}
 			if wantFinishes > 0 && recorder.outcome != wantOutcome {

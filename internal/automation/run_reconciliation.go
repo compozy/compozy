@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
@@ -23,6 +24,17 @@ func (m *Manager) reconcileRuns(ctx context.Context) error {
 			return err
 		}
 		for _, run := range runs {
+			if repo, ok := m.store.(interface {
+				RecoverAutomationHandover(context.Context, string, time.Time) (bool, error)
+			}); ok {
+				recovered, err := repo.RecoverAutomationHandover(ctx, run.ID, m.now())
+				if err != nil {
+					return err
+				}
+				if recovered {
+					continue
+				}
+			}
 			if isPendingEvent(run) {
 				continue
 			}

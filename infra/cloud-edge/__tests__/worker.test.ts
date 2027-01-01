@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+import { createHash } from "node:crypto";
 import { fileURLToPath, URL } from "node:url";
 import { build } from "esbuild";
 import { Miniflare } from "miniflare";
@@ -12,6 +13,7 @@ type Stub = Pick<StubContainer, "reset" | "counts" | "edgeExports" | "checkPolic
 type Bindings = { CLOUD: { getByName(name: string): Stub } };
 
 const ORIGIN = "https://cloud.compozy.com";
+const APP_LINKS = "https://app.compozy.com";
 const REVALIDATE = `${ORIGIN}/v1/computers/cmp_A/revalidate`;
 
 describe("UT-128 cloud edge Worker", () => {
@@ -309,6 +311,45 @@ describe("UT-128 cloud edge Worker", () => {
     const second = await mf.dispatchFetch(asset);
     expect(await second.text()).toBe("logo");
     expect((await cloud0.counts()).requests + (await cloud1.counts()).requests).toBe(1);
+  });
+
+  // UT-028. The hashes are those of the files that app.compozy.com served before this Worker.
+  it.each([
+    {
+      path: "/.well-known/apple-app-site-association",
+      sha256: "290d2a551f41df39085a83c2f47aa31b7d505f39a61d9de00f8dcdb2af818913",
+      names: ["2TRP2P2Q2A.com.compozy.app", "2TRP2P2Q2A.com.compozy.app.preview"],
+    },
+    {
+      path: "/.well-known/assetlinks.json",
+      sha256: "2d6456dffbb4a90644a1c7acb13de5579848b4688eb55b2ff07a98e184b1b8fa",
+      names: ["com.compozy.app", "com.compozy.app.preview"],
+    },
+  ])("serves $path for both apps without a container", async ({ path, sha256, names }) => {
+    await Promise.all([cloud0.reset(false, 503), cloud1.reset(false, 503)]);
+    const response = await mf.dispatchFetch(APP_LINKS + path);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toBe("application/json");
+    expect(response.headers.get("Cache-Control")).toBe("public, max-age=300");
+    const body = await response.text();
+    expect(createHash("sha256").update(body).digest("hex")).toBe(sha256);
+    for (const name of names) expect(body).toContain(`"${name}"`);
+    expect(await cloud0.counts()).toEqual({ probes: 0, requests: 0 });
+    expect(await cloud1.counts()).toEqual({ probes: 0, requests: 0 });
+  });
+
+  it("serves the link files only on their host, and nothing else there", async () => {
+    const callback = await mf.dispatchFetch(`${APP_LINKS}/auth/callback?code=private`);
+    expect(callback.status).toBe(404);
+    expect(await callback.text()).toBe("");
+    const write = await mf.dispatchFetch(`${APP_LINKS}/.well-known/assetlinks.json`, {
+      method: "POST",
+    });
+    expect(write.status).toBe(405);
+    expect((await cloud0.counts()).requests + (await cloud1.counts()).requests).toBe(0);
+
+    const cloud = await mf.dispatchFetch(`${ORIGIN}/.well-known/assetlinks.json`);
+    expect(await cloud.json()).toHaveProperty("instance");
   });
 
   it("probes both instances from the scheduled handler", async () => {

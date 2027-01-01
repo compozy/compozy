@@ -7,6 +7,31 @@ import (
 	"time"
 )
 
+// ModelSourceOptionKind identifies the value shape of an extension-provided model option.
+type ModelSourceOptionKind string
+
+const (
+	ModelSourceOptionKindSelect  ModelSourceOptionKind = "select"
+	ModelSourceOptionKindBoolean ModelSourceOptionKind = "boolean"
+)
+
+// ModelSourceOptionSelection selects one typed option value for a transport binding.
+type ModelSourceOptionSelection struct {
+	ID        string `json:"id"`
+	ValueID   string `json:"value_id,omitempty"`
+	BoolValue *bool  `json:"bool_value,omitempty"`
+}
+
+// ModelSourceOptionValue is one grouped value of a select option.
+type ModelSourceOptionValue struct {
+	ValueID     string `json:"value_id"`
+	Label       string `json:"label,omitempty"`
+	Description string `json:"description,omitempty"`
+	GroupID     string `json:"group_id,omitempty"`
+	GroupLabel  string `json:"group_label,omitempty"`
+	Order       int    `json:"order,omitempty"`
+}
+
 // ModelSourceRow is one extension-provided model catalog source row.
 type ModelSourceRow struct {
 	SourceID               string                        `json:"source_id"`
@@ -286,39 +311,4 @@ type PanelBlock struct {
 	Truncated       bool                       `json:"truncated,omitzero"`
 	Part            string                     `json:"part,omitempty"`
 	Next            string                     `json:"next,omitempty"`
-}
-
-// PanelCause tells why a member stopped or cannot continue. Until is an RFC 3339 time.
-type PanelCause struct {
-	Code   string `json:"code"`
-	Until  string `json:"until,omitempty"`
-	Detail string `json:"detail,omitempty"`
-}
-
-type PanelCommit struct {
-	ID              string `json:"id"`
-	Title           string `json:"title"`
-	Author          string `json:"author"`
-	Status          string `json:"status"`
-	SHA             string `json:"sha,omitempty"`
-	SourceSHA       string `json:"source_sha,omitempty"`
-	SourceBranch    string `json:"source_branch,omitempty"`
-	BaseCommitID    string `json:"base_commit_id,omitempty"`
-	ConflictsWithID string `json:"conflicts_with_id,omitempty"`
-	Tag             string `json:"tag,omitempty"`
-	Trailer         string `json:"trailer,omitempty"`
-	At              *int64 `json:"at,omitempty"`
-	TimeLabel       string `json:"time_label,omitempty"`
-	Files           *int   `json:"files,omitempty"`
-	Added           *int   `json:"added,omitempty"`
-	Removed         *int   `json:"removed,omitempty"`
-	ConflictCount   *int   `json:"conflict_count,omitempty"`
-	ConflictSummary string `json:"conflict_summary,omitempty"`
-	Body            string `json:"body,omitempty"`
-}
-
-type PanelConfirmation struct {
-	Title       string `json:"title"`
-	Body        string `json:"body"`
-	ActionLabel string `json:"action_label"`
 }

@@ -121,6 +121,7 @@ export type HookEvent =
   | "event.pre_record"
   | "event.post_record"
   | "automation.job.pre_fire"
+  | "automation.job.prechecked"
   | "automation.job.post_fire"
   | "automation.trigger.pre_fire"
   | "automation.trigger.post_fire"
@@ -851,6 +852,19 @@ export interface AutomationFirePatch {
   cancel?: boolean;
 }
 
+export interface FilterRule {
+  field: string;
+  op: string;
+  value?: string[];
+}
+
+export interface Precheck {
+  kind: string;
+  with?: JSONValue;
+  filter?: FilterRule[];
+  run_on_first?: boolean;
+}
+
 export interface RequiredReadSpec {
   id: string;
   tool: string;
@@ -909,6 +923,7 @@ export interface FireLimitConfig {
 }
 
 export interface AutomationJobCreateParams {
+  precheck?: Precheck;
   target_instance_scope?: string;
   expires_at?: ISODateTime;
   delivery_mode?: string;
@@ -958,6 +973,18 @@ export interface AutomationJobPreFirePayload {
   attempt?: number;
 }
 
+export interface AutomationJobPrecheckedPayload {
+  profile_id?: string;
+  job_id: string;
+  job_name?: string;
+  agent_name?: string;
+  workspace_id?: string;
+  run_id?: string;
+  result: string;
+  change_count: number;
+  filtered_count: number;
+}
+
 export type RunStatus = string;
 
 export interface AutomationJobRunsParams {
@@ -973,6 +1000,8 @@ export interface AutomationJobTriggerParams {
 
 export interface AutomationJobUpdateParams {
   id: string;
+  precheck?: Precheck;
+  clear_precheck?: boolean;
   target_instance_scope?: string;
   expires_at?: ISODateTime;
   clear_expires_at?: boolean;
@@ -1003,6 +1032,7 @@ export interface AutomationJobsParams {
 export type JobSource = string;
 
 export interface Job {
+  precheck?: Precheck;
   authored_by?: string;
   author_level?: string;
   warning?: string;
@@ -1083,7 +1113,18 @@ export interface AutomationTargetParams {
   id: string;
 }
 
+export interface AutomationTemplateDeclaration {
+  id: string;
+  kind: string;
+  fields: string[];
+  operators: string[];
+  sample: Record<string, JSONValue>;
+}
+
 export interface AutomationTriggerCreateParams {
+  filter_rules?: FilterRule[];
+  template_id?: string;
+  template_config?: JSONValue;
   delivery_mode?: string;
   target_instance_scope?: string;
   scope: Scope;
@@ -1092,7 +1133,7 @@ export interface AutomationTriggerCreateParams {
   agent_name: string;
   workspace_id?: string;
   prompt?: string;
-  event: string;
+  event?: string;
   filter?: Record<string, string>;
   loop_target?: LoopTarget;
   enabled?: boolean;
@@ -1141,6 +1182,9 @@ export interface AutomationTriggerRunsParams {
 
 export interface AutomationTriggerUpdateParams {
   id: string;
+  filter_rules?: FilterRule[];
+  template_id?: string;
+  template_config?: JSONValue;
   delivery_mode?: string;
   target_instance_scope?: string;
   name?: string;
@@ -1182,6 +1226,10 @@ export interface IngressPayload {
 export type SchedulerSkipReason = string;
 
 export interface AutomationLastRunPayload {
+  quiet_count?: number;
+  quiet_since?: ISODateTime;
+  precheck_result?: string;
+  change_count?: number;
   id: string;
   status: RunStatus;
   started_at?: ISODateTime;
@@ -1192,6 +1240,10 @@ export interface AutomationLastRunPayload {
 }
 
 export interface Trigger {
+  disabled_reason?: string;
+  filter_rules?: FilterRule[];
+  template_id?: string;
+  template_config?: JSONValue;
   target_instance_scope?: string;
   id: string;
   profile_id: string;
@@ -2196,6 +2248,8 @@ export interface TranscriptConfig {
 }
 
 export interface DescribeResources {
+  precheck_kinds?: string[];
+  trigger_templates?: AutomationTemplateDeclaration[];
   skills?: DescribeResourcePath[];
   loops?: DescribeResourcePath[];
   agents?: DescribeResourcePath[];
@@ -5187,6 +5241,10 @@ export interface ResourcesSnapshotParams {
 }
 
 export interface Run {
+  quiet_count?: number;
+  quiet_since?: ISODateTime;
+  precheck_result?: string;
+  change_count?: number;
   workspace_id?: string;
   attribution: string;
   id: string;
@@ -7997,6 +8055,7 @@ export interface HookPayloadByEvent {
   "event.pre_record": EventPreRecordPayload;
   "event.post_record": EventPostRecordPayload;
   "automation.job.pre_fire": AutomationJobPreFirePayload;
+  "automation.job.prechecked": AutomationJobPrecheckedPayload;
   "automation.job.post_fire": AutomationJobPostFirePayload;
   "automation.trigger.pre_fire": AutomationTriggerPreFirePayload;
   "automation.trigger.post_fire": AutomationTriggerPostFirePayload;
@@ -8115,6 +8174,7 @@ export interface HookPatchByEvent {
   "event.pre_record": EventPreRecordPatch;
   "event.post_record": EventPostRecordPatch;
   "automation.job.pre_fire": AutomationFirePatch;
+  "automation.job.prechecked": AutomationObservationPatch;
   "automation.job.post_fire": AutomationObservationPatch;
   "automation.trigger.pre_fire": AutomationFirePatch;
   "automation.trigger.post_fire": AutomationObservationPatch;

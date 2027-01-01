@@ -40,19 +40,9 @@ func (r instanceDefinitions) instancePayload(
 		}
 		if info != nil && info.ProfileID == instance.ProfileID {
 			projectInstanceMain(&payload, info)
-			if a := info.Annotation; a != nil && a.Kind == store.SessionAnnotationKindLead && a.Outcome == "" &&
-				r.childCount != nil {
-				ceiling, err := r.sessions.ChildCeiling(ctx, info.ID)
-				if err != nil {
-					return payload, err
-				}
-				if ceiling != nil && ceiling.InstanceID == instance.ID && ceiling.Main {
-					live, err := r.childCount(ctx, instance.ID)
-					if err != nil {
-						return payload, err
-					}
-					payload.Team = contract.AgentInstanceTeamFromSession(info, ceiling, live)
-				}
+			payload.Team, err = r.instanceTeam(ctx, instance.ID, info)
+			if err != nil {
+				return payload, err
 			}
 			payload.NeedsAttention = instance.State == nativeFilterActiveValue && mainStoppedByShutdown(info) &&
 				(r.mainRecoveryReady == nil || r.mainRecoveryReady())
@@ -73,6 +63,24 @@ func (r instanceDefinitions) instancePayload(
 	}
 	payload.NeedsAttention = payload.NeedsAttention || needsAttention
 	return payload, nil
+}
+
+func (r instanceDefinitions) instanceTeam(
+	ctx context.Context, id string, info *session.Info,
+) (*contract.AgentInstanceTeam, error) {
+	a := info.Annotation
+	if a == nil || a.Kind != store.SessionAnnotationKindLead || a.Outcome != "" || r.childCount == nil {
+		return nil, nil
+	}
+	ceiling, err := r.sessions.ChildCeiling(ctx, info.ID)
+	if err != nil || ceiling == nil || ceiling.InstanceID != id || !ceiling.Main {
+		return nil, err
+	}
+	live, err := r.childCount(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return contract.AgentInstanceTeamFromSession(info, ceiling, live), nil
 }
 
 func projectInstanceMain(payload *contract.AgentInstancePayload, info *session.Info) {

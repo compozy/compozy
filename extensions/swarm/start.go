@@ -65,21 +65,7 @@ func (p *provider) start(ctx context.Context, c call, in startInput) (startResul
 	saved, readErr := existingStart(ctx, c.db, c, in)
 	if readErr == nil {
 		if saved.State != stateStarting {
-			if saved.instanceLed && saved.State != stateFinished {
-				var host contracts.SessionStatus
-				if err := c.host.Request(
-					ctx,
-					sdk.HostAPIMethodSessionsStatus,
-					target(c, c.caller.SessionID),
-					&host,
-				); err != nil {
-					return startResult{}, err
-				}
-				if host.InstanceTeam != nil {
-					saved.Limits.LiveMembers = min(saved.Limits.LiveMembers, host.InstanceTeam.Limit)
-				}
-			}
-			return saved.startResult, nil
+			return saved.replay(ctx, c)
 		}
 		// A retry cannot change the checkout of a reserved start.
 		in.LandingWorktreeID = saved.LandingWorktreeID
@@ -139,6 +125,20 @@ func (p *provider) start(ctx context.Context, c call, in startInput) (startResul
 		intent.NextStep = planStep
 	}
 	return intent.startResult, nil
+}
+
+func (s *startIntent) replay(ctx context.Context, c call) (startResult, error) {
+	if !s.instanceLed || s.State == stateFinished {
+		return s.startResult, nil
+	}
+	var lead contracts.SessionStatus
+	if err := c.host.Request(ctx, sdk.HostAPIMethodSessionsStatus, target(c, c.caller.SessionID), &lead); err != nil {
+		return startResult{}, err
+	}
+	if lead.InstanceTeam != nil {
+		s.Limits.LiveMembers = min(s.Limits.LiveMembers, lead.InstanceTeam.Limit)
+	}
+	return s.startResult, nil
 }
 
 const maxObjectiveBytes = 8 * 1024

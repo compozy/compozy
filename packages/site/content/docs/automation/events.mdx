@@ -51,7 +51,10 @@ it has never run. The human table shows it as the **Last Run** column.
 | `scope`                      | Yes                     | `global` or `workspace`.                                                                                                                                     |
 | `workspace` / `workspace_id` | Workspace triggers only | TOML uses `workspace`; API payloads and stored triggers use `workspace_id`.                                                                                  |
 | `target_kind`                | No                      | `agent`, `loop`, or experimental `agent_instance`. Omitted targets default to `agent` unless a `loop_target` is present.                                     |
-| `event`                      | Yes                     | Event name to match. Built-in events are documented below, and extension events use `ext.*`.                                                                 |
+| `event`                      | Without a template      | Event name. A template supplies `source.changed`.                                                                                                            |
+| `template_id`                | No                      | Identifies the trigger reader.                                                                                                                               |
+| `template_config`            | With a template         | Source configuration and optional interval.                                                                                                                  |
+| `filter_rules`               | No                      | Additional rules for event fields.                                                                                                                           |
 | `agent` / `agent_name`       | Agent targets           | Agent to run when the trigger matches. After trimming, it must match `^[a-z][a-z0-9_-]{0,105}$` (maximum 106 characters). It must be empty for Loop targets. |
 | `prompt`                     | Agent targets           | Go `text/template` rendered against the activation envelope. Required for `agent`, optional for `agent_instance`. Must be empty for Loop targets.            |
 | `loop_target`                | Loop targets            | Selects `workspace_id`, `loop_name`, static `inputs`, optional fire-time `input_command`, and optional event `input_mapping`.                                |
@@ -154,6 +157,7 @@ CompozyOS stores trigger events as strings. The current runtime emits these buil
 | `session.created`            | Session lifecycle observer  | Start a helper agent when a workspace session begins.                      |
 | `session.stopped`            | Session lifecycle observer  | Summarize work, collect failures, or schedule follow-up review.            |
 | `hook.<hook_name>.completed` | Hook runtime                | Continue work after a named hook completes.                                |
+| `source.changed`             | Template reader             | Send a change to the trigger that owns the reader.                         |
 | `webhook`                    | Signed HTTP webhook ingress | React to CI, deploy, incident, or repository events from external systems. |
 | `ext.*`                      | Extension trigger API       | Let an extension publish its own automation event family.                  |
 
@@ -177,7 +181,7 @@ A trigger fires only when all of these match:
 - the trigger event equals the activation event
 - the trigger scope equals the activation scope
 - workspace triggers match the same workspace ID
-- every filter entry matches exactly
+- every entry in `filter` matches exactly and all `filter_rules` pass
 
 Filters support these paths:
 
@@ -194,6 +198,52 @@ Filter values must be non-empty strings.
 ```toml
 filter = { "data.stop_reason" = "error", "data.agent_name" = "codex" }
 ```
+
+## Trigger templates
+
+Run `compozy automation triggers templates -o json` to see the fields, operators and sample for each template.
+A template supplies `source.changed`. Omit `--event`. Only the trigger that owns the reader receives its events.
+The first successful read sets a baseline.
+
+```bash
+compozy automation triggers create --name crash-reports --scope workspace --workspace site \
+  --agent triage --prompt "Review this issue." --template github.issue_opened \
+  --template-config '{"repo":"owner/repo"}' --filter-rule 'title contains crash' --enabled
+```
+
+Replace `owner/repo` with your repository. The GitHub extension checks for new issues every five minutes by default.
+If you remove the extension, CompozyOS disables the trigger.
+Use `file.changed` with `{"path":"README.md"}` to check a project file every minute.
+Set `every` in `template_config` to change the interval. The daemon enforces `automation.prechecks.min_interval`.
+
+### Declare a template in an extension
+
+Register a heartbeat reader. List its local kind in `resources.precheck_kinds` in the extension manifest.
+Add an entry to `resources.trigger_templates` with `id`, `kind`, `fields`, `operators` and `sample`.
+The sample must contain each filter field. Use an object of at most 4096 bytes.
+Use `<extension>/<kind>` for a job and `<extension>/<id>` for a trigger.
+These declarations grant no permissions. An invalid template produces a diagnostic. Other templates remain available.
+
+## Filter rules and discarded events
+
+Repeat `--filter-rule 'field operator value'` for each condition. Use commas between values for `in`.
+HTTP, UDS and native tools accept `filter_rules`, for example `[{"field":"title","op":"contains","value":["crash"]}]`.
+The operators `equals`, `not_equals`, `contains`, `not_contains`, `starts_with` and `in` ignore case.
+Use `gt` and `lt` with numbers or dates. A missing field fails every rule except `exists false`.
+Every rule must pass. The existing `filter` map still requires exact matches.
+Omit the rules on update to preserve them. Use `--clear-filter-rules` or send `"filter_rules": []` to remove them.
+
+A failed rule after an event and scope match saves a discarded event.
+CompozyOS retains up to 50 events per job or trigger for seven days. Replace the example IDs with yours.
+
+```bash
+compozy automation triggers discarded list trg_12
+compozy automation jobs discarded list job_31
+compozy automation discarded run dsc_31
+```
+
+Only the operator can run a discarded event. The command uses the saved, redacted event.
+It does not read the source or change its position. A second request returns the same run.
 
 ## Prompt templates
 
@@ -290,8 +340,7 @@ The response is wrapped as:
 
 ## Conditional execution
 
-Filters handle exact-match conditions. For richer policy, use lifecycle hooks around automation
-runs:
+Use lifecycle hooks for policies that require more than field comparisons.
 
 - job or trigger pre-fire hooks can rewrite the prompt
 - pre-fire hooks can cancel the run, which records the run as `canceled`

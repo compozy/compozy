@@ -70,6 +70,9 @@ func (g *AutomationRepo) UpdateRun(ctx context.Context, run automation.Run) (aut
 	if err != nil {
 		return automation.Run{}, err
 	}
+	if quietPrecheck(&normalized) {
+		return g.joinQuietRuns(ctx, normalized)
+	}
 	metadataJSON, err := encodeAutomationRunMetadata(normalized.Metadata)
 	if err != nil {
 		return automation.Run{}, err

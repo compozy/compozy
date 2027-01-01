@@ -2,7 +2,10 @@
 
 package client
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // AttachSessionRequest is a daemon API value.
 type AttachSessionRequest struct {
@@ -93,8 +96,28 @@ type AuthoredValidationStatus string
 // AutoAcceptStatus is a daemon API value.
 type AutoAcceptStatus string
 
+// AutomationDiscardedEvent is a daemon API value.
+type AutomationDiscardedEvent struct {
+	ID          string    `json:"id"`
+	JobID       string    `json:"job_id,omitempty"`
+	TriggerID   string    `json:"trigger_id,omitempty"`
+	Title       string    `json:"title"`
+	Summary     string    `json:"summary"`
+	RuleIndex   int       `json:"rule_index"`
+	FailedRule  string    `json:"failed_rule"`
+	ReplayRunID string    `json:"replay_run_id,omitempty"`
+	At          time.Time `json:"at"`
+}
+
+// AutomationDiscardedEventsResponse is a daemon API value.
+type AutomationDiscardedEventsResponse struct {
+	Events []AutomationDiscardedEvent `json:"events"`
+}
+
 // AutomationHealthPayload is a daemon API value.
 type AutomationHealthPayload struct {
+	FailingPrechecks int                               `json:"failing_prechecks,omitzero"`
+	PrecheckResults  map[string]int64                  `json:"precheck_results,omitempty"`
 	Enabled          bool                              `json:"enabled"`
 	Jobs             AutomationResourceStatusPayload   `json:"jobs"`
 	Triggers         AutomationResourceStatusPayload   `json:"triggers"`
@@ -105,13 +128,24 @@ type AutomationHealthPayload struct {
 
 // AutomationLastRunPayload is a daemon API value.
 type AutomationLastRunPayload struct {
-	ID            string              `json:"id"`
-	Status        RunStatus           `json:"status"`
-	StartedAt     *time.Time          `json:"started_at,omitzero"`
-	EndedAt       *time.Time          `json:"ended_at,omitzero"`
-	SkipReason    SchedulerSkipReason `json:"skip_reason,omitempty"`
-	FailureStreak int                 `json:"failure_streak,omitempty"`
-	PausedJob     bool                `json:"paused_job,omitempty"`
+	QuietCount     int                 `json:"quiet_count,omitzero"`
+	QuietSince     time.Time           `json:"quiet_since,omitzero"`
+	PrecheckResult string              `json:"precheck_result,omitempty"`
+	ChangeCount    int                 `json:"change_count,omitzero"`
+	ID             string              `json:"id"`
+	Status         RunStatus           `json:"status"`
+	StartedAt      *time.Time          `json:"started_at,omitzero"`
+	EndedAt        *time.Time          `json:"ended_at,omitzero"`
+	SkipReason     SchedulerSkipReason `json:"skip_reason,omitempty"`
+	FailureStreak  int                 `json:"failure_streak,omitempty"`
+	PausedJob      bool                `json:"paused_job,omitempty"`
+}
+
+// AutomationPrecheckResponse is a daemon API value.
+type AutomationPrecheckResponse struct {
+	Result      string `json:"result"`
+	Checked     string `json:"checked"`
+	ChangeCount int    `json:"change_count"`
 }
 
 // AutomationResourceStatusPayload is a daemon API value.
@@ -170,6 +204,21 @@ type AutomationSuggestionResponse struct {
 // AutomationSuggestionsResponse is a daemon API value.
 type AutomationSuggestionsResponse struct {
 	Suggestions []AutomationSuggestionPayload `json:"suggestions"`
+}
+
+// AutomationTriggerTemplate is a daemon API value.
+type AutomationTriggerTemplate struct {
+	ID        string          `json:"id"`
+	Source    string          `json:"source"`
+	Needs     string          `json:"needs"`
+	Fields    []string        `json:"fields"`
+	Operators []string        `json:"operators"`
+	Sample    json.RawMessage `json:"sample"`
+}
+
+// AutomationTriggerTemplatesResponse is a daemon API value.
+type AutomationTriggerTemplatesResponse struct {
+	Templates []AutomationTriggerTemplate `json:"templates"`
 }
 
 // AutonomyMatcher is a daemon API value.
@@ -395,54 +444,4 @@ type BrowserServersResult struct {
 type BrowserSessionRequest struct {
 	Code         string `json:"code"`
 	CodeVerifier string `json:"code_verifier"`
-}
-
-// BrowserSessionResponse is a daemon API value.
-type BrowserSessionResponse struct {
-	SessionID string  `json:"session_id"`
-	ExpiresAt int64   `json:"expires_at"`
-	Scopes    []Scope `json:"scopes"`
-}
-
-// BrowserStatus is a daemon API value.
-type BrowserStatus struct {
-	State string `json:"state"`
-}
-
-// BrowserStreamTicketRequest is a daemon API value.
-type BrowserStreamTicketRequest struct {
-	Path string `json:"path"`
-}
-
-// BrowserStreamTicketResponse is a daemon API value.
-type BrowserStreamTicketResponse struct {
-	Ticket    string    `json:"ticket"`
-	ExpiresAt time.Time `json:"expires_at"`
-}
-
-// BrowserSwitchRuntimeResult is a daemon API value.
-type BrowserSwitchRuntimeResult struct {
-	TabID        string       `json:"tab_id"`
-	Control      ControlState `json:"control"`
-	Runtime      RuntimeKind  `json:"runtime"`
-	MigratedTabs []string     `json:"migrated_tabs"`
-	Warnings     []string     `json:"warnings"`
-}
-
-// BrowserVaultDeleted is a daemon API value.
-type BrowserVaultDeleted struct {
-	Ref     string `json:"ref"`
-	Deleted bool   `json:"deleted"`
-}
-
-// BrowserVaultPolicies is a daemon API value.
-type BrowserVaultPolicies struct {
-	Policies []VaultBrowserPolicy `json:"policies"`
-}
-
-// Budget is a daemon API value.
-type Budget struct {
-	Tokens       int32          `json:"tokens"`
-	WallClockSec int32          `json:"wall_clock_sec"`
-	OnExceeded   BudgetExceeded `json:"on_exceeded,omitempty"`
 }

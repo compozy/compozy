@@ -60,17 +60,11 @@ func (c AgentsConfig) Validate() error {
 	if !(c.AlwaysOn.RotationThreshold > 0 && c.AlwaysOn.RotationThreshold <= 1) {
 		return fmt.Errorf("agents.always_on.rotation_threshold must be greater than zero and at most one")
 	}
-	if n := c.AlwaysOn.Swarm.MaxLiveMembers; n < 1 || n > 16 {
-		return errors.New("agents.always_on.swarm.max_live_members must be between 1 and 16")
-	}
 	if c.AlwaysOn.UnattendedTurnLimit < 0 {
 		return fmt.Errorf("agents.always_on.unattended_turn_limit must be nonnegative")
 	}
-	if n := c.AlwaysOn.RepeatLimit; n != 0 && (n < 2 || n > 20) {
-		return fmt.Errorf("agents.always_on.repeat_limit must be 0 or between 2 and 20")
-	}
-	if c.AlwaysOn.MaxActiveInstances <= 0 {
-		return fmt.Errorf("agents.always_on.max_active_instances must be positive")
+	if err := c.AlwaysOn.validateTeamAndCallLimits(); err != nil {
+		return err
 	}
 	if err := c.Soul.Validate(); err != nil {
 		return err
@@ -79,6 +73,19 @@ func (c AgentsConfig) Validate() error {
 		return err
 	}
 	return c.Heartbeat.Validate()
+}
+
+func (c AlwaysOnConfig) validateTeamAndCallLimits() error {
+	if n := c.Swarm.MaxLiveMembers; n < 1 || n > 16 {
+		return errors.New("agents.always_on.swarm.max_live_members must be between 1 and 16")
+	}
+	if n := c.RepeatLimit; n != 0 && (n < 2 || n > 20) {
+		return fmt.Errorf("agents.always_on.repeat_limit must be 0 or between 2 and 20")
+	}
+	if c.MaxActiveInstances <= 0 {
+		return fmt.Errorf("agents.always_on.max_active_instances must be positive")
+	}
+	return nil
 }
 
 func (c AlwaysOnConfig) validateMonthlyLimits() error {
