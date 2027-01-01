@@ -308,6 +308,11 @@ func (m *Manager) finishPromptPump(
 	}
 	if turnState != nil {
 		// Before the slot is free, so that the next dispatch waits for the record of this turn.
+		m.finishRestartNotes(
+			lifecycleCtx,
+			turnState,
+			turn.outcome == store.ReplyOutcomeCompleted && !turnState.quotaWaitEntered,
+		)
 		m.settleTurnCheckpoint(turnState.checkpoint)
 	}
 	m.finishManagedInputPrompt(lifecycleCtx, session, turnState)

@@ -201,11 +201,18 @@ func terminalSettingsProvider(state *bootState, home string) terminalpkg.Setting
 
 func terminalSettings(config compozyconfig.TerminalConfig) terminalpkg.Settings {
 	return terminalpkg.Settings{
-		SaveOutput: config.SaveOutput, DefaultShell: config.DefaultShell, ShellIntegration: config.ShellIntegration,
-		ScrollbackBytes: config.ScrollbackBytes, DetachedTTL: config.DetachedTTL,
-		ExitRetention: config.ExitRetention, AgentIdleTTL: config.AgentIdleTTL, Recording: config.Recording,
+		SaveOutput:             config.SaveOutput,
+		Relaunch:               config.Relaunch,
+		DefaultShell:           config.DefaultShell,
+		ShellIntegration:       config.ShellIntegration,
+		ScrollbackBytes:        config.ScrollbackBytes,
+		DetachedTTL:            config.DetachedTTL,
+		ExitRetention:          config.ExitRetention,
+		AgentIdleTTL:           config.AgentIdleTTL,
+		Recording:              config.Recording,
 		RecordingRetentionDays: config.RecordingRetentionDays,
-		MaxPerWorkspace:        config.MaxPerWorkspace, MaxPerDaemon: config.MaxPerDaemon,
-		MaxSubscribers: config.MaxSubscribers,
+		MaxPerWorkspace:        config.MaxPerWorkspace,
+		MaxPerDaemon:           config.MaxPerDaemon,
+		MaxSubscribers:         config.MaxSubscribers,
 	}
 }

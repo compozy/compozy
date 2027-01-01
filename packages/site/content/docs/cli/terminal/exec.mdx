@@ -20,6 +20,9 @@ compozy terminal exec -- <command> [args...] [flags]
       --env stringArray                Set an environment variable as K=V
       --grep string                    Keep matching output lines
   -h, --help                           help for exec
+      --ready-pattern string           Wait for this pattern in the output of the new run
+      --ready-port int                 Check that the new run accepts connections on this TCP port
+      --restartable                    Start this server or watcher again after a restart
       --tail int                       Keep the last N output lines
       --visible                        Run in a watchable interactive terminal
       --workspace string               Override workspace (ID, name, or path)

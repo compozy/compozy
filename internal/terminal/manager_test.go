@@ -7756,6 +7756,41 @@ func TestInspectionExecutable(t *testing.T) {
 
 func TestTerminalRestartRecords(t *testing.T) {
 	t.Parallel()
+	t.Run("Should refuse unsafe restart requests before approval or storage [UT-060, UT-067]", func(t *testing.T) {
+		t.Parallel()
+		const secret = "private-terminal-pattern-fixture"
+		defer redact.RegisterRequiredSecret(secret)()
+		var logs bytes.Buffer
+		db := &sequenceStore{}
+		manager, starter, _ := newTestManager(
+			t,
+			DefaultSettings(),
+			WithRecordStore(db),
+			WithLogger(slog.New(slog.NewTextHandler(&logs, nil))),
+		)
+		for _, tc := range []struct {
+			request ExecRequest
+			code    ErrorCode
+		}{
+			{ExecRequest{Args: []string{"--password", secret}}, ErrorCodeRestartableSecret},
+			{ExecRequest{Env: map[string]string{"TOKEN": secret}}, ErrorCodeRestartableSecret},
+			{ExecRequest{Credentials: []credential.FieldBinding{{Stdin: true}}}, ErrorCodeRestartableStdin},
+			{ExecRequest{Ready: &ReadyCheck{Pattern: secret}}, ErrorCodeRestartableSecret},
+		} {
+			request := tc.request
+			request.Restartable, request.Command = true, "serve"
+			_, err := manager.Exec(t.Context(), request)
+			if failure, ok := errors.AsType[*Error](
+				err,
+			); !ok || failure.Code != tc.code ||
+				strings.Contains(err.Error(), secret) {
+				t.Fatalf("unexpected rejection for %s", tc.code)
+			}
+		}
+		if starter.starts.Load() != 0 || db.reserved.ID != "" || strings.Contains(logs.String(), secret) {
+			t.Fatal("unsafe request reached storage, log or process")
+		}
+	})
 	t.Run("Should redact the complete ring before clipping and omit a failed filter [UT-010]", func(t *testing.T) {
 		t.Parallel()
 		filter := func(v string) (string, error) { return redact.String(v), nil }

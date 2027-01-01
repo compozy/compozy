@@ -73,3 +73,13 @@ type InterruptionAdmission struct {
 	Prompt    *SessionInputSyntheticPrompt
 	Question  *PendingInteractionTransition
 }
+
+type RestartNoteTurn struct {
+	SessionID, TurnID string
+}
+
+type RestartNoteTerminal struct {
+	Run                                                 int
+	State, Command, Cwd, OutputState, NotRunnableReason string
+	Relaunch, RelaunchReason, ReadyJSON                 string
+}

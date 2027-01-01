@@ -391,6 +391,9 @@ func automationImpact(ctx context.Context, automations automationRuntime, names 
 }
 
 func (d *Daemon) liveTerminalImpact(items []terminal.Info, schedule *store.ScheduledRestart) []impactRecord {
+	d.mu.Lock()
+	relaunch := d.config.Terminal.Relaunch
+	d.mu.Unlock()
 	var rows []impactRecord
 	now := d.now()
 	var last time.Time
@@ -407,6 +410,7 @@ func (d *Daemon) liveTerminalImpact(items []terminal.Info, schedule *store.Sched
 		if schedule != nil && !wait {
 			break
 		}
+		item.Restartable = item.Restartable && relaunch
 		row := terminalImpact(item)
 		if wait && now.Before(item.LastOperatorInputAt.Add(typingGrace)) {
 			row.reason = "terminal_typing"
@@ -424,6 +428,9 @@ func terminalImpact(item terminal.Info) impactRecord {
 	label := item.Title
 	if item.Foreground != nil {
 		label = cmp.Or(item.Foreground.Command, label)
+	}
+	if item.Restartable {
+		return restartItem(item.ProfileID, item.WS, sid, "terminal", string(item.ID), label, "comes_back", "")
 	}
 	return restartItem(item.ProfileID, item.WS, sid, "terminal", string(item.ID), label, "ends", "")
 }

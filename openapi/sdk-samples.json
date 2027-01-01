@@ -5153,6 +5153,13 @@
             "resource": "settings",
             "app_access": "denied"
         },
+        "setTerminalRestartable": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.setTerminalRestartable({ path: { \"workspace_id\": \"workspace_id\", \"id\": \"id\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.SetTerminalRestartable(ctx, client.SetTerminalRestartableParams{WorkspaceID: \"workspace_id\", ID: \"id\"}, client.TerminalRestartableRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "workspaces",
+            "app_access": "denied"
+        },
         "setToolApprovalGrant": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.tools.setToolApprovalGrant({ query: { \"workspace_id\": \"workspace_id\" }, body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.SetToolApprovalGrant(ctx, client.SetToolApprovalGrantParams{WorkspaceID: \"workspace_id\"}, client.ToolApprovalGrantSetRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",

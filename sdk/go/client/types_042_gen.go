@@ -7,6 +7,63 @@ import (
 	"time"
 )
 
+// UIMessagePart is a daemon API value.
+type UIMessagePart struct {
+	Details              *ToolCardDetails      `json:"details,omitempty"`
+	CanonicalToolID      string                `json:"canonicalToolId,omitempty"`
+	ToolCategory         string                `json:"toolCategory,omitempty"`
+	ToolKind             string                `json:"toolKind,omitempty"`
+	MCPServer            string                `json:"mcpServer,omitempty"`
+	MCPTool              string                `json:"mcpTool,omitempty"`
+	ToolTarget           string                `json:"toolTarget,omitempty"`
+	ToolVisibility       string                `json:"toolVisibility,omitempty"`
+	ToolOutcome          string                `json:"toolOutcome,omitempty"`
+	ToolIdentityStrength uint8                 `json:"toolIdentityStrength,omitempty"`
+	ToolPresentation     *ToolPresentationPart `json:"toolPresentation,omitempty"`
+	ParentToolCallID     string                `json:"parentToolCallId,omitempty"`
+	Type                 string                `json:"type"`
+	ID                   string                `json:"id,omitempty"`
+	Text                 string                `json:"text,omitempty"`
+	MediaType            string                `json:"mediaType,omitempty"`
+	URL                  string                `json:"url,omitempty"`
+	Filename             string                `json:"filename,omitempty"`
+	State                string                `json:"state,omitempty"`
+	ToolName             string                `json:"toolName,omitempty"`
+	ToolCallID           string                `json:"toolCallId,omitempty"`
+	Title                string                `json:"title,omitempty"`
+	Input                json.RawMessage       `json:"input,omitempty"`
+	RawInput             json.RawMessage       `json:"rawInput,omitempty"`
+	Output               json.RawMessage       `json:"output,omitempty"`
+	ErrorText            string                `json:"errorText,omitempty"`
+	Data                 json.RawMessage       `json:"data,omitempty"`
+	Preliminary          bool                  `json:"preliminary,omitzero"`
+}
+
+// UnarchiveProfileResponse is a daemon API value.
+type UnarchiveProfileResponse struct {
+	State             string   `json:"state"`
+	PausedAutomations []string `json:"paused_automations"`
+}
+
+// UnsatisfiedRead is a daemon API value.
+type UnsatisfiedRead struct {
+	ReadID string `json:"read_id"`
+	Reason string `json:"reason"`
+}
+
+// UpdateAgentRequest is a daemon API value.
+type UpdateAgentRequest struct {
+	Workspace      string             `json:"workspace,omitempty"`
+	Agent          CreateAgentPayload `json:"agent"`
+	ExpectedDigest string             `json:"expected_digest"`
+}
+
+// UpdateAppTokenRequest is a daemon API value.
+type UpdateAppTokenRequest struct {
+	Name    *string   `json:"name,omitempty"`
+	Origins *[]string `json:"origins,omitempty"`
+}
+
 // UpdateExtensionRequest is a daemon API value.
 type UpdateExtensionRequest struct {
 	Asset           string           `json:"asset,omitempty"`
@@ -383,35 +440,3 @@ type WaitResult struct {
 
 // WaitingOn is a daemon API value.
 type WaitingOn string
-
-// WebAuthnAssertion is a daemon API value.
-type WebAuthnAssertion struct {
-	Statement         string `json:"statement"`
-	CredentialID      string `json:"credential_id"`
-	AuthenticatorData string `json:"authenticator_data"`
-	ClientDataJSON    string `json:"client_data_json"`
-	Signature         string `json:"signature"`
-}
-
-// WebAuthnRegistration is a daemon API value.
-type WebAuthnRegistration struct {
-	CredentialID      string `json:"credential_id"`
-	PublicKey         string `json:"public_key"`
-	Algorithm         int    `json:"algorithm"`
-	AuthenticatorData string `json:"authenticator_data"`
-	ClientDataJSON    string `json:"client_data_json"`
-}
-
-// WebhookDeliveryPayload is a daemon API value.
-type WebhookDeliveryPayload struct {
-	Matched int          `json:"matched"`
-	Runs    []RunPayload `json:"runs,omitempty"`
-}
-
-// WebhookDeliveryResponse is a daemon API value.
-type WebhookDeliveryResponse struct {
-	Result WebhookDeliveryPayload `json:"result"`
-}
-
-// Weekday is a daemon API value.
-type Weekday string

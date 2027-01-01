@@ -10557,6 +10557,8 @@ export type Redaction = {
     | "recording_unavailable"
     | "reserved_conflict"
     | "reserved_namespace"
+    | "restartable_command_has_secret"
+    | "restartable_stdin_credential"
     | "result_budget_exceeded"
     | "result_persistence_failed"
     | "run_again_unavailable"
@@ -15355,6 +15357,7 @@ export type SettingsTerminalPayload = {
   max_subscribers: number;
   recording: boolean;
   recording_retention_days: number;
+  relaunch?: boolean | null;
   save_output?: boolean | null;
   scrollback_bytes: number;
   shell_integration: boolean;
@@ -16523,6 +16526,8 @@ export type TerminalExecRequest = {
     [key: string]: string;
   };
   output?: TerminalOutputShape;
+  ready?: TerminalReadyCheck | null;
+  restartable?: boolean;
   visible?: boolean;
   worktree?: string;
   yield_ms?: number;
@@ -16575,6 +16580,7 @@ export type TerminalInfoPayload = {
   owner?: TerminalOwnerPayload | null;
   profile_id: string;
   profile_name: string;
+  relaunch?: TerminalRelaunchInfo | null;
   restartable?: boolean | null;
   run?: number;
   shell: string;
@@ -16662,6 +16668,11 @@ export type TerminalReadResponse = {
   untrusted: boolean;
 };
 
+export type TerminalReadyCheck = {
+  pattern?: string;
+  port?: number;
+};
+
 export type TerminalRecordingPayload = {
   bytes: number;
   digest: string;
@@ -16684,6 +16695,13 @@ export type TerminalRecordingResponse = {
 
 export type TerminalRejectInputRequest = {
   reason: string;
+};
+
+export type TerminalRelaunchInfo = {
+  port?: number;
+  process?: string;
+  reason?: string;
+  state: string;
 };
 
 export type TerminalRemoteOwnerPayload = {
@@ -16712,6 +16730,11 @@ export type TerminalResolvedInputRequest = {
 
 export type TerminalResponse = {
   terminal: TerminalInfoPayload;
+};
+
+export type TerminalRestartableRequest = {
+  restartable: boolean;
+  run: number;
 };
 
 export type TerminalRunAgainRequest = {
@@ -17017,6 +17040,8 @@ export type ToolAvailabilityPayload = {
     | "recording_unavailable"
     | "reserved_conflict"
     | "reserved_namespace"
+    | "restartable_command_has_secret"
+    | "restartable_stdin_credential"
     | "result_budget_exceeded"
     | "result_persistence_failed"
     | "run_again_unavailable"
@@ -17109,6 +17134,8 @@ export type ToolCallEventPayload = {
     | "recording_not_active"
     | "recording_unavailable"
     | "remote_scope_denied"
+    | "restartable_command_has_secret"
+    | "restartable_stdin_credential"
     | "run_again_unavailable"
     | "secret_answer_operator_only"
     | "session_archive_stop_failed"
@@ -17216,6 +17243,8 @@ export type ToolCallEventPayload = {
     | "recording_unavailable"
     | "reserved_conflict"
     | "reserved_namespace"
+    | "restartable_command_has_secret"
+    | "restartable_stdin_credential"
     | "result_budget_exceeded"
     | "result_persistence_failed"
     | "run_again_unavailable"
@@ -17385,6 +17414,8 @@ export type ToolErrorPayload = {
     | "recording_not_active"
     | "recording_unavailable"
     | "remote_scope_denied"
+    | "restartable_command_has_secret"
+    | "restartable_stdin_credential"
     | "run_again_unavailable"
     | "secret_answer_operator_only"
     | "session_archive_stop_failed"
@@ -17490,6 +17521,8 @@ export type ToolErrorPayload = {
     | "recording_unavailable"
     | "reserved_conflict"
     | "reserved_namespace"
+    | "restartable_command_has_secret"
+    | "restartable_stdin_credential"
     | "result_budget_exceeded"
     | "result_persistence_failed"
     | "run_again_unavailable"
@@ -17635,6 +17668,8 @@ export type ToolPolicyDecisionPayload = {
     | "recording_unavailable"
     | "reserved_conflict"
     | "reserved_namespace"
+    | "restartable_command_has_secret"
+    | "restartable_stdin_credential"
     | "result_budget_exceeded"
     | "result_persistence_failed"
     | "run_again_unavailable"
@@ -17794,6 +17829,8 @@ export type ToolSummaryDecision = {
     | "recording_unavailable"
     | "reserved_conflict"
     | "reserved_namespace"
+    | "restartable_command_has_secret"
+    | "restartable_stdin_credential"
     | "result_budget_exceeded"
     | "result_persistence_failed"
     | "run_again_unavailable"
@@ -17908,6 +17945,8 @@ export type ToolsetPayload = {
     | "recording_unavailable"
     | "reserved_conflict"
     | "reserved_namespace"
+    | "restartable_command_has_secret"
+    | "restartable_stdin_credential"
     | "result_budget_exceeded"
     | "result_persistence_failed"
     | "run_again_unavailable"
@@ -65011,6 +65050,74 @@ export type GetTerminalResponses = {
 };
 
 export type GetTerminalResponse = GetTerminalResponses[keyof GetTerminalResponses];
+
+export type SetTerminalRestartableData = {
+  /**
+   * JSON request body
+   */
+  body: TerminalRestartableRequest;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Terminal or retained artifact id
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/terminals/{id}";
+};
+
+export type SetTerminalRestartableErrors = {
+  /**
+   * Malformed terminal request
+   */
+  400: TerminalErrorResponse;
+  /**
+   * Terminal authentication required
+   */
+  401: TerminalErrorResponse;
+  /**
+   * Terminal operation forbidden
+   */
+  403: TerminalErrorResponse;
+  /**
+   * Terminal not found
+   */
+  404: TerminalErrorResponse;
+  /**
+   * Terminal state or profile conflict
+   */
+  409: TerminalErrorResponse;
+  /**
+   * Terminal transport failed
+   */
+  500: TerminalErrorResponse;
+  /**
+   * Terminal service unavailable
+   */
+  503: TerminalErrorResponse;
+};
+
+export type SetTerminalRestartableError =
+  SetTerminalRestartableErrors[keyof SetTerminalRestartableErrors];
+
+export type SetTerminalRestartableResponses = {
+  /**
+   * Updated terminal
+   */
+  200: TerminalResponse;
+};
+
+export type SetTerminalRestartableResponse =
+  SetTerminalRestartableResponses[keyof SetTerminalRestartableResponses];
 
 export type GetTerminalActivityData = {
   body?: never;

@@ -2684,6 +2684,22 @@ func TestRestartImpact(t *testing.T) {
 	)
 	watch := restartItem("p", "w", "s", "monitor", "m", "PR", "reopens", "")
 	turn := restartItem("p", "w", "s", "turn", "turn", "Payments", "continues", "running_turn")
+	t.Run("Should distinguish a marked server from a build (UT-065)", func(t *testing.T) {
+		t.Parallel()
+		server := terminalImpact(
+			terminal.Info{
+				ID:          "server",
+				WS:          "w",
+				ProfileID:   "p",
+				Owner:       &terminal.Owner{SessionID: "s"},
+				Restartable: true,
+			},
+		)
+		got := projectImpact([]impactRecord{build, server}, scope)
+		if got.Counts.ComesBack != 1 || got.Counts.Ends != 1 || server.Effect != "comes_back" {
+			t.Fatalf("server impact = %+v", got)
+		}
+	})
 	t.Run("Should name each effect and hold only for the turn (UT-040)", func(t *testing.T) {
 		t.Parallel()
 		result := projectImpact([]impactRecord{build, watch, turn}, scope)

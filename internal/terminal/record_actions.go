@@ -97,6 +97,11 @@ func (m *Service) Relaunch(ctx context.Context, ref RunRef, actor Actor) (Info, 
 	if actor.Kind == ActorKindRemoteAgent && len(launch.Credentials) > 0 {
 		return Info{}, credential.ErrRemoteUnsupported
 	}
+	if r.Restartable {
+		if err := m.checkRestartable(ctx, r); err != nil {
+			return Info{}, err
+		}
+	}
 	if !m.previousGone(ctx, r) {
 		return Info{}, unavailableRun("previous_process_uncertain")
 	}
@@ -113,6 +118,7 @@ func (m *Service) Relaunch(ctx context.Context, ref RunRef, actor Actor) (Info, 
 		return handle.Info(), nil
 	}
 	result, err := m.Exec(ctx, ExecRequest{
+		Restartable: r.Restartable, Ready: r.Ready,
 		previous:    &r,
 		Actor:       actor,
 		WS:          ws,

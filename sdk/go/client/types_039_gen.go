@@ -4,6 +4,28 @@ package client
 
 import "time"
 
+// Summary is a daemon API value.
+type Summary struct {
+	Days []Day `json:"days"`
+}
+
+// SupervisionState is a daemon API value.
+type SupervisionState struct {
+	WorkSignals  []WorkSignal        `json:"work_signals"`
+	Sources      []SignalSourceState `json:"sources"`
+	QuietWarning *QuietWarning       `json:"quiet_warning"`
+}
+
+// SupportBundleManifestArtifactPayload is a daemon API value.
+type SupportBundleManifestArtifactPayload struct {
+	Path             string `json:"path"`
+	Included         bool   `json:"included"`
+	OmittedReason    string `json:"omitted_reason,omitempty"`
+	Bytes            int64  `json:"bytes"`
+	Truncated        bool   `json:"truncated"`
+	RedactionVersion string `json:"redaction_version,omitempty"`
+}
+
 // SupportBundleManifestPayload is a daemon API value.
 type SupportBundleManifestPayload struct {
 	SchemaVersion        string                                 `json:"schema_version"`
@@ -309,6 +331,8 @@ type TerminalEndedPayload struct {
 
 // TerminalExecRequest is a daemon API value.
 type TerminalExecRequest struct {
+	Restartable bool                `json:"restartable,omitzero"`
+	Ready       *TerminalReadyCheck `json:"ready,omitzero"`
 	Credentials []CredentialBinding `json:"credentials,omitempty"`
 	Worktree    string              `json:"worktree,omitempty"`
 	Command     string              `json:"command"`
@@ -370,6 +394,7 @@ type TerminalIdleRevision string
 // TerminalInfoPayload is a daemon API value.
 type TerminalInfoPayload struct {
 	Run          int                         `json:"run,omitzero"`
+	Relaunch     *TerminalRelaunchInfo       `json:"relaunch,omitzero"`
 	Restartable  *bool                       `json:"restartable,omitzero"`
 	Ended        *TerminalEndedPayload       `json:"ended,omitzero"`
 	ID           TerminalID                  `json:"id"`
@@ -422,24 +447,3 @@ type TerminalInputResolutionOutcome string
 
 // TerminalInputSource is a daemon API value.
 type TerminalInputSource string
-
-// TerminalJournalOutputResponse is a daemon API value.
-type TerminalJournalOutputResponse struct {
-	CommandID string `json:"command_id"`
-	Content   string `json:"content"`
-	Untrusted bool   `json:"untrusted"`
-}
-
-// TerminalJournalResponse is a daemon API value.
-type TerminalJournalResponse struct {
-	Entries []TerminalCommandRowPayload `json:"entries"`
-	Next    *string                     `json:"next"`
-}
-
-// TerminalListResponse is a daemon API value.
-type TerminalListResponse struct {
-	Terminals []TerminalInfoPayload `json:"terminals"`
-}
-
-// TerminalMode is a daemon API value.
-type TerminalMode string

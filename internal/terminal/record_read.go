@@ -48,6 +48,7 @@ func (r Record) info() Info {
 		Mode:        r.Mode,
 		CreatedAt:   r.StartedAt,
 		State:       terminalStateExited,
+		Relaunch:    r.Relaunch,
 		Restartable: r.Restartable,
 		Ended: &Ended{
 			Reason:            string(r.EndReason),

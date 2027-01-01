@@ -7,6 +7,27 @@ import (
 	"time"
 )
 
+// TerminalJournalOutputResponse is a daemon API value.
+type TerminalJournalOutputResponse struct {
+	CommandID string `json:"command_id"`
+	Content   string `json:"content"`
+	Untrusted bool   `json:"untrusted"`
+}
+
+// TerminalJournalResponse is a daemon API value.
+type TerminalJournalResponse struct {
+	Entries []TerminalCommandRowPayload `json:"entries"`
+	Next    *string                     `json:"next"`
+}
+
+// TerminalListResponse is a daemon API value.
+type TerminalListResponse struct {
+	Terminals []TerminalInfoPayload `json:"terminals"`
+}
+
+// TerminalMode is a daemon API value.
+type TerminalMode string
+
 // TerminalOutputShape is a daemon API value.
 type TerminalOutputShape struct {
 	MaxBytes int    `json:"max_bytes,omitzero"`
@@ -54,6 +75,12 @@ type TerminalReadResponse struct {
 	InputPending bool                  `json:"input_pending,omitzero"`
 }
 
+// TerminalReadyCheck is a daemon API value.
+type TerminalReadyCheck struct {
+	Port    int    `json:"port,omitzero"`
+	Pattern string `json:"pattern,omitempty"`
+}
+
 // TerminalRecordingAction is a daemon API value.
 type TerminalRecordingAction string
 
@@ -88,6 +115,14 @@ type TerminalRejectInputRequest struct {
 	Reason string `json:"reason"`
 }
 
+// TerminalRelaunchInfo is a daemon API value.
+type TerminalRelaunchInfo struct {
+	State   string `json:"state"`
+	Reason  string `json:"reason,omitempty"`
+	Port    int    `json:"port,omitzero"`
+	Process string `json:"process,omitempty"`
+}
+
 // TerminalRemoteOwnerPayload is a daemon API value.
 type TerminalRemoteOwnerPayload struct {
 	ComputerID   string `json:"computer_id,omitempty"`
@@ -117,6 +152,12 @@ type TerminalResolvedInputRequest struct {
 // TerminalResponse is a daemon API value.
 type TerminalResponse struct {
 	Terminal TerminalInfoPayload `json:"terminal"`
+}
+
+// TerminalRestartableRequest is a daemon API value.
+type TerminalRestartableRequest struct {
+	Run         int  `json:"run"`
+	Restartable bool `json:"restartable"`
 }
 
 // TerminalRunAgainRequest is a daemon API value.
@@ -384,59 +425,3 @@ type ToolBackendRefPayload struct {
 
 // ToolCallEventKind is a daemon API value.
 type ToolCallEventKind string
-
-// ToolCallEventPayload is a daemon API value.
-type ToolCallEventPayload struct {
-	Kind                 ToolCallEventKind `json:"kind"`
-	ToolID               ToolID            `json:"tool_id"`
-	DisplayTitle         string            `json:"display_title,omitempty"`
-	SourceKind           SourceKind        `json:"source_kind,omitempty"`
-	SourceOwner          string            `json:"source_owner,omitempty"`
-	WorkspaceID          string            `json:"workspace_id,omitempty"`
-	SessionID            string            `json:"session_id,omitempty"`
-	AgentName            string            `json:"agent_name,omitempty"`
-	Risk                 RiskClass         `json:"risk,omitempty"`
-	ReadOnly             bool              `json:"read_only"`
-	Destructive          bool              `json:"destructive"`
-	OpenWorld            bool              `json:"open_world"`
-	ApprovalMode         string            `json:"approval_mode,omitempty"`
-	Decision             string            `json:"decision,omitempty"`
-	ReasonCodes          []ReasonCode      `json:"reason_codes,omitempty"`
-	DurationMS           int64             `json:"duration_ms,omitzero"`
-	ResultBytes          int64             `json:"result_bytes,omitzero"`
-	Truncated            bool              `json:"truncated"`
-	CorrelationID        string            `json:"correlation_id,omitempty"`
-	ErrorCode            ToolsErrorCode    `json:"error_code,omitempty"`
-	InputDigest          string            `json:"input_digest,omitempty"`
-	RedactedInputFields  []string          `json:"redacted_input_fields,omitempty"`
-	ResultDigest         string            `json:"result_digest,omitempty"`
-	ResultRedactionPaths []string          `json:"result_redaction_paths,omitempty"`
-}
-
-// ToolCardDetails is a daemon API value.
-type ToolCardDetails struct {
-	UpdatedSequence int64          `json:"updated_sequence,omitzero"`
-	Omitted         bool           `json:"omitted"`
-	Bytes           int            `json:"bytes"`
-	Outcome         string         `json:"outcome"`
-	InputShortened  []string       `json:"input_shortened,omitempty"`
-	Additions       *int           `json:"additions,omitempty"`
-	Deletions       *int           `json:"deletions,omitempty"`
-	Files           []ToolCardFile `json:"files,omitempty"`
-	Page            *ToolCardPage  `json:"page,omitempty"`
-	ExitCode        *int           `json:"exit_code,omitempty"`
-	TerminalID      string         `json:"terminal_id,omitempty"`
-	DurationMS      *float64       `json:"duration_ms,omitempty"`
-	Signal          string         `json:"signal,omitempty"`
-	StillRunning    *bool          `json:"still_running,omitempty"`
-	Error           string         `json:"error,omitempty"`
-	Images          []ToolImageRef `json:"images,omitempty"`
-	Expandable      bool           `json:"expandable"`
-}
-
-// ToolCardFile is a daemon API value.
-type ToolCardFile struct {
-	Path      string `json:"path"`
-	Additions int    `json:"additions"`
-	Deletions int    `json:"deletions"`
-}
