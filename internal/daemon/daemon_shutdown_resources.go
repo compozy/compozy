@@ -39,6 +39,13 @@ func (d *Daemon) shutdownPersistentResources(
 			*errs = append(*errs, err)
 		}
 	}
+	if !targets.operatorStop && !d.restartInProgress() {
+		appendWrappedError(
+			errs,
+			"daemon: record clean exit",
+			targets.recordExit(ctx, systemExit),
+		)
+	}
 	if targets.registry != nil {
 		appendWrappedError(errs, "daemon: close global database", targets.registry.Close(ctx))
 	}
@@ -50,6 +57,14 @@ func (d *Daemon) shutdownPersistentResources(
 	if targets.closeLogger != nil {
 		appendWrappedError(errs, "daemon: close logger", targets.closeLogger())
 	}
+}
+
+// Logger cleanup can fail after the database closes and the singleton changes hands.
+func (targets *shutdownTargets) recordExit(ctx context.Context, exit string) error {
+	if targets.lock != nil && targets.lock.released.Load() {
+		return nil
+	}
+	return targets.restartHistory.save(ctx, targets.registry, exit)
 }
 
 // walCheckpointSource exposes the open database of a registry that owns a write-ahead log.

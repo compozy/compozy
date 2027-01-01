@@ -31,6 +31,9 @@ func (m *Manager) ResumeInterruptedSessions(ctx context.Context, blocked Checkpo
 func (m *Manager) ResumeInterruptedSessionsForBoot(
 	ctx context.Context, blocked CheckpointResumeFilter,
 ) (func(context.Context), error) {
+	if m.restartBoot.paused {
+		return func(context.Context) {}, ctx.Err()
+	}
 	started := time.Now()
 	infos, err := m.ListAll(ctx)
 	if err != nil {
@@ -281,6 +284,9 @@ func (m *Manager) ResumeInterruptedSession(ctx context.Context, id string) (bool
 }
 
 func (m *Manager) resumeInterruptedSession(ctx context.Context, id, expectedTurn string) (bool, error) {
+	if m.restartBoot.paused {
+		return false, nil
+	}
 	ctx, releaseMove, err := m.guardMove(ctx, id, moveRestart)
 	if MoveErrorCode(err) != "" {
 		return false, nil
@@ -381,6 +387,9 @@ func (m *Manager) pendingRestartCheckpoint(
 	checkpoint, err := decodeRestartCheckpoint(rows[0])
 	if err != nil {
 		return store.SessionRestartCheckpoint{}, false, err
+	}
+	if m.restartBoot.stopped(checkpoint.InterruptedAt) {
+		return checkpoint, false, nil
 	}
 	quotaOwned, err := m.hasQuotaWaitForSourceTurn(ctx, meta.ID, checkpoint.TurnID)
 	if err != nil {

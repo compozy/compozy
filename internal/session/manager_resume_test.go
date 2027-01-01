@@ -1054,6 +1054,45 @@ func assertInstanceRestartContinuation(
 // deliberate stop. Owner: session manager; canonical resume suite.
 func TestResumeMonitorOwner(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep a repaired idle owner stopped after a forced operator stop", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t, WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: time.Millisecond}))
+		ctx := t.Context()
+		target, err := h.manager.Create(
+			ctx,
+			new(CreateOpts{AgentName: "coder", Name: "session", Workspace: h.workspaceID}),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
+		binding, err := h.manager.MonitorOwnerBinding(ctx, target.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		meta := target.Meta()
+		if err := h.manager.StopWithCause(ctx, target.ID, CauseShutdown, "daemon restart"); err != nil {
+			t.Fatal(err)
+		}
+		boot := h.manager.now().Add(-time.Minute)
+		h.manager.SetRestartPolicy(boot, boot, false)
+		meta.UpdatedAt = boot.Add(-time.Minute)
+		meta.RuntimeStatus = store.SessionRuntimeUnbound
+		meta.RuntimeTransition = store.SessionRuntimeTransitionNone
+		meta.Liveness = &store.SessionLivenessMeta{}
+		repaired, err := h.manager.repairInactiveMeta(ctx, target.MetaPath(), &meta)
+		if err != nil || !repaired.UpdatedAt.After(boot) || sessionMetaStopReason(&repaired) != store.StopUserCanceled {
+			t.Fatalf(
+				"repair after operator stop: updated=%v reason=%v err=%v",
+				repaired.UpdatedAt,
+				sessionMetaStopReason(&repaired),
+				err,
+			)
+		}
+		if err := h.manager.ResumeMonitorOwner(ctx, target.ID, binding); !errors.Is(err, ErrMonitorOwnerStopped) {
+			t.Fatalf("resume repaired owner = %v, want ErrMonitorOwnerStopped", err)
+		}
+	})
 	for _, tc := range []struct {
 		name         string
 		cause        StopCause

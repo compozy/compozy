@@ -33,7 +33,7 @@ func (d *Daemon) stopSessions(ctx context.Context, sessions SessionManager) erro
 
 	infos := sessions.List()
 	d.mu.Lock()
-	cause, detail := session.DaemonShutdownStopCause(d.restartRequested)
+	cause, detail := session.DaemonShutdownStopCause(!d.operatorStop)
 	d.mu.Unlock()
 	if recorded, ok := sessions.(daemonShutdownStopReader); ok {
 		if recordedCause, recordedDetail, prepared := recorded.DaemonShutdownStop(); prepared {

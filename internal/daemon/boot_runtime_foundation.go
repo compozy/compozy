@@ -100,6 +100,9 @@ func (d *Daemon) bootRegistryState(
 	d.migrateRemovedGateway(ctx, state)
 
 	if profileStore, ok := registry.(*globaldb.GlobalDB); ok {
+		if err := d.recordBoot(ctx, state, profileStore); err != nil {
+			return fmt.Errorf("daemon: record boot: %w", err)
+		}
 		profiles, err := d.bootProfiles(state, profileStore)
 		if err != nil {
 			return err

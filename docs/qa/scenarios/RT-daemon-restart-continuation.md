@@ -29,7 +29,7 @@ overlaps: RT-daemon-drain-admission; RT-subagent-restart
 5. Repeat with changed provider command, selected runtime, tool permissions, or worktree; an
    archived session; and an interrupted maintenance command. Each requires review.
 6. Set `session.restart.auto_continue = false`, then restart; no continuation runs. Restore the
-   default and trigger four interruptions inside five minutes: the fourth is paused by the breaker.
+   default and request four planned restarts within five minutes. The per-session limit pauses the fourth attempt.
 7. Explicitly stop a session and then stop the daemon. Start again: neither automatically resumes.
    A turn that finishes during the grace period also receives no continuation.
 8. Repeat with a `session_spawn` worker and its parent, with a monitor owned by the worker.
@@ -88,6 +88,20 @@ overlaps: RT-daemon-drain-admission; RT-subagent-restart
     Expect `recoverChildSettleWakes` and `retryChildSettleWakes` after readiness.
     Repeat the restart. Confirm that the main receives each eligible wake once.
     The session and daemon suites cover enrollment read counts, failure recovery, and the readiness fence.
+
+## System interruption and explicit stop
+
+Use a disposable daemon with a running turn and a timer monitor.
+
+1. Send SIGTERM without a CLI stop. Verify the shutdown reason and one continuation after boot. Verify that the monitor survives.
+2. Repeat with `compozy daemon stop` and `compozy service stop` on a service daemon. Verify a retained checkpoint and no continuation.
+3. Fail the stop signal. End the daemon externally. Verify that the failed request does not prevent continuation.
+4. Start after 24 hours. Verify `session.restart_skipped` with reason `interruption_expired`.
+5. Force three unclean boots in five minutes. Verify one bell notice, no final skip and no automatic prompt.
+   Repeat the crash within that window. Verify that the bell still shows one notice.
+   Let an interrupted Loop lease expire. Verify that the node stays unpaused and no retry starts until a healthy boot.
+6. Send input to one paused session. Verify that another pending turn continues on a healthy restart within 24 hours.
+7. Force exit during a planned restart. Verify that the helper removes stale discovery only after the original process releases the lock.
 
 ## User service installation and restart
 

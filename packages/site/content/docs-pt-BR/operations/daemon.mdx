@@ -180,6 +180,17 @@ Para encerrar o daemon de forma controlada, execute o comando a seguir.
 compozy daemon stop
 ```
 
+Use `compozy service stop` para parar somente um daemon que o serviço do usuário controla.
+Os dois comandos de parada preservam os checkpoints e impedem a continuação automática. Uma CLI antiga não registra essa intenção. O novo daemon pode retomar esse trabalho.
+
+Após reiniciar o sistema, encerrar a sessão do sistema, reiniciar o serviço externamente ou sofrer uma falha, o CompozyOS pode retomar turnos elegíveis e seus monitores.
+Na inicialização, uma interrupção de 24 horas ou mais gera `session.restart_skipped` com o motivo `interruption_expired`.
+Após uma falha, o daemon usa a última atividade registrada do turno como horário da interrupção.
+
+Três inicializações após falhas em cinco minutos pausam a continuação automática nessa inicialização. O sino mostra um aviso.
+Você pode enviar mensagens imediatamente. Uma inicialização posterior pode retomar o trabalho pendente dentro do limite de tempo.
+Reinícios planejados e paradas explícitas não entram na contagem.
+
 A CLI lê `$COMPOZY_HOME/daemon.json`, confirma que o processo com o PID registrado está ativo, pede ao daemon que pare e aguarda até que ele libere o diretório inicial. O comando mostra quanto tempo o daemon tem para encerrar o trabalho ativo. Este comando também funciona quando `config.toml` não carrega.
 
 Quando o daemon pertence ao serviço de usuário, o comando para o serviço. O daemon continua parado até o próximo login ou o próximo `compozy daemon start`. O comando avisa quando o serviço vai iniciar o daemon novamente no login. Para remover o serviço, execute `compozy service uninstall`.
@@ -327,7 +338,6 @@ Group=compozy
 Environment=COMPOZY_HOME=/var/lib/compozy
 EnvironmentFile=-/etc/compozy/compozy.env
 ExecStart=/usr/local/bin/compozy daemon start --foreground
-ExecStop=/usr/local/bin/compozy daemon stop
 Restart=on-failure
 TimeoutStopSec=90
 RestartSec=3

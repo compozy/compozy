@@ -543,36 +543,41 @@ func TestDaemonStopCommandSignalsAndWaitsForShutdown(t *testing.T) {
 	})
 
 	// Invariant: launchd starts its daemon again after a signal, so only the manager can stop it.
-	t.Run("Should stop a service daemon through the service manager", func(t *testing.T) {
-		t.Parallel()
+	for _, group := range []string{"daemon", "service"} {
+		t.Run("Should stop a service daemon through the service manager with "+group, func(t *testing.T) {
+			t.Parallel()
 
-		deps := newTestDeps(t, &stubClient{})
-		deps.pollInterval = time.Millisecond
-		deps.readDaemonInfo = func(string) (compozydaemon.Info, error) {
-			return compozydaemon.Info{PID: 42, StartedAt: fixedTestNow}, nil
-		}
-		alive := true
-		deps.processAlive = func(int) bool { return alive }
-		deps.signalProcess = func(int, syscall.Signal) error {
-			t.Error("daemon stop signaled a process that the service manager owns")
-			return nil
-		}
-		manager := &testUserService{enabled: true, mainPID: 42, onStop: func() { alive = false }}
-		deps.newUserService = func(compozyconfig.HomePaths, string) (userService, error) { return manager, nil }
+			deps := newTestDeps(t, &stubClient{})
+			deps.pollInterval = time.Millisecond
+			deps.readDaemonInfo = func(string) (compozydaemon.Info, error) {
+				return compozydaemon.Info{PID: 42, StartedAt: fixedTestNow}, nil
+			}
+			alive := true
+			deps.processAlive = func(int) bool { return alive }
+			deps.signalProcess = func(int, syscall.Signal) error {
+				t.Error("daemon stop signaled a process that the service manager owns")
+				return nil
+			}
+			manager := &testUserService{enabled: true, mainPID: 42, onStop: func() { alive = false }}
+			deps.newUserService = func(compozyconfig.HomePaths, string) (userService, error) { return manager, nil }
 
-		stdout, stderr, err := executeRootCommand(t, deps, "daemon", "stop", "-o", "json")
-		if err != nil {
-			t.Fatalf("daemon stop error = %v", err)
-		}
-		var decoded DaemonStatus
-		if err := json.Unmarshal([]byte(stdout), &decoded); err != nil {
-			t.Fatalf("json.Unmarshal() error = %v", err)
-		}
-		if alive || decoded.Status != "stopped" || !strings.Contains(stderr, "compozy service uninstall") {
-			t.Fatalf("daemon stop = %#v, stderr %q; want a stopped service and its removal command", decoded, stderr)
-		}
-	})
-
+			stdout, stderr, err := executeRootCommand(t, deps, group, "stop", "-o", "json")
+			if err != nil {
+				t.Fatalf("daemon stop error = %v", err)
+			}
+			var decoded DaemonStatus
+			if err := json.Unmarshal([]byte(stdout), &decoded); err != nil {
+				t.Fatalf("json.Unmarshal() error = %v", err)
+			}
+			if alive || decoded.Status != "stopped" || !strings.Contains(stderr, "compozy service uninstall") {
+				t.Fatalf(
+					"daemon stop = %#v, stderr %q; want a stopped service and its removal command",
+					decoded,
+					stderr,
+				)
+			}
+		})
+	}
 	t.Run("Should signal a daemon that runs outside the user service", func(t *testing.T) {
 		t.Parallel()
 
@@ -592,6 +597,10 @@ func TestDaemonStopCommandSignalsAndWaitsForShutdown(t *testing.T) {
 		}}
 		deps.newUserService = func(compozyconfig.HomePaths, string) (userService, error) { return manager, nil }
 
+		_, _, err := executeRootCommand(t, deps, "service", "stop", "-o", "json")
+		if !errors.Is(err, service.ErrDaemonConflict) || !alive {
+			t.Fatalf("foreign service stop: alive=%t error=%v", alive, err)
+		}
 		if _, _, err := executeRootCommand(t, deps, "daemon", "stop", "-o", "json"); err != nil || alive {
 			t.Fatalf("daemon stop error = %v, alive = %t; want a stopped process", err, alive)
 		}

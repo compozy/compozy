@@ -66,6 +66,7 @@ func NewManager(opts ...Option) (*Manager, error) {
 	}
 
 	manager := &Manager{
+		restartMaxAge:              24 * time.Hour,
 		sessions:                   make(map[string]*Session),
 		pending:                    make(map[string]sessionReservation),
 		finalizing:                 make(map[string]*sessionFinalization),

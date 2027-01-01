@@ -332,7 +332,7 @@ func newSessionMonitorService(
 // recoverBootMonitors restores durable monitors after interrupted owners have been
 // resumed, so a recovered wake finds its owner already admitted or reports why not.
 func recoverBootMonitors(ctx context.Context, state *bootState) error {
-	if state.sessionMonitors == nil {
+	if state.restartPaused || state.sessionMonitors == nil {
 		return nil
 	}
 	if err := state.sessionMonitors.Recover(ctx); err != nil {

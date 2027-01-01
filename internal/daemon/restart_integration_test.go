@@ -262,7 +262,7 @@ func TestDaemonRestartContinuesSessions(t *testing.T) {
 		t.Skip("subprocess signal scenario requires Unix")
 	}
 	driver := acpmock.RequireDriver(t)
-	for _, mode := range []string{"restart", restartAfterDrainTimeout, "crash", "stop", stopAfterDrainTimeout} {
+	for _, mode := range []string{"restart", restartAfterDrainTimeout, "system", "crash", "stop", stopAfterDrainTimeout} {
 		t.Run("Should recover concurrent sessions after "+mode, func(t *testing.T) {
 			t.Parallel()
 			explicitStop := mode == "stop" || mode == stopAfterDrainTimeout
@@ -835,13 +835,17 @@ func TestRestartSessionDaemonProcess(t *testing.T) {
 			t.Fatal(err)
 		}
 	case "stop":
-		manager := d.sessions.(*session.Manager)
-		for _, item := range report {
-			if active, found := manager.Get(item.ID); found && active.Info().State == session.StateActive {
-				if err := manager.Stop(t.Context(), item.ID); err != nil {
-					t.Fatalf("explicit stop of %s: %v", item.ID, err)
-				}
+		release, err := HoldStopIntent(t.Context(), d.homePaths.DaemonInfo, d.info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := release(); err != nil {
+				t.Error(err)
 			}
+		}()
+		if err := d.Shutdown(t.Context()); err != nil {
+			t.Fatal(err)
 		}
 	}
 }
@@ -867,6 +871,7 @@ func stopRestartLabWithPendingWrite(t *testing.T, d *Daemon, gate *restartLabTer
 	t.Helper()
 	d.mu.Lock()
 	d.restartRequested = restart
+	d.operatorStop = !restart
 	d.mu.Unlock()
 	ctx := t.Context()
 	run, started, targets, _, err := d.beginShutdownOperation(ctx, true)

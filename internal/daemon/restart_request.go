@@ -179,7 +179,7 @@ func (d *Daemon) prepareAndSignalRestart(ctx context.Context, runtime restartReq
 func (d *Daemon) claimRestart() bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.restartRequested {
+	if d.restartRequested || d.shutdown != nil {
 		return false
 	}
 	d.restartRequested = true

@@ -92,8 +92,7 @@ type SessionMeta struct {
 	// cleared with it, and drives resume affinity.
 	AcceptedRoute *SessionAcceptedRoute `json:"accepted_route,omitzero"`
 	Liveness      *SessionLivenessMeta  `json:"liveness,omitzero"`
-	// RestartBoundary snapshots the last dispatched turn without adding transcript events.
-	// Older metadata omits it and is recovered from the existing prompt history.
+	// RestartBoundary records the last dispatch. Older sessions use the prompt history.
 	RestartBoundary *SessionRestartCheckpoint `json:"restart_boundary,omitzero"`
 	EarlyStopRetry  SessionEarlyStopRetry     `json:"early_stop_retry,omitzero"`
 	QuotaWaitTTL    *SessionQuotaWaitTTL      `json:"quota_wait_ttl,omitzero"`
@@ -136,6 +135,7 @@ func (r SessionEarlyStopRetry) Clone() SessionEarlyStopRetry {
 
 // SessionRestartCheckpoint binds recovery to the policy and route accepted at dispatch.
 type SessionRestartCheckpoint struct {
+	InterruptedAt   time.Time             `json:"interrupted_at,omitzero"`
 	TurnID          string                `json:"turn_id"`
 	RuntimeRevision int64                 `json:"runtime_revision,omitempty"`
 	Delivery        string                `json:"delivery,omitempty"`

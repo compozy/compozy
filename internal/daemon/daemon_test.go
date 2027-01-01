@@ -2379,6 +2379,43 @@ func TestDaemonShutdownOperation(t *testing.T) {
 		}
 	})
 
+	// A logger retry after singleton release cannot write exit history to the closed database.
+	for _, exit := range []string{systemExit, plannedExit, operatorExit} {
+		t.Run("Should finish "+exit+" shutdown after logger failure", func(t *testing.T) {
+			t.Parallel()
+			home := testHomePaths(t)
+			d, err := New(WithHomePaths(home), WithLogger(discardLogger()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			lock, err := AcquireLock(home.DaemonLock, os.Getpid())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := lock.Release(); err != nil {
+					t.Error(err)
+				}
+			}()
+			db, err := globaldb.OpenGlobalDB(t.Context(), home.DatabaseFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			d.lock, d.registry = lock, db
+			d.restartHistory = restartHistory{PID: os.Getpid(), StartedAt: time.Now().UTC()}
+			d.restartRequested, d.operatorStop = exit == plannedExit, exit == operatorExit
+			loggerErr := errors.New("logger unavailable")
+			d.closeLogger = func() error { return loggerErr }
+			if err := d.Shutdown(t.Context()); !errors.Is(err, loggerErr) || !lock.released.Load() {
+				t.Fatalf("first shutdown = %v, released = %t", err, lock.released.Load())
+			}
+			d.closeLogger = func() error { return nil }
+			if err := d.Shutdown(t.Context()); err != nil {
+				t.Fatalf("retry after database close = %v", err)
+			}
+		})
+	}
+
 	// Invariant: the old Run must not delete discovery written after singleton
 	// release. Owner: daemon process replacement; canonical shutdown suite.
 	for _, loggerFailure := range []bool{false, true} {
@@ -2531,21 +2568,35 @@ func TestDaemonShutdownOperation(t *testing.T) {
 
 	// Invariant: the session manager learns that shutdown began before admission closes or anything
 	// drains, so no provider start or automatic recovery can slip in. Owner: daemon shutdown.
-	t.Run("Should mark session shutdown before admission closes", func(t *testing.T) {
-		t.Parallel()
-		d, err := New(WithHomePaths(testHomePaths(t)), WithLogger(discardLogger()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		manager := &beginRecordingSessionManager{fakeSessionManager: &fakeSessionManager{}, draining: d.IsDraining}
-		d.sessions = manager
-		if err := d.Shutdown(testutil.Context(t)); err != nil {
-			t.Fatalf("Shutdown() error = %v", err)
-		}
-		if len(manager.begins) != 1 || manager.begins[0] != (shutdownBegin{}) {
-			t.Fatalf("BeginDaemonShutdown calls = %+v, want one non-restart call before draining", manager.begins)
-		}
-	})
+	for _, tc := range []struct {
+		name         string
+		operatorStop bool
+		wantRestart  bool
+	}{
+		{name: "Should mark session shutdown before admission closes", wantRestart: true},
+		{name: "Should mark an explicit stop before admission closes", operatorStop: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d, err := New(WithHomePaths(testHomePaths(t)), WithLogger(discardLogger()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			d.operatorStop = tc.operatorStop
+			manager := &beginRecordingSessionManager{fakeSessionManager: &fakeSessionManager{}, draining: d.IsDraining}
+			d.sessions = manager
+			if err := d.Shutdown(testutil.Context(t)); err != nil {
+				t.Fatalf("Shutdown() error = %v", err)
+			}
+			if len(manager.begins) != 1 || manager.begins[0] != (shutdownBegin{restart: tc.wantRestart}) {
+				t.Fatalf(
+					"BeginDaemonShutdown calls = %+v, want one call with restart=%t before draining",
+					manager.begins,
+					tc.wantRestart,
+				)
+			}
+		})
+	}
 
 	// Invariant: the stdio MCP pool outlives every session stop, so the teardown never fails an
 	// in-flight tool call itself. Owner: daemon shutdown; canonical shutdown suite.

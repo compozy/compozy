@@ -163,6 +163,9 @@ func decodeRestartCheckpoint(event store.SessionEvent) (store.SessionRestartChec
 	if checkpoint.TurnID == "" || checkpoint.TurnID != event.TurnID {
 		return store.SessionRestartCheckpoint{}, fmt.Errorf("session: restart checkpoint turn mismatch")
 	}
+	if checkpoint.InterruptedAt.IsZero() && event.Type == restartInterruptedEvent {
+		checkpoint.InterruptedAt = event.Timestamp
+	}
 	return checkpoint, nil
 }
 

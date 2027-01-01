@@ -44,6 +44,12 @@ export function operatorNoticeText(
     case "later_return":
       return { title: session_status_back_from_later({}, { locale }), reason: item.detail };
     case "warning":
+      if (item.action === "restart_paused" && item.resource === "daemon") {
+        return {
+          title: m.shell_commands_restart_paused({}, { locale }),
+          reason: m.shell_commands_restart_paused_reason({}, { locale }),
+        };
+      }
       if (item.action === "review_monthly_budget") {
         return {
           title: m.shell_commands_monthly_budget_title({}, { locale }),

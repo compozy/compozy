@@ -722,8 +722,8 @@ describe("useOsAttention", () => {
     };
     notificationResponse = {
       snapshot: "snapshot",
-      total: 12,
-      needs_you: 10,
+      total: 13,
+      needs_you: 11,
       finished: 2,
       items: [
         { ...item, id: "needs", detail: "needs-attention", badge: "needs-attention" },
@@ -790,6 +790,15 @@ describe("useOsAttention", () => {
         },
         {
           ...item,
+          id: "pause",
+          kind: "operator-notice",
+          action: "restart_paused",
+          resource: "daemon",
+          detail_source: "warning",
+          detail: "Text of the daemon",
+        },
+        {
+          ...item,
           id: "redacted",
           kind: "operator-notice",
           action: "restart_limit_reached",
@@ -831,6 +840,10 @@ describe("useOsAttention", () => {
       title: "Check-in item needs review",
       reason: "Review the held item in Needs you before you give it to the agent.",
     });
+    expect(result.current.sections.needsYou[9]).toMatchObject({
+      title: "Automatic continuation paused",
+      reason: expect.stringContaining("CompozyOS exited unexpectedly"),
+    });
     expect(result.current.sections.finished[0]).toMatchObject({ reason: "Done" });
     locale = "pt-BR";
     rerender();
@@ -850,6 +863,7 @@ describe("useOsAttention", () => {
         title: "weather parou após várias falhas",
         reason: "Consulte os logs da extensão e ative-a no Marketplace.",
       },
+      { title: "Continuação automática pausada", reason: expect.stringContaining("três vezes") },
       { title: "Plan", reason: "Private notice" },
     ]);
     expect(result.current.sections.finished).toMatchObject([
