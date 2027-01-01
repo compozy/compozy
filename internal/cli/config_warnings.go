@@ -21,7 +21,15 @@ type configWarningsContextKey struct{}
 // The config package writes to the default logger, so a script would find log lines next to a JSON
 // error. Only a process entry point can call it, because the default logger is global.
 func WithConfigWarnings(ctx context.Context, args []string, stderr io.Writer) context.Context {
-	if servesRequests(args) {
+	line := " " + strings.Join(args, " ") + " "
+	switch {
+	case strings.Contains(line, " --foreground"),
+		strings.Contains(line, " --internal-"),
+		strings.Contains(line, " __internal "):
+		// The daemon routes pending warnings after it opens its log.
+		return ctx
+	case strings.Contains(line, " mcp serve "), strings.Contains(line, " tool mcp "):
+		compozyconfig.RouteWorktreeCloneWarnings(slog.Default())
 		return ctx
 	}
 	warnings := newConfigWarnings(args, stderr)
@@ -29,15 +37,6 @@ func WithConfigWarnings(ctx context.Context, args []string, stderr io.Writer) co
 	slog.SetDefault(logger)
 	compozyconfig.RouteWorktreeCloneWarnings(logger)
 	return context.WithValue(ctx, configWarningsContextKey{}, warnings)
-}
-
-// servesRequests reports the processes whose stderr is a log.
-func servesRequests(args []string) bool {
-	line := " " + strings.Join(args, " ") + " "
-	return slices.ContainsFunc(
-		[]string{" --foreground", " --internal-", " __internal ", " mcp serve ", " tool mcp "},
-		func(server string) bool { return strings.Contains(line, server) },
-	)
 }
 
 // configWarnings is a slog.Handler. It keeps the lines for the JSON output of config validate.

@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -2060,6 +2061,56 @@ func TestConfigWarningOutput(t *testing.T) {
 			t.Parallel()
 			if _, got := warn(args...); got != "" {
 				t.Fatalf("machine warnings = %q", got)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		args []string
+		want int
+	}{
+		{[]string{"mcp", "serve"}, 1},
+		{[]string{"tool", "mcp"}, 1},
+		{[]string{"daemon", "start", "--foreground"}, 0},
+	} {
+		t.Run("Should route the saved key warning for "+strings.Join(tc.args, " "), func(t *testing.T) {
+			t.Parallel()
+			// The logger and the first use of the saved key belong to one process.
+			const helper = "COMPOZY_TEST_CLI_WORKTREE_WARNING"
+			if os.Getenv(helper) == "1" {
+				WithConfigWarnings(t.Context(), tc.args, os.Stderr)
+				home := mustTestHomePaths(t)
+				writeFile(t, home.ConfigFile, "[worktrees]\nclone_child_checkouts = false\n")
+				for range 2 {
+					cfg, err := compozyconfig.LoadGlobalConfig(home)
+					if err != nil || cfg.Worktrees.CloneCheckouts {
+						t.Fatalf("load = %t, error = %v", cfg.Worktrees.CloneCheckouts, err)
+					}
+				}
+				return
+			}
+
+			binary, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.CommandContext(t.Context(), binary, "-test.run="+t.Name())
+			cmd.Env = append(os.Environ(), helper+"=1")
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+			stdout, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("warning process: %v, stdout %q, stderr %q", err, stdout, stderr.String())
+			}
+			for _, field := range []string{"config.deprecated_key", "worktrees.clone_child_checkouts", "worktrees.clone_checkouts"} {
+				if bytes.Contains(stdout, []byte(field)) || strings.Count(stderr.String(), field) != tc.want {
+					t.Fatalf(
+						"want %q only on stderr %d times, stdout %q, stderr %q",
+						field,
+						tc.want,
+						stdout,
+						stderr.String(),
+					)
+				}
 			}
 		})
 	}
