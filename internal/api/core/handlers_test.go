@@ -11315,6 +11315,8 @@ func TestFirstTaskHandlers(t *testing.T) {
 		if task := preview(); task.PreviewID != "" || task.Notice == "" {
 			t.Fatal(task)
 		}
+		// A tracked data dump with an oversized line must not hide the next file.
+		write("dump.txt", strings.Repeat("x", (8<<20)+1))
 		const deep = "a/b/c/d/notes.go"
 		write(deep, strings.Repeat("line\n", 1000)+"// TODO repair\n")
 		one := preview()

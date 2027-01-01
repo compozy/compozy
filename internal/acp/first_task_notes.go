@@ -38,10 +38,10 @@ func (s *FirstTaskScope) CaptureNotes(
 			continue
 		}
 		snapshot, err := noteExcerpt(ctx, file)
-		if err != nil {
-			return nil, 0, err
+		if ctx.Err() != nil {
+			return nil, 0, ctx.Err()
 		}
-		if snapshot.text == "" {
+		if err != nil || snapshot.text == "" {
 			continue
 		}
 		count++
