@@ -83,44 +83,6 @@ func (q *Queries) ListNativeAppGrants(ctx context.Context, arg ListNativeAppGran
 	return items, nil
 }
 
-const listProfileNativeAppGrants = `-- name: ListProfileNativeAppGrants :many
-SELECT profile_id, workspace_id, agent_name, platform, app_id, display_name, access, created_at FROM native_app_grants
-WHERE profile_id = ?
-ORDER BY agent_name, workspace_id, display_name, app_id, platform
-`
-
-func (q *Queries) ListProfileNativeAppGrants(ctx context.Context, profileID string) ([]NativeAppGrant, error) {
-	rows, err := q.db.QueryContext(ctx, listProfileNativeAppGrants, profileID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []NativeAppGrant{}
-	for rows.Next() {
-		var i NativeAppGrant
-		if err := rows.Scan(
-			&i.ProfileID,
-			&i.WorkspaceID,
-			&i.AgentName,
-			&i.Platform,
-			&i.AppID,
-			&i.DisplayName,
-			&i.Access,
-			&i.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const putNativeAppGrant = `-- name: PutNativeAppGrant :exec
 INSERT INTO native_app_grants (profile_id, workspace_id, agent_name, platform, app_id, display_name, access, created_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
