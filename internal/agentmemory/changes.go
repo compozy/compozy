@@ -26,7 +26,7 @@ type Change struct {
 func publicLines(items []Fragment, hidden map[string]bool) []string {
 	result := make([]string, 0, len(items))
 	for _, item := range items {
-		if len(hidden) > 0 && hidden[digest(item.Text)] {
+		if len(hidden) > 0 && (hidden[item.RedactedDigest] || hidden[digest(item.Text)]) {
 			continue
 		}
 		result = append(result, redact.String(item.Text))
@@ -122,6 +122,9 @@ func (s *Store) changes(key Key, asAgent bool) ([]Change, error) {
 }
 
 func (r *Record) reverse(current files, sources map[string][]Source) (files, error) {
+	if r.Lines.redacted() || r.Archive.redacted() {
+		return files{}, ErrChangedAgain
+	}
 	if r.Undone || r.Kind == kindUndo {
 		return files{}, ErrAlreadyBack
 	}
