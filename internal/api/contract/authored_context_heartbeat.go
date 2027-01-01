@@ -261,6 +261,7 @@ type SessionHealthResponse struct {
 
 // SessionStatusResponse returns compact session status plus wake eligibility.
 type SessionStatusResponse struct {
+	Restart             *session.RestartStatus           `json:"restart,omitempty"`
 	Diagnostics         []DiagnosticItem                 `json:"diagnostics,omitempty"`
 	ReplyWatches        []ReplyWatchPayload              `json:"reply_watches,omitempty"`
 	Queue               *SessionQueueSummaryPayload      `json:"queue,omitempty"`

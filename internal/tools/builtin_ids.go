@@ -97,7 +97,8 @@ const (
 	// ToolIDSessionRewind archives a conversation suffix and restarts the session context.
 	ToolIDSessionRewind ToolID = "compozy__session_rewind"
 	// ToolIDSessionContinue continues a user session with another agent, runtime, or route.
-	ToolIDSessionContinue ToolID = "compozy__session_continue"
+	ToolIDSessionContinue            ToolID = "compozy__session_continue"
+	ToolIDSessionContinueInterrupted ToolID = "compozy__session_continue_interrupted"
 	// ToolIDSessionFork forks a user session with the same agent, whole or through one message.
 	ToolIDSessionFork        ToolID = "compozy__session_fork"
 	ToolIDSessionSideOpen    ToolID = "compozy__session_side_open"

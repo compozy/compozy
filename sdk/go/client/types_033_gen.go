@@ -109,6 +109,7 @@ type SessionState string
 
 // SessionStatusResponse is a daemon API value.
 type SessionStatusResponse struct {
+	Restart             *RestartStatus                   `json:"restart,omitempty"`
 	Diagnostics         []DiagnosticItem                 `json:"diagnostics,omitempty"`
 	ReplyWatches        []ReplyWatchPayload              `json:"reply_watches,omitempty"`
 	Queue               *SessionQueueSummaryPayload      `json:"queue,omitempty"`

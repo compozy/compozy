@@ -14,6 +14,7 @@ import (
 // SessionSummary is the lightweight host-visible session listing shape.
 
 type SessionSummary struct {
+	Restart    *session.RestartStatus            `json:"restart,omitempty"`
 	Turn       *session.ExtensionSessionTurn     `json:"turn,omitempty"`
 	StoppedBy  string                            `json:"stopped_by,omitempty"`
 	StopSeq    int64                             `json:"stop_seq"`
@@ -29,6 +30,7 @@ type SessionSummary struct {
 
 // SessionStatus is the detailed host-visible session status shape.
 type SessionStatus struct {
+	Restart     *session.RestartStatus            `json:"restart,omitempty"`
 	SessionID   string                            `json:"session_id"`
 	Name        string                            `json:"name,omitempty"`
 	Agent       string                            `json:"agent"`

@@ -10,6 +10,19 @@ import (
 // RestartProgressPhase is a daemon API value.
 type RestartProgressPhase string
 
+// RestartState is a daemon API value.
+type RestartState string
+
+// RestartStatus is a daemon API value.
+type RestartStatus struct {
+	State          RestartState `json:"state"`
+	Reason         string       `json:"reason,omitempty"`
+	InterruptionID string       `json:"interruption_id,omitempty"`
+	RestartID      string       `json:"restart_id,omitempty"`
+	TurnID         string       `json:"turn_id,omitempty"`
+	CanContinue    bool         `json:"can_continue"`
+}
+
 // ResultContract is a daemon API value.
 type ResultContract struct {
 	FailureField string `json:"failure_field"`
@@ -432,14 +445,4 @@ type RuntimeRestartPayload struct {
 type RuntimeRule struct {
 	Match   RuntimeMatch `json:"match"`
 	Runtime RuntimeSpec  `json:"runtime"`
-}
-
-// RuntimeSelectionPayload is a daemon API value.
-type RuntimeSelectionPayload struct {
-	Provider        string                    `json:"provider"`
-	Model           string                    `json:"model,omitempty"`
-	ReasoningEffort Effort                    `json:"reasoning_effort,omitempty"`
-	Speed           Speed                     `json:"speed,omitempty"`
-	ACPOptions      []AgentACPOptionSelection `json:"acp_options,omitempty"`
-	SpeedResolution *Resolution               `json:"speed_resolution,omitempty"`
 }

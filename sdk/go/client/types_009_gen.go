@@ -133,6 +133,17 @@ type Confirmation struct {
 // ContextKey is a daemon API value.
 type ContextKey string
 
+// ContinueInterruptedRequest is a daemon API value.
+type ContinueInterruptedRequest struct {
+	InterruptionID string `json:"interruption_id"`
+}
+
+// ContinueInterruptedResponse is a daemon API value.
+type ContinueInterruptedResponse struct {
+	SessionID string `json:"session_id"`
+	Status    string `json:"status"`
+}
+
 // ContinueSessionRequest is a daemon API value.
 type ContinueSessionRequest struct {
 	AgentName           string                         `json:"agent_name"`
@@ -432,17 +443,4 @@ type CredentialApproverResponse struct {
 // CredentialApproversResponse is a daemon API value.
 type CredentialApproversResponse struct {
 	Approvers []CredentialApprover `json:"approvers"`
-}
-
-// CredentialBinding is a daemon API value.
-type CredentialBinding struct {
-	Ref    string `json:"ref"`
-	Env    string `json:"env,omitempty"`
-	Stdin  bool   `json:"stdin,omitzero"`
-	Prompt bool   `json:"prompt,omitzero"`
-}
-
-// CredentialChallengeRequest is a daemon API value.
-type CredentialChallengeRequest struct {
-	Kind string `json:"kind"`
 }

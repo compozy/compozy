@@ -3305,6 +3305,21 @@ export type Conflict = {
   entity_id?: string;
 };
 
+export type ContinueInterruptedError = {
+  code: string;
+  error: string;
+  reason?: string;
+};
+
+export type ContinueInterruptedRequest = {
+  interruption_id: string;
+};
+
+export type ContinueInterruptedResponse = {
+  session_id: string;
+  status: string;
+};
+
 export type ContinueSessionRequest = {
   agent_name: string;
   expected_epoch?: number | null;
@@ -11047,6 +11062,15 @@ export type RestartProgress = {
   updated_at: string;
 };
 
+export type RestartStatus = {
+  can_continue: boolean;
+  interruption_id?: string;
+  reason?: string;
+  restart_id?: string;
+  state: string;
+  turn_id?: string;
+};
+
 export type ResultViewContract = {
   digest?: string;
   schema: unknown;
@@ -12885,6 +12909,7 @@ export type SessionPayload = {
   quota_wait?: SessionQuotaWaitPayload | null;
   replaced_by_session_id?: string;
   reply_watches?: Array<ReplyWatchPayload>;
+  restart?: RestartStatus | null;
   returned_from_later_at?: string | null;
   runtime: SessionRuntimePayload;
   scope: string;
@@ -13471,6 +13496,7 @@ export type SessionStatusResponse = {
   pending_interactions: Array<PendingInteractionPayload>;
   queue?: SessionQueueSummaryPayload | null;
   reply_watches?: Array<ReplyWatchPayload>;
+  restart?: RestartStatus | null;
   runtime?: SessionRuntimePayload | null;
   session_id: string;
   state: "idle" | "prompting" | "stopped" | "detached";
@@ -42491,6 +42517,62 @@ export type AdmitSessionComponentLiveEventResponses = {
 
 export type AdmitSessionComponentLiveEventResponse =
   AdmitSessionComponentLiveEventResponses[keyof AdmitSessionComponentLiveEventResponses];
+
+export type ContinueInterruptedSessionData = {
+  /**
+   * JSON request body
+   */
+  body: ContinueInterruptedRequest;
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/sessions/{session_id}/continue-interrupted";
+};
+
+export type ContinueInterruptedSessionErrors = {
+  /**
+   * Invalid interruption ID
+   */
+  400: ErrorPayload;
+  /**
+   * Session not found
+   */
+  404: ErrorPayload;
+  /**
+   * The interruption is absent, stale or ineligible
+   */
+  409: ContinueInterruptedError;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * New-work admission is unavailable while the daemon is draining
+   */
+  503: ErrorPayload;
+};
+
+export type ContinueInterruptedSessionError =
+  ContinueInterruptedSessionErrors[keyof ContinueInterruptedSessionErrors];
+
+export type ContinueInterruptedSessionResponses = {
+  /**
+   * The continuation is pending or already started
+   */
+  202: ContinueInterruptedResponse;
+};
+
+export type ContinueInterruptedSessionResponse =
+  ContinueInterruptedSessionResponses[keyof ContinueInterruptedSessionResponses];
 
 export type ListGlobalSessionEventsData = {
   body?: never;

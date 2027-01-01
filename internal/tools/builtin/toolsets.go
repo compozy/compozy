@@ -107,6 +107,7 @@ var builtinToolsets = []toolspkg.Toolset{
 			toolspkg.ToolIDSessionRewindPreview.String(),
 			toolspkg.ToolIDSessionRewind.String(),
 			toolspkg.ToolIDSessionContinue.String(),
+			toolspkg.ToolIDSessionContinueInterrupted.String(),
 			toolspkg.ToolIDSessionFork.String(),
 			toolspkg.ToolIDSessionRuntimeSet.String(),
 			toolspkg.ToolIDSessionWorktreeBind.String(),

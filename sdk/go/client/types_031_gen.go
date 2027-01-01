@@ -325,6 +325,7 @@ type SessionOwner struct {
 
 // SessionPayload is a daemon API value.
 type SessionPayload struct {
+	Restart                     *RestartStatus                   `json:"restart,omitempty"`
 	StartedBy                   *SessionStartedBy                `json:"started_by,omitempty"`
 	InstanceSummary             *SessionInstanceSummary          `json:"instance_summary,omitempty"`
 	LabelRootID                 string                           `json:"label_root_id,omitempty"`

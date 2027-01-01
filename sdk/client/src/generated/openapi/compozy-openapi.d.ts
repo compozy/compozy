@@ -5721,6 +5721,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/sessions/{session_id}/continue-interrupted": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Continue a turn that a daemon restart interrupted */
+    post: operations["continueInterruptedSession"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/sessions/{session_id}/events": {
     parameters: {
       query?: never;
@@ -15019,6 +15036,18 @@ export interface components {
       access: string;
       area: string;
     };
+    ContinueInterruptedError: {
+      code: string;
+      error: string;
+      reason?: string;
+    };
+    ContinueInterruptedRequest: {
+      interruption_id: string;
+    };
+    ContinueInterruptedResponse: {
+      session_id: string;
+      status: string;
+    };
     ContinueSessionRequest: {
       agent_name: string;
       /** Format: int64 */
@@ -22799,6 +22828,14 @@ export interface components {
       /** Format: date-time */
       updated_at: string;
     };
+    RestartStatus: {
+      can_continue: boolean;
+      interruption_id?: string;
+      reason?: string;
+      restart_id?: string;
+      state: string;
+      turn_id?: string;
+    };
     ResultViewContract: {
       digest?: string;
       schema: unknown;
@@ -24684,6 +24721,7 @@ export interface components {
       quota_wait?: components["schemas"]["SessionQuotaWaitPayload"] | null;
       replaced_by_session_id?: string;
       reply_watches?: components["schemas"]["ReplyWatchPayload"][];
+      restart?: components["schemas"]["RestartStatus"] | null;
       /** Format: date-time */
       returned_from_later_at?: string | null;
       runtime: components["schemas"]["SessionRuntimePayload"];
@@ -25290,6 +25328,7 @@ export interface components {
       pending_interactions: components["schemas"]["PendingInteractionPayload"][];
       queue?: components["schemas"]["SessionQueueSummaryPayload"] | null;
       reply_watches?: components["schemas"]["ReplyWatchPayload"][];
+      restart?: components["schemas"]["RestartStatus"] | null;
       runtime?: components["schemas"]["SessionRuntimePayload"] | null;
       session_id: string;
       /** @enum {string} */
@@ -64687,6 +64726,82 @@ export interface operations {
       };
       /** @description Live session has closed */
       410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  continueInterruptedSession: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Session id */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ContinueInterruptedRequest"];
+      };
+    };
+    responses: {
+      /** @description The continuation is pending or already started */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ContinueInterruptedResponse"];
+        };
+      };
+      /** @description Invalid interruption ID */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The interruption is absent, stale or ineligible */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ContinueInterruptedError"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description New-work admission is unavailable while the daemon is draining */
+      503: {
         headers: {
           [name: string]: unknown;
         };

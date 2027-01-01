@@ -9,6 +9,10 @@ func (n *daemonNativeTools) sessionOrchestrationToolBindings(
 	clarifyAvailability *toolspkg.NativeAvailabilityGroup,
 ) map[toolspkg.ToolID]nativeToolBinding {
 	return map[toolspkg.ToolID]nativeToolBinding{
+		toolspkg.ToolIDSessionContinueInterrupted: {
+			call:         n.sessionContinueInterrupted,
+			availability: sessionAvailability,
+		},
 		toolspkg.ToolIDSessionWait: {
 			call: n.sessionWait, availability: waitAvailability,
 		},

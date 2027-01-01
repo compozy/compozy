@@ -76,6 +76,7 @@ func newSessionCommand(deps commandDeps) *cobra.Command {
 	// a detail read that lists, and so repairs, its sessions: the source must stay
 	// unchanged, so they resolve their source themselves.
 	cmd.AddCommand(newSessionContinueCommand(deps))
+	cmd.AddCommand(newSessionContinueInterruptedCommand(deps))
 	cmd.AddCommand(newSessionForkCommand(deps))
 	cmd.AddCommand(newSessionSideCommand(deps))
 	// One index covers every profile of the daemon.
