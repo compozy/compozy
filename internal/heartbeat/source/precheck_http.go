@@ -43,8 +43,11 @@ func (r *PrecheckReader) readHTTP(ctx context.Context, req Request, p httpParams
 	if err != nil {
 		return Result{}, err
 	}
+	// A URL query can contain credentials. Only show the configured origin and path.
+	checked := SanitizeText(request.URL.Scheme+"://"+request.URL.Host+request.URL.EscapedPath(), 512) +
+		" (" + strconv.Itoa(response.StatusCode) + ")"
 	if response.StatusCode == http.StatusNotModified && last.Digest != "" && (last.ETag != "" || last.Modified != "") {
-		return Result{Items: []Item{}, State: req.State}, nil
+		return Result{Items: []Item{}, State: req.State, Checked: checked}, nil
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 || response.StatusCode == http.StatusPartialContent {
 		return Result{}, Failure("source_http_failed", "HTTP status "+strconv.Itoa(response.StatusCode))
@@ -56,7 +59,9 @@ func (r *PrecheckReader) readHTTP(ctx context.Context, req Request, p httpParams
 		}
 	}
 	next := responseState{ETag: response.Header.Get("ETag"), Modified: response.Header.Get("Last-Modified")}
-	return responseResult("HTTP response", body, last, next)
+	result, err := responseResult("HTTP response", body, last, next)
+	result.Checked = checked
+	return result, err
 }
 
 func responseBody(body io.ReadCloser, limit int) ([]byte, error) {

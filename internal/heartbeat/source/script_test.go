@@ -443,7 +443,7 @@ func TestPrecheckLimits(t *testing.T) {
 	})
 	t.Run("Should retain the selected value across a validator change and a 304", func(t *testing.T) {
 		t.Parallel()
-		req := precheckRequest(t, "http", `{"url":"https://example.org","pointer":"/a~1b/0/id"}`)
+		req := precheckRequest(t, "http", `{"url":"https://example.org/changes?token=private","pointer":"/a~1b/0/id"}`)
 		for i, row := range []struct {
 			previous, etag, body string
 			status, count        int
@@ -466,6 +466,9 @@ func TestPrecheckLimits(t *testing.T) {
 			result, err := reader.Read(t.Context(), req)
 			if err != nil || len(result.Items) != row.count {
 				t.Fatalf("read %d=%+v error=%v", i, result, err)
+			}
+			if row.status == 304 && result.Checked != "https://example.org/changes (304)" {
+				t.Fatalf("test description: %q", result.Checked)
 			}
 			req.State = result.State
 		}

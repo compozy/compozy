@@ -214,6 +214,9 @@ func evaluateReading(
 	p := &u.After
 	var result PrecheckResult
 	result.Checked = o.Precheck.Kind
+	if o.Precheck.Kind == "http" && reading.Checked != "" {
+		result.Checked = reading.Checked
+	}
 	first := p.State == ""
 	next := string(reading.State)
 	if next == "" {
