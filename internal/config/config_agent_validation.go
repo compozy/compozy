@@ -220,6 +220,9 @@ func (c SessionConfig) Validate() error {
 	if err := c.Restart.Validate(); err != nil {
 		return err
 	}
+	if wait := c.ProviderFallback.MinWait; wait < time.Minute || wait > 24*time.Hour {
+		return fmt.Errorf("session.provider_fallback.min_wait must be between 1m and 24h: %s", wait)
+	}
 	if err := c.AuthRecovery.Validate(); err != nil {
 		return err
 	}

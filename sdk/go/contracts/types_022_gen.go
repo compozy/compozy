@@ -7,6 +7,25 @@ import (
 	"time"
 )
 
+// ResourceRecord is the generic Host API desired-state shape exposed to extensions.
+type ResourceRecord struct {
+	Kind      ResourceKind    `json:"kind"`
+	ID        string          `json:"id"`
+	Version   int64           `json:"version"`
+	Scope     ResourceScope   `json:"scope"`
+	Owner     ResourceOwner   `json:"owner"`
+	Source    ResourceSource  `json:"source"`
+	Spec      json.RawMessage `json:"spec"`
+	CreatedAt time.Time       `json:"created_at"`
+	UpdatedAt time.Time       `json:"updated_at"`
+}
+
+// ResourceScope describes the persistence scope for one record.
+type ResourceScope struct {
+	Kind ResourceScopeKind `json:"kind"`
+	ID   string            `json:"id,omitempty"`
+}
+
 // ResourceScopeKind identifies the desired-state visibility scope.
 type ResourceScopeKind string
 
@@ -172,15 +191,3 @@ SchedulerCatchUpPolicy identifies how missed scheduled fires are reconciled
 after daemon downtime.
 */
 type SchedulerCatchUpPolicy string
-
-// SchedulerPauseHealth exposes the daemon scheduler pause singleton state.
-type SchedulerPauseHealth struct {
-	Paused    bool      `json:"paused"`
-	PausedBy  string    `json:"paused_by,omitempty"`
-	PausedAt  time.Time `json:"paused_at,omitzero"`
-	Reason    string    `json:"reason,omitempty"`
-	UpdatedAt time.Time `json:"updated_at,omitzero"`
-}
-
-// SchedulerSkipReason identifies why a scheduled fire advanced without dispatch.
-type SchedulerSkipReason string

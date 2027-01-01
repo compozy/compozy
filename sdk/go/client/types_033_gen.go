@@ -172,12 +172,14 @@ type SessionQuotaWaitCancelResponse struct {
 
 // SessionQuotaWaitPayload is a daemon API value.
 type SessionQuotaWaitPayload struct {
-	Provider       string         `json:"provider"`
-	Since          time.Time      `json:"since"`
-	Until          *time.Time     `json:"until,omitempty"`
-	Attempt        int            `json:"attempt"`
-	State          QuotaWaitState `json:"state"`
-	MessageWaiting bool           `json:"message_waiting"`
+	AllLimited      bool           `json:"all_limited,omitempty"`
+	NextSelectionAt *time.Time     `json:"next_selection_at,omitempty"`
+	Provider        string         `json:"provider"`
+	Since           time.Time      `json:"since"`
+	Until           *time.Time     `json:"until,omitempty"`
+	Attempt         int            `json:"attempt"`
+	State           QuotaWaitState `json:"state"`
+	MessageWaiting  bool           `json:"message_waiting"`
 }
 
 // SessionRecapResponse is a daemon API value.
@@ -445,6 +447,3 @@ type SessionSearchSessionResult struct {
 
 // SessionSearchTargetAction is a daemon API value.
 type SessionSearchTargetAction string
-
-// SessionSearchTargetKind is a daemon API value.
-type SessionSearchTargetKind string

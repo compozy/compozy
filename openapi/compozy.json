@@ -2760,6 +2760,19 @@
           "last_wake_at": {
             "type": "string"
           },
+          "limit_fallback": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LimitFallbackPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "main_session_id": {
             "type": "string"
           },
@@ -24782,6 +24795,45 @@
           "extension",
           "kind",
           "title"
+        ],
+        "type": "object"
+      },
+      "LimitFallbackPayload": {
+        "properties": {
+          "from": {
+            "$ref": "#/components/schemas/LimitFallbackRoute"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "to": {
+            "$ref": "#/components/schemas/LimitFallbackRoute"
+          },
+          "until": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "reason",
+          "to"
+        ],
+        "type": "object"
+      },
+      "LimitFallbackRoute": {
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "model",
+          "provider"
         ],
         "type": "object"
       },
@@ -48855,6 +48907,19 @@
               }
             ]
           },
+          "limit_fallback": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LimitFallbackPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "lineage": {
             "oneOf": [
               {
@@ -49958,11 +50023,19 @@
       },
       "SessionQuotaWaitPayload": {
         "properties": {
+          "all_limited": {
+            "type": "boolean"
+          },
           "attempt": {
             "type": "integer"
           },
           "message_waiting": {
             "type": "boolean"
+          },
+          "next_selection_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
           },
           "provider": {
             "type": "string"
@@ -51327,6 +51400,19 @@
               "stopped"
             ],
             "type": "string"
+          },
+          "limit_fallback": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LimitFallbackPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "lineage": {
             "oneOf": [

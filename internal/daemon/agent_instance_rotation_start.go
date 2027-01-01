@@ -32,6 +32,7 @@ func (r instanceMainSessions) StartSuccessor(
 	if err != nil {
 		return "", err
 	}
+	runtime := predecessor.RequestedRuntime()
 	opts := session.CreateOpts{
 		DesiredSessionID: id,
 		InstanceID:       instance.ID,
@@ -39,11 +40,11 @@ func (r instanceMainSessions) StartSuccessor(
 		AgentName:        instance.AgentName,
 		Workspace:        instance.WorkspaceID,
 		Type:             session.SessionTypeUser,
-		Provider:         predecessor.Provider,
-		Model:            predecessor.Model,
-		ReasoningEffort:  predecessor.ReasoningEffort,
-		Speed:            predecessor.Speed,
-		ACPOptions:       predecessor.ACPOptions,
+		Provider:         runtime.Provider,
+		Model:            runtime.Model,
+		ReasoningEffort:  runtime.ReasoningEffort,
+		Speed:            runtime.Speed,
+		ACPOptions:       runtime.ACPOptions,
 		Origin: workspaceaccess.Origin{
 			Kind:    workspaceaccess.ActorDaemon,
 			ID:      instance.ID,

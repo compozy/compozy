@@ -178,6 +178,7 @@ func sessionInfoFromMeta(meta *store.SessionMeta) *Info {
 		RuntimeFailure:           meta.RuntimeFailureValue(),
 		RuntimeGeneration:        meta.RuntimeGeneration,
 		RuntimeRecovery:          meta.RuntimeRecoveryValue(),
+		LimitFallback:            meta.LimitFallback.Clone(),
 		SelectedRuntime:          runtimeSelectionFromSessionStore(selectedRuntime),
 		RuntimeSelectionRevision: selectionRevision,
 		StartedBy:                meta.StartedBy,

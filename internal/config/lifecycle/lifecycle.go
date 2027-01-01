@@ -142,6 +142,7 @@ var Matrix = []Rule{
 	{Pattern: "app.*", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
 	{Pattern: "cases.*", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "limits.*", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
+	{Pattern: "session.provider_fallback.*", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "session.busy_input.default_mode", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "session.checkpoints.*", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "session.component_catalog", Lifecycle: SessionRebind, DiffClass: DiffClassSessionRebind},

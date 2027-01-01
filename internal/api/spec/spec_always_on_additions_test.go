@@ -193,6 +193,10 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/", []string{"unattended_turns", "unattended_turn_limit", "held_wakes", "next_wake"}},
 	// #1849: opt-in instance budgets expose their configured ceilings and daily usage.
 	{"#/components/schemas/AgentInstancePayload", []string{"daily_budget", "daily_budget_usage"}},
+	{"#/components/schemas/SessionPayload", []string{"limit_fallback"}},
+	{"#/components/schemas/SessionStatusResponse", []string{"limit_fallback"}},
+	{"#/components/schemas/AgentInstancePayload", []string{"limit_fallback"}},
+	{"#/components/schemas/SessionQuotaWaitPayload", []string{"all_limited", "next_selection_at"}},
 	{"#/components/schemas/AgentInstancePayload", []string{"team"}},
 	{"#/components/schemas/AgentInstancePayload", []string{"monthly_budget", "global_monthly_budget"}},
 	{"#/components/schemas/AgentInstanceUpdateRequest", []string{"monthly_budget"}},

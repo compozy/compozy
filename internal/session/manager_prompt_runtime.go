@@ -11,9 +11,10 @@ import (
 )
 
 type promptRuntimePlan struct {
-	selection RuntimeSelection
-	spec      sessionStartSpec
-	runtime   sessionStartRuntime
+	limitChange *limitChange
+	selection   RuntimeSelection
+	spec        sessionStartSpec
+	runtime     sessionStartRuntime
 	// attempt is the fallback chain index this plan binds (0 = primary route).
 	attempt int
 	// reloadACPSessionID rebinds a released runtime through session/load; a failed load
@@ -264,7 +265,12 @@ func (m *Manager) replacePromptRuntime(
 		return nil, errors.Join(err, restoreErr)
 	}
 
-	previous := session.completeRuntimeTransition(candidate, plan.selection, strategy, m.now())
+	previous, commitErr := session.commitPromptBinding(candidate, plan, strategy, m.now())
+	if commitErr != nil {
+		restoreErr := m.restorePromptRuntimeSnapshot(session, snapshot, commitErr)
+		stopErr := m.discardStartedAgent(session, candidate)
+		return nil, acp.WrapAcceptedStart(candidate.SessionID, errors.Join(commitErr, restoreErr, stopErr))
+	}
 	// The accepted binding is committed with the ACP id in the same meta write.
 	session.commitAcceptedRoute(
 		acceptedRouteRecord(plan.attempt, runtime.agent, plan.selection.Model),

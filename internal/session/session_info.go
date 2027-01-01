@@ -67,6 +67,7 @@ func (s *Session) infoLocked() *Info {
 		RuntimeFailure:           strings.TrimSpace(s.RuntimeFailure),
 		RuntimeGeneration:        s.RuntimeGeneration,
 		RuntimeRecovery:          store.CloneSessionRuntimeRecovery(s.RuntimeRecovery),
+		LimitFallback:            s.limitFallback.Clone(),
 		SelectedRuntime:          cloneRuntimeSelection(s.SelectedRuntime),
 		RuntimeSelectionRevision: s.RuntimeSelectionRevision,
 		StartedBy:                s.creator.StartedBy,
@@ -278,6 +279,7 @@ func (s *Session) infoSummaryLocked() *Info {
 		RuntimeFailure:           strings.TrimSpace(s.RuntimeFailure),
 		RuntimeGeneration:        s.RuntimeGeneration,
 		RuntimeRecovery:          store.CloneSessionRuntimeRecovery(s.RuntimeRecovery),
+		LimitFallback:            s.limitFallback.Clone(),
 		SelectedRuntime:          cloneRuntimeSelection(s.SelectedRuntime),
 		RuntimeSelectionRevision: s.RuntimeSelectionRevision,
 		StartedBy:                s.creator.StartedBy,
@@ -360,6 +362,12 @@ func (s *Session) capabilitiesSnapshotLocked() (acp.Caps, bool) {
 
 // RequestedRuntime returns the persisted intent of the current or last binding.
 func (info *Info) RequestedRuntime() RuntimeSelection {
+	if info != nil && info.LimitFallback != nil && info.LimitFallback.Original != nil {
+		return *runtimeSelectionFromSessionStore(info.LimitFallback.Original)
+	}
+	return info.boundRuntime()
+}
+func (info *Info) boundRuntime() RuntimeSelection {
 	if info == nil {
 		return RuntimeSelection{}
 	}
@@ -374,7 +382,7 @@ func (info *Info) EffectiveRuntime() RuntimeSelection {
 	if info == nil {
 		return RuntimeSelection{}
 	}
-	runtime := info.RequestedRuntime()
+	runtime := info.boundRuntime()
 	strategy := info.runtimeStrategy
 	if strategy == "" {
 		strategy = RuntimeStrategyForProvider(info.Provider)

@@ -467,3 +467,26 @@ func sessionInputQueuesFromGenerated(rows []sqlcgen.SessionInputQueue) ([]store.
 }
 
 var _ store.SessionInputQuotaWaitStore = (*SessionRepo)(nil)
+
+// UpdateQuotaWaitRoute leaves a claimed, replaced or canceled turn untouched.
+func (g *SessionRepo) UpdateQuotaWaitRoute(ctx context.Context, sessionID, entryID string,
+	before, after *store.SessionInputQuotaWait) (bool, error) {
+	if err := g.checkReady(ctx, "update quota wait route"); err != nil {
+		return false, err
+	}
+	previous, err := encodeQuotaWaitJSON(before)
+	if err != nil {
+		return false, err
+	}
+	next, err := encodeQuotaWaitJSON(after)
+	if err != nil {
+		return false, err
+	}
+	count, err := g.queries.UpdateQuotaWaitRoute(ctx, sqlcgen.UpdateQuotaWaitRouteParams{
+		ID: entryID, SessionID: sessionID, PreviousWait: previous, NextWait: next,
+	})
+	if err != nil {
+		return false, fmt.Errorf("store: update quota wait route: %w", err)
+	}
+	return count == 1, nil
+}

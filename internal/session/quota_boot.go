@@ -159,7 +159,14 @@ func (m *Manager) QuotaWaitForSession(ctx context.Context, sessionID string) (*Q
 				continue
 			}
 			state, until := m.quotaWaitStateFor(targetID, w)
+			var next *time.Time
+			if limitSelectionPending(w) {
+				next = cloneTimePtr(&w.LimitFallback.NextSelectionAt)
+				until = cloneTimePtr(next)
+				state = QuotaWaitStateWaiting
+			}
 			return &QuotaWaitInfo{
+				AllLimited: limitSelectionPending(w), NextSelectionAt: next,
 				Provider:       w.Provider,
 				Since:          w.WaitStartedAt.UTC(),
 				Until:          until,
@@ -272,6 +279,9 @@ func (m *Manager) onQuotaTurnSucceeded(ctx context.Context, turnState *promptTur
 		return
 	}
 	wait := turnState.quotaWait
+	if wait.LimitFallback != nil {
+		return
+	}
 	now := m.now().UTC()
 	waited := max(now.Sub(wait.WaitStartedAt), time.Duration(0))
 	summary := fmt.Sprintf("Waited %s for quota, then continued", formatQuotaWaitDuration(waited))

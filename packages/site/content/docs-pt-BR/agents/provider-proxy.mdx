@@ -188,6 +188,8 @@ O CompozyOS recusa esse comando para uma conta desativada ou que precisa de um n
 
 ## Aguardar cota
 
+O proxy usa primeiro uma conta livre. Sem uma conta livre, o agente pode [mudar de modelo temporariamente](/docs/agents/providers#wait-for-a-provider-limit-to-reset). As regras abaixo valem quando a sessão aguarda a conta original.
+
 Quando todas as contas de um pool atingem o limite, o proxy recusa o turno. Com **Continuar sessões quando a cota voltar** ativa, a sessão aguarda. Um aviso acima da conversa mostra **Aguardando cota** e, quando o horário é conhecido, o tempo aproximado de espera. A sessão não falhou, e você não precisa agir.
 
 A lista de sessões mostra o mesmo estado com o tempo, por exemplo `Aguardando cota · 41 min`. No quadro, a sessão fica na coluna **Aguardando**. Um subagente em espera mostra o estado na própria linha. Depois da espera, a transcrição mostra `Aguardou a cota por 41 min e continuou`.

@@ -383,6 +383,7 @@ type AgentInstanceOperationsResponse struct {
 
 // AgentInstancePayload is a daemon API value.
 type AgentInstancePayload struct {
+	LimitFallback        *LimitFallbackPayload           `json:"limit_fallback,omitempty"`
 	Team                 *AgentInstanceTeam              `json:"team,omitempty"`
 	MonthlyBudget        *AgentInstanceMonthlyBudget     `json:"monthly_budget,omitempty"`
 	GlobalMonthlyBudget  *AgentInstanceMonthlyBudget     `json:"global_monthly_budget,omitempty"`

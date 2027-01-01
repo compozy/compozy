@@ -468,6 +468,9 @@ func (m *Manager) closeQuotaGate() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.closed = true
+	for id := range g.selections {
+		g.cancelSelectionLocked(id)
+	}
 	for _, pool := range g.pools {
 		m.cancelPoolTimerLocked(pool)
 	}

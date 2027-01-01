@@ -55,22 +55,28 @@ type LimitsConfig struct {
 	MaxConcurrentAgents int `toml:"max_concurrent_agents"`
 }
 
+type SessionProviderFallbackConfig struct {
+	OnLimit bool          `toml:"on_limit"`
+	MinWait time.Duration `toml:"min_wait"`
+}
+
 // SessionConfig defines session-scoped runtime controls.
 type SessionConfig struct {
-	Restart          SessionRestartConfig      `toml:"restart"`
-	AuthRecovery     SessionAuthRecoveryConfig `toml:"auth_recovery"`
-	Stop             SessionStopConfig         `toml:"stop"`
-	Limits           SessionLimitsConfig       `toml:"limits"`
-	Supervision      SessionSupervisionConfig  `toml:"supervision"`
-	BusyInput        SessionBusyInputConfig    `toml:"busy_input"`
-	Messaging        SessionMessagingConfig    `toml:"messaging"`
-	Attachments      SessionAttachmentsConfig  `toml:"attachments"`
-	Checkpoints      SessionCheckpointsConfig  `toml:"checkpoints"`
-	Move             SessionMoveConfig         `toml:"move"`
-	Derive           SessionDeriveConfig       `toml:"derive"`
-	Spawn            SessionSpawnConfig        `toml:"spawn"`
-	ComponentCatalog bool                      `toml:"component_catalog"`
-	Voice            SessionVoiceConfig        `toml:"voice"`
+	ProviderFallback SessionProviderFallbackConfig `toml:"provider_fallback"`
+	Restart          SessionRestartConfig          `toml:"restart"`
+	AuthRecovery     SessionAuthRecoveryConfig     `toml:"auth_recovery"`
+	Stop             SessionStopConfig             `toml:"stop"`
+	Limits           SessionLimitsConfig           `toml:"limits"`
+	Supervision      SessionSupervisionConfig      `toml:"supervision"`
+	BusyInput        SessionBusyInputConfig        `toml:"busy_input"`
+	Messaging        SessionMessagingConfig        `toml:"messaging"`
+	Attachments      SessionAttachmentsConfig      `toml:"attachments"`
+	Checkpoints      SessionCheckpointsConfig      `toml:"checkpoints"`
+	Move             SessionMoveConfig             `toml:"move"`
+	Derive           SessionDeriveConfig           `toml:"derive"`
+	Spawn            SessionSpawnConfig            `toml:"spawn"`
+	ComponentCatalog bool                          `toml:"component_catalog"`
+	Voice            SessionVoiceConfig            `toml:"voice"`
 }
 
 // SessionStopConfig bounds the cooperative phase before process termination.

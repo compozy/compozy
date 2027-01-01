@@ -6005,6 +6005,18 @@ export interface SessionSoulRefreshRequest {
   idempotency_key?: string;
 }
 
+export interface LimitFallbackRoute {
+  provider: string;
+  model: string;
+}
+
+export interface LimitFallbackPayload {
+  from: LimitFallbackRoute;
+  to: LimitFallbackRoute;
+  reason: string;
+  until?: ISODateTime;
+}
+
 export interface AgentInstanceTeam {
   swarm_id?: string;
   live: number;
@@ -6027,6 +6039,7 @@ export type StopReason =
   | "session_move";
 
 export interface SessionStatus {
+  limit_fallback?: LimitFallbackPayload;
   instance_team?: AgentInstanceTeam;
   session_id: string;
   name?: string;
@@ -6278,6 +6291,7 @@ export interface ComputerMovePayload {
 }
 
 export interface SessionStatusResponse {
+  limit_fallback?: LimitFallbackPayload;
   diagnostics?: DiagnosticItem[];
   reply_watches?: ReplyWatchPayload[];
   queue?: SessionQueueSummaryPayload;
