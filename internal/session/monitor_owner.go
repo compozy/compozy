@@ -104,11 +104,8 @@ func (m *Manager) resumeMonitorOwnerBinding(
 	if err != nil {
 		return err
 	}
-	if !restartResumeOwns(normalizeSessionType(Type(meta.SessionType)), meta.Lineage) {
-		return &MonitorOwnerIneligibleError{Reason: "session_type"}
-	}
-	if sessionMetaStopReason(&meta) != store.StopShutdown || m.restartBoot.stopped(meta.UpdatedAt) {
-		return ErrMonitorOwnerStopped
+	if err := m.checkMonitorOwnerResume(&meta); err != nil {
+		return err
 	}
 	if normalizeSessionType(Type(meta.SessionType)) == SessionTypeSpawned {
 		// A recovered monitor is pending work even when neither owner nor parent had an
@@ -153,6 +150,16 @@ func (m *Manager) resumeMonitorOwnerBinding(
 	}
 	m.restartInputsHeld.Delete(id)
 	m.dispatchResumedInputs(ctx, id)
+	return nil
+}
+
+func (m *Manager) checkMonitorOwnerResume(meta *store.SessionMeta) error {
+	if !restartResumeOwns(normalizeSessionType(Type(meta.SessionType)), meta.Lineage) {
+		return &MonitorOwnerIneligibleError{Reason: "session_type"}
+	}
+	if sessionMetaStopReason(meta) != store.StopShutdown || m.restartBoot.stopped(meta.UpdatedAt) {
+		return ErrMonitorOwnerStopped
+	}
 	return nil
 }
 
