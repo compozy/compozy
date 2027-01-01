@@ -6,6 +6,7 @@ import { Workflow } from "@compozy/ui/icons";
 
 import { PAGE_CONTENT_GUTTER, cn, useTopbarSlot } from "@compozy/ui";
 
+import type { AutomationCheckTest, AutomationDiscarded } from "../../hooks/use-automation-checks";
 import { automationDeleteConsequence, describeScheduleStarts } from "../../lib/automation-detail";
 import { isAutomationTrigger, type AutomationEntity } from "../../lib/automation-entity";
 import { triggerEventLabel } from "../../lib/automation-rule";
@@ -22,8 +23,10 @@ import {
   AutomationDetailUnavailable,
   type AutomationDetailUnavailableReason,
 } from "./automation-detail-states";
+import { AutomationDiscardedEvents } from "./automation-discarded-events";
 import { AutomationInspectSheet } from "./automation-inspect-sheet";
 import { AutomationLockbar } from "./automation-lockbar";
+import { AutomationOffNotice } from "./automation-off-notice";
 import { AutomationRail } from "./automation-rail";
 import { AutomationRuleCard } from "./automation-rule-card";
 import { AutomationRunList } from "./automation-run-list";
@@ -58,6 +61,10 @@ export interface AutomationDetailPanelProps {
   runsLoading: boolean;
   /** Under All projects: the project each run is attributed to. */
   runProject?: (run: AutomationRun) => WorkspaceBadgeIdentity;
+  /** Test now for the saved check of a schedule. */
+  check?: AutomationCheckTest;
+  /** The events that the filter stopped. Absent without a filter, or with an older CompozyOS. */
+  discarded?: AutomationDiscarded;
   state: AutomationDetailState;
   onBack: () => void;
   onDelete: () => void | Promise<void>;
@@ -164,6 +171,8 @@ function AutomationDetailLoaded({
   runsError,
   runsLoading,
   runProject,
+  check,
+  discarded,
   state,
   deleteOpen,
   inspectOpen,
@@ -233,6 +242,7 @@ function AutomationDetailLoaded({
           updatedAt={entity.updated_at}
           view={view}
         />
+        <AutomationOffNotice entity={entity} />
         <div className="grid grid-cols-1 items-start gap-8 @3xl:grid-cols-[minmax(0,1fr)_var(--width-detail-inspector-inline)]">
           <main className="flex min-w-0 flex-col gap-6">
             <AutomationDetailSection
@@ -242,6 +252,7 @@ function AutomationDetailLoaded({
               label={m.automation_how_it_works({}, { locale })}
             >
               <AutomationRuleCard
+                check={check}
                 entity={entity}
                 loopMissing={loopMissing}
                 loopWorkspaceName={loopWorkspaceName}
@@ -259,6 +270,7 @@ function AutomationDetailLoaded({
               runProject={runProject}
               runs={runs}
             />
+            {discarded ? <AutomationDiscardedEvents discarded={discarded} /> : null}
           </main>
           <AutomationRail
             entity={entity}

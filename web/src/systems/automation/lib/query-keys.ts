@@ -49,6 +49,8 @@ export function automationKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
   const triggerDetails = () => [...triggers(), "detail"] as const;
   const triggerRunsRoot = () => [...triggers(), "runs"] as const;
   const triggerRunsFor = (id: string) => [...triggerRunsRoot(), id] as const;
+  const jobDiscardedFor = (id: string) => [...jobs(), "discarded", id] as const;
+  const triggerDiscardedFor = (id: string) => [...triggers(), "discarded", id] as const;
   const runs = () => [...all, "runs"] as const;
   const runLists = () => [...runs(), "list"] as const;
   const suggestions = () => [...all, "suggestions"] as const;
@@ -128,7 +130,25 @@ export function automationKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
         profileLens(filters.profile, filters.all_profiles),
       ] as const,
 
+    jobDiscardedFor,
+    triggerDiscardedFor,
+    /** The events that the rules of one automation stopped. The ID belongs to one project. */
+    discarded: (kind: "job" | "trigger", id: string, scope: ProfileScopeParams) =>
+      [
+        ...(kind === "job" ? jobDiscardedFor(id) : triggerDiscardedFor(id)),
+        readScopeLens(scope),
+      ] as const,
+    triggerTemplates: (workspaceId: string, scope: ProfileScopeParams) =>
+      [...all, "trigger-templates", workspaceId, readScopeLens(scope)] as const,
+    projectCheckScripts: (workspaceId: string) =>
+      [...all, "check-scripts", workspaceId, "list"] as const,
+    projectCheckScript: (workspaceId: string, name: string) =>
+      [...all, "check-scripts", workspaceId, "digest", name] as const,
+
     runs,
+    /** One run by its ID, such as the run of a discarded event. */
+    run: (id: string, scope: ProfileScopeParams) =>
+      [...runs(), "detail", id, readScopeLens(scope)] as const,
     runLists,
     runList: (filters: AutomationRunListFilter = {}) =>
       [

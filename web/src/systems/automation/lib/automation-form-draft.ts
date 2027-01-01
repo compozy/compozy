@@ -36,11 +36,26 @@ import {
   type AutomationEditorMode,
   type AutomationRequestProjection,
 } from "./automation-requests";
+import { filterRuleRows, filterRulesRequest, type FilterRuleRow } from "./automation-filter-rules";
 import type { AutomationDraft, AutomationFormDoes, AutomationStart } from "./automation-sentence";
+import {
+  READY_TRIGGER_SOURCES,
+  SOURCE_CHANGED,
+  readyTriggerOf,
+  templateConfig,
+  triggerEventDef,
+  type ReadyTriggerId,
+} from "./automation-trigger-templates";
+import {
+  automationCondition,
+  automationConditionsFilter,
+  retainValidConditions,
+  type AutomationCondition,
+} from "./automation-form-conditions";
+import type { EventDef } from "./trigger-catalog";
 import { localInputToDate, toRfc3339 } from "./cron-engine";
-import { getEventDef } from "./trigger-catalog";
-import { parseEventSelection } from "./trigger-event-id";
-import { retainValidFilters } from "./trigger-preview";
+
+export { automationCondition, automationConditionsFilter, type AutomationCondition };
 
 /** The editor section a deep link can open at. */
 export type AutomationEditorSection = "options";
@@ -51,51 +66,13 @@ const WEBHOOK_EVENT = "webhook";
 
 type TriggerOnlyFields = Pick<
   CreateAutomationTriggerRequest,
-  "endpoint_slug" | "webhook_id" | "webhook_secret_value" | "target_instance_scope"
+  | "endpoint_slug"
+  | "webhook_id"
+  | "webhook_secret_value"
+  | "target_instance_scope"
+  | "template_id"
+  | "template_config"
 >;
-
-/**
- * One "Only if" row. Rows stay a list while editing so two rows on one field
- * (or two blank rows) can't collide; the request projects them to the
- * daemon's `filter` object.
- */
-export interface AutomationCondition {
-  id: string;
-  key: string;
-  value: string;
-}
-
-let conditionSequence = 0;
-
-/** A condition row with a fresh identity for list rendering. */
-export function automationCondition(key = "", value = ""): AutomationCondition {
-  conditionSequence += 1;
-  return { id: `condition-${conditionSequence}`, key, value };
-}
-
-/** The daemon `filter` object for a condition list; blank keys are not sent. */
-export function automationConditionsFilter(
-  conditions: readonly AutomationCondition[]
-): Record<string, string> {
-  const filter: Record<string, string> = {};
-  for (const condition of conditions) {
-    const key = condition.key.trim();
-    if (key !== "") filter[key] = condition.value;
-  }
-  return filter;
-}
-
-/** Keeps only the rows whose field fits the event (the trigger form's rule). */
-function retainValidConditions(
-  conditions: readonly AutomationCondition[],
-  def: ReturnType<typeof getEventDef>
-): AutomationCondition[] {
-  return conditions.filter(
-    condition =>
-      condition.key.trim() === "" ||
-      Object.keys(retainValidFilters({ [condition.key]: condition.value }, def)).length > 0
-  );
-}
 
 /**
  * Shared fields once (name, target, location, reliability), the job's
@@ -109,6 +86,8 @@ export type AutomationFormDraft = CreateAutomationJobRequest &
     start: AutomationStart;
     event: string;
     conditions: AutomationCondition[];
+    /** Typed rules. Absent until a ready trigger or a saved trigger has them. */
+    rules?: FilterRuleRow[];
     /** Target computer that owns and runs a scheduled job (`_uiux.md` U4, UT-094). */
     computerId?: ComputerId;
   };
@@ -182,7 +161,8 @@ export function automationJobToFormDraft(
 
 /** Edit draft for a persisted trigger; a webhook trigger is a link start. */
 export function automationTriggerToFormDraft(trigger: AutomationTrigger): AutomationFormDraft {
-  const { event, filter, endpoint_slug, webhook_id, ...shared } = automationTriggerToDraft(trigger);
+  const { event, filter, filter_rules, endpoint_slug, webhook_id, ...shared } =
+    automationTriggerToDraft(trigger);
   const isWebhook = event.trim() === WEBHOOK_EVENT;
   return {
     ...shared,
@@ -191,6 +171,7 @@ export function automationTriggerToFormDraft(trigger: AutomationTrigger): Automa
     start: isWebhook ? "webhook" : "event",
     event: isWebhook ? DEFAULT_EVENT : event,
     conditions: Object.entries(filter ?? {}).map(([key, value]) => automationCondition(key, value)),
+    ...(filter_rules || shared.template_id ? { rules: filterRuleRows(filter_rules) } : {}),
     endpoint_slug,
     webhook_id,
   };
@@ -230,23 +211,58 @@ export function setAutomationFormStart(
     else if (draft.delivery_mode === "act") delete next.delivery_mode;
   }
   if (start !== "schedule") {
-    const def = getEventDef(
-      parseEventSelection(automationFormEvent(next), locale).catalogId,
-      locale
-    );
-    next.conditions = retainValidConditions(next.conditions, def);
+    next.conditions = retainValidConditions(next.conditions, automationFormEventDef(next, locale));
   }
   return next;
 }
 
-/** Switches the event; conditions that no longer fit it are dropped. */
+/** The event behind a draft: the link, a ready trigger, or an event of the catalog. */
+export function automationFormEventDef(
+  draft: Pick<AutomationFormDraft, "start" | "event" | "template_id">,
+  locale = getLocale()
+): EventDef | undefined {
+  return triggerEventDef({ ...draft, event: automationFormEvent(draft) }, locale);
+}
+
+/** Switches the event. Conditions that do not fit it and the source of a ready trigger go. */
 export function setAutomationFormEvent(
   draft: AutomationFormDraft,
   event: string,
   locale = getLocale()
 ): AutomationFormDraft {
-  const def = getEventDef(parseEventSelection(event, locale).catalogId, locale);
-  return { ...draft, event, conditions: retainValidConditions(draft.conditions, def) };
+  const { template_id: _template, template_config: _config, rules: _rules, ...rest } = draft;
+  const next: AutomationFormDraft = { ...(draft.template_id ? rest : draft), event };
+  const def = automationFormEventDef({ ...next, start: "event" }, locale);
+  return { ...next, conditions: retainValidConditions(draft.conditions, def) };
+}
+
+/** Switches to a ready trigger. Another source has other fields, so its rules start empty. */
+export function setAutomationFormTemplate(
+  draft: AutomationFormDraft,
+  id: ReadyTriggerId,
+  locale = getLocale()
+): AutomationFormDraft {
+  if (readyTriggerOf(draft) === id) return draft;
+  const { param, defaultEvery } = READY_TRIGGER_SOURCES[id];
+  const next: AutomationFormDraft = {
+    ...draft,
+    event: SOURCE_CHANGED,
+    template_id: id,
+    template_config: { [param]: "", every: defaultEvery },
+    rules: [],
+  };
+  return {
+    ...next,
+    conditions: retainValidConditions(draft.conditions, automationFormEventDef(next, locale)),
+  };
+}
+
+/** Changes the source of a ready trigger and keeps each value that the editor does not show. */
+export function patchAutomationFormTemplate(
+  draft: AutomationFormDraft,
+  patch: Readonly<Record<string, unknown>>
+): AutomationFormDraft {
+  return { ...draft, template_config: { ...templateConfig(draft), ...patch } };
 }
 
 /** Switches Does between asking an agent, telling an always-on agent, and starting a Loop. */
@@ -300,6 +316,7 @@ export function automationFormJobDraft(draft: AutomationFormDraft): CreateAutoma
     retry: draft.retry,
     fire_limit: draft.fire_limit,
     failure_limit: draft.failure_limit,
+    ...(draft.precheck !== undefined ? { precheck: draft.precheck } : {}),
     ...(draft.expires_at !== undefined ? { expires_at: draft.expires_at } : {}),
     ...(isAgentInstance
       ? {
@@ -330,6 +347,19 @@ export function automationFormScope(
   return draft.start === "webhook" && !automationLinkKeepsScope(draft) ? "global" : draft.scope;
 }
 
+/** The source and the rules of a trigger. A link never takes those of a ready trigger. */
+function automationFormSource(
+  draft: AutomationFormDraft
+): Pick<CreateAutomationTriggerRequest, "template_id" | "template_config" | "filter_rules"> {
+  if (draft.template_id && draft.start !== "event") return {};
+  return {
+    ...(draft.template_id
+      ? { template_id: draft.template_id, template_config: draft.template_config }
+      : {}),
+    ...(draft.rules ? { filter_rules: filterRulesRequest(draft.rules) } : {}),
+  };
+}
+
 /** The trigger create draft; a link start carries its identity and lives in User unless it keeps its project. */
 export function automationFormTriggerDraft(
   draft: AutomationFormDraft
@@ -342,6 +372,7 @@ export function automationFormTriggerDraft(
     prompt: draft.prompt,
     event: automationFormEvent(draft),
     filter: automationConditionsFilter(draft.conditions),
+    ...automationFormSource(draft),
     scope,
     target_kind: draft.target_kind,
     loop_target: draft.loop_target,
@@ -426,6 +457,9 @@ export function automationFormSentenceDraft(
     schedule:
       draft.start === "schedule" ? sentenceSchedule(draft.schedule, daysCleared) : undefined,
     event: draft.start === "event" ? draft.event : undefined,
+    ...(draft.start === "event" && draft.template_id
+      ? { template: { template_id: draft.template_id, template_config: draft.template_config } }
+      : {}),
     filter: automationConditionsFilter(draft.conditions),
     webhook: { slug: draft.endpoint_slug, webhookId: draft.webhook_id },
     target: {

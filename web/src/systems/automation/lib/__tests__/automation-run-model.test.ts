@@ -12,6 +12,7 @@ import {
   buildAutomationDiagnostics,
   buildTriggerEnvelopeSample,
 } from "../automation-inspect-model";
+import { lateOrdersJob, quietRun } from "../../mocks/check-fixtures";
 import {
   deployWebhookTrigger,
   makeDetailRun,
@@ -21,6 +22,16 @@ import {
 } from "../../mocks/detail-fixtures";
 
 describe("buildAutomationRunView", () => {
+  it("Should give one quiet line to many checks that found nothing, and a full row otherwise", () => {
+    expect(buildAutomationRunView(quietRun, lateOrdersJob, undefined, "en")).toMatchObject({
+      glyph: "idle",
+      statusLabel: "No change",
+      quiet: { count: 47, since: "2026-10-05T15:30:00Z" },
+    });
+    // An older CompozyOS sends no count, so the run keeps its row.
+    const { quiet_count: _count, quiet_since: _since, ...older } = quietRun;
+    expect(buildAutomationRunView(older, lateOrdersJob, undefined, "en").quiet).toBeUndefined();
+  });
   it("Should show provider actions and pending decisions without tool arguments", () => {
     const run = makeDetailRun({
       metadata: {

@@ -247,7 +247,7 @@ export function JobEditor({
       onlyReports={action === BLOCKED}
       sentence={sentence}
     >
-      <StartsSection draft={draft} form={form} mode="edit" number={2} />
+      <StartsSection draft={draft} form={form} mode="edit" number={2} readyTriggers />
       <CheckFirstSection initialKind={check} initialResult={result} scriptChanged={scriptChanged} />
       <AutomationFormSection
         description={m.automation_the_agent_and_the_kind_of_target_stay({}, { locale })}

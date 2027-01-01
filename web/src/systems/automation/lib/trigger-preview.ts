@@ -9,7 +9,12 @@ import * as m from "@compozy/i18n/messages/automation";
  * No React, no side effects: the orchestrator wraps a single call in `useMemo`.
  */
 
-import type { CreateAutomationTriggerRequest, UpdateAutomationTriggerRequest } from "../types";
+import type {
+  AutomationFilterRule,
+  CreateAutomationTriggerRequest,
+  UpdateAutomationTriggerRequest,
+} from "../types";
+import { ruleMatches } from "./automation-filter-rules";
 import {
   buildAutomationTriggerRequest,
   projectAutomationTriggerRequest,
@@ -17,11 +22,11 @@ import {
   type AutomationRequestProjection,
 } from "./automation-requests";
 import { AGENT_INSTANCE_TARGET_KIND } from "./automation-drafts";
+import { triggerEventDef } from "./automation-trigger-templates";
 import { projectAutomationTarget, type AutomationTargetProjection } from "./automation-target";
 import {
   ENVELOPE_KEYS,
   availableDataFields,
-  getEventDef,
   type EnvelopeScope,
   type EventDef,
   type TriggerEnvelope,
@@ -82,6 +87,8 @@ export interface TriggerPreviewModel {
   matchLabel: string;
   /** The first condition the sample fails, for "Stop reason must be error." */
   failingCondition: { key: string; value: string } | null;
+  /** The first typed rule that the sample fails, when each condition matches. */
+  failingRule: AutomationFilterRule | null;
   rendered: RenderToken[];
   templateTokens: TemplateToken[];
   request: AutomationRequestProjection<
@@ -276,6 +283,13 @@ export function retainValidFilters(filter: Filter, def: EventDef | undefined): F
   return next;
 }
 
+/** The path of a rule in the sample: a rule can leave out the `data.` prefix. */
+function ruleSampleKey(field: string): string {
+  const key = field.trim();
+  const isPath = key.startsWith("data.") || ENVELOPE_KEYS.some(name => name === key);
+  return isPath ? key : `data.${key}`;
+}
+
 export function buildTriggerPreview(
   draft: Draft,
   context: TriggerPreviewContext = {},
@@ -285,19 +299,25 @@ export function buildTriggerPreview(
   const normalizedDraft = buildAutomationTriggerRequest(draft);
   const target = projectAutomationTarget(normalizedDraft);
   const selection = parseEventSelection(normalizedDraft.event, locale);
-  const def = getEventDef(selection.catalogId, locale);
+  const def = triggerEventDef(normalizedDraft, locale);
   const env = buildEnvelope(normalizedDraft, def, selection);
   const filter = getFilter(normalizedDraft);
   const filteredKeys = new Set(Object.keys(filter).filter(key => key.trim() !== ""));
   const active = activeFilterEntries(filter);
+  const rules = normalizedDraft.filter_rules ?? [];
+  for (const rule of rules) filteredKeys.add(ruleSampleKey(rule.field));
 
   const failingCondition = active.length === 0 ? null : firstFailingCondition(env, filter);
+  const failingRule =
+    failingCondition === null
+      ? (rules.find(rule => !ruleMatches(rule, { ...env, ...env.data })) ?? null)
+      : null;
   let matchState: MatchState;
   let matchLabel: string;
-  if (active.length === 0) {
+  if (active.length === 0 && rules.length === 0) {
     matchState = "all";
     matchLabel = m.automation_starts_on_every_event({}, { locale });
-  } else if (failingCondition === null) {
+  } else if (failingCondition === null && failingRule === null) {
     matchState = "match";
     matchLabel = m.automation_matches_this_sample({}, { locale });
   } else {
@@ -308,11 +328,12 @@ export function buildTriggerPreview(
   const url = def?.family === "webhook" ? webhookUrl(normalizedDraft) : null;
 
   return {
-    eventKind: formatEventKind(selection, locale),
+    eventKind: normalizedDraft.template_id ? env.kind : formatEventKind(selection, locale),
     json: buildJsonRows(env, filteredKeys),
     matchState,
     matchLabel,
     failingCondition,
+    failingRule,
     rendered: renderTemplate(normalizedDraft.prompt ?? "", env),
     templateTokens: tokenizeTemplate(normalizedDraft.prompt ?? ""),
     request,
