@@ -1,11 +1,11 @@
 -- name: GetAutomationSuggestion :one
-SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at, evidence_json
+SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at, evidence_json, person_only
 FROM automation_suggestions
 WHERE profile_id = sqlc.arg(profile_id)
   AND workspace_id IS sqlc.narg(workspace_id) AND id = sqlc.arg(id);
 
 -- name: GetAutomationSuggestionByDedupKey :one
-SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at, evidence_json
+SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at, evidence_json, person_only
 FROM automation_suggestions
 WHERE profile_id = sqlc.arg(profile_id)
   AND workspace_id IS sqlc.narg(workspace_id) AND dedup_key = sqlc.arg(dedup_key);
@@ -18,15 +18,16 @@ WHERE profile_id = sqlc.arg(profile_id)
 -- name: InsertAutomationSuggestion :exec
 INSERT INTO automation_suggestions (
   profile_id,
-  id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at, evidence_json
+  id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at, evidence_json, person_only
 ) VALUES (
   sqlc.arg(profile_id),
   sqlc.arg(id), sqlc.arg(workspace_id), sqlc.arg(source), sqlc.arg(dedup_key),
-  sqlc.arg(status), sqlc.arg(payload), sqlc.arg(created_at), sqlc.narg(resolved_at), sqlc.arg(evidence_json)
+  sqlc.arg(status), sqlc.arg(payload), sqlc.arg(created_at), sqlc.narg(resolved_at), sqlc.arg(evidence_json),
+  sqlc.arg(person_only)
 );
 
 -- name: ListAutomationSuggestions :many
-SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at, evidence_json
+SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at, evidence_json, person_only
 FROM automation_suggestions
 WHERE profile_id = sqlc.arg(profile_id)
   AND workspace_id IS sqlc.narg(workspace_id)
@@ -34,14 +35,14 @@ WHERE profile_id = sqlc.arg(profile_id)
 ORDER BY created_at ASC, id ASC;
 
 -- name: ListAutomationSuggestionsAllProfiles :many
-SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at, evidence_json
+SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at, evidence_json, person_only
 FROM automation_suggestions
 WHERE workspace_id IS sqlc.narg(workspace_id)
   AND (CAST(sqlc.arg(status) AS TEXT) = '' OR status = CAST(sqlc.arg(status) AS TEXT))
 ORDER BY created_at ASC, id ASC;
 
 -- name: ListAcceptedAutomationSuggestionsAllProfiles :many
-SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at, evidence_json
+SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at, evidence_json, person_only
 FROM automation_suggestions
 WHERE status = 'accepted'
 ORDER BY created_at ASC, id ASC;
@@ -60,7 +61,7 @@ WHERE profile_id = sqlc.arg(profile_id)
   AND status = 'accepted' AND resolved_at = sqlc.arg(resolved_at);
 
 -- name: ListAutomationSuggestionsAggregate :many
-SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at, evidence_json
+SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at, evidence_json, person_only
 FROM automation_suggestions
 WHERE (sqlc.arg(all_profiles) OR profile_id = sqlc.arg(profile_id))
 AND (CAST(sqlc.arg(status) AS TEXT) = '' OR status = CAST(sqlc.arg(status) AS TEXT))

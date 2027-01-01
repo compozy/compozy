@@ -4,11 +4,20 @@ package client
 
 import (
 	"context"
-	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 )
+
+// ListAttentionNotificationsParams carries the path, query, and header parameters.
+type ListAttentionNotificationsParams struct {
+	ReceiptProfile *string `url:"receipt_profile"`
+	Workspace      *string `url:"workspace"`
+	AllWorkspaces  *bool   `url:"all_workspaces"`
+	Profile        *string `url:"profile"`
+	AllProfiles    *bool   `url:"all_profiles"`
+	BellPage       *int    `url:"bell_page"`
+}
 
 // ListAttentionNotifications List unread operator notifications across all workspaces and source profiles
 func (c *Client) ListAttentionNotifications(ctx context.Context, params ListAttentionNotificationsParams) (*AttentionNotificationsResponse, error) {
@@ -431,16 +440,4 @@ func (c *Client) ListAvailableComputers(ctx context.Context) (*AvailableComputer
 // ListBrowserPeersParams carries the path, query, and header parameters.
 type ListBrowserPeersParams struct {
 	DPoP string `url:"DPoP"`
-}
-
-// ListBrowserPeers List other hosted computers on this account
-func (c *Client) ListBrowserPeers(ctx context.Context, params ListBrowserPeersParams) (*BrowserPeersResponse, error) {
-	path := "/remote/v1/browser/peers"
-	headers := http.Header{}
-	headers.Set("DPoP", params.DPoP)
-	var out BrowserPeersResponse
-	if err := c.doContent(ctx, "GET", path, headers, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

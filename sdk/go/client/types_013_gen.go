@@ -117,6 +117,43 @@ type FireLimitConfig struct {
 	Window string `json:"window"`
 }
 
+// FirstTaskCatalog is a daemon API value.
+type FirstTaskCatalog struct {
+	ReadOnlySupported  bool              `json:"read_only_supported"`
+	AlternateProviders []string          `json:"alternate_providers"`
+	Workspace          string            `json:"workspace"`
+	Provider           string            `json:"provider"`
+	Model              string            `json:"model"`
+	CreditNotice       string            `json:"credit_notice"`
+	FileBytes          int               `json:"file_bytes"`
+	Tasks              []FirstTaskOption `json:"tasks"`
+}
+
+// FirstTaskOption is a daemon API value.
+type FirstTaskOption struct {
+	ID        string   `json:"id"`
+	Goal      string   `json:"goal"`
+	GoalTitle string   `json:"goal_title"`
+	Title     string   `json:"title"`
+	Input     string   `json:"input"`
+	Reads     []string `json:"reads"`
+	PreviewID string   `json:"preview_id"`
+}
+
+// FirstTaskRun is a daemon API value.
+type FirstTaskRun struct {
+	Reads       []string `json:"reads"`
+	ID          string   `json:"id"`
+	Profile     string   `json:"profile_id"`
+	Workspace   string   `json:"workspace_id"`
+	TaskID      string   `json:"task_id"`
+	Provider    string   `json:"provider"`
+	Model       string   `json:"model"`
+	State       string   `json:"state"`
+	Result      string   `json:"result,omitempty"`
+	FailureCode string   `json:"failure_code,omitempty"`
+}
+
 // FocusPolicy is a daemon API value.
 type FocusPolicy string
 
@@ -411,39 +448,3 @@ type Graph struct {
 type GridBody struct {
 	Sections []GridSection `json:"sections"`
 }
-
-// GridSection is a daemon API value.
-type GridSection struct {
-	Title string     `json:"title,omitempty"`
-	Tiles []GridTile `json:"tiles"`
-}
-
-// GridTile is a daemon API value.
-type GridTile struct {
-	ID       string            `json:"id"`
-	Title    string            `json:"title"`
-	Image    Image             `json:"image"`
-	Badge    *ViewBadge        `json:"badge,omitempty"`
-	Actions  []RowAction       `json:"actions,omitempty"`
-	Requires map[string]string `json:"requires,omitempty"`
-	Fallback string            `json:"fallback,omitempty"`
-}
-
-// GroupedAgentCatalogItemPayload is a daemon API value.
-type GroupedAgentCatalogItemPayload struct {
-	Name             string       `json:"name"`
-	Label            string       `json:"label"`
-	Kind             string       `json:"kind"`
-	DefinitionDigest string       `json:"definition_digest"`
-	Scopes           []string     `json:"scopes"`
-	Active           int          `json:"active"`
-	Agent            AgentPayload `json:"agent"`
-}
-
-// HarvestSpec is a daemon API value.
-type HarvestSpec struct {
-	Kind string `json:"kind,omitempty"`
-}
-
-// HeartbeatActorKind is a daemon API value.
-type HeartbeatActorKind string

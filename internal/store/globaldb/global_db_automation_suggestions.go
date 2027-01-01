@@ -367,7 +367,7 @@ func automationSuggestionFromGenerated(row sqlcgen.AutomationSuggestion) (automa
 	}
 	suggestion := automation.Suggestion{
 		ID: row.ID, ProfileID: row.ProfileID, WorkspaceID: row.WorkspaceID.String,
-		Source:   automation.SuggestionSource(row.Source),
+		Source: automation.SuggestionSource(row.Source), PersonOnly: row.PersonOnly != 0,
 		DedupKey: row.DedupKey, Status: automation.SuggestionStatus(row.Status), Payload: payload,
 		CreatedAt: createdAt, ResolvedAt: resolvedAt,
 	}
@@ -442,7 +442,7 @@ func persistPendingSuggestion(
 	if insertErr := queries.InsertAutomationSuggestion(ctx, sqlcgen.InsertAutomationSuggestionParams{
 		ProfileID: normalized.ProfileID,
 		ID:        normalized.ID, WorkspaceID: nullableAutomationString(normalized.WorkspaceID),
-		Source: string(normalized.Source), EvidenceJson: string(evidence),
+		Source: string(normalized.Source), PersonOnly: boolInt64(normalized.PersonOnly), EvidenceJson: string(evidence),
 		DedupKey: normalized.DedupKey, Status: string(normalized.Status), Payload: payloadJSON,
 		CreatedAt: store.FormatTimestamp(normalized.CreatedAt), ResolvedAt: nullableAutomationTime(nil),
 	}); insertErr != nil {
