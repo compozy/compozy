@@ -26,11 +26,25 @@ type triggerDispatchOptions struct {
 }
 
 // matchActivation validates one envelope and returns the enabled triggers that it starts.
-func (e *TriggerEngine) matchActivation(envelope ActivationEnvelope) ([]TriggerRegistration, error) {
+func (e *TriggerEngine) matchActivation(ctx context.Context, envelope ActivationEnvelope) ([]TriggerRegistration, error) {
 	if err := envelope.Validate("envelope"); err != nil {
 		return nil, err
 	}
-	return e.matchingRegistrations(envelope)
+	candidates, err := e.matchingRegistrations(envelope)
+	if err != nil {
+		return nil, err
+	}
+	matches := candidates[:0]
+	for _, registration := range candidates {
+		if registrationPassesFilter(registration, envelope) {
+			matches = append(matches, registration)
+			continue
+		}
+		if err := e.saveFiltered(ctx, &registration.Trigger, envelope, nil); err != nil {
+			return nil, err
+		}
+	}
+	return matches, nil
 }
 
 func (e *TriggerEngine) matchingRegistrations(envelope ActivationEnvelope) ([]TriggerRegistration, error) {
@@ -43,7 +57,7 @@ func (e *TriggerEngine) matchingRegistrations(envelope ActivationEnvelope) ([]Tr
 
 	matches := make([]TriggerRegistration, 0)
 	for _, registration := range e.registrations {
-		if registrationMatchesEnvelope(registration, envelope) {
+		if registrationMatchesRoute(registration, envelope) {
 			matches = append(matches, cloneTriggerRegistration(registration))
 		}
 	}

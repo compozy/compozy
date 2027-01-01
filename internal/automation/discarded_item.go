@@ -2,6 +2,7 @@ package automation
 
 import (
 	"crypto/sha256"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"strings"
@@ -51,7 +52,11 @@ func prepareDiscard(e DiscardedEvent, route discardRoute, body []byte) (Discarde
 		return DiscardedEvent{}, err
 	}
 	e.Routing = string(data)
-	e.Payload = redact.ProcessEngine().RedactJSON(body, nil)
+	if jsontext.Value(body).IsValid(jsontext.AllowDuplicateNames(true)) {
+		e.Payload = redact.ProcessEngine().RedactJSONEverywhere(body)
+	} else {
+		e.Payload = []byte(redact.String(string(body)))
+	}
 	e.ContentDigest = fmt.Sprintf("%x", sha256.Sum256(e.Payload))
 	return e, nil
 }

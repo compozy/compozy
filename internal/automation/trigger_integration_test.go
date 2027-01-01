@@ -3,6 +3,13 @@
 package automation
 
 import (
+	"bytes"
+	"fmt"
+	"github.com/compozy/compozy/internal/heartbeat/source"
+	"github.com/compozy/compozy/internal/workspaceaccess"
+	"strings"
+	"sync"
+
 	"testing"
 	"time"
 
@@ -190,5 +197,137 @@ func TestTriggerEngineIntegrationWebhookDispatchesExactlyOnce(t *testing.T) {
 	}
 	if got, want := runs[0].Status, RunCompleted; got != want {
 		t.Fatalf("runs[0].Status = %q, want %q", got, want)
+	}
+}
+
+// IT-011. Two operator requests share the reservation and decode only the original body.
+func TestDiscardedWebhookReplay(t *testing.T) {
+	t.Parallel()
+	for _, size := range []int{600 << 10, 1 << 20} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			ctx := testutil.Context(t)
+			db := openAutomationIntegrationDB(t, ctx)
+			creator := newRecordingSessionCreator()
+			dispatcher := newTestDispatcher(t, creator, db, WithDispatcherNow(time.Now))
+			engine := newTestTriggerEngine(t, dispatcher, WithTriggerEngineWebhookDeliveryStore(db))
+			def := testWebhookTrigger(AutomationScopeGlobal, "discard", "")
+			def.Prompt = "Process {{ .Data.title }}"
+			def.FilterRules = []FilterRule{{Field: "title", Op: "equals", Value: []string{"accept"}}}
+			trigger, err := db.CreateTrigger(ctx, def)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := engine.Register(TriggerRegistration{Trigger: trigger}); err != nil {
+				t.Fatal(err)
+			}
+			const prefix = `{"title":"original","padding":"`
+			body := []byte(prefix + strings.Repeat(" ", size-len(prefix)-2) + `"}`)
+			at := time.Now().UTC().Truncate(time.Second)
+			signature, err := SignWebhookPayload(testWebhookSecretValue(trigger.WebhookSecretRef), at, body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := WebhookRequest{Scope: trigger.Scope, Endpoint: "deploy-review--" + trigger.WebhookID, DeliveryID: "first",
+				Timestamp: at, Signature: signature, Payload: body, Data: DecodeWebhookPayloadData(body)}
+			for range 2 {
+				result, err := engine.HandleWebhook(ctx, req)
+				if err != nil || result.Matched != 0 {
+					t.Fatalf("filtered: %+v %v", result, err)
+				}
+			}
+			m := &Manager{store: db, dispatcher: dispatcher, now: time.Now, logger: dispatcher.logger, running: true,
+				runtimeCtx: ctx, ownedRuns: &sync.WaitGroup{}}
+			events, err := m.ListDiscardedEvents(ctx, "", trigger.ID)
+			if err != nil || len(events) != 1 {
+				t.Fatalf("discards: %+v %v", events, err)
+			}
+			event, err := m.GetDiscardedEvent(ctx, events[0].ID)
+			if err != nil || !bytes.Equal(event.Payload, body) {
+				t.Fatalf("saved body: %d %v", len(event.Payload), err)
+			}
+			req.Data["title"] = "replacement"
+			verifyReplayOnce(t, m, event.ID)
+			if calls := creator.promptCalls(); len(calls) != 1 || calls[0].message != "Process original" {
+				t.Fatalf("prompts: %+v", calls)
+			}
+		})
+	}
+}
+
+func verifyReplayOnce(t *testing.T, m *Manager, id string) {
+	t.Helper()
+	ctx := testutil.Context(t)
+	agent := workspaceaccess.WithOrigin(ctx, workspaceaccess.Origin{Kind: workspaceaccess.ActorAgentSession})
+	if _, err := m.ReplayDiscardedEvent(agent, id); err == nil {
+		t.Fatal("agent replay succeeded")
+	}
+	human := workspaceaccess.WithOrigin(ctx, workspaceaccess.Origin{Kind: workspaceaccess.ActorHuman})
+	var group sync.WaitGroup
+	var runs [2]Run
+	for i := range runs {
+		group.Go(func() {
+			run, err := m.ReplayDiscardedEvent(human, id)
+			if err != nil {
+				t.Error(err)
+			}
+			runs[i] = run
+		})
+	}
+	group.Wait()
+	m.ownedRuns.Wait()
+	if runs[0].ID == "" || runs[0].ID != runs[1].ID || runs[0].FireID != "replay:"+id {
+		t.Fatalf("replays: %+v", runs)
+	}
+}
+
+// IT-011. A manual replay does not change a scheduled job's source position.
+func TestDiscardedJobReplay(t *testing.T) {
+	t.Parallel()
+	for _, act := range []bool{false, true} {
+		t.Run(fmt.Sprint(act), func(t *testing.T) {
+			ctx := testutil.Context(t)
+			db := openAutomationIntegrationDB(t, ctx)
+			job := testJob(AutomationScopeGlobal, "discard-job", "")
+			job.Precheck = &Precheck{Kind: "http", Filter: []FilterRule{{Field: "title", Op: "equals", Value: []string{"accept"}}}}
+			if act {
+				job.TargetKind, job.TargetInstanceScope = TargetKindAgentInstance, "global"
+				job.DeliveryMode, job.AuthoredBy, job.AuthorWordsJSON = DeliveryModeAct, "operator", "[]"
+			}
+			job, err := db.CreateJob(ctx, job)
+			if err != nil {
+				t.Fatal(err)
+			}
+			creator := newRecordingSessionCreator()
+			dispatcher := newTestDispatcher(t, creator, db, WithDispatcherNow(time.Now))
+			m := &Manager{store: db, dispatcher: dispatcher, now: time.Now, logger: dispatcher.logger, running: true,
+				runtimeCtx: ctx, ownedRuns: &sync.WaitGroup{}}
+			runtime := &actTestRuntime{db: db}
+			m.BindActRuntime(runtime)
+			for i := range 51 {
+				event, err := discardItem(jobOwner(&job), fmt.Sprint(i), source.Item{Title: "original", Key: "saved"}, 0, time.Now())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := db.SaveDiscard(ctx, event); err != nil {
+					t.Fatal(err)
+				}
+			}
+			events, err := m.ListDiscardedEvents(ctx, job.ID, "")
+			if err != nil || len(events) != 50 {
+				t.Fatalf("count: %d %v", len(events), err)
+			}
+			verifyReplayOnce(t, m, events[0].ID)
+			if act {
+				if runtime.deliveries != 1 {
+					t.Fatalf("deliveries: %d", runtime.deliveries)
+				}
+			} else if got := creator.promptCalls(); len(got) != 1 || !strings.Contains(got[0].message, "original") {
+				t.Fatalf("prompts: %+v", got)
+			}
+			position, err := db.AutomationPosition(ctx, "job", job.ID)
+			if err != nil || position.Generation != 0 {
+				t.Fatalf("position: %+v %v", position, err)
+			}
+		})
 	}
 }

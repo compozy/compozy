@@ -21,7 +21,7 @@ func normalizeTriggerRegistration(registration TriggerRegistration) (TriggerRegi
 	return normalized, nil
 }
 
-func registrationMatchesEnvelope(registration TriggerRegistration, envelope ActivationEnvelope) bool {
+func registrationMatchesRoute(registration TriggerRegistration, envelope ActivationEnvelope) bool {
 	trigger := registration.Trigger
 	if trigger.TemplateID != "" || !trigger.Enabled {
 		return false
@@ -40,6 +40,13 @@ func registrationMatchesEnvelope(registration TriggerRegistration, envelope Acti
 	if strings.TrimSpace(trigger.WorkspaceID) != strings.TrimSpace(envelope.WorkspaceID) {
 		return false
 	}
+	return true
+}
+func registrationMatchesEnvelope(registration TriggerRegistration, envelope ActivationEnvelope) bool {
+	return registrationMatchesRoute(registration, envelope) && registrationPassesFilter(registration, envelope)
+}
+func registrationPassesFilter(registration TriggerRegistration, envelope ActivationEnvelope) bool {
+	trigger := registration.Trigger
 	if failedRule(trigger.FilterRules, envelope) >= 0 {
 		return false
 	}

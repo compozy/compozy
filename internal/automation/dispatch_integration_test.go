@@ -696,7 +696,7 @@ func TestDispatchPrecheckHandover(t *testing.T) {
 			return source.Result{State: jsontext.Value(fmt.Sprintf(`{"at":%d}`, reads)), Items: []source.Item{{Key: "1", Title: "saved change"}}}, nil
 		}}
 	creator := newRecordingSessionCreator(sessionAttemptPlan{promptErr: errors.New("provider unavailable")})
-	dispatcher := newTestDispatcher(t, creator, db, WithPrechecker(checks), WithDispatcherMaxConcurrent(1))
+	dispatcher := newTestDispatcher(t, creator, db, WithDispatcherNow(checks.Now), WithPrechecker(checks), WithDispatcherMaxConcurrent(1))
 	fire := func(current func() bool) (*Run, error) {
 		t.Helper()
 		now = now.Add(time.Minute)
@@ -728,7 +728,7 @@ func TestDispatchPrecheckHandover(t *testing.T) {
 	if err != nil || pending.PendingRunID != run.ID || pending.PendingItems == "" {
 		t.Fatalf("pending: %+v %v", pending, err)
 	}
-	dispatcher = newTestDispatcher(t, creator, db, WithPrechecker(checks))
+	dispatcher = newTestDispatcher(t, creator, db, WithDispatcherNow(checks.Now), WithPrechecker(checks))
 	if run, err = fire(nil); err != nil || run.Status != RunCompleted || reads != 3 {
 		t.Fatalf("resume: %+v %v reads=%d", run, err, reads)
 	}
