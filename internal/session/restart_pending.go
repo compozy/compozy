@@ -8,7 +8,10 @@ import (
 	"github.com/compozy/compozy/internal/transcript"
 )
 
-const restartSupersededReason = "superseded"
+const (
+	restartSupersededReason    = "superseded"
+	restartTurnCompletedReason = "turn_completed"
+)
 
 func (m *Manager) recordCanceledRestart(
 	ctx context.Context,
@@ -81,7 +84,9 @@ func (m *Manager) qualifyPendingRestart(
 			return checkpoint, false, err
 		}
 		if event.PromptStopReason.Valid() && !restartShutdownTerminal(event) {
-			checkpoint.Reason = "turn_completed"
+			checkpoint.Reason = restartTurnCompletedReason
+			return checkpoint, false, m.appendRestartEvent(ctx, meta, restartSkippedEvent, checkpoint,
+				"The turn finished before restart recovery.")
 		}
 	}
 	return checkpoint, m.bootProcessesCheckpoint(meta, checkpoint), nil
