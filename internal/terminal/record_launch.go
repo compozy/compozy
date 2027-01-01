@@ -169,14 +169,6 @@ func (i Info) ref() RunRef {
 	return RunRef{ID: i.ID, Run: i.Run, WorkspaceID: i.WS, ProfileID: i.ProfileID}
 }
 
-func (s *session) bindRecord(r *Record) {
-	if r == nil {
-		return
-	}
-	s.record = r
-	s.ring.base, s.ring.oldest, s.ring.next = r.SeqBase, r.SeqBase, r.SeqBase
-}
-
 func (s *session) activateRecord(ctx context.Context) {
 	r := s.record
 	if r == nil {

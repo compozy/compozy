@@ -64,6 +64,7 @@ func (m *Service) launchTerminal(
 		m,
 		proc,
 		launch.info,
+		record,
 		launch.origin,
 		launch.settings,
 		launch.nonce,
@@ -72,7 +73,6 @@ func (m *Service) launchTerminal(
 		launch.spec.Rows,
 		launch.titlePinned,
 	)
-	item.bindRecord(record)
 	item.activity.integrated = launch.spec.ShellIntegration
 	item.consumerOwned = launch.consumerOwned
 	processRecord, err := m.processRegistration(ctx, item, launch.spec)
@@ -81,7 +81,6 @@ func (m *Service) launchTerminal(
 		m.releaseWorktreeAfterExit(proc, launch.worktreeRelease)
 		return nil, terminalKey{}, errors.Join(err, cleanupErr)
 	}
-	item.processRecord = processRecord
 	item.environmentRelease = release
 	item.worktreeRelease = launch.worktreeRelease
 	key := terminalKey{
@@ -148,7 +147,7 @@ func (m *Service) startExecProcess(
 }
 
 func (m *Service) registerExec(ctx context.Context, item *session, spec ProcSpec, delivery *credentialDelivery) error {
-	processRecord, err := m.processRegistration(ctx, item, spec)
+	_, err := m.processRegistration(ctx, item, spec)
 	if err != nil {
 		cleanupErr := cleanupUnregisteredProcess(ctx, item.proc)
 		item.cancel()
@@ -171,6 +170,5 @@ func (m *Service) registerExec(ctx context.Context, item *session, spec ProcSpec
 		}
 		delivery.finish(ctx, m, "")
 	}
-	item.processRecord = processRecord
 	return nil
 }

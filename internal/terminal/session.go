@@ -98,6 +98,7 @@ func newSession(
 	manager *Service,
 	proc Proc,
 	info Info,
+	record *Record,
 	origin Actor,
 	settings Settings,
 	nonce string,
@@ -107,13 +108,18 @@ func newSession(
 	titlePinned bool,
 ) *session {
 	info.Run = max(1, info.Run)
+	var base uint64
+	if record != nil {
+		base = record.SeqBase
+	}
 	ctx, cancel := context.WithCancel(context.WithoutCancel(store.WithoutMutationCommitGuard(parent)))
 	item := &session{
 		manager:       manager,
 		ctx:           ctx,
 		cancel:        cancel,
 		proc:          proc,
-		ring:          NewRing(settings.ScrollbackBytes),
+		record:        record,
+		ring:          newRingAt(settings.ScrollbackBytes, base),
 		audit:         &auditGate{},
 		nonce:         nonce,
 		profileName:   profileName,
@@ -132,9 +138,7 @@ func newSession(
 	item.filter = newOSCSecurityFilter(nonce, item.programTitleChanged)
 	// Pipe commands have no screen, so they do not pay for an emulator and its parser buffer.
 	if info.Mode != ModePipe {
-		item.vt = terminalvt.New(int(cols), int(rows), func() ([]byte, uint64) {
-			return item.ring.Snapshot()
-		})
+		item.vt = terminalvt.New(int(cols), int(rows), item.ring.Snapshot)
 	}
 	return item
 }

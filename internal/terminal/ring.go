@@ -84,10 +84,18 @@ func (s retainedOutputSegment) cost() int {
 }
 
 func NewRing(capacity int) *Ring {
+	return newRingAt(capacity, 0)
+}
+
+// The screen actor can read the first snapshot as soon as it starts.
+func newRingAt(capacity int, base uint64) *Ring {
 	if capacity < 1 {
 		capacity = 1
 	}
-	return &Ring{capacity: capacity, segments: make([]retainedOutputSegment, 0, 8), modes: newModePreambleTracker()}
+	return &Ring{
+		base: base, oldest: base, next: base,
+		capacity: capacity, segments: make([]retainedOutputSegment, 0, 8), modes: newModePreambleTracker(),
+	}
 }
 
 func (r *Ring) Append(input []byte) (start uint64, end uint64) {
