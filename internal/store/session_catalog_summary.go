@@ -15,6 +15,7 @@ type SessionStatusSummary struct {
 
 // SessionStatusRow is the narrow ownership and attention projection keyed by session ID.
 type SessionStatusRow struct {
+	WaitingForQuota          bool
 	RestartPhase             string
 	StopReason               StopReason
 	StopActor, StopDetail    string
