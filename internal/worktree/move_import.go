@@ -125,18 +125,15 @@ func (s *Service) ImportMove(ctx context.Context, ws Workspace, in ImportInput) 
 }
 
 func (g moveGit) importMoveBundle(ctx context.Context, capture MoveCapture) error {
-	// Unbundle imports the objects without updating remote-tracking or temporary refs.
-	if err := g.command(
-		ctx,
-		"-c",
-		"fetch.fsckObjects=true",
-		"bundle",
-		"unbundle",
-		capture.BundlePath,
-	); err != nil {
+	if err := g.unbundle(ctx, capture.BundlePath); err != nil {
 		return err
 	}
 	return g.validateMoveCommits(ctx, capture)
+}
+
+func (g moveGit) unbundle(ctx context.Context, path string) error {
+	// Unbundle imports objects without updating remote-tracking or temporary refs.
+	return g.command(ctx, "-c", "fetch.fsckObjects=true", "bundle", "unbundle", path)
 }
 
 func (s *Service) materializeMove(
