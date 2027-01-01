@@ -22,7 +22,8 @@
   Accepted risk: a daemon stop can leave up to 4 files with local edits in the kept, locked folder of an extension child.
 - **Cancellation.** Rollback keeps a new branch that another checkout has, and records an incomplete rollback.
 - **Web, docs, skill and QA.** No Web change. Both site locales and the official `worktrees.md`, `worktrees-shared-files.md`,
-  `configuration.md` and `swarm.md` references describe the behavior. `MS-worktree-config-bootstrap`, `RT-worktree-reconcile-branch-safety` and `ET-swarm` contain the QA-001 walk, which is pending.
+  `configuration.md` and `swarm.md` references describe the behavior. `MS-worktree-config-bootstrap`, `RT-worktree-reconcile-branch-safety` and `ET-swarm` contain the results of the QA-001 walk.
+  The walk gives no conclusion about time. `ET-swarm` step 6 is pending.
   Linux reflink and repositories above 50,000 files were not measured.
 
 ## Antigravity launch and quota through the provider proxy — 2026-12-31

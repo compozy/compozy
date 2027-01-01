@@ -609,8 +609,9 @@ before the Swarm check. The Swarm store kept schema 24 and its 167 messages.
 ## Share unchanged files with member working copies
 
 QA impact 2027-01-01 (`worktree-cow-checkouts`, QA-001): the key and the log event have new names, the event has more
-fields, and shared files no longer keep the time of the caller's file. **The walk of the changed steps 1, 3 and 6 is
-pending.** `MS-worktree-config-bootstrap` has the walk for the other origins.
+fields, and shared files no longer keep the time of the caller's file. Steps 1, 3 and 4 **passed** on 2027-01-01 for one
+`own` member. Step 2 was **partly walked**: one member, and no helper. Step 6 with the new key name is **pending**.
+`MS-worktree-config-bootstrap` has the walk for the other origins.
 
 QA impact 2026-12-21 (`swarm-cow-checkouts`, QA-001): steps 1 to 7 passed on 2026-12-21. Step 8 is **not walked**.
 The front matter stays `untested`, because step 8 and the other sections of this file have no new result.
@@ -642,6 +643,18 @@ does not detect shared blocks.
 9. In a second repository, commit the index paths `A/one` and `a/two` with `git update-index --cacheinfo`. Add one
    `own` member. On a volume that ignores case, expect `method=git` and `reason=path_collision`.
    Expect the same names, bytes and status as a plain `git worktree add` of that commit.
+
+### Result 2027-01-01
+
+The walk ran at head `72103db49c` in an isolated lab with a mock lead and a mock member. Setup: macOS 27.3.1, Git 2.56.0,
+an APFS disk image and a repository with 33,092 tracked files. It did not walk steps 5 to 9.
+
+| Step | Result | Evidence |
+| --- | --- | --- |
+| 1 | pass | The key was unset. The lead had one edited tracked file and one new untracked file. |
+| 2 | partly walked | One member joined, without a helper. Free space fell by 18.4 MB. `duration_ms` was 16,505 at a load of 36 to 39, so the time is not conclusive. |
+| 3 | pass, one member | One event had `method=clone`, `donor=caller`, `cloned_files` 33,078 and `git_files` 1, without `donor_changed_files`. All 33,078 shared files had one modification time, not earlier than the start of the add. No probe directory remained. |
+| 4 | pass, one member | The status was empty, the edited file had its committed content, and the untracked file was absent. `uncommitted_in_caller` was 2. The lead's two files did not change. |
 
 ### Result 2026-12-21
 
