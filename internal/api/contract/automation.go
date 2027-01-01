@@ -3,6 +3,7 @@ package contract
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json/jsontext"
 	"maps"
 	"strings"
 	"time"
@@ -47,6 +48,7 @@ type AutomationHealthPayload struct {
 
 // JobPayload is the shared automation job response payload.
 type JobPayload struct {
+	Precheck            *automationpkg.Precheck          `json:"precheck,omitempty"`
 	Warning             string                           `json:"warning,omitempty"`
 	AuthoredBy          string                           `json:"authored_by,omitempty"`
 	AuthorLevel         string                           `json:"author_level,omitempty"`
@@ -87,11 +89,15 @@ type JobPayload struct {
 // It equals the first run of the owner's run list; skipped scheduled fires
 // carry the reason stored in the run metadata.
 type AutomationLastRunPayload struct {
-	ID         string                            `json:"id"`
-	Status     automationpkg.RunStatus           `json:"status"`
-	StartedAt  *time.Time                        `json:"started_at,omitzero"`
-	EndedAt    *time.Time                        `json:"ended_at,omitzero"`
-	SkipReason automationpkg.SchedulerSkipReason `json:"skip_reason,omitempty"`
+	QuietCount     int                               `json:"quiet_count,omitzero"`
+	QuietSince     time.Time                         `json:"quiet_since,omitzero"`
+	PrecheckResult string                            `json:"precheck_result,omitempty"`
+	ChangeCount    int                               `json:"change_count,omitzero"`
+	ID             string                            `json:"id"`
+	Status         automationpkg.RunStatus           `json:"status"`
+	StartedAt      *time.Time                        `json:"started_at,omitzero"`
+	EndedAt        *time.Time                        `json:"ended_at,omitzero"`
+	SkipReason     automationpkg.SchedulerSkipReason `json:"skip_reason,omitempty"`
 	// FailureStreak is set on the run whose failure reached the failure limit of its job.
 	FailureStreak int `json:"failure_streak,omitempty"`
 	// PausedJob reports that this run paused its job.
@@ -119,6 +125,9 @@ type AutomationSuggestionPayload struct {
 
 // TriggerPayload is the shared automation trigger response payload.
 type TriggerPayload struct {
+	FilterRules          []automationpkg.FilterRule    `json:"filter_rules,omitzero"`
+	TemplateID           string                        `json:"template_id,omitempty"`
+	TemplateConfig       jsontext.Value                `json:"template_config,omitzero"`
 	TargetInstanceScope  string                        `json:"target_instance_scope,omitempty"`
 	ID                   string                        `json:"id"`
 	ProfileID            string                        `json:"profile_id"`
@@ -153,6 +162,9 @@ type TriggerPayload struct {
 func TriggerPayloadFromTrigger(trigger automationpkg.Trigger) TriggerPayload {
 	webhookSecretPresent, webhookSecretHash := webhookSecretMetadataFromRef(trigger.WebhookSecretRef)
 	return TriggerPayload{
+		FilterRules:          trigger.FilterRules,
+		TemplateID:           trigger.TemplateID,
+		TemplateConfig:       trigger.TemplateConfig,
 		TargetInstanceScope:  trigger.TargetInstanceScope,
 		ID:                   trigger.ID,
 		ProfileID:            trigger.ProfileID,
@@ -208,6 +220,10 @@ func cloneTriggerFilter(source map[string]string) map[string]string {
 
 // RunPayload is the shared automation run response payload.
 type RunPayload struct {
+	QuietCount      int                     `json:"quiet_count,omitzero"`
+	QuietSince      time.Time               `json:"quiet_since,omitzero"`
+	PrecheckResult  string                  `json:"precheck_result,omitempty"`
+	ChangeCount     int                     `json:"change_count,omitzero"`
 	WorkspaceID     *string                 `json:"workspace_id,omitempty"`
 	Attribution     string                  `json:"attribution"`
 	ID              string                  `json:"id"`
@@ -241,6 +257,7 @@ type WebhookDeliveryPayload struct {
 
 // CreateJobRequest is the shared automation job create payload.
 type CreateJobRequest struct {
+	Precheck            *automationpkg.Precheck          `json:"precheck,omitempty"`
 	TargetInstanceScope string                           `json:"target_instance_scope,omitempty"`
 	ExpiresAt           *time.Time                       `json:"expires_at,omitempty"`
 	DeliveryMode        string                           `json:"delivery_mode,omitempty"`
@@ -264,6 +281,8 @@ type CreateJobRequest struct {
 
 // UpdateJobRequest is the shared automation job patch payload.
 type UpdateJobRequest struct {
+	Precheck            *automationpkg.Precheck           `json:"precheck,omitempty"`
+	ClearPrecheck       bool                              `json:"clear_precheck,omitzero"`
 	TargetInstanceScope *string                           `json:"target_instance_scope,omitempty"`
 	ExpiresAt           *time.Time                        `json:"expires_at,omitempty"`
 	ClearExpiresAt      bool                              `json:"clear_expires_at,omitempty"`
@@ -286,7 +305,8 @@ type UpdateJobRequest struct {
 
 // HasChanges reports whether the patch includes any mutable field.
 func (r UpdateJobRequest) HasChanges() bool {
-	return r.TargetInstanceScope != nil || r.ExpiresAt != nil || r.ClearExpiresAt || r.DeliveryMode != nil ||
+	return r.Precheck != nil || r.ClearPrecheck ||
+		r.TargetInstanceScope != nil || r.ExpiresAt != nil || r.ClearExpiresAt || r.DeliveryMode != nil ||
 		r.RequiredReads != nil || r.RespectQuietWindow != nil ||
 		r.Name != nil ||
 		r.Prompt != nil ||
@@ -302,16 +322,19 @@ func (r UpdateJobRequest) HasChanges() bool {
 
 // CreateTriggerRequest is the shared automation trigger create payload.
 type CreateTriggerRequest struct {
-	DeliveryMode        string                   `json:"delivery_mode,omitempty"`
-	TargetInstanceScope string                   `json:"target_instance_scope,omitempty"`
-	Scope               automationpkg.Scope      `json:"scope"`
-	Name                string                   `json:"name"`
-	TargetKind          automationpkg.TargetKind `json:"target_kind,omitempty"`
-	AgentName           string                   `json:"agent_name"`
-	WorkspaceID         string                   `json:"workspace_id,omitempty"`
+	FilterRules         []automationpkg.FilterRule `json:"filter_rules,omitzero"`
+	TemplateID          string                     `json:"template_id,omitempty"`
+	TemplateConfig      jsontext.Value             `json:"template_config,omitzero"`
+	DeliveryMode        string                     `json:"delivery_mode,omitempty"`
+	TargetInstanceScope string                     `json:"target_instance_scope,omitempty"`
+	Scope               automationpkg.Scope        `json:"scope"`
+	Name                string                     `json:"name"`
+	TargetKind          automationpkg.TargetKind   `json:"target_kind,omitempty"`
+	AgentName           string                     `json:"agent_name"`
+	WorkspaceID         string                     `json:"workspace_id,omitempty"`
 	// Prompt is required for an agent target and optional for an agent_instance target.
 	Prompt             string                         `json:"prompt,omitempty"`
-	Event              string                         `json:"event"`
+	Event              string                         `json:"event,omitempty"`
 	Filter             map[string]string              `json:"filter,omitempty"`
 	LoopTarget         *automationpkg.LoopTarget      `json:"loop_target,omitempty"`
 	Enabled            *bool                          `json:"enabled,omitempty"`
@@ -324,6 +347,9 @@ type CreateTriggerRequest struct {
 
 // UpdateTriggerRequest is the shared automation trigger patch payload.
 type UpdateTriggerRequest struct {
+	FilterRules         *[]automationpkg.FilterRule    `json:"filter_rules,omitzero"`
+	TemplateID          *string                        `json:"template_id,omitempty"`
+	TemplateConfig      jsontext.Value                 `json:"template_config,omitzero"`
 	DeliveryMode        *string                        `json:"delivery_mode,omitempty"`
 	TargetInstanceScope *string                        `json:"target_instance_scope,omitempty"`
 	Name                *string                        `json:"name,omitempty"`
@@ -341,7 +367,8 @@ type UpdateTriggerRequest struct {
 
 // HasChanges reports whether the patch includes any mutable field.
 func (r UpdateTriggerRequest) HasChanges() bool {
-	return r.DeliveryMode != nil || r.TargetInstanceScope != nil || r.Name != nil ||
+	return r.FilterRules != nil || r.TemplateID != nil || len(r.TemplateConfig) != 0 ||
+		r.DeliveryMode != nil || r.TargetInstanceScope != nil || r.Name != nil ||
 		r.Prompt != nil ||
 		r.Event != nil ||
 		r.Filter != nil ||
