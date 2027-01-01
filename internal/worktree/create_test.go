@@ -424,7 +424,8 @@ func TestServiceCreate(t *testing.T) {
 		addIndex := slices.IndexFunc(invocations, func(call gitInvocation) bool {
 			return strings.HasPrefix(strings.Join(call.args, " "), "worktree add ")
 		})
-		if addIndex < 0 || invocations[addIndex].timeout <= 41*time.Minute || invocations[addIndex].timeout > settings.CheckoutTimeout {
+		if addIndex < 0 || invocations[addIndex].timeout <= 41*time.Minute ||
+			invocations[addIndex].timeout > settings.CheckoutTimeout {
 			t.Fatalf("checkout invocation = %#v, want worktrees.checkout_timeout budget", invocations)
 		}
 		commands := invocationCommands(invocations)
@@ -2500,7 +2501,9 @@ func TestCloneCheckoutChoice(t *testing.T) {
 				t.Fatalf("commands=%v", commands)
 			}
 			requireCheckoutEvent(t, f.logs, item.ID, "git", reason)
-			if containsCommandPrefix(commands, "rev-list ") || containsCommandPrefix(commands, "rev-parse --verify refs/heads/") || containsCommandPrefix(commands, f.pinnedCommand("worktree list")) {
+			if containsCommandPrefix(commands, "rev-list ") ||
+				containsCommandPrefix(commands, "rev-parse --verify refs/heads/") ||
+				containsCommandPrefix(commands, f.pinnedCommand("worktree list")) {
 				t.Fatalf("supplied donor started a search: %v", commands)
 			}
 		})
@@ -2872,7 +2875,8 @@ func TestDonorRanking(t *testing.T) {
 			{Path: "other", HeadSHA: id},
 		}
 		groups := groupDonors(list, "destination")
-		if len(groups) != 1 || groups[0].Commit != id || !slices.Equal(groups[0].Entries, []donorEntry{{"keep", 3}, {"other", 7}}) {
+		if len(groups) != 1 || groups[0].Commit != id ||
+			!slices.Equal(groups[0].Entries, []donorEntry{{"keep", 3}, {"other", 7}}) {
 			t.Fatalf("groups = %+v", groups)
 		}
 	})
@@ -3021,7 +3025,11 @@ func TestDonorSelectionContext(t *testing.T) {
 				}
 				done := make(chan error, 1)
 				go func() {
-					_, err := d.service.Create(ctx, d.workspace.ID, CreateOptions{ID: d.item.ID, ProfileID: testWorktreeProfileID, Name: "choice", BaseRef: "main"})
+					_, err := d.service.Create(
+						ctx,
+						d.workspace.ID,
+						CreateOptions{ID: d.item.ID, ProfileID: testWorktreeProfileID, Name: "choice", BaseRef: "main"},
+					)
 					done <- err
 				}()
 				synctest.Wait()
@@ -3047,7 +3055,8 @@ func TestDonorSelectionContext(t *testing.T) {
 				}
 				commands := invocationCommands(d.runner.invocations())
 				kept := scenario == "an unreadable rollback list"
-				if hasBranchDeletion(commands) == kept || containsCommandPrefix(commands, "worktree add ") || strings.Contains(strings.Join(commands, "\n"), "worktree remove ") {
+				if hasBranchDeletion(commands) == kept || containsCommandPrefix(commands, "worktree add ") ||
+					strings.Contains(strings.Join(commands, "\n"), "worktree remove ") {
 					t.Fatal(commands)
 				}
 				current, err := d.store.Get(t.Context(), d.workspace.ID, d.item.ID)
@@ -3087,7 +3096,8 @@ func TestDonorSelectionContext(t *testing.T) {
 				}
 				start := time.Now()
 				choice := d.choose(t)
-				if time.Since(start) < 5*time.Second || time.Since(start) > 6*time.Second || choice.Reason != "donor_unavailable" {
+				if time.Since(start) < 5*time.Second || time.Since(start) > 6*time.Second ||
+					choice.Reason != "donor_unavailable" {
 					t.Fatalf("elapsed=%v choice=%+v", time.Since(start), choice)
 				}
 				if err := d.service.addCheckout(t.Context(), d.workspace, *d.item, choice); err != nil {
@@ -3095,7 +3105,8 @@ func TestDonorSelectionContext(t *testing.T) {
 				}
 				calls := d.runner.invocations()
 				last := calls[len(calls)-1]
-				if !slices.Equal(last.args, []string{"worktree", "add", d.item.Path, "choice"}) || last.timeout != d.service.checkoutTimeout(d.workspace) {
+				if !slices.Equal(last.args, []string{"worktree", "add", d.item.Path, "choice"}) ||
+					last.timeout != d.service.checkoutTimeout(d.workspace) {
 					t.Fatalf("last call=%+v", last)
 				}
 				requireCheckoutEvent(t, d.logs, d.item.ID, "git", "donor_unavailable")

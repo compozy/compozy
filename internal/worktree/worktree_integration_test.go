@@ -5357,7 +5357,11 @@ func createPlainReference(t *testing.T, f *realGitFixture, logs *lockedLogBuffer
 	settings.CloneChildCheckouts = false
 	f.service.Reconfigure(settings, f.worktreesRoot)
 	defer f.service.Reconfigure(f.settings, f.worktreesRoot)
-	item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{ProfileID: testWorktreeProfileID, Name: name, BaseRef: base})
+	item, err := f.service.Create(
+		t.Context(),
+		f.workspace.ID,
+		CreateOptions{ProfileID: testWorktreeProfileID, Name: name, BaseRef: base},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -5618,19 +5622,23 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 			settings.CloneChildCheckouts = donor != ""
 			f.service.Reconfigure(settings, f.worktreesRoot)
 			var adds [][]string
-			f.service.runner = &cloneCommandRunner{RealGitRunner: f.runner, before: func(_ context.Context, _ string, args []string) error {
-				if len(args) >= 2 && args[0] == "worktree" && args[1] == "add" {
-					adds = append(adds, slices.Clone(args))
-				}
-				return nil
-			}}
+			f.service.runner = &cloneCommandRunner{
+				RealGitRunner: f.runner,
+				before: func(_ context.Context, _ string, args []string) error {
+					if len(args) >= 2 && args[0] == "worktree" && args[1] == "add" {
+						adds = append(adds, slices.Clone(args))
+					}
+					return nil
+				},
+			}
 			before := strings.Count(logs.String(), "worktree checkout ready")
 			_, err := f.service.Create(
 				t.Context(),
 				f.workspace.ID,
 				CreateOptions{ProfileID: testWorktreeProfileID, Name: name, DonorPath: donor},
 			)
-			if len(adds) != 1 || slices.Contains(adds[0], "--no-checkout") != (donor != "") || strings.Count(logs.String(), "worktree checkout ready") != before {
+			if len(adds) != 1 || slices.Contains(adds[0], "--no-checkout") != (donor != "") ||
+				strings.Count(logs.String(), "worktree checkout ready") != before {
 				t.Fatalf("hook failure: adds=%v logs=%s", adds, logs.String())
 			}
 			exitErr, ok := errors.AsType[*exec.ExitError](err)
@@ -6056,7 +6064,11 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 
 func createAtCommit(t *testing.T, f *realGitFixture, name, base string) *Worktree {
 	t.Helper()
-	item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{ProfileID: testWorktreeProfileID, Name: name, BaseRef: base})
+	item, err := f.service.Create(
+		t.Context(),
+		f.workspace.ID,
+		CreateOptions{ProfileID: testWorktreeProfileID, Name: name, BaseRef: base},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -6231,7 +6243,8 @@ func TestCheckoutOriginsIntegration(t *testing.T) {
 				t.Fatal(err)
 			}
 			row := f.item(item.ID)
-			if row.State != StateReady || row.PendingPhase != PhaseNone || row.CreatedBranch != (origin != "existing branch") {
+			if row.State != StateReady || row.PendingPhase != PhaseNone ||
+				row.CreatedBranch != (origin != "existing branch") {
 				t.Fatalf("row=%+v", row)
 			}
 			if origin == "MaterializeForRun" && (row.Origin != OriginPerRun || row.RunID != "run-12345678") {
@@ -6309,7 +6322,16 @@ func TestCheckoutBranchInUseIntegration(t *testing.T) {
 					if err := f.service.insertPendingUnderLock(ctx, ws, common, &row, opts); err != nil {
 						t.Fatal(err)
 					}
-					if err := f.service.materializePending(ctx, ws, common, &row, opts); !errors.Is(err, context.Canceled) {
+					if err := f.service.materializePending(
+						ctx,
+						ws,
+						common,
+						&row,
+						opts,
+					); !errors.Is(
+						err,
+						context.Canceled,
+					) {
 						t.Fatalf("materialize error=%v", err)
 					}
 				}()

@@ -84,7 +84,14 @@ func TestCloneCheckoutSharesBlocks(t *testing.T) {
 		if err != nil || private > 1<<20 {
 			t.Fatalf("private bytes=%d error=%v", private, err)
 		}
-		if _, err := unix.Getxattr(filepath.Join(item.Path, "README.md"), attribute, nil); !errors.Is(err, unix.ENOATTR) {
+		if _, err := unix.Getxattr(
+			filepath.Join(item.Path, "README.md"),
+			attribute,
+			nil,
+		); !errors.Is(
+			err,
+			unix.ENOATTR,
+		) {
 			t.Fatalf("target attribute error=%v", err)
 		}
 		if _, err := unix.Getxattr(tagged, attribute, nil); err != nil {
