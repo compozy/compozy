@@ -35,7 +35,10 @@ CREATE TABLE session_monitors (
   target_scopes TEXT NOT NULL DEFAULT '[]',
   browser_tab_id TEXT NOT NULL DEFAULT '',
   status_min INTEGER NOT NULL DEFAULT 0,
-  computer_id TEXT NOT NULL DEFAULT ''
+  computer_id TEXT NOT NULL DEFAULT '',
+  terminal_command TEXT NOT NULL DEFAULT '',
+  terminal_cwd TEXT NOT NULL DEFAULT '',
+  awaiting_turn INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX idx_session_monitors_session ON session_monitors (session_id);
 CREATE INDEX idx_session_monitors_status ON session_monitors (status, fired_at);

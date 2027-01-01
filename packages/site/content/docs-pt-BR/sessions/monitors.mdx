@@ -186,12 +186,16 @@ Um daemon mais antigo não consegue carregar os monitores enquanto houver um reg
 
 O daemon armazena os monitores e os mantém após uma reinicialização. Quando o daemon volta a funcionar, aplicam-se as regras abaixo.
 
-- O temporizador mantém o prazo original. Se o prazo venceu enquanto o daemon estava desligado, o temporizador dispara imediatamente.
+- O temporizador mantém o prazo original. Se o prazo venceu enquanto o daemon estava desligado, o temporizador dispara imediatamente. Se o atraso passar de um minuto, o aviso informa o horário previsto e o atraso.
 - Se um monitor já disparou, mas o aviso ainda não chegou, o daemon entrega o aviso uma única vez. O aviso informa que a saída do terminal não foi preservada.
-- Um monitor de pull request retoma o acompanhamento de onde parou. Mudanças durante a interrupção ainda acordam o agente. O daemon entrega uma única vez cada aviso pendente, sem alterações.
-- O terminal não persiste após uma reinicialização e o CompozyOS nunca executa o comando novamente. Se o terminal deixar de existir, o monitor dispara com o estado “terminal is no longer observable”.
-- O CompozyOS só retoma a sessão de origem se ela atender aos requisitos de retomada após uma reinicialização. A continuação automática deve estar ativa e a sessão não pode estar arquivada. A rota, as permissões e a política de ferramentas devem permanecer iguais. Caso contrário, o monitor aparece como `interrupted` com o motivo da interrupção e a sessão não é reativada.
-- As mesmas regras de recuperação valem quando um worker criado por outra sessão é responsável pelo monitor. Isso inclui o TTL, o limite de criação de sessões e o requisito de `auto_stop_on_parent`. A recuperação de subagentes delegados continua sob responsabilidade de um mecanismo separado.
+- O monitor de pull request consulta o provedor antes de verificar o prazo. Uma mudança tem prioridade sobre o timeout. Mudanças durante a interrupção ainda acordam o agente. O daemon entrega uma única vez cada aviso pendente, sem alterações.
+- Se a reinicialização encerrar o monitor de terminal local ou navegador, o motivo será `daemon_restarted`.
+  O comando terminou sem código de saída. O aviso inclui o comando e o diretório de trabalho quando disponíveis.
+  O CompozyOS oculta segredos e nunca repete o comando. Só execute o comando de novo se for seguro repeti-lo.
+  A aba do navegador fica inativa até você reabri-la.
+- O CompozyOS verifica as configurações da sessão no desligamento. Você pode mudar o modelo ou as permissões antes disso.
+  A continuação automática precisa estar ativa. O arquivamento, a rota, as permissões e a política de ferramentas ainda controlam a retomada.
+  Se a retomada falhar, a sessão mostra o motivo. O monitor permanece como `interrupted` até o fim do próximo turno.
 - Um monitor nunca retoma uma sessão que você parou de propósito. O CompozyOS cancela os monitores dessa sessão. Enquanto o CompozyOS verifica a sessão de origem após uma reinicialização, os monitores dela aparecem como ativos. Se a verificação estiver indisponível, o CompozyOS repetirá as tentativas pelo tempo de vida do monitor, por pelo menos 15 minutos, antes de exibir `interrupted`. Se você excluir uma sessão que não esteja em execução nesse intervalo, o cancelamento dos monitores ocorrerá na próxima verificação, em até cerca de 30 segundos após a exclusão.
 
 Monitores cancelados omitem `fired_at` porque o cancelamento não acorda a sessão. Nos monitores recorrentes de pull request, `last_fired_at` ainda registra os disparos anteriores.

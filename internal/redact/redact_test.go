@@ -1419,6 +1419,7 @@ func TestArgs(t *testing.T) {
 			"--token=secret-value",
 			"--token=first second",
 			"--password=first,second",
+			"PASSWORD=,open-sesame", "API_TOKEN=first second", "COLOR=green",
 			"visible",
 		}
 		want := []string{
@@ -1432,6 +1433,7 @@ func TestArgs(t *testing.T) {
 			"--token=" + Marker,
 			"--token=" + Marker,
 			"--password=" + Marker,
+			"PASSWORD=" + Marker, "API_TOKEN=" + Marker, "COLOR=green",
 			"visible",
 		}
 		if got := Args(args); !slices.Equal(got, want) {

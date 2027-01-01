@@ -279,7 +279,8 @@ func seedPixMonitor(ctx context.Context, db *globaldb.GlobalDB, state *scenario)
 			FiredAt: fired, Reason: monitor.ReasonPullRequestChanged, FireCount: 1, LastFiredAt: new(fired),
 		},
 		WorkspaceID: record.ID, ProfileID: store.DefaultProfileID, Timeout: 6 * time.Hour,
-		RepoKey: northstarRepoKey, Version: clock.Now().UnixNano(),
+		PullRequest: &monitor.PullRequestRecord{RepoKey: northstarRepoKey},
+		Version:     clock.Now().UnixNano(),
 	}); err != nil {
 		return fmt.Errorf("demo seed: save pull request monitor: %w", err)
 	}

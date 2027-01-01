@@ -256,6 +256,33 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 			t.Fatalf("unexpected interruption notice delivery: %+v", calls)
 		}
 	})
+	t.Run("Should record the monitor refusal once without starting a turn", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		target, err := h.manager.Create(
+			t.Context(),
+			&CreateOpts{AgentName: "coder", Name: "session", Workspace: h.workspaceID},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
+		for range 2 {
+			if err := h.manager.ReportMonitorInterruption(
+				t.Context(),
+				target.ID,
+				"mon-test",
+				"owner_disabled",
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rows, err := h.manager.Events(t.Context(), target.ID, store.EventQuery{Type: restartSkippedEvent, Limit: 2})
+		if err != nil || len(rows) != 1 || !strings.Contains(rows[0].Content, "owner_disabled") {
+			t.Fatalf("notices=%v error=%v", rows, err)
+		}
+	})
+
 	for _, tc := range []struct {
 		name       string
 		delivery   string

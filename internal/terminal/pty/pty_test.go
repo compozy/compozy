@@ -23,6 +23,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/procutil"
@@ -656,8 +657,41 @@ func TestUnixPTYHardening(t *testing.T) {
 	})
 }
 
+type stubbornGroup struct{ Proc }
+
+func (stubbornGroup) hangup(grace func() time.Duration) error {
+	time.Sleep(grace())
+	return nil
+}
+
 func TestPipeRunnerContract(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should start grace only after the last signal", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			batch := NewHangupBatch(2)
+			results := make(chan error, 2)
+			signal := func() {
+				kill, finish := batch.Member()
+				defer finish()
+				results <- kill(stubbornGroup{})
+			}
+			go signal()
+			synctest.Wait()
+			time.Sleep(2 * processGroupGrace)
+			last := time.Now()
+			go signal()
+			for range 2 {
+				if err := <-results; err != nil {
+					t.Fatal(err)
+				}
+				if elapsed := time.Since(last); elapsed != processGroupGrace {
+					t.Fatalf("grace after last signal = %s", elapsed)
+				}
+			}
+		})
+	})
 
 	t.Run("Should pass declared secrets and sockets while removing inherited optional targets", func(t *testing.T) {
 		t.Parallel()
@@ -816,6 +850,65 @@ func TestPipeRunnerContract(t *testing.T) {
 		}
 	})
 
+	t.Run("Should escalate stubborn pipe and PTY groups in one grace period", func(t *testing.T) {
+		t.Parallel()
+		var procs []Proc
+		for _, mode := range []Mode{ModePipe, ModePTY, ModePipe, ModePTY} {
+			proc := startTestProc(
+				t,
+				ProcSpec{
+					Argv: []string{"sh", "-c", `trap "" HUP TERM; sleep 300 & echo ready; wait`},
+					Mode: mode,
+					Cols: 80,
+					Rows: 24,
+				},
+			)
+			t.Cleanup(func() { stopTestProc(t, proc) })
+			if _, err := readUntilContaining(bufio.NewReader(proc.Reader()), "ready"); err != nil {
+				t.Fatal(err)
+			}
+			procs = append(procs, proc)
+		}
+		batch := NewHangupBatch(len(procs))
+		results := make(chan error, len(procs))
+		started := time.Now()
+		for _, proc := range procs {
+			go func() {
+				kill, finish := batch.Member()
+				defer finish()
+				results <- kill(proc)
+			}()
+		}
+		for range procs {
+			if err := <-results; err != nil {
+				t.Error(err)
+			}
+		}
+		if elapsed := time.Since(started); elapsed > 3*time.Second {
+			t.Fatalf("shutdown took %s", elapsed)
+		}
+		for _, proc := range procs {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			members, complete, err := procutil.ScanProcessGroup(ctx, proc.ProcessGroupID())
+			for err == nil && !complete && ctx.Err() == nil {
+				time.Sleep(10 * time.Millisecond)
+				members, complete, err = procutil.ScanProcessGroup(ctx, proc.ProcessGroupID())
+			}
+			cancel()
+			if err != nil || !complete {
+				t.Fatalf("group scan complete=%t error=%v", complete, err)
+			}
+			for i := range members {
+				if !members[i].Zombie {
+					t.Fatalf("group member %d survived shutdown", members[i].PID)
+				}
+			}
+			exit, err := proc.Wait(t.Context())
+			if err != nil || exit.Signal == nil || *exit.Signal != string(SignalKILL) {
+				t.Fatalf("exit=%v error=%v", exit, err)
+			}
+		}
+	})
 	t.Run("Should escalate an ignored pipe HUP to a process-group kill [UT-007]", func(t *testing.T) {
 		t.Parallel()
 		proc := startTestProc(t, ProcSpec{

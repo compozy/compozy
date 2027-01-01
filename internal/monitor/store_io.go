@@ -15,6 +15,7 @@ const storeTimeout = 5 * time.Second
 func (e *entry) recordLocked() Record {
 	e.version++
 	record := Record{
+		Terminal: e.terminal, AwaitingTurn: e.awaitingTurn, TurnEnded: e.awaitingTurn && e.turnEnded,
 		Monitor: e.state, WorkspaceID: e.workspaceID, ProfileID: e.profileID,
 		Timeout: e.timeout, OwnerBinding: e.binding, Version: e.version,
 	}
@@ -22,7 +23,7 @@ func (e *entry) recordLocked() Record {
 		record.OwnerCheckFailedAt = new(e.ownerCheckFailedAt)
 	}
 	if e.pullRequest != nil {
-		record.RepoKey, record.Cursor = e.pullRequest.repoKey, e.pullRequest.encode()
+		record.PullRequest = &PullRequestRecord{RepoKey: e.pullRequest.repoKey, Cursor: e.pullRequest.encode()}
 	}
 	return record
 }

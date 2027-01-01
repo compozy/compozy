@@ -49,6 +49,7 @@ func (p *fakePTY) latest() *fakeProc {
 }
 
 type fakeProc struct {
+	beforeKill      func()
 	beforeHangup    func()
 	afterHangup     func(context.Context)
 	inputQueued     atomic.Bool
@@ -290,8 +291,11 @@ func (p *fakeProc) Wait(ctx context.Context) (terminalpty.Exit, error) {
 
 func (p *fakeProc) Kill(signal terminalpty.Signal) error {
 	p.mu.Lock()
-	killErr := p.killErr
+	killErr, before := p.killErr, p.beforeKill
 	p.mu.Unlock()
+	if before != nil {
+		before()
+	}
 	if killErr != nil {
 		return killErr
 	}

@@ -27,6 +27,7 @@ type SessionMonitorPayload struct {
 	CreatedAt   time.Time  `json:"created_at"`
 	DeadlineAt  time.Time  `json:"deadline_at"`
 	FiredAt     *time.Time `json:"fired_at,omitempty"`
+	// Reason includes daemon_restarted for local terminal and browser watches that ended during a restart.
 	Reason      string     `json:"reason,omitempty"`
 	ExitCode    *int       `json:"exit_code,omitempty"`
 	FireCount   int        `json:"fire_count,omitempty"`

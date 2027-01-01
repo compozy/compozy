@@ -11,6 +11,13 @@ import (
 	terminalvt "github.com/compozy/compozy/internal/terminal/vt"
 )
 
+func (s *session) MonitorCommand() string {
+	if s.monitorCommand != "" {
+		return s.monitorCommand
+	}
+	return s.Info().Shell
+}
+
 func (s *session) Info() Info {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

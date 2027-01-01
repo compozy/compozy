@@ -11,7 +11,7 @@ import (
 )
 
 const listSessionMonitors = `-- name: ListSessionMonitors :many
-SELECT id, session_id, workspace_id, profile_id, kind, description, terminal_id, until, pattern, timeout_ms, status, created_at, deadline_at, fired_at, reason, exit_code, owner_binding, owner_check_failed_at, version, branch, repo_key, pr_cursor, fire_count, last_fired_at, target_session_ids, states, targets, target_scopes, browser_tab_id, status_min, computer_id FROM session_monitors ORDER BY created_at, id
+SELECT id, session_id, workspace_id, profile_id, kind, description, terminal_id, until, pattern, timeout_ms, status, created_at, deadline_at, fired_at, reason, exit_code, owner_binding, owner_check_failed_at, version, branch, repo_key, pr_cursor, fire_count, last_fired_at, target_session_ids, states, targets, target_scopes, browser_tab_id, status_min, computer_id, terminal_command, terminal_cwd, awaiting_turn FROM session_monitors ORDER BY created_at, id
 `
 
 func (q *Queries) ListSessionMonitors(ctx context.Context) ([]SessionMonitor, error) {
@@ -55,6 +55,9 @@ func (q *Queries) ListSessionMonitors(ctx context.Context) ([]SessionMonitor, er
 			&i.BrowserTabID,
 			&i.StatusMin,
 			&i.ComputerID,
+			&i.TerminalCommand,
+			&i.TerminalCwd,
+			&i.AwaitingTurn,
 		); err != nil {
 			return nil, err
 		}
@@ -71,7 +74,7 @@ func (q *Queries) ListSessionMonitors(ctx context.Context) ([]SessionMonitor, er
 
 const pruneFinishedSessionMonitors = `-- name: PruneFinishedSessionMonitors :exec
 DELETE FROM session_monitors
-WHERE status NOT IN ('active', 'delivering') AND fired_at != '' AND fired_at < ?
+WHERE status NOT IN ('active', 'delivering') AND awaiting_turn = 0 AND fired_at != '' AND fired_at < ?
 `
 
 func (q *Queries) PruneFinishedSessionMonitors(ctx context.Context, firedAt string) error {
@@ -84,10 +87,11 @@ INSERT INTO session_monitors (
   id, session_id, workspace_id, profile_id, kind, description, terminal_id, until, pattern, timeout_ms,
   status, created_at, deadline_at, fired_at, reason, exit_code, owner_binding, owner_check_failed_at, version,
   branch, repo_key, pr_cursor, fire_count, last_fired_at, target_session_ids, states, targets, target_scopes,
-  browser_tab_id, status_min, computer_id
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  browser_tab_id, status_min, computer_id, terminal_command, terminal_cwd, awaiting_turn
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
   status = excluded.status,
+  awaiting_turn = excluded.awaiting_turn,
   fired_at = excluded.fired_at,
   reason = excluded.reason,
   exit_code = excluded.exit_code,
@@ -134,6 +138,9 @@ type UpsertSessionMonitorParams struct {
 	BrowserTabID       string        `json:"browser_tab_id"`
 	StatusMin          int64         `json:"status_min"`
 	ComputerID         string        `json:"computer_id"`
+	TerminalCommand    string        `json:"terminal_command"`
+	TerminalCwd        string        `json:"terminal_cwd"`
+	AwaitingTurn       int64         `json:"awaiting_turn"`
 }
 
 func (q *Queries) UpsertSessionMonitor(ctx context.Context, arg UpsertSessionMonitorParams) (int64, error) {
@@ -169,6 +176,9 @@ func (q *Queries) UpsertSessionMonitor(ctx context.Context, arg UpsertSessionMon
 		arg.BrowserTabID,
 		arg.StatusMin,
 		arg.ComputerID,
+		arg.TerminalCommand,
+		arg.TerminalCwd,
+		arg.AwaitingTurn,
 	)
 	if err != nil {
 		return 0, err

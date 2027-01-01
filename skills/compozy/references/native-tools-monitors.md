@@ -97,14 +97,18 @@ those 15 minutes while later changes collect for the next wake, so a fact that l
 reported.
 Stopping the session on purpose cancels its monitors and drops their history, and a session stopped on
 purpose is never revived. `monitor_cancel` only stops the wake, not the watched process; if its
-durable write fails the call returns an error and a repeat retries it. Finished monitors stay
-listable for one hour. Monitors are stored by the daemon and survive a restart: timers keep their
-original deadline, an already-fired wake is delivered once without its terminal output, a `pull_request`
-monitor resumes from its durable cursor and replays an undelivered wake unchanged, a terminal that
-is gone fires `terminal_unavailable` (its command is never rerun), a session monitor re-evaluates its
-targets once restarted sessions are resumed and supervised, and keeps its deadline, a fired one reports the states that fired it,
-and the owner is resumed only when restart auto-continue rules allow it. A shutdown never fires a session monitor. Otherwise the monitor is listed `interrupted` with an `owner_*`
-reason and nothing wakes the session. While an owner check is retried after a restart the monitor stays
+durable write fails the call returns an error and a repeat retries it. Finished monitors stay listable for one hour.
+A refusal to resume the owner leaves an `interrupted` result through the next turn. The session shows the `owner_*` reason.
+The daemon compares the owner settings at shutdown with the settings at recovery.
+Timers keep their deadlines. A delay above one minute adds the planned time and delay to the wake.
+The daemon delivers a pending wake once without terminal output.
+A `pull_request` monitor reads the forge before it checks the deadline. A change takes priority over a timeout.
+A restart that ends a local terminal or browser watch reports `daemon_restarted`.
+The command ended without an exit code. The wake includes the redacted command and working directory when available.
+Check for side effects. Start the command again only if it is safe to repeat. Do not read the old terminal.
+You can reopen a dormant browser tab.
+A session monitor checks its targets again after recovery and keeps its deadline.
+A shutdown never fires a session monitor. While an owner check is retried after a restart the monitor stays
 listed as active; deleting a non-running owner in that window cancels its monitors at the next check (within
 about 30 seconds). A transient failure is retried for at least 15 minutes from its first persisted failure.
 Prompted monitor reads honor the exact saved `monitor_create` read grant from **Always allow**.

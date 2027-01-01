@@ -261,6 +261,52 @@ func toolProcessIDs(t *testing.T, globalDB *GlobalDB) []string {
 // overwrites a newer one, and retention prunes only finished monitors.
 // Owning layer/canonical suite: globaldb daemon-owned wait persistence.
 func TestGlobalDBSessionMonitors(t *testing.T) {
+	t.Run("Should preserve redacted command context and retain a refusal until the next turn", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		ws, id := registerHeartbeatWorkspaceAndSession(t, db, "terminal-restart", "sess-terminal")
+		at := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+		rec := monitor.Record{
+			Version:      1,
+			WorkspaceID:  ws,
+			ProfileID:    store.DefaultProfileID,
+			AwaitingTurn: true,
+			Terminal:     &monitor.TerminalContext{Command: "make test", CWD: "/project"},
+			Monitor: monitor.Monitor{
+				ID:         "mon-terminal",
+				SessionID:  id,
+				Kind:       monitor.KindTerminal,
+				Status:     monitor.StatusInterrupted,
+				Reason:     "owner_disabled",
+				CreatedAt:  at,
+				DeadlineAt: at.Add(time.Minute),
+				FiredAt:    at,
+			},
+		}
+		for _, state := range []struct{ keep, ended bool }{{true, false}, {true, true}, {false, false}} {
+			keep := state.keep
+			rec.AwaitingTurn, rec.TurnEnded = keep, state.ended
+			if err := db.SaveMonitor(t.Context(), rec); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.PruneFinishedMonitors(t.Context(), at.Add(time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			rows, err := db.LoadMonitors(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			index := slices.IndexFunc(rows, func(row monitor.Record) bool { return row.Monitor.ID == rec.Monitor.ID })
+			if (index >= 0) != keep {
+				t.Fatalf("records=%v, want retained=%t", rows, keep)
+			}
+			if keep && (!rows[index].AwaitingTurn || rows[index].TurnEnded != rec.TurnEnded ||
+				!reflect.DeepEqual(rows[index].Terminal, rec.Terminal)) {
+				t.Fatal(rows[index])
+			}
+			rec.Version++
+		}
+	})
 	t.Run("Should persist the browser target and HTTP status threshold [IT-016]", func(t *testing.T) {
 		t.Parallel()
 		db := openTestGlobalDB(t)
@@ -565,7 +611,7 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 				Branch: "feat/x", Status: monitor.StatusActive, CreatedAt: at, DeadlineAt: at.Add(6 * time.Hour),
 			},
 			WorkspaceID: "ws-1", ProfileID: "prof-1", Timeout: 6 * time.Hour, Version: 1,
-			RepoKey: "forge.test/acme/repo", Cursor: `{"cursor":{"head":"a"}}`,
+			PullRequest: &monitor.PullRequestRecord{RepoKey: "forge.test/acme/repo", Cursor: `{"cursor":{"head":"a"}}`},
 		}
 		if err := db.SaveMonitor(ctx, watch); err != nil {
 			t.Fatal(err)
@@ -573,7 +619,8 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 		fired := watch
 		fired.Monitor.Status, fired.Monitor.FireCount = monitor.StatusDelivering, 3
 		fired.Monitor.LastFiredAt = new(at.Add(time.Minute))
-		fired.Cursor, fired.Version = `{"cursor":{"head":"b"}}`, 2
+		fired.PullRequest = new(*watch.PullRequest)
+		fired.PullRequest.Cursor, fired.Version = `{"cursor":{"head":"b"}}`, 2
 		if err := db.SaveMonitor(ctx, fired); err != nil {
 			t.Fatal(err)
 		}
@@ -583,8 +630,7 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 		}
 		index := slices.IndexFunc(records, func(r monitor.Record) bool { return r.Monitor.ID == watch.Monitor.ID })
 		if index < 0 || !reflect.DeepEqual(records[index].Monitor, fired.Monitor) ||
-			records[index].RepoKey != watch.RepoKey ||
-			records[index].Cursor != fired.Cursor {
+			!reflect.DeepEqual(records[index].PullRequest, fired.PullRequest) {
 			t.Fatalf("LoadMonitors() = %+v, want %+v", records, fired)
 		}
 		canceled := fired

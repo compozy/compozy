@@ -336,6 +336,9 @@ func (m *Service) closeAndArchiveTerminals(
 	slices.SortFunc(targets, func(left, right terminalLifecycleTarget) int {
 		return compareTerminalKeys(left.key, right.key)
 	})
+	if reason == "shutdown" {
+		return m.shutdownTerminals(ctx, targets, actorID)
+	}
 	var closeErrors []error
 	for _, target := range targets {
 		actor := Actor{Kind: ActorKindSystem, ID: actorID, ProfileID: target.key.profileID}

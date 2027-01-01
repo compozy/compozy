@@ -24,7 +24,8 @@ const (
 	restartResumedEvent     = events.SessionRestartResumed
 	restartSkippedEvent     = events.SessionRestartSkipped
 	restartContinueMessage  = "The daemon restarted while your previous turn was running. " +
-		"Continue the interrupted work. " +
+		"Terminals, background processes, and provider-side state from before the restart ended. " +
+		"Check them before you rely on them. Continue the interrupted work. " +
 		"Verify the current state before repeating actions: a tool call without a recorded result may already have " +
 		"completed. Do not assume that an interrupted action had no effect."
 )

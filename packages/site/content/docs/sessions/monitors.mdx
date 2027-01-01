@@ -267,17 +267,16 @@ Another session can register a monitor after you confirm the last cancellation.
 
 Monitors are stored by the daemon and survive a restart. After the daemon comes back:
 
-- A timer keeps its original deadline. One that came due while the daemon was down fires right away.
-- A monitor that had already fired but was not yet delivered is delivered once; the terminal output it
-  carried is not kept, and the wake says so.
-- A pull request monitor picks up where it stopped: changes during the downtime still wake the agent,
-  and a wake that was not delivered is delivered once, unchanged.
-- A terminal does not survive a restart, and CompozyOS never reruns its command. A monitor on a
-  terminal that no longer exists fires with the status "terminal is no longer observable".
-- The owning session is resumed only when CompozyOS would resume it after a restart: automatic
-  continuation is on, the session is not archived, and its route, permissions, and tool policy have
-  not changed. Otherwise the monitor is listed as `interrupted`, with the reason, and nothing wakes
-  the session.
+- A timer keeps its deadline. If it fires more than one minute late, the wake includes the planned time and delay.
+- The daemon delivers a pending wake once. It cannot restore terminal output.
+- A pull request monitor reads the forge once before it checks the deadline. A change takes priority over a timeout.
+- A local terminal or browser watch that ends during restart reports `daemon_restarted`.
+  The restart ended the command. The wake has no exit code. It includes the command and working directory when available.
+  CompozyOS redacts secrets and never repeats the command. Start it again only if you can safely repeat it.
+  A browser tab stays dormant until you reopen it.
+- CompozyOS checks the session settings from shutdown. You can change the model or permission mode before shutdown.
+  Automatic continuation must remain active. Archive status, route, permissions and tool policy still control recovery.
+  If recovery fails, the session shows the reason. The monitor stays `interrupted` through the next turn.
 - Spawned worker owners follow the same recovery rules, including their TTL, spawn budget and
   `auto_stop_on_parent` requirement. Delegated subagents retain their separate recovery owner.
 - A session you stopped on purpose is never resumed by a monitor; its monitors are canceled. While

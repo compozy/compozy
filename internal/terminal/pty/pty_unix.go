@@ -223,10 +223,15 @@ func (p *unixProc) Wait(ctx context.Context) (Exit, error) {
 func (p *unixProc) Kill(signal Signal) error {
 	p.signalMu.Lock()
 	defer p.signalMu.Unlock()
-	return p.kill(signal)
+	return p.kill(signal, nil)
 }
 
-func (p *unixProc) kill(signal Signal) error {
+func (p *unixProc) hangup(grace func() time.Duration) error {
+	p.signalMu.Lock()
+	defer p.signalMu.Unlock()
+	return p.kill(SignalHUP, grace)
+}
+func (p *unixProc) kill(signal Signal, grace func() time.Duration) error {
 	syscallSignal, err := unixSignal(signal)
 	if err != nil {
 		return err
@@ -250,7 +255,11 @@ func (p *unixProc) kill(signal Signal) error {
 	if signal != SignalHUP && signal != SignalTERM {
 		return nil
 	}
-	if err := procutil.WaitForCommandProcessGroupExit(p.command, processGroupGrace); err == nil {
+	wait := processGroupGrace
+	if grace != nil {
+		wait = grace()
+	}
+	if err := procutil.WaitForCommandProcessGroupExit(p.command, wait); err == nil {
 		return nil
 	}
 	p.mu.Lock()
