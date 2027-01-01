@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+// CaseWaitingFor is a daemon API value.
+type CaseWaitingFor struct {
+	Kind  string `json:"kind"`
+	Title string `json:"title,omitempty"`
+	Since string `json:"since"`
+}
+
 // CaseWithdrawnResult is a daemon API value.
 type CaseWithdrawnResult struct {
 	Withdrawn bool         `json:"withdrawn"`
@@ -437,14 +444,4 @@ type CmdPalettePersonalizationResponse struct {
 // CmdPalettePinResponse is a daemon API value.
 type CmdPalettePinResponse struct {
 	Pinned bool `json:"pinned"`
-}
-
-// CmdPaletteRankSignalsResponse is a daemon API value.
-type CmdPaletteRankSignalsResponse struct {
-	ProfileLens ProfileLens   `json:"profile_lens"`
-	Weights     Weights       `json:"weights"`
-	Usage       []UsageSignal `json:"usage"`
-	QueryHits   []QueryHit    `json:"query_hits"`
-	Pins        []CommandID   `json:"pins"`
-	Revision    string        `json:"revision"`
 }

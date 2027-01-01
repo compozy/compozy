@@ -7,6 +7,28 @@ import (
 	"time"
 )
 
+// FileEntryPayload is a daemon API value.
+type FileEntryPayload struct {
+	Name            string `json:"name"`
+	Path            string `json:"path"`
+	Kind            string `json:"kind"`
+	Size            int64  `json:"size,omitzero"`
+	Symlink         bool   `json:"symlink,omitzero"`
+	Ignored         bool   `json:"ignored,omitzero"`
+	Sensitive       bool   `json:"sensitive,omitzero"`
+	GitStatus       string `json:"git_status,omitempty"`
+	ContainsChanges bool   `json:"contains_changes,omitzero"`
+}
+
+// FileFindMatch is a daemon API value.
+type FileFindMatch struct {
+	Path        string  `json:"path"`
+	Kind        string  `json:"kind"`
+	Sensitive   bool    `json:"sensitive,omitzero"`
+	Score       int     `json:"score"`
+	MatchRanges [][]int `json:"match_ranges"`
+}
+
 // FileFindResponse is a daemon API value.
 type FileFindResponse struct {
 	Root           FileRootPayload `json:"root"`
@@ -127,6 +149,43 @@ type FinishedSessionsSummaryResponse struct {
 type FireLimitConfig struct {
 	Max    int    `json:"max"`
 	Window string `json:"window"`
+}
+
+// FirstTaskCatalog is a daemon API value.
+type FirstTaskCatalog struct {
+	ReadOnlySupported  bool              `json:"read_only_supported"`
+	AlternateProviders []string          `json:"alternate_providers"`
+	Workspace          string            `json:"workspace"`
+	Provider           string            `json:"provider"`
+	Model              string            `json:"model"`
+	CreditNotice       string            `json:"credit_notice"`
+	FileBytes          int               `json:"file_bytes"`
+	Tasks              []FirstTaskOption `json:"tasks"`
+}
+
+// FirstTaskOption is a daemon API value.
+type FirstTaskOption struct {
+	ID        string   `json:"id"`
+	Goal      string   `json:"goal"`
+	GoalTitle string   `json:"goal_title"`
+	Title     string   `json:"title"`
+	Input     string   `json:"input"`
+	Reads     []string `json:"reads"`
+	PreviewID string   `json:"preview_id"`
+}
+
+// FirstTaskRun is a daemon API value.
+type FirstTaskRun struct {
+	Reads       []string `json:"reads"`
+	ID          string   `json:"id"`
+	Profile     string   `json:"profile_id"`
+	Workspace   string   `json:"workspace_id"`
+	TaskID      string   `json:"task_id"`
+	Provider    string   `json:"provider"`
+	Model       string   `json:"model"`
+	State       string   `json:"state"`
+	Result      string   `json:"result,omitempty"`
+	FailureCode string   `json:"failure_code,omitempty"`
 }
 
 // FocusPolicy is a daemon API value.
@@ -370,79 +429,3 @@ type GoalSnapshotChangedPayload struct {
 
 // GoalStatus is a daemon API value.
 type GoalStatus string
-
-// GoalTurn is a daemon API value.
-type GoalTurn struct {
-	Seq            int64                   `json:"seq"`
-	Generation     int64                   `json:"generation"`
-	NodeID         string                  `json:"node_id"`
-	ItemIndex      int                     `json:"item_index"`
-	Turn           int                     `json:"turn"`
-	PromptAttempt  int                     `json:"prompt_attempt"`
-	SessionID      string                  `json:"session_id"`
-	BindingHandle  string                  `json:"binding_handle"`
-	BindingEpoch   int64                   `json:"binding_epoch"`
-	PromptID       string                  `json:"prompt_id"`
-	ResultStatus   *GoalTurnResultStatus   `json:"result_status"`
-	ReasonCode     *GoalReasonCode         `json:"reason_code"`
-	StopReason     *ACPPromptStopReason    `json:"stop_reason"`
-	VerdictOutcome *GoalVerdictOutcome     `json:"verdict_outcome"`
-	BlockingIssues []GoalBlockingIssue     `json:"blocking_issues"`
-	Criteria       []GoalCriterionResult   `json:"criteria"`
-	Warnings       []GoalDiagnosticWarning `json:"warnings"`
-	EvidenceRef    *string                 `json:"evidence_ref"`
-	PromptRef      *string                 `json:"prompt_ref"`
-	TokensUsed     *int64                  `json:"tokens_used"`
-	ActorKind      string                  `json:"actor_kind"`
-	ActorID        string                  `json:"actor_id"`
-	StartedAt      time.Time               `json:"started_at"`
-	EndedAt        *time.Time              `json:"ended_at"`
-}
-
-// GoalTurnPage is a daemon API value.
-type GoalTurnPage struct {
-	Turns        []GoalTurn `json:"turns"`
-	NextAfterSeq *int64     `json:"next_after_seq"`
-}
-
-// GoalTurnResultStatus is a daemon API value.
-type GoalTurnResultStatus string
-
-// GoalVerdictOutcome is a daemon API value.
-type GoalVerdictOutcome string
-
-// GoalVerdictSummary is a daemon API value.
-type GoalVerdictSummary struct {
-	Outcome        GoalVerdictOutcome  `json:"outcome"`
-	BlockingIssues []GoalBlockingIssue `json:"blocking_issues"`
-	EvidenceRef    *string             `json:"evidence_ref"`
-	EvaluatedAt    time.Time           `json:"evaluated_at"`
-}
-
-// Graph is a daemon API value.
-type Graph struct {
-	Nodes []DslNode `json:"nodes"`
-	Edges []Edge    `json:"edges"`
-}
-
-// GridBody is a daemon API value.
-type GridBody struct {
-	Sections []GridSection `json:"sections"`
-}
-
-// GridSection is a daemon API value.
-type GridSection struct {
-	Title string     `json:"title,omitempty"`
-	Tiles []GridTile `json:"tiles"`
-}
-
-// GridTile is a daemon API value.
-type GridTile struct {
-	ID       string            `json:"id"`
-	Title    string            `json:"title"`
-	Image    Image             `json:"image"`
-	Badge    *ViewBadge        `json:"badge,omitempty"`
-	Actions  []RowAction       `json:"actions,omitempty"`
-	Requires map[string]string `json:"requires,omitempty"`
-	Fallback string            `json:"fallback,omitempty"`
-}

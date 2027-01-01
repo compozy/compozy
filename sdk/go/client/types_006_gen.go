@@ -4,6 +4,15 @@ package client
 
 import "encoding/json"
 
+// BulkCloseRequest is a daemon API value.
+type BulkCloseRequest struct {
+	Mine      bool      `json:"mine,omitempty"`
+	Tabs      []TabLife `json:"tabs,omitempty"`
+	TabIDs    []string  `json:"tab_ids,omitempty"`
+	Group     string    `json:"group,omitempty"`
+	SessionID *string   `json:"session_id,omitempty"`
+}
+
 // BulkCloseResult is a daemon API value.
 type BulkCloseResult struct {
 	Closed []string       `json:"closed"`
@@ -438,11 +447,4 @@ type CaseWait struct {
 	Kind      string `json:"kind"`
 	StartedAt string `json:"started_at"`
 	EndedAt   string `json:"ended_at"`
-}
-
-// CaseWaitingFor is a daemon API value.
-type CaseWaitingFor struct {
-	Kind  string `json:"kind"`
-	Title string `json:"title,omitempty"`
-	Since string `json:"since"`
 }

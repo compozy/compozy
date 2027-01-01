@@ -7,6 +7,16 @@ import (
 	"time"
 )
 
+// CmdPaletteRankSignalsResponse is a daemon API value.
+type CmdPaletteRankSignalsResponse struct {
+	ProfileLens ProfileLens   `json:"profile_lens"`
+	Weights     Weights       `json:"weights"`
+	Usage       []UsageSignal `json:"usage"`
+	QueryHits   []QueryHit    `json:"query_hits"`
+	Pins        []CommandID   `json:"pins"`
+	Revision    string        `json:"revision"`
+}
+
 // CmdPaletteUsageRequest is a daemon API value.
 type CmdPaletteUsageRequest struct {
 	Workspace string    `json:"workspace"`
@@ -437,10 +447,4 @@ type ComputerMoveWritersPayload struct {
 	Revision  int64                       `json:"revision"`
 	Current   []ComputerMoveWriterPayload `json:"current"`
 	Confirmed []ComputerMoveWriterPayload `json:"confirmed"`
-}
-
-// ComputerPlacementRequest is a daemon API value.
-type ComputerPlacementRequest struct {
-	Workspace         string     `json:"workspace"`
-	ProjectComputerID ComputerID `json:"project_computer_id,omitempty"`
 }

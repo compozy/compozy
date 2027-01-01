@@ -68,7 +68,7 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/SettingsMCPServerItemPayload", []string{"cwd", "home_policy", "launch", "tool_timeout"}},
 	{"#/components/schemas/SettingsMCPServerPayload", []string{"cwd", "home_policy", "tool_timeout"}},
 	{"#/components/schemas/WorktreePayload", []string{"empty_submodules"}},
-	{"#/components/schemas/AutomationSuggestionPayload", []string{"evidence"}},
+	{"#/components/schemas/AutomationSuggestionPayload", []string{"evidence", "person_only"}},
 	// Scheduled jobs, read audits, and heartbeat preferences.
 	{"#/components/schemas/AgentInstancePayload", []string{"triage_remediation"}},
 	{"#/components/schemas/AgentInstanceCheckInPayload", []string{
@@ -182,6 +182,12 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/AgentInstancePayload", []string{"skill_auto_approve"}},
 	{"#/components/schemas/AgentInstancePayload", []string{"follow_ups_enabled", "auto_memory_enabled"}},
 	{"#/components/schemas/AgentInstanceUpdateRequest", []string{"follow_ups_enabled", "auto_memory_enabled"}},
+	// Follow-up requests select an answer. Only responses expose the message and verdict.
+	{"#/components/schemas/AddFollowUpRequest", []string{"expects"}},
+	{"#/components/schemas/UpdateFollowUpRequest", []string{"expects"}},
+	{"#/components/schemas/Item", []string{
+		"expects", "answer_message_id", "answer_at", "answer_text", "answer_verdict",
+	}},
 	{"#/components/schemas/JobPayload", []string{"warning", "authored_by", "author_level"}},
 	{"#/components/schemas/CreateTriggerRequest", []string{"delivery_mode"}},
 	{"#/components/schemas/UpdateTriggerRequest", []string{"delivery_mode"}},

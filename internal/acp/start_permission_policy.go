@@ -8,6 +8,7 @@ import (
 
 // StartPermissionPolicy binds the session-owned approval policy to a process launch.
 type StartPermissionPolicy struct {
+	FirstTask          *FirstTaskScope
 	RepeatGate         RepeatGate
 	InspectionPatterns func(context.Context) [][]string
 	ExecutionPolicy    string

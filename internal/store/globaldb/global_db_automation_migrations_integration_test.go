@@ -201,7 +201,8 @@ func TestGlobalDBAutomationSuggestionMigrations(t *testing.T) {
 		if err != nil {
 			t.Fatalf("GetSuggestion(payload rename) error = %v", err)
 		}
-		if stored.ID != legacySuggestion.ID || stored.Payload.Prompt != legacySuggestion.Payload.Prompt ||
+		if stored.PersonOnly || stored.ID != legacySuggestion.ID ||
+			stored.Payload.Prompt != legacySuggestion.Payload.Prompt ||
 			stored.DedupKey != legacySuggestion.DedupKey {
 			t.Fatalf("GetSuggestion(payload rename) = %#v, want preserved %#v", stored, legacySuggestion)
 		}
@@ -210,7 +211,7 @@ func TestGlobalDBAutomationSuggestionMigrations(t *testing.T) {
 		}
 		assertTableColumns(t, reopened.db, "automation_suggestions", []string{
 			"id", "profile_id", "workspace_id", "source", "dedup_key", "status", "payload", "created_at", "resolved_at",
-			"evidence_json",
+			"evidence_json", "person_only",
 		})
 		assertIndexesPresent(t, reopened.db, "automation_suggestions",
 			"automation_suggestions_profile_workspace_dedup_key",

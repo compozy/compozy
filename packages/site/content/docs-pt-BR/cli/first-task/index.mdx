@@ -1,0 +1,44 @@
+---
+title: "compozy first-task"
+description: "Executar uma primeira tarefa sem escrever um prompt"
+---
+
+## compozy first-task
+
+Executar uma primeira tarefa sem escrever um prompt
+
+### Opções
+
+```
+  -h, --help   ajuda para first-task
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                    | Descrição                                                    |
+| ---------------------------------------------------------- | ------------------------------------------------------------ |
+| [compozy first-task cancel](/docs/cli/first-task/cancel)   | Cancelar uma primeira tarefa                                 |
+| [compozy first-task list](/docs/cli/first-task/list)       | Ver as primeiras tarefas e os dados de entrada               |
+| [compozy first-task routine](/docs/cli/first-task/routine) | Sugerir uma rotina com base em uma primeira tarefa concluída |
+| [compozy first-task run](/docs/cli/first-task/run)         | Executar uma tarefa após a confirmação                       |
+| [compozy first-task show](/docs/cli/first-task/show)       | Mostrar o resultado da primeira tarefa                       |

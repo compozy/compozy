@@ -42,7 +42,8 @@ func newInstanceAutomationCommand(deps commandDeps, name string) *cobra.Command 
 
 type followUpOptions struct {
 	agentInstanceOptions
-	title, due, until, evidence, kind, owner string
+	title, due, until, evidence, kind, owner                       string
+	expects, person, subject, sourceTool, sourceAccount, sourceRef string
 }
 
 func newFollowUpAction(deps commandDeps, feature, action string) *cobra.Command {
@@ -68,6 +69,12 @@ func newFollowUpAction(deps commandDeps, feature, action string) *cobra.Command 
 	}
 	switch action {
 	case cliAddVerb:
+		flags.StringVar(&opts.expects, "expects", "reply", "Expected answer (reply, approval or item)")
+		flags.StringVar(&opts.person, "person", "", "Person who sends or receives the message")
+		flags.StringVar(&opts.subject, "subject", "", "Message subject or expected file name")
+		flags.StringVar(&opts.sourceTool, "source-tool", "", "Tool that reads the messages")
+		flags.StringVar(&opts.sourceAccount, "source-account", "", "Account that contains the messages")
+		flags.StringVar(&opts.sourceRef, "source-ref", "", "Message thread ID")
 		flags.StringVar(&opts.title, "title", "", "Follow-up title")
 		flags.StringVar(&opts.kind, "kind", "commitment", "Follow-up kind (commitment or reply)")
 		flags.StringVar(&opts.owner, "owner", "person", "Owner (person, agent or third_party)")
@@ -151,7 +158,9 @@ func (o followUpOptions) run(cmd *cobra.Command, client followUpClient, feature,
 		if strings.TrimSpace(o.title) == "" {
 			return cliErrorf("Specify a follow-up title.")
 		}
-		input := contract.AddFollowUpRequest{Title: o.title, Kind: o.kind, Owner: o.owner}
+		input := contract.AddFollowUpRequest{Title: o.title, Kind: o.kind, Owner: o.owner,
+			Expects: o.expects, Person: o.person, Subject: o.subject, SourceTool: o.sourceTool,
+			SourceAccount: o.sourceAccount, SourceRef: o.sourceRef}
 		if o.due != "" {
 			due, dateOnly, zone, err := followUpTime(o.due)
 			if err != nil {
@@ -232,10 +241,23 @@ func followUpText(items []followups.Item) string {
 		if item.SnoozedUntil != nil {
 			state += " " + humanTimePtr(item.SnoozedUntil)
 		}
-		if item.LastCheckError != "" {
+		if item.LastCheckError == followups.AnswerUnreadable {
+			state += humanLabel(", cannot read the answer")
+		} else if item.AnswerMessageID != "" {
+			state += fmt.Sprintf(humanLabel(", %s wrote %q (%s)"), item.Person, item.AnswerText,
+				humanState("follow_up.", item.AnswerVerdict))
+		}
+		if item.LastCheckError != "" && item.LastCheckError != followups.AnswerUnreadable {
 			state += fmt.Sprintf(humanLabel(", last check failed: %s"), item.LastCheckError)
 		}
-		fmt.Fprintf(&out, "%s\t%s\t%s\t%s\t%s\n", item.ID, due, humanState("follow_up.", item.Kind), item.Title, state)
+		kind := item.Kind
+		if item.Expects == followups.Approval {
+			kind = item.Expects
+		}
+		if item.Expects == followups.ExpectedItem {
+			kind = "file"
+		}
+		fmt.Fprintf(&out, "%s\t%s\t%s\t%s\t%s\n", item.ID, due, humanState("follow_up.", kind), item.Title, state)
 	}
 	return out.String()
 }

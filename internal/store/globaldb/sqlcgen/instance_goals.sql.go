@@ -46,6 +46,15 @@ func (q *Queries) ActivateInstanceGoal(ctx context.Context, arg ActivateInstance
 	return result.RowsAffected()
 }
 
+const clearGoalReservation = `-- name: ClearGoalReservation :exec
+UPDATE agent_instance_goals SET cleared=1 WHERE id=? AND run_id='' AND state IN ('settled','failed')
+`
+
+func (q *Queries) ClearGoalReservation(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, clearGoalReservation, id)
+	return err
+}
+
 const findInstanceGoalRun = `-- name: FindInstanceGoalRun :one
 SELECT id, status FROM loop_runs WHERE goal_link_id=? AND goal_request_key=?
 `
@@ -69,14 +78,15 @@ func (q *Queries) FindInstanceGoalRun(ctx context.Context, arg FindInstanceGoalR
 
 const finishInstanceGoal = `-- name: FinishInstanceGoal :execrows
 UPDATE agent_instance_goals SET state=?1, result_report_id=?2,
- settled_at=?3, start_json=''
-WHERE id=?4 AND run_id=?5 AND state IN ('reserved','active')
+ settled_at=?3, start_json='', cleared=?4
+WHERE id=?5 AND run_id=?6 AND state IN ('reserved','active')
 `
 
 type FinishInstanceGoalParams struct {
 	State          string `json:"state"`
 	ResultReportID string `json:"result_report_id"`
 	SettledAt      string `json:"settled_at"`
+	Cleared        int64  `json:"cleared"`
 	ID             string `json:"id"`
 	RunID          string `json:"run_id"`
 }
@@ -86,6 +96,7 @@ func (q *Queries) FinishInstanceGoal(ctx context.Context, arg FinishInstanceGoal
 		arg.State,
 		arg.ResultReportID,
 		arg.SettledAt,
+		arg.Cleared,
 		arg.ID,
 		arg.RunID,
 	)
@@ -96,7 +107,7 @@ func (q *Queries) FinishInstanceGoal(ctx context.Context, arg FinishInstanceGoal
 }
 
 const getInstanceGoalForSession = `-- name: GetInstanceGoalForSession :one
-SELECT id, instance_id, request_key, session_id, run_id, objective_digest, start_json, worktree_id, branch, state, result_report_id, created_at, settled_at FROM agent_instance_goals WHERE session_id=?
+SELECT id, instance_id, request_key, session_id, run_id, objective_digest, start_json, start_attempts, cleared, worktree_id, branch, state, result_report_id, created_at, settled_at FROM agent_instance_goals WHERE session_id=?
 `
 
 func (q *Queries) GetInstanceGoalForSession(ctx context.Context, sessionID string) (AgentInstanceGoal, error) {
@@ -110,6 +121,8 @@ func (q *Queries) GetInstanceGoalForSession(ctx context.Context, sessionID strin
 		&i.RunID,
 		&i.ObjectiveDigest,
 		&i.StartJson,
+		&i.StartAttempts,
+		&i.Cleared,
 		&i.WorktreeID,
 		&i.Branch,
 		&i.State,
@@ -121,7 +134,7 @@ func (q *Queries) GetInstanceGoalForSession(ctx context.Context, sessionID strin
 }
 
 const getInstanceGoalRequest = `-- name: GetInstanceGoalRequest :one
-SELECT id, instance_id, request_key, session_id, run_id, objective_digest, start_json, worktree_id, branch, state, result_report_id, created_at, settled_at FROM agent_instance_goals WHERE instance_id=? AND request_key=?
+SELECT id, instance_id, request_key, session_id, run_id, objective_digest, start_json, start_attempts, cleared, worktree_id, branch, state, result_report_id, created_at, settled_at FROM agent_instance_goals WHERE instance_id=? AND request_key=?
 `
 
 type GetInstanceGoalRequestParams struct {
@@ -140,6 +153,8 @@ func (q *Queries) GetInstanceGoalRequest(ctx context.Context, arg GetInstanceGoa
 		&i.RunID,
 		&i.ObjectiveDigest,
 		&i.StartJson,
+		&i.StartAttempts,
+		&i.Cleared,
 		&i.WorktreeID,
 		&i.Branch,
 		&i.State,
@@ -175,7 +190,7 @@ func (q *Queries) GetPastInstanceGoalRequest(ctx context.Context, arg GetPastIns
 }
 
 const listInstanceGoals = `-- name: ListInstanceGoals :many
-SELECT id, instance_id, request_key, session_id, run_id, objective_digest, start_json, worktree_id, branch, state, result_report_id, created_at, settled_at FROM agent_instance_goals WHERE instance_id=?1
+SELECT id, instance_id, request_key, session_id, run_id, objective_digest, start_json, start_attempts, cleared, worktree_id, branch, state, result_report_id, created_at, settled_at FROM agent_instance_goals WHERE instance_id=?1
 ORDER BY created_at DESC, rowid DESC LIMIT ?3 OFFSET ?2
 `
 
@@ -202,6 +217,8 @@ func (q *Queries) ListInstanceGoals(ctx context.Context, arg ListInstanceGoalsPa
 			&i.RunID,
 			&i.ObjectiveDigest,
 			&i.StartJson,
+			&i.StartAttempts,
+			&i.Cleared,
 			&i.WorktreeID,
 			&i.Branch,
 			&i.State,
@@ -223,7 +240,7 @@ func (q *Queries) ListInstanceGoals(ctx context.Context, arg ListInstanceGoalsPa
 }
 
 const pendingInstanceGoals = `-- name: PendingInstanceGoals :many
-SELECT g.id, g.instance_id, g.request_key, g.session_id, g.run_id, g.objective_digest, g.start_json, g.worktree_id, g.branch, g.state, g.result_report_id, g.created_at, g.settled_at FROM agent_instance_goals g JOIN agent_instances i ON i.id=g.instance_id
+SELECT g.id, g.instance_id, g.request_key, g.session_id, g.run_id, g.objective_digest, g.start_json, g.start_attempts, g.cleared, g.worktree_id, g.branch, g.state, g.result_report_id, g.created_at, g.settled_at FROM agent_instance_goals g JOIN agent_instances i ON i.id=g.instance_id
 LEFT JOIN loop_runs r ON r.id=g.run_id
 WHERE g.state='reserved' OR (g.state='active' AND
  (i.archived_at IS NOT NULL OR r.status NOT IN ('queued','running','watching','needs-approval','paused') OR r.id IS NULL))
@@ -247,6 +264,8 @@ func (q *Queries) PendingInstanceGoals(ctx context.Context) ([]AgentInstanceGoal
 			&i.RunID,
 			&i.ObjectiveDigest,
 			&i.StartJson,
+			&i.StartAttempts,
+			&i.Cleared,
 			&i.WorktreeID,
 			&i.Branch,
 			&i.State,
@@ -265,6 +284,15 @@ func (q *Queries) PendingInstanceGoals(ctx context.Context) ([]AgentInstanceGoal
 		return nil, err
 	}
 	return items, nil
+}
+
+const recordGoalStartRetry = `-- name: RecordGoalStartRetry :exec
+UPDATE agent_instance_goals SET start_attempts=start_attempts+1 WHERE id=? AND state='reserved'
+`
+
+func (q *Queries) RecordGoalStartRetry(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, recordGoalStartRetry, id)
+	return err
 }
 
 const reserveInstanceGoal = `-- name: ReserveInstanceGoal :execrows

@@ -7,6 +7,23 @@ import (
 	"time"
 )
 
+// ExtensionComponentStatus is a daemon API value.
+type ExtensionComponentStatus string
+
+// ExtensionComponentsResponse is a daemon API value.
+type ExtensionComponentsResponse struct {
+	Components []ExtensionComponentListItem `json:"components"`
+}
+
+// ExtensionContentsPayload is a daemon API value.
+type ExtensionContentsPayload struct {
+	Skills     int `json:"skills"`
+	MCPServers int `json:"mcp_servers"`
+	Hooks      int `json:"hooks"`
+	Loops      int `json:"loops"`
+	Agents     int `json:"agents"`
+}
+
 // ExtensionDeclaredProfilePayload is a daemon API value.
 type ExtensionDeclaredProfilePayload struct {
 	Name                   string                         `json:"name"`
@@ -422,26 +439,4 @@ type FileEntriesResponse struct {
 	Entries           []FileEntryPayload `json:"entries"`
 	Truncated         bool               `json:"truncated"`
 	StatusUnavailable bool               `json:"status_unavailable,omitzero"`
-}
-
-// FileEntryPayload is a daemon API value.
-type FileEntryPayload struct {
-	Name            string `json:"name"`
-	Path            string `json:"path"`
-	Kind            string `json:"kind"`
-	Size            int64  `json:"size,omitzero"`
-	Symlink         bool   `json:"symlink,omitzero"`
-	Ignored         bool   `json:"ignored,omitzero"`
-	Sensitive       bool   `json:"sensitive,omitzero"`
-	GitStatus       string `json:"git_status,omitempty"`
-	ContainsChanges bool   `json:"contains_changes,omitzero"`
-}
-
-// FileFindMatch is a daemon API value.
-type FileFindMatch struct {
-	Path        string  `json:"path"`
-	Kind        string  `json:"kind"`
-	Sensitive   bool    `json:"sensitive,omitzero"`
-	Score       int     `json:"score"`
-	MatchRanges [][]int `json:"match_ranges"`
 }

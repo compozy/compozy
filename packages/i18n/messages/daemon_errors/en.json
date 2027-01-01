@@ -1157,6 +1157,8 @@
     "daemon_errors_act_mode_requires_schedule": "Select a schedule to use Act mode.",
     "daemon_errors_repeated_without_progress": "The agent repeated the same call without progress.",
     "daemon_errors_follow_up_evidence_required": "Provide evidence to mark a follow-up as done.",
+    "daemon_errors_follow_up_needs_person": "This wait needs an approval. Only the person can close it.",
+    "daemon_errors_answer_unreadable": "The agent could not read the answer.",
     "daemon_errors_follow_up_quote_missing": "The conversation does not contain the quoted text.",
     "daemon_errors_invalid_content_decision": "Select Release or Dismiss.",
     "daemon_errors_suspicious_content_not_found": "The instance or held item does not exist.",
@@ -1167,5 +1169,12 @@
     "daemon_errors_operation_not_uncertain": "Only uncertain operations can be resolved.",
     "daemon_errors_operation_uncertain": "The action might have completed. Check its result before you try again.",
     "daemon_errors_provider_proxy_agent_unsupported": "This provider adapter cannot use the provider proxy. Update the adapter.",
-    "daemon_errors_provider_proxy_no_account": "No account for this provider in the proxy is signed in. Sign in again in CLIProxyAPI."
+    "daemon_errors_provider_proxy_no_account": "No account for this provider in the proxy is signed in. Sign in again in CLIProxyAPI.",
+    "daemon_errors_suggestion_pending_cap": "You have too many pending suggestions. Accept or dismiss one, then try again.",
+    "daemon_errors_invalid_first_task": "This task or its input is not valid.",
+    "daemon_errors_first_task_preview_changed": "The task details changed. Check them again before you run the task.",
+    "daemon_errors_first_task_running": "A first task is already running in this project. Wait for it or cancel it.",
+    "daemon_errors_first_task_not_found": "The project or the task run does not exist.",
+    "daemon_errors_read_only_unsupported": "This provider cannot guarantee read-only access. Choose a different provider.",
+    "daemon_errors_first_task_unavailable": "First tasks are not available now. Try again later."
 }

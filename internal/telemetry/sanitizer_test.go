@@ -228,6 +228,10 @@ var catalogInstruments = []struct {
 		kind: typeHistogram, unit: "s", want: []attribute.Key{attrDBOperation},
 	},
 	{
+		name: "Should keep only the verdict of a follow-up answer", instrument: telemetry.MetricFollowUpAnswers,
+		kind: typeCounter, unit: "{answer}", want: []attribute.Key{attrOutcome},
+	},
+	{
 		name: "Should omit action details from review duration", instrument: telemetry.MetricActionReview,
 		kind: typeHistogram, unit: "s",
 	},

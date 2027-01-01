@@ -1640,5 +1640,15 @@
     "Invalid connection": "Conexão inválida",
     "Cannot save the connection": "Não foi possível salvar a conexão",
     "Service unavailable": "Serviço indisponível",
-    "Account label visibility: masked (default) or full (local operator only)": "Visibilidade dos rótulos de conta: masked (padrão) ou full (somente operador local)"
+    "Account label visibility: masked (default) or full (local operator only)": "Visibilidade dos rótulos de conta: masked (padrão) ou full (somente operador local)",
+    "Project ID or name": "ID ou nome do projeto",
+    "Catalog language (en or pt-BR)": "Idioma do catálogo (en ou pt-BR)",
+    "Configured provider": "Provedor configurado",
+    "Invalid task or input": "Tarefa ou entrada inválida",
+    "Only a person can use first tasks": "Somente uma pessoa pode usar as primeiras tarefas",
+    "Unknown project or run": "Projeto ou execução desconhecida",
+    "Active run, changed preview or pending limit": "Execução ativa, prévia alterada ou limite de pendências",
+    "The provider cannot enforce read-only access": "O provedor não consegue garantir acesso somente leitura",
+    "First tasks are unavailable": "As primeiras tarefas não estão disponíveis",
+    "First task run ID": "ID da execução da primeira tarefa"
 }

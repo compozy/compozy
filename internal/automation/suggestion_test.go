@@ -939,3 +939,40 @@ func TestRoutineSuggestionLimits(t *testing.T) {
 		t.Fatalf("pending suggestions=%d", len(in.Existing))
 	}
 }
+
+// IT-027. The stored person-only flag controls the existing editor transaction.
+func TestFirstTaskSuggestionAcceptance(t *testing.T) {
+	t.Parallel()
+	t.Run("Should reject agent acceptance and create one job from the human edit", func(t *testing.T) {
+		t.Parallel()
+		h := newManagerResourceHarness(t)
+		m := h.newResourceManager(t)
+		s := suggestionForManagerTest(h.workspace.ID, "first", "first-task:v1:project-overview")
+		s.Source = SuggestionSourceCatalog
+		s.PersonOnly = true
+		if _, err := h.db.CreateSuggestion(h.ctx, &s, 5); err != nil {
+			t.Fatal(err)
+		}
+		accept := func(options SuggestionAcceptanceOptions) error {
+			_, err := m.AcceptSuggestion(h.ctx, s.ProfileID, s.WorkspaceID, s.ID, options)
+			return err
+		}
+		if err := accept(SuggestionAcceptanceOptions{}); !errors.Is(err, ErrSuggestionPersonOnly) {
+			t.Fatalf("agent: %v", err)
+		}
+		edit := cloneJob(s.Payload)
+		edit.Schedule.Expr = "0 10 * * 3"
+		options := SuggestionAcceptanceOptions{Operator: true, Job: &edit}
+		if err := accept(options); err != nil {
+			t.Fatal(err)
+		}
+		if err := accept(options); !errors.Is(err, ErrSuggestionResolved) {
+			t.Fatalf("replay: %v", err)
+		}
+		jobs, err := m.ListJobs(h.ctx, JobListQuery{Scope: AutomationScopeWorkspace, WorkspaceID: s.WorkspaceID,
+			ReadScope: store.ReadScope{ProfileID: s.ProfileID}, Limit: 5})
+		if err != nil || len(jobs.Jobs) != 1 || jobs.Jobs[0].Schedule.Expr != edit.Schedule.Expr {
+			t.Fatalf("jobs: %+v, %v", jobs, err)
+		}
+	})
+}

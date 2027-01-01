@@ -140,6 +140,7 @@ type AutomationSuggestionAcceptanceResponse struct {
 
 // AutomationSuggestionPayload is a daemon API value.
 type AutomationSuggestionPayload struct {
+	PersonOnly  bool                 `json:"person_only,omitzero"`
 	Evidence    []SuggestionEvidence `json:"evidence,omitempty"`
 	ID          string               `json:"id"`
 	ProfileID   string               `json:"profile_id"`
@@ -439,12 +440,3 @@ type Budget struct {
 
 // BudgetExceeded is a daemon API value.
 type BudgetExceeded string
-
-// BulkCloseRequest is a daemon API value.
-type BulkCloseRequest struct {
-	Mine      bool      `json:"mine,omitempty"`
-	Tabs      []TabLife `json:"tabs,omitempty"`
-	TabIDs    []string  `json:"tab_ids,omitempty"`
-	Group     string    `json:"group,omitempty"`
-	SessionID *string   `json:"session_id,omitempty"`
-}

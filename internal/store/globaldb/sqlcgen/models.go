@@ -83,6 +83,12 @@ type AgentFollowUp struct {
 	LastCheckError     string         `json:"last_check_error"`
 	ClosedReason       string         `json:"closed_reason"`
 	ClosedAt           sql.NullInt64  `json:"closed_at"`
+	Expects            string         `json:"expects"`
+	AnswerMessageID    string         `json:"answer_message_id"`
+	AnswerText         string         `json:"answer_text"`
+	AnswerAt           sql.NullInt64  `json:"answer_at"`
+	AnswerVerdict      string         `json:"answer_verdict"`
+	NameRequiredUntil  sql.NullInt64  `json:"name_required_until"`
 }
 
 type AgentHeartbeatRevision struct {
@@ -295,6 +301,8 @@ type AgentInstanceGoal struct {
 	RunID           string `json:"run_id"`
 	ObjectiveDigest string `json:"objective_digest"`
 	StartJson       string `json:"start_json"`
+	StartAttempts   int64  `json:"start_attempts"`
+	Cleared         int64  `json:"cleared"`
 	WorktreeID      string `json:"worktree_id"`
 	Branch          string `json:"branch"`
 	State           string `json:"state"`
@@ -958,6 +966,7 @@ type AutomationSuggestion struct {
 	CreatedAt    string         `json:"created_at"`
 	ResolvedAt   sql.NullString `json:"resolved_at"`
 	EvidenceJson string         `json:"evidence_json"`
+	PersonOnly   int64          `json:"person_only"`
 }
 
 type AutomationTrigger struct {
@@ -1686,6 +1695,22 @@ type ExternalOperation struct {
 	CreatedAt    int64          `json:"created_at"`
 	SentAt       sql.NullInt64  `json:"sent_at"`
 	FinishedAt   sql.NullInt64  `json:"finished_at"`
+}
+
+type FirstTaskRun struct {
+	ID             string         `json:"id"`
+	ProfileID      string         `json:"profile_id"`
+	WorkspaceID    string         `json:"workspace_id"`
+	TaskID         string         `json:"task_id"`
+	State          string         `json:"state"`
+	Provider       string         `json:"provider"`
+	Model          string         `json:"model"`
+	ReadsJson      string         `json:"reads_json"`
+	Result         string         `json:"result"`
+	FailureCode    string         `json:"failure_code"`
+	IdempotencyKey string         `json:"idempotency_key"`
+	CreatedAt      string         `json:"created_at"`
+	FinishedAt     sql.NullString `json:"finished_at"`
 }
 
 type ForgePullRequest struct {
