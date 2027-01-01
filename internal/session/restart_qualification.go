@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -175,6 +176,9 @@ func (m *Manager) restartRuntimeSkipReason(
 	}
 	spec.startAction, spec.acpSessionID = sessionStartActionResume, derefString(meta.ACPSessionID)
 	spec.acceptedRoute = store.CloneSessionAcceptedRoute(meta.AcceptedRoute)
+	if err := m.pinRestartRuntime(ctx, &spec, &checkpoint); err != nil {
+		return "", err
+	}
 	runtime, err := m.resolveSessionStartRuntime(ctx, &spec, true)
 	if err != nil {
 		return "route_changed", nil
@@ -210,9 +214,7 @@ func (m *Manager) restartLimitReason(
 }
 
 func sameRestartBinding(checkpoint store.SessionRestartCheckpoint, meta *store.SessionMeta) bool {
-	_, revision := store.SessionRuntimeSelectionStateValues(meta.RuntimeSelectionValue())
-	if checkpoint.RuntimeRevision != revision ||
-		checkpoint.WorktreeID != meta.WorktreeIDValue() || checkpoint.CWD != meta.CWDValue() ||
+	if checkpoint.WorktreeID != meta.WorktreeIDValue() || checkpoint.CWD != meta.CWDValue() ||
 		checkpoint.Permissions != meta.EffectivePermissionsValue() {
 		return false
 	}
@@ -223,4 +225,34 @@ func sameRestartBinding(checkpoint store.SessionRestartCheckpoint, meta *store.S
 	return strings.TrimSpace(left.Provider) == strings.TrimSpace(right.Provider) &&
 		left.CommandFingerprint == right.CommandFingerprint && left.AuthMode == right.AuthMode &&
 		left.HomePolicy == right.HomePolicy
+}
+
+// A live selection can replace the effective model while the running turn still uses its original settings.
+func (m *Manager) pinRestartRuntime(
+	ctx context.Context, spec *sessionStartSpec, checkpoint *store.SessionRestartCheckpoint,
+) error {
+	if checkpoint == nil || checkpoint.Route == nil || checkpoint.TurnID == "" {
+		return nil
+	}
+	spec.restartRuntimePinned = true
+	if checkpoint.RuntimeRevision == spec.runtimeSelectionRevision {
+		return nil
+	}
+	inputs, err := m.Events(ctx, spec.sessionID, store.EventQuery{
+		TurnID: checkpoint.TurnID, Types: []string{acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry}, Limit: 1,
+	})
+	if err != nil || len(inputs) == 0 {
+		return err
+	}
+	runtime, err := recordedPromptRuntime(inputs[0])
+	if err != nil {
+		return err
+	}
+	if runtime == nil || runtime.Provider != checkpoint.Route.Provider {
+		spec.model = checkpoint.Route.Model
+		return nil
+	}
+	spec.model, spec.reasoningEffort = runtime.Model, runtime.ReasoningEffort
+	spec.speed, spec.acpOptions = runtime.Speed, runtime.ACPOptions
+	return nil
 }

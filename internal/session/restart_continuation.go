@@ -354,7 +354,7 @@ func (m *Manager) resumeRestartCheckpoint(
 	if err := m.appendRestartEvent(ctx, meta, restartAttemptEvent, checkpoint, ""); err != nil {
 		return false, err
 	}
-	active, err := m.resume(ctx, id, resumeWithoutDispatch)
+	active, err := m.resume(ctx, id, resumeInterruptedTurn)
 	if err != nil {
 		return false, err
 	}
@@ -446,10 +446,7 @@ func (m *Manager) admitRestartContinuation(
 	}
 	req.messageID, req.idempotencyKey = identity, identity
 	meta := active.Meta()
-	req.runtime, err = normalizePromptRuntimeSelectionFromMeta(&meta, nil)
-	if err != nil {
-		return SendPromptResult{}, err
-	}
+	req.runtime = effectiveRuntimeFromMeta(&meta)
 	admission, err := m.newPromptAdmissionRequest(meta.WorkspaceID, req,
 		store.SessionPromptOperationPrompt, BusyInputModeQueue)
 	if err != nil {

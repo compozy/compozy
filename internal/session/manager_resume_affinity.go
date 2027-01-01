@@ -104,7 +104,7 @@ func (m *Manager) applyUnverifiedNativeRoute(spec *sessionStartSpec) {
 // refuses an incompatible value instead of guessing provenance. Other providers keep their
 // existing restore path.
 func applyResumeRuntimeOptions(spec *sessionStartSpec) {
-	if spec == nil || compozyconfig.CanonicalProviderName(spec.provider) != agyProviderName {
+	if spec == nil || spec.restartRuntimePinned || compozyconfig.CanonicalProviderName(spec.provider) != agyProviderName {
 		return
 	}
 	if selected := spec.selectedRuntime; selected != nil &&

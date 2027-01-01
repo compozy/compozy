@@ -35,8 +35,10 @@ even when its last turn handled a peer reply or a subagent wake. Prompt a shutdo
 session with `compozy__session_prompt` or `compozy session prompt` to resume it in place with its
 history and parent. Use `session continue` to create a session with a different agent or runtime.
 
+A runtime selection change applies to the next turn. The interrupted turn retains its original settings.
+
 Automatic continuation is skipped for explicit stops, pending approval or clarification, maintenance
-commands, completed turns, archived sessions, changed provider binding/runtime selection/permission
+commands, completed turns, archived sessions, changed provider binding/permission
 policy/worktree, or a reached restart attempt limit. Pending interactions require review; boot does
 not grant permission or invent clarification answers. Subagent and Loop recovery retain their own
 transition owners and use the shared restart eligibility checks; never run a second recovery for

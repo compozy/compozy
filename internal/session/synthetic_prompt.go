@@ -146,7 +146,14 @@ func (m *Manager) parseSyntheticPromptRequest(
 		}
 	}
 
+	var runtime *RuntimeSelection
+	if opts.Metadata.Reason == daemonRestartedReason {
+		if active, ok := m.Get(target); ok {
+			runtime = new(active.runtimeBindingSnapshot().selection)
+		}
+	}
 	return promptRequest{
+		runtime:         runtime,
 		delivery:        opts.Delivery,
 		turnID:          turnID,
 		runID:           runID,

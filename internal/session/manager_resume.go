@@ -18,6 +18,7 @@ type resumeMode uint8
 const (
 	resumeAndDispatch resumeMode = iota
 	resumeWithoutDispatch
+	resumeInterruptedTurn
 	resumeUnboundAfterShutdown
 	// resumeAcceptedAndDispatch refuses a session that stopped after the caller read it.
 	resumeAcceptedAndDispatch
@@ -243,7 +244,7 @@ func (m *Manager) resumeSession(
 			return nil, err
 		}
 	}
-	if mode == resumeWithoutDispatch &&
+	if (mode == resumeWithoutDispatch || mode == resumeInterruptedTurn) &&
 		(State(meta.State) != StateStopped || sessionMetaStopReason(&meta) != store.StopShutdown) {
 		return nil, ErrMonitorOwnerStopped
 	}
@@ -265,6 +266,11 @@ func (m *Manager) resumeSession(
 	spec, err := m.prepareResumeStart(ctx, &meta)
 	if err != nil {
 		return nil, err
+	}
+	if mode == resumeInterruptedTurn {
+		if err := m.pinRestartRuntime(ctx, &spec, meta.RestartBoundary); err != nil {
+			return nil, err
+		}
 	}
 	spec.resumeRecorder = prepared
 	var resumed *Session

@@ -26,7 +26,10 @@ Se o turno terminar durante o encerramento, as sessões elegíveis reabrem para 
 Se outro turno começar antes da retomada, o daemon registra `session.restart_skipped` com o motivo `superseded`.
 O próximo prompt avisa o agente sobre a interrupção.
 
-A continuação automática pausa se houver solicitações de permissão ou esclarecimento pendentes ou mudanças de runtime, vínculo com o provider, permissões ou worktree. Também pausa para comandos de manutenção, sessões arquivadas ou quando se esgotam as tentativas. O CompozyOS nunca retoma um turno já concluído. O limite padrão é de três tentativas de recuperação em cinco minutos. Após uma pausa, inspecione a sessão antes de enviar outro prompt. Subagentes e Loops mantêm os respectivos responsáveis pela recuperação e aplicam as mesmas verificações de segurança na reinicialização.
+Se você mudar o runtime durante um turno, o CompozyOS retoma esse turno com as configurações originais.
+O próximo turno usa a nova seleção.
+
+A continuação automática pausa se houver solicitações de permissão ou esclarecimento pendentes ou mudanças no vínculo com o provider, nas permissões ou na worktree. Também pausa para comandos de manutenção, sessões arquivadas ou quando se esgotam as tentativas. O CompozyOS nunca retoma um turno já concluído. O limite padrão é de três tentativas de recuperação em cinco minutos. Após uma pausa, inspecione a sessão antes de enviar outro prompt. Subagentes e Loops mantêm os respectivos responsáveis pela recuperação e aplicam as mesmas verificações de segurança na reinicialização.
 
 Workers criados com `compozy__session_spawn` também retomam o trabalho interrompido e recuperam os monitores. O TTL, os limites de criação, o estado de arquivamento e `auto_stop_on_parent` continuam valendo. Um worker expirado ou cuja sessão pai obrigatória não possa ser retomada permanece parado. Com `notify_creator`, o daemon recupera o aviso de encerramento do evento persistente de parada da sessão filha e o entrega uma vez à sessão pai. O aviso descreve o encerramento. Consulte o estado atual da filha antes de intervir. Avisos já aceitos não reabrem uma sessão pai ociosa. Sessões filhas arquivadas ou expiradas não repetem avisos. Se não puder ler o comprovante da filha, o daemon registra o problema e continua a recuperação das demais sessões.
 

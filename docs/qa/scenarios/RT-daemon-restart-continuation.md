@@ -26,8 +26,10 @@ overlaps: RT-daemon-drain-admission; RT-subagent-restart
    with unknown outcome; the continuation asks the agent to inspect state before repeating actions.
 4. Interrupt pending permission and clarification requests. Neither is automatically answered;
    continuation pauses with a reason and the operator can inspect retained history.
-5. Repeat with changed provider command, selected runtime, tool permissions, or worktree; an
-   archived session; and an interrupted maintenance command. Each requires review.
+5. Change the model or reasoning effort during a turn. Restart before the turn ends.
+   Verify that the interrupted turn uses its original runtime. Send a message and verify the new selection.
+   Change the provider command, tool permissions or worktree. Each change must prevent automatic continuation.
+   Repeat with an archived session and an interrupted maintenance command. Both require review.
 6. Set `session.restart.auto_continue = false`, then restart; no continuation runs. Restore the
    default and trigger four interruptions inside five minutes: the fourth is paused by the breaker.
 7. Explicitly stop a session and then stop the daemon. Start again: neither automatically resumes.

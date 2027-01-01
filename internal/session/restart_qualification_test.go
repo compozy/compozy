@@ -433,3 +433,72 @@ func TestCaptureRestartInterruptionsReportsEachFailure(t *testing.T) {
 		}
 	})
 }
+
+func interruptedRestartSession(t *testing.T, opts ...Option) (*harness, *Session) {
+	t.Helper()
+	ctx := t.Context()
+	db := openManagerInputQueueStore(t)
+	h := newHarness(t, append(opts,
+		WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: time.Millisecond}),
+		WithDaemonShutdownTurnGrace(daemonShutdownTurnTerminalGrace),
+		WithSessionPromptAdmissionStore(db), WithSessionInputQueueStore(db),
+	)...)
+	registerManagerInputQueueWorkspace(t, db, h)
+	target := createSession(t, h)
+	registerManagerInputQueueSession(t, db, h, target)
+	t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
+	h.driver.promptHook = restartPromptUntilProcessExit(t)
+	stream, err := h.manager.Prompt(ctx, target.ID, "finish the work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.manager.PrepareDaemonShutdown(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.manager.StopWithCause(ctx, target.ID, CauseShutdown, "daemon restart"); err != nil {
+		t.Fatal(err)
+	}
+	collectEvents(t, stream)
+	h.driver.mu.Lock()
+	h.driver.promptHook = nil
+	h.driver.mu.Unlock()
+	simulateDaemonRestart(h.manager)
+	return h, target
+}
+
+// The session manager binds recovery to the interrupted turn and preserves the next selection.
+func TestRestartContinuationRuntime(t *testing.T) {
+	t.Parallel()
+	t.Run("Should use the selected model only for the next prompt", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, target := interruptedRestartSession(t)
+		previous := target.Info()
+		next := RuntimeSelection{Provider: previous.Provider, Model: "claude-haiku-4-5"}
+		if previous.Model == next.Model {
+			t.Fatal("the test needs two distinct models")
+		}
+		if _, err := h.manager.SetRuntimeSelection(ctx, target.ID, next, previous.RuntimeSelectionRevision); err != nil {
+			t.Fatal(err)
+		}
+		resumed, err := h.manager.ResumeInterruptedSession(ctx, target.ID)
+		if err != nil || !resumed {
+			t.Fatalf("resume = %t, %v", resumed, err)
+		}
+		if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+			t.Fatal(err)
+		}
+		active, ok := h.manager.Get(target.ID)
+		if !ok || active.Info().Model != previous.Model || len(managerPromptCalls(h)) != 2 {
+			t.Fatalf("continuation did not use %q", previous.Model)
+		}
+		stream, err := h.manager.Prompt(ctx, target.ID, "next turn")
+		if err != nil {
+			t.Fatal(err)
+		}
+		collectEvents(t, stream)
+		if got := active.Info().Model; got != next.Model {
+			t.Fatalf("next model = %q, want %q", got, next.Model)
+		}
+	})
+}
