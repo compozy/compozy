@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -9,7 +10,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-// WithRestartInputTimeout bounds the boot reservation and the subsequent recovery attempt.
+// WithRestartInputTimeout bounds an unclaimed boot reservation and each recovery attempt.
 func WithRestartInputTimeout(timeout time.Duration) Option {
 	return func(m *Manager) { m.restartInputTimeout = timeout }
 }
@@ -35,14 +36,33 @@ func (m *Manager) bootProcessesCheckpoint(meta *store.SessionMeta, checkpoint st
 func (m *Manager) reserveRestartInput(id string) {
 	hold := m.newRestartInputHold(id)
 	if _, loaded := m.restartInputsHeld.LoadOrStore(id, hold); loaded {
+		hold.stop()
+	}
+}
+
+func (hold *restartInputHold) stop() {
+	if hold.timer != nil {
 		hold.timer.Stop()
 	}
 }
 
-func (m *Manager) renewRestartInput(id string) {
-	hold := m.newRestartInputHold(id)
-	if !m.restartInputsHeld.CompareAndSwap(id, true, hold) {
-		hold.timer.Stop()
+// A capture reservation expires if no pool takes ownership. Once enrolled, the
+// job owns its hold across parent waits, backoff and deferred refusal writes.
+func (m *Manager) retainRestartInputs(jobs restartJobs) {
+	for _, job := range jobs {
+		id := job.info.ID
+		value, _ := m.restartInputsHeld.Load(id)
+		if hold, ok := value.(*restartInputHold); ok && hold.timer != nil {
+			m.holdRestartJob(id, hold, &job.attempt)
+			hold.stop()
+		}
+	}
+}
+
+func (m *Manager) holdRestartJob(id string, previous any, attempt *restartAttempt) {
+	hold := &restartInputHold{}
+	if m.restartInputsHeld.CompareAndSwap(id, previous, hold) {
+		attempt.releaseInput = func() { m.restartInputsHeld.CompareAndDelete(id, hold) }
 	}
 }
 
@@ -74,17 +94,24 @@ func (m *Manager) claimRestartInput(id string) bool {
 	if !reserved || !m.restartInputsHeld.CompareAndSwap(id, hold, true) {
 		return false
 	}
-	hold.timer.Stop()
+	hold.stop()
 	return true
 }
 
 // A boot attempt holds input through the retry decision. Direct recovery has no retry budget.
-func (m *Manager) resumeInterruptedAttempt(ctx context.Context, id, expectedTurn string, attempt int) (bool, error) {
+func (m *Manager) resumeInterruptedAttempt(
+	ctx context.Context,
+	id, expectedTurn string,
+	attempt *restartAttempt,
+) (bool, error) {
 	ctx, releaseMove, err := m.guardMove(ctx, id, moveRestart)
 	if MoveErrorCode(err) != "" {
 		return false, nil
 	}
 	if err != nil {
+		if attempt != nil && attempt.failure != nil {
+			return false, errors.Join(errRestartDeferred, err)
+		}
 		return false, err
 	}
 	defer releaseMove()
@@ -95,26 +122,37 @@ func (m *Manager) resumeInterruptedAttempt(ctx context.Context, id, expectedTurn
 	if _, reserved := m.restartInputsHeld.Load(id); !reserved && expectedTurn == "" {
 		var eligible bool
 		eligible, err = m.qualifyRestartContinuation(ctx, id, false)
-		if !eligible && (attempt == 0 || !restartCanRetry(err, 0)) {
+		if !eligible && (attempt == nil || !restartCanRetry(err, 0)) {
 			return false, err
 		}
 	}
 	if !m.claimRestartInput(id) {
 		return false, fmt.Errorf("%w: restart recovery already running", ErrPromptInProgress)
 	}
+	resumed, err := m.runClaimedRestart(ctx, bootCtx, id, expectedTurn, attempt, err)
+	if attempt != nil && !resumed && restartCanRetry(err, attempt.number) {
+		m.holdRestartJob(id, true, attempt)
+	} else {
+		m.finishRestartInput(ctx, id, resumed)
+	}
+	return resumed, err
+}
+
+func (m *Manager) runClaimedRestart(
+	ctx, bootCtx context.Context, id, expectedTurn string, attempt *restartAttempt, err error,
+) (bool, error) {
+	if attempt != nil && attempt.failure != nil {
+		return false, m.reconcileRestartFailure(bootCtx, id, attempt)
+	}
 	var resumed bool
 	if err == nil {
 		resumed, err = m.resumeClaimedInterruption(ctx, id, expectedTurn)
 	}
-	if attempt > 0 && !resumed && restartCanRetry(err, 0) && bootCtx.Err() == nil && !m.daemonShuttingDown() {
-		err = m.reconcileRestartFailure(bootCtx, id, false, attempt, err)
-		if restartCanRetry(err, attempt) {
-			m.renewRestartInput(id)
-			return false, err
-		}
+	if attempt == nil || resumed || !restartCanRetry(err, 0) || bootCtx.Err() != nil || m.daemonShuttingDown() {
+		return resumed, err
 	}
-	m.finishRestartInput(ctx, id, resumed)
-	return resumed, err
+	attempt.failure = newRestartFailure(err, false)
+	return false, m.reconcileRestartFailure(bootCtx, id, attempt)
 }
 
 func (m *Manager) finishRestartInput(ctx context.Context, id string, resumed bool) {
@@ -204,7 +242,7 @@ func (m *Manager) consumeRestartNotice(session *Session, turnID, source string) 
 func (m *Manager) releaseBootReservation(id string) {
 	value, _ := m.restartInputsHeld.Load(id)
 	if hold, ok := value.(*restartInputHold); ok && m.restartInputsHeld.CompareAndDelete(id, hold) {
-		hold.timer.Stop()
+		hold.stop()
 	}
 }
 
@@ -222,7 +260,7 @@ func (m *Manager) releaseSettledBootReservations(pending restartJobs) {
 			return true
 		}
 		if hold, ok := value.(*restartInputHold); ok && m.restartInputsHeld.CompareAndDelete(key, hold) {
-			hold.timer.Stop()
+			hold.stop()
 		}
 		return true
 	})

@@ -39,7 +39,7 @@ type subagentRuntime interface {
 	// only); delegation never resumes one, since only a cancel can stop it.
 	Admit(ctx context.Context, row *store.SessionSubagent, text string, resume bool) error
 	HasAdmission(context.Context, *store.SessionSubagent) (bool, error)
-	ResumeChild(context.Context, *store.SessionSubagent, int) error
+	ResumeChild(context.Context, *store.SessionSubagent, *restartAttempt) error
 	Stop(context.Context, string) error
 	// DeleteSession permanently removes a child session and its persisted history.
 	// A session that is already gone is reported as success.

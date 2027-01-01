@@ -535,7 +535,7 @@ func TestRestartContinuationRuntime(t *testing.T) {
 			var resumed bool
 			var err error
 			if tc.retry {
-				resumed, err = h.manager.bootResumeAttempt(ctx, target.ID, false, 1)
+				resumed, err = h.manager.bootResumeAttempt(ctx, target.ID, false, &restartAttempt{number: 1})
 				if resumed || !restartCanRetry(err, 1) {
 					t.Fatalf("failed replay = %t, %v", resumed, err)
 				}
@@ -545,7 +545,7 @@ func TestRestartContinuationRuntime(t *testing.T) {
 					!sameRestartBinding(*meta.RestartBoundary, &stopped) {
 					t.Fatal("failed replay lost the interruption or retained the rejected native ID")
 				}
-				resumed, err = h.manager.bootResumeAttempt(ctx, target.ID, false, 2)
+				resumed, err = h.manager.bootResumeAttempt(ctx, target.ID, false, &restartAttempt{number: 2})
 			} else {
 				resumed, err = h.manager.ResumeInterruptedSession(ctx, target.ID)
 			}
@@ -666,6 +666,127 @@ func TestRestartContinuationRuntime(t *testing.T) {
 // The session manager retries temporary failures after readiness. Only a final refusal needs attention.
 func TestRestartContinuationRetry(t *testing.T) {
 	t.Parallel()
+	t.Run("Should hold manual input past the capture timeout until the retry settles", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			m := &Manager{restartInputTimeout: time.Second}
+			const id = "interrupted"
+			m.reserveRestartInput(id)
+			m.reserveRestartInput("unclaimed")
+			job := &restartJob{info: &Info{ID: id}, run: func(_ context.Context, attempt *restartAttempt) error {
+				if attempt.number == 1 {
+					if !m.claimRestartInput(id) {
+						t.Error("could not claim the captured turn")
+					}
+					m.holdRestartJob(id, true, attempt)
+					return errors.New("temporary start failure")
+				}
+				return nil
+			}}
+			jobs := restartJobs{job}
+			m.retainRestartInputs(jobs)
+			time.Sleep(2 * time.Second)
+			synctest.Wait()
+			if !m.needsPromptAdmission(&promptRequest{target: id, turnID: "before"}) ||
+				m.needsPromptAdmission(&promptRequest{target: "unclaimed", turnID: "abandoned"}) {
+				t.Fatal("only an enrolled session must retain its input hold")
+			}
+			if err := jobs.run(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(2 * time.Second)
+			synctest.Wait()
+			if !m.needsPromptAdmission(&promptRequest{target: id, turnID: "during"}) {
+				t.Fatal("the retry released input before settlement")
+			}
+			if err := jobs.run(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if m.needsPromptAdmission(&promptRequest{target: id, turnID: "after"}) {
+				t.Fatal("the settled job retained its input hold")
+			}
+		})
+	})
+	for _, tc := range []struct {
+		name        string
+		readFailure bool
+		attempts    int
+		reason      string
+	}{
+		{"Should retry a final metadata read without another provider attempt", true, 3, "restart_limit_recovery_failed"},
+		{"Should retry a failed refusal write without counting the last failure twice", false, 3, "restart_limit_workspace_unavailable"},
+		{"Should preserve an immediate refusal after a failed write", false, 0, restartArchivedReason},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			var notices []OperatorNotification
+			h, target := interruptedRestartSession(
+				t,
+				WithAttentionWorkspaceMuteReader(notifyMuteReader{}),
+				WithOperatorNoticeOutbox(
+					notifyWriteStub{enqueue: func(_ context.Context, notice OperatorNotification) error {
+						notices = append(notices, notice)
+						return nil
+					}},
+				),
+			)
+			m := h.manager
+			h.resolver.mu.Lock()
+			h.resolver.resolveErr = errors.New("temporary workspace failure")
+			if tc.reason == restartArchivedReason {
+				h.resolver.resolveErr = store.ErrWorkspaceArchived
+			}
+			h.resolver.mu.Unlock()
+			jobs := restartJobs{{info: target.Info(), run: func(ctx context.Context, attempt *restartAttempt) error {
+				_, err := m.bootResumeAttempt(ctx, target.ID, false, attempt)
+				return err
+			}}}
+			for range tc.attempts - 1 {
+				if err := jobs.run(ctx); err != nil || len(jobs) != 1 {
+					t.Fatalf("temporary failure lost the pending job: %v", err)
+				}
+			}
+			open, read := m.openStore, m.readSessionMeta
+			if tc.readFailure {
+				m.readSessionMeta = func(string) (store.SessionMeta, error) {
+					return store.SessionMeta{}, errors.New("temporary metadata failure")
+				}
+			} else {
+				meta := readMeta(t, target.MetaPath())
+				skipID := restartEventID(meta.RestartBoundary.TurnID, restartSkippedEvent)
+				m.openStore = func(ctx context.Context, owner store.SessionDBOwner, path string) (EventRecorder, error) {
+					recorder, err := open(ctx, owner, path)
+					if err != nil {
+						return nil, err
+					}
+					return &restartSkipFaultRecorder{EventRecorder: recorder, skipID: skipID}, nil
+				}
+			}
+			err := jobs.run(ctx)
+			m.openStore, m.readSessionMeta = open, read
+			if err != nil || len(jobs) != 1 || len(notices) != 0 {
+				t.Fatalf("jobs after failed reconciliation = %d, notices = %d, %v", len(jobs), len(notices), err)
+			}
+			h.resolver.mu.Lock()
+			h.resolver.resolveErr = nil
+			h.resolver.mu.Unlock()
+			if err := jobs.run(ctx); err != nil || len(jobs) != 0 {
+				t.Fatalf("final reconciliation = %v, pending jobs = %d", err, len(jobs))
+			}
+			attempts, err := m.Events(ctx, target.ID, store.EventQuery{Type: restartAttemptEvent, Limit: 5})
+			if err != nil || len(attempts) != tc.attempts || len(managerPromptCalls(h)) != 1 {
+				t.Fatalf("attempts = %d, prompts = %d, %v", len(attempts), len(managerPromptCalls(h)), err)
+			}
+			skips, err := m.Events(ctx, target.ID, store.EventQuery{Type: restartSkippedEvent, Limit: 2})
+			if err != nil || len(skips) != 1 || len(notices) != 1 || notices[0].Resource != tc.reason {
+				t.Fatalf("refusals = %d, notices = %+v, %v", len(skips), notices, err)
+			}
+			if _, held := m.restartInputsHeld.Load(target.ID); held {
+				t.Fatal("the recorded refusal did not release input")
+			}
+		})
+	}
 	t.Run("Should cancel deferred child retries before draining tasks at shutdown", func(t *testing.T) {
 		t.Parallel()
 		m, err := NewManager(WithHomePaths(testHomePaths(t)))
@@ -674,7 +795,7 @@ func TestRestartContinuationRetry(t *testing.T) {
 		}
 		jobs := restartJobs{{
 			info: &Info{ID: "child"},
-			run:  func(context.Context, int) error { return errRestartChildDeferred },
+			run:  func(context.Context, *restartAttempt) error { return errRestartDeferred },
 		}}
 		err = m.ResumeInterruptedSessions(t.Context(), CheckpointResumeFilter{delegated: &jobs})
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -762,7 +883,7 @@ func TestRestartContinuationRetry(t *testing.T) {
 			return workspacepkg.ResolvedWorkspace{}, errors.New("temporary resolution failure")
 		}
 		h.resolver.mu.Unlock()
-		_, err := h.manager.bootResumeAttempt(ctx, target.ID, false, 1)
+		_, err := h.manager.bootResumeAttempt(ctx, target.ID, false, &restartAttempt{number: 1})
 		h.resolver.mu.Lock()
 		h.resolver.resolveHook = nil
 		h.resolver.mu.Unlock()
@@ -773,7 +894,8 @@ func TestRestartContinuationRetry(t *testing.T) {
 		if err != nil || result.Status != store.SessionPromptResultStatusQueued {
 			t.Fatalf("manual input = %+v, %v", result, err)
 		}
-		if resumed, err := h.manager.bootResumeAttempt(ctx, target.ID, false, 2); err != nil || !resumed {
+		resumed, err := h.manager.bootResumeAttempt(ctx, target.ID, false, &restartAttempt{number: 2})
+		if err != nil || !resumed {
 			t.Fatalf("retry = %t, %v", resumed, err)
 		}
 		waitForCondition(t, "manual input after recovery", func() bool { return len(managerPromptCalls(h)) >= 3 })

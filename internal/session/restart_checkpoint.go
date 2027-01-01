@@ -112,8 +112,12 @@ func (m *Manager) appendRestartEvent(
 		ID: id, SessionID: meta.ID, TurnID: checkpoint.TurnID,
 		Type: eventType, AgentName: meta.AgentName, Content: content, Timestamp: event.Timestamp,
 	})
-	if err != nil {
+	if err != nil && !inserted {
 		return fmt.Errorf("session: persist restart checkpoint: %w", err)
+	}
+	if err != nil {
+		// The commit succeeded. Publish it once even if recorder cleanup failed.
+		m.logger.WarnContext(ctx, "session: close restart event recorder", "session_id", meta.ID, "error", err)
 	}
 	if inserted {
 		if eventType == restartSkippedEvent && checkpoint.Reason == restartSupersededReason {

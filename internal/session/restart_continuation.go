@@ -65,7 +65,7 @@ func (m *Manager) ResumeInterruptedSessionsForBoot(
 			continue
 		}
 		id := info.ID
-		jobs = append(jobs, &restartJob{info: info, run: func(ctx context.Context, attempt int) error {
+		jobs = append(jobs, &restartJob{info: info, run: func(ctx context.Context, attempt *restartAttempt) error {
 			attempted.Add(1)
 			resumed, err := m.bootResumeAttempt(ctx, id, waiting[id], attempt)
 			if err != nil && ctx.Err() == nil {
@@ -76,6 +76,7 @@ func (m *Manager) ResumeInterruptedSessionsForBoot(
 			return err
 		}})
 	}
+	m.retainRestartInputs(jobs)
 	err = jobs.run(ctx)
 	m.logRestartPhase(ctx, "resumes", started, int(attempted.Load()))
 	if err != nil {
@@ -144,7 +145,10 @@ func (m *Manager) resumeRestartWaitingSession(ctx context.Context, id string) er
 	} else if errors.Is(err, ErrMonitorOwnerStopped) {
 		reason = "stop_not_shutdown"
 	}
-	return errors.Join(err, m.recordRestartRefusal(ctx, &meta, boundary, reason))
+	if writeErr := m.recordRestartRefusal(ctx, &meta, boundary, reason); writeErr != nil {
+		return &restartRefusalWriteError{reason: reason, cause: errors.Join(err, writeErr)}
+	}
+	return err
 }
 
 // ResumeIdleSessionAfterRestart reopens a qualified settled binding for waiting work.
@@ -321,7 +325,7 @@ func (m *Manager) ResumeInterruptedSession(ctx context.Context, id string) (bool
 }
 
 func (m *Manager) resumeInterruptedSession(ctx context.Context, id, expectedTurn string) (bool, error) {
-	return m.resumeInterruptedAttempt(ctx, id, expectedTurn, 0)
+	return m.resumeInterruptedAttempt(ctx, id, expectedTurn, nil)
 }
 
 func (m *Manager) resumeClaimedInterruption(ctx context.Context, id, expectedTurn string) (bool, error) {
@@ -412,7 +416,7 @@ func (m *Manager) skipRestartContinuation(
 	if err := m.appendRestartEvent(ctx, meta, restartSkippedEvent, checkpoint,
 		"Interrupted by CompozyOS restart. Automatic continuation paused: "+strings.ReplaceAll(reason, "_", " ")+
 			". Review the session before resuming."); err != nil {
-		return err
+		return &restartRefusalWriteError{reason: reason, cause: err}
 	}
 	return fmt.Errorf("%w: %s", ErrRestartContinuationSkipped, reason)
 }

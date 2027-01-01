@@ -545,6 +545,7 @@ type subagentTestRuntime struct {
 	stopped                         []string
 	deleted                         []string
 	results                         map[string]string
+	completedTurns                  map[string]bool
 	turnErrors                      map[string]string
 	quotaStopped                    map[string]bool
 	attemptLimits                   map[string]bool
@@ -684,7 +685,10 @@ func (r *subagentTestRuntime) Result(_ context.Context, id string) (subagentTurn
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return subagentTurnResult{
-		Text: r.results[id], Error: r.turnErrors[id], AttemptLimit: r.attemptLimits[id],
+		Text:         r.results[id],
+		Error:        r.turnErrors[id],
+		AttemptLimit: r.attemptLimits[id],
+		Completed:    r.completedTurns[id],
 	}, nil
 }
 
@@ -1156,7 +1160,7 @@ func (r *subagentTestRuntime) WakeTurnCompleted(_ context.Context, _, turn strin
 	defer r.mu.Unlock()
 	return r.completedWakeTurns[turn], r.wakeTurnErr
 }
-func (r *subagentTestRuntime) ResumeChild(_ context.Context, row *store.SessionSubagent, _ int) error {
+func (r *subagentTestRuntime) ResumeChild(_ context.Context, row *store.SessionSubagent, _ *restartAttempt) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.errorResume != nil {

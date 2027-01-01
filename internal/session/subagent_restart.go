@@ -7,20 +7,33 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-var errRestartChildDeferred = errors.New("session: child restart deferred")
+// The pool retries unfinished admission and settlement independently of provider starts.
+type childRestart struct {
+	id               string
+	admissionPending bool
+	settling         store.StopReason
+}
 
-func (s *subagentService) scheduleChildRestart(ctx context.Context, row *store.SessionSubagent, info *Info) error {
+func (s *subagentService) scheduleChildRestart(
+	ctx context.Context,
+	row *store.SessionSubagent,
+	snap subagentSnapshot,
+) error {
 	child := *row.ChildSessionID
 	worktree := row.WorktreeState().ID
-	if info != nil && info.WorktreeID != "" {
-		worktree = info.WorktreeID
+	if snap.Info != nil && snap.Info.WorktreeID != "" {
+		worktree = snap.Info.WorktreeID
 	}
 	// The durable delegation identifies the parent even if the first snapshot failed.
-	info = &Info{ID: child, WorktreeID: worktree,
+	info := &Info{ID: child, WorktreeID: worktree,
 		Lineage: &store.SessionLineage{ParentSessionID: row.ParentSessionID}}
-	job := &restartJob{info: info, run: func(ctx context.Context, attempt int) error {
-		err := s.restartChild(ctx, child, attempt)
-		if err != nil && !errors.Is(err, errRestartChildDeferred) {
+	recovery := childRestart{
+		id:               child,
+		admissionPending: snap.Info == nil || snap.Delivering || snap.quotaWaitErr != nil,
+	}
+	job := &restartJob{info: info, run: func(ctx context.Context, attempt *restartAttempt) error {
+		err := s.restartChild(ctx, &recovery, attempt)
+		if err != nil && !errors.Is(err, errRestartDeferred) {
 			s.recoveryResult(ctx, row.ID, "child_resume", err)
 		}
 		return err
@@ -40,13 +53,14 @@ func (s *subagentService) scheduleChildRestart(ctx context.Context, row *store.S
 	return nil
 }
 
-func (s *subagentService) restartChild(ctx context.Context, child string, attempt int) error {
+func (s *subagentService) restartChild(ctx context.Context, recovery *childRestart, attempt *restartAttempt) error {
+	child := recovery.id
 	row, err := s.store.GetSubagentByChild(ctx, child)
 	if errors.Is(err, store.ErrSubagentNotFound) {
 		return nil
 	}
 	if err != nil {
-		return errors.Join(errRestartChildDeferred, err)
+		return errors.Join(errRestartDeferred, err)
 	}
 	if store.IsSubagentStatusTerminal(row.Status) {
 		return nil
@@ -56,46 +70,73 @@ func (s *subagentService) restartChild(ctx context.Context, child string, attemp
 		return err
 	}
 	if err != nil || snap.quotaWaitErr != nil {
-		return errors.Join(errRestartChildDeferred, err, snap.quotaWaitErr)
+		return errors.Join(errRestartDeferred, err, snap.quotaWaitErr)
 	}
 	if snap.WaitingForQuota {
 		return nil
 	}
 	if snap.Delivering {
-		return errRestartChildDeferred
+		return errRestartDeferred
 	}
 	if row.PendingTask != nil || snap.Info.State != StateStopped || snap.Info.StopReason != store.StopShutdown {
-		// The first snapshot can become readable only after the job entered the pool.
-		if attempt == 1 {
-			return s.recoverChildAdmission(ctx, &row)
+		if !recovery.admissionPending || (snap.Active && row.PendingTask == nil) {
+			return nil
+		}
+		if err := s.recoverChildAdmission(ctx, &row); err != nil {
+			return errors.Join(errRestartDeferred, err)
 		}
 		return nil
 	}
-	return s.resumeStoppedChild(ctx, &row, snap, attempt)
+	recovery.admissionPending = false
+	return s.resumeStoppedChild(ctx, &row, snap, recovery, attempt)
 }
 
 func (s *subagentService) resumeStoppedChild(
-	ctx context.Context, row *store.SessionSubagent, snap subagentSnapshot, attempt int,
+	ctx context.Context,
+	row *store.SessionSubagent,
+	snap subagentSnapshot,
+	recovery *childRestart,
+	attempt *restartAttempt,
 ) error {
-	if attempt == 1 {
-		result, err := s.runtime.Result(ctx, *row.ChildSessionID)
+	if recovery.settling == "" {
+		result, err := s.runtime.Result(ctx, recovery.id)
 		if err != nil {
-			return errors.Join(errRestartChildDeferred, err)
+			return errors.Join(errRestartDeferred, err)
 		}
 		if result.Completed || result.AttemptLimit {
-			info := *snap.Info
-			info.StopReason = store.StopCompleted
-			snap.Info = &info
+			recovery.settling = store.StopCompleted
+		} else {
+			err = s.runtime.ResumeChild(ctx, row, attempt)
+			if err == nil || ctx.Err() != nil || errors.Is(err, ErrDaemonShuttingDown) ||
+				restartCanRetry(err, attempt.number) {
+				return err
+			}
+			recovery.settling = store.StopShutdown
 		}
 	}
-	if snap.Info.StopReason == store.StopShutdown {
-		err := s.runtime.ResumeChild(ctx, row, attempt)
-		if err == nil || ctx.Err() != nil || errors.Is(err, ErrDaemonShuttingDown) || restartCanRetry(err, attempt) {
-			return err
-		}
-	}
+	info := *snap.Info
+	info.StopReason = recovery.settling
+	snap.Info = &info
 	observed := s.observeSettledWorktree(ctx, row)
 	unlock := s.lock(row.ParentSessionID)
 	defer unlock()
-	return s.finalizeAvailable(ctx, observed, snap, BadgeIdle)
+	if err := s.finalizeAvailable(ctx, observed, snap, BadgeIdle); err != nil {
+		return errors.Join(errRestartDeferred, err)
+	}
+	return nil
+}
+
+func (r managerSubagentRuntime) ResumeChild(
+	ctx context.Context,
+	row *store.SessionSubagent,
+	attempt *restartAttempt,
+) error {
+	resumed, err := r.m.bootResumeAttempt(ctx, *row.ChildSessionID, false, attempt)
+	if resumed {
+		return nil
+	}
+	if err == nil {
+		return ErrRestartContinuationSkipped
+	}
+	return err
 }

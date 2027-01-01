@@ -101,6 +101,8 @@ overlaps: RT-daemon-drain-admission; RT-subagent-restart
     Check `session.restart_attempt_failed` for a cause code without credentials. Restore the dependency.
     Verify one continuation after readiness. Repeat with a persistent failure and two allowed attempts.
     Check one `session.restart_skipped` with the last cause and one session warning. Send a message to continue.
+    Block the final refusal write. Send a prompt after the capture timeout. Verify that the prompt stays queued.
+    Restore storage. Expect one refusal, one warning and no extra automatic start.
     Repeat with a missing directory. Expect immediate refusal. Check the warning in English and Brazilian Portuguese.
 19. Interrupt a Loop action. Make its workspace unavailable during boot.
     Verify that the node pauses for review and the daemon reaches readiness.

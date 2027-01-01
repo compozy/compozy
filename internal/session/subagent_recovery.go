@@ -124,7 +124,7 @@ func (s *subagentService) recoverChild(ctx context.Context, row *store.SessionSu
 	if err != nil || snap.quotaWaitErr != nil {
 		if restartFilter(ctx).delegated != nil {
 			// Keep the boot dependencies even when the first snapshot has no lineage.
-			return s.scheduleChildRestart(ctx, row, snap.Info)
+			return s.scheduleChildRestart(ctx, row, snap)
 		}
 		// The result of a child that waits is the refused turn. Read the wait before any result.
 		s.retryAfterChildQuotaRead("recover", *row.ChildSessionID, false,
@@ -139,7 +139,7 @@ func (s *subagentService) recoverChild(ctx context.Context, row *store.SessionSu
 	}
 	interrupted := snap.Info.State == StateStopped && snap.Info.StopReason == store.StopShutdown
 	if snap.Delivering || (interrupted && row.PendingTask == nil) {
-		return s.scheduleChildRestart(ctx, row, snap.Info)
+		return s.scheduleChildRestart(ctx, row, snap)
 	}
 	return s.recoverChildAdmission(ctx, row)
 }

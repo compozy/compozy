@@ -23,6 +23,8 @@ Restore the parent and make the child provider fail once. Check that the delegat
 Confirm one result after recovery. Repeat until the attempt limit. Expect one interruption and one parent wake.
 Repeat with an unreadable child snapshot at boot. Restore access and verify that the parent still resumes first.
 Start worktree delivery before the last child retry. Verify that the child resumes after delivery ends.
+Interrupt the first admission read after delivery. Restore access. Verify that the child receives its task once.
+Make the workspace unavailable when the child result is ready. Restore access and verify one completed result.
 
 ## Recover the exact parent turn
 

@@ -20,11 +20,44 @@ type restartFault struct {
 func (e *restartFault) Error() string { return "session: restart failed: " + e.reason }
 func (e *restartFault) Unwrap() error { return e.cause }
 
+// Deferred bookkeeping must finish before another provider attempt can start.
+var errRestartDeferred = errors.New("session: restart deferred")
+
+type restartAttempt struct {
+	number       int
+	failure      *restartFailure
+	releaseInput func()
+}
+
+type restartFailure struct {
+	cause   error
+	idle    bool
+	counted bool
+	refusal string
+}
+
+// A failed refusal write is already a final decision. Retry only its persistence.
+type restartRefusalWriteError struct {
+	reason string
+	cause  error
+}
+
+func (e *restartRefusalWriteError) Error() string { return e.cause.Error() }
+func (e *restartRefusalWriteError) Unwrap() error { return e.cause }
+
+func newRestartFailure(err error, idle bool) *restartFailure {
+	failure := &restartFailure{cause: err, idle: idle}
+	if write, ok := errors.AsType[*restartRefusalWriteError](err); ok {
+		failure.refusal = write.reason
+	}
+	return failure
+}
+
 type restartJob struct {
-	info     *Info
-	run      func(context.Context, int) error
-	attempts int
-	pending  bool
+	info    *Info
+	run     func(context.Context, *restartAttempt) error
+	attempt restartAttempt
+	pending bool
 }
 
 type restartJobs []*restartJob
@@ -55,13 +88,11 @@ func (jobs *restartJobs) run(ctx context.Context) error {
 			filter.markUnrecovered(id)
 			return
 		}
-		err := job.run(ctx, job.attempts+1)
-		// A failed read or worktree delivery fence defers the child without a provider attempt.
-		if errors.Is(err, errRestartChildDeferred) {
-			job.pending = true
-		} else {
-			job.attempts++
-			job.pending = restartCanRetry(err, job.attempts)
+		job.attempt.number = max(1, job.attempt.number)
+		err := job.run(ctx, &job.attempt)
+		job.pending = restartCanRetry(err, job.attempt.number)
+		if job.pending && !errors.Is(err, errRestartDeferred) {
+			job.attempt.number++
 		}
 		if err != nil {
 			filter.markUnrecovered(id)
@@ -69,11 +100,29 @@ func (jobs *restartJobs) run(ctx context.Context) error {
 			filter.unrecovered.Delete(id)
 		}
 	})
-	*jobs = slices.DeleteFunc(*jobs, func(job *restartJob) bool { return !job.pending })
+	*jobs = slices.DeleteFunc(*jobs, func(job *restartJob) bool {
+		if job.pending && err == nil {
+			return false
+		}
+		job.attempt.release()
+		return true
+	})
 	return err
 }
 
+func (a *restartAttempt) release() {
+	if a.releaseInput != nil {
+		a.releaseInput()
+		a.releaseInput = nil
+	}
+}
+
 func (jobs restartJobs) retry(ctx context.Context, delay time.Duration) {
+	defer func() {
+		for _, job := range jobs {
+			job.attempt.release()
+		}
+	}()
 	for len(jobs) > 0 && waitForQueuedInputRetry(ctx, delay) {
 		if jobs.run(ctx) != nil {
 			return
@@ -83,6 +132,12 @@ func (jobs restartJobs) retry(ctx context.Context, delay time.Duration) {
 }
 
 func restartCanRetry(err error, attempt int) bool {
+	if errors.Is(err, errRestartDeferred) {
+		return true
+	}
+	if _, ok := errors.AsType[*restartRefusalWriteError](err); ok {
+		return true
+	}
 	if retry, ok := errors.AsType[*restartRetry](err); ok {
 		return attempt < retry.limit
 	}
@@ -104,9 +159,17 @@ type restartRetry struct {
 func (e *restartRetry) Error() string { return e.cause.Error() }
 func (e *restartRetry) Unwrap() error { return e.cause }
 
-func (m *Manager) bootResumeAttempt(ctx context.Context, id string, waiting bool, attempt int) (bool, error) {
+func (m *Manager) bootResumeAttempt(
+	ctx context.Context,
+	id string,
+	waiting bool,
+	attempt *restartAttempt,
+) (bool, error) {
 	if m.daemonShuttingDown() {
 		return false, ErrDaemonShuttingDown
+	}
+	if attempt.failure != nil && attempt.failure.idle {
+		return false, m.reconcileRestartFailure(ctx, id, attempt)
 	}
 	resumed, err := m.resumeInterruptedAttempt(ctx, id, "", attempt)
 	idle := err == nil && !resumed && waiting
@@ -120,65 +183,84 @@ func (m *Manager) bootResumeAttempt(ctx context.Context, id string, waiting bool
 		return true, &restartRetry{cause: err}
 	}
 	if idle && restartCanRetry(err, 0) && ctx.Err() == nil && !m.daemonShuttingDown() {
-		err = m.reconcileRestartFailure(ctx, id, true, attempt, err)
+		attempt.failure = newRestartFailure(err, true)
+		err = m.reconcileRestartFailure(ctx, id, attempt)
 	}
 	return resumed, err
 }
 
-func (m *Manager) reconcileRestartFailure(ctx context.Context, id string, idle bool, attempt int, err error) error {
-	meta, readErr := m.readMetaWithContext(ctx, id)
-	if readErr != nil {
-		return errors.Join(err, readErr)
+// Reconcile the same failure until its attempt and any final refusal are durable.
+// A retry here must not start the provider again or count the same failure twice.
+func (m *Manager) reconcileRestartFailure(ctx context.Context, id string, attempt *restartAttempt) error {
+	failure := attempt.failure
+	meta, err := m.readMetaWithContext(ctx, id)
+	if errors.Is(err, ErrSessionNotFound) {
+		return err
+	}
+	if err != nil {
+		return errors.Join(errRestartDeferred, err)
 	}
 	if State(meta.State) != StateStopped || sessionMetaStopReason(&meta) != store.StopShutdown {
 		return ErrMonitorOwnerStopped
 	}
 	var boundary *store.SessionRestartCheckpoint
-	if idle {
-		boundary, readErr = m.restartWaitingBoundary(ctx, &meta)
+	if failure.idle {
+		boundary, err = m.restartWaitingBoundary(ctx, &meta)
 	} else {
-		checkpoint, pending, pendingErr := m.pendingRestartCheckpoint(ctx, &meta)
-		if pendingErr != nil {
-			return errors.Join(err, pendingErr)
-		}
-		if !pending {
+		var pending bool
+		var checkpoint store.SessionRestartCheckpoint
+		checkpoint, pending, err = m.pendingRestartCheckpoint(ctx, &meta)
+		if err == nil && !pending {
 			return ErrRestartContinuationSkipped
 		}
 		boundary = &checkpoint
 	}
-	if readErr != nil {
-		return errors.Join(err, readErr)
+	if err != nil {
+		return errors.Join(errRestartDeferred, err)
 	}
-	return m.retryRestartFailure(ctx, &meta, boundary, attempt, err)
+	err = m.retryRestartFailure(ctx, &meta, boundary, attempt)
+	if !errors.Is(err, errRestartDeferred) {
+		attempt.failure = nil
+	}
+	return err
 }
 
 func (m *Manager) retryRestartFailure(ctx context.Context, meta *store.SessionMeta,
-	boundary *store.SessionRestartCheckpoint, attempt int, cause error,
+	boundary *store.SessionRestartCheckpoint, attempt *restartAttempt,
 ) error {
-	cfg := compozyconfig.DefaultSessionRestartConfig()
-	if workspace, err := m.resolveStoredSessionConfig(ctx, meta); err == nil {
-		cfg = workspace.Config.Session.Restart
-	}
-	reason := "recovery_failed"
-	if fault, ok := errors.AsType[*restartFault](cause); ok {
-		reason = fault.reason
-	}
-	if reason != restartResumeFailedReason && boundary != nil {
-		checkpoint := *boundary
-		checkpoint.Reason = reason
-		if err := m.appendRestartEvent(ctx, meta, restartAttemptEvent, checkpoint, ""); err != nil {
-			return errors.Join(cause, err)
+	failure := attempt.failure
+	if failure.refusal == "" {
+		cfg := compozyconfig.DefaultSessionRestartConfig()
+		if workspace, err := m.resolveStoredSessionConfig(ctx, meta); err == nil {
+			cfg = workspace.Config.Session.Restart
 		}
+		reason := "recovery_failed"
+		if fault, ok := errors.AsType[*restartFault](failure.cause); ok {
+			reason = fault.reason
+		}
+		if !failure.counted && reason != restartResumeFailedReason && boundary != nil {
+			checkpoint := *boundary
+			checkpoint.Reason = reason
+			if err := m.appendRestartEvent(ctx, meta, restartAttemptEvent, checkpoint, ""); err != nil {
+				return errors.Join(errRestartDeferred, err)
+			}
+			failure.counted = true
+		}
+		if attempt.number < cfg.MaxAttempts {
+			limit, err := m.restartLimitReason(ctx, meta, cfg)
+			if err != nil {
+				return errors.Join(errRestartDeferred, err)
+			}
+			if limit == "" {
+				return &restartRetry{limit: cfg.MaxAttempts, cause: failure.cause}
+			}
+		}
+		failure.refusal = restartAttemptLimitReason + "_" + reason
 	}
-	limit, err := m.restartLimitReason(ctx, meta, cfg)
-	if attempt < cfg.MaxAttempts && limit == "" {
-		return &restartRetry{limit: cfg.MaxAttempts, cause: errors.Join(cause, err)}
+	if err := m.recordRestartRefusal(ctx, meta, boundary, failure.refusal); err != nil {
+		return errors.Join(errRestartDeferred, err)
 	}
-	reason = restartAttemptLimitReason + "_" + reason
-	if err := m.recordRestartRefusal(ctx, meta, boundary, reason); err != nil {
-		return errors.Join(cause, err)
-	}
-	return fmt.Errorf("%w: %s", ErrRestartContinuationSkipped, reason)
+	return fmt.Errorf("%w: %s", ErrRestartContinuationSkipped, failure.refusal)
 }
 
 func (m *Manager) recordRestartStartFailure(ctx context.Context, meta *store.SessionMeta,
