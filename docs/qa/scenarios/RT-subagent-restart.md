@@ -18,6 +18,12 @@ overlaps: RT-subagent-delegate; RT-session-spawn-wake
 
 ## Recover the exact parent turn
 
+1. Delegate a task and let the parent finish its turn. Restart while the subagent still works.
+2. Verify that the parent reopens without a prompt. Confirm that its completed turn does not repeat.
+3. Repeat with an open wake and with a result that arrives after boot.
+4. Verify one wake in the parent transcript. Restart again and check that the wake count stays at one.
+5. Repeat with a parent that the operator stopped, archived or paused. Confirm that the parent stays stopped.
+
 After admitting a subagent wake, let a different parent turn finish before restart. Recovery
 must use the admitted wake's turn to decide delivery. Check the parent history and durable
 child status for exactly one notification even when the wake is outside the newest page.

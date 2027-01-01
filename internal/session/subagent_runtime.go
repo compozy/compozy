@@ -396,7 +396,7 @@ func (r managerSubagentRuntime) QueueWake(
 		return "", err
 	}
 	// The caller records the wake's queue identity before a tracked dispatch can call back.
-	r.m.startTrackedPromptTask(func() { r.m.startNextQueuedInputPrompt(parent.ID) })
+	r.m.startTrackedPromptTask(func() { r.m.dispatchSubagentWake(parent) })
 	return entry.ID, nil
 }
 func (r managerSubagentRuntime) CancelWake(ctx context.Context, wake store.SessionSubagentWake) error {

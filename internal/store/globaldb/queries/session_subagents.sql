@@ -176,6 +176,15 @@ UPDATE session_subagents SET wake_policy = 'always',updated_at = ? WHERE id = ? 
 -- name: ListStaleReservedSubagents :many
 SELECT * FROM session_subagents WHERE origin = 'delegated' AND status = 'queued' AND created_at < ? ORDER BY created_at,id;
 
+-- name: ListWaitingSubagentParents :many
+SELECT parent_session_id FROM session_subagents
+WHERE origin = 'delegated' AND status IN ('queued','running','waiting')
+  AND parent_session_id IN (SELECT value FROM json_each(sqlc.arg(parent_ids)))
+UNION
+SELECT parent_session_id FROM session_subagent_wakes
+WHERE state IN ('open','dispatched')
+  AND parent_session_id IN (SELECT value FROM json_each(sqlc.arg(parent_ids)));
+
 -- name: ListUnfinalizedDelegatedSubagents :many
 SELECT * FROM session_subagents WHERE origin = 'delegated' AND status IN ('queued','running','waiting') ORDER BY created_at,id;
 

@@ -1974,6 +1974,39 @@ func (q *Queries) ListUnfinalizedNativeSubagents(ctx context.Context) ([]Session
 	return items, nil
 }
 
+const listWaitingSubagentParents = `-- name: ListWaitingSubagentParents :many
+SELECT parent_session_id FROM session_subagents
+WHERE origin = 'delegated' AND status IN ('queued','running','waiting')
+  AND parent_session_id IN (SELECT value FROM json_each(?1))
+UNION
+SELECT parent_session_id FROM session_subagent_wakes
+WHERE state IN ('open','dispatched')
+  AND parent_session_id IN (SELECT value FROM json_each(?1))
+`
+
+func (q *Queries) ListWaitingSubagentParents(ctx context.Context, parentIds any) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listWaitingSubagentParents, parentIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var parent_session_id string
+		if err := rows.Scan(&parent_session_id); err != nil {
+			return nil, err
+		}
+		items = append(items, parent_session_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markSubagentFirstPromptAdmitted = `-- name: MarkSubagentFirstPromptAdmitted :execrows
 UPDATE session_subagents SET pending_task = NULL, updated_at = ? WHERE id = ?
 `

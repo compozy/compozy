@@ -16,6 +16,11 @@ last_report: docs/qa/reports/2026-08-24-eng-147-ttl-cleanup.md
 overlaps: RT-session-spawn-wake; RT-session-done-presence
 ---
 
+1. Restart with a live worker whose parent stopped for shutdown. Set `auto_stop_on_parent` to true.
+2. Delay parent recovery across a sweep. Verify that the worker keeps its lease and no parent stop hook runs.
+3. Refuse parent recovery. Verify that the next sweep stops the worker with `parent_stopped`.
+4. Repeat with a TTL that expires during recovery. Verify that the worker stops with `ttl_expired` before recovery ends.
+
 Create a governed child through a structured surface with a short TTL. Walk one child after its
 prompt settles with `done` or `end_turn`, and one while its prompt is still active when the reaper
 deadline passes. Compare list, detail, status, transcript markers, parent wake reason, lease release,

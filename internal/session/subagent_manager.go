@@ -126,6 +126,32 @@ func (m *Manager) publishSubagentLifecycleEdge(ctx context.Context, before, afte
 	}
 }
 
+// Resume calls OnParentResumed, so the delivery task must run outside the parent lock.
+func (m *Manager) dispatchSubagentWake(parent *Info) {
+	if parent.State == StateStopped && parent.StopReason == store.StopShutdown {
+		if m.daemonShuttingDown() || m.restartBoot.paused || m.restartBoot.stopped(parent.UpdatedAt) {
+			return
+		}
+		ctx, cancel := context.WithTimeout(m.fallbackLifecycleContext(), m.restartInputHoldLimit())
+		defer cancel()
+		// The boot pool owns queued wakes until the daemon admits new work.
+		if m.checkNewWorkAdmission(ctx) != nil {
+			return
+		}
+		if filter := m.actRestartFilter.Load(); filter != nil {
+			ctx = filter.WithContext(ctx)
+			if RestartResumeBlocked(ctx, parent.ID) || m.restartAncestorBlocked(ctx, parent.Lineage) {
+				return
+			}
+		}
+		if err := m.ResumeIdleSessionAfterRestart(ctx, parent.ID); err != nil {
+			m.logger.WarnContext(ctx, "session: cannot resume parent for subagent wake",
+				"parent_session_id", parent.ID, "error", err)
+		}
+	}
+	m.startNextQueuedInputPrompt(parent.ID)
+}
+
 // dispatchResumedInputs runs after a resume publishes its completed start, so a wake
 // parked during that start joins the queue before the kick.
 func (m *Manager) dispatchResumedInputs(ctx context.Context, id string) {

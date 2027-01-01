@@ -486,6 +486,25 @@ func (d *memorySubagents) ListStaleReserved(_ context.Context, at time.Time) ([]
 	}
 	return rows, nil
 }
+func (d *memorySubagents) ListWaitingSubagentParents(ctx context.Context, ids []string) ([]string, error) {
+	rows, err := d.ListUnfinalizedDelegated(ctx)
+	if err != nil {
+		return nil, err
+	}
+	wakes, err := d.ListOpenWakes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	waiting := make(map[string]bool)
+	for i := range rows {
+		waiting[rows[i].ParentSessionID] = true
+	}
+	for _, wake := range wakes {
+		waiting[wake.ParentSessionID] = true
+	}
+	return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return !waiting[id] }), nil
+}
+
 func (d *memorySubagents) ListUnfinalizedDelegated(_ context.Context) ([]store.SessionSubagent, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()

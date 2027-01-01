@@ -2323,6 +2323,72 @@ func (h *subagentTestHook) DispatchSubagentSettled(context.Context, *store.Sessi
 // Invariant: boot repairs every interrupted boundary from durable inputs; owner: service recovery (IT-031).
 func TestSubagentRecovery(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct {
+		name                      string
+		paused, blocked, archived bool
+	}{
+		{name: "Should reopen an idle parent for a late result and deliver its wake once"},
+		{name: "Should retain a late wake while automatic recovery is paused", paused: true},
+		{name: "Should retain a late wake while the parent checkout is blocked", blocked: true},
+		{name: "Should leave an archived parent stopped after a late wake", archived: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			h, parent, service := newSubagentRestartParent(t, CauseShutdown)
+			filter := NewCheckpointResumeFilter()
+			if tc.blocked {
+				filter = NewCheckpointResumeFilter(parent.ID)
+			}
+			if tc.paused {
+				h.manager.SetRestartPolicy(h.manager.now(), time.Time{}, true)
+			}
+			if err := h.manager.ResumeInterruptedSessions(ctx, *filter); err != nil {
+				t.Fatal(err)
+			}
+			if _, live := h.manager.Get(parent.ID); live {
+				t.Fatal("boot reopened a parent without work")
+			}
+			row := reserveRestartDelegate(t, h, parent.ID)
+			if _, _, err := h.db.FinalizeSubagent(ctx, store.SubagentFinalize{
+				ID: row.ID, Status: store.SubagentStatusCompleted, Result: new("answer"),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			wake, err := h.db.OpenOrJoinWake(ctx, parent.ID, []string{row.ID}, "late-wake")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.archived {
+				if _, err := h.db.SetSessionArchived(ctx, h.workspaceID, parent.ID, true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for range 2 {
+				if err := service.Recover(ctx); err != nil {
+					t.Fatal(err)
+				}
+				if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := h.db.GetSubagent(ctx, h.workspaceID, row.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, live := h.manager.Get(parent.ID)
+			if tc.paused || tc.blocked || tc.archived {
+				if live || len(h.promptMessages()) != 1 {
+					t.Fatalf("ineligible parent live = %t, prompts = %v", live, h.promptMessages())
+				}
+				return
+			}
+			if !live || got.Delivery != store.SubagentDeliveryDelivered ||
+				got.WakeMessageID == nil || *got.WakeMessageID != wake.WakeMessageID || len(h.promptMessages()) != 2 {
+				t.Fatalf("parent live = %t, result = %+v, prompts = %v", live, got, h.promptMessages())
+			}
+		})
+	}
 	// Invariant: a lost row or failed fact write cannot block unrelated parent wakes or orphan cleanup.
 	for _, failure := range []string{"row removed", "fact write failed", "blocked parent"} {
 		t.Run("Should continue recovery when deleted child facts have "+failure, func(t *testing.T) {
