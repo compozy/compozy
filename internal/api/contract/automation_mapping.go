@@ -69,15 +69,7 @@ func ApplyAutomationJobPatch(current automationpkg.Job, req UpdateJobRequest) (a
 	if req.ClearExpiresAt || req.ExpiresAt != nil {
 		next.ExpiresAt = req.ExpiresAt
 	}
-	if req.DeliveryMode != nil {
-		next.DeliveryMode = *req.DeliveryMode
-	}
-	if req.RequiredReads != nil {
-		next.RequiredReads = *req.RequiredReads
-	}
-	if req.RespectQuietWindow != nil {
-		next.RespectQuietWindow = req.RespectQuietWindow
-	}
+	applyAutomationDeliveryPatch(&next, &req)
 	if req.Name != nil {
 		next.Name = strings.TrimSpace(*req.Name)
 	}
@@ -107,6 +99,18 @@ func ApplyAutomationJobPatch(current automationpkg.Job, req UpdateJobRequest) (a
 		return automationpkg.Job{}, err
 	}
 	return next, nil
+}
+
+func applyAutomationDeliveryPatch(next *automationpkg.Job, req *UpdateJobRequest) {
+	if req.DeliveryMode != nil {
+		next.DeliveryMode = *req.DeliveryMode
+	}
+	if req.RequiredReads != nil {
+		next.RequiredReads = *req.RequiredReads
+	}
+	if req.RespectQuietWindow != nil {
+		next.RespectQuietWindow = req.RespectQuietWindow
+	}
 }
 
 func applyAutomationJobPolicyPatch(next *automationpkg.Job, req *UpdateJobRequest) {
