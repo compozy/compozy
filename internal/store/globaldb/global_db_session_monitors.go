@@ -60,20 +60,22 @@ func (g *SessionMonitorRepo) SaveMonitor(ctx context.Context, record monitor.Rec
 		Reason:             mon.Reason,
 		ExitCode:           exitCode,
 		OwnerBinding:       record.OwnerBinding,
-		TerminalCommand:    record.Terminal.Command,
-		TerminalCwd:        record.Terminal.CWD,
 		AwaitingTurn:       boolInt64(record.AwaitingTurn),
 		OwnerCheckFailedAt: monitorTimestamp(record.OwnerCheckFailedAt),
 		Version:            record.Version,
 		Branch:             mon.Branch,
-		RepoKey:            record.RepoKey,
-		PrCursor:           record.Cursor,
 		FireCount:          int64(mon.FireCount),
 		LastFiredAt:        monitorTimestamp(mon.LastFiredAt),
 		TargetSessionIds:   targetSessionIDs,
 		States:             states,
 		Targets:            targets,
 		TargetScopes:       string(targetScopes),
+	}
+	if record.Terminal != nil {
+		params.TerminalCommand, params.TerminalCwd = record.Terminal.Command, record.Terminal.CWD
+	}
+	if record.PullRequest != nil {
+		params.RepoKey, params.PrCursor = record.PullRequest.RepoKey, record.PullRequest.Cursor
 	}
 	return store.ExecuteWriteOperation(
 		ctx,
@@ -229,14 +231,19 @@ func sessionMonitorRecord(row sqlcgen.SessionMonitor) (monitor.Record, error) {
 	if err := decodeMonitorTargets(row, &mon); err != nil {
 		return monitor.Record{}, err
 	}
-	return monitor.Record{
-		Terminal:     monitor.TerminalContext{Command: row.TerminalCommand, CWD: row.TerminalCwd},
+	record := monitor.Record{
 		AwaitingTurn: row.AwaitingTurn != 0,
 		Monitor:      mon, WorkspaceID: row.WorkspaceID, ProfileID: row.ProfileID,
 		Timeout:      time.Duration(row.TimeoutMs) * time.Millisecond,
 		OwnerBinding: row.OwnerBinding, OwnerCheckFailedAt: checkFailed, Version: row.Version,
-		RepoKey: row.RepoKey, Cursor: row.PrCursor,
-	}, nil
+	}
+	if row.TerminalCommand != "" || row.TerminalCwd != "" {
+		record.Terminal = &monitor.TerminalContext{Command: row.TerminalCommand, CWD: row.TerminalCwd}
+	}
+	if mon.Kind == monitor.KindPullRequest {
+		record.PullRequest = &monitor.PullRequestRecord{RepoKey: row.RepoKey, Cursor: row.PrCursor}
+	}
+	return record, nil
 }
 
 // Older readers decode only an array and would time out an active next-idle

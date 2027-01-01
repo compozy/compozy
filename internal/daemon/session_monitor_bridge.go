@@ -71,13 +71,7 @@ func (w *monitorSessionWaker) WakeSession(ctx context.Context, notification moni
 	// A stopped session is the user's decision; a monitor must not revive it.
 	// A session still starting is transient and retried by the monitor service.
 	if info.State == session.StateStopping || info.State == session.StateStopped {
-		if info.StopCause == session.CauseShutdown || info.StopReason == store.StopShutdown {
-			return monitorpkg.ErrOwnerStopping
-		}
-		if w.draining != nil && w.draining() {
-			return errors.New("daemon: monitor owner is stopping during drain")
-		}
-		return fmt.Errorf("%w: %s is %s", monitorpkg.ErrSessionGone, sessionID, info.State)
+		return w.stoppedOwnerError(sessionID, info)
 	}
 	if notification.Monitor.Kind == monitorpkg.KindSession {
 		var denied bool
@@ -198,7 +192,12 @@ func (o monitorSessionOwners) ReportMonitorInterruption(ctx context.Context, id,
 	if !ok {
 		return errors.New("daemon: session manager cannot record monitor interruptions")
 	}
-	return manager.ReportMonitorInterruption(ctx, id, monitorID, reason)
+	err := manager.ReportMonitorInterruption(ctx, id, monitorID, reason)
+	if errors.Is(err, session.ErrSessionNotFound) || errors.Is(err, store.ErrSessionNotFound) ||
+		errors.Is(err, store.ErrSessionSuperseded) {
+		return monitorpkg.ErrSessionGone
+	}
+	return err
 }
 
 func (o monitorSessionOwners) Binding(ctx context.Context, sessionID string) (string, error) {
@@ -363,4 +362,14 @@ func recoverBootMonitors(ctx context.Context, state *bootState) error {
 		return fmt.Errorf("daemon: recover session monitors: %w", err)
 	}
 	return nil
+}
+
+func (w *monitorSessionWaker) stoppedOwnerError(sessionID string, info *session.Info) error {
+	if info.StopCause == session.CauseShutdown || info.StopReason == store.StopShutdown {
+		return monitorpkg.ErrOwnerStopping
+	}
+	if w.draining != nil && w.draining() {
+		return errors.New("daemon: monitor owner is stopping during drain")
+	}
+	return fmt.Errorf("%w: %s is %s", monitorpkg.ErrSessionGone, sessionID, info.State)
 }

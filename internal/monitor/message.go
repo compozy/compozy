@@ -15,7 +15,7 @@ const maxOutputBytes = 4 << 10
 type TerminalContext struct{ Command, CWD string }
 
 func (s *Spec) SetTerminalContext(command, cwd string) {
-	s.terminal = TerminalContext{
+	s.terminal = &TerminalContext{
 		Command: diagnostics.RedactAndBound(command, 1024),
 		CWD:     diagnostics.RedactAndBound(cwd, 512),
 	}
@@ -23,7 +23,7 @@ func (s *Spec) SetTerminalContext(command, cwd string) {
 
 // Notification is one fired monitor delivered to its owning session.
 type Notification struct {
-	Terminal TerminalContext
+	Terminal *TerminalContext
 	Monitor  Monitor
 	Outcome  Outcome
 	// PullRequest is what a pull_request wake reports; nil for other kinds.
@@ -73,12 +73,10 @@ func (n Notification) render(withOutput bool) string {
 	if mon.TerminalID != "" {
 		lines = append(lines, "<terminal-id>"+mon.TerminalID+"</terminal-id>")
 	}
-	if mon.Kind == KindTerminal && n.Outcome.Reason == ReasonDaemonRestarted {
-		if n.Terminal.Command != "" || n.Terminal.CWD != "" {
-			lines = append(lines, `<terminal untrusted="true" encoding="entities">`,
-				"<command>"+escapeOutput.Replace(n.Terminal.Command)+"</command>",
-				"<cwd>"+escapeOutput.Replace(n.Terminal.CWD)+"</cwd>", "</terminal>")
-		}
+	if mon.Kind == KindTerminal && n.Outcome.Reason == ReasonDaemonRestarted && n.Terminal != nil {
+		lines = append(lines, `<terminal untrusted="true" encoding="entities">`,
+			"<command>"+escapeOutput.Replace(n.Terminal.Command)+"</command>",
+			"<cwd>"+escapeOutput.Replace(n.Terminal.CWD)+"</cwd>", "</terminal>")
 	}
 	if n.PullRequest != nil {
 		lines = append(lines, pullRequestLines(mon, n.PullRequest)...)
@@ -170,7 +168,7 @@ func nextAction(mon Monitor, outcome Outcome) string {
 		return "You can reopen the tab. Check its state before you continue."
 	case outcome.Reason == ReasonDaemonRestarted:
 		return "Check the effects of the command. Start it again only if it is safe to repeat."
-	case outcome.OutputLost:
+	case outcome.OutputLost && mon.ComputerID == "":
 		return "Check the result before you continue. The terminal no longer exists."
 	case mon.Kind == KindSession:
 		return "Read the sessions you need with compozy__session_history, then continue the task that registered " +

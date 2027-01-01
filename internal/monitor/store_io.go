@@ -23,7 +23,7 @@ func (e *entry) recordLocked() Record {
 		record.OwnerCheckFailedAt = new(e.ownerCheckFailedAt)
 	}
 	if e.pullRequest != nil {
-		record.RepoKey, record.Cursor = e.pullRequest.repoKey, e.pullRequest.encode()
+		record.PullRequest = &PullRequestRecord{RepoKey: e.pullRequest.repoKey, Cursor: e.pullRequest.encode()}
 	}
 	return record
 }

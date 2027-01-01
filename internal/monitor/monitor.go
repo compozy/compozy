@@ -136,7 +136,7 @@ var (
 
 // Spec describes one monitor request from an agent session.
 type Spec struct {
-	terminal     TerminalContext
+	terminal     *TerminalContext
 	ComputerID   string
 	WorkspaceID  string
 	ProfileID    string

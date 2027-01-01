@@ -3,7 +3,9 @@ package monitor
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"time"
 )
 
 // CaptureOwners runs before session stop clears the live route.
@@ -32,7 +34,7 @@ func (s *Service) CaptureOwners(ctx context.Context) error {
 			continue
 		}
 		if err != nil {
-			failures = append(failures, err)
+			failures = append(failures, fmt.Errorf("monitor: capture owner %q: %w", id, err))
 			continue
 		}
 		s.mu.Lock()
@@ -49,7 +51,7 @@ func (s *Service) CaptureOwners(ctx context.Context) error {
 			record := s.decideLocked(item)
 			s.mu.Unlock()
 			if err := s.persistDecisionWithin(ctx, item, record, 1); err != nil {
-				failures = append(failures, err)
+				failures = append(failures, fmt.Errorf("monitor: save binding for %q: %w", record.Monitor.ID, err))
 			}
 		}
 	}
@@ -60,26 +62,55 @@ type interruptionReporter interface {
 	ReportMonitorInterruption(context.Context, string, string, string) error
 }
 
-func (s *Service) reportInterruption(ctx context.Context, mon Monitor) {
-	reporter, ok := s.owners.(interruptionReporter)
-	if !ok {
+func (s *Service) reportInterruption(ctx context.Context, item *entry, mon Monitor) {
+	if s.tryInterruption(ctx, item, mon) {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, storeTimeout)
-	defer cancel()
-	if err := reporter.ReportMonitorInterruption(ctx, mon.SessionID, mon.ID, mon.Reason); err != nil {
-		s.logger.Log(
-			ctx,
-			slog.LevelWarn,
-			"monitor.notice_failed",
-			"monitor_id",
-			mon.ID,
-			"session_id",
-			mon.SessionID,
-			"reason",
-			mon.Reason,
-		)
+	s.wg.Go(func() {
+		ticker := time.NewTicker(durableRetryInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-s.ctx.Done():
+				return
+			case <-ticker.C:
+				if s.tryInterruption(s.ctx, item, mon) {
+					return
+				}
+			}
+		}
+	})
+}
+
+func (s *Service) tryInterruption(ctx context.Context, item *entry, mon Monitor) bool {
+	s.mu.Lock()
+	pending := item.noticePending && s.sessions[mon.SessionID][mon.ID] == item
+	s.mu.Unlock()
+	if !pending {
+		return true
 	}
+	var err error
+	if reporter, ok := s.owners.(interruptionReporter); ok {
+		attempt, cancel := context.WithTimeout(ctx, storeTimeout)
+		err = reporter.ReportMonitorInterruption(attempt, mon.SessionID, mon.ID, mon.Reason)
+		cancel()
+	}
+	gone := errors.Is(err, ErrSessionGone)
+	if err != nil && !gone {
+		s.logger.Log(ctx, slog.LevelWarn, "monitor.notice_failed", "monitor_id", mon.ID, "session_id", mon.SessionID)
+		return false
+	}
+	s.mu.Lock()
+	item.noticePending = false
+	if !item.awaitingTurn || (!item.turnEnded && !gone) {
+		s.mu.Unlock()
+		return true
+	}
+	item.awaitingTurn = false
+	record := s.decideLocked(item)
+	s.mu.Unlock()
+	s.writeDecision(item, record, saveRetries)
+	return true
 }
 
 // OwnerTurnEnded releases refused outcomes to normal history retention.
@@ -87,7 +118,9 @@ func (s *Service) OwnerTurnEnded(ctx context.Context, id string) {
 	s.mu.Lock()
 	var released []*entry
 	for _, item := range s.sessions[id] {
-		if item.awaitingTurn {
+		if item.noticePending {
+			item.turnEnded = true
+		} else if item.awaitingTurn {
 			item.awaitingTurn = false
 			released = append(released, item)
 		}

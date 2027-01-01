@@ -23,6 +23,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/procutil"
@@ -656,8 +657,41 @@ func TestUnixPTYHardening(t *testing.T) {
 	})
 }
 
+type stubbornGroup struct{ Proc }
+
+func (stubbornGroup) hangup(grace func() time.Duration) error {
+	time.Sleep(grace())
+	return nil
+}
+
 func TestPipeRunnerContract(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should start grace only after the last signal", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			batch := NewHangupBatch(2)
+			results := make(chan error, 2)
+			signal := func() {
+				kill, finish := batch.Member()
+				defer finish()
+				results <- kill(stubbornGroup{})
+			}
+			go signal()
+			synctest.Wait()
+			time.Sleep(2 * processGroupGrace)
+			last := time.Now()
+			go signal()
+			for range 2 {
+				if err := <-results; err != nil {
+					t.Fatal(err)
+				}
+				if elapsed := time.Since(last); elapsed != processGroupGrace {
+					t.Fatalf("grace after last signal = %s", elapsed)
+				}
+			}
+		})
+	})
 
 	t.Run("Should pass declared secrets and sockets while removing inherited optional targets", func(t *testing.T) {
 		t.Parallel()
@@ -823,7 +857,7 @@ func TestPipeRunnerContract(t *testing.T) {
 			proc := startTestProc(
 				t,
 				ProcSpec{
-					Argv: []string{"sh", "-c", `trap "" HUP TERM; echo ready; sleep 300 & wait`},
+					Argv: []string{"sh", "-c", `trap "" HUP TERM; sleep 300 & echo ready; wait`},
 					Mode: mode,
 					Cols: 80,
 					Rows: 24,
@@ -854,6 +888,15 @@ func TestPipeRunnerContract(t *testing.T) {
 			t.Fatalf("shutdown took %s", elapsed)
 		}
 		for _, proc := range procs {
+			members, complete, err := procutil.ScanProcessGroup(t.Context(), proc.ProcessGroupID())
+			if err != nil || !complete {
+				t.Fatalf("group scan complete=%t error=%v", complete, err)
+			}
+			for i := range members {
+				if !members[i].Zombie {
+					t.Fatalf("group member %d survived shutdown", members[i].PID)
+				}
+			}
 			exit, err := proc.Wait(t.Context())
 			if err != nil || exit.Signal == nil || *exit.Signal != string(SignalKILL) {
 				t.Fatalf("exit=%v error=%v", exit, err)

@@ -10,7 +10,7 @@ import (
 // output is never stored. Version orders writes made without holding the
 // service lock, so a stale write can never overwrite a newer one.
 type Record struct {
-	Terminal     TerminalContext
+	Terminal     *TerminalContext
 	AwaitingTurn bool
 	Monitor      Monitor
 	WorkspaceID  string
@@ -20,10 +20,13 @@ type Record struct {
 	// OwnerCheckFailedAt is when a recovering monitor's owner check first failed transiently; nil
 	// otherwise. It anchors the retry horizon across restarts.
 	OwnerCheckFailedAt *time.Time
-	// RepoKey and Cursor restore a pull_request watch; Cursor is JSON owned by this package.
+	PullRequest        *PullRequestRecord
+	Version            int64
+}
+
+type PullRequestRecord struct {
 	RepoKey string
 	Cursor  string
-	Version int64
 }
 
 // Store persists monitors so they survive a daemon restart.

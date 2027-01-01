@@ -83,16 +83,17 @@ type entry struct {
 	state       Monitor
 	terminalKey string
 	// sessionKey identifies a session monitor's condition; empty for other kinds.
-	sessionKey   string
-	timeout      time.Duration
-	cancel       context.CancelFunc
-	workspaceID  string
-	profileID    string
-	binding      string
-	terminal     TerminalContext
-	awaitingTurn bool
-	pullRequest  *pullRequestWatch
-	version      int64
+	sessionKey  string
+	timeout     time.Duration
+	cancel      context.CancelFunc
+	workspaceID string
+	profileID   string
+	binding     string
+	terminal    *TerminalContext
+	// Retain the outcome until both the notice and the owner turn complete.
+	awaitingTurn, noticePending, turnEnded bool
+	pullRequest                            *pullRequestWatch
+	version                                int64
 	// decided is the version of the latest terminal decision (cancel, fired, undelivered) and saved is
 	// the highest version known durable; the decision is unconfirmed while saved < decided.
 	decided, saved int64

@@ -30,9 +30,10 @@ func Args(args []string) []string {
 		switch {
 		case sensitive:
 			result[i] = Marker
-		case isFlag && inline && IsSensitiveKey(name):
+		case inline && IsSensitiveKey(name):
 			// The whole inline value is secret, even when it holds spaces or commas.
-			result[i] = "--" + name + "=" + Marker
+			key, _, _ := strings.Cut(arg, "=")
+			result[i] = String(key) + "=" + Marker
 		default:
 			result[i] = String(arg)
 		}

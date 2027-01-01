@@ -56,10 +56,19 @@ func (m *Manager) MonitorOwnerBinding(ctx context.Context, id string) (string, e
 func (m *Manager) ReportMonitorInterruption(ctx context.Context, id, monitorID, reason string) error {
 	meta, err := m.readMetaWithContext(ctx, id)
 	if err != nil {
-		return err
+		return fmt.Errorf("session: read owner %q for monitor %q: %w", id, monitorID, err)
 	}
 	checkpoint := store.SessionRestartCheckpoint{TurnID: "turn-" + monitorID, Reason: reason}
-	return m.appendRestartEvent(ctx, &meta, restartSkippedEvent, checkpoint, monitorID+" · interrupted · "+reason)
+	if err := m.appendRestartEvent(
+		ctx,
+		&meta,
+		restartSkippedEvent,
+		checkpoint,
+		monitorID+" · interrupted · "+reason,
+	); err != nil {
+		return fmt.Errorf("session: record interruption for monitor %q in session %q: %w", monitorID, id, err)
+	}
+	return nil
 }
 
 type restartOwnerResume uint8

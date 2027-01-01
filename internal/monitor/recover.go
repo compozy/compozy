@@ -55,9 +55,9 @@ func (s *Service) Recover(ctx context.Context) error {
 		if !item.occupies() {
 			if s.restoreHistory(item) {
 				if record.AwaitingTurn {
-					s.reportInterruption(ctx, record.Monitor)
+					s.reportInterruption(ctx, item, record.Monitor)
 				}
-				restored[item.state.SessionID] = struct{}{}
+				restored[record.Monitor.SessionID] = struct{}{}
 			}
 			continue
 		}
@@ -95,7 +95,7 @@ func (s *Service) entryFromRecord(record Record) (*entry, error) {
 		TargetScopes: mon.TargetScopes,
 	})
 	item := &entry{
-		terminal: record.Terminal, awaitingTurn: record.AwaitingTurn,
+		terminal: record.Terminal, awaitingTurn: record.AwaitingTurn, noticePending: record.AwaitingTurn,
 		state: mon, terminalKey: key, timeout: record.Timeout, workspaceID: record.WorkspaceID,
 		sessionKey: sessionKey(Spec{
 			ComputerID:   mon.ComputerID,
@@ -110,7 +110,11 @@ func (s *Service) entryFromRecord(record Record) (*entry, error) {
 		item.ownerCheckFailedAt = *record.OwnerCheckFailedAt
 	}
 	if mon.Kind == KindPullRequest {
-		watch, err := decodePullRequestWatch(record.RepoKey, record.Cursor)
+		var pr PullRequestRecord
+		if record.PullRequest != nil {
+			pr = *record.PullRequest
+		}
+		watch, err := decodePullRequestWatch(pr.RepoKey, pr.Cursor)
 		item.pullRequest = watch
 		return item, err
 	}
@@ -282,6 +286,7 @@ func (s *Service) closeRecovered(item *entry, status Status, reason string) {
 		}
 	}
 	item.awaitingTurn = status == StatusInterrupted
+	item.noticePending = item.awaitingTurn
 	item.state.Status = status
 	item.state.Reason = reason
 	item.state.FiredAt = s.now()
@@ -293,7 +298,7 @@ func (s *Service) closeRecovered(item *entry, status Status, reason string) {
 	s.mu.Unlock()
 	s.writeDecision(item, record, saveRetries)
 	if record.AwaitingTurn {
-		s.reportInterruption(s.ctx, record.Monitor)
+		s.reportInterruption(s.ctx, item, record.Monitor)
 	}
 }
 
