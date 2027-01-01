@@ -49,6 +49,26 @@ const FONTS = [
   },
 ];
 
+// The data that the app and its SDKs collect. Each type is linked to the user and never used for
+// tracking. The store answers must be equal (store/privacy/app-store-privacy-labels.md).
+const COLLECTED_DATA = [
+  "EmailAddress",
+  "Name",
+  "UserID",
+  "DeviceID",
+  "CoarseLocation",
+  "OtherDataTypes",
+  "PurchaseHistory",
+];
+
+// CocoaPods adds the reasons of each package that has its own manifest. These reasons cover the code
+// without one. The store privacy page names that code.
+const REQUIRED_REASONS = [
+  { api: "UserDefaults", reason: "CA92.1" },
+  { api: "FileTimestamp", reason: "C617.1" },
+  { api: "SystemBootTime", reason: "35F9.1" },
+];
+
 export default ({ config }: ConfigContext): ExpoConfig => {
   const variant = VARIANTS[env.variant] ?? VARIANTS.development;
   const bundleId = `${BUNDLE_ID}${variant.suffix}`;
@@ -77,6 +97,20 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       supportsTablet: false,
       deploymentTarget: "17.4",
       usesAppleSignIn: true,
+      privacyManifests: {
+        NSPrivacyTracking: false,
+        NSPrivacyTrackingDomains: [],
+        NSPrivacyCollectedDataTypes: COLLECTED_DATA.map(type => ({
+          NSPrivacyCollectedDataType: `NSPrivacyCollectedDataType${type}`,
+          NSPrivacyCollectedDataTypeLinked: true,
+          NSPrivacyCollectedDataTypeTracking: false,
+          NSPrivacyCollectedDataTypePurposes: ["NSPrivacyCollectedDataTypePurposeAppFunctionality"],
+        })),
+        NSPrivacyAccessedAPITypes: REQUIRED_REASONS.map(({ api, reason }) => ({
+          NSPrivacyAccessedAPIType: `NSPrivacyAccessedAPICategory${api}`,
+          NSPrivacyAccessedAPITypeReasons: [reason],
+        })),
+      },
       infoPlist: {
         // The operator confirms the export-compliance answer before the first store upload.
         ITSAppUsesNonExemptEncryption: false,

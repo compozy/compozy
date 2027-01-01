@@ -25,6 +25,8 @@ type Reader interface {
 	Session(ctx context.Context, id string) (store.SessionInfo, bool, error)
 	// Interactions returns the unanswered interactions of a session and those that ended at or after since.
 	Interactions(ctx context.Context, sessionID string, since time.Time) ([]store.PendingInteraction, error)
+	// HeldAction reports if an action of the session waits for a decision. The reminder queue sends its alert.
+	HeldAction(ctx context.Context, sessionID string) (bool, error)
 }
 
 // Changes streams the IDs of sessions whose attention committed. The channel closes when the stream ends.
@@ -108,7 +110,21 @@ func (s *StoreSource) sessionEvents(ctx context.Context, id string, from time.Ti
 		) {
 		s.reminderChanged()
 	}
-	return SessionEvents(&info, interactions, from), nil
+	return s.keepHeldAlert(ctx, id, SessionEvents(&info, interactions, from))
+}
+
+// keepHeldAlert drops the finished alert of a session with a held action. The turn ends after it holds the
+// action, and a phone shows one alert for each session. The finished alert would replace the decision.
+func (s *StoreSource) keepHeldAlert(ctx context.Context, id string, events []Event) ([]Event, error) {
+	finished := func(event Event) bool { return event.Kind == KindFinished }
+	if !slices.ContainsFunc(events, finished) {
+		return events, nil
+	}
+	held, err := s.reader.HeldAction(ctx, id)
+	if err != nil || !held {
+		return events, err
+	}
+	return slices.DeleteFunc(events, finished), nil
 }
 
 // SessionEvents projects one session's durable state into the transitions at or after from.

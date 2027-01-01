@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import { Container } from "@cloudflare/containers";
+import { APP_LINKS_HOST, appLinks } from "./app-links";
 import {
   type EdgePolicy,
   MAINTENANCE_HEADER,
@@ -151,6 +152,10 @@ function secure(response: Response): Response {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    // Maintenance of the cloud must not stop these files. Installed apps read them for sign-in.
+    if (url.hostname === APP_LINKS_HOST && url.protocol === "https:") {
+      return secure(appLinks(request, url));
+    }
     const refusal = await refuseRequest(request, url, env);
     if (refusal) return secure(refusal);
     const cache = publicRead(request, url)

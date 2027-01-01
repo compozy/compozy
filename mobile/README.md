@@ -100,7 +100,7 @@ The native splash and the first frame of the welcome screen are equal: the symbo
 | `src/platform/`      | The data source over the native bridge and Compozy Cloud.           |
 | `modules/`           | `compozy-bridge`, the native module that holds every credential.    |
 | `src/gallery/`       | Frames and controls that only the gallery uses.                     |
-| `store/`             | App Store and Google Play text, answers, and release steps.         |
+| `store/`             | App Store and Google Play text, answers, and submission checks.     |
 
 ## Builds
 
@@ -123,7 +123,9 @@ A build without its RevenueCat key shows "Can't load plans. Try again." on the p
 
 Git ignores the generated messages of `packages/i18n`. An EAS build makes them in its `eas-build-post-install` hook, before it bundles the app.
 
-The **Mobile native** workflow bundles the app and compiles the Swift and Kotlin code of each pull request, without a signature.
+The **Mobile native** workflow bundles the app and compiles the Swift and Kotlin code of each pull request, without a signature. It also checks the privacy manifest of the iOS app ([declarations](store/privacy/app-store-privacy-labels.md#privacy-manifest)).
+
+The **Mobile release** workflow makes the store builds from a commit of `main` and sends them to TestFlight or to internal testing. Use it for each store build. Do not run `eas submit` from a computer.
 
 Remote updates are off in every variant (`updates.enabled` in `app.config.ts`). The app runs only the JavaScript of its build, so each fix needs a new store build. Do not run `eas update`: no build reads its result. To turn updates on again, first add a code signature of our own (`updates.codeSigningCertificate`).
 
@@ -142,7 +144,7 @@ A link from outside the app never selects a screen by its path (`src/app/+native
 
 To add a link, read it in a service of `src/platform/` and check each field. Never show its text.
 
-`store/README.md` holds the store submission steps.
+The [phone app release runbook](../docs/runbooks/mobile-release.md) holds the release steps. `store/README.md` holds the store text, the answers, and the checks before a submission.
 
 ## Store compatibility
 

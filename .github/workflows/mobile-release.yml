@@ -1,0 +1,224 @@
+name: Mobile release
+
+# Builds the phone app from one exact commit of main and sends the build to testers: TestFlight on
+# iOS, and the internal testing track on Google Play. No step of this workflow can publish the app.
+# A person moves the same build to production in the store.
+#
+# docs/runbooks/mobile-release.md holds the setup, the steps, and the recovery.
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full SHA of the commit on main to release (40 characters)
+        required: true
+        type: string
+      platform:
+        description: Store platform
+        required: true
+        type: choice
+        options:
+          - ios
+          - android
+      build_id:
+        description: ID of a finished EAS build of this commit. Leave empty to make a new build
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  EAS_CLI_VERSION: "28.5.0"
+  EXPO_NO_TELEMETRY: "1"
+
+jobs:
+  request:
+    name: Check the request
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the inputs and the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ inputs.commit }}
+          BUILD_ID: ${{ inputs.build_id }}
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "::error::Start this workflow from main. Use the commit input to select the code."
+            exit 1
+          fi
+          if [[ ! "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::The commit input must be a full SHA of 40 lowercase characters, not a branch or a tag."
+            exit 1
+          fi
+          if [[ -n "$BUILD_ID" && ! "$BUILD_ID" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]; then
+            echo "::error::The build_id input must be the UUID of an EAS build."
+            exit 1
+          fi
+          # Main is ahead of each commit that it contains.
+          relation=$(gh api "repos/$GITHUB_REPOSITORY/compare/$COMMIT...main" --jq .status)
+          if [[ "$relation" != ahead && "$relation" != identical ]]; then
+            echo "::error::Commit $COMMIT is not on main."
+            exit 1
+          fi
+
+  release:
+    name: Release to ${{ inputs.platform == 'ios' && 'TestFlight' || 'Google Play internal testing' }}
+    needs: request
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    environment: mobile-release
+    concurrency:
+      group: mobile-release-${{ inputs.platform }}
+      cancel-in-progress: false
+      queue: max
+    env:
+      COMMIT: ${{ inputs.commit }}
+      PLATFORM: ${{ inputs.platform }}
+      COMPOZY_EAS_PROJECT_ID: ${{ vars.COMPOZY_EAS_PROJECT_ID }}
+      COMPOZY_APPLE_TEAM_ID: ${{ vars.COMPOZY_APPLE_TEAM_ID }}
+    steps:
+      - name: Check the secrets and variables
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          MOBILE_GOOGLE_SERVICES_JSON: ${{ secrets.MOBILE_GOOGLE_SERVICES_JSON }}
+        run: |
+          secrets=(EXPO_TOKEN)
+          if [[ "$PLATFORM" == android ]]; then secrets+=(MOBILE_GOOGLE_SERVICES_JSON); fi
+          missing=0
+          for name in "${secrets[@]}"; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Secret $name is not set in the mobile-release environment."
+              missing=1
+            fi
+          done
+          for name in COMPOZY_EAS_PROJECT_ID COMPOZY_APPLE_TEAM_ID; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Variable $name is not set in the mobile-release environment."
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+
+      - name: Check that the submit profile stops at the testers
+        working-directory: mobile
+        run: |
+          if [[ "$(git rev-parse HEAD)" != "$COMMIT" ]]; then
+            echo "::error::The checkout is not at commit $COMMIT."
+            exit 1
+          fi
+          # An upload to App Store Connect goes to TestFlight only. Google Play takes the track from
+          # the profile, and can also send the other changes of the app for review.
+          if ! jq -e '.submit.production.android
+            | .track == "internal" and .changesNotSentForReview == true' eas.json >/dev/null; then
+            echo "::error::mobile/eas.json of this commit must use the internal track and set changesNotSentForReview to true."
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+
+      - name: Setup Bun
+        uses: ./.github/actions/setup-bun
+
+      # The file is part of the native fingerprint. Without it, the Android build stops with
+      # "Runtime version mismatch".
+      - name: Write the Firebase configuration
+        if: inputs.platform == 'android' && inputs.build_id == ''
+        env:
+          MOBILE_GOOGLE_SERVICES_JSON: ${{ secrets.MOBILE_GOOGLE_SERVICES_JSON }}
+        run: |
+          umask 077
+          file="$RUNNER_TEMP/google-services.json"
+          printf '%s' "$MOBILE_GOOGLE_SERVICES_JSON" > "$file"
+          if ! jq -e 'any(.client[]; .client_info.android_client_info.package_name == "com.compozy.app")' \
+            "$file" >/dev/null 2>&1; then
+            echo "::error::Secret MOBILE_GOOGLE_SERVICES_JSON is not a google-services.json with com.compozy.app."
+            exit 1
+          fi
+          echo "GOOGLE_SERVICES_JSON=$file" >> "$GITHUB_ENV"
+
+      - name: Start the store build
+        id: build
+        working-directory: mobile
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          BUILD_ID: ${{ inputs.build_id }}
+        run: |
+          if [[ -z "$BUILD_ID" ]]; then
+            BUILD_ID=$(bunx "eas-cli@$EAS_CLI_VERSION" build --platform "$PLATFORM" --profile production \
+              --non-interactive --freeze-credentials --no-wait --json | jq -er '.[0].id')
+          fi
+          echo "id=$BUILD_ID" >> "$GITHUB_OUTPUT"
+          echo "EAS build: $BUILD_ID"
+
+      - name: Wait for the build and check it
+        working-directory: mobile
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          BUILD_ID: ${{ steps.build.outputs.id }}
+        run: |
+          build="$RUNNER_TEMP/build.json"
+          status=""
+          deadline=$((SECONDS + 150 * 60))
+          while ((SECONDS < deadline)); do
+            # A failed read does not stop the run. The next read tries again.
+            if bunx "eas-cli@$EAS_CLI_VERSION" build:view "$BUILD_ID" --json > "$build" 2> "$RUNNER_TEMP/view.log"; then
+              status=$(jq -r .status "$build")
+            fi
+            case "$status" in
+              FINISHED | ERRORED | CANCELED) break ;;
+            esac
+            sleep 60
+          done
+          if [[ "$status" != FINISHED ]]; then
+            tail -n 20 "$RUNNER_TEMP/view.log"
+            echo "::error::EAS build $BUILD_ID did not finish. Last status: ${status:-unknown}."
+            exit 1
+          fi
+          if ! jq -e --arg commit "$COMMIT" --arg platform "${PLATFORM^^}" '
+            .gitCommitHash == $commit and .platform == $platform and .buildProfile == "production"
+            and .distribution == "STORE" and .appIdentifier == "com.compozy.app"' "$build" >/dev/null; then
+            echo "::error::EAS build $BUILD_ID is not a $PLATFORM store build of commit $COMMIT."
+            exit 1
+          fi
+          {
+            echo "## Phone app, $PLATFORM"
+            echo
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Commit | \`$COMMIT\` |"
+            jq -r '"| Version | \(.appVersion) |", "| Build number | \(.appBuildVersion) |"' "$build"
+            echo "| EAS build | \`$BUILD_ID\` |"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Send the build to the testers
+        working-directory: mobile
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          BUILD_ID: ${{ steps.build.outputs.id }}
+        run: |
+          args=(submit --platform "$PLATFORM" --profile production --id "$BUILD_ID" --non-interactive --wait)
+          destination="Google Play internal testing"
+          if [[ "$PLATFORM" == ios ]]; then
+            # The TestFlight group exists. The command must not make another one.
+            args+=(--no-auto-testflight-setup)
+            destination=TestFlight
+          fi
+          if ! bunx "eas-cli@$EAS_CLI_VERSION" "${args[@]}"; then
+            echo "The submission to $destination failed. Start the workflow again with this EAS build as \`build_id\`." \
+              >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "Sent to $destination. A person moves this build to production in the store." >> "$GITHUB_STEP_SUMMARY"
