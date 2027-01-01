@@ -48,6 +48,7 @@ import (
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/service"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/sessionprocess"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
@@ -702,6 +703,13 @@ func restartLabFixture(t *testing.T, root string) {
 	fixture := acpmock.Fixture{Version: acpmock.FixtureVersion, Agents: []acpmock.AgentFixture{{
 		Name: "restart-lab", Provider: acpmock.ProviderName, Permissions: "approve-all",
 		Turns: []acpmock.TurnFixture{
+			{Name: "open-terminal", Match: acpmock.TurnMatch{UserText: "open a background terminal"},
+				Steps: []acpmock.Step{
+					{Kind: acpmock.StepKindCommand, Command: "cat", LeaveRunning: true},
+					{Kind: acpmock.StepKindAssistant, Text: "Terminal started."},
+				}},
+			{Name: "inspect", Match: acpmock.TurnMatch{UserTextContains: "inspect restart changes"},
+				Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "Inspected."}}},
 			{Name: "idle", Match: acpmock.TurnMatch{UserText: "idle restart lab work"},
 				Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "Partial work preserved."}}},
 			{Name: "in-flight", Match: acpmock.TurnMatch{UserText: "restart lab work"}, Steps: []acpmock.Step{
@@ -823,6 +831,16 @@ func stopRestartLabDaemon(t *testing.T, process *restartLabProcess) {
 
 func bootRestartLabDaemon(t *testing.T, root, driver string, gate *restartLabTerminalGate) *Daemon {
 	t.Helper()
+	return bootRestartLabWithPolicy(t, root, driver, gate, true)
+}
+
+func bootRestartLabWithPolicy(
+	t *testing.T,
+	root, driver string,
+	gate *restartLabTerminalGate,
+	autoContinue bool,
+) *Daemon {
+	t.Helper()
 	home, err := compozyconfig.ResolveHomePathsFrom(filepath.Join(root, "runtime"))
 	if err != nil {
 		t.Fatal(err)
@@ -843,6 +861,7 @@ func bootRestartLabDaemon(t *testing.T, root, driver string, gate *restartLabTer
 		PermissionMode: compozyconfig.PermissionModeApproveAll,
 		Mutate: func(cfg *compozyconfig.Config) {
 			cfg.UserScope.WorkDir = root
+			cfg.Session.Restart.AutoContinue = autoContinue
 			cfg.Daemon.ShutdownGrace = time.Millisecond
 			cfg.Session.Stop.CooperativeGrace = 100 * time.Millisecond
 			cfg.Automation.Enabled = false
@@ -858,6 +877,16 @@ func bootRestartLabDaemon(t *testing.T, root, driver string, gate *restartLabTer
 	d, err := New(WithHomePaths(home), WithConfig(&cfg), WithLogger(discardLogger()))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if stage := os.Getenv("COMPOZY_TEST_NOTE_KILL"); stage != "" {
+		factory := d.newSessionManager
+		d.newSessionManager = func(ctx context.Context, deps SessionManagerDeps) (SessionManager, error) {
+			deps.SessionInputQueue = &restartNoteCrashGate{
+				GlobalDB: deps.SessionInputQueue.(*globaldb.GlobalDB),
+				stage:    stage,
+			}
+			return factory(ctx, deps)
+		}
 	}
 	var releaseUpgrade chan struct{}
 	if phase := os.Getenv("COMPOZY_RESTART_PHASE"); phase == "claim" || phase == "replace" || phase == "upgrade" {
@@ -3281,4 +3310,258 @@ func TestScheduledSwapExecutorLoss(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDaemonRestartNote(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("requires Unix process attribution")
+	}
+	if path := os.Getenv("COMPOZY_TEST_NOTE_LISTENER"); path != "" {
+		listener, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := listener.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		if err := os.WriteFile(path, []byte(listener.Addr().String()), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-t.Context().Done():
+		case <-time.After(time.Minute):
+		}
+		return
+	}
+	driver := acpmock.RequireDriver(t)
+	if root := os.Getenv("COMPOZY_TEST_NOTE_CRASH_ROOT"); root != "" {
+		d := bootRestartLabDaemon(t, root, driver, nil)
+		active := createRestartNoteOwner(t, d, root)
+		if err := d.sessions.(*session.Manager).RecordCanceledPermission(
+			t.Context(),
+			active.ID,
+			"permission-1",
+		); err != nil {
+			t.Fatal(err)
+		}
+		runRestartNotePrompt(t, d, active.ID, "inspect restart changes")
+		t.Fatal("the daemon did not stop at the requested boundary")
+	}
+	t.Run("Should keep an idle session idle and report a detached listener once (IT-020, IT-021)", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		restartLabFixture(t, root)
+		first := bootRestartLabDaemon(t, root, driver, nil)
+		active := createRestartNoteOwner(t, first, root)
+		ctx := t.Context()
+		// ACP opens the terminal with the actual run identity. The owner is idle at shutdown.
+		runRestartNotePrompt(t, first, active.ID, "open a background terminal")
+		manager := first.sessions.(*session.Manager)
+		if _, err := manager.SessionPresence(ctx, active.ID, "", true); err != nil {
+			t.Fatal(err)
+		}
+		terminals, err := first.terminals.List(ctx, active.WorkspaceID, store.ReadScope{ProfileID: active.ProfileID})
+		if err != nil || len(terminals) != 1 || terminals[0].Exit != nil || terminals[0].Ended != nil {
+			t.Fatalf("expected one running terminal, got %d, %v", len(terminals), err)
+		}
+		id := string(terminals[0].ID)
+		pid, port := startRestartNoteListener(t, first, active, id)
+		if err := first.Shutdown(ctx); err != nil {
+			t.Fatal(err)
+		}
+		next := bootRestartLabDaemon(t, root, driver, nil)
+		info, err := next.sessions.Status(ctx, active.ID)
+		if err != nil || info.State != session.StateStopped || session.BadgeForInfo(info) != session.BadgeIdle {
+			t.Fatalf("idle session after boot = %+v, %v", info, err)
+		}
+		_, err = next.sessions.Resume(ctx, active.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			runRestartNotePrompt(t, next, active.ID, "inspect restart changes")
+		}
+		records, err := acpmock.ReadDiagnostics(filepath.Join(root, "runtime", "logs", "acpmock", "restart-lab.jsonl"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var prompts []string
+		for _, r := range records {
+			if r.TurnName != "" && r.TurnName != "open-terminal" {
+				prompts = append(prompts, r.Prompt)
+			}
+		}
+		const header = "[COMPOZY RESTART NOTE - NOT USER INPUT]"
+		if len(prompts) != 2 || strings.Count(prompts[0], header) != 1 || strings.Contains(prompts[1], header) {
+			t.Fatalf("wanted one note on the first of two prompts, got %d prompts", len(prompts))
+		}
+		for _, want := range []string{"Terminal " + id + " ended", fmt.Sprintf("Process %d is still alive", pid), "port " + port} {
+			if !strings.Contains(prompts[0], want) {
+				t.Errorf("first prompt lacks %q", want)
+			}
+		}
+		if _, err := procutil.InspectProcess(pid); err != nil {
+			t.Fatalf("listener did not survive: %v", err)
+		}
+	})
+	for _, tc := range []struct{ stage, want string }{{"attached", "pending"}, {"completed", "delivered"}} {
+		t.Run("Should reconcile an attached note after SIGKILL at "+tc.stage+" (IT-022)", func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			restartLabFixture(t, root)
+			binary, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, binary, "-test.run=^TestDaemonRestartNote$")
+			cmd.Env = append(os.Environ(), "COMPOZY_TEST_NOTE_CRASH_ROOT="+root, "COMPOZY_TEST_NOTE_KILL="+tc.stage,
+				"COMPOZY_TEST_ACPMOCK_DRIVER_BIN="+driver, "HOME="+root, "COMPOZY_HOME="+filepath.Join(root, "runtime"))
+			var log bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &log, &log
+			cmd.WaitDelay = 2 * time.Second
+			if err := cmd.Run(); err == nil || ctx.Err() != nil || cmd.ProcessState == nil ||
+				cmd.ProcessState.ExitCode() != -1 {
+				t.Fatalf("daemon crash = %v, %s", err, log.String())
+			}
+			d := bootRestartLabWithPolicy(t, root, driver, nil, false)
+			var got string
+			if err := d.registry.(*globaldb.GlobalDB).DB().QueryRowContext(t.Context(),
+				"SELECT state FROM session_restart_notes WHERE session_id = 'sess-restart-note' AND items_json LIKE '%permission-1%'").
+				Scan(&got); err != nil || got != tc.want {
+				t.Fatalf("note after SIGKILL = %q, %v, want %q", got, err, tc.want)
+			}
+		})
+	}
+}
+
+func createRestartNoteOwner(t *testing.T, d *Daemon, root string) *session.Session {
+	t.Helper()
+	ws := resolveDaemonWorkspace(t, d.workspaceResolver, filepath.Join(root, "project"))
+	active, err := d.sessions.Create(t.Context(), &session.CreateOpts{
+		Workspace:        ws.ID,
+		AgentName:        "restart-lab",
+		Type:             session.SessionTypeUser,
+		DesiredSessionID: "sess-restart-note",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return active
+}
+
+func runRestartNotePrompt(t *testing.T, d *Daemon, id, message string) {
+	t.Helper()
+	stream, err := d.sessions.Prompt(t.Context(), id, message)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for event := range stream {
+		if event.Type == acp.EventTypeError || event.ToolError() {
+			t.Fatalf("restart prompt: %s %s", event.Error, event.ToolErrorDetail())
+		}
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := d.sessions.(*session.Manager).WaitForPromptDrains(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type restartNoteCrashGate struct {
+	*globaldb.GlobalDB
+	stage string
+}
+
+func (g *restartNoteCrashGate) AttachRestartNotes(ctx context.Context, turn store.RestartNoteTurn) ([]string, error) {
+	notes, err := g.GlobalDB.AttachRestartNotes(ctx, turn)
+	if err == nil && len(notes) > 0 && g.stage == "attached" {
+		return nil, killRestartNoteLab()
+	}
+	return notes, err
+}
+
+func (g *restartNoteCrashGate) SettleRestartNotes(
+	ctx context.Context,
+	turn store.RestartNoteTurn,
+	completed bool,
+) error {
+	if completed && g.stage == "completed" {
+		return killRestartNoteLab()
+	}
+	return g.GlobalDB.SettleRestartNotes(ctx, turn, completed)
+}
+
+func killRestartNoteLab() error {
+	process, err := os.FindProcess(os.Getpid())
+	if err != nil {
+		return err
+	}
+	return process.Kill()
+}
+
+func startRestartNoteListener(t *testing.T, d *Daemon, active *session.Session, terminalID string) (int, string) {
+	t.Helper()
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "listener")
+	cmd := exec.CommandContext(context.WithoutCancel(t.Context()), binary, "-test.run=^TestDaemonRestartNote$")
+	cmd.Env = append(os.Environ(), "COMPOZY_TEST_NOTE_LISTENER="+path, "COMPOZY_SESSION_ID="+active.ID,
+		"COMPOZY_HOME="+d.homePaths.HomeDir, "COMPOZY_PROFILE_ID="+active.ProfileID,
+		"COMPOZY_WORKSPACE_ID="+active.WorkspaceID, "COMPOZY_TERMINAL_RUN="+terminalID+":1")
+	procutil.ConfigureCommandSession(cmd)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			t.Error(err)
+		}
+		if err := cmd.Wait(); err != nil {
+			if _, ok := errors.AsType[*exec.ExitError](err); !ok {
+				t.Error(err)
+			}
+		}
+	})
+	var port string
+	testutil.Eventually(t, "detached listener", 5*time.Second, func() bool {
+		addr, readErr := os.ReadFile(path)
+		if readErr != nil {
+			return false
+		}
+		_, value, splitErr := net.SplitHostPort(string(addr))
+		port = value
+		return splitErr == nil && port != ""
+	})
+	p := restartLabProcessIdentity(t, cmd.Process.Pid)
+	if p.PGID != p.PID {
+		t.Fatal("the listener did not leave the process group")
+	}
+	obs := sessionprocess.Observation{
+		PID:         p.PID,
+		StartedAt:   p.StartedAt,
+		KernelToken: p.KernelToken,
+		TerminalID:  terminalID,
+		TerminalRun: 1,
+		PGID:        p.PGID,
+		FirstSeen:   p.StartedAt,
+		Attribution: "lineage",
+		Owner: sessionprocess.Owner{
+			SessionID: active.ID, ProfileID: active.ProfileID, WorkspaceID: active.WorkspaceID,
+		},
+	}
+	if err := d.registry.(*globaldb.GlobalDB).SaveProcessObservations(
+		t.Context(),
+		[]sessionprocess.Observation{obs},
+		nil,
+	); err != nil {
+		t.Fatal(err)
+	}
+	return p.PID, port
 }

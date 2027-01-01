@@ -151,7 +151,7 @@ func restartBlockingQuestion(interactions []store.PendingInteraction, turnID str
 	for i := range interactions {
 		p := &interactions[i]
 		if p.Kind == store.PendingInteractionKindClarify && p.Payload.Mode != toolspkg.ClarifyModeNonblocking &&
-			(p.TurnID == "" || p.TurnID == turnID) {
+			(p.TurnID == "" || p.TurnID == turnID || p.TurnID == "clarify:"+p.ProviderRequestID) {
 			return p.InteractionID
 		}
 	}
@@ -164,12 +164,12 @@ func (m *Manager) HasPendingRestart(ctx context.Context, id string) (bool, error
 	if err != nil {
 		return false, err
 	}
-	_, pending, err := m.pendingRestartCheckpoint(ctx, &meta)
+	_, pending, err := m.unsettledRestartCheckpoint(ctx, &meta)
 	return pending, err
 }
 
-// RestartInterruptionSettled reports whether the stored events hold no interruption that waits for
-// recovery. It reads no metadata, so the answer stays true while the session files do not change.
+// RestartInterruptionSettled reports whether boot can skip recovery of this turn.
+// Queue recovery owns a committed claim until dispatch or cancellation.
 func (m *Manager) RestartInterruptionSettled(ctx context.Context, id string) (bool, error) {
 	rows, err := m.Events(ctx, id, store.EventQuery{Type: restartInterruptedEvent, Limit: 1,
 		Archive: store.EventArchiveUnarchived})
@@ -179,13 +179,7 @@ func (m *Manager) RestartInterruptionSettled(ctx context.Context, id string) (bo
 	if len(rows) == 0 {
 		return true, nil
 	}
-	for _, eventType := range []string{restartResumedEvent, restartSkippedEvent} {
-		settled, err := m.restartEventExists(ctx, id, rows[0].TurnID, eventType)
-		if err != nil || settled {
-			return settled, err
-		}
-	}
-	return false, nil
+	return m.restartOutcomeRecorded(ctx, id, rows[0].TurnID)
 }
 
 // A release without a ledger only has the last durable activity of this turn.
