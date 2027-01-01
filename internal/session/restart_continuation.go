@@ -160,7 +160,7 @@ func (m *Manager) requireSettledRestartTurn(ctx context.Context, meta *store.Ses
 	if m.restartBoot.stopped(meta.CreatedAt) && sessionMetaStopReason(meta) == store.StopShutdown {
 		stops, err := m.Events(ctx, meta.ID, store.EventQuery{Type: EventTypeSessionStopped, Limit: 1})
 		if err != nil {
-			return err
+			return fmt.Errorf("session: read latest stop event for %q: %w", meta.ID, err)
 		}
 		if len(stops) > 0 && m.restartBoot.stopped(stops[0].Timestamp) {
 			return ErrMonitorOwnerStopped
