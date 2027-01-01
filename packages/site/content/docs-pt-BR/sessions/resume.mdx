@@ -23,11 +23,11 @@ O turno interrompido recebe uma única instrução persistente de continuação.
 
 No app web e no celular, uma sessão interrompida mostra um destes estados:
 
-| Estado           | Significado                                                                       |
-| ---------------- | --------------------------------------------------------------------------------- |
-| **Ociosa**       | O último turno terminou antes da reinicialização. A sessão espera uma mensagem.   |
-| **Continuando**       | O daemon colocou a continuação na fila, e o agente executa o turno em seguida.    |
-| **Interrompida**        | O turno não continuou. A sessão mostra o motivo e precisa da sua ação.            |
+| Estado           | Significado                                                                     |
+| ---------------- | ------------------------------------------------------------------------------- |
+| **Ociosa**       | O último turno terminou antes da reinicialização. A sessão espera uma mensagem. |
+| **Continuando**  | O daemon colocou a continuação na fila, e o agente executa o turno em seguida.  |
+| **Interrompida** | O turno não continuou. A sessão mostra o motivo e precisa da sua ação.          |
 
 No app web, a conversa tem uma linha para cada turno interrompido. Se o turno não continuou, a linha informa o motivo. Ela também mostra **Continuar** quando o daemon pode continuar o turno. Sem **Continuar**, siga a orientação do motivo ou envie uma mensagem. Uma mensagem nova substitui o turno interrompido. Para manter a sessão sem mais trabalho, marque-a como vista. A sessão passa a mostrar **Ociosa**, e a conversa mantém **Continuar**.
 
