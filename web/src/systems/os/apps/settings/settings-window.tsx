@@ -103,6 +103,10 @@ const SECTION_LOADERS = {
     import("@/routes/_app/settings/-computers-settings-page").then(m => ({
       default: m.ComputersSettingsPage,
     })),
+  "desktop-apps": () =>
+    import("@/routes/_app/settings/-desktop-apps-settings-page").then(m => ({
+      default: m.DesktopAppsSettingsPage,
+    })),
   account: () =>
     import("@/routes/_app/settings/-account-settings-page").then(m => ({
       default: m.AccountSettingsPage,

@@ -29,6 +29,8 @@ import { primarySessionFixture } from "../../mocks/fixtures";
 import { filesKeys } from "@/systems/files";
 
 import { credentialKeysFor } from "@/systems/credentials/lib/query-keys";
+import { nativeAppKeys } from "@/systems/native-apps/lib/query-keys";
+import { NATIVE_APP_STATUS_WAKE_MS } from "@/systems/native-apps/lib/status-reconciler";
 
 import { sessionKeys } from "../../lib/query-keys";
 import { sessionCatalogAllPagesOptions } from "../../lib/session-catalog-all-pages";
@@ -536,6 +538,41 @@ describe("useSessionCatalogStreams", () => {
       source!.emit("session_catalog_changed", change);
     });
     await settle(CREDENTIAL_REQUESTS_WAKE_MS);
+    expect(read).toHaveBeenCalledTimes(2);
+
+    unmount();
+    client.clear();
+  });
+
+  // The daemon reports a start, a wait and an end of the desktop activity as a change of its session.
+  // The status asks the desktop app for its list, so the frequent progress events must not read it.
+  it("Should reread the desktop activity for a change of a session, and not for its progress", async () => {
+    vi.useFakeTimers();
+    const client = createQueryClient();
+    const read = vi.fn().mockResolvedValue({ enabled: true });
+    let source: FakeCatalogEventSource | undefined;
+    const factory = (url: string) => (source = new FakeCatalogEventSource(url));
+    const { unmount } = renderHook(
+      () => {
+        useSessionCatalogStreams({ eventSourceFactory: factory });
+        useQuery({ queryKey: nativeAppKeys.status("default"), queryFn: read, staleTime: Infinity });
+      },
+      { wrapper: wrapper(client) }
+    );
+    const settle = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+    await settle(1);
+    expect(read).toHaveBeenCalledTimes(1);
+
+    const change = { kind: "upserted", workspace_id: WORKSPACE_ID, session_id: SESSION_ID };
+    act(() => source!.emit("session_catalog_changed", { ...change, activity_only: true }));
+    await settle(NATIVE_APP_STATUS_WAKE_MS);
+    expect(read).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      source!.emit("session_catalog_changed", change);
+      source!.emit("session_catalog_changed", change);
+    });
+    await settle(NATIVE_APP_STATUS_WAKE_MS);
     expect(read).toHaveBeenCalledTimes(2);
 
     unmount();

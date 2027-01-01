@@ -27,6 +27,8 @@
     "settings_nav_automation_keywords": "always-on agents monthly limit delivery check routines jobs triggers scheduler engine timezone cron",
     "settings_nav_computers": "Computers",
     "settings_nav_computers_keywords": "computers remote access ssh hosted route devices run on agents link unlink approval gateway",
+    "settings_nav_desktop_apps": "Desktop apps",
+    "settings_nav_desktop_apps_keywords": "desktop apps computer use native apps mac macos accessibility screen recording input monitoring permissions stop agents control",
     "settings_nav_account": "Account",
     "settings_nav_account_keywords": "account sign in profile plan pro free devices trusted admin approvals sign out",
     "settings_nav_shortcuts": "Shortcuts",
