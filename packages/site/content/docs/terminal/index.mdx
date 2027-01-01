@@ -62,6 +62,8 @@ Ctrl+Alt+T on Linux and Windows. If your Linux desktop uses Ctrl+Alt+T, change t
 
 After a restart, the list keeps the terminals that ended in a separate section. They do not count as open.
 The menu of each row can run the command again, open its saved output, or remove it from the list.
+A row at the end of the conversation names the terminals of the session that ended. It stays until they run again
+or you close them. The agent learns about them with your next message.
 
 To give a terminal to a session from the CLI, use `compozy terminal open --session <session-id>`.
 `compozy terminal list` shows the session and the program of each terminal.

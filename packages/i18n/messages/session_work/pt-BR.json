@@ -209,5 +209,17 @@
     "session_work_terminal_ended_list": "Terminais encerrados",
     "session_work_terminal_show_more": "Mostrar mais {count}",
     "session_work_terminal_show_fewer": "Mostrar menos",
-    "session_work_terminal_remove_failed": "Não foi possível remover o terminal"
+    "session_work_terminal_remove_failed": "Não foi possível remover o terminal",
+    "session_work_terminal_cut": "{name} não terminou",
+    "session_work_terminal_shell_ended": "{name} foi encerrado",
+    "session_work_terminal_ended_many": "{count} terminais foram encerrados",
+    "session_work_terminal_cut_by_restart": "A reinicialização encerrou o terminal {when}.",
+    "session_work_terminal_ended_by_restart_many": "A reinicialização encerrou os terminais {when}: {names}.",
+    "session_work_terminal_cut_by_crash": "O terminal foi encerrado com o CompozyOS {when}.",
+    "session_work_terminal_ended_by_crash_many": "Os terminais foram encerrados com o CompozyOS {when}: {names}.",
+    "session_work_terminal_ended_by_restarts": "Reinicializações encerraram os terminais: {names}.",
+    "session_work_terminal_more_names": "mais {count}",
+    "session_work_terminal_agent_knows_next": "O agente saberá disso na sua próxima mensagem.",
+    "session_work_terminal_open_output": "Abrir saída",
+    "session_work_terminal_show_all": "Mostrar terminais"
 }

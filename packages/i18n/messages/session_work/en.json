@@ -209,5 +209,17 @@
     "session_work_terminal_ended_list": "Ended terminals",
     "session_work_terminal_show_more": "Show {count} more",
     "session_work_terminal_show_fewer": "Show fewer",
-    "session_work_terminal_remove_failed": "Could not remove the terminal"
+    "session_work_terminal_remove_failed": "Could not remove the terminal",
+    "session_work_terminal_cut": "{name} did not finish",
+    "session_work_terminal_shell_ended": "{name} ended",
+    "session_work_terminal_ended_many": "{count} terminals ended",
+    "session_work_terminal_cut_by_restart": "The restart ended it {when}.",
+    "session_work_terminal_ended_by_restart_many": "The restart ended them {when}: {names}.",
+    "session_work_terminal_cut_by_crash": "It ended with CompozyOS {when}.",
+    "session_work_terminal_ended_by_crash_many": "They ended with CompozyOS {when}: {names}.",
+    "session_work_terminal_ended_by_restarts": "Restarts ended them: {names}.",
+    "session_work_terminal_more_names": "{count} more",
+    "session_work_terminal_agent_knows_next": "The agent knows at your next message.",
+    "session_work_terminal_open_output": "Open output",
+    "session_work_terminal_show_all": "Show terminals"
 }

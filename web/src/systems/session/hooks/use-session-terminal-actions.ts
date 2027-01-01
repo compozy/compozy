@@ -18,7 +18,10 @@ import {
   sessionTerminalSummary,
   sessionTerminalToToggle,
 } from "../lib/session-terminal-summary";
-import { subscribeSessionTerminalToggle } from "../lib/session-terminal-toggle-request";
+import {
+  subscribeSessionTerminalToggle,
+  type SessionTerminalToggleTarget,
+} from "../lib/session-terminal-toggle-request";
 import { useSessionTerminalControls } from "./use-session-terminal-controls";
 import { useSessionTerminalWindows, useShownTerminals } from "./use-session-terminal-windows";
 import { useSubagentRoster } from "./use-subagent-roster";
@@ -42,17 +45,19 @@ function useTerminalAgentName(workspaceId: string, sessionId: string) {
   };
 }
 
-/** Answers the keymap action for this session window, and for the terminals that it shows. */
+/** Answers the requests to this session window, and to the terminals that it shows. */
 function useTerminalToggleShortcut(
   windowId: string,
-  { toggle, holds }: { toggle: () => void; holds: (windowId: string) => boolean }
+  { toggle, showList, holds }: SessionTerminalToggleTarget
 ) {
   const onToggle = useEffectEvent(toggle);
+  const onShowList = useEffectEvent(showList);
   const onHolds = useEffectEvent(holds);
   useEffect(
     () =>
       subscribeSessionTerminalToggle(windowId, {
         toggle: () => onToggle(),
+        showList: () => onShowList(),
         holds: id => onHolds(id),
       }),
     [windowId]
@@ -119,6 +124,7 @@ export function useSessionTerminalActions({
 
   useTerminalToggleShortcut(windowId, {
     toggle,
+    showList: () => setListOpen(true),
     holds: id => windows.shownNow(terminalIds).some(window => window.id === id),
   });
 

@@ -46,7 +46,11 @@ overlaps: ET-terminal-browser-lifecycle; ET-terminal-redaction-boundaries; ET-te
 5. End more than four terminals with restarts. Expect three ended rows and **Show N more**. Use the keyboard to
    unfold, to remove a row and to fold. The focus stays in the list.
 6. At the terminal limit of the project, select **Run again**. Expect the reason in a message and no new process.
-7. Repeat steps 2 to 5 in light and dark, at 390 px, in English and Brazilian Portuguese. An archived session offers
+7. Leave one test command open and restart while the agent is idle. Expect one row at the end of the conversation with
+   the command, the time, **Open output** and **Run again**. The session stays idle. Send a message. Expect the row to
+   stay, without the sentence about the next message. Select **Run again**. Expect the row to go.
+8. Repeat with two or more terminals. Expect one row with their names. **Show terminals** opens the list.
+9. Repeat steps 2 to 5 in light and dark, at 390 px, in English and Brazilian Portuguese. An archived session offers
    only Open.
 
 ## Password in the conversation
