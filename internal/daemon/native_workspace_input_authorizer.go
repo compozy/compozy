@@ -21,6 +21,11 @@ func (b *nativeWorkspaceInputBinder) AuthorizeCallInput(
 	descriptor toolspkg.Descriptor,
 	call toolspkg.CallRequest,
 ) error {
+	if descriptor.Backend.Kind == toolspkg.BackendNativeGo &&
+		strings.HasPrefix(descriptor.ID.String(), nativeAppToolPrefix) {
+		_, _, _, err := nativeAppRequest(ctx, b.nativeApps, b.sessions, scope, call)
+		return err
+	}
 	if descriptor.Backend.Kind != toolspkg.BackendNativeGo || nativeWorkspaceScopeHasOperatorAuthority(scope) {
 		return nil
 	}

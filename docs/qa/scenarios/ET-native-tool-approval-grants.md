@@ -272,3 +272,35 @@ Keep the operator answer pending. Attempt an identical send. Expect `operation_u
 3. Confirm that partial matches from separate messages cannot prove delivery.
 4. Read the exact receipt from the original account in the resolving session. Use `compozy__operation_resolve` with `sent:true`.
 5. Check that the linked request closes without another send. Only the operator can record `sent:false`.
+
+## SC-007 — Desktop app access on a local Mac (untested)
+
+Use the signed build and the physical and synthetic reports from SC-010 in `desktop/src/native-apps/README.md`.
+Use two agents in an isolated project, TextEdit, a disposable file and non-sensitive sample text.
+
+1. Check the initial Off state. Enable desktop apps as the operator.
+2. Close the desktop app. Confirm that each attempted action reports the missing app and sends no input.
+3. Check the update state with an older desktop app. Start the current app.
+4. Withhold each macOS permission. Check the missing permission and the link to its pane in System Settings.
+5. Permit Read for one agent. List windows and read TextEdit. Confirm that this agent cannot open or control it.
+6. Try another agent, project and app with Full access and saved approvals. Check each refusal.
+7. Try to permit Terminal, Safari, a password manager, System Settings and CompozyOS. Check each refusal reason.
+8. Permit Control and restart the daemon. Create a document, type several blocks, save it and compare its contents.
+9. Check the agent name, app name and Stop above all windows. Stop input during typing and check the queue.
+10. Change the target window after a read. Repeat after restarting TextEdit, locking the screen and opening a security prompt.
+11. Check that no input arrives. Confirm that a new read is necessary after each target change.
+12. Move the mouse before typing starts. Expect `operator_active`, zero characters, and `retryable: true`.
+13. Press a key during typing. Expect `retryable: false`, `effect_may_have_committed: true` and the sent character count.
+14. Wait three quiet seconds. Read the window again. Send only the rest and compare the complete document.
+15. Check that synthetic input does not interrupt typing. Remove Control during typing and check that input stops.
+16. Disconnect the driver after dispatch. Check the stopped state and confirm that the agent never repeats the action.
+17. Inspect hooks, events, logs and telemetry for the sample text, window title and contents. None may appear.
+18. Request an image of a protected field. Check that the image and protected value are absent.
+19. Remove all test permissions. Disable desktop apps and delete the disposable file.
+
+Record the build, platform, permission states, interruption counts and outcomes. Exclude window contents and typed text from evidence.
+
+Check Stop with two sessions. Both must receive `stopped_by_person` until their next run, even after a fresh read.
+Approve a request on this Mac. Check the app, element and character count. Verify key and menu commands in their approvals.
+After the click, verify the quiet interval and one dispatch. Change the window before approval and expect no dispatch.
+Check 1,000 characters in TextEdit. Force a deadline between parts and compare the reported count with the document.

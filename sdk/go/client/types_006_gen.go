@@ -7,6 +7,18 @@ import (
 	"time"
 )
 
+// BrowserSessionResponse is a daemon API value.
+type BrowserSessionResponse struct {
+	SessionID string  `json:"session_id"`
+	ExpiresAt int64   `json:"expires_at"`
+	Scopes    []Scope `json:"scopes"`
+}
+
+// BrowserStatus is a daemon API value.
+type BrowserStatus struct {
+	State string `json:"state"`
+}
+
 // BrowserStreamTicketRequest is a daemon API value.
 type BrowserStreamTicketRequest struct {
 	Path string `json:"path"`

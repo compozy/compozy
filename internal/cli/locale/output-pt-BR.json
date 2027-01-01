@@ -1,4 +1,13 @@
 {
+    "Desktop apps are unavailable. Check the desktop app status.": "Os apps do computador estão indisponíveis. Consulte o estado dos apps.",
+    "The operator must permit this app for this agent.": "O operador precisa permitir este app para este agente.",
+    "The window changed. Read the window again.": "A janela mudou. Leia a janela novamente.",
+    "The person is using the computer. Read the window again before the next action.": "A pessoa está usando o computador. Leia a janela novamente antes da próxima ação.",
+    "The result is unknown. Do not repeat the action.": "O resultado é desconhecido. Não repita a ação.",
+    "Use a duration from 1s to 60s.": "Use uma duração de 1s a 60s.",
+    "Use a duration from 5s to 120s.": "Use uma duração de 5s a 120s.",
+    "APP\tID\tACCESS": "APP\tID\tACESSO",
+    "Only the operator can change desktop app access or stop input.": "Só o operador pode alterar o acesso a apps ou interromper as ações.",
     "read_only_unsupported. Select another configured provider with --provider.": "read_only_unsupported. Selecione outro provedor configurado com --provider.",
     "Only a person can use first tasks.": "Somente uma pessoa pode executar as primeiras tarefas.",
     "Specify the project with --workspace.": "Informe o projeto com --workspace.",

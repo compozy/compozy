@@ -1,0 +1,48 @@
+---
+title: "compozy native-apps"
+description: "Manage access to desktop apps"
+---
+
+## compozy native-apps
+
+Manage access to desktop apps
+
+### Options
+
+```
+  -h, --help   help for native-apps
+```
+
+### Options inherited from parent commands
+
+```
+      --computer string   Target a computer by name or ID
+      --json              Emit JSON output
+  -o, --output string     Output format: human, json, jsonl, or toon (default "human")
+      --profile string    Act as a profile for this command
+```
+
+## Output Formats
+
+This command displays human-readable help and its subcommand list. The inherited `-o, --output` and `--json` flags do not serialize help output.
+
+| Format  | Output                   |
+| ------- | ------------------------ |
+| `human` | Help and subcommand list |
+| `json`  | Not emitted for help     |
+| `jsonl` | Not emitted for help     |
+| `toon`  | Not emitted for help     |
+
+## Subcommands
+
+| Command                                                        | Description                       |
+| -------------------------------------------------------------- | --------------------------------- |
+| [compozy native-apps act](/docs/cli/native-apps/act)           | Act on a permitted window         |
+| [compozy native-apps allow](/docs/cli/native-apps/allow)       | Permit one desktop app            |
+| [compozy native-apps list](/docs/cli/native-apps/list)         | List desktop app permissions      |
+| [compozy native-apps open](/docs/cli/native-apps/open)         | Open a permitted desktop app      |
+| [compozy native-apps revoke](/docs/cli/native-apps/revoke)     | Remove one desktop app permission |
+| [compozy native-apps snapshot](/docs/cli/native-apps/snapshot) | Read a permitted window           |
+| [compozy native-apps status](/docs/cli/native-apps/status)     | Show desktop app availability     |
+| [compozy native-apps stop](/docs/cli/native-apps/stop)         | Stop desktop input                |
+| [compozy native-apps windows](/docs/cli/native-apps/windows)   | List windows of a permitted app   |

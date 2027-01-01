@@ -7,6 +7,88 @@ import (
 	"time"
 )
 
+// NativeappsSnapshot is a daemon API value.
+type NativeappsSnapshot struct {
+	AppID            string    `json:"app_id"`
+	WindowID         string    `json:"window_id"`
+	SnapshotID       string    `json:"snapshot_id"`
+	PID              int       `json:"pid"`
+	ProcessStartedAt string    `json:"process_started_at"`
+	Epoch            uint64    `json:"epoch"`
+	Elements         []Element `json:"elements"`
+	Image            string    `json:"image,omitempty"`
+	Truncated        bool      `json:"truncated,omitzero"`
+}
+
+// NativeappsStatus is a daemon API value.
+type NativeappsStatus struct {
+	State       string       `json:"state"`
+	Enabled     bool         `json:"enabled"`
+	Platform    string       `json:"platform"`
+	Permissions []Permission `json:"permissions,omitempty"`
+	Apps        []App        `json:"apps,omitempty"`
+	Active      *Activity    `json:"active,omitempty"`
+	Refusals    uint64       `json:"refusals,omitzero"`
+}
+
+// NavigateRequest is a daemon API value.
+type NavigateRequest struct {
+	NavigationID uint64 `json:"navigation_id,omitempty"`
+	URL          string `json:"url"`
+	Direction    string `json:"direction"`
+	Readiness    string `json:"readiness"`
+	Reload       bool   `json:"reload"`
+	TimeoutMS    int    `json:"timeout_ms"`
+}
+
+// NavigateResult is a daemon API value.
+type NavigateResult struct {
+	TabID      string `json:"tab_id"`
+	URL        string `json:"url"`
+	Title      string `json:"title"`
+	LoadError  string `json:"load_error"`
+	HTTPStatus int    `json:"http_status"`
+}
+
+// NewSessionWorktreeRequest is a daemon API value.
+type NewSessionWorktreeRequest struct {
+	Name string `json:"name,omitempty"`
+}
+
+// NewWindowPolicy is a daemon API value.
+type NewWindowPolicy string
+
+// NoProgress is a daemon API value.
+type NoProgress struct {
+	Window int `json:"window"`
+}
+
+// Node is a daemon API value.
+type Node struct {
+	Type     NodeType        `json:"type"`
+	ID       string          `json:"id,omitempty"`
+	Props    json.RawMessage `json:"props"`
+	Children []Node          `json:"children,omitempty"`
+}
+
+// NodeAttemptView is a daemon API value.
+type NodeAttemptView struct {
+	Attempt      int        `json:"attempt"`
+	State        NodeState  `json:"state"`
+	FailureClass string     `json:"failure_class,omitempty"`
+	Disposition  string     `json:"disposition"`
+	StartedAt    time.Time  `json:"started_at"`
+	EndedAt      *time.Time `json:"ended_at,omitempty"`
+}
+
+// NodeCancellation is a daemon API value.
+type NodeCancellation struct {
+	Disposition string `json:"disposition"`
+	ActorKind   string `json:"actor_kind,omitempty"`
+	ActorRef    string `json:"actor_ref,omitempty"`
+	Cause       string `json:"cause,omitempty"`
+}
+
 // NodeClass is a daemon API value.
 type NodeClass string
 
@@ -364,81 +446,4 @@ type OverviewProfileUsagePayload struct {
 	Emoji       string `json:"profile_emoji,omitempty"`
 	Archived    bool   `json:"profile_archived"`
 	Tokens      int64  `json:"tokens"`
-}
-
-// OverviewPulseBucketPayload is a daemon API value.
-type OverviewPulseBucketPayload struct {
-	Weekday int `json:"weekday"`
-	Hour    int `json:"hour"`
-	Events  int `json:"events"`
-}
-
-// OverviewPulsePayload is a daemon API value.
-type OverviewPulsePayload struct {
-	WindowDays     int                            `json:"window_days"`
-	Buckets        []OverviewPulseBucketPayload   `json:"buckets"`
-	Busiest        *OverviewPulseBucketPayload    `json:"busiest,omitzero"`
-	LongestSession *OverviewLongestSessionPayload `json:"longest_session,omitzero"`
-}
-
-// OverviewSystemPayload is a daemon API value.
-type OverviewSystemPayload struct {
-	HookRunsToday     int `json:"hook_runs_today"`
-	HookFailuresToday int `json:"hook_failures_today"`
-	RetentionDays     int `json:"retention_days"`
-}
-
-// OverviewTodayPayload is a daemon API value.
-type OverviewTodayPayload struct {
-	RunsCompleted    int `json:"runs_completed"`
-	RunsFailed       int `json:"runs_failed"`
-	SessionsFinished int `json:"sessions_finished"`
-}
-
-// OverviewUsageDayPayload is a daemon API value.
-type OverviewUsageDayPayload struct {
-	Date   string `json:"date"`
-	Tokens int64  `json:"tokens"`
-}
-
-// OverviewUsagePayload is a daemon API value.
-type OverviewUsagePayload struct {
-	WindowDays    int                           `json:"window_days"`
-	RetentionDays int                           `json:"retention_days"`
-	Truncated     bool                          `json:"truncated"`
-	TotalTokens   int64                         `json:"total_tokens"`
-	EstimatedCost *float64                      `json:"estimated_cost,omitzero"`
-	CostCurrency  string                        `json:"cost_currency,omitempty"`
-	CostStatus    string                        `json:"cost_status,omitempty"`
-	Days          []OverviewUsageDayPayload     `json:"days"`
-	AgentShare    []OverviewAgentSharePayload   `json:"agent_share"`
-	Profiles      []OverviewProfileUsagePayload `json:"profiles"`
-}
-
-// Page is a daemon API value.
-type Page struct {
-	Total      int64  `json:"total"`
-	Limit      int    `json:"limit"`
-	HasMore    bool   `json:"has_more"`
-	NextCursor string `json:"next_cursor"`
-}
-
-// Pagination is a daemon API value.
-type Pagination struct {
-	HasMore  bool `json:"has_more"`
-	PageSize int  `json:"page_size,omitempty"`
-}
-
-// Panel is a daemon API value.
-type Panel struct {
-	ProtocolVersion int               `json:"protocol_version,omitzero"`
-	Requires        []string          `json:"requires,omitempty"`
-	Header          *PanelBlock       `json:"header,omitempty"`
-	Tabs            []PanelTab        `json:"tabs,omitempty"`
-	Blocks          []PanelBlock      `json:"blocks,omitempty"`
-	Focus           *PanelFocus       `json:"focus,omitempty"`
-	Presentation    PanelPresentation `json:"presentation,omitempty"`
-	Warnings        []string          `json:"warnings,omitempty"`
-	Detail          *PanelPart        `json:"detail,omitempty"`
-	Part            *PanelPart        `json:"part,omitempty"`
 }

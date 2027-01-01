@@ -299,6 +299,14 @@ type AnnotationStroke struct {
 	Segments []QuadraticSegment
 }
 
+// App is a daemon API value.
+type App struct {
+	AppID       string `json:"app_id"`
+	DisplayName string `json:"display_name"`
+	Access      string `json:"access,omitempty"`
+	Refusal     string `json:"refusal,omitempty"`
+}
+
 // AppTokenIssuedResponse is a daemon API value.
 type AppTokenIssuedResponse struct {
 	AppToken AppTokenPayload `json:"app_token"`
@@ -435,12 +443,3 @@ type ArtifactRef struct {
 	Bytes    int64  `json:"bytes,omitempty"`
 	SHA256   string `json:"sha256,omitempty"`
 }
-
-// AttachSessionRequest is a daemon API value.
-type AttachSessionRequest struct {
-	AttachedTo string `json:"attached_to,omitempty"`
-	TTLSeconds int    `json:"ttl_seconds,omitzero"`
-}
-
-// AttentionClass is a daemon API value.
-type AttentionClass string

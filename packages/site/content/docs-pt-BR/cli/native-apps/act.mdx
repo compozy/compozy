@@ -1,0 +1,52 @@
+---
+title: "compozy native-apps act"
+description: "Agir em uma janela permitida"
+---
+
+## compozy native-apps act
+
+Agir em uma janela permitida
+
+```
+compozy native-apps act <app_id> <window_id> <snapshot_id> <action> [flags]
+```
+
+### Opções
+
+```
+      --agent string        Nome do agente
+      --amount int          Quantidade de rolagem
+      --direction string    Direção de rolagem
+      --element-id string   ID do elemento no snapshot
+  -h, --help                ajuda para act
+      --key string          Tecla a pressionar
+      --menu stringArray    Item de menu na ordem do caminho
+      --text string         Texto a enviar
+      --workspace string    ID, nome ou caminho do workspace
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy native-apps act <app_id> <window_id> <snapshot_id> <action> -o json
+```

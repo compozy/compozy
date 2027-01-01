@@ -7,6 +7,41 @@ import (
 	"time"
 )
 
+// HeartbeatStatusResponse is a daemon API value.
+type HeartbeatStatusResponse struct {
+	AgentName        string                             `json:"agent_name"`
+	SourcePath       string                             `json:"source_path,omitempty"`
+	Enabled          bool                               `json:"enabled"`
+	Present          bool                               `json:"present"`
+	Active           bool                               `json:"active"`
+	Valid            bool                               `json:"valid"`
+	ValidationStatus AuthoredValidationStatus           `json:"validation_status"`
+	Digest           string                             `json:"digest,omitempty"`
+	ConfigDigest     string                             `json:"config_digest,omitempty"`
+	SnapshotID       string                             `json:"snapshot_id,omitempty"`
+	Summary          string                             `json:"summary,omitempty"`
+	Preferences      HeartbeatPreferencesPayload        `json:"preferences"`
+	Diagnostics      []AuthoredContextDiagnosticPayload `json:"diagnostics,omitempty"`
+	WakeState        *HeartbeatWakeStatePayload         `json:"wake_state,omitempty"`
+	WakeEvents       []HeartbeatWakeEventPayload        `json:"wake_events,omitempty"`
+	SessionHealth    *SessionHealthPayload              `json:"session_health,omitempty"`
+	RevisionCursor   string                             `json:"revision_cursor,omitempty"`
+}
+
+// HeartbeatTimeWindowPayload is a daemon API value.
+type HeartbeatTimeWindowPayload struct {
+	Days     []Weekday `json:"days,omitempty"`
+	Timezone string    `json:"timezone"`
+	Start    string    `json:"start"`
+	End      string    `json:"end"`
+}
+
+// HeartbeatValidateByPathRequest is a daemon API value.
+type HeartbeatValidateByPathRequest struct {
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	Body        string `json:"body"`
+}
+
 // HeartbeatWakeByPathRequest is a daemon API value.
 type HeartbeatWakeByPathRequest struct {
 	WorkspaceID    string              `json:"workspace_id,omitempty"`
@@ -245,12 +280,17 @@ type IngressPayload struct {
 
 // Input is a daemon API value.
 type Input struct {
-	Type        InputType `json:"type"`
-	Required    bool      `json:"required,omitzero"`
-	Description string    `json:"description,omitempty"`
-	Ref         *InputRef `json:"ref,omitzero"`
-	Enum        []string  `json:"enum,omitempty"`
-	Default     any       `json:"default,omitempty"`
+	AppID        string   `json:"app_id,omitempty"`
+	WindowID     string   `json:"window_id,omitempty"`
+	SnapshotID   string   `json:"snapshot_id,omitempty"`
+	Action       string   `json:"action,omitempty"`
+	ElementID    string   `json:"element_id,omitempty"`
+	Text         string   `json:"text,omitempty"`
+	Key          string   `json:"key,omitempty"`
+	Menu         []string `json:"menu,omitempty"`
+	Direction    string   `json:"direction,omitempty"`
+	Amount       int      `json:"amount,omitzero"`
+	IncludeImage bool     `json:"include_image,omitzero"`
 }
 
 // InputRef is a daemon API value.
@@ -405,41 +445,4 @@ type JobPayload struct {
 	NextRun             *time.Time                       `json:"next_run,omitempty"`
 	Scheduler           *AutomationSchedulerStatePayload `json:"scheduler,omitzero"`
 	LastRun             *AutomationLastRunPayload        `json:"last_run,omitzero"`
-}
-
-// JobReadStatus is a daemon API value.
-type JobReadStatus struct {
-	OccurrenceID     string            `json:"occurrence_id"`
-	CheckedAt        time.Time         `json:"checked_at"`
-	VerifiedAt       *time.Time        `json:"verified_at,omitempty"`
-	ReadStatus       string            `json:"read_status"`
-	ErrorCode        string            `json:"error_code,omitempty"`
-	UnsatisfiedReads []UnsatisfiedRead `json:"unsatisfied_reads"`
-}
-
-// JobResponse is a daemon API value.
-type JobResponse struct {
-	Job JobPayload `json:"job"`
-}
-
-// JobSource is a daemon API value.
-type JobSource string
-
-// JobTaskConfig is a daemon API value.
-type JobTaskConfig struct {
-	Title       string            `json:"title,omitempty"`
-	Description string            `json:"description,omitempty"`
-	Owner       *JobTaskOwnership `json:"owner,omitempty"`
-}
-
-// JobTaskOwnership is a daemon API value.
-type JobTaskOwnership struct {
-	Kind string `json:"kind,omitempty"`
-	Ref  string `json:"ref,omitempty"`
-}
-
-// JobsResponse is a daemon API value.
-type JobsResponse struct {
-	Jobs []JobPayload             `json:"jobs"`
-	Page CountedCursorPagePayload `json:"page"`
 }

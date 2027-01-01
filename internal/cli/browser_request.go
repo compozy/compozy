@@ -193,6 +193,15 @@ func resolveBrowserWorkspace(
 	if !strings.Contains(spec.path, ":workspace_id") && (spec.op != statusCommandKey || workspace == "") {
 		return "", nil
 	}
+	return resolveDesktopWorkspace(cmd, deps, client, workspace)
+}
+
+func resolveDesktopWorkspace(
+	cmd *cobra.Command,
+	deps commandDeps,
+	client browserTransport,
+	workspace string,
+) (string, error) {
 	resolved, err := resolveCommandWorkspace(
 		cmd.Context(),
 		cmd,

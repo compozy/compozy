@@ -18,6 +18,7 @@ var userScopeMigrationInventory = []string{
 	"agent_heartbeat_snapshots",
 	"agent_heartbeat_wake_events",
 	"agent_heartbeat_wake_state",
+	"native_app_grants",
 	"agent_instances",
 	"agent_skill_reviews",
 	"agent_soul_revisions",

@@ -349,7 +349,8 @@ func (g *daemonActionGate) prepare(
 	args := a.call.Input
 	if len(a.sensitive) != 0 {
 		var err error
-		args, err = (tools.CallRequest{Input: args, SensitiveInputFields: a.sensitive}).ReviewInput()
+		call := tools.CallRequest{ToolID: tools.ToolID(a.call.Tool), Input: args, SensitiveInputFields: a.sensitive}
+		args, err = call.ReviewInput()
 		if err != nil {
 			return actiongate.ReviewRequest{}, err
 		}
