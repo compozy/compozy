@@ -384,3 +384,67 @@ func TestSourceResultBounds(t *testing.T) {
 		})
 	}
 }
+
+// UT-012
+func TestPrecheckLimits(t *testing.T) {
+	t.Parallel()
+	t.Run("Should refuse changed bytes before a project script can run", func(t *testing.T) {
+		t.Parallel()
+		req := precheckRequest(t, "script", "{}")
+		folder := filepath.Join(req.Workspace.RootDir, ".compozy", "automation", "prechecks")
+		if err := os.MkdirAll(folder, 0700); err != nil {
+			t.Fatal(err)
+		}
+		name := filepath.Join(folder, "poll")
+		original := []byte("#!/bin/sh\necho '{\"items\":[],\"state\":1}'\n")
+		if err := os.WriteFile(name, original, 0700); err != nil {
+			t.Fatal(err)
+		}
+		req.Params = []byte(`{"script":"poll","approved_digest":"sha256:` + precheckDigest(original) + `"}`)
+		reader := PrecheckReader{Scripts: &ScriptRunner{ScriptsEnabled: true, Timeout: 5 * time.Second, MaxOutputBytes: 4096}}
+		if result, err := reader.Read(t.Context(), req); err != nil || string(result.State) != "1" {
+			t.Fatalf("read=%+v err=%v", result, err)
+		}
+		if err := os.WriteFile(name, []byte("#!/bin/sh\ntouch started\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		_, err := reader.Read(t.Context(), req)
+		requirePrecheckError(t, err, "precheck_not_approved")
+		if _, err := os.Stat(filepath.Join(req.Workspace.RootDir, "started")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("changed script ran: %v", err)
+		}
+	})
+	t.Run("Should refuse a link outside the workspace during a pattern read", func(t *testing.T) {
+		t.Parallel()
+		req := precheckRequest(t, "file", `{"path":"*.txt"}`)
+		outside := filepath.Join(t.TempDir(), "file")
+		if err := os.WriteFile(outside, []byte("outside"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, filepath.Join(req.Workspace.RootDir, "link.txt")); err != nil {
+			t.Fatal(err)
+		}
+		_, err := new(PrecheckReader).Read(t.Context(), req)
+		requirePrecheckError(t, err, "source_file_invalid")
+	})
+	t.Run("Should require the operator mark before an MCP call", func(t *testing.T) {
+		t.Parallel()
+		req := precheckRequest(t, "mcp", `{"tool_id":"mcp__repo__list","arguments":{}}`)
+		_, err := new(PrecheckReader).Read(t.Context(), req)
+		requirePrecheckError(t, err, "precheck_not_approved")
+	})
+}
+
+func precheckRequest(t *testing.T, kind, params string) Request {
+	t.Helper()
+	return Request{Version: 1, SourceID: "job_42", Kind: kind, Params: []byte(params),
+		Workspace: WorkspaceRef{ID: "project", RootDir: t.TempDir()},
+		Limits:    Limits{MaxItems: 20, MaxOutputBytes: 4096, MaxStateBytes: 16384, MaxSummaryBytes: 8192}}
+}
+
+func requirePrecheckError(t *testing.T, err error, code ErrorCode) {
+	t.Helper()
+	if cause, ok := errors.AsType[*Error](err); !ok || cause.Code != code {
+		t.Fatalf("error=%v want %s", err, code)
+	}
+}
