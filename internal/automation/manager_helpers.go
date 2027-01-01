@@ -76,6 +76,7 @@ func sameJobDefinition(left Job, right Job) bool {
 		left.WorkspaceID == right.WorkspaceID &&
 		left.Prompt == right.Prompt &&
 		sameSchedule(left.Schedule, right.Schedule) &&
+		samePrecheck(left.Precheck, right.Precheck) &&
 		sameJobDelivery(&left, &right) &&
 		sameJobTaskConfig(left.Task, right.Task) &&
 		left.RetiredTarget == right.RetiredTarget &&
@@ -124,6 +125,8 @@ func sameTriggerDefinition(left Trigger, right Trigger) bool {
 		left.Prompt == right.Prompt &&
 		left.Event == right.Event &&
 		sameStringMap(left.Filter, right.Filter) &&
+		sameRules(left.FilterRules, right.FilterRules) && left.TemplateID == right.TemplateID &&
+		slices.Equal(left.TemplateConfig, right.TemplateConfig) &&
 		sameLoopTarget(left.LoopTarget, right.LoopTarget) &&
 		left.Enabled == right.Enabled &&
 		left.Retry == right.Retry &&
@@ -179,6 +182,11 @@ func sortTriggers(triggers []Trigger) {
 // CloneJob returns a deep copy of a canonical automation job.
 func CloneJob(job Job) Job {
 	cloned := job
+	if job.Precheck != nil {
+		cloned.Precheck = new(*job.Precheck)
+		cloned.Precheck.With = slices.Clone(job.Precheck.With)
+		cloned.Precheck.Filter = cloneRules(job.Precheck.Filter)
+	}
 	cloned.RequiredReads = slices.Clone(job.RequiredReads)
 	for i, rule := range cloned.RequiredReads {
 		cloned.RequiredReads[i].ExpectedArgs = maps.Clone(rule.ExpectedArgs)
@@ -233,6 +241,8 @@ func sameJobTaskConfig(left *JobTaskConfig, right *JobTaskConfig) bool {
 // CloneTrigger returns a deep copy of a canonical automation trigger.
 func CloneTrigger(trigger Trigger) Trigger {
 	cloned := trigger
+	cloned.FilterRules = cloneRules(trigger.FilterRules)
+	cloned.TemplateConfig = slices.Clone(trigger.TemplateConfig)
 	cloned.Filter = cloneFilter(trigger.Filter)
 	cloned.LoopTarget = cloneLoopTarget(trigger.LoopTarget)
 	return cloned

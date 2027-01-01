@@ -2,7 +2,79 @@
 
 package client
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
+
+// SettingsSkillsOverridePayload is a daemon API value.
+// SettingsSkillsOverridePayload preserves its custom JSON wire representation.
+type SettingsSkillsOverridePayload = json.RawMessage
+
+// SettingsSkillsResponse is a daemon API value.
+type SettingsSkillsResponse struct {
+	Section          SettingsSectionName                    `json:"section"`
+	Scope            SettingsScopeKind                      `json:"scope"`
+	Revision         string                                 `json:"revision,omitempty"`
+	WorkspaceID      string                                 `json:"workspace_id,omitempty"`
+	Profile          string                                 `json:"profile,omitempty"`
+	AgentName        string                                 `json:"agent_name,omitempty"`
+	AvailableScopes  []SettingsScopeKind                    `json:"available_scopes"`
+	Config           SettingsSkillsConfigPayload            `json:"config"`
+	DiscoveredCount  int                                    `json:"discovered_count"`
+	DisabledCount    int                                    `json:"disabled_count"`
+	RuntimeAvailable bool                                   `json:"runtime_available"`
+	Diagnostics      []SkillDiagnosticPayload               `json:"diagnostics,omitempty"`
+	Sources          []SettingsSkillSourcePayload           `json:"sources"`
+	Inherits         *SettingsSkillSourceInheritancePayload `json:"inherits,omitzero"`
+	Links            []SettingsOperationalLinkPayload       `json:"links,omitempty"`
+}
+
+// SettingsSourceKind is a daemon API value.
+type SettingsSourceKind string
+
+// SettingsSourceMetadataPayload is a daemon API value.
+type SettingsSourceMetadataPayload struct {
+	EffectiveSource  SettingsSourceRefPayload   `json:"effective_source"`
+	ShadowedSources  []SettingsSourceRefPayload `json:"shadowed_sources,omitempty"`
+	AvailableTargets []SettingsWriteTargetKind  `json:"available_targets"`
+}
+
+// SettingsSourceRefPayload is a daemon API value.
+type SettingsSourceRefPayload struct {
+	Kind        SettingsSourceKind `json:"kind"`
+	Scope       SettingsScopeKind  `json:"scope"`
+	WorkspaceID string             `json:"workspace_id,omitempty"`
+	Profile     string             `json:"profile,omitempty"`
+	AgentName   string             `json:"agent_name,omitempty"`
+}
+
+// SettingsStreamTransport is a daemon API value.
+type SettingsStreamTransport string
+
+// SettingsTerminalAppearancePayload is a daemon API value.
+type SettingsTerminalAppearancePayload struct {
+	CursorStyle          string  `json:"cursor_style"`
+	CursorBlink          bool    `json:"cursor_blink"`
+	ScrollbackLines      int     `json:"scrollback_lines"`
+	MinimumContrastRatio float64 `json:"minimum_contrast_ratio"`
+}
+
+// SettingsTerminalPayload is a daemon API value.
+type SettingsTerminalPayload struct {
+	Appearance             *SettingsTerminalAppearancePayload `json:"appearance,omitempty"`
+	DefaultShell           string                             `json:"default_shell"`
+	ShellIntegration       bool                               `json:"shell_integration"`
+	ScrollbackBytes        int                                `json:"scrollback_bytes"`
+	DetachedTTL            string                             `json:"detached_ttl"`
+	ExitRetention          string                             `json:"exit_retention"`
+	AgentIdleTTL           string                             `json:"agent_idle_ttl,omitempty"`
+	Recording              bool                               `json:"recording"`
+	RecordingRetentionDays int                                `json:"recording_retention_days"`
+	MaxPerWorkspace        int                                `json:"max_per_workspace"`
+	MaxPerDaemon           int                                `json:"max_per_daemon"`
+	MaxSubscribers         int                                `json:"max_subscribers"`
+}
 
 // SettingsTransportParityPayload is a daemon API value.
 type SettingsTransportParityPayload struct {
@@ -367,80 +439,4 @@ type SkillRuntimeStatusPayload struct {
 	DiscoveredCount  int                      `json:"discovered_count"`
 	DisabledCount    int                      `json:"disabled_count"`
 	Diagnostics      []SkillDiagnosticPayload `json:"diagnostics,omitempty"`
-}
-
-// SkillShadowEntryPayload is a daemon API value.
-type SkillShadowEntryPayload struct {
-	Path             string    `json:"path"`
-	Tier             string    `json:"tier"`
-	Origin           string    `json:"origin,omitempty"`
-	ResolvedToWinner bool      `json:"resolved_to_winner"`
-	DetectedAt       time.Time `json:"detected_at"`
-}
-
-// SkillShadowsResponse is a daemon API value.
-type SkillShadowsResponse struct {
-	Name    string                    `json:"name"`
-	Winner  SkillShadowEntryPayload   `json:"winner"`
-	Shadows []SkillShadowEntryPayload `json:"shadows"`
-}
-
-// SkillUnexposeResponse is a daemon API value.
-type SkillUnexposeResponse struct {
-	Name        string                             `json:"name"`
-	WorkspaceID string                             `json:"workspace_id,omitempty"`
-	Results     []SkillExposureTargetResultPayload `json:"results"`
-}
-
-// SkillVerificationFailurePayload is a daemon API value.
-type SkillVerificationFailurePayload struct {
-	Code         string `json:"code"`
-	Message      string `json:"message"`
-	ExpectedHash string `json:"expected_hash,omitempty"`
-	ActualHash   string `json:"actual_hash,omitempty"`
-}
-
-// SkillVerificationStatus is a daemon API value.
-type SkillVerificationStatus string
-
-// SkillVerificationWarningPayload is a daemon API value.
-type SkillVerificationWarningPayload struct {
-	Severity string `json:"severity"`
-	Pattern  string `json:"pattern,omitempty"`
-	Message  string `json:"message"`
-}
-
-// SkillsResponse is a daemon API value.
-type SkillsResponse struct {
-	Skills []SkillPayload `json:"skills"`
-}
-
-// SmallViewportPolicy is a daemon API value.
-type SmallViewportPolicy string
-
-// SnapConfig is a daemon API value.
-type SnapConfig struct {
-	EdgeBand     float64   `json:"edge_band"`
-	CornerReach  float64   `json:"corner_reach"`
-	ExitSlack    float64   `json:"exit_slack"`
-	RepeatRatios []float64 `json:"repeat_ratios"`
-}
-
-// Snapshot is a daemon API value.
-type Snapshot struct {
-	Runtime     string      `json:"runtime"`
-	DisplayName string      `json:"display_name"`
-	Installed   bool        `json:"installed"`
-	RuntimeMCP  RuntimeMode `json:"runtime_mcp"`
-	ReadState   string      `json:"read_state"`
-	ReadError   string      `json:"read_error,omitempty"`
-	ConfigFiles []string    `json:"config_files"`
-	Notes       []string    `json:"notes,omitempty"`
-	Servers     []Server    `json:"servers"`
-}
-
-// SnapshotRequest is a daemon API value.
-type SnapshotRequest struct {
-	IncludeImage bool `json:"include_image"`
-	MaxBytes     int  `json:"max_bytes"`
 }

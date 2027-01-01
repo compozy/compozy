@@ -7,6 +7,28 @@ import (
 	"time"
 )
 
+// DescribeResources declares source-relative static resource paths copied into a generation.
+type DescribeResources struct {
+	PrecheckKinds    []string                        `json:"precheck_kinds,omitempty"`
+	TriggerTemplates []AutomationTemplateDeclaration `json:"trigger_templates,omitempty"`
+	Skills           []DescribeResourcePath          `json:"skills,omitempty"`
+	Loops            []DescribeResourcePath          `json:"loops,omitempty"`
+	Agents           []DescribeResourcePath          `json:"agents,omitempty"`
+	Automation       []DescribeResourcePath          `json:"automation,omitempty"`
+	Layouts          []DescribeResourcePath          `json:"layouts,omitempty"`
+	SessionPanels    []SessionPanelManifest          `json:"session_panels,omitempty"`
+	CmdPalette       CmdPaletteConfig                `json:"cmd_palette,omitzero"`
+	Transcript       *TranscriptConfig               `json:"transcript,omitempty"`
+}
+
+// DescribeSDKInfo identifies the SDK and compatibility floor that authored the payload.
+type DescribeSDKInfo struct {
+	Name              string `json:"name"`
+	Version           string `json:"version"`
+	ProtocolVersion   string `json:"protocol_version"`
+	MinCompozyVersion string `json:"min_compozy_version"`
+}
+
 // DescribeSubprocess declares the generated manifest's extension process entrypoint.
 type DescribeSubprocess struct {
 	Command string            `json:"command"`
@@ -217,17 +239,4 @@ type ExtensionComponentListItem struct {
 	Description string                   `json:"description"`
 	Tools       []string                 `json:"tools"`
 	Args        []string                 `json:"args"`
-}
-
-type ExtensionComponentStatus string
-
-// ExtensionManifestSummary is the stable authoring-facing subset of a validated manifest.
-type ExtensionManifestSummary struct {
-	TranscriptComponents []ExtensionComponentListItem `json:"transcript_components,omitempty"`
-	Name                 string                       `json:"name"`
-	Version              string                       `json:"version"`
-	Description          string                       `json:"description,omitempty"`
-	MinCompozyVersion    string                       `json:"min_compozy_version"`
-	Provides             []string                     `json:"provides"`
-	Permissions          []string                     `json:"permissions"`
 }

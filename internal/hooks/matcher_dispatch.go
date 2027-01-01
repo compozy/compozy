@@ -74,6 +74,10 @@ func matchAutomationJobPreFire(matcher HookMatcher, payload AutomationJobPreFire
 	return matcher.MatchesAutomation(payload.AgentName, payload.WorkspaceID)
 }
 
+func matchAutomationJobPrechecked(matcher HookMatcher, payload AutomationJobPrecheckedPayload) bool {
+	return matcher.MatchesAutomation(payload.AgentName, payload.WorkspaceID)
+}
+
 func matchAutomationJobPostFire(matcher HookMatcher, payload AutomationJobPostFirePayload) bool {
 	return matcher.MatchesAutomation(payload.AgentName, payload.WorkspaceID)
 }

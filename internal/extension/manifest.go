@@ -124,19 +124,21 @@ type Manifest struct {
 
 // ResourcesConfig declares static assets packaged with an extension.
 type ResourcesConfig struct {
-	Skills        []ManifestResourcePath                   `toml:"skills,omitempty"         json:"skills,omitempty"`
-	Loops         []ManifestResourcePath                   `toml:"loops,omitempty"          json:"loops,omitempty"`
-	Agents        []ManifestResourcePath                   `toml:"agents,omitempty"         json:"agents,omitempty"`
-	Automation    []ManifestResourcePath                   `toml:"automation,omitempty"     json:"automation,omitempty"`
-	Layouts       []ManifestResourcePath                   `toml:"layouts,omitempty"        json:"layouts,omitempty"`
-	Hooks         []HookConfig                             `toml:"hooks,omitempty"          json:"hooks,omitempty"`
-	Tools         map[string]ToolConfig                    `toml:"tools,omitempty"          json:"tools,omitempty"`
-	CommandGroups []manifestCommandGroupSpec               `toml:"command_groups,omitempty" json:"command_groups,omitempty"`
-	SessionPanels []extensionprotocol.SessionPanelManifest `toml:"session_panels,omitempty" json:"session_panels,omitempty"`
-	CmdPalette    CmdPaletteConfig                         `toml:"cmd_palette,omitempty"    json:"cmd_palette,omitzero"`
-	MCPServers    map[string]MCPServerConfig               `toml:"mcp_servers,omitempty"    json:"mcp_servers,omitempty"`
-	Publish       ResourceGrantRequest                     `toml:"publish,omitempty"        json:"publish"`
-	Transcript    *TranscriptConfig                        `toml:"transcript,omitempty"     json:"transcript,omitempty"`
+	PrecheckKinds    []string                                          `toml:"precheck_kinds,omitempty"    json:"precheck_kinds,omitempty"`
+	TriggerTemplates []extensioncontract.AutomationTemplateDeclaration `toml:"trigger_templates,omitempty" json:"trigger_templates,omitempty"`
+	Skills           []ManifestResourcePath                            `toml:"skills,omitempty"            json:"skills,omitempty"`
+	Loops            []ManifestResourcePath                            `toml:"loops,omitempty"             json:"loops,omitempty"`
+	Agents           []ManifestResourcePath                            `toml:"agents,omitempty"            json:"agents,omitempty"`
+	Automation       []ManifestResourcePath                            `toml:"automation,omitempty"        json:"automation,omitempty"`
+	Layouts          []ManifestResourcePath                            `toml:"layouts,omitempty"           json:"layouts,omitempty"`
+	Hooks            []HookConfig                                      `toml:"hooks,omitempty"             json:"hooks,omitempty"`
+	Tools            map[string]ToolConfig                             `toml:"tools,omitempty"             json:"tools,omitempty"`
+	CommandGroups    []manifestCommandGroupSpec                        `toml:"command_groups,omitempty"    json:"command_groups,omitempty"`
+	SessionPanels    []extensionprotocol.SessionPanelManifest          `toml:"session_panels,omitempty"    json:"session_panels,omitempty"`
+	CmdPalette       CmdPaletteConfig                                  `toml:"cmd_palette,omitempty"       json:"cmd_palette,omitzero"`
+	MCPServers       map[string]MCPServerConfig                        `toml:"mcp_servers,omitempty"       json:"mcp_servers,omitempty"`
+	Publish          ResourceGrantRequest                              `toml:"publish,omitempty"           json:"publish"`
+	Transcript       *TranscriptConfig                                 `toml:"transcript,omitempty"        json:"transcript,omitempty"`
 }
 
 // ResourceGrantRequest declares the resource families and scope ceiling an extension requests.

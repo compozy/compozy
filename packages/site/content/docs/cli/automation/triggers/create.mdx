@@ -19,6 +19,7 @@ compozy automation triggers create [flags]
       --endpoint-slug string             Public endpoint slug for webhook events
       --event string                     Trigger event: session.created, session.stopped, hook.<hook_name>.completed, webhook, or ext.*
       --filter stringArray               Exact-match filter(s): key=value or comma-separated key=value pairs
+      --filter-rule stringArray          Filter rule in the form 'field operator value'. Repeat for each rule.
   -h, --help                             help for create
       --loop string                      Loop name; choose either --loop or --agent
       --loop-input stringArray           Static Loop input as key=value; repeat for multiple inputs
@@ -30,6 +31,8 @@ compozy automation triggers create [flags]
       --retry string                     Retry policy: "none", "backoff", or "backoff:<max_retries>:<base_delay>"
       --scope string                     Trigger scope: user (aliases: @user, global) or workspace
       --target-instance string           Always-on agent name, not an instance ID, whose check receives the event
+      --template string                  Trigger template ID
+      --template-config string           Template configuration as a JSON object
       --webhook-id string                Stable webhook identifier override for webhook events
       --webhook-secret-value string      Write-only webhook secret value
       --workspace string                 Override workspace binding (ID, name, or path)

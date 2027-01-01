@@ -1909,3 +1909,51 @@ func TestAutomationRunsCancelScope(t *testing.T) {
 		})
 	}
 }
+
+func TestNativeAutomationPrecheckApproval(t *testing.T) {
+	t.Parallel()
+	t.Run("Should refuse script and MCP approvals from managed shells", func(t *testing.T) {
+		t.Parallel()
+		native := daemonNativeTools{}
+		scope := toolspkg.Scope{Operator: true, AgentShell: true}
+		for _, input := range []string{
+			`{"precheck":{"kind":"script","with":{"script":"watch","approved_digest":"sha256:abc"}}}`,
+			`{"precheck":{"kind":"mcp","with":{"read_only":true}}}`,
+			`{"precheck":{"kind":"http","with":{"vault_ref":"vault:automation/token"}}}`,
+		} {
+			_, err := native.automationJobsCreate(t.Context(), scope, toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDAutomationJobsCreate, Input: json.RawMessage(input),
+			})
+			if denied, ok := errors.AsType[*toolspkg.ToolError](
+				err,
+			); !ok || denied.Code != "precheck_not_approved" ||
+				denied.HTTPStatus != 403 {
+				t.Fatalf("create with %s: %v", input, err)
+			}
+		}
+	})
+	t.Run("Should reject a foreign workspace before a check or a discarded event read", func(t *testing.T) {
+		t.Parallel()
+		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{Automation: apitest.StubAutomationManager{
+			GetJobFn: func(context.Context, string) (automationpkg.Job, error) {
+				return automationpkg.Job{
+					ID:          "job",
+					ProfileID:   store.DefaultProfileID,
+					WorkspaceID: "other",
+					Scope:       automationpkg.AutomationScopeWorkspace,
+				}, nil
+			},
+		}}, nativeApproveAllPolicyInputs())
+		scope := toolspkg.Scope{ActorKind: string(workspaceaccess.ActorDaemon), WorkspaceID: "project"}
+		for _, id := range []toolspkg.ToolID{
+			toolspkg.ToolIDAutomationPrecheckTest, toolspkg.ToolIDAutomationDiscardedEvents,
+		} {
+			_, err := registry.Call(t.Context(), scope, toolspkg.CallRequest{
+				ToolID: id, Input: json.RawMessage(`{"workspace":"project","job_id":"job"}`),
+			})
+			if denied, ok := errors.AsType[*toolspkg.ToolError](err); !ok || denied.Code != toolspkg.ErrorCodeNotFound {
+				t.Fatalf("foreign job for %s: %v", id, err)
+			}
+		}
+	})
+}

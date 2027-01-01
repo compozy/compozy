@@ -4,6 +4,12 @@ package contracts
 
 import "time"
 
+type BrowserProfilesListParams struct{}
+
+type BrowserProfilesResult struct {
+	Profiles []BrowserProfileSummary `json:"profiles"`
+}
+
 type BrowserReopenParams struct {
 	WorkspaceID string `json:"workspace_id"`
 	TabID       string `json:"tab_id"`
@@ -212,22 +218,3 @@ type CloseFailure struct {
 }
 
 type CloseReason string
-
-// CmdPaletteAction is the closed extension action union.
-type CmdPaletteAction struct {
-	Kind string         `json:"kind"`
-	Tool string         `json:"tool,omitempty"`
-	View string         `json:"view,omitempty"`
-	App  string         `json:"app,omitempty"`
-	URL  string         `json:"url,omitempty"`
-	Args map[string]any `json:"args,omitempty"`
-}
-
-// CmdPaletteArgument describes one inline command argument.
-type CmdPaletteArgument struct {
-	Name        string   `json:"name"`
-	Type        string   `json:"type"`
-	Placeholder string   `json:"placeholder,omitempty"`
-	Required    bool     `json:"required,omitempty"`
-	Options     []string `json:"options,omitempty"`
-}

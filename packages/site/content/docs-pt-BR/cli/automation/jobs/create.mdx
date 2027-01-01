@@ -28,6 +28,7 @@ compozy automation jobs create [flags]
       --loop-workspace string       Workspace responsável pelo Loop. Obrigatório para automações globais
       --misfire-grace-seconds int   Tolerância em segundos para disparos recorrentes perdidos. 0 usa a variação de tempo padrão do daemon
       --name string                 Nome da tarefa
+      --precheck-file string        Caminho do arquivo JSON de verificação prévia
       --prompt string               Conteúdo do prompt do agente. Deixe vazio para destinos do tipo Loop
       --require-read stringArray    Exigir id=<id>,tool=<selector>[,arg:<key>=<value>][,complete=true|false]. Repita para cada leitura.
       --retry string                Política de repetição: "none", "backoff" ou "backoff:<max_retries>:<base_delay>"

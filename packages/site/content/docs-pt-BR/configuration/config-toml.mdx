@@ -2371,6 +2371,19 @@ automation.timezone` para limpar. `compozy config get automation.timezone` infor
 
 Escreva expressões cron com a hora local desse fuso. Não converta manualmente agendamentos para um deslocamento UTC fixo. O horário de verão pode alterar essa diferença. Mudar o fuso compartilhado afeta os agendamentos cron. Revise as expressões existentes antes de salvar. Reinicie o CompozyOS quando o sistema solicitar. Os cursores cron existentes recalculam os horários no novo fuso. Intervalos e horários absolutos permanecem iguais. Um disparo já adiado por falta de capacidade ocorre uma vez. O próximo segue o cron no novo fuso. A atualização de versão por si só preserva cursores anteriores e execuções atrasadas.
 
+## `[automation.prechecks]`
+
+Estes limites se aplicam às verificações de jobs e aos leitores de gatilhos. Reinicie o daemon após alterar `max_concurrent`.
+As outras mudanças têm efeito imediato.
+
+| Chave               | Padrão | Valores válidos | Finalidade                                                     |
+| ------------------- | ------ | --------------- | -------------------------------------------------------------- |
+| `enabled`           | `true` | `true`, `false` | Ativar as verificações de fontes.                              |
+| `timeout`           | `30s`  | `1s` a `5m`     | Limitar a duração de cada verificação.                         |
+| `max_concurrent`    | `4`    | 1 a 32          | Limitar as verificações simultâneas.                           |
+| `min_interval`      | `1m`   | `10s` a `24h`   | Definir o menor intervalo entre verificações.                  |
+| `failure_threshold` | `3`    | 1 a 20          | Definir a quantidade de falhas consecutivas antes de um aviso. |
+
 ## `[automation.suggestions]`
 
 | Campo         | Tipo    | Padrão | Valores válidos   | Descrição                                                  |

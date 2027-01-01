@@ -801,5 +801,10 @@
     "Run a confirmed first task": "Executar uma primeira tarefa confirmada",
     "Read a first task result": "Ler o resultado de uma primeira tarefa",
     "Cancel a first task": "Cancelar uma primeira tarefa",
-    "Create a pending routine from a completed task": "Criar uma rotina pendente a partir de uma tarefa concluída"
+    "Create a pending routine from a completed task": "Criar uma rotina pendente a partir de uma tarefa concluída",
+    "Run a saved event once or return its previous run. Only the operator can use this operation.": "Executar um evento salvo uma vez ou retornar a execução anterior. Somente o operador pode usar esta operação.",
+    "List discarded events for a job": "Listar eventos descartados de um job",
+    "Test a saved precheck without changing its position": "Testar uma verificação salva sem alterar sua posição",
+    "List trigger templates and their filter fields": "Listar modelos de gatilho e seus campos de filtro",
+    "List discarded events for a trigger": "Listar eventos descartados de um gatilho"
 }

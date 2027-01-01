@@ -52,6 +52,11 @@ func (d *Dispatcher) dispatchAttempt(ctx context.Context, req DispatchRequest, a
 	if err := d.checkLocalExecution(); err != nil {
 		return d.handleLocalExecutionError(ctx, req, err)
 	}
+	if attempt == 1 && req.Kind == DispatchKindSchedule && req.reading != nil {
+		if run, err := d.checkScheduled(ctx, &req); run != nil || err != nil {
+			return run, err
+		}
+	}
 	if !d.tryAcquire() {
 		return nil, fmt.Errorf(
 			"%w: active=%d limit=%d",

@@ -63,3 +63,23 @@ and native-tool suites, plus the daemon/ACP integration journey.
 QA impact 2026-12-25: `last_run` of a job also has `failure_streak` and `paused_job` on the run that
 reached the failure limit. Compare CLI, HTTP, UDS and the native tools for one paused job. The fields are
 absent on each other run.
+
+## Scheduled prechecks and quiet history
+
+Verification pending for the always-on parity change. Use a disposable project and two profiles.
+
+1. Add a file precheck to a scheduled job with `--precheck-file`. Save the job ID.
+2. Run `compozy automation jobs precheck test <id>` twice. Repeat with `compozy__automation_precheck_test`.
+3. Confirm that the tests create no history or baseline. Let the first scheduled read establish the baseline.
+4. Leave the file unchanged for three checks. Confirm that no session starts.
+5. Compare `quiet_since`, `quiet_count`, `precheck_result` and `change_count` across history and `last_run` in CLI, HTTP, UDS and native results.
+6. Compare English and Brazilian Portuguese human output. Confirm that JSON and TOON preserve machine values.
+7. Change the file. Test before the next scheduled read. Confirm that the scheduled job still receives the change once.
+8. Start a manual run without another change. Confirm that it bypasses the check.
+9. Send a name-only PATCH from an older client. Confirm that the saved precheck still applies.
+10. Test the same ID from another profile and a restricted workspace. Confirm that neither can read the source.
+11. Try to save a script digest, MCP approval or HTTP Vault reference as an agent. Expect `precheck_not_approved`.
+12. Repeat as the operator with valid inputs. Change the approved script and confirm that the daemon refuses it.
+13. Use a private HTTPS address. Expect `precheck_private_address`. Verify that responses contain no credentials.
+14. Add a test marker to the HTTPS query. Check that test summaries and history omit the marker.
+15. Send `clear_precheck: true`. Verify that the next scheduled run starts without a source read.

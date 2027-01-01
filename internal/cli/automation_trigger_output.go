@@ -2,6 +2,7 @@ package cli
 
 import (
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -38,7 +39,7 @@ func automationTriggerBundle(item TriggerRecord) outputBundle {
 }
 
 func automationTriggerHumanValues(item TriggerRecord) []keyValue {
-	return []keyValue{
+	values := []keyValue{
 		{Label: "ID", Value: stringOrDash(item.ID)},
 		{Label: sessionProfileValue, Value: stringOrDash(item.ProfileName)},
 		{Label: automationNameValue, Value: stringOrDash(item.Name)},
@@ -56,6 +57,16 @@ func automationTriggerHumanValues(item TriggerRecord) []keyValue {
 		{Label: automationCreatedValue, Value: stringOrDash(humanTime(item.CreatedAt))},
 		{Label: automationUpdatedValue, Value: stringOrDash(humanTime(item.UpdatedAt))},
 	}
+	if item.TemplateID != "" {
+		values = append(values, keyValue{Label: "Template", Value: item.TemplateID})
+	}
+	for _, rule := range item.FilterRules {
+		values = append(
+			values,
+			keyValue{Label: "Filter rule", Value: rule.Field + " " + rule.Op + " " + strings.Join(rule.Value, ", ")},
+		)
+	}
+	return values
 }
 
 func automationTriggerToonFields() []string {

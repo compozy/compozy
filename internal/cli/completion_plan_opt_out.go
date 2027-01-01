@@ -90,6 +90,8 @@ var completionCommandOptOut = map[string]struct{}{
 	"automation runs cancel":               {}, // automation run ID (not listable)
 	"automation suggestions accept":        {}, // suggestion ID
 	"automation suggestions dismiss":       {}, // suggestion ID
+	"automation discarded run":             {},
+	"automation triggers discarded list":   {},
 	"automation triggers get":              {}, // trigger ID
 	"automation triggers update":           {}, // trigger ID
 	"automation triggers delete":           {}, // trigger ID

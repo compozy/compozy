@@ -69,6 +69,9 @@ func (j Job) Validate(path string) error {
 	if err := j.Schedule.Validate(nestedPath(path, "schedule")); err != nil {
 		return err
 	}
+	if err := j.Precheck.Validate(j.WorkspaceID); err != nil {
+		return err
+	}
 	if err := j.ValidateResponsibility(path); err != nil {
 		return err
 	}
@@ -102,6 +105,9 @@ func (t Trigger) Validate(path string) error {
 	}
 	if strings.TrimSpace(t.Event) == "" {
 		return errors.New(nestedPath(path, "event") + " is required")
+	}
+	if err := t.validateSource(); err != nil {
+		return err
 	}
 	if err := ValidateTriggerEvent(t.Event, path); err != nil {
 		return err

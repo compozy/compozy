@@ -20,6 +20,11 @@ timezone = "UTC"
 max_concurrent_jobs = 7
 default_fire_limit = { max = 9, window = "30m" }
 
+[automation.prechecks]
+enabled = false
+max_concurrent = 2
+timeout = "1m"
+
 [automation.suggestions]
 pending_cap = 4
 
@@ -30,11 +35,13 @@ workspace = "/repo"
 schedule = { mode = "every", interval = "30m" }
 agent = "monitor"
 prompt = "Check system health"
+precheck = { kind = "file", with = { path = "health.txt" } }
 
 [[automation.triggers]]
 scope = "workspace"
 name = "post-run"
 event = "session.stopped"
+filter_rules = [{ field = "result", op = "exists", value = ["true"] }]
 workspace = "/repo"
 agent = "summarizer"
 prompt = "Summarize {{ index .Data \"session_id\" }}"
@@ -45,6 +52,17 @@ prompt = "Summarize {{ index .Data \"session_id\" }}"
 		t.Fatalf("Load() error = %v", err)
 	}
 
+	if cfg.Automation.Jobs[0].Precheck == nil || cfg.Automation.Jobs[0].Precheck.With["path"] != "health.txt" ||
+		len(cfg.Automation.Triggers[0].FilterRules) != 1 {
+		t.Fatal("missing automation source settings")
+	}
+	wantChecks := DefaultAutomationPrechecks()
+	wantChecks.Enabled = false
+	wantChecks.MaxConcurrent = 2
+	wantChecks.Timeout = "1m"
+	if cfg.Automation.Prechecks != wantChecks {
+		t.Fatalf("prechecks = %+v", cfg.Automation.Prechecks)
+	}
 	if got, want := cfg.Automation.Timezone, "UTC"; got != want {
 		t.Fatalf("Automation.Timezone = %q, want %q", got, want)
 	}

@@ -73,6 +73,7 @@ func validateManifestResources(manifest *Manifest) error {
 	if _, err := validateManifestCmdPalette(manifest); err != nil {
 		return err
 	}
+	validateAutomationSources(manifest)
 	return validateManifestSessionPanels(manifest)
 }
 

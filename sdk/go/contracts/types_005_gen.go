@@ -4,6 +4,14 @@ package contracts
 
 import "time"
 
+// AutonomyObservationPatch captures optional labels for committed autonomy lifecycle events.
+type AutonomyObservationPatch struct {
+	Labels map[string]string `json:"labels,omitempty"`
+}
+
+// BackendKind identifies the executable backend class.
+type BackendKind string
+
 // BackendRef binds a descriptor to its executable backend.
 type BackendRef struct {
 	Kind                 BackendKind `json:"kind"`
@@ -225,10 +233,4 @@ type BrowserProfileSummary struct {
 	Name        string `json:"name"`
 	Kind        string `json:"kind"`
 	CookieCount int    `json:"cookie_count"`
-}
-
-type BrowserProfilesListParams struct{}
-
-type BrowserProfilesResult struct {
-	Profiles []BrowserProfileSummary `json:"profiles"`
 }

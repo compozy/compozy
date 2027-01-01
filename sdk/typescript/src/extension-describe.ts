@@ -116,6 +116,12 @@ export function buildExtensionDescribePayload(input: ExtensionDescribeInput): De
       agents: normalizeDescribeResourcePaths(input.definition.resources?.agents),
       automation: normalizeDescribeResourcePaths(input.definition.resources?.automation),
       layouts: normalizeDescribeResourcePaths(input.definition.resources?.layouts),
+      ...(input.definition.resources?.precheck_kinds === undefined
+        ? {}
+        : { precheck_kinds: [...input.definition.resources.precheck_kinds] }),
+      ...(input.definition.resources?.trigger_templates === undefined
+        ? {}
+        : { trigger_templates: structuredClone(input.definition.resources.trigger_templates) }),
       ...(input.definition.resources?.session_panels === undefined
         ? {}
         : { session_panels: structuredClone(input.definition.resources.session_panels) }),

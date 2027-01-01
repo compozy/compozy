@@ -81,6 +81,8 @@ func toolErrorCodeValues() []string {
 		string(tools.ErrorCodeConflict),
 		string(tools.ErrorCodeOperationUncertain),
 		string(tools.ErrorCodeOperationProofRequired),
+		string(tools.ErrorCodePrecheckPrivateAddress),
+		string(tools.ErrorCodePrecheckNotApproved),
 		string(tools.ErrorCodeSessionBusy),
 		string(tools.ErrorCodeWorkspaceBusy),
 		string(tools.ErrorCodeWorkspaceArchived),

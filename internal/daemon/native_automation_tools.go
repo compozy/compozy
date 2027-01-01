@@ -55,6 +55,9 @@ func (n *daemonNativeTools) automationJobsCreate(
 	if err := decodeNativeInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	if err := nativeAutomationCheckAccess(req.ToolID, scope, input.Precheck); err != nil {
+		return toolspkg.ToolResult{}, err
+	}
 	job, err := nativeAutomationJobFromCreateRequest(req.ToolID, input.request())
 	if err != nil {
 		return toolspkg.ToolResult{}, err
@@ -84,6 +87,9 @@ func (n *daemonNativeTools) automationJobsUpdate(
 	}
 	jobID, err := requiredNativeString(req.ToolID, daemonPayloadJobIDKey, input.JobID)
 	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	if err := nativeAutomationCheckAccess(req.ToolID, scope, input.Precheck); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
 	patch := input.request()

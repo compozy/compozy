@@ -82,14 +82,16 @@ type DescribeHookEvent struct {
 
 // DescribeResources declares source-relative static resource paths copied into a generation.
 type DescribeResources struct {
-	Skills        []DescribeResourcePath                   `json:"skills,omitempty"`
-	Loops         []DescribeResourcePath                   `json:"loops,omitempty"`
-	Agents        []DescribeResourcePath                   `json:"agents,omitempty"`
-	Automation    []DescribeResourcePath                   `json:"automation,omitempty"`
-	Layouts       []DescribeResourcePath                   `json:"layouts,omitempty"`
-	SessionPanels []extensionprotocol.SessionPanelManifest `json:"session_panels,omitempty"`
-	CmdPalette    CmdPaletteConfig                         `json:"cmd_palette,omitzero"`
-	Transcript    *TranscriptConfig                        `json:"transcript,omitempty"`
+	PrecheckKinds    []string                                 `json:"precheck_kinds,omitempty"`
+	TriggerTemplates []AutomationTemplateDeclaration          `json:"trigger_templates,omitempty"`
+	Skills           []DescribeResourcePath                   `json:"skills,omitempty"`
+	Loops            []DescribeResourcePath                   `json:"loops,omitempty"`
+	Agents           []DescribeResourcePath                   `json:"agents,omitempty"`
+	Automation       []DescribeResourcePath                   `json:"automation,omitempty"`
+	Layouts          []DescribeResourcePath                   `json:"layouts,omitempty"`
+	SessionPanels    []extensionprotocol.SessionPanelManifest `json:"session_panels,omitempty"`
+	CmdPalette       CmdPaletteConfig                         `json:"cmd_palette,omitzero"`
+	Transcript       *TranscriptConfig                        `json:"transcript,omitempty"`
 }
 
 // DescribeSubprocess declares the generated manifest's extension process entrypoint.
@@ -105,4 +107,13 @@ type DescribeSDKInfo struct {
 	Version           string `json:"version"`
 	ProtocolVersion   string `json:"protocol_version"`
 	MinCompozyVersion string `json:"min_compozy_version"`
+}
+
+// AutomationTemplateDeclaration binds filter metadata to an existing extension reader.
+type AutomationTemplateDeclaration struct {
+	ID        string         `toml:"id"        json:"id"`
+	Kind      string         `toml:"kind"      json:"kind"`
+	Fields    []string       `toml:"fields"    json:"fields"`
+	Operators []string       `toml:"operators" json:"operators"`
+	Sample    map[string]any `toml:"sample"    json:"sample"`
 }

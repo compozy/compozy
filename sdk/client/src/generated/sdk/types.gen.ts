@@ -1659,23 +1659,53 @@ export type AuthoredContextLimitsPayload = {
   max_bytes?: number;
 };
 
+export type AutomationDiscardedEvent = {
+  at: string;
+  failed_rule: string;
+  id: string;
+  job_id?: string;
+  replay_run_id?: string;
+  rule_index: number;
+  summary: string;
+  title: string;
+  trigger_id?: string;
+};
+
+export type AutomationDiscardedEventsResponse = {
+  events: Array<AutomationDiscardedEvent>;
+};
+
 export type AutomationHealthPayload = {
   enabled: boolean;
+  failing_prechecks?: number;
   jobs: AutomationResourceStatusPayload;
   next_fire?: string | null;
+  precheck_results?: {
+    [key: string]: number;
+  };
   scheduled_jobs?: Array<AutomationSchedulerStatePayload>;
   scheduler_running: boolean;
   triggers: AutomationResourceStatusPayload;
 };
 
 export type AutomationLastRunPayload = {
+  change_count?: number;
   ended_at?: string | null;
   failure_streak?: number;
   id: string;
   paused_job?: boolean;
+  precheck_result?: string;
+  quiet_count?: number;
+  quiet_since?: string;
   skip_reason?: string;
   started_at?: string | null;
   status: "scheduled" | "running" | "delegated" | "completed" | "failed" | "canceled";
+};
+
+export type AutomationPrecheckResponse = {
+  change_count: number;
+  checked: string;
+  result: string;
 };
 
 export type AutomationResourceStatusPayload = {
@@ -1727,6 +1757,19 @@ export type AutomationSuggestionResponse = {
 
 export type AutomationSuggestionsResponse = {
   suggestions: Array<AutomationSuggestionPayload>;
+};
+
+export type AutomationTriggerTemplate = {
+  fields: Array<string>;
+  id: string;
+  needs: string;
+  operators: Array<string>;
+  sample: unknown;
+  source: string;
+};
+
+export type AutomationTriggerTemplatesResponse = {
+  templates: Array<AutomationTriggerTemplate>;
 };
 
 export type AutonomyMatcher = {
@@ -3672,6 +3715,7 @@ export type CreateJobRequest = {
   fire_limit?: FireLimitConfig | null;
   loop_target?: LoopTarget | null;
   name: string;
+  precheck?: Precheck | null;
   prompt?: string;
   required_reads?: Array<RequiredReadSpec>;
   respect_quiet_window?: boolean | null;
@@ -3719,10 +3763,11 @@ export type CreateTriggerRequest = {
   delivery_mode?: string;
   enabled?: boolean | null;
   endpoint_slug?: string;
-  event: string;
+  event?: string;
   filter?: {
     [key: string]: string;
   };
+  filter_rules?: Array<FilterRule>;
   fire_limit?: FireLimitConfig | null;
   loop_target?: LoopTarget | null;
   name: string;
@@ -3731,6 +3776,8 @@ export type CreateTriggerRequest = {
   scope: "global" | "workspace" | "user" | "@user";
   target_instance_scope?: string;
   target_kind?: string;
+  template_config?: unknown;
+  template_id?: string;
   webhook_id?: string;
   webhook_secret_value?: string;
   workspace_id?: string;
@@ -4983,6 +5030,12 @@ export type FileSearchResponse = {
 export type FileSearchTotals = {
   files: number;
   matches: number;
+};
+
+export type FilterRule = {
+  field: string;
+  op: string;
+  value?: Array<string>;
 };
 
 export type FindHighlight = {
@@ -6473,6 +6526,7 @@ export type JobPayload = {
   loop_target?: LoopTarget | null;
   name: string;
   next_run?: string | null;
+  precheck?: Precheck | null;
   profile_color?: string;
   profile_icon?: string;
   profile_id: string;
@@ -9719,6 +9773,13 @@ export type PickFilesEffect = {
   directories?: boolean;
 };
 
+export type Precheck = {
+  filter?: Array<FilterRule>;
+  kind: string;
+  run_on_first?: boolean;
+  with?: unknown;
+};
+
 export type Predicate = {
   key: string;
   operator?: string;
@@ -11296,6 +11357,7 @@ export type RunOutcome = {
 export type RunPayload = {
   attempt: number;
   attribution: string;
+  change_count?: number;
   delivery_error?: string;
   delivery_error_at?: string | null;
   ended_at?: string | null;
@@ -11307,10 +11369,13 @@ export type RunPayload = {
   metadata?: {
     [key: string]: unknown;
   };
+  precheck_result?: string;
   profile_color?: string;
   profile_icon?: string;
   profile_id: string;
   profile_name: string;
+  quiet_count?: number;
+  quiet_since?: string;
   scheduled_at?: string | null;
   session_id?: string;
   started_at?: string | null;
@@ -14184,6 +14249,7 @@ export type SettingsHookDeclarationPayload = {
     | "event.pre_record"
     | "event.post_record"
     | "automation.job.pre_fire"
+    | "automation.job.prechecked"
     | "automation.job.post_fire"
     | "automation.trigger.pre_fire"
     | "automation.trigger.post_fire"
@@ -17037,6 +17103,8 @@ export type ToolCallEventPayload = {
     | "model_not_found"
     | "operation_proof_required"
     | "operation_uncertain"
+    | "precheck_not_approved"
+    | "precheck_private_address"
     | "profile_archived"
     | "profile_selection_conflict"
     | "profile_session_conflict"
@@ -17307,6 +17375,8 @@ export type ToolErrorPayload = {
     | "model_not_found"
     | "operation_proof_required"
     | "operation_uncertain"
+    | "precheck_not_approved"
+    | "precheck_private_address"
     | "profile_archived"
     | "profile_selection_conflict"
     | "profile_session_conflict"
@@ -17935,12 +18005,14 @@ export type TriageRemediation = {
 export type TriggerPayload = {
   agent_name: string;
   created_at: string;
+  disabled_reason?: string;
   enabled: boolean;
   endpoint_slug?: string;
   event: string;
   filter?: {
     [key: string]: string;
   };
+  filter_rules?: Array<FilterRule>;
   fire_limit: FireLimitConfig;
   id: string;
   ingress?: IngressPayload | null;
@@ -17957,6 +18029,8 @@ export type TriggerPayload = {
   source: "config" | "package" | "dynamic";
   target_instance_scope?: string;
   target_kind: string;
+  template_config?: unknown;
+  template_id?: string;
   updated_at: string;
   webhook_id?: string;
   webhook_secret_hash?: string;
@@ -18102,6 +18176,7 @@ export type UpdateFollowUpRequest = {
 
 export type UpdateJobRequest = {
   clear_expires_at?: boolean;
+  clear_precheck?: boolean;
   delivery_mode?: string | null;
   enabled?: boolean | null;
   expires_at?: string | null;
@@ -18110,6 +18185,7 @@ export type UpdateJobRequest = {
   loop_input_command?: string | null;
   loop_target?: LoopTarget | null;
   name?: string | null;
+  precheck?: Precheck | null;
   prompt?: string | null;
   required_reads?: Array<RequiredReadSpec> | null;
   respect_quiet_window?: boolean | null;
@@ -18231,12 +18307,15 @@ export type UpdateTriggerRequest = {
   filter?: {
     [key: string]: string;
   };
+  filter_rules?: Array<FilterRule> | null;
   fire_limit?: FireLimitConfig | null;
   loop_target?: LoopTarget | null;
   name?: string | null;
   prompt?: string | null;
   retry?: RetryConfig | null;
   target_instance_scope?: string | null;
+  template_config?: unknown;
+  template_id?: string | null;
   webhook_id?: string | null;
   webhook_secret_value?: string | null;
 };
@@ -26286,6 +26365,67 @@ export type UpdateAppTokenResponses = {
 
 export type UpdateAppTokenResponse = UpdateAppTokenResponses[keyof UpdateAppTokenResponses];
 
+export type ReplayAutomationDiscardedEventData = {
+  body?: never;
+  path: {
+    /**
+     * Discarded event ID
+     */
+    event_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/automation/discarded/{event_id}/run";
+};
+
+export type ReplayAutomationDiscardedEventErrors = {
+  /**
+   * Invalid automation request
+   */
+  400: ErrorPayload;
+  /**
+   * Access denied
+   */
+  403: ErrorPayload;
+  /**
+   * Automation or event not found
+   */
+  404: ErrorPayload;
+  /**
+   * Automation conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Invalid precheck
+   */
+  422: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Automation manager is not configured
+   */
+  503: ErrorPayload;
+};
+
+export type ReplayAutomationDiscardedEventError =
+  ReplayAutomationDiscardedEventErrors[keyof ReplayAutomationDiscardedEventErrors];
+
+export type ReplayAutomationDiscardedEventResponses = {
+  /**
+   * OK
+   */
+  200: RunResponse;
+};
+
+export type ReplayAutomationDiscardedEventResponse =
+  ReplayAutomationDiscardedEventResponses[keyof ReplayAutomationDiscardedEventResponses];
+
 export type ListAutomationJobsData = {
   body?: never;
   path?: never;
@@ -26397,6 +26537,10 @@ export type CreateAutomationJobErrors = {
    * Invalid automation job request
    */
   400: ErrorPayload;
+  /**
+   * Precheck needs operator approval
+   */
+  403: ErrorPayload;
   /**
    * Automation job conflict
    */
@@ -26548,6 +26692,10 @@ export type UpdateAutomationJobErrors = {
    */
   400: ErrorPayload;
   /**
+   * Precheck needs operator approval
+   */
+  403: ErrorPayload;
+  /**
    * Automation job not found
    */
   404: ErrorPayload;
@@ -26580,6 +26728,132 @@ export type UpdateAutomationJobResponses = {
 
 export type UpdateAutomationJobResponse =
   UpdateAutomationJobResponses[keyof UpdateAutomationJobResponses];
+
+export type ListAutomationJobDiscardedEventsData = {
+  body?: never;
+  path: {
+    /**
+     * Job ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/automation/jobs/{id}/discarded";
+};
+
+export type ListAutomationJobDiscardedEventsErrors = {
+  /**
+   * Invalid automation request
+   */
+  400: ErrorPayload;
+  /**
+   * Access denied
+   */
+  403: ErrorPayload;
+  /**
+   * Automation or event not found
+   */
+  404: ErrorPayload;
+  /**
+   * Automation conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Invalid precheck
+   */
+  422: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Automation manager is not configured
+   */
+  503: ErrorPayload;
+};
+
+export type ListAutomationJobDiscardedEventsError =
+  ListAutomationJobDiscardedEventsErrors[keyof ListAutomationJobDiscardedEventsErrors];
+
+export type ListAutomationJobDiscardedEventsResponses = {
+  /**
+   * OK
+   */
+  200: AutomationDiscardedEventsResponse;
+};
+
+export type ListAutomationJobDiscardedEventsResponse =
+  ListAutomationJobDiscardedEventsResponses[keyof ListAutomationJobDiscardedEventsResponses];
+
+export type TestAutomationPrecheckData = {
+  body?: never;
+  path: {
+    /**
+     * Job ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/automation/jobs/{id}/precheck/test";
+};
+
+export type TestAutomationPrecheckErrors = {
+  /**
+   * Invalid automation request
+   */
+  400: ErrorPayload;
+  /**
+   * Access denied
+   */
+  403: ErrorPayload;
+  /**
+   * Automation or event not found
+   */
+  404: ErrorPayload;
+  /**
+   * Automation conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Invalid precheck
+   */
+  422: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Automation manager is not configured
+   */
+  503: ErrorPayload;
+};
+
+export type TestAutomationPrecheckError =
+  TestAutomationPrecheckErrors[keyof TestAutomationPrecheckErrors];
+
+export type TestAutomationPrecheckResponses = {
+  /**
+   * OK
+   */
+  200: AutomationPrecheckResponse;
+};
+
+export type TestAutomationPrecheckResponse =
+  TestAutomationPrecheckResponses[keyof TestAutomationPrecheckResponses];
 
 export type ListAutomationJobRunsData = {
   body?: never;
@@ -26945,6 +27219,66 @@ export type ListAutomationSuggestionsAggregateResponses = {
 export type ListAutomationSuggestionsAggregateResponse =
   ListAutomationSuggestionsAggregateResponses[keyof ListAutomationSuggestionsAggregateResponses];
 
+export type ListAutomationTriggerTemplatesData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/automation/trigger-templates";
+};
+
+export type ListAutomationTriggerTemplatesErrors = {
+  /**
+   * Invalid automation request
+   */
+  400: ErrorPayload;
+  /**
+   * Access denied
+   */
+  403: ErrorPayload;
+  /**
+   * Automation or event not found
+   */
+  404: ErrorPayload;
+  /**
+   * Automation conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Invalid precheck
+   */
+  422: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Automation manager is not configured
+   */
+  503: ErrorPayload;
+};
+
+export type ListAutomationTriggerTemplatesError =
+  ListAutomationTriggerTemplatesErrors[keyof ListAutomationTriggerTemplatesErrors];
+
+export type ListAutomationTriggerTemplatesResponses = {
+  /**
+   * OK
+   */
+  200: AutomationTriggerTemplatesResponse;
+};
+
+export type ListAutomationTriggerTemplatesResponse =
+  ListAutomationTriggerTemplatesResponses[keyof ListAutomationTriggerTemplatesResponses];
+
 export type ListAutomationTriggersData = {
   body?: never;
   path?: never;
@@ -27249,6 +27583,71 @@ export type UpdateAutomationTriggerResponses = {
 
 export type UpdateAutomationTriggerResponse =
   UpdateAutomationTriggerResponses[keyof UpdateAutomationTriggerResponses];
+
+export type ListAutomationTriggerDiscardedEventsData = {
+  body?: never;
+  path: {
+    /**
+     * Trigger ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/automation/triggers/{id}/discarded";
+};
+
+export type ListAutomationTriggerDiscardedEventsErrors = {
+  /**
+   * Invalid automation request
+   */
+  400: ErrorPayload;
+  /**
+   * Access denied
+   */
+  403: ErrorPayload;
+  /**
+   * Automation or event not found
+   */
+  404: ErrorPayload;
+  /**
+   * Automation conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Invalid precheck
+   */
+  422: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Automation manager is not configured
+   */
+  503: ErrorPayload;
+};
+
+export type ListAutomationTriggerDiscardedEventsError =
+  ListAutomationTriggerDiscardedEventsErrors[keyof ListAutomationTriggerDiscardedEventsErrors];
+
+export type ListAutomationTriggerDiscardedEventsResponses = {
+  /**
+   * OK
+   */
+  200: AutomationDiscardedEventsResponse;
+};
+
+export type ListAutomationTriggerDiscardedEventsResponse =
+  ListAutomationTriggerDiscardedEventsResponses[keyof ListAutomationTriggerDiscardedEventsResponses];
 
 export type ListAutomationTriggerRunsData = {
   body?: never;
@@ -34108,6 +34507,7 @@ export type GetHookCatalogData = {
       | "event.pre_record"
       | "event.post_record"
       | "automation.job.pre_fire"
+      | "automation.job.prechecked"
       | "automation.job.post_fire"
       | "automation.trigger.pre_fire"
       | "automation.trigger.post_fire"
@@ -53568,6 +53968,7 @@ export type GetHookRunsData = {
       | "event.pre_record"
       | "event.post_record"
       | "automation.job.pre_fire"
+      | "automation.job.prechecked"
       | "automation.job.post_fire"
       | "automation.trigger.pre_fire"
       | "automation.trigger.post_fire"
