@@ -30,7 +30,7 @@ type daemonReloadTimeoutsOverlay struct {
 
 func (o daemonOverlay) Apply(dst *DaemonConfig) {
 	if o.Restart.AskAfter != nil {
-		dst.Restart.AskAfter = *o.Restart.AskAfter
+		dst.Restart = DaemonRestartConfig{AskAfter: *o.Restart.AskAfter, configured: true}
 	}
 	if o.KeepAwake != nil {
 		dst.KeepAwake = *o.KeepAwake
