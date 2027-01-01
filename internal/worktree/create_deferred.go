@@ -1,6 +1,9 @@
 package worktree
 
-import "context"
+import (
+	"context"
+	"fmt"
+)
 
 func (s *Service) RunDeferredSetup(ctx context.Context, workspaceID, worktreeID string) (SetupState, string, error) {
 	item, err := s.Resolve(ctx, workspaceID, worktreeID)
@@ -45,10 +48,37 @@ func (s *Service) runDeferredSetup(ctx context.Context, workspace Workspace, com
 	if err := s.setPending(ctx, item, PhaseSetup); err != nil {
 		return err
 	}
-	if err := s.completeBootstrap(ctx, workspace, item, true, true); err != nil {
+	if err := s.completeBootstrap(ctx, workspace, item, true, true, nil); err != nil {
 		return err
 	}
 	s.invalidateDiscovery(workspace.ID)
 	s.emit(ctx, EventCreated, *item)
+	return nil
+}
+
+func (s *Service) completeBootstrap(
+	ctx context.Context, workspace Workspace, item *Worktree, explicitPath, copyFiles bool, pack *FilePack,
+) error {
+	if copyFiles {
+		if err := s.copyBootstrapFiles(ctx, workspace, *item, explicitPath, pack); err != nil {
+			return err
+		}
+	}
+	if item.PendingPhase != PhaseSetup {
+		if err := s.setPending(ctx, item, PhaseSetup); err != nil {
+			return err
+		}
+	}
+	setupState, setupError := s.runSetup(ctx, workspace, *item, explicitPath)
+	completedAt := s.now().UTC()
+	if err := s.store.CompleteCreate(ctx, item.WorkspaceID, item.ID, setupState, setupError, completedAt); err != nil {
+		return fmt.Errorf("worktree: complete creation: %w", err)
+	}
+	item.State, item.PendingPhase = StateReady, PhaseNone
+	item.SetupState, item.SetupError = setupState, setupError
+	item.UpdatedAt = completedAt
+	if setupState == SetupFailed {
+		s.emit(ctx, EventSetupFailed, *item)
+	}
 	return nil
 }
