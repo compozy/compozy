@@ -1,4 +1,5 @@
 {
+    "read_only_unsupported. Select another configured provider with --provider.": "read_only_unsupported. Selecione outro provedor configurado com --provider.",
     "Only a person can use first tasks.": "Somente uma pessoa pode executar as primeiras tarefas.",
     "Specify the project with --workspace.": "Informe o projeto com --workspace.",
     "First tasks are unavailable.": "As primeiras tarefas estão indisponíveis.",

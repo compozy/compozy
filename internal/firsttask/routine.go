@@ -32,6 +32,12 @@ func (s *Service) Routine(
 	if task.goal != "project" {
 		prompt = "Ask me for the current text. " + task.prompt
 	}
+	if locale == "pt-BR" {
+		prompt = "Revise os arquivos rastreados do projeto. " + task.pt + "."
+		if task.goal != "project" {
+			prompt = "Peça o texto atual. " + task.pt + "."
+		}
+	}
 	return s.suggestions.CreateSuggestion(ctx, &model.Suggestion{
 		ID: "sugcat_" + digest, ProfileID: profile, WorkspaceID: workspace, Source: model.SuggestionSourceCatalog,
 		Status: model.SuggestionStatusPending, DedupKey: key, PersonOnly: true,

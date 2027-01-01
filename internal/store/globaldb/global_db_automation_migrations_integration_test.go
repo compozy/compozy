@@ -201,7 +201,8 @@ func TestGlobalDBAutomationSuggestionMigrations(t *testing.T) {
 		if err != nil {
 			t.Fatalf("GetSuggestion(payload rename) error = %v", err)
 		}
-		if stored.PersonOnly || stored.ID != legacySuggestion.ID || stored.Payload.Prompt != legacySuggestion.Payload.Prompt ||
+		if stored.PersonOnly || stored.ID != legacySuggestion.ID ||
+			stored.Payload.Prompt != legacySuggestion.Payload.Prompt ||
 			stored.DedupKey != legacySuggestion.DedupKey {
 			t.Fatalf("GetSuggestion(payload rename) = %#v, want preserved %#v", stored, legacySuggestion)
 		}

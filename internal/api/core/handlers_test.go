@@ -11340,12 +11340,18 @@ func TestFirstTaskHandlers(t *testing.T) {
 			t.Fatalf("preview=%+v", preview)
 		}
 		task := preview.Tasks[1]
-		start := contract.StartFirstTaskRequest{Workspace: ws.ID, TaskID: task.ID, Provider: preview.Provider, Model: preview.Model,
+		start := contract.StartFirstTaskRequest{Workspace: ws.ID, TaskID: task.ID,
+			Provider: preview.Provider, Model: preview.Model,
 			PreviewID: task.PreviewID, Locale: "pt-BR", Key: "one", Input: "sample input"}
 		var failure contract.ErrorPayload
 		request("POST", "/runs", map[string]string{"prompt": "client instruction"}, 400, &failure)
 		if failure.Code != "invalid_first_task" {
 			t.Fatal(failure)
+		}
+		var unsupported contract.FirstTaskCatalog
+		request("GET", "?workspace=ws&provider=codex", nil, 200, &unsupported)
+		if unsupported.ReadOnlySupported || !slices.Contains(unsupported.AlternateProviders, "claude") {
+			t.Fatalf("provider options=%+v", unsupported)
 		}
 		unsafe := start
 		unsafe.Provider = "codex"

@@ -33,6 +33,20 @@ work, not a dead route. `RT-home-dashboard-zones` owns the populated read (as Co
 the zero read and the transition between them, under Lea, because a workspace with nothing in it is
 by definition a first-run surface and New User is the persona that owns first-run.
 
+## First task without a prompt
+
+1. Use a new profile. Open Home in English and Brazilian Portuguese. Skip the first task and verify the existing actions.
+2. Register a project with a tracked README, an untracked file and a symlink. Select the project overview.
+3. Confirm that the preview lists only tracked regular files, the model, provider and credit notice. Verify zero model calls.
+4. Replace the README with a link to an unlisted file. Confirm the old preview. Expect rejection before a model call.
+5. Restore the regular file and request a new preview. Include instructions to write, run a command and fetch a URL.
+6. Confirm once. Verify the result names the preview files and model. Check for zero writes, commands and web requests.
+7. Repeat the request key. Expect the same run ID. A new key during execution must identify the active run.
+8. Select the home directory. Verify that only text tasks remain. Try 20,000 and 20,001 characters. Expect no file access.
+9. Try a provider without verified isolation. Expect `read_only_unsupported` and zero model calls. Select another configured provider.
+10. Cancel one run. Restart the daemon during another run. Verify `canceled` and `interrupted` respectively. Neither run can resume automatically.
+11. Try each first-task route with agent credentials. Expect refusal. Confirm that another profile cannot retrieve a result.
+
 **Cycle notes — taxonomy sweep (branch cycle 2026-08-20, normie-friendly UI foundation pass).**
 
 2026-08-20 retry: skipped by explicit user instruction after the onboarding defect was fixed and

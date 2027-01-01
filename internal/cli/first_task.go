@@ -98,7 +98,7 @@ func (f *firstTaskFlags) execute(cmd *cobra.Command, deps commandDeps, args []st
 			return writeFirstTask(cmd, catalog, header+"\n"+strings.Join(lines, "\n"))
 		}
 		if !catalog.ReadOnlySupported {
-			return cliErrorf("read_only_unsupported")
+			return cliErrorf("read_only_unsupported. Select another configured provider with --provider.")
 		}
 		return f.run(ctx, cmd, deps, transport, &catalog, args[0], q.Get("locale"))
 	}

@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"errors"
 	"net/http"
-	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -82,7 +81,11 @@ func (h *BaseHandlers) firstTaskRuntime(
 	*catalog = firsttask.Preview(c.Request.Context(), scope, c.Query("locale"))
 	catalog.ReadOnlySupported = supported
 	catalog.AlternateProviders = []string{}
-	for name := range cfg.Providers {
+	for _, name := range config.ProviderInventoryNames(&cfg) {
+		_, configured := cfg.Providers[name]
+		if !configured && name != cfg.Defaults.Provider {
+			continue
+		}
 		if name == agent.Provider || cfg.RequireEnabledProvider(name) != nil {
 			continue
 		}
@@ -91,7 +94,6 @@ func (h *BaseHandlers) firstTaskRuntime(
 			catalog.AlternateProviders = append(catalog.AlternateProviders, name)
 		}
 	}
-	slices.Sort(catalog.AlternateProviders)
 	return true
 }
 

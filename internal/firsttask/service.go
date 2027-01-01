@@ -182,7 +182,7 @@ func (s *Service) execute(
 		reply(admission{existing, err})
 		return
 	}
-	reads := &acp.FirstTaskScope{}
+	reads := &acp.FirstTaskScope{Paths: []string{}}
 	prompt, err := task.input(ctx, scope, req, reads)
 	if err != nil {
 		reply(admission{err: err})
