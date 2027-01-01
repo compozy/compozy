@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/redact"
 )
 
@@ -295,7 +296,7 @@ func sanitizeArgs(args []string) []string {
 	limit := min(len(args), maxArgs)
 	sanitized := make([]string, 0, limit)
 	redactNext := false
-	for _, arg := range redact.Args(args[:limit]) {
+	for _, arg := range diagnostics.RedactArgs(args[:limit]) {
 		arg = strings.TrimSpace(arg)
 		if redactNext {
 			sanitized = append(sanitized, redact.Marker)

@@ -17,34 +17,6 @@ func String(value string) string {
 	return processRedactor().RedactString(value)
 }
 
-// Args redacts argument values while preserving sensitive flag context and argument boundaries.
-func Args(args []string) []string {
-	if args == nil {
-		return nil
-	}
-	result := make([]string, len(args))
-	sensitive, shellScript := false, false
-	for i, arg := range args {
-		flag, isFlag := strings.CutPrefix(arg, "--")
-		name, _, inline := strings.Cut(flag, "=")
-		switch {
-		case sensitive:
-			result[i] = Marker
-		case shellScript && containsSensitiveAssignmentStem(arg):
-			result[i] = String(maskShellSecrets(arg))
-		case inline && (isFlag || assignmentKeyStart(name, 0, len(name)) == 0) && IsSensitiveKey(name):
-			// The whole inline value is secret, even when it holds spaces or commas.
-			key, _, _ := strings.Cut(arg, "=")
-			result[i] = String(key) + "=" + Marker
-		default:
-			result[i] = String(arg)
-		}
-		shellScript = !sensitive && isShellCommandFlag(arg)
-		sensitive = !sensitive && isSensitiveFlag(arg)
-	}
-	return result
-}
-
 func exactRedactString(value string) string {
 	return exactRedactStringWithSnapshot(value, dynamicSecrets.snapshot.Load())
 }
