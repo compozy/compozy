@@ -796,7 +796,7 @@
     "Only count sessions eligible for explicit attach": "Contar apenas sessões que permitem conexão explícita",
     "Exact scope counts, independent of text query and selected badge": "Contagens exatas do escopo, independentemente da consulta de texto e do distintivo selecionado",
     "Invalid catalog scope or filters": "Escopo ou filtros do catálogo inválidos",
-    "Workspace ID or path": "ID ou caminho do workspace",
+    "Workspace ID or path": "ID ou caminho do projeto",
     "Read sessions across workspaces": "Ler sessões de vários workspaces",
     "Select projects or @user with all_workspaces=true": "Selecionar projetos ou @user com all_workspaces=true",
     "Project match mode for workspace_ids": "Modo de correspondência de projetos para workspace_ids",
@@ -1588,7 +1588,6 @@
     "Reply watch identity": "Identidade da espera por resposta",
     "Revisions after each cursor": "Revisões depois de cada cursor",
     "Start time within the last seven days. The default is one hour ago.": "Hora inicial dentro dos últimos sete dias. O padrão é uma hora atrás.",
-    "Workspace ID or path": "ID ou caminho do projeto",
     "Proposal kind": "Tipo de proposta",
     "Proposal kinds": "Tipos de proposta",
     "Action decisions": "Decisões sobre ações",
@@ -1638,5 +1637,8 @@
     "Invalid connection": "Conexão inválida",
     "Cannot save the connection": "Não foi possível salvar a conexão",
     "Service unavailable": "Serviço indisponível",
-    "Account label visibility: masked (default) or full (local operator only)": "Visibilidade dos rótulos de conta: masked (padrão) ou full (somente operador local)"
+    "Account label visibility: masked (default) or full (local operator only)": "Visibilidade dos rótulos de conta: masked (padrão) ou full (somente operador local)",
+    "The continuation is pending or already started": "A continuação está pendente ou já começou",
+    "Invalid interruption ID": "ID de interrupção inválido",
+    "The interruption is absent, stale or ineligible": "A interrupção não existe, está desatualizada ou não pode continuar"
 }
