@@ -20,7 +20,13 @@ import (
 	"github.com/compozy/compozy/internal/worktree"
 )
 
-type FirstTaskOption struct {
+const (
+	goalProject  = "project"
+	goalWork     = "work"
+	goalMessages = "messages"
+)
+
+type Option struct {
 	ID        string   `json:"id"`
 	Goal      string   `json:"goal"`
 	GoalTitle string   `json:"goal_title"`
@@ -31,36 +37,36 @@ type FirstTaskOption struct {
 }
 
 type Catalog struct {
-	ReadOnlySupported  bool              `json:"read_only_supported"`
-	AlternateProviders []string          `json:"alternate_providers"`
-	Workspace          string            `json:"workspace"`
-	Provider           string            `json:"provider"`
-	Model              string            `json:"model"`
-	CreditNotice       string            `json:"credit_notice"`
-	FileBytes          int               `json:"file_bytes"`
-	Tasks              []FirstTaskOption `json:"tasks"`
+	ReadOnlySupported  bool     `json:"read_only_supported"`
+	AlternateProviders []string `json:"alternate_providers"`
+	Workspace          string   `json:"workspace"`
+	Provider           string   `json:"provider"`
+	Model              string   `json:"model"`
+	CreditNotice       string   `json:"credit_notice"`
+	FileBytes          int      `json:"file_bytes"`
+	Tasks              []Option `json:"tasks"`
 }
 
 type entry struct{ id, goal, title, pt, prompt string }
 
 var entries = []entry{
-	{"project-overview", "project", "Project overview", "Visão geral do projeto",
+	{"project-overview", goalProject, "Project overview", "Visão geral do projeto",
 		"Explain the project, its main parts and how they work together."},
-	{"project-next-steps", "project", "Next steps", "Próximos passos",
+	{"project-next-steps", goalProject, "Next steps", "Próximos passos",
 		"Recommend the next steps for this project. Cite evidence for each step."},
-	{"project-open-notes", "project", "Open notes in the code", "Notas pendentes no código",
+	{"project-open-notes", goalProject, "Open notes in the code", "Notas pendentes no código",
 		"List open notes, TODOs and FIXMEs. Include their file paths."},
-	{"text-to-plan", "work", "Turn text into a plan", "Transformar texto em plano",
+	{"text-to-plan", goalWork, "Turn text into a plan", "Transformar texto em plano",
 		"Organize the text into a plan with priorities and next actions."},
-	{"text-to-summary", "work", "Summarize text", "Resumir texto",
+	{"text-to-summary", goalWork, "Summarize text", "Resumir texto",
 		"Summarize the main points and decisions in the text."},
-	{"text-open-points", "work", "List open points", "Listar pontos pendentes",
+	{"text-open-points", goalWork, "List open points", "Listar pontos pendentes",
 		"List unresolved points and dependencies in the text."},
-	{"draft-reply", "messages", "Draft a reply", "Escrever uma resposta",
+	{"draft-reply", goalMessages, "Draft a reply", "Escrever uma resposta",
 		"Draft a reply to the message. Do not send it."},
-	{"summarize-message", "messages", "Summarize a message", "Resumir uma mensagem",
+	{"summarize-message", goalMessages, "Summarize a message", "Resumir uma mensagem",
 		"Summarize the message and identify each request."},
-	{"unanswered-questions", "messages", "List unanswered questions", "Listar perguntas sem resposta",
+	{"unanswered-questions", goalMessages, "List unanswered questions", "Listar perguntas sem resposta",
 		"List each question that the message leaves unanswered."},
 }
 
@@ -71,17 +77,17 @@ func localized(locale, en, pt string) string {
 	return en
 }
 
-func (e entry) task(scope *Scope, paths []string, locale string) FirstTaskOption {
-	t := FirstTaskOption{ID: e.id, Goal: e.goal, Title: localized(locale, e.title, e.pt), Input: "text",
+func (e entry) task(scope *Scope, paths []string, locale string) Option {
+	t := Option{ID: e.id, Goal: e.goal, Title: localized(locale, e.title, e.pt), Input: "text",
 		Reads: []string{localized(locale, "Pasted text only", "Somente o texto colado")}}
 	switch e.goal {
-	case "project":
+	case goalProject:
 		t.GoalTitle = localized(locale, "Understand a project", "Entender um projeto")
 		t.Input = "none"
 		t.Reads = paths
-	case "work":
+	case goalWork:
 		t.GoalTitle = localized(locale, "Organize my work", "Organizar meu trabalho")
-	case "messages":
+	case goalMessages:
 		t.GoalTitle = localized(locale, "Follow messages", "Acompanhar mensagens")
 	}
 	digest := sha256.New()
@@ -103,7 +109,7 @@ func Preview(ctx context.Context, scope *Scope, locale string) Catalog {
 			"This run uses your provider credits. It cannot change your files.",
 			"Esta execução usa créditos do seu provedor. Ela não pode alterar seus arquivos.")}
 	for _, e := range entries {
-		if e.goal == "project" && len(paths) == 0 {
+		if e.goal == goalProject && len(paths) == 0 {
 			continue
 		}
 		catalog.Tasks = append(catalog.Tasks, e.task(scope, paths, locale))
@@ -194,7 +200,7 @@ func priority(path string) int {
 
 func (e entry) input(ctx context.Context, scope *Scope, req *StartRequest, reads *acp.FirstTaskScope) (string, error) {
 	var paths []string
-	if e.goal == "project" {
+	if e.goal == goalProject {
 		paths = trackedPaths(ctx, scope.Root)
 	}
 	t := e.task(scope, paths, req.Locale)
@@ -205,7 +211,7 @@ func (e entry) input(ctx context.Context, scope *Scope, req *StartRequest, reads
 		Text  string            `json:"text,omitempty"`
 		Files map[string]string `json:"files,omitempty"`
 	}{Text: req.Input}
-	if e.goal == "project" {
+	if e.goal == goalProject {
 		if len(paths) == 0 || req.Input != "" {
 			return "", ErrInvalid
 		}
