@@ -28,6 +28,7 @@ type restartHistory struct {
 	StartedAt      time.Time   `json:"started_at"`
 	StoppedThrough time.Time   `json:"stopped_through,omitzero"`
 	Exit           string      `json:"exit,omitempty"`
+	Paused         bool        `json:"paused,omitempty"`
 	Unclean        []time.Time `json:"unclean,omitempty"`
 }
 
@@ -51,7 +52,8 @@ func (h *restartHistory) begin(now time.Time, target Info, planned bool) bool {
 		StartedAt:      target.StartedAt,
 		Unclean:        recent[max(0, len(recent)-3):],
 	}
-	return unclean && len(h.Unclean) == 3
+	h.Paused = unclean && len(h.Unclean) == 3
+	return h.Paused
 }
 
 func (h restartHistory) save(ctx context.Context, registry Registry, exit string) error {
@@ -74,6 +76,7 @@ func (d *Daemon) recordBoot(ctx context.Context, state *bootState, db *globaldb.
 	}
 	h := &state.restartHistory
 	if found {
+		// Resetting unreadable history could resume work covered by an operator stop.
 		if err := json.Unmarshal([]byte(raw), h); err != nil {
 			return fmt.Errorf("daemon: decode restart history: %w", err)
 		}
@@ -85,6 +88,7 @@ func (d *Daemon) recordBoot(ctx context.Context, state *bootState, db *globaldb.
 
 	now := d.currentTime().UTC()
 	state.restartBootAt = now
+	wasPaused := h.Paused
 	state.restartPaused = h.begin(now, Info{PID: d.pid(), StartedAt: state.startedAt}, d.bootRestartOperationID() != "")
 	if err := h.save(ctx, db, ""); err != nil {
 		return err
@@ -96,9 +100,9 @@ func (d *Daemon) recordBoot(ctx context.Context, state *bootState, db *globaldb.
 		}
 	}
 	if err := RemoveInfo(d.homePaths.DaemonInfo + ".stopped"); err != nil {
-		return err
+		slog.Warn("daemon: remove consumed stop receipt", "error", err)
 	}
-	if !state.restartPaused {
+	if !state.restartPaused || wasPaused {
 		return nil
 	}
 	id, err := store.NewID("onot") //nolint:misspell // Existing notice ID prefix.

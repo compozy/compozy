@@ -2627,7 +2627,7 @@ func TestRestartBootHistory(t *testing.T) {
 			pause bool
 			delay time.Duration
 		}{
-			{exit: "planned"}, {exit: "operator"}, {}, {}, {}, {pause: true, exit: "system"}, {}, {delay: 6 * time.Minute},
+			{exit: "planned"}, {exit: "operator"}, {}, {}, {}, {pause: true}, {pause: true, exit: "system"}, {}, {delay: 6 * time.Minute},
 		} {
 			now = now.Add(time.Second + step.delay)
 			db, err := globaldb.OpenGlobalDB(ctx, paths.DatabaseFile)
