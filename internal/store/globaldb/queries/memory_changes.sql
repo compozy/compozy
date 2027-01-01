@@ -23,8 +23,10 @@ WHERE profile_id = ? AND origin = ? AND agent_name = ? AND change_id = ? AND sta
 
 -- name: TrimMemoryChanges :exec
 DELETE FROM agent_memory_changes WHERE seq IN (
-    SELECT seq FROM agent_memory_changes WHERE profile_id = ? AND origin = ? AND agent_name = ? AND state='applied'
-    ORDER BY seq DESC LIMIT -1 OFFSET 200
+    SELECT c.seq FROM agent_memory_changes AS c
+    WHERE c.profile_id = sqlc.arg(profile_id) AND c.origin = sqlc.arg(origin)
+      AND c.agent_name = sqlc.arg(agent_name) AND c.state = 'applied'
+    ORDER BY c.seq DESC LIMIT -1 OFFSET 200
 );
 
 -- name: ListExtraMemorySources :many

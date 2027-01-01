@@ -7,6 +7,69 @@ import (
 	"time"
 )
 
+// RemoteReply is a daemon API value.
+type RemoteReply struct {
+	Hop       int         `json:"hop"`
+	From      ReplySource `json:"from"`
+	WatchID   string      `json:"watch_id"`
+	Revision  int64       `json:"revision"`
+	Final     bool        `json:"final"`
+	Outcome   string      `json:"outcome"`
+	Text      string      `json:"text"`
+	Truncated bool        `json:"truncated"`
+	Interim   bool        `json:"interim"`
+}
+
+// RemoteReplyAckInput is a daemon API value.
+type RemoteReplyAckInput struct {
+	Nonce    string `json:"nonce"`
+	WatchID  string `json:"watch_id"`
+	Revision int64  `json:"revision"`
+}
+
+// RemoteReplyAckRequest is a daemon API value.
+type RemoteReplyAckRequest struct {
+	Request       RemoteReplyAckInput `json:"request"`
+	ComputerProof string              `json:"computer_proof,omitempty"`
+}
+
+// RemoteReplyFindInput is a daemon API value.
+type RemoteReplyFindInput struct {
+	Nonce     string `json:"nonce"`
+	RequestID string `json:"request_id"`
+}
+
+// RemoteReplyFindRequest is a daemon API value.
+type RemoteReplyFindRequest struct {
+	Request       RemoteReplyFindInput `json:"request"`
+	ComputerProof string               `json:"computer_proof,omitempty"`
+}
+
+// RemoteReplyFindResponse is a daemon API value.
+type RemoteReplyFindResponse struct {
+	Found     bool   `json:"found"`
+	WatchID   string `json:"watch_id,omitempty"`
+	SessionID string `json:"session_id,omitempty"`
+}
+
+// RemoteReplyPollInput is a daemon API value.
+type RemoteReplyPollInput struct {
+	Nonce   string        `json:"nonce"`
+	Cursors []ReplyCursor `json:"cursors"`
+}
+
+// RemoteReplyPollRequest is a daemon API value.
+type RemoteReplyPollRequest struct {
+	Request       RemoteReplyPollInput `json:"request"`
+	ComputerProof string               `json:"computer_proof,omitempty"`
+}
+
+// RemoteReplyPollResponse is a daemon API value.
+type RemoteReplyPollResponse struct {
+	Replies []RemoteReply `json:"replies"`
+	Closed  []ClosedWatch `json:"closed"`
+}
+
 // RemoteStatusResponse is a daemon API value.
 type RemoteStatusResponse struct {
 	ComputerID            ComputerID         `json:"computer_id"`
@@ -383,64 +446,3 @@ type ResultPage struct {
 
 // ResultTrust is a daemon API value.
 type ResultTrust string
-
-// ResultViewContract is a daemon API value.
-type ResultViewContract struct {
-	Schema json.RawMessage `json:"schema"`
-	Digest string          `json:"digest,omitempty"`
-}
-
-// ResultViews is a daemon API value.
-type ResultViews struct {
-	Compact ResultViewContract `json:"compact"`
-	Full    ResultViewContract `json:"full"`
-}
-
-// ResumeSessionFromLaterRequest is a daemon API value.
-type ResumeSessionFromLaterRequest struct {
-	WithChildren bool `json:"with_children,omitempty"`
-}
-
-// RetryConfig is a daemon API value.
-type RetryConfig struct {
-	Strategy   RetryStrategy `json:"strategy"`
-	MaxRetries int           `json:"max_retries"`
-	BaseDelay  string        `json:"base_delay"`
-}
-
-// RetrySpec is a daemon API value.
-type RetrySpec struct {
-	MaxAttempts  int          `json:"max_attempts,omitzero"`
-	OnFailure    string       `json:"on_failure,omitempty"`
-	Backoff      *BackoffSpec `json:"backoff,omitzero"`
-	NonRetryable []string     `json:"non_retryable,omitempty"`
-}
-
-// RetryStrategy is a daemon API value.
-type RetryStrategy string
-
-// ReviewDecision is a daemon API value.
-type ReviewDecision string
-
-// ReviewSpec is a daemon API value.
-type ReviewSpec struct {
-	Decisions  []ReviewDecision `json:"decisions,omitempty"`
-	When       string           `json:"when,omitempty"`
-	Prompt     string           `json:"prompt,omitempty"`
-	Responders *ResponderSpec   `json:"responders,omitzero"`
-	OnReject   *RejectPolicy    `json:"on_reject,omitzero"`
-	Expires    *WaitExpiry      `json:"expires,omitzero"`
-}
-
-// Revision is a daemon API value.
-type Revision uint64
-
-// RiskClass is a daemon API value.
-type RiskClass string
-
-// RoleDiagnostic is a daemon API value.
-type RoleDiagnostic struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-	Agent   string `json:"agent,omitempty"`
-}

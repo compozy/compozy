@@ -9,6 +9,16 @@ import (
 	"strings"
 )
 
+// ListGoalTurnsParams carries the path, query, and header parameters.
+type ListGoalTurnsParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	RunID       string  `url:"run_id"`
+	Node        *string `url:"node"`
+	Item        *int    `url:"item"`
+	AfterSeq    *int    `url:"after_seq"`
+	Limit       *int    `url:"limit"`
+}
+
 // ListGoalTurns List Goal turns in run-wide sequence order
 func (c *Client) ListGoalTurns(ctx context.Context, params ListGoalTurnsParams) (*GoalTurnPage, error) {
 	path := "/api/workspaces/{workspace_id}/loop-runs/{run_id}/turns"

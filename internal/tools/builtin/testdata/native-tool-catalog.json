@@ -563,6 +563,21 @@
     "single_result_reason": "minimal"
   },
   {
+    "tool_id": "compozy__agent_memory_changes",
+    "native_name": "agent_memory_changes",
+    "toolsets": [
+      "compozy__authored_context"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa",
+    "output_schema_digest": "1a952f52e68b2da02cebdc726912740350a0412f9565abc3f55662163886ee0a",
+    "result_contract": "single",
+    "single_result_reason": "content"
+  },
+  {
     "tool_id": "compozy__agent_memory_remove",
     "native_name": "agent_memory_remove",
     "toolsets": [
@@ -603,7 +618,7 @@
     "destructive": false,
     "open_world": false,
     "input_schema_digest": "672ca5793526e88344b42ca06bc5f9e3f4c7d85d8068c2a64a08c4f9d6fad47f",
-    "output_schema_digest": "68fa1474e8269b09cfda49839413f113b820f46cb74c92dfedd9d6a558209cf9",
+    "output_schema_digest": "f00f02d297fd2707ba50bb56031e0c8b720865d7eace14ee23d18ace7548b534",
     "result_contract": "single",
     "single_result_reason": "content"
   },
