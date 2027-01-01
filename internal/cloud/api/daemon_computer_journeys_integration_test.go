@@ -591,6 +591,10 @@ func TestHostSlotOwnership(t *testing.T) {
 		second.uds(t, http.MethodPost, capacity, contract.HostCapacityRequest{RepositoryKey: "missing"}).
 			expect(t, http.StatusOK, "project_not_found")
 		reserve := bridgeAPI(id, contract.HostReservationsPath)
+		unused := first.uds(t, http.MethodPost, reserve, contract.HostReservationRequest{RequestID: "unused"})
+		unused.expect(t, http.StatusCreated, "reservation_id")
+		unusedID := authJSON[contract.HostReservationResponse](t, unused).ReservationID
+		first.uds(t, http.MethodDelete, reserve+"/"+unusedID, nil).expect(t, http.StatusNoContent, "")
 		request := contract.HostReservationRequest{RequestID: "one"}
 		reply := first.uds(t, http.MethodPost, reserve, request)
 		reply.expect(t, http.StatusCreated, "reservation_id")
@@ -607,8 +611,17 @@ func TestHostSlotOwnership(t *testing.T) {
 		}
 		sessions := bridgeAPI(id, controllerSessions)
 		second.uds(t, http.MethodPost, sessions, create).expect(t, http.StatusForbidden, "computer_placement_denied")
-		first.uds(t, http.MethodPost, sessions, create).expect(t, http.StatusCreated, "session")
+		created := first.uds(t, http.MethodPost, sessions, create)
+		created.expect(t, http.StatusCreated, "session")
+		sessionID := authJSON[contract.SessionResponse](t, created).Session.ID
+		second.uds(t, http.MethodPost, sessions, create).expect(t, http.StatusForbidden, "computer_placement_denied")
+		create.ReservationID = ""
+		create.Placed = &contract.SessionPlacementInput{Reason: "all_full", Occupied: 1, Limit: 1}
+		first.uds(t, http.MethodPost, sessions, create).expect(t, http.StatusCreated, sessionID)
 		host.uds(t, http.MethodGet, contract.HostResourcesPath, nil).expect(t, http.StatusOK, `"occupied":1`)
 		first.uds(t, http.MethodDelete, release, nil).expect(t, http.StatusForbidden, "computer_placement_denied")
+		create.IdempotencyKey = "all-full"
+		first.uds(t, http.MethodPost, sessions, create).expect(t, http.StatusCreated, "session")
+		host.uds(t, http.MethodGet, contract.HostResourcesPath, nil).expect(t, http.StatusOK, `"occupied":2`)
 	})
 }
