@@ -352,7 +352,8 @@ func StatusForAutomationError(err error) int {
 	switch {
 	case errors.Is(err, automationpkg.ErrJobExpired):
 		return http.StatusConflict
-	case errors.Is(err, automationpkg.ErrInvalidRequiredRead),
+	case errors.Is(err, automationpkg.ErrPrecheckNotApproved), errors.Is(err, automationpkg.ErrPrecheckPrivateAddress),
+		errors.Is(err, automationpkg.ErrInvalidRequiredRead),
 		errors.Is(err, automationpkg.ErrInvalidScheduleTimezone),
 		errors.Is(err, automationpkg.ErrInvalidScheduleTime),
 		errors.Is(err, automationpkg.ErrInvalidExpiresAt):
@@ -369,7 +370,8 @@ func StatusForAutomationError(err error) int {
 		return http.StatusBadRequest
 	case errors.Is(err, automationpkg.ErrWebhookEndpointInvalid):
 		return http.StatusBadRequest
-	case errors.Is(err, automationpkg.ErrTriggerTargetInstanceNotFound),
+	case errors.Is(err, automationpkg.ErrDiscardedEventNotFound),
+		errors.Is(err, automationpkg.ErrTriggerTargetInstanceNotFound),
 		errors.Is(err, automationpkg.ErrJobNotFound),
 		errors.Is(err, automationpkg.ErrSuggestionNotFound),
 		errors.Is(err, automationpkg.ErrTriggerNotFound),

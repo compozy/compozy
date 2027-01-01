@@ -2417,6 +2417,11 @@ func newAutomationCoreTestRouter(
 	handlers := NewBaseHandlers(config)
 
 	engine := gin.New()
+	engine.POST("/automation/jobs/:id/precheck/test", handlers.TestAutomationPrecheck)
+	engine.GET("/automation/jobs/:id/discarded", handlers.ListAutomationJobDiscardedEvents)
+	engine.GET("/automation/triggers/:id/discarded", handlers.ListAutomationTriggerDiscardedEvents)
+	engine.GET("/automation/trigger-templates", handlers.ListAutomationTriggerTemplates)
+	engine.POST("/automation/discarded/:event_id/run", handlers.ReplayAutomationDiscardedEvent)
 	engine.GET("/automation/jobs", handlers.ListAutomationJobs)
 	engine.POST("/automation/jobs", handlers.CreateAutomationJob)
 	engine.GET("/automation/jobs/:id", handlers.GetAutomationJob)
@@ -2488,6 +2493,7 @@ func decodeAutomationCoreJSON(t *testing.T, recorder *httptest.ResponseRecorder,
 }
 
 type stubAutomationManager struct {
+	AutomationChecks
 	LatestRunsByOwnerFn func(context.Context, automationpkg.RunOwnerKind, []string) (map[string]automationpkg.Run, error)
 	ListSuggestionsFn   func(
 		context.Context,

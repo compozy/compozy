@@ -33,6 +33,7 @@ const (
 
 func checkDiagnosticCode(err error) string {
 	for _, sentinel := range []error{
+		automationpkg.ErrPrecheckNotApproved, automationpkg.ErrPrecheckPrivateAddress,
 		automationpkg.ErrInvalidRequiredRead, heartbeat.ErrConflictingCheckMode,
 		heartbeat.ErrPreviewFields, heartbeat.ErrInvalidCheckMode,
 		automationpkg.ErrJobExpired, automationpkg.ErrInvalidScheduleTimezone, automationpkg.ErrInvalidScheduleTime,
