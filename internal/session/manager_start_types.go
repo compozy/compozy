@@ -16,6 +16,7 @@ import (
 )
 
 type sessionStartSpec struct {
+	computerPlacement         store.ComputerPlacement
 	instanceCreatorBound      bool
 	creator                   Creator
 	resumeRecorder            *resumeRecorder

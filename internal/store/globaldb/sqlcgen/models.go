@@ -2986,6 +2986,7 @@ type Session struct {
 	AnnotationLeft           int64          `json:"annotation_left"`
 	StopActor                sql.NullString `json:"stop_actor"`
 	StopSeq                  int64          `json:"stop_seq"`
+	PlacementJson            string         `json:"placement_json"`
 }
 
 type SessionCheckoutActivity struct {

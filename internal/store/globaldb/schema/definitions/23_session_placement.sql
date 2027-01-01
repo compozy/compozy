@@ -1,0 +1,1 @@
+ALTER TABLE sessions ADD COLUMN placement_json TEXT NOT NULL DEFAULT '';

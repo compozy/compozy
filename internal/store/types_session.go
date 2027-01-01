@@ -65,6 +65,7 @@ type SessionAttachState struct {
 }
 
 type SessionInfo struct {
+	ComputerPlacement        ComputerPlacement      `json:"-"`
 	StartedBy                SessionStartedBy       `json:"-"`
 	CatalogInstance          *SessionInstanceSignal `json:"-"`
 	ChildToolGrant           *ChildToolGrant        `json:"-"`
