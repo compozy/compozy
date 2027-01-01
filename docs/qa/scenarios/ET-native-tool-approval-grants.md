@@ -312,3 +312,24 @@ Move the mouse. Check that `waiting` stays true until the quiet interval ends.
 Check that activity disappears after 15 idle seconds or at the end of the run.
 Stop two sessions. Check both entries in `status.stopped`. Start a new run in one session without an app call.
 Check that only the other entry remains. End that session. Check that the list is empty.
+
+### Check the screens of desktop apps
+
+This part needs the signed desktop app and the daemon of the same build on one Mac. It also needs TextEdit, a second
+computer or browser, two profiles, and two agents that can run a session. Walk it in `en` and `pt-BR`, in dark and light.
+
+1. Open **Settings → Desktop apps** before you enable it. Check that the switch is off and that each fixed refusal has a reason and no control.
+2. Enable the switch. Withhold one macOS permission. Check that only its row says **Missing**.
+3. Select **Open system settings** for each permission. Check that macOS opens the matching pane. Give the permission. Check the row within five seconds.
+4. Use the mouse on the page with no active agent. Check that the page never says that an agent waits.
+5. Add TextEdit for one agent in a project and for the other agent in User scope. Check two blocks. Change one access and check that the other block stays equal.
+6. Change the profile. Check that no row of the first profile shows, also during the load.
+7. Start a run that types in TextEdit. Check the strip above a maximized window, in another desktop, in another session and above an open dialog.
+8. Move the mouse during the run. Check that the strip and the row say that the agent waits. With VoiceOver, check one announcement for the activity.
+9. Reach **Stop** with the keyboard and press it two times quickly. Check that the strip disappears at once and that no error shows.
+10. Check the stopped line in the block and its link to the session. Send a message there. Check that the line disappears.
+11. Trigger an approval for `open` and for `act`. Check that the question names the agent and the app.
+12. Open the page in a browser and from the second computer. Check that it asks for the desktop app and shows no error.
+13. Open the page in a desktop app without `native_apps.open_permission`. Check that it asks for an update.
+14. Stop the driver process. Check the message. Start one more action and check that the page recovers.
+15. Repeat steps 1 to 5 at 390 px in `pt-BR`. Check that no text is cut and that no control is off the screen.
