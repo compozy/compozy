@@ -300,9 +300,6 @@ func TestTerminalOpenAPISchemaContract(t *testing.T) {
 
 func frozenTerminalErrorCodes() []string {
 	return []string{
-		"terminal_run_changed",
-		"terminal_running",
-		"run_again_unavailable",
 		"terminal_not_found",
 		"profile_selection_conflict",
 		"profile_session_conflict",
@@ -335,5 +332,8 @@ func frozenTerminalErrorCodes() []string {
 		"worktree_not_found",
 		"worktree_not_ready",
 		"worktree_missing",
+		"terminal_run_changed",
+		"terminal_running",
+		"run_again_unavailable",
 	}
 }

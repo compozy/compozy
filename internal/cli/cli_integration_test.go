@@ -510,6 +510,11 @@ func TestTerminalCLIJSONShouldMatchHTTPAcrossProfileSelectors(t *testing.T) { //
 			At:                         fixed.Add(time.Minute),
 		},
 	}
+	ended := terminalPayload
+	ended.ID, ended.Run, ended.Exit = "term-ended", 7, nil
+	ended.Ended = &contract.TerminalEndedPayload{Reason: "daemon_restarted", At: fixed, CanRunAgain: true}
+	successor := ended
+	successor.Run, successor.State, successor.Ended = 8, "running", nil
 	journalPayload := contract.TerminalJournalResponse{
 		Entries: []contract.TerminalCommandRowPayload{
 			{
@@ -565,6 +570,20 @@ func TestTerminalCLIJSONShouldMatchHTTPAcrossProfileSelectors(t *testing.T) { //
 				http.StatusOK,
 				contract.TerminalListResponse{Terminals: []contract.TerminalInfoPayload{terminalPayload}},
 			)
+		case request.Method == http.MethodGet && path == "/api/workspaces/workspace-a/terminals/term-ended":
+			if request.URL.Query().Get("include_run") != "true" || request.URL.Query().Get("profile") != "work" {
+				t.Errorf("run lookup did not select the terminal profile and run: %s", request.URL)
+			}
+			writeRemoteCLIJSON(writer, http.StatusOK, contract.TerminalResponse{Terminal: ended})
+		case request.Method == http.MethodPost && path == "/api/workspaces/workspace-a/terminals/term-ended/run-again":
+			var input contract.TerminalRunAgainRequest
+			if err := json.NewDecoder(request.Body).Decode(&input); err != nil || input.Run != ended.Run {
+				t.Errorf("run again request = %+v, error = %v", input, err)
+			}
+			requestMu.Lock()
+			terminalRequests = append(terminalRequests, path+"?"+request.URL.Query().Encode())
+			requestMu.Unlock()
+			writeRemoteCLIJSON(writer, http.StatusOK, contract.TerminalResponse{Terminal: successor})
 		case request.Method == http.MethodGet && path == "/api/workspaces/workspace-a/terminals/term-a":
 			requestMu.Lock()
 			terminalRequests = append(terminalRequests, path+"?"+request.URL.Query().Encode())
@@ -646,6 +665,22 @@ func TestTerminalCLIJSONShouldMatchHTTPAcrossProfileSelectors(t *testing.T) { //
 			},
 			wantPayload: contract.TerminalResponse{Terminal: terminalPayload},
 			wantRequest: "/api/workspaces/workspace-a/terminals/term-a?include_cleanup=true&include_context=true&include_run=true&profile=work",
+		},
+		{
+			name: "run again with the current run and profile",
+			args: []string{
+				"terminal",
+				"run-again",
+				"term-ended",
+				"--workspace",
+				"workspace-a",
+				"--profile",
+				"work",
+				"-o",
+				"json",
+			},
+			wantPayload: contract.TerminalResponse{Terminal: successor},
+			wantRequest: "/api/workspaces/workspace-a/terminals/term-ended/run-again?profile=work",
 		},
 		{
 			name:        "journal with the default profile",

@@ -743,7 +743,6 @@ func TestTerminalCommandsShouldKeepProfileContracts(t *testing.T) { // IT-037
 			wantAllProfilesFlag: true,
 		},
 		{commandName: "kill", command: newTerminalKillCommand(deps)},
-		{commandName: "run-again", command: newTerminalRunAgainCommand(deps)},
 		{
 			commandName:         "list",
 			command:             newTerminalListCommand(deps),
@@ -753,6 +752,7 @@ func TestTerminalCommandsShouldKeepProfileContracts(t *testing.T) { // IT-037
 		{commandName: "quote", command: newTerminalQuoteCommand(deps)},
 		{commandName: "record", command: newTerminalRecordCommand(deps)},
 		{commandName: "respond", command: newTerminalRespondCommand(deps)},
+		{commandName: "run-again", command: newTerminalRunAgainCommand(deps)},
 		{commandName: "signal", command: newTerminalSignalCommand(deps)},
 	}
 

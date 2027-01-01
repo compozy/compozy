@@ -36,6 +36,7 @@ var userScopeMigrationInventory = []string{
 	"session_label_state",
 	"session_process_observations",
 	"session_monitors",
+	"terminal_records",
 	"session_derivations",
 	"session_moves",
 	"session_profile_moves",
