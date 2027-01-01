@@ -294,7 +294,7 @@ func (m *Manager) notifyRestartRefusal(
 	checkpoint store.SessionRestartCheckpoint,
 ) {
 	switch checkpoint.Reason {
-	case "turn_canceled", "turn_completed", "daemon_stopped_by_user", "stop_not_shutdown":
+	case "turn_canceled", "turn_completed", restartUserStopReason, "stop_not_shutdown":
 		return
 	}
 	info := sessionInfoFromMeta(meta)

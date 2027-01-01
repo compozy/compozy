@@ -159,7 +159,7 @@ func (m *Manager) retryRestartFailure(ctx context.Context, meta *store.SessionMe
 	if fault, ok := errors.AsType[*restartFault](cause); ok {
 		reason = fault.reason
 	}
-	if reason != "resume_failed" && boundary != nil {
+	if reason != restartResumeFailedReason && boundary != nil {
 		checkpoint := *boundary
 		checkpoint.Reason = reason
 		if err := m.appendRestartEvent(ctx, meta, restartAttemptEvent, checkpoint, ""); err != nil {
@@ -182,7 +182,7 @@ func (m *Manager) recordRestartStartFailure(ctx context.Context, meta *store.Ses
 ) error {
 	writeCtx, cancel := detachedPromptStopContext(ctx, m)
 	defer cancel()
-	checkpoint.Reason = "resume_failed"
+	checkpoint.Reason = restartResumeFailedReason
 	if checkpoint.TurnID == "" {
 		turnID, err := m.idleRestartTurnID(writeCtx, meta)
 		if err != nil {

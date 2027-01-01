@@ -15,6 +15,9 @@ import (
 )
 
 const (
+	restartUserStopReason         = "daemon_stopped_by_user"
+	restartResumeFailedReason     = "resume_failed"
+	restartArchivedReason         = "archived"
 	restartBindingUnknownReason   = "binding_unknown"
 	restartDisabledReason         = "disabled"
 	restartInstanceInactiveReason = "instance_inactive"
@@ -71,7 +74,7 @@ func (m *Manager) restartSkipReason(
 	}
 	if err := m.requireSessionUnarchived(ctx, meta.WorkspaceID, meta.ID); err != nil {
 		if errors.Is(err, ErrSessionArchived) {
-			return "archived", nil
+			return restartArchivedReason, nil
 		}
 		return "", &restartFault{reason: "archive_unavailable", cause: err}
 	}
@@ -87,7 +90,7 @@ func (m *Manager) restartSkipReason(
 func restartWorkspaceRefusal(err error) string {
 	switch {
 	case errors.Is(err, store.ErrWorkspaceArchived):
-		return "archived"
+		return restartArchivedReason
 	case errors.Is(err, workspacepkg.ErrWorkspaceRootMissing):
 		return "directory_missing"
 	default:
@@ -209,7 +212,10 @@ func (m *Manager) restartRuntimeSkipReason(
 	spec.startAction, spec.acpSessionID = sessionStartActionResume, derefString(meta.ACPSessionID)
 	spec.acceptedRoute = store.CloneSessionAcceptedRoute(meta.AcceptedRoute)
 	if err := m.pinRestartRuntime(ctx, &spec, &checkpoint); err != nil {
-		return "", err
+		if refusal, ok := errors.AsType[*MonitorOwnerIneligibleError](err); ok {
+			return refusal.Reason, nil
+		}
+		return "", &restartFault{reason: "runtime_unavailable", cause: err}
 	}
 	runtime, err := m.resolveSessionStartRuntime(ctx, &spec, true)
 	if err != nil {
@@ -273,23 +279,24 @@ func (m *Manager) pinRestartRuntime(
 	if checkpoint.RuntimeRevision == spec.runtimeSelectionRevision {
 		return nil
 	}
-	inputs, err := m.Events(ctx, spec.sessionID, store.EventQuery{
-		TurnID: checkpoint.TurnID, Types: []string{acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry}, Limit: 1,
+	// A steer can share the turn ID. The first input owns the runtime, including
+	// when a quota replay carries an input recorded under the refused turn.
+	inputs, err := m.TurnEvents(ctx, spec.sessionID, store.EventQuery{
+		TurnID: checkpoint.TurnID, Forward: true, TopLevelOnly: true, Limit: 1,
+		Types: []string{acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry},
 	})
 	if err != nil {
 		return err
 	}
 	if len(inputs) == 0 {
-		spec.model = checkpoint.Route.Model
-		return nil
+		return &MonitorOwnerIneligibleError{Reason: restartBindingUnknownReason}
 	}
 	runtime, err := recordedPromptRuntime(inputs[0])
 	if err != nil {
 		return err
 	}
 	if runtime == nil || runtime.Provider != checkpoint.Route.Provider {
-		spec.model = checkpoint.Route.Model
-		return nil
+		return &MonitorOwnerIneligibleError{Reason: restartBindingUnknownReason}
 	}
 	spec.model, spec.reasoningEffort = runtime.Model, runtime.ReasoningEffort
 	spec.speed, spec.acpOptions = runtime.Speed, runtime.ACPOptions

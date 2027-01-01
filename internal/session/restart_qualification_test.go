@@ -471,41 +471,132 @@ func interruptedRestartSession(t *testing.T, opts ...Option) (*harness, *Session
 // The session manager binds recovery to the interrupted turn and preserves the next selection.
 func TestRestartContinuationRuntime(t *testing.T) {
 	t.Parallel()
-	t.Run("Should use the selected model only for the next prompt", func(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		replay bool
+	}{
+		{name: "Should ignore a later steer when restoring the interrupted runtime"},
+		{name: "Should keep the accepted model when native load requires replay", replay: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			h, target := interruptedRestartSession(t)
+			previous := target.Info()
+			next := RuntimeSelection{Provider: previous.Provider, Model: "claude-haiku-4-5"}
+			if previous.Model == next.Model {
+				t.Fatal("the test needs two distinct models")
+			}
+			if _, err := h.manager.SetRuntimeSelection(
+				ctx,
+				target.ID,
+				next,
+				previous.RuntimeSelectionRevision,
+			); err != nil {
+				t.Fatal(err)
+			}
+			meta := readMeta(t, target.MetaPath())
+			if tc.replay {
+				// A live change can update the effective model while the interrupted turn retains its own.
+				meta.Model = next.Model
+				if err := store.WriteSessionMeta(target.MetaPath(), &meta); err != nil {
+					t.Fatal(err)
+				}
+				h.driver.mu.Lock()
+				h.driver.startHook = func(opts acp.StartOpts, _ int) (*fakeProcess, error) {
+					if opts.ResumeSessionID != "" {
+						return nil, acp.ErrAgentDoesNotSupportSession
+					}
+					return newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, "acp-replay"), nil
+				}
+				h.driver.mu.Unlock()
+			} else {
+				steer := acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: meta.RestartBoundary.TurnID,
+					Text: "steer", Timestamp: h.manager.now()}.WithPromptRuntime(promptRuntimeFromSelection(next))
+				if _, err := h.manager.recordInactivePromptInputEvent(
+					ctx,
+					target.ID,
+					steer,
+					steer.Text,
+					"",
+				); err != nil {
+					t.Fatal(err)
+				}
+			}
+			resumed, err := h.manager.ResumeInterruptedSession(ctx, target.ID)
+			if err != nil || !resumed {
+				t.Fatalf("resume = %t, %v", resumed, err)
+			}
+			if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+				t.Fatal(err)
+			}
+			h.driver.mu.Lock()
+			h.driver.startHook = nil
+			h.driver.mu.Unlock()
+			start := lastStartCall(h)
+			got := envValue(start.Env, "COMPOZY_MODEL")
+			if got != previous.Model || (start.ResumeSessionID == "") != tc.replay {
+				t.Fatalf(
+					"recovery model = %q, native ID = %q, want %q, replay = %t",
+					got,
+					start.ResumeSessionID,
+					previous.Model,
+					tc.replay,
+				)
+			}
+			active, ok := h.manager.Get(target.ID)
+			if !ok || active.Info().Model != previous.Model || len(managerPromptCalls(h)) != 2 {
+				t.Fatalf("continuation did not use %q", previous.Model)
+			}
+			stream, err := h.manager.Prompt(ctx, target.ID, "next turn")
+			if err != nil {
+				t.Fatal(err)
+			}
+			collectEvents(t, stream)
+			if got := lastStartCall(h).PreferredModel; got != next.Model {
+				t.Fatalf("next provider model = %q, want %q", got, next.Model)
+			}
+			if calls := managerPromptCalls(h); len(calls) != 3 || !strings.Contains(calls[2].Message, "next turn") {
+				t.Fatalf("unexpected prompts: %+v", calls)
+			}
+			if got := active.Info().Model; got != next.Model {
+				t.Fatalf("next model = %q, want %q", got, next.Model)
+			}
+		})
+	}
+	t.Run("Should recover the recorded runtime of a refused input and reject a missing source", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
-		h, target := interruptedRestartSession(t)
-		previous := target.Info()
-		next := RuntimeSelection{Provider: previous.Provider, Model: "claude-haiku-4-5"}
-		if previous.Model == next.Model {
-			t.Fatal("the test needs two distinct models")
-		}
-		if _, err := h.manager.SetRuntimeSelection(
-			ctx,
-			target.ID,
-			next,
-			previous.RuntimeSelectionRevision,
-		); err != nil {
+		db := openManagerInputQueueStore(t)
+		h := newHarness(t, WithSessionInputQueueStore(db))
+		registerManagerInputQueueWorkspace(t, db, h)
+		target := createSession(t, h)
+		registerManagerInputQueueSession(t, db, h, target)
+		t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
+		current := target.runtimeBindingSnapshot().selection
+		current.ReasoningEffort = "high"
+		input := acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: "refused", Text: "finish work",
+			Timestamp: h.manager.now()}.WithPromptRuntime(promptRuntimeFromSelection(current))
+		if err := h.manager.recordEvent(ctx, target, input); err != nil {
 			t.Fatal(err)
 		}
-		resumed, err := h.manager.ResumeInterruptedSession(ctx, target.ID)
-		if err != nil || !resumed {
-			t.Fatalf("resume = %t, %v", resumed, err)
-		}
-		if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+		seedQuotaReplay(t, db, target.ID, "refused", "replay", 1)
+		sendQuotaTestRow(t, db, target.ID, "wait-refused", "replay")
+		meta := target.Meta()
+		checkpoint := restartCheckpointFromMeta(&meta, "replay")
+		spec := sessionStartSpec{sessionID: target.ID, runtimeSelectionRevision: checkpoint.RuntimeRevision + 1,
+			model: "new-model", reasoningEffort: "low"}
+		if err := h.manager.pinRestartRuntime(ctx, &spec, &checkpoint); err != nil {
 			t.Fatal(err)
 		}
-		active, ok := h.manager.Get(target.ID)
-		if !ok || active.Info().Model != previous.Model || len(managerPromptCalls(h)) != 2 {
-			t.Fatalf("continuation did not use %q", previous.Model)
+		if spec.model != current.Model || spec.reasoningEffort != current.ReasoningEffort {
+			t.Fatalf("replay model and effort = %q, %q", spec.model, spec.reasoningEffort)
 		}
-		stream, err := h.manager.Prompt(ctx, target.ID, "next turn")
-		if err != nil {
-			t.Fatal(err)
-		}
-		collectEvents(t, stream)
-		if got := active.Info().Model; got != next.Model {
-			t.Fatalf("next model = %q, want %q", got, next.Model)
+		checkpoint.TurnID = "missing"
+		err := h.manager.pinRestartRuntime(ctx, &spec, &checkpoint)
+		refusal, ok := errors.AsType[*MonitorOwnerIneligibleError](err)
+		if !ok || refusal.Reason != restartBindingUnknownReason {
+			t.Fatalf("missing input refusal = %v", err)
 		}
 	})
 }

@@ -268,6 +268,7 @@ func (m *Manager) resumeSession(
 		return nil, err
 	}
 	if mode == resumeInterruptedTurn {
+		spec.acceptedRoute = store.CloneSessionAcceptedRoute(meta.AcceptedRoute)
 		if err := m.pinRestartRuntime(ctx, &spec, meta.RestartBoundary); err != nil {
 			return nil, err
 		}
@@ -392,7 +393,13 @@ func (m *Manager) recoverFailedResumeStart(
 		clearACP = true
 	}
 	metaPath := store.SessionMetaFile(filepath.Join(m.homePaths.SessionsDir, target))
-	restoredMeta, err := m.restoreFailedResumeStart(metaPath, meta, clearACP)
+	prior := *meta
+	if pinned && clearACP {
+		// Discard the unusable native ID. A failed replay must retain the shutdown
+		// checkpoint and accepted route for the next bounded attempt.
+		prior.ACPSessionID = nil
+	}
+	restoredMeta, err := m.restoreFailedResumeStart(metaPath, &prior, clearACP && !pinned)
 	if err != nil {
 		return nil, errors.Join(startErr, err)
 	}
@@ -424,6 +431,8 @@ func (m *Manager) resumeWithContextReplay(
 		return nil, errors.Join(startErr, err)
 	}
 	if pinned {
+		// A fresh native thread still belongs to the route that accepted this turn.
+		fallbackSpec.acceptedRoute = store.CloneSessionAcceptedRoute(restoredMeta.AcceptedRoute)
 		if err := m.pinRestartRuntime(ctx, &fallbackSpec, restoredMeta.RestartBoundary); err != nil {
 			return nil, errors.Join(startErr, err)
 		}

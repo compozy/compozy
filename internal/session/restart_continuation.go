@@ -138,7 +138,7 @@ func (m *Manager) resumeRestartWaitingSession(ctx context.Context, id string) er
 	if restartCanRetry(err, 0) {
 		return err
 	}
-	reason := "resume_failed"
+	reason := restartResumeFailedReason
 	if refusal, ok := errors.AsType[*MonitorOwnerIneligibleError](err); ok {
 		reason = refusal.Reason
 	} else if errors.Is(err, ErrMonitorOwnerStopped) {
@@ -272,7 +272,7 @@ func (m *Manager) requireUnboundInstanceRestart(ctx context.Context, meta *store
 	}
 	if err := m.requireSessionUnarchived(ctx, meta.WorkspaceID, meta.ID); err != nil {
 		if errors.Is(err, ErrSessionArchived) {
-			return &MonitorOwnerIneligibleError{Reason: "archived"}
+			return &MonitorOwnerIneligibleError{Reason: restartArchivedReason}
 		}
 		return err
 	}
