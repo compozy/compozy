@@ -12,6 +12,8 @@ import (
 type Record struct {
 	Terminal     *TerminalContext
 	AwaitingTurn bool
+	// TurnEnded is true while only the interruption notice still needs delivery.
+	TurnEnded    bool
 	Monitor      Monitor
 	WorkspaceID  string
 	ProfileID    string

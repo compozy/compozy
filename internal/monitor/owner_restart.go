@@ -116,17 +116,17 @@ func (s *Service) tryInterruption(ctx context.Context, item *entry, mon Monitor)
 // OwnerTurnEnded releases refused outcomes to normal history retention.
 func (s *Service) OwnerTurnEnded(ctx context.Context, id string) {
 	s.mu.Lock()
-	var released []*entry
+	var changed []*entry
 	for _, item := range s.sessions[id] {
-		if item.noticePending {
-			item.turnEnded = true
-		} else if item.awaitingTurn {
-			item.awaitingTurn = false
-			released = append(released, item)
+		if !item.awaitingTurn || item.turnEnded {
+			continue
 		}
+		item.turnEnded = true
+		item.awaitingTurn = item.noticePending
+		changed = append(changed, item)
 	}
 	s.mu.Unlock()
-	for _, item := range released {
+	for _, item := range changed {
 		s.mu.Lock()
 		record := s.decideLocked(item)
 		s.mu.Unlock()

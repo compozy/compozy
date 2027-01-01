@@ -123,6 +123,7 @@ func (s *Service) applyPullRequestObservation(ctx context.Context, item *entry, 
 		changes, next = flushBurst(changes, next)
 	}
 	if view.pending == nil && changes.Wake {
+		changes.TimedOut = expired && changes.Terminal == ""
 		return s.firePullRequest(ctx, item, changes, next, changes.reason(), changes.Terminal != "" || expired)
 	}
 	s.advancePullRequest(item, mergePullRequestChanges(view.carry, changes), next)

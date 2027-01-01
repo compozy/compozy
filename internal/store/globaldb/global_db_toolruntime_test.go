@@ -283,8 +283,9 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 				FiredAt:    at,
 			},
 		}
-		for _, keep := range []bool{true, false} {
-			rec.AwaitingTurn = keep
+		for _, state := range []struct{ keep, ended bool }{{true, false}, {true, true}, {false, false}} {
+			keep := state.keep
+			rec.AwaitingTurn, rec.TurnEnded = keep, state.ended
 			if err := db.SaveMonitor(t.Context(), rec); err != nil {
 				t.Fatal(err)
 			}
@@ -299,7 +300,8 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 			if (index >= 0) != keep {
 				t.Fatalf("records=%v, want retained=%t", rows, keep)
 			}
-			if keep && (!rows[index].AwaitingTurn || !reflect.DeepEqual(rows[index].Terminal, rec.Terminal)) {
+			if keep && (!rows[index].AwaitingTurn || rows[index].TurnEnded != rec.TurnEnded ||
+				!reflect.DeepEqual(rows[index].Terminal, rec.Terminal)) {
 				t.Fatal(rows[index])
 			}
 			rec.Version++

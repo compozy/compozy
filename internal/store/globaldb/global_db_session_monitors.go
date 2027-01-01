@@ -16,6 +16,23 @@ import (
 
 var _ monitor.Store = (*SessionMonitorRepo)(nil)
 
+// Both nonzero states keep the row exempt from pruning across restarts.
+const (
+	monitorReleased int64 = iota
+	monitorAwaitingTurn
+	monitorAwaitingNotice
+)
+
+func monitorRetention(record monitor.Record) int64 {
+	if !record.AwaitingTurn {
+		return monitorReleased
+	}
+	if record.TurnEnded {
+		return monitorAwaitingNotice
+	}
+	return monitorAwaitingTurn
+}
+
 func (g *SessionMonitorRepo) SaveMonitor(ctx context.Context, record monitor.Record) error {
 	if err := g.checkReady(ctx, "save session monitor"); err != nil {
 		return err
@@ -60,7 +77,7 @@ func (g *SessionMonitorRepo) SaveMonitor(ctx context.Context, record monitor.Rec
 		Reason:             mon.Reason,
 		ExitCode:           exitCode,
 		OwnerBinding:       record.OwnerBinding,
-		AwaitingTurn:       boolInt64(record.AwaitingTurn),
+		AwaitingTurn:       monitorRetention(record),
 		OwnerCheckFailedAt: monitorTimestamp(record.OwnerCheckFailedAt),
 		Version:            record.Version,
 		Branch:             mon.Branch,
@@ -232,7 +249,8 @@ func sessionMonitorRecord(row sqlcgen.SessionMonitor) (monitor.Record, error) {
 		return monitor.Record{}, err
 	}
 	record := monitor.Record{
-		AwaitingTurn: row.AwaitingTurn != 0,
+		AwaitingTurn: row.AwaitingTurn != monitorReleased,
+		TurnEnded:    row.AwaitingTurn == monitorAwaitingNotice,
 		Monitor:      mon, WorkspaceID: row.WorkspaceID, ProfileID: row.ProfileID,
 		Timeout:      time.Duration(row.TimeoutMs) * time.Millisecond,
 		OwnerBinding: row.OwnerBinding, OwnerCheckFailedAt: checkFailed, Version: row.Version,

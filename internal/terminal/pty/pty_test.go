@@ -888,7 +888,13 @@ func TestPipeRunnerContract(t *testing.T) {
 			t.Fatalf("shutdown took %s", elapsed)
 		}
 		for _, proc := range procs {
-			members, complete, err := procutil.ScanProcessGroup(t.Context(), proc.ProcessGroupID())
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			members, complete, err := procutil.ScanProcessGroup(ctx, proc.ProcessGroupID())
+			for err == nil && !complete && ctx.Err() == nil {
+				time.Sleep(10 * time.Millisecond)
+				members, complete, err = procutil.ScanProcessGroup(ctx, proc.ProcessGroupID())
+			}
+			cancel()
 			if err != nil || !complete {
 				t.Fatalf("group scan complete=%t error=%v", complete, err)
 			}

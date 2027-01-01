@@ -958,30 +958,35 @@ func (o *retryNoticeOwners) ReportMonitorInterruption(_ context.Context, session
 }
 
 func TestServiceRecoversDurableMonitorsAfterRestart(t *testing.T) {
-	t.Run("Should retry the same refusal notice even after a turn ends", func(t *testing.T) {
-		t.Parallel()
-		synctest.Test(t, func(t *testing.T) {
-			store, waker := newMemoryStore(), &recordingWaker{}
-			owners := &retryNoticeOwners{fakeOwners: &fakeOwners{err: &OwnerIneligibleError{Reason: "disabled"}}}
-			first := newDurableService(t, store, owners, nil, waker)
-			created, err := first.Create(t.Context(), timerSpec("sess-r"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			second := restartService(t, first, store, owners, nil, waker, "sess-r")
-			second.OwnerTurnEnded(t.Context(), "sess-r")
-			synctest.Wait()
-			if !store.records[created.ID].AwaitingTurn {
-				t.Fatal("released before the notice was durable")
-			}
-			time.Sleep(2 * durableRetryInterval)
-			synctest.Wait()
-			want := "sess-r/" + created.ID + "/owner_disabled"
-			if !slices.Equal(owners.notices, []string{want, want}) || store.records[created.ID].AwaitingTurn {
-				t.Fatalf("notices=%v record=%+v", owners.notices, store.records[created.ID])
-			}
+	for _, mode := range []string{"in memory", "across restart"} {
+		t.Run("Should retry the refusal notice after a turn ends "+mode, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				store, waker := newMemoryStore(), &recordingWaker{}
+				owners := &retryNoticeOwners{fakeOwners: &fakeOwners{err: &OwnerIneligibleError{Reason: "disabled"}}}
+				first := newDurableService(t, store, owners, nil, waker)
+				created, err := first.Create(t.Context(), timerSpec("sess-r"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				second := restartService(t, first, store, owners, nil, waker, "sess-r")
+				second.OwnerTurnEnded(t.Context(), "sess-r")
+				synctest.Wait()
+				if !store.records[created.ID].AwaitingTurn {
+					t.Fatal("released before the notice was durable")
+				}
+				if mode == "across restart" {
+					restartService(t, second, store, owners, nil, waker, "sess-r")
+				}
+				time.Sleep(2 * durableRetryInterval)
+				synctest.Wait()
+				want := "sess-r/" + created.ID + "/owner_disabled"
+				if !slices.Equal(owners.notices, []string{want, want}) || store.records[created.ID].AwaitingTurn {
+					t.Fatalf("notices=%v record=%+v", owners.notices, store.records[created.ID])
+				}
+			})
 		})
-	})
+	}
 	t.Run("Should discard retained interruptions on permanent owner stop", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -3610,37 +3615,53 @@ func TestServicePullRequestMonitorRestart(t *testing.T) {
 		}
 		return after
 	}
-	t.Run("Should read an overdue pull request once and report a merge before timeout", func(t *testing.T) {
-		t.Parallel()
-		synctest.Test(t, func(t *testing.T) {
-			forge := &fakeForge{observation: openPull("head-a", pending(1, 3), noReviews())}
-			store, waker := newMemoryStore(), &recordingWaker{}
-			before := durableWatch(t, forge, store, waker)
-			created, err := before.Create(t.Context(), pullRequestSpec("sess-1"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			synctest.Wait()
-			before.SuspendSession("sess-1")
-			if err := before.Shutdown(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			time.Sleep(time.Until(created.DeadlineAt) + time.Minute)
-			merged := openPull("head-a", pending(4, 0), noReviews())
-			merged.State = "merged"
-			forge.set(merged)
-			reads := forge.readCount()
-			after := durableWatch(t, forge, store, waker)
-			if err := after.Recover(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			synctest.Wait()
-			if got := waker.notifications(); len(got) != 1 || got[0].Outcome.Reason != ReasonPullRequestMerged ||
-				forge.readCount() != reads+1 {
-				t.Fatal(got)
-			}
+	for _, scenario := range []string{"merge", "check failure"} {
+		t.Run("Should read an overdue pull request once and report a "+scenario, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				forge := &fakeForge{observation: openPull("head-a", pending(1, 3), noReviews())}
+				store, waker := newMemoryStore(), &recordingWaker{}
+				before := durableWatch(t, forge, store, waker)
+				created, err := before.Create(t.Context(), pullRequestSpec("sess-1"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				synctest.Wait()
+				before.SuspendSession("sess-1")
+				if err := before.Shutdown(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(time.Until(created.DeadlineAt) + time.Minute)
+				observation := openPull("head-a", failing(2, "lint"), noReviews())
+				reason := ReasonPullRequestChanged
+				if scenario == "merge" {
+					observation = openPull("head-a", pending(4, 0), noReviews())
+					observation.State = "merged"
+					reason = ReasonPullRequestMerged
+				}
+				forge.set(observation)
+				reads := forge.readCount()
+				after := durableWatch(t, forge, store, waker)
+				if err := after.Recover(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				synctest.Wait()
+				got := waker.notifications()
+				if len(got) != 1 || got[0].Outcome.Reason != reason ||
+					forge.readCount() != reads+1 || store.status(created.ID) != StatusFired {
+					t.Fatal(got)
+				}
+				changes := got[0].PullRequest
+				if changes == nil || changes.TimedOut != (scenario == "check failure") {
+					t.Fatal(changes)
+				}
+				if changes.TimedOut && (!slices.Equal(changes.NewlyFailed, []string{"lint"}) ||
+					!strings.Contains(got[0].Message(), "Register a new pull_request monitor")) {
+					t.Fatal(got[0].Message())
+				}
+			})
 		})
-	})
+	}
 	t.Run("Should retain the completed round across recovery without a second wake", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {

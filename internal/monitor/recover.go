@@ -95,7 +95,8 @@ func (s *Service) entryFromRecord(record Record) (*entry, error) {
 		TargetScopes: mon.TargetScopes,
 	})
 	item := &entry{
-		terminal: record.Terminal, awaitingTurn: record.AwaitingTurn, noticePending: record.AwaitingTurn,
+		terminal: record.Terminal, awaitingTurn: record.AwaitingTurn,
+		noticePending: record.AwaitingTurn, turnEnded: record.TurnEnded,
 		state: mon, terminalKey: key, timeout: record.Timeout, workspaceID: record.WorkspaceID,
 		sessionKey: sessionKey(Spec{
 			ComputerID:   mon.ComputerID,

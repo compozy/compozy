@@ -15,7 +15,7 @@ const storeTimeout = 5 * time.Second
 func (e *entry) recordLocked() Record {
 	e.version++
 	record := Record{
-		Terminal: e.terminal, AwaitingTurn: e.awaitingTurn,
+		Terminal: e.terminal, AwaitingTurn: e.awaitingTurn, TurnEnded: e.awaitingTurn && e.turnEnded,
 		Monitor: e.state, WorkspaceID: e.workspaceID, ProfileID: e.profileID,
 		Timeout: e.timeout, OwnerBinding: e.binding, Version: e.version,
 	}
