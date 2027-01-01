@@ -11,81 +11,94 @@ import (
 	"unicode/utf8"
 
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/providerexec"
+	"github.com/compozy/compozy/internal/redact"
 )
 
 // FirstTaskScope lists the tracked paths that the daemon showed before confirmation.
-// The provider receives only the captured input. It never opens a project file.
+// Both the initial input and ACP callbacks use the same non-following reader.
 type FirstTaskScope struct {
-	Root  string
-	Paths []string
+	Root     string
+	Paths    []string
+	captured map[string]firstTaskFile
 }
 
 const FirstTaskFileLimit = 4096
 
-func (s FirstTaskScope) Read(path string) (text string, err error) {
-	if s.Root == "" || !fs.ValidPath(path) || strings.Contains(path, "\\") {
-		return "", ErrPermissionDenied
-	}
-	if !slices.Contains(s.Paths, path) {
-		return "", ErrPermissionDenied
-	}
-	resolved, err := filepath.EvalSymlinks(s.Root)
-	if err != nil || resolved != s.Root {
-		return "", ErrPermissionDenied
-	}
-	original, err := os.Lstat(s.Root)
-	if err != nil || !original.IsDir() {
-		return "", ErrPermissionDenied
-	}
-	root, err := os.OpenRoot(s.Root)
-	if err != nil {
-		return "", err
-	}
-	defer func() { err = errors.Join(err, root.Close()) }()
-	current, err := root.Stat(".")
-	if err != nil || !os.SameFile(original, current) {
-		return "", ErrPermissionDenied
-	}
-	// Reject links in every component. Pin each opened directory before descending.
-	return readFirstTaskPath(root, filepath.FromSlash(path))
+type firstTaskFile struct {
+	info os.FileInfo
+	text string
 }
 
-func readFirstTaskPath(root *os.Root, path string) (text string, err error) {
-	name, rest, nested := strings.Cut(path, string(filepath.Separator))
-	info, err := root.Lstat(name)
-	if err != nil || info.Mode()&os.ModeSymlink != 0 {
+// Capture freezes the authorized input before the provider starts. A later callback can
+// retrieve the same bytes only while the original regular file still occupies that path.
+func (s *FirstTaskScope) Capture() (map[string]string, error) {
+	files := make(map[string]string, len(s.Paths))
+	s.captured = make(map[string]firstTaskFile, len(s.Paths))
+	for _, path := range s.Paths {
+		file, err := s.open(path)
+		if err != nil {
+			return nil, err
+		}
+		snapshot, err := captureFirstTaskFile(file)
+		if err != nil {
+			return nil, err
+		}
+		s.captured[path] = snapshot
+		files[path] = snapshot.text
+	}
+	return files, nil
+}
+
+func captureFirstTaskFile(f *os.File) (snapshot firstTaskFile, err error) {
+	defer func() { err = errors.Join(err, f.Close()) }()
+	info, err := f.Stat()
+	if err != nil {
+		return snapshot, err
+	}
+	data, err := io.ReadAll(io.LimitReader(f, FirstTaskFileLimit))
+	if err != nil {
+		return snapshot, err
+	}
+	snapshot.info = info
+	snapshot.text = redact.String(strings.ToValidUTF8(string(data), string(utf8.RuneError)))
+	return snapshot, nil
+}
+
+func (s FirstTaskScope) Read(path string) (text string, err error) {
+	snapshot, ok := s.captured[path]
+	if !ok {
 		return "", ErrPermissionDenied
 	}
-	if nested {
-		dir, openErr := root.OpenRoot(name)
-		if openErr != nil {
-			return "", ErrPermissionDenied
-		}
-		defer func() { err = errors.Join(err, dir.Close()) }()
-		current, statErr := dir.Stat(".")
-		if statErr != nil || !os.SameFile(info, current) {
-			return "", ErrPermissionDenied
-		}
-		return readFirstTaskPath(dir, rest)
-	}
-	if !info.Mode().IsRegular() {
-		return "", ErrPermissionDenied
-	}
-	f, err := root.Open(name)
+	f, err := s.open(path)
 	if err != nil {
 		return "", err
 	}
 	defer func() { err = errors.Join(err, f.Close()) }()
 	current, err := f.Stat()
-	if err != nil || !os.SameFile(info, current) {
+	if err != nil || !os.SameFile(snapshot.info, current) {
 		return "", ErrPermissionDenied
 	}
-	data, err := io.ReadAll(io.LimitReader(f, FirstTaskFileLimit))
-	if err != nil {
-		return "", err
+	return snapshot.text, nil
+}
+
+func (s FirstTaskScope) open(path string) (*os.File, error) {
+	if s.Root == "" || !fs.ValidPath(path) || strings.Contains(path, "\\") {
+		return nil, ErrPermissionDenied
 	}
-	return strings.ToValidUTF8(string(data), string(utf8.RuneError)), nil
+	if !slices.Contains(s.Paths, path) {
+		return nil, ErrPermissionDenied
+	}
+	if !filepath.IsAbs(s.Root) || !filepath.IsLocal(filepath.FromSlash(path)) {
+		return nil, ErrPermissionDenied
+	}
+	// Open each component relative to its parent without following links or reparse points.
+	f, err := fileutil.OpenRegularFile(filepath.Join(s.Root, filepath.FromSlash(path)))
+	if err != nil {
+		return nil, ErrPermissionDenied
+	}
+	return f, nil
 }
 
 func (o *StartOpts) RestrictFirstTask(scope *FirstTaskScope) error {

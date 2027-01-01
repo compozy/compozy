@@ -11,6 +11,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/backgroundmodel"
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -79,7 +80,7 @@ func (m *Manager) RunBackgroundModel(
 		return nil, terminal, errors.New("session: background process is missing")
 	}
 	if launch.firstTaskReady != nil {
-		if actual := currentACPModel(proc.CapsSnapshot().ConfigOptions); actual != "" && actual != opts.PreferredModel {
+		if actual := currentACPModel(proc.CapsSnapshot().ConfigOptions); actual != opts.PreferredModel {
 			return nil, terminal, acp.ErrTriageUnsupported
 		}
 		if err := launch.firstTaskReady(); err != nil {
@@ -99,6 +100,9 @@ func (m *Manager) RunBackgroundModel(
 		return nil, terminal, err
 	}
 	raw, terminal, err = collectBackgroundOutput(ctx, events, turn)
+	if launch.firstTaskReady != nil && err == nil {
+		raw = []byte(redact.String(string(raw)))
+	}
 	if agent.Model == "" {
 		agent.Model = currentACPModel(proc.CapsSnapshot().ConfigOptions)
 	}

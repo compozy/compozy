@@ -91,7 +91,14 @@ func (f *firstTaskFlags) execute(cmd *cobra.Command, deps commandDeps, args []st
 			for _, task := range catalog.Tasks {
 				lines = append(lines, task.ID+"  "+task.Title+"  "+strings.Join(task.Reads, ", "))
 			}
-			return writeFirstTask(cmd, catalog, catalog.Provider+" / "+catalog.Model+"\n"+catalog.CreditNotice+"\n"+strings.Join(lines, "\n"))
+			header := catalog.Provider + " / " + catalog.Model + "\n" + catalog.CreditNotice
+			if !catalog.ReadOnlySupported {
+				header += "\nread_only_unsupported  " + strings.Join(catalog.AlternateProviders, ", ")
+			}
+			return writeFirstTask(cmd, catalog, header+"\n"+strings.Join(lines, "\n"))
+		}
+		if !catalog.ReadOnlySupported {
+			return cliErrorf("read_only_unsupported")
 		}
 		return f.run(ctx, cmd, deps, transport, &catalog, args[0], q.Get("locale"))
 	}
@@ -158,7 +165,8 @@ func (f *firstTaskFlags) run(ctx context.Context, cmd *cobra.Command, deps comma
 			req.Key = key
 		}
 		var run contract.FirstTaskRun
-		if err := client.doJSONWithWait(ctx, 3*time.Minute, http.MethodPost, firstTaskPath+"/runs", nil, &req, &run); err != nil {
+		err := client.doJSONWithWait(ctx, 3*time.Minute, http.MethodPost, firstTaskPath+"/runs", nil, &req, &run)
+		if err != nil {
 			return err
 		}
 		return writeFirstTaskRun(cmd, &run)
@@ -167,7 +175,11 @@ func (f *firstTaskFlags) run(ctx context.Context, cmd *cobra.Command, deps comma
 }
 
 func writeFirstTaskRun(cmd *cobra.Command, run *contract.FirstTaskRun) error {
-	return writeFirstTask(cmd, run, strings.TrimSpace(run.ID+"  "+run.State+"  "+run.FailureCode+"\n"+run.Result))
+	summary := run.ID + "  " + run.State + "  " + run.FailureCode
+	if len(run.Reads) > 0 {
+		summary += "\n" + strings.Join(run.Reads, ", ")
+	}
+	return writeFirstTask(cmd, run, strings.TrimSpace(summary+"\n"+run.Result))
 }
 
 func writeFirstTask(cmd *cobra.Command, value any, summary string) error {

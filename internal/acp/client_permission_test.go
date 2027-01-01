@@ -1835,11 +1835,12 @@ func TestFirstTaskPermissions(t *testing.T) {
 		if err != nil || opts.CheckInTools || len(opts.MCPServers) != 0 || !opts.InputOnly {
 			t.Fatalf("unsafe launch: %v", err)
 		}
-		policy, err := newPermissionPolicy(opts.Permissions, t.TempDir())
-		if err != nil {
+		if _, err := scope.Capture(); err != nil {
 			t.Fatal(err)
 		}
-		p := &AgentProcess{permissions: policy, executionPolicy: opts.ExecutionPolicyValue(), firstTask: opts.PermissionPolicy.FirstTask}
+		p := newDirectProcess(t, opts.Permissions)
+		p.executionPolicy = opts.ExecutionPolicyValue()
+		p.firstTask = opts.PermissionPolicy.FirstTask
 		active := beginObservedPrompt(t, p)
 		defer drainObservedPrompt(p, active)
 		read := func(path string) (string, error) {
@@ -1854,7 +1855,12 @@ func TestFirstTaskPermissions(t *testing.T) {
 				t.Fatalf("read %q: %v", path, err)
 			}
 		}
-		if _, err := p.handleWriteTextFile(t.Context(), acpsdk.WriteTextFileRequest{Path: "tracked.md", Content: "bad"}); !errors.Is(err, ErrPermissionDenied) {
+		command := acpsdk.CreateTerminalRequest{Command: "echo"}
+		if _, err := p.handleCreateTerminal(t.Context(), command); !errors.Is(err, ErrPermissionDenied) {
+			t.Fatalf("terminal: %v", err)
+		}
+		write := acpsdk.WriteTextFileRequest{Path: "tracked.md", Content: "bad"}
+		if _, err := p.handleWriteTextFile(t.Context(), write); !errors.Is(err, ErrPermissionDenied) {
 			t.Fatalf("write: %v", err)
 		}
 		for _, req := range []ToolExecutionRequest{{ToolID: "Bash", Execute: true}, {ToolID: "WebFetch", ReadOnly: true}} {

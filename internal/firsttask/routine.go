@@ -11,7 +11,9 @@ type Suggestions interface {
 	CreateSuggestion(context.Context, *model.Suggestion, int) (model.Suggestion, error)
 }
 
-func (s *Service) Routine(ctx context.Context, profile, workspace, id, agent, locale string, cap int) (model.Suggestion, error) {
+func (s *Service) Routine(
+	ctx context.Context, profile, workspace, id, agent, locale string, pendingCap int,
+) (model.Suggestion, error) {
 	run, err := s.Store.Get(ctx, profile, workspace, id)
 	if err != nil {
 		return model.Suggestion{}, err
@@ -20,7 +22,7 @@ func (s *Service) Routine(ctx context.Context, profile, workspace, id, agent, lo
 	if !ok || run.State != "done" || strings.TrimSpace(run.Result) == "" {
 		return model.Suggestion{}, ErrInvalid
 	}
-	if s.suggestions == nil || cap <= 0 {
+	if s.suggestions == nil || pendingCap <= 0 {
 		return model.Suggestion{}, ErrUnavailable
 	}
 	key := "first-task:v1:" + run.TaskID
@@ -36,9 +38,11 @@ func (s *Service) Routine(ctx context.Context, profile, workspace, id, agent, lo
 		Payload: model.Job{
 			ID: "jobsug_" + digest, ProfileID: profile, WorkspaceID: workspace, Scope: model.AutomationScopeWorkspace,
 			Name: title, TargetKind: model.TargetKindAgent, AgentName: agent, Prompt: prompt,
-			Schedule: &model.ScheduleSpec{Mode: model.ScheduleModeCron, Expr: "0 9 * * 1", CatchUpPolicy: model.SchedulerCatchUpPolicyRunOnce},
-			Enabled:  true, Retry: model.DefaultRetryConfig(), FireLimit: model.DefaultFireLimitConfig(),
+			Schedule: &model.ScheduleSpec{
+				Mode: model.ScheduleModeCron, Expr: "0 9 * * 1", CatchUpPolicy: model.SchedulerCatchUpPolicyRunOnce,
+			},
+			Enabled: true, Retry: model.DefaultRetryConfig(), FireLimit: model.DefaultFireLimitConfig(),
 			FailureLimit: model.DefaultFailureLimit(), Source: model.JobSourceDynamic,
 		},
-	}, cap)
+	}, pendingCap)
 }

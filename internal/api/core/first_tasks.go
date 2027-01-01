@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -30,7 +31,8 @@ func (h *BaseHandlers) firstTaskOperator(c *gin.Context) {
 		return
 	}
 	if h.FirstTasks == nil || h.Workspaces == nil {
-		c.AbortWithStatusJSON(http.StatusServiceUnavailable, contract.ErrorPayload{Code: "first_task_unavailable", Error: "first_task_unavailable"})
+		c.Abort()
+		firstTaskError(c, firsttask.ErrUnavailable)
 	}
 }
 
@@ -49,27 +51,57 @@ func (h *BaseHandlers) firstTaskScope(c *gin.Context, ref string) (*firsttask.Sc
 		h.respondProfileReadScopeError(c, err)
 		return nil, false
 	}
-	return &firsttask.Scope{Profile: selected.Scope.ProfileID, Workspace: ws.ID, Root: ws.RootDir,
+	return &firsttask.Scope{Profile: selected.Scope.ProfileID, ProfileName: selected.ProfileName,
+		Workspace: ws.ID, Root: ws.RootDir,
 		Agent: config.ResolvedAgent{Name: cmp.Or(ws.DefaultAgent, h.Config.Defaults.Agent, config.DefaultAgentName)}}, true
 }
 
-func (h *BaseHandlers) firstTaskRuntime(c *gin.Context, scope *firsttask.Scope, provider string) bool {
-	agent, err := h.Config.ResolveSessionAgent(config.AgentDef{Name: "first-task", Permissions: string(config.PermissionModeDenyAll),
-		Prompt: "Use only the supplied input."}, provider)
-	if err != nil || agent.Model == "" {
+func (h *BaseHandlers) firstTaskRuntime(
+	c *gin.Context, scope *firsttask.Scope, provider string, catalog *firsttask.Catalog,
+) bool {
+	cfg, err := h.profileProviderConfig(c.Request.Context(), resolvedProfileReadScope{ProfileName: scope.ProfileName})
+	if err != nil {
+		firstTaskError(c, firsttask.ErrUnavailable)
+		return false
+	}
+	def := config.AgentDef{Name: "first-task", Permissions: string(config.PermissionModeDenyAll),
+		Prompt: "Use only the supplied input."}
+	agent, err := cfg.ResolveSessionAgent(def, provider)
+	if err != nil || agent.Model == "" || cfg.RequireEnabledProvider(agent.Provider) != nil {
 		firstTaskError(c, firsttask.ErrUnsupported)
 		return false
 	}
 	scope.Agent = agent
+	supported := providerexec.IsClaudeAgentBridge(agent.Command)
+	if catalog == nil {
+		if !supported {
+			firstTaskError(c, firsttask.ErrUnsupported)
+		}
+		return supported
+	}
+	*catalog = firsttask.Preview(c.Request.Context(), scope, c.Query("locale"))
+	catalog.ReadOnlySupported = supported
+	catalog.AlternateProviders = []string{}
+	for name := range cfg.Providers {
+		if name == agent.Provider || cfg.RequireEnabledProvider(name) != nil {
+			continue
+		}
+		candidate, err := cfg.ResolveSessionAgent(def, name)
+		if err == nil && candidate.Model != "" && providerexec.IsClaudeAgentBridge(candidate.Command) {
+			catalog.AlternateProviders = append(catalog.AlternateProviders, name)
+		}
+	}
+	slices.Sort(catalog.AlternateProviders)
 	return true
 }
 
 func (h *BaseHandlers) listFirstTasks(c *gin.Context) {
 	scope, ok := h.firstTaskScope(c, c.Query("workspace"))
-	if !ok || !h.firstTaskRuntime(c, scope, c.Query("provider")) {
+	var catalog firsttask.Catalog
+	if !ok || !h.firstTaskRuntime(c, scope, c.Query("provider"), &catalog) {
 		return
 	}
-	catalog := firsttask.Preview(c.Request.Context(), scope, c.Query("locale"))
+
 	c.JSON(http.StatusOK, contract.FirstTaskCatalog(catalog))
 }
 
@@ -81,16 +113,13 @@ func (h *BaseHandlers) startFirstTask(c *gin.Context) {
 		return
 	}
 	scope, ok := h.firstTaskScope(c, req.Workspace)
-	if !ok || !h.firstTaskRuntime(c, scope, req.Provider) {
-		return
-	}
-	if !providerexec.IsClaudeAgentBridge(scope.Agent.Command) {
-		firstTaskError(c, firsttask.ErrUnsupported)
+	if !ok || !h.firstTaskRuntime(c, scope, req.Provider, nil) {
 		return
 	}
 	run, err := h.FirstTasks.Start(c.Request.Context(), scope, (*firsttask.StartRequest)(&req))
 	if errors.Is(err, firsttask.ErrActive) && run.ID != "" {
-		c.JSON(http.StatusConflict, contract.ErrorPayload{Code: firsttask.ErrActive.Error(), Error: firsttask.ErrActive.Error(),
+		c.JSON(http.StatusConflict, contract.ErrorPayload{
+			Code: firsttask.ErrActive.Error(), Error: firsttask.ErrActive.Error(),
 			Details: map[string]string{"run_id": run.ID}})
 		return
 	}
@@ -142,7 +171,9 @@ func (h *BaseHandlers) firstTaskRoutine(c *gin.Context) {
 		firstTaskError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, contract.AutomationSuggestionResponse{Suggestion: AutomationSuggestionPayloadFromSuggestion(&suggestion)})
+	c.JSON(http.StatusOK, contract.AutomationSuggestionResponse{
+		Suggestion: AutomationSuggestionPayloadFromSuggestion(&suggestion),
+	})
 }
 
 func firstTaskError(c *gin.Context, err error) {

@@ -1,6 +1,6 @@
 -- name: InsertFirstTask :execrows
-INSERT INTO first_task_runs (id, profile_id, workspace_id, task_id, state, provider, model, idempotency_key, created_at)
-VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?)
+INSERT INTO first_task_runs (id, profile_id, workspace_id, task_id, state, provider, model, reads_json, idempotency_key, created_at)
+VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?, ?)
 ON CONFLICT DO NOTHING;
 
 -- name: GetFirstTask :one

@@ -3,6 +3,7 @@ package globaldb
 import (
 	"context"
 	"database/sql"
+	"encoding/json/v2"
 	"errors"
 
 	"github.com/compozy/compozy/internal/firsttask"
@@ -25,12 +26,19 @@ func firstTaskRun(row *sqlcgen.FirstTaskRun, err error) (firsttask.Run, error) {
 	if err != nil {
 		return firsttask.Run{}, err
 	}
-	return firsttask.Run{ID: row.ID, Profile: row.ProfileID, Workspace: row.WorkspaceID,
-		TaskID: row.TaskID, Provider: row.Provider, Model: row.Model, State: row.State, Result: row.Result, FailureCode: row.FailureCode}, nil
+	var paths []string
+	if err := json.Unmarshal([]byte(row.ReadsJson), &paths); err != nil {
+		return firsttask.Run{}, err
+	}
+	return firsttask.Run{Reads: paths, ID: row.ID, Profile: row.ProfileID, Workspace: row.WorkspaceID,
+		TaskID: row.TaskID, Provider: row.Provider, Model: row.Model, State: row.State,
+		Result: row.Result, FailureCode: row.FailureCode}, nil
 }
 
 func (r *FirstTaskRepo) Get(ctx context.Context, profile, workspace, id string) (firsttask.Run, error) {
-	row, err := r.readQueries.GetFirstTask(ctx, sqlcgen.GetFirstTaskParams{ProfileID: profile, WorkspaceID: workspace, ID: id})
+	row, err := r.readQueries.GetFirstTask(ctx, sqlcgen.GetFirstTaskParams{
+		ProfileID: profile, WorkspaceID: workspace, ID: id,
+	})
 	return firstTaskRun(&row, err)
 }
 
@@ -53,10 +61,14 @@ func (r *FirstTaskRepo) Find(ctx context.Context, profile, workspace, key string
 }
 
 func (r *FirstTaskRepo) Insert(ctx context.Context, run *firsttask.Run, key string) error {
+	paths, err := json.Marshal(run.Reads)
+	if err != nil {
+		return err
+	}
 	return r.executeWriteQuery(ctx, "globaldb.InsertFirstTask", func(ctx context.Context, q *sqlcgen.Queries) error {
 		n, err := q.InsertFirstTask(ctx, sqlcgen.InsertFirstTaskParams{ID: run.ID, ProfileID: run.Profile,
 			WorkspaceID: run.Workspace, TaskID: run.TaskID, Provider: run.Provider, Model: run.Model,
-			IdempotencyKey: key, CreatedAt: store.FormatTimestamp(r.now())})
+			ReadsJson: string(paths), IdempotencyKey: key, CreatedAt: store.FormatTimestamp(r.now())})
 		if err == nil && n != 1 {
 			return firsttask.ErrActive
 		}

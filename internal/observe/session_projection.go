@@ -14,6 +14,7 @@ func sessionInfoFromSession(info *session.Info) store.SessionInfo {
 	}
 
 	result := store.SessionInfo{
+		SpendInstanceID:   info.SpendInstanceID,
 		InitiatorKind:     info.InitiatorKind,
 		InitiatorID:       info.InitiatorID,
 		ID:                info.ID,

@@ -6,6 +6,7 @@ CREATE TABLE first_task_runs (
     state TEXT NOT NULL CHECK (state IN ('running', 'done', 'failed', 'interrupted', 'canceled')),
     provider TEXT NOT NULL,
     model TEXT NOT NULL,
+    reads_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(reads_json) AND json_type(reads_json) = 'array'),
     result TEXT NOT NULL DEFAULT '' CHECK (length(CAST(result AS BLOB)) <= 65536),
     failure_code TEXT NOT NULL DEFAULT '',
     idempotency_key TEXT NOT NULL,

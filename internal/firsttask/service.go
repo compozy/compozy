@@ -23,8 +23,8 @@ var (
 )
 
 type Scope struct {
-	Profile, Workspace, Root string
-	Agent                    config.ResolvedAgent
+	Profile, ProfileName, Workspace, Root string
+	Agent                                 config.ResolvedAgent
 }
 
 type StartRequest struct {
@@ -39,15 +39,16 @@ type StartRequest struct {
 }
 
 type Run struct {
-	ID          string `json:"id"`
-	Profile     string `json:"profile_id"`
-	Workspace   string `json:"workspace_id"`
-	TaskID      string `json:"task_id"`
-	Provider    string `json:"provider"`
-	Model       string `json:"model"`
-	State       string `json:"state"`
-	Result      string `json:"result,omitempty"`
-	FailureCode string `json:"failure_code,omitempty"`
+	Reads       []string `json:"reads"`
+	ID          string   `json:"id"`
+	Profile     string   `json:"profile_id"`
+	Workspace   string   `json:"workspace_id"`
+	TaskID      string   `json:"task_id"`
+	Provider    string   `json:"provider"`
+	Model       string   `json:"model"`
+	State       string   `json:"state"`
+	Result      string   `json:"result,omitempty"`
+	FailureCode string   `json:"failure_code,omitempty"`
 }
 
 type Store interface {
@@ -59,7 +60,9 @@ type Store interface {
 }
 
 type Runner interface {
-	RunFirstTask(context.Context, string, string, *config.ResolvedAgent, *acp.FirstTaskScope, string, func() error) (string, error)
+	RunFirstTask(
+		context.Context, string, string, *config.ResolvedAgent, *acp.FirstTaskScope, string, func() error,
+	) (string, error)
 }
 
 type Service struct {
@@ -69,7 +72,6 @@ type Service struct {
 	mu          sync.Mutex
 	active      map[string]*execution
 	closed      bool
-	workers     sync.WaitGroup
 }
 
 type execution struct {
@@ -85,12 +87,20 @@ func New(db Store, runner Runner, suggestions Suggestions) *Service {
 func (s *Service) Shutdown(ctx context.Context) error {
 	s.mu.Lock()
 	s.closed = true
+	pending := make([]<-chan struct{}, 0, len(s.active))
 	for _, job := range s.active {
 		job.cancel(ErrUnavailable)
+		pending = append(pending, job.done)
 	}
 	s.mu.Unlock()
-	s.workers.Wait()
-	return ctx.Err()
+	for _, done := range pending {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-done:
+		}
+	}
+	return nil
 }
 
 func (s *Service) Start(ctx context.Context, scope *Scope, req *StartRequest) (Run, error) {
@@ -123,7 +133,7 @@ func (s *Service) Start(ctx context.Context, scope *Scope, req *StartRequest) (R
 	job := &execution{cancel: stop, admitted: make(chan struct{}), done: make(chan struct{})}
 	s.active[scope.Profile] = job
 	result := make(chan admission, 1)
-	s.workers.Go(func() {
+	go func() {
 		defer func() {
 			stop(nil)
 			s.mu.Lock()
@@ -133,13 +143,19 @@ func (s *Service) Start(ctx context.Context, scope *Scope, req *StartRequest) (R
 		}()
 		runCtx, cancel := context.WithTimeout(lifetime, 3*time.Minute)
 		defer cancel()
-		s.execute(runCtx, scope, req, task, func(a admission) { result <- a; close(job.admitted) })
-	})
+		s.execute(runCtx, scope, req, task, func(a admission) {
+			result <- a
+			close(job.admitted)
+		})
+	}()
 	s.mu.Unlock()
 	select {
 	case <-ctx.Done():
 		return Run{}, ctx.Err()
 	case a := <-result:
+		if a.err != nil || a.run.State != "running" {
+			<-job.done
+		}
 		return a.run, a.err
 	}
 }
@@ -177,7 +193,7 @@ func (s *Service) execute(
 		reply(admission{err: err})
 		return
 	}
-	run := Run{ID: id, Profile: scope.Profile, Workspace: scope.Workspace, TaskID: req.TaskID,
+	run := Run{Reads: reads.Paths, ID: id, Profile: scope.Profile, Workspace: scope.Workspace, TaskID: req.TaskID,
 		Provider: scope.Agent.Provider, Model: scope.Agent.Model, State: "running"}
 	admitted := false
 	text, err := s.runner.RunFirstTask(ctx, scope.Profile, scope.Workspace, &scope.Agent, reads, prompt, func() error {

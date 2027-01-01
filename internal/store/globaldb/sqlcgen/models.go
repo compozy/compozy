@@ -1516,6 +1516,7 @@ type DeletedSessionBudgetLineage struct {
 	ParentSessionID sql.NullString `json:"parent_session_id"`
 	InstanceID      sql.NullString `json:"instance_id"`
 	LineageKind     string         `json:"lineage_kind"`
+	SpendInstanceID string         `json:"spend_instance_id"`
 }
 
 type EventSummaryOutbox struct {
@@ -1680,6 +1681,7 @@ type FirstTaskRun struct {
 	State          string         `json:"state"`
 	Provider       string         `json:"provider"`
 	Model          string         `json:"model"`
+	ReadsJson      string         `json:"reads_json"`
 	Result         string         `json:"result"`
 	FailureCode    string         `json:"failure_code"`
 	IdempotencyKey string         `json:"idempotency_key"`
@@ -2992,6 +2994,7 @@ type Session struct {
 	StartedByWorkspaceID     string         `json:"started_by_workspace_id"`
 	StartedByProfileID       string         `json:"started_by_profile_id"`
 	StartedByTitle           string         `json:"started_by_title"`
+	SpendInstanceID          string         `json:"spend_instance_id"`
 	AnnotationNamespace      sql.NullString `json:"annotation_namespace"`
 	AnnotationKey            sql.NullString `json:"annotation_key"`
 	AnnotationKind           sql.NullString `json:"annotation_kind"`

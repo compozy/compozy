@@ -244,6 +244,7 @@ func sessionCatalogInfoFromRuntime(info *Info) store.SessionInfo {
 	result := store.SessionInfo{
 		CatalogInstance: info.CatalogInstance,
 		InstanceID:      info.InstanceID,
+		SpendInstanceID: info.SpendInstanceID,
 		Annotation:      info.Annotation,
 		InitiatorKind:   info.InitiatorKind, InitiatorID: info.InitiatorID,
 		StartedBy:                info.StartedBy,

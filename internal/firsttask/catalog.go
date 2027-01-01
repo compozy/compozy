@@ -1,6 +1,7 @@
 package firsttask
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -14,8 +15,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/projectfiles"
-	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/worktree"
 )
 
@@ -30,26 +31,37 @@ type FirstTaskOption struct {
 }
 
 type Catalog struct {
-	Workspace    string            `json:"workspace"`
-	Provider     string            `json:"provider"`
-	Model        string            `json:"model"`
-	CreditNotice string            `json:"credit_notice"`
-	FileBytes    int               `json:"file_bytes"`
-	Tasks        []FirstTaskOption `json:"tasks"`
+	ReadOnlySupported  bool              `json:"read_only_supported"`
+	AlternateProviders []string          `json:"alternate_providers"`
+	Workspace          string            `json:"workspace"`
+	Provider           string            `json:"provider"`
+	Model              string            `json:"model"`
+	CreditNotice       string            `json:"credit_notice"`
+	FileBytes          int               `json:"file_bytes"`
+	Tasks              []FirstTaskOption `json:"tasks"`
 }
 
 type entry struct{ id, goal, title, pt, prompt string }
 
 var entries = []entry{
-	{"project-overview", "project", "Project overview", "Visão geral do projeto", "Explain the project, its main parts and how they work together."},
-	{"project-next-steps", "project", "Next steps", "Próximos passos", "Recommend the next steps for this project. Cite evidence for each step."},
-	{"project-open-notes", "project", "Open notes in the code", "Notas pendentes no código", "List open notes, TODOs and FIXMEs. Include their file paths."},
-	{"text-to-plan", "work", "Turn text into a plan", "Transformar texto em plano", "Organize the text into a plan with priorities and next actions."},
-	{"text-to-summary", "work", "Summarize text", "Resumir texto", "Summarize the main points and decisions in the text."},
-	{"text-open-points", "work", "List open points", "Listar pontos pendentes", "List unresolved points and dependencies in the text."},
-	{"draft-reply", "messages", "Draft a reply", "Escrever uma resposta", "Draft a reply to the message. Do not send it."},
-	{"summarize-message", "messages", "Summarize a message", "Resumir uma mensagem", "Summarize the message and identify each request."},
-	{"unanswered-questions", "messages", "List unanswered questions", "Listar perguntas sem resposta", "List each question that the message leaves unanswered."},
+	{"project-overview", "project", "Project overview", "Visão geral do projeto",
+		"Explain the project, its main parts and how they work together."},
+	{"project-next-steps", "project", "Next steps", "Próximos passos",
+		"Recommend the next steps for this project. Cite evidence for each step."},
+	{"project-open-notes", "project", "Open notes in the code", "Notas pendentes no código",
+		"List open notes, TODOs and FIXMEs. Include their file paths."},
+	{"text-to-plan", "work", "Turn text into a plan", "Transformar texto em plano",
+		"Organize the text into a plan with priorities and next actions."},
+	{"text-to-summary", "work", "Summarize text", "Resumir texto",
+		"Summarize the main points and decisions in the text."},
+	{"text-open-points", "work", "List open points", "Listar pontos pendentes",
+		"List unresolved points and dependencies in the text."},
+	{"draft-reply", "messages", "Draft a reply", "Escrever uma resposta",
+		"Draft a reply to the message. Do not send it."},
+	{"summarize-message", "messages", "Summarize a message", "Resumir uma mensagem",
+		"Summarize the message and identify each request."},
+	{"unanswered-questions", "messages", "List unanswered questions", "Listar perguntas sem resposta",
+		"List each question that the message leaves unanswered."},
 }
 
 func localized(locale, en, pt string) string {
@@ -73,7 +85,8 @@ func (e entry) task(scope *Scope, paths []string, locale string) FirstTaskOption
 		t.GoalTitle = localized(locale, "Follow messages", "Acompanhar mensagens")
 	}
 	digest := sha256.New()
-	for _, part := range []string{scope.Profile, scope.Workspace, scope.Root, scope.Agent.Provider, scope.Agent.Model, e.id, locale} {
+	parts := []string{scope.Profile, scope.Workspace, scope.Root, scope.Agent.Provider, scope.Agent.Model, e.id, locale}
+	for _, part := range parts {
 		digest.Write([]byte(part + "\x00"))
 	}
 	for _, path := range t.Reads {
@@ -107,6 +120,10 @@ func trackedPaths(ctx context.Context, root string) []string {
 	if err != nil {
 		return nil
 	}
+	resolved, err := filepath.EvalSymlinks(root)
+	if err != nil || resolved != root {
+		return nil
+	}
 	info, err := os.Stat(root)
 	if err != nil || os.SameFile(homeInfo, info) {
 		return nil
@@ -120,6 +137,8 @@ func trackedPaths(ctx context.Context, root string) []string {
 	if err != nil {
 		return nil
 	}
+	// The runner caps stdout. Discard any incomplete final record.
+	data = data[:bytes.LastIndexByte(data, 0)+1]
 	var paths []string
 	for record := range strings.SplitSeq(string(data), "\x00") {
 		meta, path, ok := strings.Cut(record, "\t")
@@ -129,11 +148,29 @@ func trackedPaths(ctx context.Context, root string) []string {
 		paths = append(paths, path)
 	}
 	slices.SortStableFunc(paths, func(a, b string) int { return priority(a) - priority(b) })
-	return paths[:min(len(paths), 24)]
+	// Check regular files without consuming any content before confirmation.
+	var eligible []string
+	for _, path := range paths[:min(len(paths), 96)] {
+		if ctx.Err() != nil {
+			return nil
+		}
+		f, err := fileutil.OpenRegularFile(filepath.Join(root, filepath.FromSlash(path)))
+		if err != nil {
+			continue
+		}
+		if f.Close() != nil {
+			continue
+		}
+		eligible = append(eligible, path)
+		if len(eligible) == 24 {
+			break
+		}
+	}
+	return eligible
 }
 
 func eligiblePath(path string) bool {
-	if !utf8.ValidString(path) || !filepath.IsLocal(path) || strings.ContainsAny(path, "\r\n\\") ||
+	if len(path) > 1024 || !utf8.ValidString(path) || !filepath.IsLocal(path) || strings.ContainsAny(path, "\r\n\\") ||
 		strings.HasPrefix(path, ".") || strings.Contains(path, "/.") || strings.Count(path, "/") > 10 {
 		return false
 	}
@@ -173,17 +210,11 @@ func (e entry) input(ctx context.Context, scope *Scope, req *StartRequest, reads
 			return "", ErrInvalid
 		}
 		*reads = acp.FirstTaskScope{Root: scope.Root, Paths: paths}
-		input.Files = make(map[string]string, len(paths))
-		for _, path := range paths {
-			if err := ctx.Err(); err != nil {
-				return "", err
-			}
-			value, err := reads.Read(path)
-			if err != nil {
-				return "", errors.Join(ErrPreview, err)
-			}
-			input.Files[path] = redact.String(value)
+		files, err := reads.Capture()
+		if err != nil {
+			return "", errors.Join(ErrPreview, err)
 		}
+		input.Files = files
 	} else if strings.TrimSpace(req.Input) == "" || utf8.RuneCountInString(req.Input) > 20000 {
 		return "", ErrInvalid
 	}

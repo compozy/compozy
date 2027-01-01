@@ -17,7 +17,8 @@ func registryFirstTaskOperations() []OperationSpec {
 			Responses: []ResponseSpec{{Status: 202, Description: "Accepted", Body: contract.FirstTaskRun{}}}},
 		{Method: httpMethodGet, Path: runs + "/{id}", OperationID: "getFirstTaskRun", Summary: "Read a first task result",
 			Parameters: byID, Responses: []ResponseSpec{{Status: 200, Description: "OK", Body: contract.FirstTaskRun{}}}},
-		{Method: httpMethodPost, Path: runs + "/{id}/cancel", OperationID: "cancelFirstTaskRun", Summary: "Cancel a first task",
+		{Method: httpMethodPost, Path: runs + "/{id}/cancel", OperationID: "cancelFirstTaskRun",
+			Summary:    "Cancel a first task",
 			Parameters: byID, Responses: []ResponseSpec{{Status: 200, Description: "OK", Body: contract.FirstTaskRun{}}}},
 		{Method: httpMethodPost, Path: runs + "/{id}/routine", OperationID: "suggestFirstTaskRoutine",
 			Summary: "Create a pending routine from a completed task", Parameters: append(byID, locale),
@@ -32,8 +33,10 @@ func registryFirstTaskOperations() []OperationSpec {
 			ResponseSpec{Status: 400, Description: "Invalid task or input", Body: contract.ErrorPayload{}},
 			ResponseSpec{Status: 403, Description: "Only a person can use first tasks", Body: contract.ErrorPayload{}},
 			ResponseSpec{Status: 404, Description: "Unknown project or run", Body: contract.ErrorPayload{}},
-			ResponseSpec{Status: 409, Description: "Active run, changed preview or pending limit", Body: contract.ErrorPayload{}},
-			ResponseSpec{Status: 422, Description: "The provider cannot enforce read-only access", Body: contract.ErrorPayload{}},
+			ResponseSpec{Status: 409, Description: "Active run, changed preview or pending limit",
+				Body: contract.ErrorPayload{}},
+			ResponseSpec{Status: 422, Description: "The provider cannot enforce read-only access",
+				Body: contract.ErrorPayload{}},
 			ResponseSpec{Status: 503, Description: "First tasks are unavailable", Body: contract.ErrorPayload{}})
 	}
 	return operations

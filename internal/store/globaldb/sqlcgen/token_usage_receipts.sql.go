@@ -84,8 +84,12 @@ func (q *Queries) GetTokenUsageReceiptProfile(ctx context.Context, arg GetTokenU
 const getTokenUsageReceiptSessionOwner = `-- name: GetTokenUsageReceiptSessionOwner :one
 WITH RECURSIVE ancestry(id, parent_session_id, instance_id, profile_id, lineage_kind, nearest_instance_id) AS (
     -- A triage session records its main session as provenance. Rotation keeps the instance on that parent.
-    SELECT leaf.id, leaf.parent_session_id, COALESCE(NULLIF(leaf.instance_id, ''), parent.instance_id),
-        leaf.profile_id, leaf.lineage_kind, COALESCE(NULLIF(leaf.instance_id, ''), parent.instance_id, '')
+    SELECT leaf.id, leaf.parent_session_id,
+        COALESCE(NULLIF(leaf.instance_id, ''), NULLIF(leaf.spend_instance_id, ''),
+                 NULLIF(parent.instance_id, ''), parent.spend_instance_id) AS instance_id,
+        leaf.profile_id, leaf.lineage_kind,
+        COALESCE(NULLIF(leaf.instance_id, ''), NULLIF(leaf.spend_instance_id, ''),
+                 NULLIF(parent.instance_id, ''), parent.spend_instance_id, '') AS nearest_instance_id
     FROM sessions leaf
     LEFT JOIN sessions parent ON leaf.session_type = 'triage' AND leaf.lineage_kind = 'provenance'
         AND parent.id = leaf.parent_session_id AND parent.profile_id = leaf.profile_id
@@ -94,10 +98,11 @@ WITH RECURSIVE ancestry(id, parent_session_id, instance_id, profile_id, lineage_
     UNION
     SELECT COALESCE(s.id, deleted.id),
         CASE WHEN s.id IS NOT NULL THEN s.parent_session_id ELSE deleted.parent_session_id END,
-        CASE WHEN s.id IS NOT NULL THEN s.instance_id ELSE deleted.instance_id END,
+        COALESCE(NULLIF(s.instance_id, ''), s.spend_instance_id,
+                 NULLIF(deleted.instance_id, ''), deleted.spend_instance_id),
         COALESCE(s.profile_id, deleted.profile_id), COALESCE(s.lineage_kind, deleted.lineage_kind),
-        CASE WHEN a.nearest_instance_id != '' THEN a.nearest_instance_id
-             ELSE COALESCE(NULLIF(CASE WHEN s.id IS NOT NULL THEN s.instance_id ELSE deleted.instance_id END, ''), '') END
+        COALESCE(NULLIF(a.nearest_instance_id, ''), NULLIF(s.instance_id, ''), s.spend_instance_id,
+                 NULLIF(deleted.instance_id, ''), deleted.spend_instance_id, '')
     FROM ancestry a
     LEFT JOIN sessions s ON s.id = a.parent_session_id
     LEFT JOIN deleted_session_budget_lineage deleted ON s.id IS NULL AND deleted.id = a.parent_session_id
@@ -204,7 +209,7 @@ WITH RECURSIVE eligible_owners AS (
        OR (?1 = '' AND (limits.token_cap IS NOT NULL OR limits.usd_cap IS NOT NULL
            OR coalesce(owner.monthly_limit_tokens,0)>0 OR coalesce(CAST(owner.monthly_limit_usd AS REAL),0)>0
            OR EXISTS (SELECT 1 FROM app_metadata WHERE key='always_on.monthly_limits')))
-), owned_sessions(id, profile_id, instance_id) AS (
+), owned_roots(id, profile_id, instance_id) AS (
     SELECT s.id, s.profile_id, s.instance_id FROM sessions s
     JOIN eligible_owners owner ON owner.id = s.instance_id AND owner.profile_id = s.profile_id
     UNION
@@ -212,43 +217,45 @@ WITH RECURSIVE eligible_owners AS (
     JOIN eligible_owners owner ON owner.id = d.instance_id AND owner.profile_id = d.profile_id
     WHERE NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = d.id)
     UNION
+    SELECT s.id, s.profile_id, owner.id FROM sessions s
+    JOIN eligible_owners owner ON owner.id = s.spend_instance_id AND owner.profile_id = s.profile_id
+    WHERE s.spend_instance_id <> '' AND NULLIF(s.instance_id, '') IS NULL
+    UNION
+    SELECT d.id, d.profile_id, owner.id FROM deleted_session_budget_lineage d
+    JOIN eligible_owners owner ON owner.id = d.spend_instance_id AND owner.profile_id = d.profile_id
+    WHERE d.spend_instance_id <> '' AND NULLIF(d.instance_id, '') IS NULL
+      AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = d.id)
+), owned_sessions(id, profile_id, instance_id) AS (
+    SELECT id, profile_id, instance_id FROM owned_roots
+    UNION
     SELECT child.id, child.profile_id, parent.instance_id
     FROM owned_sessions parent JOIN sessions child ON child.parent_session_id = parent.id
     WHERE child.profile_id = parent.profile_id
-      AND COALESCE(NULLIF(child.instance_id, ''), parent.instance_id) = parent.instance_id
+      AND NULLIF(child.instance_id, '') IS NULL AND child.spend_instance_id = ''
       AND child.lineage_kind NOT IN ('continue', 'fork', 'provenance', 'side')
     UNION
     SELECT child.id, child.profile_id, parent.instance_id
     FROM owned_sessions parent JOIN deleted_session_budget_lineage child ON child.parent_session_id = parent.id
     WHERE child.profile_id = parent.profile_id
-      AND COALESCE(NULLIF(child.instance_id, ''), parent.instance_id) = parent.instance_id
+      AND NULLIF(child.instance_id, '') IS NULL AND child.spend_instance_id = ''
       AND child.lineage_kind NOT IN ('continue', 'fork', 'provenance', 'side')
       AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = child.id)
-), owned_roots AS (
-    SELECT root.id, root.profile_id, owner.id AS instance_id
-    FROM eligible_owners owner
-    JOIN sessions root ON root.instance_id = owner.id AND root.profile_id = owner.profile_id
-    UNION ALL
-    SELECT root.id, root.profile_id, owner.id
-    FROM eligible_owners owner
-    JOIN deleted_session_budget_lineage root ON root.instance_id = owner.id AND root.profile_id = owner.profile_id
-    WHERE NOT EXISTS (SELECT 1 FROM sessions live WHERE live.id = root.id)
 ), candidates AS (
     SELECT owned.id, owned.profile_id, owned.instance_id, 0 AS ancestry_gap FROM owned_sessions owned
     UNION ALL
-    SELECT child.id, child.profile_id, parent.instance_id, 0
-    FROM eligible_owners instance
-    JOIN sessions parent ON parent.instance_id = instance.id AND parent.profile_id = instance.profile_id
+    SELECT child.id, child.profile_id, root.instance_id, 0
+    FROM owned_roots root
+    JOIN sessions parent ON parent.id = root.id
     JOIN sessions child ON child.parent_session_id = parent.id
     WHERE child.session_type = 'triage' AND child.lineage_kind = 'provenance'
       AND child.profile_id = parent.profile_id AND child.workspace_id = parent.workspace_id
-      AND NULLIF(child.instance_id, '') IS NULL
+      AND NULLIF(child.instance_id, '') IS NULL AND child.spend_instance_id = ''
     UNION ALL
     SELECT child.id, child.profile_id, root.instance_id, 1
     FROM owned_roots root
     JOIN sessions child ON child.root_session_id = root.id AND child.profile_id = root.profile_id
     WHERE child.lineage_kind IN ('spawn', 'recovery')
-      AND COALESCE(NULLIF(child.instance_id, ''), root.instance_id) = root.instance_id
+      AND NULLIF(child.instance_id, '') IS NULL AND child.spend_instance_id = ''
       AND NOT EXISTS (SELECT 1 FROM owned_sessions known WHERE known.id = child.id)
     UNION ALL
     -- A deleted historical root with no retained edge is ambiguous within its
@@ -258,7 +265,7 @@ WITH RECURSIVE eligible_owners AS (
     JOIN sessions child ON child.profile_id = owner.profile_id
     WHERE child.lineage_kind IN ('spawn', 'recovery')
       AND child.root_session_id IS NOT NULL AND child.root_session_id != ''
-      AND COALESCE(NULLIF(child.instance_id, ''), owner.id) = owner.id
+      AND NULLIF(child.instance_id, '') IS NULL AND child.spend_instance_id = ''
       AND NOT EXISTS (SELECT 1 FROM sessions root WHERE root.id = child.root_session_id)
       AND NOT EXISTS (SELECT 1 FROM deleted_session_budget_lineage root WHERE root.id = child.root_session_id)
       AND NOT EXISTS (SELECT 1 FROM owned_sessions known WHERE known.id = child.id)
@@ -381,10 +388,12 @@ LEFT JOIN deleted_session_budget_lineage deleted ON deleted.id = leaf.root_sessi
 WHERE leaf.id = ?1
   AND leaf.lineage_kind IN ('spawn', 'recovery')
   AND leaf.root_session_id IS NOT NULL AND leaf.root_session_id != ''
-  AND COALESCE(NULLIF(leaf.instance_id, ''), owner.id) = owner.id
-  AND (leaf.instance_id = owner.id
-      OR (root.id IS NOT NULL AND root.profile_id = leaf.profile_id AND root.instance_id = owner.id)
-      OR (deleted.id IS NOT NULL AND deleted.profile_id = leaf.profile_id AND deleted.instance_id = owner.id)
+  AND COALESCE(NULLIF(leaf.instance_id, ''), NULLIF(leaf.spend_instance_id, ''), owner.id) = owner.id
+  AND (COALESCE(NULLIF(leaf.instance_id, ''), leaf.spend_instance_id) = owner.id
+      OR (root.id IS NOT NULL AND root.profile_id = leaf.profile_id
+          AND COALESCE(NULLIF(root.instance_id, ''), root.spend_instance_id) = owner.id)
+      OR (deleted.id IS NOT NULL AND deleted.profile_id = leaf.profile_id
+          AND COALESCE(NULLIF(deleted.instance_id, ''), deleted.spend_instance_id) = owner.id)
       OR (root.id IS NULL AND deleted.id IS NULL))
 ORDER BY owner.id
 `

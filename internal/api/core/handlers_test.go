@@ -11233,6 +11233,17 @@ func testInstanceDoctorIsolation(t *testing.T) {
 	}
 }
 
+type firstTaskStore struct {
+	firsttask.Store
+	finished chan error
+}
+
+func (s *firstTaskStore) Finish(ctx context.Context, run *firsttask.Run) error {
+	err := s.Store.Finish(ctx, run)
+	s.finished <- err
+	return err
+}
+
 type firstTaskRunner struct {
 	release chan struct{}
 	model   chan string
@@ -11282,9 +11293,11 @@ func TestFirstTaskHandlers(t *testing.T) {
 			testutil.StubWorkspaceService{GetFn: db.GetWorkspace})
 		h := fixture.Handlers
 		h.Config.Defaults.Provider = "claude"
+		h.Config.Defaults.Model = "claude-sonnet-5"
 		h.Config.Automation.Enabled = true
 		runner := &firstTaskRunner{release: make(chan struct{}), model: make(chan string, 1)}
-		h.FirstTasks = firsttask.New(db.FirstTasks(), runner, db)
+		repo := &firstTaskStore{Store: db.FirstTasks(), finished: make(chan error, 1)}
+		h.FirstTasks = firsttask.New(repo, runner, db)
 		t.Cleanup(func() {
 			if err := h.FirstTasks.Shutdown(context.WithoutCancel(ctx)); err != nil {
 				t.Error(err)
@@ -11309,9 +11322,21 @@ func TestFirstTaskHandlers(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		for _, route := range []string{"GET /api/first-tasks", "POST /api/first-tasks/runs", "GET /api/first-tasks/runs/1",
+			"POST /api/first-tasks/runs/1/routine", "POST /api/first-tasks/runs/1/cancel"} {
+			method, path, _ := strings.Cut(route, " ")
+			r := httptest.NewRequestWithContext(ctx, method, path, nil)
+			r.Header.Set(agentidentity.HeaderShellSession, "sess-agent")
+			rec := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(rec, r)
+			if rec.Code != http.StatusForbidden {
+				t.Fatalf("%s status=%d", route, rec.Code)
+			}
+		}
 		var preview contract.FirstTaskCatalog
 		request("GET", "?workspace=ws&locale=pt-BR", nil, 200, &preview)
-		if preview.Model == "" || len(preview.Tasks) != 6 || preview.Tasks[1].Title != "Resumir texto" {
+		if !preview.ReadOnlySupported || preview.Model != "claude-sonnet-5" || len(preview.Tasks) != 6 ||
+			preview.Tasks[1].Title != "Resumir texto" {
 			t.Fatalf("preview=%+v", preview)
 		}
 		task := preview.Tasks[1]
@@ -11326,6 +11351,18 @@ func TestFirstTaskHandlers(t *testing.T) {
 		unsafe.Provider = "codex"
 		request("POST", "/runs", unsafe, 422, &failure)
 		if failure.Code != "read_only_unsupported" {
+			t.Fatal(failure)
+		}
+		stale := start
+		stale.Model = "other"
+		request("POST", "/runs", stale, 409, &failure)
+		if failure.Code != "first_task_preview_changed" {
+			t.Fatal(failure)
+		}
+		oversized := start
+		oversized.Input = strings.Repeat("á", 20001)
+		request("POST", "/runs", oversized, 400, &failure)
+		if failure.Code != "invalid_first_task" {
 			t.Fatal(failure)
 		}
 		var run, repeated contract.FirstTaskRun
@@ -11351,16 +11388,15 @@ func TestFirstTaskHandlers(t *testing.T) {
 			t.Fatal(failure)
 		}
 		close(runner.release)
-		deadline := time.NewTimer(5 * time.Second)
-		defer deadline.Stop()
-		for run.State == "running" {
-			request("GET", path+"?workspace=ws", nil, 200, &run)
-			select {
-			case <-deadline.C:
-				t.Fatal("first task did not finish")
-			case <-time.After(time.Millisecond):
+		select {
+		case err := <-repo.finished:
+			if err != nil {
+				t.Fatal(err)
 			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("first task did not finish")
 		}
+		request("GET", path+"?workspace=ws", nil, 200, &run)
 		if run.State != "done" || run.Result != "A short summary." {
 			t.Fatalf("result=%+v", run)
 		}

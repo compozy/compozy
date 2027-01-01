@@ -40,6 +40,7 @@ func (s *sessionStartSpec) newStartingSession(
 	}
 	return &Session{RuntimeGeneration: generation,
 		creator:              s.creator,
+		spendInstanceID:      s.spendInstanceID,
 		EffectivePermissions: initialPermissions,
 		InitiatorKind:        s.initiatorKind, InitiatorID: s.initiatorID,
 		EffectiveWorkspaceAccess: s.effectiveWorkspaceAccess,
