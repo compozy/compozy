@@ -17,7 +17,8 @@
   It reports `method`, then the source and file counts, or `reason`.
 - **Workspace isolation.** The shared checkout can belong to another session, profile or extension of the same repository.
   CompozyOS reads only tracked paths of the target commit, and accepts only bytes that equal a blob of that commit. The creator can already read
-  that blob through Git. Local edits, untracked files, ignored files and extended attributes never reach a ready worktree.
+  that blob through Git. Sharing brings no local edits, untracked files, ignored files or extended attributes to a ready worktree.
+  The separate `copy_list` step can still copy ignored files from the workspace root.
   Accepted risk: a daemon stop can leave up to 4 files with local edits in the kept, locked folder of an extension child.
 - **Cancellation.** Rollback keeps a new branch that another checkout has, and records an incomplete rollback.
 - **Web, docs, skill and QA.** No Web change. Both site locales and the official `worktrees.md`, `configuration.md` and `swarm.md` references

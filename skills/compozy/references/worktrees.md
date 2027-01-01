@@ -108,8 +108,10 @@ Every worktree that CompozyOS creates can share the disk blocks of unchanged fil
 checkout of the repository. This includes the CLI, Web, native tools, sessions, forks, runs, isolated
 subagents, child sessions and moved sessions. Adoption writes no files. Both checkouts must be on one volume.
 Sharing works on macOS with APFS, and on Linux with btrfs or XFS with reflink (not measured on Linux).
-Paths, content and modes equal a plain Git checkout. Uncommitted changes and untracked files of the
-other checkout are not shared. Each worktree keeps its files when the other checkout is removed.
+Paths, content and modes equal a plain Git checkout. Sharing never brings uncommitted changes,
+untracked files or ignored files from the other checkout. After the checkout, `copy_list` can still copy
+ignored files from the workspace root, except in child checkouts that an extension creates. Each worktree
+keeps its files when the other checkout is removed.
 
 CompozyOS selects the checkout with the fewest changed files among at most 8 commits with the nearest
 dates. The search has a limit of 5 seconds. A child with base `caller_head`, such as an `own` Swarm member,

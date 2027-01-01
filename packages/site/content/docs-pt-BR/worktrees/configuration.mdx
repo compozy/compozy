@@ -94,7 +94,9 @@ Se nenhum checkout for parecido o bastante, ou se não for possível compartilha
 | Linux com btrfs ou XFS com reflink     | Compartilha arquivos inalterados. Ainda sem medições no Linux. |
 | Outros sistemas e sistemas de arquivos | Usa um checkout Git comum.                                     |
 
-Os dois checkouts precisam estar no mesmo volume. As alterações sem commit e os arquivos não rastreados do outro checkout nunca chegam à worktree nova. Você pode remover o outro checkout depois, e a worktree nova mantém todos os arquivos. `copy_list` continua a ser aplicada após o checkout, exceto em checkouts filhos criados por uma extensão, como os de membros `own` do Swarm.
+Os dois checkouts precisam estar no mesmo volume. O compartilhamento fornece apenas arquivos do novo commit. Ele nunca traz alterações sem commit, arquivos não rastreados ou arquivos ignorados do outro checkout. Você pode remover o outro checkout depois, e a worktree nova mantém todos os arquivos.
+
+`copy_list` é uma etapa separada, executada após o checkout. Ela pode copiar da raiz do workspace os arquivos ignorados que correspondam aos padrões, mesmo quando a raiz do workspace é o outro checkout. Ela não é executada em checkouts filhos criados por uma extensão, como os de membros `own` do Swarm.
 
 O hook `post-checkout` do Git executa uma vez para cada checkout. Com o compartilhamento ativo, o hook pode receber `GIT_DIR`, que `git worktree add` não define. Se o hook executa Git em outro repositório, remova `GIT_DIR` do ambiente antes.
 
@@ -190,6 +192,8 @@ compozy config unset worktrees.clone_checkouts --scope workspace
 # For each named profile that has the key:
 compozy --profile <name> config unset worktrees.clone_checkouts --scope profile
 ```
+
+`compozy config` não consegue editar `worktrees` se o arquivo a escreve como uma tabela inline, como `worktrees = { clone_checkouts = false }`. Nesse caso, `unset` informa que não removeu nada, e a chave continua no arquivo. Remova a chave em um editor antes de voltar a uma versão anterior.
 
 Execute o comando de workspace em cada workspace que tem a chave. Nenhum comando grava o arquivo de perfil dentro de um workspace, `<workspace>/.compozy/profiles/<name>/config.toml`. Se você adicionou a chave nesse arquivo, remova-a em um editor.
 
