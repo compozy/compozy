@@ -7,14 +7,6 @@ import (
 	"time"
 )
 
-// TerminalListResponse is a daemon API value.
-type TerminalListResponse struct {
-	Terminals []TerminalInfoPayload `json:"terminals"`
-}
-
-// TerminalMode is a daemon API value.
-type TerminalMode string
-
 // TerminalOutputShape is a daemon API value.
 type TerminalOutputShape struct {
 	MaxBytes int    `json:"max_bytes,omitzero"`
@@ -438,4 +430,14 @@ type ToolCardFile struct {
 	Path      string `json:"path"`
 	Additions int    `json:"additions"`
 	Deletions int    `json:"deletions"`
+}
+
+// ToolCardPage is a daemon API value.
+type ToolCardPage struct {
+	TabID          string `json:"tab_id"`
+	Title          string `json:"title,omitempty"`
+	URL            string `json:"url,omitempty"`
+	ArtifactID     string `json:"artifact_id,omitempty"`
+	Ephemeral      bool   `json:"ephemeral,omitzero"`
+	BrowserProfile string `json:"browser_profile,omitempty"`
 }

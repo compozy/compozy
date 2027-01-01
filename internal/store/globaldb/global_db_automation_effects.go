@@ -15,7 +15,10 @@ import (
 func (g *AutomationRepo) BeginAutomationEffect(ctx context.Context, session, turn, digest, tool, target string) (
 	confirm func(context.Context, []byte) error, cached []byte, err error,
 ) {
-	lookup := sqlcgen.ActiveAutomationChangeParams{SessionID: nullableAutomationString(session), TurnID: nullableAutomationString(turn)}
+	lookup := sqlcgen.ActiveAutomationChangeParams{
+		SessionID: nullableAutomationString(session),
+		TurnID:    nullableAutomationString(turn),
+	}
 	if _, err := g.readQueries.ActiveAutomationChange(ctx, lookup); errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, nil
 	} else if err != nil {
@@ -62,13 +65,22 @@ func (g *AutomationRepo) BeginAutomationEffect(ctx context.Context, session, tur
 	return confirm, cached, err
 }
 
-func (g *AutomationRepo) confirmAutomationEffect(ctx context.Context, sent sqlcgen.SendAutomationEffectParams, receipt []byte) error {
-	n, err := executeWriteQueryResult(ctx, g.repoBase, "confirm automation effect", func(ctx context.Context, q *sqlcgen.Queries) (int64, error) {
-		return q.ConfirmAutomationEffect(ctx, sqlcgen.ConfirmAutomationEffectParams{
-			JobID: sent.JobID, ChangeKey: sent.ChangeKey, RunID: sent.RunID, EffectDigest: sent.EffectDigest,
-			ResultJson: string(receipt), At: store.FormatTimestamp(g.now()),
-		})
-	})
+func (g *AutomationRepo) confirmAutomationEffect(
+	ctx context.Context,
+	sent sqlcgen.SendAutomationEffectParams,
+	receipt []byte,
+) error {
+	n, err := executeWriteQueryResult(
+		ctx,
+		g.repoBase,
+		"confirm automation effect",
+		func(ctx context.Context, q *sqlcgen.Queries) (int64, error) {
+			return q.ConfirmAutomationEffect(ctx, sqlcgen.ConfirmAutomationEffectParams{
+				JobID: sent.JobID, ChangeKey: sent.ChangeKey, RunID: sent.RunID, EffectDigest: sent.EffectDigest,
+				ResultJson: string(receipt), At: store.FormatTimestamp(g.now()),
+			})
+		},
+	)
 	if err != nil {
 		return err
 	}

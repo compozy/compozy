@@ -89,6 +89,7 @@ func (s *Session) metaLocked() store.SessionMeta {
 	meta.PermissionRules = append([]store.SessionPermissionRule(nil), s.PermissionRules...)
 	meta.StartedBy, meta.CreatorLimits = s.creator.StartedBy, s.creator.Limits
 	meta.InitiatorKind, meta.InitiatorID = s.InitiatorKind, s.InitiatorID
+	meta.SpendInstanceID = s.spendInstanceID
 	meta.SetEffectivePermissions(s.EffectivePermissions)
 	meta.SetEffectiveProviderAuthMode(string(s.effectiveProviderAuthMode))
 	meta.SetWorktreeID(s.WorktreeID)

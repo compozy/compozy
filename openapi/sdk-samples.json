@@ -855,6 +855,13 @@
             "resource": "credentials",
             "app_access": "denied"
         },
+        "cancelFirstTaskRun": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.onboarding.cancelFirstTaskRun({ path: { \"id\": \"id\" }, query: { \"workspace\": \"workspace\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.CancelFirstTaskRun(ctx, client.CancelFirstTaskRunParams{ID: \"id\", Workspace: \"workspace\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "onboarding",
+            "app_access": "denied"
+        },
         "cancelLoopNode": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.loops.cancelLoopNode({ path: { \"workspace_id\": \"workspace_id\", \"run_id\": \"run_id\", \"node_id\": \"node_id\" }, body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.CancelLoopNode(ctx, client.CancelLoopNodeParams{WorkspaceID: \"workspace_id\", RunID: \"run_id\", NodeID: \"node_id\"}, client.LoopNodeMutationRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
@@ -2029,6 +2036,13 @@
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.GetExtensionProvenance(ctx, client.GetExtensionProvenanceParams{Name: \"name\"})\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "extensions",
+            "app_access": "denied"
+        },
+        "getFirstTaskRun": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.onboarding.getFirstTaskRun({ path: { \"id\": \"id\" }, query: { \"workspace\": \"workspace\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.GetFirstTaskRun(ctx, client.GetFirstTaskRunParams{ID: \"id\", Workspace: \"workspace\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "onboarding",
             "app_access": "denied"
         },
         "getGlobalSessionHistory": {
@@ -3248,6 +3262,13 @@
             "kind": "json",
             "resource": "workspaces",
             "app_access": "allowed"
+        },
+        "listFirstTasks": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.onboarding.listFirstTasks({ query: { \"workspace\": \"workspace\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListFirstTasks(ctx, client.ListFirstTasksParams{Workspace: \"workspace\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "onboarding",
+            "app_access": "denied"
         },
         "listGlobalSessionEvents": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.listGlobalSessionEvents({ path: { \"session_id\": \"session_id\" } });",
@@ -5181,6 +5202,13 @@
             "resource": "computers",
             "app_access": "denied"
         },
+        "startFirstTask": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.onboarding.startFirstTask({ body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.StartFirstTask(ctx, client.StartFirstTaskParams{}, client.StartFirstTaskRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "onboarding",
+            "app_access": "denied"
+        },
         "stateCaseOutcome": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.cases.stateCaseOutcome({ path: { \"id\": \"id\" }, body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.StateCaseOutcome(ctx, client.StateCaseOutcomeParams{ID: \"id\"}, client.CaseOutcomeRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
@@ -5354,6 +5382,13 @@
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nstream, err := c.StreamWorktreeCatalog(ctx)\nif err != nil { return err }\ndefer stream.Close()\nfor {\n  frame, err := stream.Next()\n  if errors.Is(err, io.EOF) { break }\n  if err != nil { return err }\n  fmt.Println(frame.Data)\n}",
             "kind": "sse",
             "resource": "worktrees",
+            "app_access": "denied"
+        },
+        "suggestFirstTaskRoutine": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.onboarding.suggestFirstTaskRoutine({ path: { \"id\": \"id\" }, query: { \"workspace\": \"workspace\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.SuggestFirstTaskRoutine(ctx, client.SuggestFirstTaskRoutineParams{ID: \"id\", Workspace: \"workspace\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "onboarding",
             "app_access": "denied"
         },
         "summarizeFinishedSessions": {

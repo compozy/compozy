@@ -33,8 +33,20 @@ func discardItem(o PrecheckOwner, id string, item source.Item, index int, now ti
 	if err != nil {
 		return DiscardedEvent{}, err
 	}
-	route := discardRoute{ProfileID: o.ProfileID, WorkspaceID: o.WorkspaceID, Kind: o.Precheck.Kind, FailedRule: ruleText(o.Precheck.Filter[index])}
-	e := DiscardedEvent{JobID: o.ID, DeliveryID: id + ":" + item.Key, Title: item.Title, Summary: item.Summary, RuleIndex: index, At: now}
+	route := discardRoute{
+		ProfileID:   o.ProfileID,
+		WorkspaceID: o.WorkspaceID,
+		Kind:        o.Precheck.Kind,
+		FailedRule:  ruleText(o.Precheck.Filter[index]),
+	}
+	e := DiscardedEvent{
+		JobID:      o.ID,
+		DeliveryID: id + ":" + item.Key,
+		Title:      item.Title,
+		Summary:    item.Summary,
+		RuleIndex:  index,
+		At:         now,
+	}
 	return prepareDiscard(e, route, raw)
 }
 

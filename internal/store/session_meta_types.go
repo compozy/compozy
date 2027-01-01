@@ -37,7 +37,6 @@ type SessionProviderExecutionState struct {
 	EffectiveProviderAuthMode string `json:"effective_provider_auth_mode,omitempty"`
 }
 
-// SessionMeta is the atomically-written session metadata document.
 type SessionPermissionRule struct {
 	Kind     string `json:"kind,omitempty"`
 	Path     string `json:"path,omitempty"`
@@ -51,6 +50,7 @@ type SessionMeta struct {
 	PermissionModeDegraded   bool                    `json:"permission_mode_degraded,omitzero"`
 	EffectiveSessionApproval string                  `json:"effective_session_approval,omitempty"`
 	PermissionRules          []SessionPermissionRule `json:"permission_rules,omitempty"`
+	SpendInstanceID          string                  `json:"spend_instance_id,omitempty"`
 	InitiatorKind            string                  `json:"initiator_kind,omitempty"`
 	InitiatorID              string                  `json:"initiator_id,omitempty"`
 	EffectiveWorkspaceAccess string                  `json:"effective_workspace_access"`

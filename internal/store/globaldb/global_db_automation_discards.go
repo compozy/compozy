@@ -34,14 +34,20 @@ func (g *AutomationRepo) ListDiscards(ctx context.Context, jobID, triggerID stri
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, model.DiscardedEvent{ID: row.ID, JobID: row.JobID, TriggerID: row.TriggerID, RuleIndex: int(row.RuleIndex),
-			Title: row.Title, Summary: row.Summary, Routing: row.RoutingJson, ReplayRunID: row.ReplayRunID, At: at})
+		out = append(
+			out,
+			model.DiscardedEvent{ID: row.ID, JobID: row.JobID, TriggerID: row.TriggerID, RuleIndex: int(row.RuleIndex),
+				Title: row.Title, Summary: row.Summary, Routing: row.RoutingJson, ReplayRunID: row.ReplayRunID, At: at},
+		)
 	}
 	return out, nil
 }
 
 func (g *AutomationRepo) GetDiscard(ctx context.Context, id string) (model.DiscardedEvent, error) {
-	row, err := g.readQueries.GetAutomationDiscard(ctx, sqlcgen.GetAutomationDiscardParams{ID: id, At: g.discardCutoff()})
+	row, err := g.readQueries.GetAutomationDiscard(
+		ctx,
+		sqlcgen.GetAutomationDiscardParams{ID: id, At: g.discardCutoff()},
+	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.DiscardedEvent{}, model.ErrDiscardedEventNotFound
 	}

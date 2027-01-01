@@ -4,17 +4,6 @@ package client
 
 import "time"
 
-// SuggestionSource is a daemon API value.
-type SuggestionSource string
-
-// SuggestionStatus is a daemon API value.
-type SuggestionStatus string
-
-// Summary is a daemon API value.
-type Summary struct {
-	Days []Day `json:"days"`
-}
-
 // SupervisionState is a daemon API value.
 type SupervisionState struct {
 	WorkSignals  []WorkSignal        `json:"work_signals"`
@@ -448,3 +437,11 @@ type TerminalJournalResponse struct {
 	Entries []TerminalCommandRowPayload `json:"entries"`
 	Next    *string                     `json:"next"`
 }
+
+// TerminalListResponse is a daemon API value.
+type TerminalListResponse struct {
+	Terminals []TerminalInfoPayload `json:"terminals"`
+}
+
+// TerminalMode is a daemon API value.
+type TerminalMode string

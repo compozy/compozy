@@ -25,6 +25,7 @@ type sessionStartSpec struct {
 	initiatorID               string
 	instancePermissionCeiling *store.SessionPermissionPolicy
 	instanceID                string
+	spendInstanceID           string
 	origin                    workspaceaccess.Origin
 	effectiveWorkspaceAccess  string
 	effectiveSessionApproval  string

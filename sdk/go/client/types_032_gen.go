@@ -4,30 +4,6 @@ package client
 
 import "time"
 
-// SessionMoveRequest is a daemon API value.
-type SessionMoveRequest struct {
-	RequestID          string
-	SessionID          string
-	ComputerID         string
-	ComputerName       string
-	ComputerStatus     string
-	ContinuationPrompt string
-	Reason             string
-	Status             string
-	SupersededBy       string
-	MoveID             string
-	ErrorCode          string
-	CreatedAt          time.Time
-	ResolvedAt         time.Time
-}
-
-// SessionOwner is a daemon API value.
-type SessionOwner struct {
-	SessionID     string `json:"session_id"`
-	WorkspaceID   string `json:"workspace_id"`
-	WorkspaceName string `json:"workspace_name"`
-}
-
 // SessionPayload is a daemon API value.
 type SessionPayload struct {
 	StartedBy                   *SessionStartedBy                `json:"started_by,omitempty"`
@@ -442,4 +418,33 @@ type SessionRewindRestoredFile struct {
 type SessionRowsResponse struct {
 	Sessions []SessionPayload `json:"sessions"`
 	Missing  []string         `json:"missing"`
+}
+
+// SessionRuntimePayload is a daemon API value.
+type SessionRuntimePayload struct {
+	Status            SessionRuntimeStatus           `json:"status"`
+	Transition        SessionRuntimeTransition       `json:"transition,omitempty"`
+	Failure           string                         `json:"failure,omitempty"`
+	Generation        int64                          `json:"generation,omitempty"`
+	Recovery          *SessionRuntimeRecoveryPayload `json:"recovery,omitempty"`
+	Selected          *PromptRuntimeSelectionPayload `json:"selected,omitempty"`
+	SelectionRevision int64                          `json:"selection_revision"`
+	Effective         *RuntimeSelectionPayload       `json:"effective,omitempty"`
+	Requested         *PromptRuntimeSelectionPayload `json:"requested,omitempty"`
+	LastKnown         *RuntimeSelectionPayload       `json:"last_known,omitempty"`
+	ACPSessionID      string                         `json:"acp_session_id,omitempty"`
+	ProviderRoute     string                         `json:"provider_route,omitempty"`
+	ACPCaps           *ACPCapsPayload                `json:"acp_caps,omitempty"`
+}
+
+// SessionRuntimeRecoveryPayload is a daemon API value.
+type SessionRuntimeRecoveryPayload struct {
+	Reason        SessionRuntimeRecoveryReason `json:"reason,omitempty"`
+	Attempt       int                          `json:"attempt"`
+	MaxAttempts   int                          `json:"max_attempts"`
+	Generation    int64                        `json:"generation"`
+	StartedAt     time.Time                    `json:"started_at"`
+	LastAttemptAt time.Time                    `json:"last_attempt_at"`
+	NextAttemptAt *time.Time                   `json:"next_attempt_at,omitempty"`
+	LastError     string                       `json:"last_error,omitempty"`
 }

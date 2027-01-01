@@ -26,7 +26,10 @@ type triggerDispatchOptions struct {
 }
 
 // matchActivation validates one envelope and returns the enabled triggers that it starts.
-func (e *TriggerEngine) matchActivation(ctx context.Context, envelope ActivationEnvelope) ([]TriggerRegistration, error) {
+func (e *TriggerEngine) matchActivation(
+	ctx context.Context,
+	envelope ActivationEnvelope,
+) ([]TriggerRegistration, error) {
 	if err := envelope.Validate("envelope"); err != nil {
 		return nil, err
 	}

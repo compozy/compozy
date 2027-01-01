@@ -3621,15 +3621,29 @@ func TestAutomationQuietDay(t *testing.T) {
 			}
 		}
 	})
-	job, err := db.CreateJob(ctx, automationJobForTest(automation.AutomationScopeGlobal, "quiet", "", automation.JobSourceDynamic))
+	job, err := db.CreateJob(
+		ctx,
+		automationJobForTest(automation.AutomationScopeGlobal, "quiet", "", automation.JobSourceDynamic),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
 	first := time.Date(2026, 4, 10, 0, 0, 0, 0, time.UTC)
 	claim := func(i int) (Run, error) {
 		at := first.Add(time.Duration(i) * time.Minute)
-		result, err := db.ClaimScheduledRun(ctx, SchedulerClaim{JobID: job.ID, ProfileID: job.ProfileID, ScheduleHash: "day",
-			ScheduledAt: at, NextRunAt: new(at.Add(time.Minute)), ClaimedAt: at, RunID: fmt.Sprintf("run-%d", i), FireID: fmt.Sprintf("fire-%d", i)})
+		result, err := db.ClaimScheduledRun(
+			ctx,
+			SchedulerClaim{
+				JobID:        job.ID,
+				ProfileID:    job.ProfileID,
+				ScheduleHash: "day",
+				ScheduledAt:  at,
+				NextRunAt:    new(at.Add(time.Minute)),
+				ClaimedAt:    at,
+				RunID:        fmt.Sprintf("run-%d", i),
+				FireID:       fmt.Sprintf("fire-%d", i),
+			},
+		)
 		return result.Run, err
 	}
 	for i := range 1440 {

@@ -164,7 +164,7 @@ func validateSuggestionAcceptance(
 	opt SuggestionAcceptanceOptions,
 	profileID, workspaceID string,
 ) error {
-	if (suggestion.Source == SuggestionSourceUsage || opt.Job != nil) && !opt.Operator {
+	if (suggestion.PersonOnly || suggestion.Source == SuggestionSourceUsage || opt.Job != nil) && !opt.Operator {
 		return ErrSuggestionPersonOnly
 	}
 	if suggestion.Status != SuggestionStatusPending {

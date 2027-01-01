@@ -87,6 +87,17 @@ overlaps: MS-always-on-check-in-sources; RT-spawn-budget-context; RT-always-on-d
     - Reach the Global token cap. Confirm the next automatic turn is held and the project usage is unchanged.
     - Advance past local midnight and resume the Global instance. Confirm it reports zero tokens for the new day.
 
+## Cost of linked work
+
+1. Start one Goal and one Swarm member from the main chat. Use a controlled provider with a known price.
+2. Complete one turn in each session. Include a spawned child and record each turn ID, token count and USD amount.
+3. Compare the receipts with the daily and monthly totals. Each turn must count once for the agent and its profile.
+4. Check the activity and usage views. Find the member’s cost under the agent and project that ran the turn.
+5. Delete a parent whose spawned child survives. Restart the daemon and replay the last completion.
+6. Confirm that totals stay unchanged. Complete another child turn and confirm that the same agent pays for it.
+7. Reach the daily limit. Check that automatic work waits in the linked sessions until the operator resumes the agent.
+8. Repeat with an older, unrelated provenance session. Confirm that its turns do not affect the agent's limits.
+
 ## Monthly limits and operator access
 
 Use a fresh month in the controlled lab. Keep the local time zone fixed across restarts.

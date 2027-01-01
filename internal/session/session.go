@@ -47,10 +47,8 @@ const (
 	SessionTypeSpawned     Type = "spawned"
 )
 
-const (
-	// EventTypeSessionStopped is emitted when a session transitions to the stopped state.
-	EventTypeSessionStopped = "session_stopped"
-)
+// EventTypeSessionStopped is emitted when a session transitions to the stopped state.
+const EventTypeSessionStopped = "session_stopped"
 
 // Info is the external read model returned by session list/get operations.
 type Info struct {
@@ -69,6 +67,7 @@ type Info struct {
 	Annotated                *store.SessionBoardCounts
 	ReplacedBySessionID      string
 	InstanceID               string
+	SpendInstanceID          string `json:"-"`
 	InitiatorKind            string
 	InitiatorID              string
 	LeaderKernelToken        string `json:"-"`
@@ -185,8 +184,8 @@ type Session struct {
 	permissionDenials            *acp.PermissionDenials
 	rotationSuperseded           bool
 	InstanceID                   string
-	InitiatorKind                string
-	InitiatorID                  string
+	spendInstanceID              string
+	InitiatorKind, InitiatorID   string
 	supervisionInspectMu         sync.Mutex
 	supervisionState             *SupervisionState
 	quotaWait                    *QuotaWaitInfo

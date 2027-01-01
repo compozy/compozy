@@ -79,6 +79,7 @@ CREATE TABLE automation_suggestions (
 		created_at   TEXT NOT NULL,
 		resolved_at  TEXT,
 		evidence_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(evidence_json) AND json_type(evidence_json) = 'array'),
+		person_only INTEGER NOT NULL DEFAULT 0 CHECK (person_only IN (0, 1)),
 		CHECK (
 			(status = 'pending' AND resolved_at IS NULL) OR
 			(status IN ('accepted', 'dismissed') AND resolved_at IS NOT NULL)

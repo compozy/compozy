@@ -1638,5 +1638,14 @@
     "Invalid connection": "Conexão inválida",
     "Cannot save the connection": "Não foi possível salvar a conexão",
     "Service unavailable": "Serviço indisponível",
-    "Account label visibility: masked (default) or full (local operator only)": "Visibilidade dos rótulos de conta: masked (padrão) ou full (somente operador local)"
+    "Account label visibility: masked (default) or full (local operator only)": "Visibilidade dos rótulos de conta: masked (padrão) ou full (somente operador local)",
+    "Discarded event ID": "ID do evento descartado",
+    "Invalid automation request": "Solicitação de automação inválida",
+    "Access denied": "Acesso negado",
+    "Automation or event not found": "Automação ou evento não encontrado",
+    "Automation conflict": "Conflito de automação",
+    "Invalid precheck": "Verificação inválida",
+    "Precheck needs operator approval": "A verificação requer a aprovação do operador",
+    "Job ID": "ID do job",
+    "Trigger ID": "ID do gatilho"
 }

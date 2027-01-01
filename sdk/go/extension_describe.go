@@ -13,6 +13,9 @@ import (
 
 const describeArgument = "__describe"
 
+// AutomationTemplateDeclaration supplies a sample and filters for a registered reader.
+type AutomationTemplateDeclaration = contracts.AutomationTemplateDeclaration
+
 // Describe returns the deterministic build-time contract assembled from SDK registrations.
 func (e *Extension) Describe() (contracts.DescribePayload, error) {
 	if e == nil {

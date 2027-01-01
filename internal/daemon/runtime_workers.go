@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/compozy/compozy/internal/firsttask"
 	"github.com/compozy/compozy/internal/heartbeat"
 
 	"github.com/compozy/compozy/internal/account"
@@ -19,6 +20,7 @@ import (
 )
 
 type daemonRuntimeWorkers struct {
+	firstTasks            *firsttask.Service
 	routineSuggestions    *retention.PeriodicWorker
 	memoryUpkeep          *memoryUpkeep
 	keepAwake             *ownedWorkerGroup
@@ -68,6 +70,9 @@ func (w daemonRuntimeWorkers) stop(workers *workerShutdown) {
 	workers.owned("daemon: stop terminal window retirement", "terminal window retirement", w.terminalWindows)
 	workers.owned("daemon: stop archived session terminals", archivedTerminalsLabel, w.archivedTerminals)
 	workers.owned("daemon: stop MCP declarations watcher", mcpDeclarationWatcherLabel, w.mcpDeclarations)
+	if w.firstTasks != nil {
+		workers.run("daemon: stop first tasks", w.firstTasks.Shutdown)
+	}
 	if w.routineSuggestions != nil {
 		workers.run("daemon: stop routine suggestions", w.routineSuggestions.Shutdown)
 	}

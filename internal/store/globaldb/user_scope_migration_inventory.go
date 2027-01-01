@@ -50,6 +50,7 @@ var userScopeMigrationInventory = []string{
 	"automation_jobs",
 	"automation_runs",
 	"automation_suggestions",
+	"first_task_runs",
 	"automation_trigger_catalog_entries",
 	"automation_triggers",
 	"automation_watch_events",

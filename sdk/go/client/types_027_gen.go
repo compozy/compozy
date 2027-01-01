@@ -7,44 +7,6 @@ import (
 	"time"
 )
 
-// ResolveSessionComponentRequest is a daemon API value.
-type ResolveSessionComponentRequest struct {
-	EntryKey   string          `json:"entry_key"`
-	FenceIndex int64           `json:"fence_index"`
-	NodePath   string          `json:"node_path"`
-	Component  string          `json:"component"`
-	Props      json.RawMessage `json:"props"`
-}
-
-// ResolveSessionComponentResponse is a daemon API value.
-type ResolveSessionComponentResponse struct {
-	Record SessionComponentRecord `json:"record"`
-}
-
-// ResolveToolApprovalRequest is a daemon API value.
-type ResolveToolApprovalRequest struct {
-	Edits    map[string]json.RawMessage `json:"edits,omitempty"`
-	Note     string                     `json:"note,omitempty"`
-	Decision ApprovalOutcome            `json:"decision"`
-}
-
-// ResolveWorkspaceRequest is a daemon API value.
-type ResolveWorkspaceRequest struct {
-	Path string `json:"path"`
-}
-
-// ResourceKind is a daemon API value.
-type ResourceKind string
-
-// ResourceOwner is a daemon API value.
-type ResourceOwner struct {
-	Kind ResourceOwnerKind `json:"kind"`
-	ID   string            `json:"id"`
-}
-
-// ResourceOwnerKind is a daemon API value.
-type ResourceOwnerKind string
-
 // ResourceRecordPayload is a daemon API value.
 type ResourceRecordPayload struct {
 	Kind      ResourceKind    `json:"kind"`
@@ -412,10 +374,6 @@ type RunOutcome struct {
 
 // RunPayload is a daemon API value.
 type RunPayload struct {
-	QuietCount      int            `json:"quiet_count,omitzero"`
-	QuietSince      time.Time      `json:"quiet_since,omitzero"`
-	PrecheckResult  string         `json:"precheck_result,omitempty"`
-	ChangeCount     int            `json:"change_count,omitzero"`
 	WorkspaceID     *string        `json:"workspace_id,omitempty"`
 	Attribution     string         `json:"attribution"`
 	ID              string         `json:"id"`
@@ -444,4 +402,47 @@ type RunPayload struct {
 // RunResponse is a daemon API value.
 type RunResponse struct {
 	Run RunPayload `json:"run"`
+}
+
+// RunSessionComponentActionRequest is a daemon API value.
+type RunSessionComponentActionRequest struct {
+	ViewSession  string `json:"view_session,omitempty"`
+	Revision     string `json:"revision,omitempty"`
+	DraftVariant string `json:"draft_variant,omitempty"`
+}
+
+// RunSessionComponentActionResponse is a daemon API value.
+type RunSessionComponentActionResponse struct {
+	Result SessionComponentActionResult `json:"result"`
+}
+
+// RunStatus is a daemon API value.
+type RunStatus string
+
+// RunUsage is a daemon API value.
+type RunUsage struct {
+	Tokens        int64   `json:"tokens"`
+	CostUSD       float64 `json:"cost_usd,omitzero"`
+	BudgetUsedPct float64 `json:"budget_used_pct,omitzero"`
+	Duration      string  `json:"duration,omitempty"`
+}
+
+// RunWorktreeExitActionRequest is a daemon API value.
+type RunWorktreeExitActionRequest struct {
+	DeliveryID    string             `json:"delivery_id,omitempty"`
+	ExpectedHead  string             `json:"expected_head,omitempty"`
+	IncludePaths  []string           `json:"include_paths,omitempty"`
+	ExpectedScope string             `json:"expected_scope,omitempty"`
+	Action        WorktreeExitAction `json:"action"`
+	Message       string             `json:"message,omitempty"`
+	Title         string             `json:"title,omitempty"`
+	Body          string             `json:"body,omitempty"`
+	Draft         bool               `json:"draft,omitzero"`
+	Base          string             `json:"base,omitempty"`
+}
+
+// RunsResponse is a daemon API value.
+type RunsResponse struct {
+	Page *CursorPagePayload `json:"page,omitempty"`
+	Runs []RunPayload       `json:"runs"`
 }

@@ -4,54 +4,6 @@ package client
 
 import "encoding/json"
 
-// PanelActionRequest is a daemon API value.
-type PanelActionRequest struct {
-	Revision       string                     `json:"revision"`
-	ActionID       string                     `json:"action_id"`
-	Fields         map[string]json.RawMessage `json:"fields,omitempty"`
-	Confirmed      bool                       `json:"confirmed,omitzero"`
-	IdempotencyKey string                     `json:"idempotency_key"`
-}
-
-// PanelActionResponse is a daemon API value.
-type PanelActionResponse struct {
-	Result ToolResult `json:"result"`
-}
-
-// PanelActor is a daemon API value.
-type PanelActor struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Status    string `json:"status"`
-	Done      int    `json:"done"`
-	Total     int    `json:"total"`
-	Role      string `json:"role,omitempty"`
-	Step      string `json:"step,omitempty"`
-	SessionID string `json:"session_id,omitempty"`
-}
-
-// PanelAttention is a daemon API value.
-type PanelAttention struct {
-	Pending             []PanelAttentionItem `json:"pending,omitempty"`
-	UnavailableSessions int                  `json:"unavailable_sessions,omitzero"`
-}
-
-// PanelAttentionItem is a daemon API value.
-type PanelAttentionItem struct {
-	SessionID     string   `json:"session_id"`
-	InteractionID string   `json:"interaction_id"`
-	Kind          string   `json:"kind"`
-	Text          string   `json:"text,omitempty"`
-	Choices       []string `json:"choices,omitempty"`
-}
-
-// PanelBadge is a daemon API value.
-type PanelBadge struct {
-	Count    int    `json:"count"`
-	Tone     string `json:"tone"`
-	OpenOnce bool   `json:"open_once,omitzero"`
-}
-
 // PanelBlock is a daemon API value.
 type PanelBlock struct {
 	Type            string                     `json:"type,omitempty"`
@@ -444,4 +396,39 @@ type PanelPart struct {
 	Total  int64           `json:"total,omitzero"`
 	Next   string          `json:"next,omitempty"`
 	Error  *PanelPartError `json:"error,omitempty"`
+}
+
+// PanelPartError is a daemon API value.
+type PanelPartError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// PanelPresentation is a daemon API value.
+type PanelPresentation string
+
+const (
+	PanelPresentationTeam PanelPresentation = "team"
+)
+
+// PanelRange is a daemon API value.
+type PanelRange struct {
+	From int64 `json:"from"`
+	To   int64 `json:"to"`
+}
+
+// PanelReadResponse is a daemon API value.
+type PanelReadResponse struct {
+	Panel    string `json:"panel"`
+	Revision string `json:"revision"`
+	Tree     *Panel `json:"tree"`
+	Text     string `json:"text"`
+	More     bool   `json:"more"`
+}
+
+// PanelReceipt is a daemon API value.
+type PanelReceipt struct {
+	Name  string      `json:"name"`
+	State string      `json:"state"`
+	Cause *PanelCause `json:"cause,omitempty"`
 }

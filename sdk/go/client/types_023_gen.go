@@ -7,41 +7,6 @@ import (
 	"time"
 )
 
-// PanelPartError is a daemon API value.
-type PanelPartError struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-}
-
-// PanelPresentation is a daemon API value.
-type PanelPresentation string
-
-const (
-	PanelPresentationTeam PanelPresentation = "team"
-)
-
-// PanelRange is a daemon API value.
-type PanelRange struct {
-	From int64 `json:"from"`
-	To   int64 `json:"to"`
-}
-
-// PanelReadResponse is a daemon API value.
-type PanelReadResponse struct {
-	Panel    string `json:"panel"`
-	Revision string `json:"revision"`
-	Tree     *Panel `json:"tree"`
-	Text     string `json:"text"`
-	More     bool   `json:"more"`
-}
-
-// PanelReceipt is a daemon API value.
-type PanelReceipt struct {
-	Name  string      `json:"name"`
-	State string      `json:"state"`
-	Cause *PanelCause `json:"cause,omitempty"`
-}
-
 // PanelRow is a daemon API value.
 type PanelRow struct {
 	ID             string           `json:"id"`
@@ -320,14 +285,6 @@ type PickFilesEffect struct {
 	Directories bool `json:"directories,omitempty"`
 }
 
-// Precheck is a daemon API value.
-type Precheck struct {
-	Kind       string          `json:"kind"`
-	With       json.RawMessage `json:"with,omitempty"`
-	Filter     []FilterRule    `json:"filter,omitempty"`
-	RunOnFirst bool            `json:"run_on_first,omitzero"`
-}
-
 // Predicate is a daemon API value.
 type Predicate struct {
 	Key      ContextKey        `json:"key"`
@@ -445,4 +402,43 @@ type ProfileRemovalSummary struct {
 	TerminalApprovals       int `json:"terminal_approvals"`
 	EventSummaries          int `json:"event_summaries"`
 	ArchivedTaskRecords     int `json:"archived_task_records"`
+}
+
+// ProfileRepoRenameOutcome is a daemon API value.
+type ProfileRepoRenameOutcome struct {
+	WorkspaceID string `json:"workspace_id"`
+	Renamed     bool   `json:"renamed"`
+	Reason      string `json:"reason,omitempty"`
+}
+
+// ProfileSelection is a daemon API value.
+type ProfileSelection struct {
+	Scope       ProfileSelectionScope `json:"scope"`
+	WorkspaceID string                `json:"workspace_id,omitempty"`
+	Profile     string                `json:"profile"`
+	Note        string                `json:"note,omitempty"`
+}
+
+// ProfileSelectionScope is a daemon API value.
+type ProfileSelectionScope string
+
+// ProgressRequest is a daemon API value.
+type ProgressRequest struct {
+	Protocol     string `json:"protocol"`
+	ControllerID string `json:"controller_computer_id"`
+	Attempt      int64  `json:"attempt"`
+	Step         string `json:"step"`
+}
+
+// ProjectDeclarationApprovalRequest is a daemon API value.
+type ProjectDeclarationApprovalRequest struct {
+	WorkspaceID string `json:"workspace_id"`
+	Profile     string `json:"profile,omitempty"`
+	Digest      string `json:"digest"`
+}
+
+// ProjectDeclarationDetail is a daemon API value.
+type ProjectDeclarationDetail struct {
+	Field string `json:"field"`
+	Value string `json:"value"`
 }

@@ -71,6 +71,7 @@ type SessionInfo struct {
 	Annotation               *SessionAnnotation
 	AnnotationIntent         string `json:"-"`
 	InstanceID               string
+	SpendInstanceID          string `json:"-"`
 	InitiatorKind            string
 	InitiatorID              string
 	EffectiveWorkspaceAccess string

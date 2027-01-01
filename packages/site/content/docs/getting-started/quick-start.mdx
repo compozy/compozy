@@ -59,6 +59,32 @@ Confirm the registration:
 compozy workspace info current
 ```
 
+### Optional first task
+
+Choose a task without writing a prompt. Preview the provider, model, input and credit use before you confirm.
+
+```bash
+compozy first-task list --workspace current
+compozy first-task run project-overview --workspace current
+compozy first-task show <run-id> --workspace current
+```
+
+Replace `<run-id>` with the ID from `run`. Use `cancel` instead of `show` to stop a run.
+Only one first task can run per profile. Each run has a three-minute limit.
+If the daemon restarts, the run becomes `interrupted`. Start a new run only if you want to spend credits again.
+
+Project tasks use the first 4,096 bytes of each listed file, up to 24 tracked files.
+In your home directory or without eligible files, choose a text task such as `text-to-summary`.
+Paste up to 20,000 characters. Text tasks cannot read files.
+CompozyOS saves the result, which can quote the input. It does not save the pasted text separately.
+
+The Claude ACP bridge must confirm the model and read-only mode. Other adapters return `read_only_unsupported`.
+Use `--provider claude` with `list` and `run` if you configured Claude.
+First tasks cannot run commands, retrieve web content or change files.
+
+After a successful result, use `compozy first-task routine <run-id> --workspace current` to create a pending suggestion.
+Review the schedule in Automations. Only a person can accept the suggestion and create the job.
+
 ## 4. Create your first session
 
 Create a session for the workspace you just registered:

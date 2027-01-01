@@ -49,7 +49,11 @@ func (r *CallRequest) beginAutomationEffect(ctx context.Context, descriptor Desc
 	return nil, cached, err
 }
 
-func confirmAutomationEffect(ctx context.Context, confirm func(context.Context, []byte) error, result ToolResult) error {
+func confirmAutomationEffect(
+	ctx context.Context,
+	confirm func(context.Context, []byte) error,
+	result ToolResult,
+) error {
 	if bytes.Equal(result.Metadata["is_error"], []byte("true")) {
 		return nil
 	}

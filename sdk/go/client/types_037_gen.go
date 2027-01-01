@@ -4,30 +4,6 @@ package client
 
 import "time"
 
-// SettingsTerminalAppearancePayload is a daemon API value.
-type SettingsTerminalAppearancePayload struct {
-	CursorStyle          string  `json:"cursor_style"`
-	CursorBlink          bool    `json:"cursor_blink"`
-	ScrollbackLines      int     `json:"scrollback_lines"`
-	MinimumContrastRatio float64 `json:"minimum_contrast_ratio"`
-}
-
-// SettingsTerminalPayload is a daemon API value.
-type SettingsTerminalPayload struct {
-	Appearance             *SettingsTerminalAppearancePayload `json:"appearance,omitempty"`
-	DefaultShell           string                             `json:"default_shell"`
-	ShellIntegration       bool                               `json:"shell_integration"`
-	ScrollbackBytes        int                                `json:"scrollback_bytes"`
-	DetachedTTL            string                             `json:"detached_ttl"`
-	ExitRetention          string                             `json:"exit_retention"`
-	AgentIdleTTL           string                             `json:"agent_idle_ttl,omitempty"`
-	Recording              bool                               `json:"recording"`
-	RecordingRetentionDays int                                `json:"recording_retention_days"`
-	MaxPerWorkspace        int                                `json:"max_per_workspace"`
-	MaxPerDaemon           int                                `json:"max_per_daemon"`
-	MaxSubscribers         int                                `json:"max_subscribers"`
-}
-
 // SettingsTransportParityPayload is a daemon API value.
 type SettingsTransportParityPayload struct {
 	Known          bool `json:"known"`
@@ -441,3 +417,30 @@ type SkillsResponse struct {
 
 // SmallViewportPolicy is a daemon API value.
 type SmallViewportPolicy string
+
+// SnapConfig is a daemon API value.
+type SnapConfig struct {
+	EdgeBand     float64   `json:"edge_band"`
+	CornerReach  float64   `json:"corner_reach"`
+	ExitSlack    float64   `json:"exit_slack"`
+	RepeatRatios []float64 `json:"repeat_ratios"`
+}
+
+// Snapshot is a daemon API value.
+type Snapshot struct {
+	Runtime     string      `json:"runtime"`
+	DisplayName string      `json:"display_name"`
+	Installed   bool        `json:"installed"`
+	RuntimeMCP  RuntimeMode `json:"runtime_mcp"`
+	ReadState   string      `json:"read_state"`
+	ReadError   string      `json:"read_error,omitempty"`
+	ConfigFiles []string    `json:"config_files"`
+	Notes       []string    `json:"notes,omitempty"`
+	Servers     []Server    `json:"servers"`
+}
+
+// SnapshotRequest is a daemon API value.
+type SnapshotRequest struct {
+	IncludeImage bool `json:"include_image"`
+	MaxBytes     int  `json:"max_bytes"`
+}

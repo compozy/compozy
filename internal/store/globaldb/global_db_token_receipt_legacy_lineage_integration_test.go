@@ -99,3 +99,72 @@ func TestTokenUsageReceiptSurvivesPreLineageMigrationOrdinaryDelete(t *testing.T
 		}
 	})
 }
+
+func TestTokenUsageReceiptStoredOwnerUpgrade(t *testing.T) {
+	t.Run("Should preserve spend through a deleted parent on upgrade (IT-012)", func(t *testing.T) {
+		t.Parallel()
+		ctx := globalMigrationTestContext(t)
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		stream := globalMigrationPrefixBefore(t, "00293_schema.sql")
+		prefix, err := openGlobalMigrationPrefixDatabase(t, path, stream)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := prefix.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		at := time.Date(2026, 11, 19, 12, 0, 0, 0, time.Local)
+		stamp := store.FormatTimestamp(at)
+		if _, err := prefix.ExecContext(ctx, `INSERT INTO agent_instances
+			(id, profile_id, agent_name, workspace_id, state, created_by_kind, created_by_id, created_at, updated_at)
+			VALUES ('owner', ?, 'writer', '', 'active', 'human', 'operator', ?, ?)`,
+			store.DefaultProfileID, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{"parent", "child"} {
+			if _, err := prefix.ExecContext(ctx, `INSERT INTO sessions
+				(id, profile_id, scope, agent_name, workspace_id, session_type, state, created_at, updated_at,
+				 parent_session_id, root_session_id, instance_id, lineage_kind)
+				VALUES (?1, ?2, 'global', 'writer', '', 'user', 'stopped', ?3, ?3,
+				 CASE WHEN ?1='child' THEN 'parent' END, 'parent', CASE WHEN ?1='parent' THEN 'owner' END,
+				 CASE WHEN ?1='child' THEN 'spawn' ELSE '' END)`, id, store.DefaultProfileID, stamp); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := prefix.ExecContext(ctx, "DELETE FROM sessions WHERE id='parent'"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := prefix.ExecContext(ctx, `INSERT INTO token_usage_receipts
+			(profile_id, session_id, turn_id, instance_id, day, total_tokens, usd_amount, cost_status, created_at)
+			VALUES (?, 'child', 'old', 'owner', ?, 12, '1.25', 'actual', ?)`,
+			store.DefaultProfileID, store.LocalDay(at), stamp); err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(bindGlobalMigrationFixtureTelemetry(ctx, prefix, path), prefix.Close()); err != nil {
+			t.Fatal(err)
+		}
+		db, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		ctx = globalMigrationTestContext(t)
+		if err := store.RequireCurrent(ctx, db.DB(), MigrationStream()); err != nil {
+			t.Fatal(err)
+		}
+		owner, err := db.DailyBudgetSessionOwner(ctx, "child")
+		if err != nil || owner.InstanceID != "owner" || owner.Unresolved {
+			t.Fatalf("owner after upgrade = %+v, %v", owner, err)
+		}
+		usage, err := db.Instances().ReadDailyBudgetUsage(ctx, "owner", at)
+		if err != nil || usage.Tokens != 12 || usage.USD == nil || usage.USD.FloatString(2) != "1.25" {
+			t.Fatalf("usage after upgrade = %+v, %v", usage, err)
+		}
+	})
+}

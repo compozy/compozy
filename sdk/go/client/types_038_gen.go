@@ -7,33 +7,6 @@ import (
 	"time"
 )
 
-// SnapConfig is a daemon API value.
-type SnapConfig struct {
-	EdgeBand     float64   `json:"edge_band"`
-	CornerReach  float64   `json:"corner_reach"`
-	ExitSlack    float64   `json:"exit_slack"`
-	RepeatRatios []float64 `json:"repeat_ratios"`
-}
-
-// Snapshot is a daemon API value.
-type Snapshot struct {
-	Runtime     string      `json:"runtime"`
-	DisplayName string      `json:"display_name"`
-	Installed   bool        `json:"installed"`
-	RuntimeMCP  RuntimeMode `json:"runtime_mcp"`
-	ReadState   string      `json:"read_state"`
-	ReadError   string      `json:"read_error,omitempty"`
-	ConfigFiles []string    `json:"config_files"`
-	Notes       []string    `json:"notes,omitempty"`
-	Servers     []Server    `json:"servers"`
-}
-
-// SnapshotRequest is a daemon API value.
-type SnapshotRequest struct {
-	IncludeImage bool `json:"include_image"`
-	MaxBytes     int  `json:"max_bytes"`
-}
-
 // SnapshotResult is a daemon API value.
 type SnapshotResult struct {
 	TabID       string   `json:"tab_id"`
@@ -159,6 +132,18 @@ type StartComputerMoveResponse struct {
 	MoveID    string `json:"move_id"`
 	Phase     string `json:"phase"`
 	StatusURL string `json:"status_url"`
+}
+
+// StartFirstTaskRequest is a daemon API value.
+type StartFirstTaskRequest struct {
+	Workspace string `json:"workspace"`
+	TaskID    string `json:"task_id"`
+	PreviewID string `json:"preview_id"`
+	Provider  string `json:"provider"`
+	Model     string `json:"model"`
+	Input     string `json:"input,omitempty"`
+	Locale    string `json:"locale,omitempty"`
+	Key       string `json:"idempotency_key"`
 }
 
 // StartKind is a daemon API value.
@@ -445,4 +430,15 @@ type SuggestionEvidence struct {
 	SessionID  string    `json:"session_id"`
 	MessageID  string    `json:"message_id"`
 	OccurredAt time.Time `json:"occurred_at"`
+}
+
+// SuggestionSource is a daemon API value.
+type SuggestionSource string
+
+// SuggestionStatus is a daemon API value.
+type SuggestionStatus string
+
+// Summary is a daemon API value.
+type Summary struct {
+	Days []Day `json:"days"`
 }

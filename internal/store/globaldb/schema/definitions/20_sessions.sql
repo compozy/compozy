@@ -122,6 +122,7 @@ CREATE TABLE sessions (
 		started_by_workspace_id TEXT NOT NULL DEFAULT '',
 		started_by_profile_id TEXT NOT NULL DEFAULT '',
 		started_by_title TEXT NOT NULL DEFAULT '',
+		spend_instance_id TEXT NOT NULL DEFAULT '',
 		FOREIGN KEY (workspace_id, worktree_id)
 			REFERENCES worktrees(workspace_id, id),
 		CHECK ((scope = 'workspace') = (workspace_id <> '')),
@@ -416,6 +417,10 @@ CREATE INDEX idx_sessions_type_depth ON sessions(session_type, spawn_depth);
 CREATE INDEX idx_sessions_worktree ON sessions(worktree_id) WHERE worktree_id IS NOT NULL;
 
 -- Held-input counts join the sessions of one always-on agent instance.
+CREATE INDEX idx_sessions_spend_instance
+			ON sessions(spend_instance_id, profile_id)
+			WHERE spend_instance_id <> '';
+
 CREATE INDEX idx_sessions_instance
 			ON sessions(instance_id, profile_id)
 			WHERE instance_id IS NOT NULL;

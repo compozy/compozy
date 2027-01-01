@@ -7,55 +7,6 @@ import (
 	"time"
 )
 
-// SessionHistoryCleanupRun is a daemon API value.
-type SessionHistoryCleanupRun struct {
-	ID             string                         `json:"id"`
-	ProfileID      string                         `json:"profile_id"`
-	WorkspaceID    string                         `json:"workspace_id,omitempty"`
-	AllWorkspaces  bool                           `json:"all_workspaces,omitempty"`
-	Delete         SessionHistoryCleanupSelection `json:"delete"`
-	ArchivedBefore *time.Time                     `json:"archived_before,omitempty"`
-	CountedAt      time.Time                      `json:"counted_at"`
-	State          string                         `json:"state"`
-	Total          int                            `json:"total"`
-	Done           int                            `json:"done"`
-	Deleted        int                            `json:"deleted"`
-	Skipped        int                            `json:"skipped"`
-	FailedThreads  int                            `json:"failed_threads"`
-	Failures       []SessionHistoryCleanupFailure `json:"failures"`
-	StartedAt      time.Time                      `json:"started_at"`
-	FinishedAt     *time.Time                     `json:"finished_at,omitempty"`
-}
-
-// SessionHistoryCleanupRunResponse is a daemon API value.
-type SessionHistoryCleanupRunResponse struct {
-	Run *SessionHistoryCleanupRun `json:"run"`
-}
-
-// SessionHistoryCleanupSelection is a daemon API value.
-type SessionHistoryCleanupSelection struct {
-	Everything bool `json:"everything"`
-	Children   bool `json:"children"`
-	Subagents  bool `json:"subagents"`
-}
-
-// SessionHistoryCleanupStartResponse is a daemon API value.
-type SessionHistoryCleanupStartResponse struct {
-	Plan SessionHistoryCleanupPlan `json:"plan"`
-	Run  SessionHistoryCleanupRun  `json:"run"`
-}
-
-// SessionHistoryCleanupWorkspace is a daemon API value.
-type SessionHistoryCleanupWorkspace struct {
-	WorkspaceID string `json:"workspace_id"`
-	Total       int    `json:"total"`
-}
-
-// SessionHistoryResponse is a daemon API value.
-type SessionHistoryResponse struct {
-	History []TurnHistoryPayload `json:"history"`
-}
-
 // SessionInputClearResponse is a daemon API value.
 type SessionInputClearResponse struct {
 	Inputs          []SessionInputPayload `json:"inputs"`
@@ -446,4 +397,28 @@ type SessionMove struct {
 	ErrorMessage          string
 	CreatedAt             time.Time
 	UpdatedAt             time.Time
+}
+
+// SessionMoveRequest is a daemon API value.
+type SessionMoveRequest struct {
+	RequestID          string
+	SessionID          string
+	ComputerID         string
+	ComputerName       string
+	ComputerStatus     string
+	ContinuationPrompt string
+	Reason             string
+	Status             string
+	SupersededBy       string
+	MoveID             string
+	ErrorCode          string
+	CreatedAt          time.Time
+	ResolvedAt         time.Time
+}
+
+// SessionOwner is a daemon API value.
+type SessionOwner struct {
+	SessionID     string `json:"session_id"`
+	WorkspaceID   string `json:"workspace_id"`
+	WorkspaceName string `json:"workspace_name"`
 }

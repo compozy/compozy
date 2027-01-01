@@ -70,6 +70,13 @@ CREATE TRIGGER automation_suggestions_profile_owner_active BEFORE INSERT ON auto
 	SELECT CASE WHEN EXISTS (SELECT 1 FROM profile_lifecycle_ops WHERE profile_id = NEW.profile_id AND status <> 'done') THEN RAISE(ABORT, 'profile_unavailable') END;
 END;
 
+CREATE TRIGGER first_task_runs_profile_owner_immutable BEFORE UPDATE OF profile_id ON first_task_runs
+WHEN NEW.profile_id <> OLD.profile_id BEGIN SELECT RAISE(ABORT, 'profile_owner_immutable'); END;
+CREATE TRIGGER first_task_runs_profile_owner_active BEFORE INSERT ON first_task_runs BEGIN
+	SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM profiles WHERE id = NEW.profile_id AND state = 'active') THEN RAISE(ABORT, 'profile_archived') END;
+	SELECT CASE WHEN EXISTS (SELECT 1 FROM profile_lifecycle_ops WHERE profile_id = NEW.profile_id AND status <> 'done') THEN RAISE(ABORT, 'profile_unavailable') END;
+END;
+
 CREATE TRIGGER worktrees_profile_owner_immutable BEFORE UPDATE OF profile_id ON worktrees
 WHEN NEW.profile_id <> OLD.profile_id BEGIN SELECT RAISE(ABORT, 'profile_owner_immutable'); END;
 CREATE TRIGGER worktrees_profile_owner_active BEFORE INSERT ON worktrees BEGIN

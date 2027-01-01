@@ -30,7 +30,7 @@ func TestScanSessionInfoReadsStopFields(t *testing.T) {
 		lastUpdateAt := time.Date(2026, 4, 3, 12, 4, 0, 0, time.UTC)
 		row := db.QueryRowContext(t.Context(), `
 		SELECT
-            '',
+            '', '',
             '',
             '',
             '', '', '', '', '', '', '',
@@ -313,7 +313,7 @@ func TestScanSessionInfoHandlesNullStopReason(t *testing.T) {
 		db := openScanSessionInfoDB(t)
 		row := db.QueryRowContext(t.Context(), `
 		SELECT
-            '',
+            '', '',
             '',
             '',
             '', '', '', '', '', '', '',
@@ -448,7 +448,7 @@ func TestScanSessionInfoRejectsStallStateWithoutReason(t *testing.T) {
 		db := openScanSessionInfoDB(t)
 		row := db.QueryRowContext(t.Context(), `
 		SELECT
-            '',
+            '', '',
             '',
             '',
             '', '', '', '', '', '', '',

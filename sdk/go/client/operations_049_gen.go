@@ -27,6 +27,28 @@ func (c *Client) StartComputerUpdate(ctx context.Context, params StartComputerUp
 	return &out, nil
 }
 
+// StartFirstTaskParams carries the path, query, and header parameters.
+type StartFirstTaskParams struct {
+	Profile *string `url:"profile"`
+}
+
+// StartFirstTask Run a confirmed first task
+func (c *Client) StartFirstTask(ctx context.Context, params StartFirstTaskParams, body StartFirstTaskRequest) (*FirstTaskRun, error) {
+	path := "/api/first-tasks/runs"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out FirstTaskRun
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // StateCaseOutcomeParams carries the path, query, and header parameters.
 type StateCaseOutcomeParams struct {
 	ID      string  `url:"id"`
@@ -413,33 +435,6 @@ func (f StreamGlobalSessionFrame) AsTranscriptSnapshotPayload() (*TranscriptSnap
 // AsTranscriptDeltaPayload decodes this payload as TranscriptDeltaPayload.
 func (f StreamGlobalSessionFrame) AsTranscriptDeltaPayload() (*TranscriptDeltaPayload, error) {
 	var out TranscriptDeltaPayload
-	if err := json.Unmarshal(f.Raw, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// AsGoalSnapshotChangedPayload decodes this payload as GoalSnapshotChangedPayload.
-func (f StreamGlobalSessionFrame) AsGoalSnapshotChangedPayload() (*GoalSnapshotChangedPayload, error) {
-	var out GoalSnapshotChangedPayload
-	if err := json.Unmarshal(f.Raw, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// AsSessionCommandsChangedPayload decodes this payload as SessionCommandsChangedPayload.
-func (f StreamGlobalSessionFrame) AsSessionCommandsChangedPayload() (*SessionCommandsChangedPayload, error) {
-	var out SessionCommandsChangedPayload
-	if err := json.Unmarshal(f.Raw, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// AsErrorPayload decodes this payload as ErrorPayload.
-func (f StreamGlobalSessionFrame) AsErrorPayload() (*ErrorPayload, error) {
-	var out ErrorPayload
 	if err := json.Unmarshal(f.Raw, &out); err != nil {
 		return nil, err
 	}

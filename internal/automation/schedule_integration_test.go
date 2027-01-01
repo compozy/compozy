@@ -1383,14 +1383,26 @@ func TestPrecheckCapacityAndCrashRecovery(t *testing.T) {
 	}
 	now := time.Now().UTC()
 	reads := 0
-	checks := &SourceChecks{Store: db, Now: func() time.Time { return now }, Slots: make(chan struct{}, 1), Settings: config.DefaultAutomationPrechecks,
+	checks := &SourceChecks{
+		Store:    db,
+		Now:      func() time.Time { return now },
+		Slots:    make(chan struct{}, 1),
+		Settings: config.DefaultAutomationPrechecks,
 		Read: func(context.Context, PrecheckOwner, jsontext.Value, bool) (source.Result, error) {
 			reads++
 			return source.Result{State: []byte("1"), Items: []source.Item{{Key: "one", Title: "original"}}}, nil
-		}}
+		},
+	}
 	sink := &templateSink{}
-	d := newTestDispatcher(t, newRecordingSessionCreator(), db, WithPrechecker(checks), WithDispatcherInstanceEvents(sink),
-		WithDispatcherMaxConcurrent(1), WithDispatcherNow(checks.Now))
+	d := newTestDispatcher(
+		t,
+		newRecordingSessionCreator(),
+		db,
+		WithPrechecker(checks),
+		WithDispatcherInstanceEvents(sink),
+		WithDispatcherMaxConcurrent(1),
+		WithDispatcherNow(checks.Now),
+	)
 	reserve := func() Run {
 		t.Helper()
 		run, err := db.CreateRun(ctx, Run{JobID: job.ID, ProfileID: job.ProfileID, Status: RunScheduled, Attempt: 1,
@@ -1420,7 +1432,10 @@ func TestPrecheckCapacityAndCrashRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := reserve()
-	if run, err := dispatch(second); err != nil || run.Status != RunCompleted || len(sink.delivered) != 1 || reads != 1 {
+	if run, err := dispatch(
+		second,
+	); err != nil || run.Status != RunCompleted || len(sink.delivered) != 1 ||
+		reads != 1 {
 		t.Fatalf("handover: %+v %v reads=%d deliveries=%d", run, err, reads, len(sink.delivered))
 	}
 	if err := m.reconcileRuns(ctx); err != nil {

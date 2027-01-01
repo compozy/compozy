@@ -7,16 +7,6 @@ import (
 	"time"
 )
 
-// ToolCardPage is a daemon API value.
-type ToolCardPage struct {
-	TabID          string `json:"tab_id"`
-	Title          string `json:"title,omitempty"`
-	URL            string `json:"url,omitempty"`
-	ArtifactID     string `json:"artifact_id,omitempty"`
-	Ephemeral      bool   `json:"ephemeral,omitzero"`
-	BrowserProfile string `json:"browser_profile,omitempty"`
-}
-
 // ToolContent is a daemon API value.
 type ToolContent struct {
 	Type     string                     `json:"type"`
@@ -319,10 +309,6 @@ type TriageRemediation struct {
 
 // TriggerPayload is a daemon API value.
 type TriggerPayload struct {
-	DisabledReason       string                    `json:"disabled_reason,omitempty"`
-	FilterRules          []FilterRule              `json:"filter_rules,omitzero"`
-	TemplateID           string                    `json:"template_id,omitempty"`
-	TemplateConfig       json.RawMessage           `json:"template_config,omitzero"`
 	TargetInstanceScope  string                    `json:"target_instance_scope,omitempty"`
 	ID                   string                    `json:"id"`
 	ProfileID            string                    `json:"profile_id"`
@@ -443,4 +429,22 @@ type UpdateAgentRequest struct {
 	Workspace      string             `json:"workspace,omitempty"`
 	Agent          CreateAgentPayload `json:"agent"`
 	ExpectedDigest string             `json:"expected_digest"`
+}
+
+// UpdateAppTokenRequest is a daemon API value.
+type UpdateAppTokenRequest struct {
+	Name    *string   `json:"name,omitempty"`
+	Origins *[]string `json:"origins,omitempty"`
+}
+
+// UpdateExtensionRequest is a daemon API value.
+type UpdateExtensionRequest struct {
+	Asset           string           `json:"asset,omitempty"`
+	Scope           string           `json:"scope,omitempty"`
+	WorkspaceID     string           `json:"workspace_id,omitempty"`
+	Profile         string           `json:"profile,omitempty"`
+	Inputs          map[string]Value `json:"inputs,omitempty"`
+	Version         string           `json:"version,omitempty"`
+	CheckOnly       bool             `json:"check_only,omitzero"`
+	AllowUnverified bool             `json:"allow_unverified,omitzero"`
 }

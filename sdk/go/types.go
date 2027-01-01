@@ -136,9 +136,6 @@ type ExtensionDefinition struct {
 	Metadata            map[string]string   `json:"metadata,omitempty"`
 }
 
-// AutomationTemplateDeclaration supplies a sample and filters for a registered reader.
-type AutomationTemplateDeclaration = contracts.AutomationTemplateDeclaration
-
 // DescribeResources declares source-relative static resource paths shipped by an extension.
 type DescribeResources = contracts.DescribeResources
 

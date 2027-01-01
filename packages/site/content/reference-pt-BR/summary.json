@@ -795,5 +795,10 @@
     "Change the provider proxy settings (experimental)": "Alterar as configurações do proxy dos provedores (experimental)",
     "Delete the provider proxy connection (experimental)": "Excluir a conexão com o proxy dos provedores (experimental)",
     "Check the provider proxy (experimental)": "Verificar o proxy dos provedores (experimental)",
-    "Recheck one provider proxy account (experimental)": "Reverificar uma conta do proxy dos provedores (experimental)"
+    "Recheck one provider proxy account (experimental)": "Reverificar uma conta do proxy dos provedores (experimental)",
+    "Run a saved event once or return its previous run. Only the operator can use this operation.": "Executar um evento salvo uma vez ou retornar a execução anterior. Somente o operador pode usar esta operação.",
+    "List discarded events for a job": "Listar eventos descartados de um job",
+    "Test a saved precheck without changing its position": "Testar uma verificação salva sem alterar sua posição",
+    "List trigger templates and their filter fields": "Listar modelos de gatilho e seus campos de filtro",
+    "List discarded events for a trigger": "Listar eventos descartados de um gatilho"
 }

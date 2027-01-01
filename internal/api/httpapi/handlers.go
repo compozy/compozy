@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/credential"
+	"github.com/compozy/compozy/internal/firsttask"
 
 	"github.com/compozy/compozy/internal/sessionpanel"
 
@@ -78,6 +79,7 @@ type handlerConfig struct {
 	worktrees             core.WorktreeService
 	workspaceAccess       workspaceaccess.Policy
 	onboarding            core.OnboardingStore
+	firstTasks            *firsttask.Service
 	agentCatalog          core.AgentCatalog
 	agentSync             core.AgentDefinitionSync
 	contextWindowResolver core.ContextWindowResolver
@@ -251,6 +253,7 @@ func coreHandlerDependencies(cfg *handlerConfig) *core.BaseHandlerConfig {
 		Worktrees:              cfg.worktrees,
 		WorkspaceAccess:        cfg.workspaceAccess,
 		Onboarding:             cfg.onboarding,
+		FirstTasks:             cfg.firstTasks,
 		AgentCatalog:           cfg.agentCatalog,
 		AgentDefinitionSync:    cfg.agentSync,
 		ContextWindowResolver:  cfg.contextWindowResolver,

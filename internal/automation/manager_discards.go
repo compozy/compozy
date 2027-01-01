@@ -102,9 +102,19 @@ func (m *Manager) replayRequest(ctx context.Context, event *DiscardedEvent) (Dis
 	if err != nil {
 		return DispatchRequest{}, err
 	}
-	run := Run{ID: id, JobID: event.JobID, TriggerID: event.TriggerID, ProfileID: route.ProfileID, WorkspaceID: new(route.WorkspaceID),
-		FireID: delivery, Attribution: runAttributionRecorded, Status: RunScheduled, Attempt: 1, StartedAt: new(m.now()),
-		Metadata: map[string]any{triggerDeliveryIDKey: delivery}}
+	run := Run{
+		ID:          id,
+		JobID:       event.JobID,
+		TriggerID:   event.TriggerID,
+		ProfileID:   route.ProfileID,
+		WorkspaceID: new(route.WorkspaceID),
+		FireID:      delivery,
+		Attribution: runAttributionRecorded,
+		Status:      RunScheduled,
+		Attempt:     1,
+		StartedAt:   new(m.now()),
+		Metadata:    map[string]any{triggerDeliveryIDKey: delivery},
+	}
 	if event.JobID != "" {
 		job, err := m.manualJob(ctx, event.JobID)
 		if err != nil {
@@ -120,7 +130,10 @@ func (m *Manager) replayRequest(ctx context.Context, event *DiscardedEvent) (Dis
 		if revision := actRevision(job); revision != "" {
 			run.Metadata["act_revision"] = revision
 		}
-		reading := &PrecheckResult{PrecheckTestResult: PrecheckTestResult{ChangeCount: 1, Result: "changed"}, Items: []source.Item{item}}
+		reading := &PrecheckResult{
+			PrecheckTestResult: PrecheckTestResult{ChangeCount: 1, Result: "changed"},
+			Items:              []source.Item{item},
+		}
 		return DispatchRequest{Job: &job, Kind: DispatchKindManual, ReservedRun: &run, reading: reading}, nil
 	}
 	trigger, err := m.GetTrigger(ctx, event.TriggerID)
@@ -144,8 +157,14 @@ func (m *Manager) replayRequest(ctx context.Context, event *DiscardedEvent) (Dis
 
 func (r discardRoute) envelope(delivery string, body []byte) (ActivationEnvelope, error) {
 	if r.Source == ActivationSourceWebhook {
-		return webhookEnvelope(WebhookRequest{Scope: r.Scope, WorkspaceID: r.WorkspaceID, Timestamp: r.Timestamp,
-			Payload: body, Data: DecodeWebhookPayloadData(body), DeliveryID: delivery}, Trigger{EndpointSlug: r.EndpointSlug, WebhookID: r.WebhookID})
+		return webhookEnvelope(WebhookRequest{
+			Scope:       r.Scope,
+			WorkspaceID: r.WorkspaceID,
+			Timestamp:   r.Timestamp,
+			Payload:     body,
+			Data:        DecodeWebhookPayloadData(body),
+			DeliveryID:  delivery,
+		}, Trigger{EndpointSlug: r.EndpointSlug, WebhookID: r.WebhookID})
 	}
 	env := ActivationEnvelope{Scope: r.Scope, WorkspaceID: r.WorkspaceID, Kind: r.Kind, Source: r.Source}
 	if err := json.Unmarshal(body, &env.Data); err != nil {

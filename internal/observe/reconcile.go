@@ -289,6 +289,7 @@ func recoveredSessionFromMeta(meta *store.SessionMeta) recoveredSession {
 	}
 	selectedRuntime, selectionRevision := store.SessionRuntimeSelectionStateValues(meta.RuntimeSelectionValue())
 	recovered := recoveredSession{
+		SpendInstanceID:          meta.SpendInstanceID,
 		InitiatorKind:            meta.InitiatorKind,
 		InitiatorID:              meta.InitiatorID,
 		ID:                       meta.ID,

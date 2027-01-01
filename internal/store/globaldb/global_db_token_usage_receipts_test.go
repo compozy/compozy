@@ -442,6 +442,7 @@ func TestTokenUsageReceiptCapturesInstanceAndNormalizedUSD(t *testing.T) {
 }
 
 func TestTokenUsageReceiptAttributesDescendantToOriginatingInstance(t *testing.T) {
+	t.Run("Should charge each stored owner once across all budget queries (IT-012)", checkStoredSpendOwners)
 	t.Run("Should retain only triage provenance after rotation and restart", checkTriageReceiptOwnerAfterRotation)
 	t.Run("Should charge a descendant turn to its owning always-on instance", func(t *testing.T) {
 		t.Parallel()

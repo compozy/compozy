@@ -988,6 +988,7 @@ type AutomationSuggestion struct {
 	CreatedAt    string         `json:"created_at"`
 	ResolvedAt   sql.NullString `json:"resolved_at"`
 	EvidenceJson string         `json:"evidence_json"`
+	PersonOnly   int64          `json:"person_only"`
 }
 
 type AutomationTrigger struct {
@@ -1564,6 +1565,7 @@ type DeletedSessionBudgetLineage struct {
 	ParentSessionID sql.NullString `json:"parent_session_id"`
 	InstanceID      sql.NullString `json:"instance_id"`
 	LineageKind     string         `json:"lineage_kind"`
+	SpendInstanceID string         `json:"spend_instance_id"`
 }
 
 type EventSummaryOutbox struct {
@@ -1718,6 +1720,22 @@ type ExternalOperation struct {
 	CreatedAt    int64          `json:"created_at"`
 	SentAt       sql.NullInt64  `json:"sent_at"`
 	FinishedAt   sql.NullInt64  `json:"finished_at"`
+}
+
+type FirstTaskRun struct {
+	ID             string         `json:"id"`
+	ProfileID      string         `json:"profile_id"`
+	WorkspaceID    string         `json:"workspace_id"`
+	TaskID         string         `json:"task_id"`
+	State          string         `json:"state"`
+	Provider       string         `json:"provider"`
+	Model          string         `json:"model"`
+	ReadsJson      string         `json:"reads_json"`
+	Result         string         `json:"result"`
+	FailureCode    string         `json:"failure_code"`
+	IdempotencyKey string         `json:"idempotency_key"`
+	CreatedAt      string         `json:"created_at"`
+	FinishedAt     sql.NullString `json:"finished_at"`
 }
 
 type ForgePullRequest struct {
@@ -3025,6 +3043,7 @@ type Session struct {
 	StartedByWorkspaceID     string         `json:"started_by_workspace_id"`
 	StartedByProfileID       string         `json:"started_by_profile_id"`
 	StartedByTitle           string         `json:"started_by_title"`
+	SpendInstanceID          string         `json:"spend_instance_id"`
 	AnnotationNamespace      sql.NullString `json:"annotation_namespace"`
 	AnnotationKey            sql.NullString `json:"annotation_key"`
 	AnnotationKind           sql.NullString `json:"annotation_kind"`
