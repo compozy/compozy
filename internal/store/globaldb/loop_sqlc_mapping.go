@@ -17,6 +17,9 @@ func loopRunInsertParams(
 	metadataJSON []byte,
 ) sqlcgen.InsertLoopRunParams {
 	return sqlcgen.InsertLoopRunParams{
+		GoalLinkID:              run.Origin.GoalLinkID,
+		GoalRequestKey:          run.Origin.GoalRequestKey,
+		GoalObjectiveDigest:     run.Origin.GoalObjectiveDigest,
 		GrantCeiling:            run.GrantCeilingSnapshot(),
 		ProfileID:               run.ProfileID,
 		ID:                      string(run.ID),

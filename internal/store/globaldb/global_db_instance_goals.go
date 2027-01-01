@@ -1,0 +1,197 @@
+package globaldb
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/compozy/compozy/internal/agentinstance"
+	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
+)
+
+type InstanceGoal struct {
+	ID, InstanceID, SessionID, RunID          string
+	RequestKey, ObjectiveDigest, StartJSON    string
+	WorktreeID, Branch, State, ResultReportID string
+}
+
+func instanceGoal(g sqlcgen.AgentInstanceGoal) InstanceGoal {
+	return InstanceGoal{
+		ID: g.ID, InstanceID: g.InstanceID, SessionID: g.SessionID, RunID: g.RunID,
+		RequestKey: g.RequestKey, ObjectiveDigest: g.ObjectiveDigest, StartJSON: g.StartJson,
+		WorktreeID: g.WorktreeID, Branch: g.Branch, State: g.State, ResultReportID: g.ResultReportID,
+	}
+}
+
+func (r *InstanceRepo) ReserveGoal(ctx context.Context, mainID string, g InstanceGoal) error {
+	return r.executeWriteQuery(ctx, "globaldb.ReserveInstanceGoal", func(ctx context.Context, q *sqlcgen.Queries) error {
+		n, err := q.ReserveInstanceGoal(ctx, sqlcgen.ReserveInstanceGoalParams{
+			ID: g.ID, InstanceID: g.InstanceID, SessionID: g.SessionID, MainSessionID: mainID,
+			RequestKey: g.RequestKey, ObjectiveDigest: g.ObjectiveDigest, StartJson: g.StartJSON,
+			CreatedAt: store.FormatTimestamp(r.now()),
+		})
+		if err == nil && n != 1 {
+			return agentinstance.ErrConflict
+		}
+		return err
+	})
+}
+
+func (r *InstanceRepo) GoalForSession(ctx context.Context, sessionID string) (InstanceGoal, error) {
+	row, err := r.readQueries.GetInstanceGoalForSession(ctx, sessionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return InstanceGoal{}, nil
+	}
+	return instanceGoal(row), err
+}
+
+func (r *InstanceRepo) GoalForRequest(ctx context.Context, instanceID, key string) (InstanceGoal, error) {
+	row, err := r.readQueries.GetInstanceGoalRequest(ctx, sqlcgen.GetInstanceGoalRequestParams{
+		InstanceID: instanceID, RequestKey: key,
+	})
+	if !errors.Is(err, sql.ErrNoRows) {
+		return instanceGoal(row), err
+	}
+	past, err := r.readQueries.GetPastInstanceGoalRequest(ctx, sqlcgen.GetPastInstanceGoalRequestParams{
+		InstanceID: instanceID, RequestKey: key,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return InstanceGoal{}, nil
+	}
+	if err != nil {
+		return InstanceGoal{}, err
+	}
+	link, err := r.GoalForSession(ctx, past.SessionID)
+	link.RunID, link.ObjectiveDigest, link.RequestKey, link.State = past.ID, past.GoalObjectiveDigest, key, "settled"
+	return link, err
+}
+
+func (r *InstanceRepo) Goals(ctx context.Context, id string, limit, offset int) ([]InstanceGoal, error) {
+	rows, err := r.readQueries.ListInstanceGoals(ctx, sqlcgen.ListInstanceGoalsParams{
+		InstanceID: id, PageLimit: int64(limit), PageOffset: int64(offset),
+	})
+	if err != nil {
+		return nil, err
+	}
+	result := make([]InstanceGoal, 0, len(rows))
+	for _, row := range rows {
+		result = append(result, instanceGoal(row))
+	}
+	return result, nil
+}
+
+func (r *InstanceRepo) PendingGoals(ctx context.Context) ([]InstanceGoal, error) {
+	rows, err := r.readQueries.PendingInstanceGoals(ctx)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]InstanceGoal, 0, len(rows))
+	for _, row := range rows {
+		result = append(result, instanceGoal(row))
+	}
+	return result, nil
+}
+
+func (r *InstanceRepo) SetGoalWorktree(ctx context.Context, g InstanceGoal) error {
+	return r.executeWriteQuery(ctx, "globaldb.SetInstanceGoalWorktree", func(ctx context.Context, q *sqlcgen.Queries) error {
+		n, err := q.SetInstanceGoalWorktree(ctx, sqlcgen.SetInstanceGoalWorktreeParams{
+			ID: g.ID, WorktreeID: g.WorktreeID, Branch: g.Branch,
+		})
+		if err == nil && n != 1 {
+			return agentinstance.ErrConflict
+		}
+		return err
+	})
+}
+
+func attachInstanceGoal(ctx context.Context, exec globalSQLExecutor, run *looppkg.Run, previous looppkg.RunID) error {
+	origin := run.Origin
+	if origin.GoalLinkID == "" {
+		return nil
+	}
+	return activateInstanceGoal(ctx, sqlcgen.New(exec), sqlcgen.ActivateInstanceGoalParams{
+		ID: origin.GoalLinkID, SessionID: origin.SessionID, RequestKey: origin.GoalRequestKey,
+		ObjectiveDigest: origin.GoalObjectiveDigest, RunID: string(run.ID), PreviousRun: string(previous),
+	})
+}
+
+func activateInstanceGoal(ctx context.Context, q *sqlcgen.Queries, params sqlcgen.ActivateInstanceGoalParams) error {
+	n, err := q.ActivateInstanceGoal(ctx, params)
+	if err != nil {
+		return fmt.Errorf("store: activate linked Goal: %w", err)
+	}
+	if n != 1 {
+		return agentinstance.ErrConflict
+	}
+	return nil
+}
+
+// RecoverGoalRun also finds a terminal run if the daemon stopped before it activated the link.
+func (r *InstanceRepo) RecoverGoalRun(ctx context.Context, g *InstanceGoal) (looppkg.Status, error) {
+	run, err := r.readQueries.FindInstanceGoalRun(ctx, sqlcgen.FindInstanceGoalRunParams{
+		GoalLinkID: g.ID, GoalRequestKey: g.RequestKey,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if g.State == "reserved" {
+		err = r.executeWriteQuery(ctx, "globaldb.ActivateInstanceGoal", func(ctx context.Context, q *sqlcgen.Queries) error {
+			return activateInstanceGoal(ctx, q, sqlcgen.ActivateInstanceGoalParams{
+				ID: g.ID, SessionID: g.SessionID, RequestKey: g.RequestKey, ObjectiveDigest: g.ObjectiveDigest, RunID: run.ID,
+			})
+		})
+		if err != nil {
+			return "", err
+		}
+		g.State, g.RunID, g.StartJSON = "active", run.ID, ""
+	}
+	return looppkg.Status(run.Status), nil
+}
+
+// The compare-and-set and the report share a transaction. A replaced run cannot publish a late result.
+func (r *InstanceRepo) FinishGoal(ctx context.Context, g InstanceGoal, status string, failed bool) error {
+	reportID, err := store.NewID("arpt")
+	if err != nil {
+		return err
+	}
+	payload, err := json.Marshal(map[string]string{
+		"goal_session_id": g.SessionID, "session_id": g.SessionID, "run_id": g.RunID, "status": status,
+		"branch": g.Branch, "worktree_id": g.WorktreeID,
+		"reason": "goal_result", "detail": status,
+	})
+	if err != nil {
+		return err
+	}
+	source := "goal:" + g.RunID
+	if g.RunID == "" {
+		source = "goal-start:" + g.ID
+	}
+	state, kind := "settled", "activity"
+	if failed {
+		state, kind = "failed", "failure"
+	}
+	input := agentinstance.ReportInput{SourceKey: source, Kind: kind, Payload: payload}
+	if err := input.Validate(); err != nil {
+		return err
+	}
+	return r.withImmediateTransaction(ctx, "settle linked Goal", func(exec globalSQLExecutor) error {
+		q := sqlcgen.New(exec)
+		now := store.FormatTimestamp(r.now())
+		n, err := q.FinishInstanceGoal(ctx, sqlcgen.FinishInstanceGoalParams{
+			ID: g.ID, RunID: g.RunID, State: state, ResultReportID: reportID, SettledAt: now,
+		})
+		if err != nil || n == 0 {
+			return err
+		}
+		return q.InsertAgentInstanceReport(ctx, sqlcgen.InsertAgentInstanceReportParams{
+			ID: reportID, InstanceID: g.InstanceID, Kind: kind, SourceKey: source, Payload: string(payload), CreatedAt: now,
+		})
+	})
+}
