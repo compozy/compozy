@@ -38,6 +38,7 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/admission"
 	compozycontract "github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -54,6 +55,7 @@ import (
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/transcript"
+	"github.com/compozy/compozy/internal/update"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
@@ -1053,7 +1055,11 @@ func TestRestartSessionDaemonProcess(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer release()
+		defer func() {
+			if err := release(); err != nil {
+				t.Error(err)
+			}
+		}()
 		if err := d.Shutdown(t.Context()); err != nil {
 			t.Fatal(err)
 		}
@@ -2791,6 +2797,513 @@ func TestTerminalRunAgain(t *testing.T) {
 			}
 		},
 	)
+}
+
+func TestScheduledRestartHandoff(t *testing.T) {
+	t.Parallel()
+	scope := toolspkg.Scope{Operator: true, AllProfiles: true}
+	t.Run("Should finish the turn before a single restart and follow the replacement (IT-041)", func(t *testing.T) {
+		t.Parallel()
+		s, sessions := newScheduleFixture(t)
+		ctx := t.Context()
+		sessions.infos = []*session.Info{{ID: "sess-test", Prompting: true}}
+		s.d.pid = func() int { return 5151 }
+		signals := 0
+		s.d.signalProcess = func(int, syscall.Signal) error { signals++; return nil }
+		req, err := s.d.ScheduleRestart(ctx, compozycontract.ScheduleRestartRequest{Action: "restart"}, scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.tick(ctx, s.d.startedAt); err != nil || signals != 0 || s.d.IsDraining() || len(req.WaitsFor) != 1 {
+			t.Fatalf("busy = %+v, signals %d, %v", req, signals, err)
+		}
+		sessions.infos[0].Prompting = false
+		if err := s.tick(ctx, s.d.startedAt); err != nil || signals != 1 || !s.d.IsDraining() {
+			t.Fatalf("idle signals = %d, %v", signals, err)
+		}
+		journal := newRestartStore(s.d.homePaths, s.d.now)
+		op, err := journal.Get(req.ID)
+		if err != nil || op.CorrelationID != req.ID || op.Status != RestartStatusStopping {
+			t.Fatalf("accepted = %+v, %v", op, err)
+		}
+		for _, status := range []RestartStatus{RestartStatusWaitingRelease, RestartStatusStarting} {
+			if _, err := journal.Transition(op.OperationID, restartTransition{status: status}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		next := newTestDaemon(t, s.d.homePaths, &s.d.config)
+		getenv := next.getenv
+		next.getenv = func(key string) string {
+			if key == RestartOperationEnvKey {
+				return op.OperationID
+			}
+			return getenv(key)
+		}
+		next.pid = func() int { return 9393 }
+		next.processStartedAt = func(int) (time.Time, error) { return time.Now().UTC(), nil }
+		if err := next.boot(testutil.Context(t)); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := next.Shutdown(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		service, err := next.scheduler()
+		if err != nil {
+			t.Fatal(err)
+		}
+		row, err := service.db.ReadScheduledRestart(ctx, req.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if row.State == "applying" {
+			if err := service.followRestart(ctx, row); err != nil && !errors.Is(err, core.ErrScheduleChanged) {
+				t.Fatal(err)
+			}
+		}
+		end, err := next.ScheduledRestart(ctx, req.ID, scope)
+		if err != nil || end.State != "applied" || signals != 1 || sessions.infos[0].Prompting {
+			t.Fatalf("replacement = %+v, %v", end, err)
+		}
+	})
+	for _, mode := range []string{"new turn", "in flight", "forced undrain", "operator drain", "preflight failure", "restart now", "cancel"} {
+		t.Run("Should fence the stop at "+mode+" (IT-042, IT-044)", func(t *testing.T) {
+			t.Parallel()
+			s, sessions := newScheduleFixture(t)
+			ctx := t.Context()
+			d := s.d
+			d.pid = func() int { return 5151 }
+			signals := 0
+			d.signalProcess = func(int, syscall.Signal) error { signals++; return nil }
+			sessions.infos = []*session.Info{{ID: "s", Prompting: mode == "restart now"}}
+			req, err := d.ScheduleRestart(ctx, compozycontract.ScheduleRestartRequest{Action: "restart"}, scope)
+			if err != nil {
+				t.Fatal(err)
+			}
+			answer := func(value compozycontract.RestartAnswer) {
+				if _, err := d.AnswerScheduledRestart(
+					ctx,
+					req.ID,
+					compozycontract.ScheduledRestartAnswer{Answer: value, Revision: req.Revision},
+					scope,
+				); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode == "restart now" {
+				answer("restart_now")
+			}
+			d.preflightReplacement = func(context.Context, restartPreflightRequest) restartPreflightOutcome {
+				if !d.IsDraining() {
+					t.Fatal("preflight with open admission")
+				}
+				switch mode {
+				case "forced undrain":
+					if err := d.Undrain(ctx); err != nil {
+						t.Fatal(err)
+					}
+					sessions.infos[0].Prompting = true
+				case "new turn":
+					sessions.infos[0].Prompting = true
+				case "in flight":
+					t.Cleanup(admission.Track(&d.admission))
+				case "operator drain":
+					if err := d.Drain(ctx); err != nil {
+						t.Fatal(err)
+					}
+				case "cancel":
+					answer("cancel")
+				case "preflight failure":
+					return restartPreflightOutcome{status: restartPreflightFailed, reason: "invalid settings"}
+				}
+				return restartPreflightOutcome{status: restartPreflightPassed}
+			}
+			if err := s.tick(ctx, d.startedAt); err != nil {
+				t.Fatal(err)
+			}
+			row, err := s.db.ReadScheduledRestart(ctx, req.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode == "restart now" {
+				if signals != 1 || !d.IsDraining() || row.State != "applying" ||
+					!errors.Is(d.Undrain(ctx), admission.ErrCommitted) {
+					t.Fatalf("immediate = %+v, signals %d", row, signals)
+				}
+				return
+			}
+			want := "waiting"
+			if mode == "cancel" {
+				want = "canceled"
+			}
+			if mode == "preflight failure" {
+				want = "failed"
+				if row.Failure != "preflight_failed" {
+					t.Fatalf("failure = %s", row.Failure)
+				}
+			}
+			if signals != 0 || d.IsDraining() != (mode == "operator drain") || row.State != want {
+				t.Fatalf("schedule = %+v, signals %d, gate %v", row, signals, d.IsDraining())
+			}
+		})
+	}
+}
+
+type scheduleAppPlanner struct{ settingsUpdateManager }
+
+func (scheduleAppPlanner) PlanOperation(
+	_ context.Context,
+	actor update.Actor,
+	targets []update.Target,
+	holder update.Holder,
+) (update.OperationRequest, error) {
+	return update.OperationRequest{
+		RequestedBy: actor,
+		Targets:     targets,
+		Holder:      holder,
+		App:         &update.AppOperationState{Phase: update.PhasePending},
+		Deadline:    time.Now().Add(time.Hour),
+	}, nil
+}
+
+func scheduleTransition(
+	t *testing.T,
+	j *update.OperationStore,
+	op *update.Operation,
+	tr update.Transition,
+) *update.Operation {
+	t.Helper()
+	gen := ""
+	if op.Holder != nil {
+		gen = op.Holder.ExecutorGeneration
+	}
+	tr.Actor = update.ActorDaemon
+	next, err := j.Transition(t.Context(), op.ID, gen, op.Revision, tr)
+	if err != nil {
+		t.Fatalf("transition %s to %s: %v", tr.Kind, tr.Phase, err)
+	}
+	return next
+}
+
+func stageScheduleApp(t *testing.T, j *update.OperationStore, op *update.Operation) *update.Operation {
+	t.Helper()
+	op = scheduleTransition(
+		t,
+		j,
+		op,
+		update.Transition{Kind: update.TransitionPhase, Phase: update.PhaseStaged, Target: update.TargetApp},
+	)
+	return scheduleTransition(t, j, op, update.Transition{Kind: update.TransitionWaitForApp, Target: update.TargetApp})
+}
+
+func finishScheduleApp(t *testing.T, j *update.OperationStore, op *update.Operation, holder update.Holder) {
+	t.Helper()
+	op = scheduleTransition(
+		t,
+		j,
+		op,
+		update.Transition{Kind: update.TransitionAcquireLease, Target: update.TargetApp, Holder: &holder},
+	)
+	op = scheduleTransition(t, j, op, update.Transition{Kind: update.TransitionVerifyApp, Target: update.TargetApp})
+	for _, phase := range []update.OperationPhase{update.PhaseApplying, update.PhaseInstallerHandoff, update.PhaseRestarted, update.PhaseVerified} {
+		op = scheduleTransition(
+			t,
+			j,
+			op,
+			update.Transition{Kind: update.TransitionPhase, Target: update.TargetApp, Phase: phase},
+		)
+	}
+}
+
+// A disposable writer dies at a selected durability boundary. No deferred cleanup can publish the missing link.
+func TestScheduledRestartCrashWriter(t *testing.T) {
+	root := os.Getenv("COMPOZY_TEST_SCHEDULE_HOME")
+	if root == "" {
+		return
+	}
+	paths, err := compozyconfig.ResolveHomePathsFrom(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	db, err := globaldb.OpenGlobalDB(ctx, paths.DatabaseFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mode := os.Getenv("COMPOZY_TEST_SCHEDULE_CUT")
+	row, err := db.ReadScheduledRestart(ctx, "")
+	if err != nil || row == nil {
+		t.Fatalf("read schedule: %v", err)
+	}
+	if mode != "waiting" {
+		row.State = "applying"
+		if ok, err := db.AdvanceScheduledRestart(ctx, *row); err != nil || !ok {
+			t.Fatalf("apply: %v", err)
+		}
+		row.Revision++
+		j, err := update.NewOperationStore(paths, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		started, err := procutil.StartedAt(os.Getpid())
+		if err != nil {
+			t.Fatal(err)
+		}
+		holder := update.Holder{
+			PID:                os.Getpid(),
+			PIDStartTime:       started,
+			ExecutorGeneration: "writer",
+			LeaseExpiresAt:     time.Now().Add(time.Minute),
+			Surface:            update.ActorDaemon,
+		}
+		op, err := j.Acquire(
+			ctx,
+			update.OperationRequest{
+				RequestedBy:   update.ActorWeb,
+				Targets:       []update.Target{update.TargetApp},
+				App:           &update.AppOperationState{Phase: update.PhasePending},
+				CorrelationID: row.ID,
+				Holder:        holder,
+				Deadline:      time.Now().Add(time.Hour),
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		op = stageScheduleApp(t, j, op)
+		if mode == "accepted" {
+			row.OperationID = op.ID
+			if ok, err := db.AdvanceScheduledRestart(ctx, *row); err != nil || !ok {
+				t.Fatalf("link: %v", err)
+			}
+		}
+		if mode == "completed" {
+			finishScheduleApp(t, j, op, holder)
+		}
+	}
+	if err := syscall.Kill(os.Getpid(), syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestScheduledUpdateRecovery(t *testing.T) {
+	t.Parallel()
+	for _, cut := range []string{"waiting", "accepted", "unlinked", "completed"} {
+		t.Run("Should recover an app-only update after SIGKILL at "+cut+" (IT-043, IT-044)", func(t *testing.T) {
+			t.Parallel()
+			s, sessions := newScheduleFixture(t)
+			ctx := t.Context()
+			s.manager = scheduleAppPlanner{s.manager}
+			d := s.d
+			pid := d.pid()
+			posts := 0
+			d.startDetached = func(context.Context, detachedStartRequest) (restartProcess, error) {
+				posts++
+				if d.IsDraining() {
+					t.Fatal("app handoff closed admission")
+				}
+				return restartProcessStub{pid: pid}, nil
+			}
+			req, err := d.ScheduleRestart(
+				ctx,
+				compozycontract.ScheduleRestartRequest{
+					Action:  "update",
+					Targets: []compozycontract.SettingsUpdateTarget{"app"},
+				},
+				toolspkg.Scope{Operator: true, AllProfiles: true},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			binary, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			childCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(childCtx, binary, "-test.run=^TestScheduledRestartCrashWriter$")
+			cmd.Env = append(
+				os.Environ(),
+				"COMPOZY_TEST_SCHEDULE_HOME="+d.homePaths.HomeDir,
+				"COMPOZY_TEST_SCHEDULE_CUT="+cut,
+			)
+			out, err := cmd.CombinedOutput()
+			exit, ok := errors.AsType[*exec.ExitError](err)
+			if !ok || childCtx.Err() != nil || exit.Sys().(syscall.WaitStatus).Signal() != syscall.SIGKILL {
+				t.Fatalf("writer: %v %s", err, out)
+			}
+			boot := time.Now().UTC()
+			if cut == "waiting" {
+				sessions.infos = []*session.Info{{ID: "s", Prompting: true}}
+				if err := s.tick(ctx, boot); err != nil || posts != 0 || d.IsDraining() {
+					t.Fatalf("waiting: %d, %v", posts, err)
+				}
+				sessions.infos = nil
+			}
+			if err := s.tick(ctx, boot); err != nil {
+				t.Fatal(err)
+			}
+			j := s.manager.OperationStore()
+			op, err := j.Correlated(ctx, req.ID)
+			if err != nil || op == nil || !slices.Equal(op.Targets, []update.Target{update.TargetApp}) {
+				t.Fatalf("operation = %+v, %v", op, err)
+			}
+			if cut == "waiting" {
+				op = stageScheduleApp(t, j, op)
+			}
+			if cut != "completed" {
+				if err := s.tick(ctx, boot); err != nil {
+					t.Fatal(err)
+				}
+				row, err := s.db.ReadScheduledRestart(ctx, req.ID)
+				if err != nil || row.State != "applying" || row.OperationID != op.ID ||
+					op.Waiting != update.WaitingForApp ||
+					d.IsDraining() {
+					t.Fatalf("staged = %+v, %v", row, err)
+				}
+				holder, err := newDaemonUpdateHolder(d, update.ActorDaemon)
+				if err != nil {
+					t.Fatal(err)
+				}
+				finishScheduleApp(t, j, op, holder)
+			}
+			if err := s.tick(ctx, boot); err != nil {
+				t.Fatal(err)
+			}
+			row, err := s.db.ReadScheduledRestart(ctx, req.ID)
+			want := 0
+			if cut == "waiting" {
+				want = 1
+			}
+			if err != nil || row.State != "applied" || row.OperationID != op.ID ||
+				!slices.Equal(row.Targets, []string{"app"}) ||
+				posts != want ||
+				d.pid() != pid ||
+				d.IsDraining() {
+				t.Fatalf("end = %+v, dispatches %d, err %v", row, posts, err)
+			}
+		})
+	}
+}
+
+func TestScheduledSwapExecutorLoss(t *testing.T) {
+	t.Parallel()
+	for _, phase := range []string{"prepare", "commit"} {
+		t.Run("Should reopen admission after executor loss at "+phase+" (IT-044)", func(t *testing.T) {
+			t.Parallel()
+			s, _ := newScheduleFixture(t)
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, "cat")
+			stdin, err := cmd.StdinPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer stdin.Close()
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if cmd.ProcessState == nil {
+					_ = cmd.Process.Kill()
+					_ = cmd.Wait()
+				}
+			}()
+			start, err := procutil.StartedAt(cmd.Process.Pid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			row, err := s.d.ScheduleRestart(
+				ctx,
+				compozycontract.ScheduleRestartRequest{
+					Action:  "update",
+					Targets: []compozycontract.SettingsUpdateTarget{"runtime"},
+				},
+				toolspkg.Scope{Operator: true, AllProfiles: true},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			holder := update.Holder{
+				PID:                cmd.Process.Pid,
+				PIDStartTime:       start,
+				Surface:            update.ActorDaemon,
+				ExecutorGeneration: "test-swap",
+				LeaseExpiresAt:     time.Now().Add(time.Minute),
+			}
+			j := s.manager.OperationStore()
+			op, err := j.Acquire(
+				ctx,
+				update.OperationRequest{
+					RequestedBy:   update.ActorWeb,
+					Targets:       []update.Target{update.TargetRuntime},
+					Runtime:       &update.RuntimeOperationState{Phase: update.PhasePending},
+					CorrelationID: row.ID,
+					Holder:        holder,
+					Deadline:      time.Now().Add(time.Hour),
+				},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, step := range []update.OperationPhase{update.PhaseDownloading, update.PhaseVerifying} {
+				op = scheduleTransition(
+					t,
+					j,
+					op,
+					update.Transition{Kind: update.TransitionPhase, Target: update.TargetRuntime, Phase: step},
+				)
+			}
+			raw, err := s.db.ReadScheduledRestart(ctx, row.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.recordUpdate(ctx, raw, op); err != nil {
+				t.Fatal(err)
+			}
+			req := update.SwapRequest{
+				OperationID:   op.ID,
+				CorrelationID: row.ID,
+				Generation:    holder.ExecutorGeneration,
+				Step:          "prepare",
+			}
+			if got, err := s.swapStep(ctx, req); err != nil || got != "preflight" || !s.d.IsDraining() {
+				t.Fatalf("prepare = %s, %v", got, err)
+			}
+			req.Step = "commit"
+			stale := req
+			stale.Generation = "old"
+			if _, err := s.swapStep(ctx, stale); !errors.Is(err, update.ErrExecutorFenced) {
+				t.Fatalf("stale = %v", err)
+			}
+			stale = req
+			stale.CorrelationID = "another"
+			if _, err := s.swapStep(ctx, stale); !errors.Is(err, update.ErrExecutorFenced) {
+				t.Fatalf("foreign = %v", err)
+			}
+			if phase == "commit" {
+				for range 2 {
+					if got, err := s.swapStep(ctx, req); err != nil || got != "committed" {
+						t.Fatalf("commit = %s, %v", got, err)
+					}
+				}
+			}
+			if err := cmd.Process.Kill(); err != nil {
+				t.Fatal(err)
+			}
+			if err := cmd.Wait(); err == nil {
+				t.Fatal("expected executor death")
+			}
+			if err := s.tick(ctx, s.d.startedAt); err != nil {
+				t.Fatal(err)
+			}
+			end, err := s.db.ReadScheduledRestart(ctx, row.ID)
+			if err != nil || end.State != "failed" || s.d.IsDraining() {
+				t.Fatalf("end = %+v, %v", end, err)
+			}
+		})
+	}
 }
 
 func TestDaemonRestartNote(t *testing.T) {

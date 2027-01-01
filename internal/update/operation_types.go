@@ -256,3 +256,6 @@ func validateTargets(targets []Target) error {
 	}
 	return nil
 }
+
+// Finished includes archived failures and cancellations, but excludes a staged app.
+func (o *Operation) Finished() bool { return isTerminalOperation(o) }

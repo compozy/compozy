@@ -13,7 +13,7 @@ const (
 	liveUpdateMessage     = "Operation %s has a live executor (pid %d via %s). Not canceled."
 	updatedRuntimeMessage = "Updated CompozyOS runtime to %s and restarted the daemon."
 	blockedRuntimeMessage = "A runtime update is already in progress (holder pid %d). Retry after it completes."
-	updateRestartHint     = " Run `compozy daemon stop && compozy daemon start` to restart the installed runtime."
+	updateRestartHint     = " Run `compozy daemon restart` to restart the installed runtime."
 )
 
 // updateAdviceValue matches the commands and links in the update advice. They stay the same in each language.

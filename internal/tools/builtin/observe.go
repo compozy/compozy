@@ -21,7 +21,8 @@ var observeTools = sync.OnceValue(func() []toolspkg.Descriptor {
 			toolspkg.ToolIDDaemonRestartImpact,
 			"daemon_restart_impact",
 			"Restart impact",
-			"Read the effects of a daemon restart and the reasons to wait. Items outside your scope appear only in hidden.items.",
+			"Read the effects of a daemon restart and the reasons to wait. "+
+				"Items outside your scope appear only in hidden.items.",
 			emptyInputSchema,
 			toolspkg.RiskRead,
 			true,

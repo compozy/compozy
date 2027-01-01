@@ -136,7 +136,11 @@ func (s *OperationStore) BlocksManualDaemonRestart(operation *Operation) (bool, 
 }
 
 // WithDaemonRestart excludes journal acquisition through the daemon shutdown signal.
-func (s *OperationStore) WithDaemonRestart(ctx context.Context, running DaemonIdentity, restart func() error) error {
+func (s *OperationStore) WithDaemonRestart(
+	ctx context.Context,
+	running DaemonIdentity,
+	restart func(string) error,
+) error {
 	return s.withLock(ctx, func() error {
 		operation, err := s.readUnlocked()
 		if err != nil {
@@ -151,7 +155,7 @@ func (s *OperationStore) WithDaemonRestart(ctx context.Context, running DaemonId
 			if blocked {
 				return &BlockedError{Operation: *operation}
 			}
-			return restart()
+			return restart("")
 		}
 		if operation == nil || operation.ActiveTarget != TargetRuntime || operation.Runtime == nil ||
 			operation.Runtime.Phase != PhaseRestarting || operation.Holder == nil ||
@@ -169,7 +173,7 @@ func (s *OperationStore) WithDaemonRestart(ctx context.Context, running DaemonId
 		if !live {
 			return ErrExecutorFenced
 		}
-		return restart()
+		return restart(operation.CorrelationID)
 	})
 }
 

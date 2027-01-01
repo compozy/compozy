@@ -22,20 +22,12 @@ func (s *OperationStore) reconcileUnlocked(ctx context.Context, operation *Opera
 	if !deadlineCanSettle(operation, target) {
 		return operation, nil
 	}
-	// An applying process can still own an installer after its deadline or lease expires.
-	if target == TargetApp && operation.App.Phase == PhaseApplying && operation.Holder != nil &&
-		procutil.Alive(operation.Holder.PID) {
-		live, err := procutil.MatchesProcessIdentity(
-			operation.Holder.PID,
-			operation.Holder.PIDStartTime,
-			operation.Holder.ProcessToken,
-		)
-		if err != nil {
-			return nil, err
-		}
-		if live {
-			return operation, nil
-		}
+	live, err := s.ownsPendingHandoff(operation, target)
+	if err != nil {
+		return nil, err
+	}
+	if live {
+		return operation, nil
 	}
 	updated := cloneOperation(operation)
 	updated.ActiveTarget = target
@@ -69,6 +61,23 @@ func (s *OperationStore) reconcileUnlocked(ctx context.Context, operation *Opera
 		return nil, err
 	}
 	return nil, nil
+}
+
+func (s *OperationStore) ownsPendingHandoff(operation *Operation, target Target) (bool, error) {
+	// A live coordinator can hold the verified file while the operator waits for idle.
+	if target == TargetRuntime && operation.CorrelationID != "" && operation.Runtime.Phase == PhaseVerifying {
+		return s.HolderLive(operation.Holder)
+	}
+	// An installer can outlive both the operation deadline and its lease.
+	if target == TargetApp && operation.App.Phase == PhaseApplying && operation.Holder != nil &&
+		procutil.Alive(operation.Holder.PID) {
+		return procutil.MatchesProcessIdentity(
+			operation.Holder.PID,
+			operation.Holder.PIDStartTime,
+			operation.Holder.ProcessToken,
+		)
+	}
+	return false, nil
 }
 
 func deadlineCanSettle(operation *Operation, target Target) bool {

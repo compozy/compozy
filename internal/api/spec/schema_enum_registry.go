@@ -29,6 +29,7 @@ import (
 )
 
 const (
+	specWaitingKey = "waiting"
 	specRunningKey = "running"
 	specDismissKey = "dismiss"
 	specFailedKey  = "failed"
@@ -119,12 +120,18 @@ var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 			specFailedKey,
 			specUnknownKey,
 			"needs-attention",
-			"waiting",
+			specWaitingKey,
 		},
 		reflect.TypeFor[contract.SubagentChildActivity](): store.SubagentChildActivityValues(),
-		reflect.TypeFor[session.BoardColumn]():            {"needs_you", "working", "waiting", "in_review", "done"},
-		reflect.TypeFor[session.WaitingOn]():              {"sessions", "monitor", "provider_quota"},
-		reflect.TypeFor[session.PullRequestState]():       {"open", "closed", "merged"},
+		reflect.TypeFor[session.BoardColumn](): {
+			"needs_you",
+			"working",
+			specWaitingKey,
+			"in_review",
+			"done",
+		},
+		reflect.TypeFor[session.WaitingOn]():        {"sessions", "monitor", "provider_quota"},
+		reflect.TypeFor[session.PullRequestState](): {"open", "closed", "merged"},
 		reflect.TypeFor[session.ChecksState](): {
 			"passing",
 			"failing",
@@ -310,7 +317,7 @@ var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 		},
 		reflect.TypeFor[contract.RestartImpactEffect](): {"continues", "reopens", "comes_back", "ends"},
 		reflect.TypeFor[contract.ScheduledRestartState](): {
-			"waiting",
+			specWaitingKey,
 			"asking",
 			"applying",
 			"applied",
