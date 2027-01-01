@@ -242,6 +242,17 @@ Continue a user session with another agent, runtime, or declared route. The new 
 - Entradas · **`agent`**, `expected_epoch`, `expected_generation`, `expected_max_sequence`, **`idempotency_key`**, `message`, `name`, `profile`, `replace_source`, `result_view`, `route`, `runtime`, **`session_id`**, `workspace`
 - CLI · `compozy tool info compozy__session_continue`
 
+## `compozy__session_continue_interrupted`
+
+**Session Continue Interrupted**
+
+Continue one interrupted turn. Use the interruption_id from session_status. A repeated request starts no extra turn.
+
+- Risco · `mutating`
+- Aprovação · obrigatória
+- Entradas · **`interruption_id`**, **`session_id`**
+- CLI · `compozy tool info compozy__session_continue_interrupted`
+
 ## `compozy__session_create`
 
 **Session Create**

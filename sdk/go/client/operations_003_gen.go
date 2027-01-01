@@ -9,6 +9,13 @@ import (
 	"strings"
 )
 
+// AttachSessionParams carries the path, query, and header parameters.
+type AttachSessionParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Profile     *string `url:"profile"`
+}
+
 // AttachSession Attach to a resumable live session
 func (c *Client) AttachSession(ctx context.Context, params AttachSessionParams, body AttachSessionRequest) (*SessionAttachResponse, error) {
 	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/attach"

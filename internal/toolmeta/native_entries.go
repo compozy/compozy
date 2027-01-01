@@ -1,6 +1,7 @@
 package toolmeta
 
 var nativeEntries = map[string]Entry{
+	"compozy__daemon_restart_impact":             nativeEntry("Reading", " ", false, "🖥️", "auto"),
 	"compozy__account_device_list":               nativeEntry("Reading", " ", false, "🖥️", "auto"),
 	"compozy__account_device_rename":             nativeEntry("Renaming", " ", false, "🖥️", "auto"),
 	"compozy__account_status":                    nativeEntry("Reading", " ", false, "🖥️", "auto"),
@@ -258,6 +259,7 @@ var nativeEntries = map[string]Entry{
 	"compozy__session_computer_move_release_checkout": nativeEntry("Removing worktree", " ", false, "💬", "auto"),
 	"compozy__session_computer_move_start":            nativeEntry("Moving", " ", false, "💬", "auto"),
 	"compozy__session_computer_move_status":           nativeEntry("Reading", " ", false, "💬", "auto"),
+	"compozy__session_continue_interrupted":           nativeEntry("Continuing", " ", false, "💬", "auto"),
 	"compozy__session_continue":                       nativeEntry("Continuing", " ", false, "💬", "auto"),
 	"compozy__session_create":                         nativeEntry("Creating", " ", false, "💬", "auto"),
 	"compozy__session_describe":                       nativeEntry("Reading", " ", false, "💬", "auto"),

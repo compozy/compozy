@@ -4,6 +4,29 @@ package contracts
 
 import "time"
 
+// SessionSoulRefreshRequest refreshes an idle session Soul snapshot through body-level CAS.
+type SessionSoulRefreshRequest struct {
+	ExpectedDigest string `json:"expected_digest"`
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
+}
+
+// SessionStatus is the detailed host-visible session status shape.
+type SessionStatus struct {
+	Restart     *RestartStatus        `json:"restart,omitempty"`
+	SessionID   string                `json:"session_id"`
+	Name        string                `json:"name,omitempty"`
+	Agent       string                `json:"agent"`
+	Runtime     SessionRuntimePayload `json:"runtime"`
+	WorkspaceID string                `json:"workspace_id,omitempty"`
+	Workspace   string                `json:"workspace,omitempty"`
+	State       State                 `json:"state"`
+	ArchivedAt  *time.Time            `json:"archived_at"`
+	StopReason  StopReason            `json:"stop_reason,omitempty"`
+	StopDetail  string                `json:"stop_detail,omitempty"`
+	CreatedAt   time.Time             `json:"created_at"`
+	UpdatedAt   time.Time             `json:"updated_at"`
+}
+
 // SessionStatusGetParams identifies an existing session.
 type SessionStatusGetParams struct {
 	WorkspaceID string `json:"workspace_id"`
@@ -12,6 +35,7 @@ type SessionStatusGetParams struct {
 
 // SessionStatusResponse returns compact session status plus wake eligibility.
 type SessionStatusResponse struct {
+	Restart             *RestartStatus                   `json:"restart,omitempty"`
 	Diagnostics         []DiagnosticItem                 `json:"diagnostics,omitempty"`
 	ReplyWatches        []ReplyWatchPayload              `json:"reply_watches,omitempty"`
 	Queue               *SessionQueueSummaryPayload      `json:"queue,omitempty"`
@@ -44,6 +68,7 @@ type SessionStatusResponse struct {
 }
 
 type SessionSummary struct {
+	Restart    *RestartStatus        `json:"restart,omitempty"`
 	Turn       *ExtensionSessionTurn `json:"turn,omitempty"`
 	StoppedBy  string                `json:"stopped_by,omitempty"`
 	StopSeq    int64                 `json:"stop_seq"`
@@ -217,17 +242,4 @@ type SessionsVerdictResult struct {
 type ShutdownRequest struct {
 	Reason     string `json:"reason"`
 	DeadlineMS int64  `json:"deadline_ms"`
-}
-
-// ShutdownResponse acknowledges a cooperative drain request.
-type ShutdownResponse struct {
-	Acknowledged bool `json:"acknowledged"`
-}
-
-// SignalSourceState makes absence, stale evidence and failed inspections explicit.
-type SignalSourceState struct {
-	Kind  WorkSignalKind `json:"kind"`
-	State string         `json:"state"`
-	Ref   string         `json:"ref,omitempty"`
-	Error string         `json:"error,omitempty"`
 }

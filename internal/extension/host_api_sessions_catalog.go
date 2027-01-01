@@ -85,6 +85,7 @@ func hostAPISessionListed(info *session.Info, byID map[string]*session.Info) boo
 
 func hostAPISummary(info *session.Info) hostAPISessionSummary {
 	return hostAPISessionSummary{
+		Restart:    info.Restart,
 		ID:         info.ID,
 		Name:       info.Name,
 		Agent:      info.AgentName,

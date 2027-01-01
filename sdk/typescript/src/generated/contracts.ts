@@ -5947,6 +5947,17 @@ export interface SessionSoulRefreshRequest {
   idempotency_key?: string;
 }
 
+export type RestartState = string;
+
+export interface RestartStatus {
+  state: RestartState;
+  reason?: string;
+  interruption_id?: string;
+  restart_id?: string;
+  turn_id?: string;
+  can_continue: boolean;
+}
+
 export type StopReason =
   | "completed"
   | "user_canceled"
@@ -5961,6 +5972,7 @@ export type StopReason =
   | "session_move";
 
 export interface SessionStatus {
+  restart?: RestartStatus;
   session_id: string;
   name?: string;
   agent: string;
@@ -6211,6 +6223,7 @@ export interface ComputerMovePayload {
 }
 
 export interface SessionStatusResponse {
+  restart?: RestartStatus;
   diagnostics?: DiagnosticItem[];
   reply_watches?: ReplyWatchPayload[];
   queue?: SessionQueueSummaryPayload;
@@ -6243,6 +6256,7 @@ export interface SessionStatusResponse {
 }
 
 export interface SessionSummary {
+  restart?: RestartStatus;
   turn?: ExtensionSessionTurn;
   stopped_by?: string;
   stop_seq: number;
@@ -6296,6 +6310,7 @@ export interface SessionAnnotationPending {
 }
 
 export interface AnnotatedSessionSummary {
+  restart?: RestartStatus;
   turn?: ExtensionSessionTurn;
   stopped_by?: string;
   stop_seq: number;

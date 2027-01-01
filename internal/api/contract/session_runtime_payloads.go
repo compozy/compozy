@@ -85,6 +85,7 @@ type ReplyWatchPayload struct {
 type SessionInstanceSummary store.SessionInstanceSummary
 
 type SessionPayload struct {
+	Restart         *session.RestartStatus     `json:"restart,omitempty"`
 	StartedBy       *SessionStartedBy          `json:"started_by,omitempty"`
 	InstanceSummary *SessionInstanceSummary    `json:"instance_summary,omitempty"`
 	LabelRootID     string                     `json:"label_root_id,omitempty"`

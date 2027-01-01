@@ -2,7 +2,12 @@ package config
 
 import "time"
 
+type daemonRestartOverlay struct {
+	AskAfter *time.Duration `toml:"ask_after"`
+}
+
 type daemonOverlay struct {
+	Restart                             daemonRestartOverlay        `toml:"restart"`
 	KeepAwake                           *string                     `toml:"keep_awake"`
 	ShutdownGrace                       *time.Duration              `toml:"shutdown_grace"`
 	Socket                              *string                     `toml:"socket"`
@@ -24,6 +29,9 @@ type daemonReloadTimeoutsOverlay struct {
 }
 
 func (o daemonOverlay) Apply(dst *DaemonConfig) {
+	if o.Restart.AskAfter != nil {
+		dst.Restart.AskAfter = *o.Restart.AskAfter
+	}
 	if o.KeepAwake != nil {
 		dst.KeepAwake = *o.KeepAwake
 	}

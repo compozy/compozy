@@ -42,6 +42,7 @@ func nativeSessionTargetID(
 func nativePolicyOrchestrationTool(id toolspkg.ToolID) bool {
 	switch id {
 	case toolspkg.ToolIDSessionWait, toolspkg.ToolIDSessionStop, toolspkg.ToolIDSessionApprove,
+		toolspkg.ToolIDSessionContinueInterrupted,
 		toolspkg.ToolIDSessionClarifyAnswer, toolspkg.ToolIDSessionPromptCancel, toolspkg.ToolIDSessionCompact:
 		return true
 	default:

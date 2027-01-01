@@ -138,3 +138,30 @@ func appendHistoryRecord(path string, operation *Operation) (returnErr error) {
 	}
 	return nil
 }
+
+func (s *OperationStore) Correlated(ctx context.Context, id string) (*Operation, error) {
+	var op *Operation
+	err := s.withLock(ctx, func() error {
+		current, err := s.readUnlocked()
+		if err != nil {
+			return err
+		}
+		op, err = s.correlatedUnlocked(current, id)
+		return err
+	})
+	return op, err
+}
+
+func (s *OperationStore) correlatedUnlocked(current *Operation, id string) (*Operation, error) {
+	if id == "" {
+		return nil, errors.New("update: correlation ID is required")
+	}
+	if current != nil && current.CorrelationID == id {
+		return cloneOperation(current), nil
+	}
+	return scanArchivedOperations(
+		s.historyPath,
+		true,
+		func(record *Operation) bool { return record.CorrelationID == id },
+	)
+}

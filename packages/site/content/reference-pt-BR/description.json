@@ -1644,5 +1644,13 @@
     "Invalid connection": "Conexão inválida",
     "Cannot save the connection": "Não foi possível salvar a conexão",
     "Service unavailable": "Serviço indisponível",
-    "Account label visibility: masked (default) or full (local operator only)": "Visibilidade dos rótulos de conta: masked (padrão) ou full (somente operador local)"
+    "Account label visibility: masked (default) or full (local operator only)": "Visibilidade dos rótulos de conta: masked (padrão) ou full (somente operador local)",
+    "Invalid interruption ID": "ID de interrupção inválido",
+    "The continuation is pending or already started": "A continuação está pendente ou já começou",
+    "The interruption is absent, stale or ineligible": "A interrupção não existe, está desatualizada ou não pode continuar",
+    "No scheduled restart": "Nenhuma reinicialização agendada",
+    "Restart service unavailable": "Serviço de reinicialização indisponível",
+    "Schedule changed or already open": "O agendamento mudou ou já existe um aberto",
+    "Scheduled": "Agendado",
+    "Scheduled restart ID": "ID da reinicialização agendada"
 }

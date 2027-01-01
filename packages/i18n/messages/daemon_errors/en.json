@@ -1,4 +1,7 @@
 {
+    "daemon_errors_schedule_changed": "This scheduled restart changed. Read it, then try again.",
+    "daemon_errors_restart_already_scheduled": "A restart already waits. Cancel it or choose Restart now.",
+    "daemon_errors_no_scheduled_restart": "No restart is scheduled.",
     "daemon_errors_provider_proxy_status": "Check the provider proxy state.",
     "daemon_errors_provider_proxy_checking": "Checking the provider proxy.",
     "daemon_errors_provider_proxy_management_key_missing": "The provider proxy has no management key. Add the management key to test accounts and see limits.",

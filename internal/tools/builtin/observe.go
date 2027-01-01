@@ -18,6 +18,20 @@ const (
 var observeTools = sync.OnceValue(func() []toolspkg.Descriptor {
 	return []toolspkg.Descriptor{
 		nativeDescriptor(
+			toolspkg.ToolIDDaemonRestartImpact,
+			"daemon_restart_impact",
+			"Restart impact",
+			"Read the effects of a daemon restart and the reasons to wait. Items outside your scope appear only in hidden.items.",
+			emptyInputSchema,
+			toolspkg.RiskRead,
+			true,
+			false,
+			false,
+			[]toolspkg.ToolsetID{toolspkg.ToolsetIDObserve},
+			[]string{"restart", "daemon"},
+			[]string{"restart impact", "when idle"},
+		),
+		nativeDescriptor(
 			toolspkg.ToolIDListLogs,
 			"logs",
 			"Logs",

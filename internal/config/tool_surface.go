@@ -128,6 +128,7 @@ var (
 		"limits.max_concurrent_agents":                             ConfigValueInt,
 		"session.limits.timeout":                                   ConfigValueDuration,
 		"session.stop.cooperative_grace":                           ConfigValueDuration,
+		"daemon.restart.ask_after":                                 ConfigValueDuration,
 		"daemon.shutdown_grace":                                    ConfigValueDuration,
 		"session.restart.auto_continue":                            ConfigValueBool,
 		"session.component_catalog":                                ConfigValueBool,

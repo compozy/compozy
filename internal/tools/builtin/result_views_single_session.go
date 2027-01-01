@@ -3,6 +3,7 @@ package builtin
 import toolspkg "github.com/compozy/compozy/internal/tools"
 
 var singleResultSession = map[toolspkg.ToolID]SingleResultReason{
+	toolspkg.ToolIDSessionContinueInterrupted:         SingleResultMinimal,
 	toolspkg.ToolIDSessionCheckpointsRecover:          SingleResultMinimal,
 	toolspkg.ToolIDSessionToolGrantList:               SingleResultMinimal,
 	toolspkg.ToolIDSessionToolGrantRevoke:             SingleResultMinimal,

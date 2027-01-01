@@ -16,6 +16,7 @@ func (d *Daemon) nativeToolsDeps(
 ) daemonNativeToolsDeps {
 	agentCatalog := nativeAgentCatalogDependency(state)
 	deps := daemonNativeToolsDeps{
+		RestartImpact: d.RestartImpact,
 		HeldApprovals: func() toolspkg.HeldApprovalCoordinator {
 			c, ok := state.approvalCoordinator.(toolspkg.HeldApprovalCoordinator)
 			if !ok {

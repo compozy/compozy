@@ -1,4 +1,10 @@
 {
+    "Schedule the operation when the daemon is idle": "Agendar a operação para quando o daemon estiver ocioso",
+    "Wait for the scheduled operation to finish": "Aguardar o fim da operação agendada",
+    "Show what a restart affects": "Mostrar o impacto de uma reinicialização",
+    "Show the open schedule or the specified schedule ID": "Mostrar o agendamento aberto ou o agendamento com o ID informado",
+    "Keep waiting for idle": "Continuar a aguardar a inatividade",
+    "Cancel the scheduled restart or update": "Cancelar a reinicialização ou atualização agendada",
     "Manage the provider proxy (experimental)": "Gerenciar o proxy dos provedores (experimental)",
     "Check and save the provider proxy": "Verificar e salvar o proxy dos provedores",
     "Show the provider proxy state": "Mostrar o estado do proxy dos provedores",
@@ -611,6 +617,7 @@
     "List commands available to a session": "Listar comandos disponíveis para uma sessão",
     "Request native agent compaction and wait for its turn (experimental)": "Solicitar a compactação nativa do agente e aguardar seu turno (experimental)",
     "Continue a session with another agent, runtime, or declared route": "Continuar uma sessão com outro agente, runtime ou rota declarada",
+    "Continue a turn that a daemon restart interrupted": "Continuar um turno que o reinício do daemon interrompeu",
     "Read session events": "Ler eventos da sessão",
     "Create a session folder": "Criar uma pasta de sessões",
     "Delete a session folder; its sessions return to the workspace root": "Excluir uma pasta de sessões e devolver as sessões à raiz do workspace",

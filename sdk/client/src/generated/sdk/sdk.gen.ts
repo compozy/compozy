@@ -73,6 +73,9 @@ import type {
   AnswerComputerSetupData,
   AnswerComputerSetupErrors,
   AnswerComputerSetupResponses,
+  AnswerScheduledRestartData,
+  AnswerScheduledRestartErrors,
+  AnswerScheduledRestartResponses,
   AnswerSessionClarificationData,
   AnswerSessionClarificationErrors,
   AnswerSessionClarificationResponses,
@@ -469,6 +472,9 @@ import type {
   ConnectProviderProxyData,
   ConnectProviderProxyErrors,
   ConnectProviderProxyResponses,
+  ContinueInterruptedSessionData,
+  ContinueInterruptedSessionErrors,
+  ContinueInterruptedSessionResponses,
   ContinueSessionData,
   ContinueSessionErrors,
   ContinueSessionResponses,
@@ -957,6 +963,9 @@ import type {
   GetOpenAPIDocumentData,
   GetOpenAPIDocumentErrors,
   GetOpenAPIDocumentResponses,
+  GetOpenScheduledRestartData,
+  GetOpenScheduledRestartErrors,
+  GetOpenScheduledRestartResponses,
   GetPeerComputerMoveChainLocationData,
   GetPeerComputerMoveChainLocationErrors,
   GetPeerComputerMoveChainLocationResponses,
@@ -999,11 +1008,17 @@ import type {
   GetResourceData,
   GetResourceErrors,
   GetResourceResponses,
+  GetRestartImpactData,
+  GetRestartImpactErrors,
+  GetRestartImpactResponses,
   GetRoleData,
   GetRoleErrors,
   GetRoleResponses,
   GetRuntimeIdentityData,
   GetRuntimeIdentityResponses,
+  GetScheduledRestartData,
+  GetScheduledRestartErrors,
+  GetScheduledRestartResponses,
   GetSchedulerData,
   GetSchedulerErrors,
   GetSchedulerResponses,
@@ -2134,6 +2149,9 @@ import type {
   RunWorktreeExitActionData,
   RunWorktreeExitActionErrors,
   RunWorktreeExitActionResponses,
+  ScheduleRestartData,
+  ScheduleRestartErrors,
+  ScheduleRestartResponses,
   SearchAgentMemoryData,
   SearchAgentMemoryErrors,
   SearchAgentMemoryResponses,
@@ -9954,6 +9972,1607 @@ export class credentials extends HeyApiClient {
   }
 }
 
+export class settings extends HeyApiClient {
+  /**
+   * Show what a daemon restart affects
+   */
+  public getRestartImpact<ThrowOnError extends boolean = true>(
+    options?: Options<GetRestartImpactData, ThrowOnError>
+  ): RequestResult<GetRestartImpactResponses, GetRestartImpactErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetRestartImpactResponses,
+      GetRestartImpactErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/daemon/restart-impact",
+      ...options,
+    });
+  }
+
+  /**
+   * Get the open restart schedule
+   */
+  public getOpenScheduledRestart<ThrowOnError extends boolean = true>(
+    options?: Options<GetOpenScheduledRestartData, ThrowOnError>
+  ): RequestResult<
+    GetOpenScheduledRestartResponses,
+    GetOpenScheduledRestartErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      GetOpenScheduledRestartResponses,
+      GetOpenScheduledRestartErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/daemon/scheduled-restarts",
+      ...options,
+    });
+  }
+
+  /**
+   * Schedule a restart or update when idle
+   */
+  public scheduleRestart<ThrowOnError extends boolean = true>(
+    options: Options<ScheduleRestartData, ThrowOnError>
+  ): RequestResult<ScheduleRestartResponses, ScheduleRestartErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      ScheduleRestartResponses,
+      ScheduleRestartErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/daemon/scheduled-restarts",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Get one restart schedule
+   */
+  public getScheduledRestart<ThrowOnError extends boolean = true>(
+    options: Options<GetScheduledRestartData, ThrowOnError>
+  ): RequestResult<GetScheduledRestartResponses, GetScheduledRestartErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetScheduledRestartResponses,
+      GetScheduledRestartErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/daemon/scheduled-restarts/{id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Answer a scheduled restart
+   */
+  public answerScheduledRestart<ThrowOnError extends boolean = true>(
+    options: Options<AnswerScheduledRestartData, ThrowOnError>
+  ): RequestResult<
+    AnswerScheduledRestartResponses,
+    AnswerScheduledRestartErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      AnswerScheduledRestartResponses,
+      AnswerScheduledRestartErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/daemon/scheduled-restarts/{id}/answer",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Complete a loopback MCP OAuth browser redirect
+   */
+  public completeMCPAuthCallback<ThrowOnError extends boolean = true>(
+    options: Options<CompleteMCPAuthCallbackData, ThrowOnError>
+  ): RequestResult<
+    CompleteMCPAuthCallbackResponses,
+    CompleteMCPAuthCallbackErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      CompleteMCPAuthCallbackResponses,
+      CompleteMCPAuthCallbackErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/mcp/oauth/callback",
+      ...options,
+    });
+  }
+
+  /**
+   * Trigger a daemon restart using the persisted relaunch helper flow
+   */
+  public triggerSettingsRestart<ThrowOnError extends boolean = true>(
+    options?: Options<TriggerSettingsRestartData, ThrowOnError>
+  ): RequestResult<
+    TriggerSettingsRestartResponses,
+    TriggerSettingsRestartErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).post<
+      TriggerSettingsRestartResponses,
+      TriggerSettingsRestartErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/actions/restart",
+      ...options,
+    });
+  }
+
+  /**
+   * Get the persisted status for one daemon restart operation
+   */
+  public getSettingsRestartStatus<ThrowOnError extends boolean = true>(
+    options: Options<GetSettingsRestartStatusData, ThrowOnError>
+  ): RequestResult<
+    GetSettingsRestartStatusResponses,
+    GetSettingsRestartStatusErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      GetSettingsRestartStatusResponses,
+      GetSettingsRestartStatusErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/actions/restart/{operation_id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Read the always-on settings
+   */
+  public getSettingsAlwaysOn<ThrowOnError extends boolean = true>(
+    options?: Options<GetSettingsAlwaysOnData, ThrowOnError>
+  ): RequestResult<GetSettingsAlwaysOnResponses, GetSettingsAlwaysOnErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetSettingsAlwaysOnResponses,
+      GetSettingsAlwaysOnErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/always-on",
+      ...options,
+    });
+  }
+
+  /**
+   * Update the always-on settings
+   */
+  public updateSettingsAlwaysOn<ThrowOnError extends boolean = true>(
+    options: Options<UpdateSettingsAlwaysOnData, ThrowOnError>
+  ): RequestResult<
+    UpdateSettingsAlwaysOnResponses,
+    UpdateSettingsAlwaysOnErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).patch<
+      UpdateSettingsAlwaysOnResponses,
+      UpdateSettingsAlwaysOnErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/always-on",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * List config apply records for desired and active generation reconciliation
+   */
+  public listSettingsApplyRecords<ThrowOnError extends boolean = true>(
+    options?: Options<ListSettingsApplyRecordsData, ThrowOnError>
+  ): RequestResult<
+    ListSettingsApplyRecordsResponses,
+    ListSettingsApplyRecordsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListSettingsApplyRecordsResponses,
+      ListSettingsApplyRecordsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/apply",
+      ...options,
+    });
+  }
+
+  /**
+   * Read the operator attention settings section
+   */
+  public getSettingsAttention<ThrowOnError extends boolean = true>(
+    options?: Options<GetSettingsAttentionData, ThrowOnError>
+  ): RequestResult<
+    GetSettingsAttentionResponses,
+    GetSettingsAttentionErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      GetSettingsAttentionResponses,
+      GetSettingsAttentionErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/attention",
+      ...options,
+    });
+  }
+
+  /**
+   * Update the operator attention settings section
+   */
+  public updateSettingsAttention<ThrowOnError extends boolean = true>(
+    options: Options<UpdateSettingsAttentionData, ThrowOnError>
+  ): RequestResult<
+    UpdateSettingsAttentionResponses,
+    UpdateSettingsAttentionErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).patch<
+      UpdateSettingsAttentionResponses,
+      UpdateSettingsAttentionErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/attention",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Read the automation settings section
+   */
+  public getSettingsAutomation<ThrowOnError extends boolean = true>(
+    options?: Options<GetSettingsAutomationData, ThrowOnError>
+  ): RequestResult<
+    GetSettingsAutomationResponses,
+    GetSettingsAutomationErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      GetSettingsAutomationResponses,
+      GetSettingsAutomationErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/automation",
+      ...options,
+    });
+  }
+
+  /**
+   * Update the automation settings section
+   */
+  public updateSettingsAutomation<ThrowOnError extends boolean = true>(
+    options: Options<UpdateSettingsAutomationData, ThrowOnError>
+  ): RequestResult<
+    UpdateSettingsAutomationResponses,
+    UpdateSettingsAutomationErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).patch<
+      UpdateSettingsAutomationResponses,
+      UpdateSettingsAutomationErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/automation",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Read command-palette settings
+   */
+  public getSettingsCmdPalette<ThrowOnError extends boolean = true>(
+    options?: Options<GetSettingsCmdPaletteData, ThrowOnError>
+  ): RequestResult<
+    GetSettingsCmdPaletteResponses,
+    GetSettingsCmdPaletteErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      GetSettingsCmdPaletteResponses,
+      GetSettingsCmdPaletteErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/cmd-palette",
+      ...options,
+    });
+  }
+
+  /**
+   * Update command-palette settings
+   */
+  public updateSettingsCmdPalette<ThrowOnError extends boolean = true>(
+    options: Options<UpdateSettingsCmdPaletteData, ThrowOnError>
+  ): RequestResult<
+    UpdateSettingsCmdPaletteResponses,
+    UpdateSettingsCmdPaletteErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).patch<
+      UpdateSettingsCmdPaletteResponses,
+      UpdateSettingsCmdPaletteErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/cmd-palette",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Read the general settings section
+   */
+  public getSettingsGeneral<ThrowOnError extends boolean = true>(
+    options?: Options<GetSettingsGeneralData, ThrowOnError>
+  ): RequestResult<GetSettingsGeneralResponses, GetSettingsGeneralErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetSettingsGeneralResponses,
+      GetSettingsGeneralErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/general",
+      ...options,
+    });
+  }
+
+  /**
+   * Update the general settings section
+   */
+  public updateSettingsGeneral<ThrowOnError extends boolean = true>(
+    options: Options<UpdateSettingsGeneralData, ThrowOnError>
+  ): RequestResult<
+    UpdateSettingsGeneralResponses,
+    UpdateSettingsGeneralErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).patch<
+      UpdateSettingsGeneralResponses,
+      UpdateSettingsGeneralErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/general",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * List settings-backed hook declarations
+   */
+  public listSettingsHooks<ThrowOnError extends boolean = true>(
+    options?: Options<ListSettingsHooksData, ThrowOnError>
+  ): RequestResult<ListSettingsHooksResponses, ListSettingsHooksErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      ListSettingsHooksResponses,
+      ListSettingsHooksErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/hooks",
+      ...options,
+    });
+  }
+
+  /**
+   * Read the hooks and extensions settings section
+   */
+  public getSettingsHooksExtensions<ThrowOnError extends boolean = true>(
+    options?: Options<GetSettingsHooksExtensionsData, ThrowOnError>
+  ): RequestResult<
+    GetSettingsHooksExtensionsResponses,
+    GetSettingsHooksExtensionsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      GetSettingsHooksExtensionsResponses,
+      GetSettingsHooksExtensionsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/hooks-extensions",
+      ...options,
+    });
+  }
+
+  /**
+   * Update the hooks and extensions settings section
+   */
+  public updateSettingsHooksExtensions<ThrowOnError extends boolean = true>(
+    options: Options<UpdateSettingsHooksExtensionsData, ThrowOnError>
+  ): RequestResult<
+    UpdateSettingsHooksExtensionsResponses,
+    UpdateSettingsHooksExtensionsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).patch<
+      UpdateSettingsHooksExtensionsResponses,
+      UpdateSettingsHooksExtensionsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/hooks-extensions",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Delete one settings-backed hook declaration
+   */
+  public deleteSettingsHook<ThrowOnError extends boolean = true>(
+    options: Options<DeleteSettingsHookData, ThrowOnError>
+  ): RequestResult<DeleteSettingsHookResponses, DeleteSettingsHookErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).delete<
+      DeleteSettingsHookResponses,
+      DeleteSettingsHookErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/hooks/{name}",
+      ...options,
+    });
+  }
+
+  /**
+   * Create or replace one settings-backed hook declaration
+   */
+  public putSettingsHook<ThrowOnError extends boolean = true>(
+    options: Options<PutSettingsHookData, ThrowOnError>
+  ): RequestResult<PutSettingsHookResponses, PutSettingsHookErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).put<
+      PutSettingsHookResponses,
+      PutSettingsHookErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/hooks/{name}",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Read global marketplace catalog settings
+   */
+  public getSettingsMarketplace<ThrowOnError extends boolean = true>(
+    options?: Options<GetSettingsMarketplaceData, ThrowOnError>
+  ): RequestResult<
+    GetSettingsMarketplaceResponses,
+    GetSettingsMarketplaceErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      GetSettingsMarketplaceResponses,
+      GetSettingsMarketplaceErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/marketplace",
+      ...options,
+    });
+  }
+
+  /**
+   * Apply global marketplace catalog URL, TTL, and timeout
+   */
+  public updateSettingsMarketplace<ThrowOnError extends boolean = true>(
+    options: Options<UpdateSettingsMarketplaceData, ThrowOnError>
+  ): RequestResult<
+    UpdateSettingsMarketplaceResponses,
+    UpdateSettingsMarketplaceErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).patch<
+      UpdateSettingsMarketplaceResponses,
+      UpdateSettingsMarketplaceErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/marketplace",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * List manual and extension-owned MCP servers
+   */
+  public listSettingsMCPServers<ThrowOnError extends boolean = true>(
+    options?: Options<ListSettingsMCPServersData, ThrowOnError>
+  ): RequestResult<
+    ListSettingsMCPServersResponses,
+    ListSettingsMCPServersErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListSettingsMCPServersResponses,
+      ListSettingsMCPServersErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/mcp-servers",
+      ...options,
+    });
+  }
+
+  /**
+   * Delete a manual MCP server or reset its extension override
+   */
+  public deleteSettingsMCPServer<ThrowOnError extends boolean = true>(
+    options: Options<DeleteSettingsMCPServerData, ThrowOnError>
+  ): RequestResult<
+    DeleteSettingsMCPServerResponses,
+    DeleteSettingsMCPServerErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).delete<
+      DeleteSettingsMCPServerResponses,
+      DeleteSettingsMCPServerErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/mcp-servers/{name}",
+      ...options,
+    });
+  }
+
+  /**
+   * Get one owner-qualified MCP server
+   */
+  public getSettingsMCPServer<ThrowOnError extends boolean = true>(
+    options: Options<GetSettingsMCPServerData, ThrowOnError>
+  ): RequestResult<
+    GetSettingsMCPServerResponses,
+    GetSettingsMCPServerErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      GetSettingsMCPServerResponses,
+      GetSettingsMCPServerErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/mcp-servers/{name}",
+      ...options,
+    });
+  }
+
+  /**
+   * Replace a manual MCP server or its extension override
+   */
+  public putSettingsMCPServer<ThrowOnError extends boolean = true>(
+    options: Options<PutSettingsMCPServerData, ThrowOnError>
+  ): RequestResult<
+    PutSettingsMCPServerResponses,
+    PutSettingsMCPServerErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).put<
+      PutSettingsMCPServerResponses,
+      PutSettingsMCPServerErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/mcp-servers/{name}",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Revoke workspace MCP consent
+   */
+  public deleteSettingsMCPApproval<ThrowOnError extends boolean = true>(
+    options: Options<DeleteSettingsMCPApprovalData, ThrowOnError>
+  ): RequestResult<
+    DeleteSettingsMCPApprovalResponses,
+    DeleteSettingsMCPApprovalErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).delete<
+      DeleteSettingsMCPApprovalResponses,
+      DeleteSettingsMCPApprovalErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/mcp-servers/{name}/approval",
+      ...options,
+    });
+  }
+
+  /**
+   * Approve an exact workspace MCP definition
+   */
+  public putSettingsMCPApproval<ThrowOnError extends boolean = true>(
+    options: Options<PutSettingsMCPApprovalData, ThrowOnError>
+  ): RequestResult<
+    PutSettingsMCPApprovalResponses,
+    PutSettingsMCPApprovalErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).put<
+      PutSettingsMCPApprovalResponses,
+      PutSettingsMCPApprovalErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/mcp-servers/{name}/approval",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Begin daemon-mediated OAuth for one MCP server
+   */
+  public beginSettingsMCPAuth<ThrowOnError extends boolean = true>(
+    options: Options<BeginSettingsMCPAuthData, ThrowOnError>
+  ): RequestResult<
+    BeginSettingsMCPAuthResponses,
+    BeginSettingsMCPAuthErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      BeginSettingsMCPAuthResponses,
+      BeginSettingsMCPAuthErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/mcp-servers/{name}/auth/begin",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Complete daemon-mediated OAuth for one MCP server
+   */
+  public exchangeSettingsMCPAuth<ThrowOnError extends boolean = true>(
+    options: Options<ExchangeSettingsMCPAuthData, ThrowOnError>
+  ): RequestResult<
+    ExchangeSettingsMCPAuthResponses,
+    ExchangeSettingsMCPAuthErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ExchangeSettingsMCPAuthResponses,
+      ExchangeSettingsMCPAuthErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/mcp-servers/{name}/auth/exchange",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Log out one scoped MCP server
+   */
+  public logoutSettingsMCPAuth<ThrowOnError extends boolean = true>(
+    options: Options<LogoutSettingsMCPAuthData, ThrowOnError>
+  ): RequestResult<
+    LogoutSettingsMCPAuthResponses,
+    LogoutSettingsMCPAuthErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      LogoutSettingsMCPAuthResponses,
+      LogoutSettingsMCPAuthErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/mcp-servers/{name}/auth/logout",
+      ...options,
+    });
+  }
+
+  /**
+   * Get redacted daemon-mediated OAuth state for one MCP server
+   */
+  public getSettingsMCPAuthStatus<ThrowOnError extends boolean = true>(
+    options: Options<GetSettingsMCPAuthStatusData, ThrowOnError>
+  ): RequestResult<
+    GetSettingsMCPAuthStatusResponses,
+    GetSettingsMCPAuthStatusErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      GetSettingsMCPAuthStatusResponses,
+      GetSettingsMCPAuthStatusErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/mcp-servers/{name}/auth/status",
+      ...options,
+    });
+  }
+
+  /**
+   * Retry one scoped MCP server runtime probe
+   */
+  public checkSettingsMCPServer<ThrowOnError extends boolean = true>(
+    options: Options<CheckSettingsMCPServerData, ThrowOnError>
+  ): RequestResult<
+    CheckSettingsMCPServerResponses,
+    CheckSettingsMCPServerErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      CheckSettingsMCPServerResponses,
+      CheckSettingsMCPServerErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/mcp-servers/{name}/check",
+      ...options,
+    });
+  }
+
+  /**
+   * Turn one scoped MCP server on or off
+   */
+  public setSettingsMCPServerEnabled<ThrowOnError extends boolean = true>(
+    options: Options<SetSettingsMCPServerEnabledData, ThrowOnError>
+  ): RequestResult<
+    SetSettingsMCPServerEnabledResponses,
+    SetSettingsMCPServerEnabledErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).put<
+      SetSettingsMCPServerEnabledResponses,
+      SetSettingsMCPServerEnabledErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/mcp-servers/{name}/enabled",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Read the observability settings section
+   */
+  public getSettingsObservability<ThrowOnError extends boolean = true>(
+    options?: Options<GetSettingsObservabilityData, ThrowOnError>
+  ): RequestResult<
+    GetSettingsObservabilityResponses,
+    GetSettingsObservabilityErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      GetSettingsObservabilityResponses,
+      GetSettingsObservabilityErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/observability",
+      ...options,
+    });
+  }
+
+  /**
+   * Update the observability settings section
+   */
+  public updateSettingsObservability<ThrowOnError extends boolean = true>(
+    options: Options<UpdateSettingsObservabilityData, ThrowOnError>
+  ): RequestResult<
+    UpdateSettingsObservabilityResponses,
+    UpdateSettingsObservabilityErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).patch<
+      UpdateSettingsObservabilityResponses,
+      UpdateSettingsObservabilityErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/observability",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Read profile-layerable persona defaults
+   */
+  public getSettingsPersona<ThrowOnError extends boolean = true>(
+    options?: Options<GetSettingsPersonaData, ThrowOnError>
+  ): RequestResult<GetSettingsPersonaResponses, GetSettingsPersonaErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetSettingsPersonaResponses,
+      GetSettingsPersonaErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/persona",
+      ...options,
+    });
+  }
+
+  /**
+   * Update profile-layerable persona defaults
+   */
+  public updateSettingsPersona<ThrowOnError extends boolean = true>(
+    options: Options<UpdateSettingsPersonaData, ThrowOnError>
+  ): RequestResult<
+    UpdateSettingsPersonaResponses,
+    UpdateSettingsPersonaErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).patch<
+      UpdateSettingsPersonaResponses,
+      UpdateSettingsPersonaErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/persona",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * List project declarations and their approval states
+   */
+  public listProjectDeclarations<ThrowOnError extends boolean = true>(
+    options: Options<ListProjectDeclarationsData, ThrowOnError>
+  ): RequestResult<
+    ListProjectDeclarationsResponses,
+    ListProjectDeclarationsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListProjectDeclarationsResponses,
+      ListProjectDeclarationsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/project-declarations",
+      ...options,
+    });
+  }
+
+  /**
+   * Revoke approval for a project declaration
+   */
+  public revokeProjectDeclaration<ThrowOnError extends boolean = true>(
+    options: Options<RevokeProjectDeclarationData, ThrowOnError>
+  ): RequestResult<
+    RevokeProjectDeclarationResponses,
+    RevokeProjectDeclarationErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).delete<
+      RevokeProjectDeclarationResponses,
+      RevokeProjectDeclarationErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/project-declarations/{id}/approval",
+      ...options,
+    });
+  }
+
+  /**
+   * Approve the reviewed version of a project declaration
+   */
+  public approveProjectDeclaration<ThrowOnError extends boolean = true>(
+    options: Options<ApproveProjectDeclarationData, ThrowOnError>
+  ): RequestResult<
+    ApproveProjectDeclarationResponses,
+    ApproveProjectDeclarationErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).put<
+      ApproveProjectDeclarationResponses,
+      ApproveProjectDeclarationErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/project-declarations/{id}/approval",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Read the managed ACP adapter settings section
+   */
+  public getSettingsProviderAdapters<ThrowOnError extends boolean = true>(
+    options?: Options<GetSettingsProviderAdaptersData, ThrowOnError>
+  ): RequestResult<
+    GetSettingsProviderAdaptersResponses,
+    GetSettingsProviderAdaptersErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      GetSettingsProviderAdaptersResponses,
+      GetSettingsProviderAdaptersErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/provider-adapters",
+      ...options,
+    });
+  }
+
+  /**
+   * Update the managed ACP adapter settings section
+   */
+  public updateSettingsProviderAdapters<ThrowOnError extends boolean = true>(
+    options: Options<UpdateSettingsProviderAdaptersData, ThrowOnError>
+  ): RequestResult<
+    UpdateSettingsProviderAdaptersResponses,
+    UpdateSettingsProviderAdaptersErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).patch<
+      UpdateSettingsProviderAdaptersResponses,
+      UpdateSettingsProviderAdaptersErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/provider-adapters",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Read the provider usage settings section
+   */
+  public getSettingsProviderUsage<ThrowOnError extends boolean = true>(
+    options?: Options<GetSettingsProviderUsageData, ThrowOnError>
+  ): RequestResult<
+    GetSettingsProviderUsageResponses,
+    GetSettingsProviderUsageErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      GetSettingsProviderUsageResponses,
+      GetSettingsProviderUsageErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/provider-usage",
+      ...options,
+    });
+  }
+
+  /**
+   * Update the provider usage settings section
+   */
+  public updateSettingsProviderUsage<ThrowOnError extends boolean = true>(
+    options: Options<UpdateSettingsProviderUsageData, ThrowOnError>
+  ): RequestResult<
+    UpdateSettingsProviderUsageResponses,
+    UpdateSettingsProviderUsageErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).patch<
+      UpdateSettingsProviderUsageResponses,
+      UpdateSettingsProviderUsageErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/provider-usage",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * List settings-backed providers
+   */
+  public listSettingsProviders<ThrowOnError extends boolean = true>(
+    options?: Options<ListSettingsProvidersData, ThrowOnError>
+  ): RequestResult<
+    ListSettingsProvidersResponses,
+    ListSettingsProvidersErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListSettingsProvidersResponses,
+      ListSettingsProvidersErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/providers",
+      ...options,
+    });
+  }
+
+  /**
+   * Delete one settings-backed provider overlay
+   */
+  public deleteSettingsProvider<ThrowOnError extends boolean = true>(
+    options: Options<DeleteSettingsProviderData, ThrowOnError>
+  ): RequestResult<
+    DeleteSettingsProviderResponses,
+    DeleteSettingsProviderErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).delete<
+      DeleteSettingsProviderResponses,
+      DeleteSettingsProviderErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/providers/{name}",
+      ...options,
+    });
+  }
+
+  /**
+   * Read one settings-backed provider
+   */
+  public getSettingsProvider<ThrowOnError extends boolean = true>(
+    options: Options<GetSettingsProviderData, ThrowOnError>
+  ): RequestResult<GetSettingsProviderResponses, GetSettingsProviderErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetSettingsProviderResponses,
+      GetSettingsProviderErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/providers/{name}",
+      ...options,
+    });
+  }
+
+  /**
+   * Create or replace one settings-backed provider overlay
+   */
+  public putSettingsProvider<ThrowOnError extends boolean = true>(
+    options: Options<PutSettingsProviderData, ThrowOnError>
+  ): RequestResult<PutSettingsProviderResponses, PutSettingsProviderErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).put<
+      PutSettingsProviderResponses,
+      PutSettingsProviderErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/providers/{name}",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Enable or disable one provider
+   */
+  public setSettingsProviderEnabled<ThrowOnError extends boolean = true>(
+    options: Options<SetSettingsProviderEnabledData, ThrowOnError>
+  ): RequestResult<
+    SetSettingsProviderEnabledResponses,
+    SetSettingsProviderEnabledErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).patch<
+      SetSettingsProviderEnabledResponses,
+      SetSettingsProviderEnabledErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/providers/{name}/enabled",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Reconcile config.toml with the daemon active generation
+   */
+  public reloadSettings<ThrowOnError extends boolean = true>(
+    options?: Options<ReloadSettingsData, ThrowOnError>
+  ): RequestResult<ReloadSettingsResponses, ReloadSettingsErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).post<
+      ReloadSettingsResponses,
+      ReloadSettingsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/reload",
+      ...options,
+    });
+  }
+
+  /**
+   * Read the background-role routing settings section
+   */
+  public getSettingsRoles<ThrowOnError extends boolean = true>(
+    options?: Options<GetSettingsRolesData, ThrowOnError>
+  ): RequestResult<GetSettingsRolesResponses, GetSettingsRolesErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetSettingsRolesResponses,
+      GetSettingsRolesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/roles",
+      ...options,
+    });
+  }
+
+  /**
+   * Update the background-role routing settings section
+   */
+  public updateSettingsRoles<ThrowOnError extends boolean = true>(
+    options: Options<UpdateSettingsRolesData, ThrowOnError>
+  ): RequestResult<UpdateSettingsRolesResponses, UpdateSettingsRolesErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).patch<
+      UpdateSettingsRolesResponses,
+      UpdateSettingsRolesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/roles",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * List runtime MCP servers from native configuration files
+   */
+  public listRuntimeMCPServers<ThrowOnError extends boolean = true>(
+    options?: Options<ListRuntimeMCPServersData, ThrowOnError>
+  ): RequestResult<
+    ListRuntimeMCPServersResponses,
+    ListRuntimeMCPServersErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListRuntimeMCPServersResponses,
+      ListRuntimeMCPServersErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/runtime-mcp-servers",
+      ...options,
+    });
+  }
+
+  /**
+   * Copy a runtime MCP server into CompozyOS
+   */
+  public importRuntimeMCPServer<ThrowOnError extends boolean = true>(
+    options: Options<ImportRuntimeMCPServerData, ThrowOnError>
+  ): RequestResult<
+    ImportRuntimeMCPServerResponses,
+    ImportRuntimeMCPServerErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ImportRuntimeMCPServerResponses,
+      ImportRuntimeMCPServerErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/runtime-mcp-servers/{runtime}/{name}/import",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Read the operator shell settings section
+   */
+  public getSettingsShell<ThrowOnError extends boolean = true>(
+    options?: Options<GetSettingsShellData, ThrowOnError>
+  ): RequestResult<GetSettingsShellResponses, GetSettingsShellErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetSettingsShellResponses,
+      GetSettingsShellErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/shell",
+      ...options,
+    });
+  }
+
+  /**
+   * Update the operator shell settings section
+   */
+  public updateSettingsShell<ThrowOnError extends boolean = true>(
+    options: Options<UpdateSettingsShellData, ThrowOnError>
+  ): RequestResult<UpdateSettingsShellResponses, UpdateSettingsShellErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).patch<
+      UpdateSettingsShellResponses,
+      UpdateSettingsShellErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/shell",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Read the skills settings section
+   */
+  public getSettingsSkills<ThrowOnError extends boolean = true>(
+    options?: Options<GetSettingsSkillsData, ThrowOnError>
+  ): RequestResult<GetSettingsSkillsResponses, GetSettingsSkillsErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetSettingsSkillsResponses,
+      GetSettingsSkillsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/skills",
+      ...options,
+    });
+  }
+
+  /**
+   * Update the skills settings section
+   */
+  public updateSettingsSkills<ThrowOnError extends boolean = true>(
+    options: Options<UpdateSettingsSkillsData, ThrowOnError>
+  ): RequestResult<
+    UpdateSettingsSkillsResponses,
+    UpdateSettingsSkillsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).patch<
+      UpdateSettingsSkillsResponses,
+      UpdateSettingsSkillsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/skills",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Read the current CompozyOS software update status
+   */
+  public getSettingsUpdate<ThrowOnError extends boolean = true>(
+    options?: Options<GetSettingsUpdateData, ThrowOnError>
+  ): RequestResult<GetSettingsUpdateResponses, GetSettingsUpdateErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetSettingsUpdateResponses,
+      GetSettingsUpdateErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/update",
+      ...options,
+    });
+  }
+
+  /**
+   * Durably acquire an asynchronous software update operation
+   */
+  public applySettingsUpdate<ThrowOnError extends boolean = true>(
+    options: Options<ApplySettingsUpdateData, ThrowOnError>
+  ): RequestResult<ApplySettingsUpdateResponses, ApplySettingsUpdateErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      ApplySettingsUpdateResponses,
+      ApplySettingsUpdateErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/update/apply",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Cancel and archive a dormant software update operation
+   */
+  public cancelSettingsUpdate<ThrowOnError extends boolean = true>(
+    options?: Options<CancelSettingsUpdateData, ThrowOnError>
+  ): RequestResult<
+    CancelSettingsUpdateResponses,
+    CancelSettingsUpdateErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).post<
+      CancelSettingsUpdateResponses,
+      CancelSettingsUpdateErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/update/cancel",
+      ...options,
+    });
+  }
+
+  /**
+   * Refresh update discovery, limited to one upstream check per minute
+   */
+  public checkSettingsUpdate<ThrowOnError extends boolean = true>(
+    options?: Options<CheckSettingsUpdateData, ThrowOnError>
+  ): RequestResult<CheckSettingsUpdateResponses, CheckSettingsUpdateErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).post<
+      CheckSettingsUpdateResponses,
+      CheckSettingsUpdateErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/update/check",
+      ...options,
+    });
+  }
+
+  /**
+   * Read the window-manager settings section
+   */
+  public getSettingsWindowManager<ThrowOnError extends boolean = true>(
+    options?: Options<GetSettingsWindowManagerData, ThrowOnError>
+  ): RequestResult<
+    GetSettingsWindowManagerResponses,
+    GetSettingsWindowManagerErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      GetSettingsWindowManagerResponses,
+      GetSettingsWindowManagerErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/window-manager",
+      ...options,
+    });
+  }
+
+  /**
+   * Update the window-manager settings section
+   */
+  public updateSettingsWindowManager<ThrowOnError extends boolean = true>(
+    options: Options<UpdateSettingsWindowManagerData, ThrowOnError>
+  ): RequestResult<
+    UpdateSettingsWindowManagerResponses,
+    UpdateSettingsWindowManagerErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).patch<
+      UpdateSettingsWindowManagerResponses,
+      UpdateSettingsWindowManagerErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/window-manager",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+}
+
 export class extensions extends HeyApiClient {
   /**
    * List installed extensions
@@ -11954,1499 +13573,6 @@ export class marketplace extends HeyApiClient {
   }
 }
 
-export class settings extends HeyApiClient {
-  /**
-   * Complete a loopback MCP OAuth browser redirect
-   */
-  public completeMCPAuthCallback<ThrowOnError extends boolean = true>(
-    options: Options<CompleteMCPAuthCallbackData, ThrowOnError>
-  ): RequestResult<
-    CompleteMCPAuthCallbackResponses,
-    CompleteMCPAuthCallbackErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).get<
-      CompleteMCPAuthCallbackResponses,
-      CompleteMCPAuthCallbackErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/mcp/oauth/callback",
-      ...options,
-    });
-  }
-
-  /**
-   * Trigger a daemon restart using the persisted relaunch helper flow
-   */
-  public triggerSettingsRestart<ThrowOnError extends boolean = true>(
-    options?: Options<TriggerSettingsRestartData, ThrowOnError>
-  ): RequestResult<
-    TriggerSettingsRestartResponses,
-    TriggerSettingsRestartErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options?.client ?? this.client).post<
-      TriggerSettingsRestartResponses,
-      TriggerSettingsRestartErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/actions/restart",
-      ...options,
-    });
-  }
-
-  /**
-   * Get the persisted status for one daemon restart operation
-   */
-  public getSettingsRestartStatus<ThrowOnError extends boolean = true>(
-    options: Options<GetSettingsRestartStatusData, ThrowOnError>
-  ): RequestResult<
-    GetSettingsRestartStatusResponses,
-    GetSettingsRestartStatusErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).get<
-      GetSettingsRestartStatusResponses,
-      GetSettingsRestartStatusErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/actions/restart/{operation_id}",
-      ...options,
-    });
-  }
-
-  /**
-   * Read the always-on settings
-   */
-  public getSettingsAlwaysOn<ThrowOnError extends boolean = true>(
-    options?: Options<GetSettingsAlwaysOnData, ThrowOnError>
-  ): RequestResult<GetSettingsAlwaysOnResponses, GetSettingsAlwaysOnErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      GetSettingsAlwaysOnResponses,
-      GetSettingsAlwaysOnErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/always-on",
-      ...options,
-    });
-  }
-
-  /**
-   * Update the always-on settings
-   */
-  public updateSettingsAlwaysOn<ThrowOnError extends boolean = true>(
-    options: Options<UpdateSettingsAlwaysOnData, ThrowOnError>
-  ): RequestResult<
-    UpdateSettingsAlwaysOnResponses,
-    UpdateSettingsAlwaysOnErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).patch<
-      UpdateSettingsAlwaysOnResponses,
-      UpdateSettingsAlwaysOnErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/always-on",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * List config apply records for desired and active generation reconciliation
-   */
-  public listSettingsApplyRecords<ThrowOnError extends boolean = true>(
-    options?: Options<ListSettingsApplyRecordsData, ThrowOnError>
-  ): RequestResult<
-    ListSettingsApplyRecordsResponses,
-    ListSettingsApplyRecordsErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options?.client ?? this.client).get<
-      ListSettingsApplyRecordsResponses,
-      ListSettingsApplyRecordsErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/apply",
-      ...options,
-    });
-  }
-
-  /**
-   * Read the operator attention settings section
-   */
-  public getSettingsAttention<ThrowOnError extends boolean = true>(
-    options?: Options<GetSettingsAttentionData, ThrowOnError>
-  ): RequestResult<
-    GetSettingsAttentionResponses,
-    GetSettingsAttentionErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options?.client ?? this.client).get<
-      GetSettingsAttentionResponses,
-      GetSettingsAttentionErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/attention",
-      ...options,
-    });
-  }
-
-  /**
-   * Update the operator attention settings section
-   */
-  public updateSettingsAttention<ThrowOnError extends boolean = true>(
-    options: Options<UpdateSettingsAttentionData, ThrowOnError>
-  ): RequestResult<
-    UpdateSettingsAttentionResponses,
-    UpdateSettingsAttentionErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).patch<
-      UpdateSettingsAttentionResponses,
-      UpdateSettingsAttentionErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/attention",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Read the automation settings section
-   */
-  public getSettingsAutomation<ThrowOnError extends boolean = true>(
-    options?: Options<GetSettingsAutomationData, ThrowOnError>
-  ): RequestResult<
-    GetSettingsAutomationResponses,
-    GetSettingsAutomationErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options?.client ?? this.client).get<
-      GetSettingsAutomationResponses,
-      GetSettingsAutomationErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/automation",
-      ...options,
-    });
-  }
-
-  /**
-   * Update the automation settings section
-   */
-  public updateSettingsAutomation<ThrowOnError extends boolean = true>(
-    options: Options<UpdateSettingsAutomationData, ThrowOnError>
-  ): RequestResult<
-    UpdateSettingsAutomationResponses,
-    UpdateSettingsAutomationErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).patch<
-      UpdateSettingsAutomationResponses,
-      UpdateSettingsAutomationErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/automation",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Read command-palette settings
-   */
-  public getSettingsCmdPalette<ThrowOnError extends boolean = true>(
-    options?: Options<GetSettingsCmdPaletteData, ThrowOnError>
-  ): RequestResult<
-    GetSettingsCmdPaletteResponses,
-    GetSettingsCmdPaletteErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options?.client ?? this.client).get<
-      GetSettingsCmdPaletteResponses,
-      GetSettingsCmdPaletteErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/cmd-palette",
-      ...options,
-    });
-  }
-
-  /**
-   * Update command-palette settings
-   */
-  public updateSettingsCmdPalette<ThrowOnError extends boolean = true>(
-    options: Options<UpdateSettingsCmdPaletteData, ThrowOnError>
-  ): RequestResult<
-    UpdateSettingsCmdPaletteResponses,
-    UpdateSettingsCmdPaletteErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).patch<
-      UpdateSettingsCmdPaletteResponses,
-      UpdateSettingsCmdPaletteErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/cmd-palette",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Read the general settings section
-   */
-  public getSettingsGeneral<ThrowOnError extends boolean = true>(
-    options?: Options<GetSettingsGeneralData, ThrowOnError>
-  ): RequestResult<GetSettingsGeneralResponses, GetSettingsGeneralErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      GetSettingsGeneralResponses,
-      GetSettingsGeneralErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/general",
-      ...options,
-    });
-  }
-
-  /**
-   * Update the general settings section
-   */
-  public updateSettingsGeneral<ThrowOnError extends boolean = true>(
-    options: Options<UpdateSettingsGeneralData, ThrowOnError>
-  ): RequestResult<
-    UpdateSettingsGeneralResponses,
-    UpdateSettingsGeneralErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).patch<
-      UpdateSettingsGeneralResponses,
-      UpdateSettingsGeneralErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/general",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * List settings-backed hook declarations
-   */
-  public listSettingsHooks<ThrowOnError extends boolean = true>(
-    options?: Options<ListSettingsHooksData, ThrowOnError>
-  ): RequestResult<ListSettingsHooksResponses, ListSettingsHooksErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      ListSettingsHooksResponses,
-      ListSettingsHooksErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/hooks",
-      ...options,
-    });
-  }
-
-  /**
-   * Read the hooks and extensions settings section
-   */
-  public getSettingsHooksExtensions<ThrowOnError extends boolean = true>(
-    options?: Options<GetSettingsHooksExtensionsData, ThrowOnError>
-  ): RequestResult<
-    GetSettingsHooksExtensionsResponses,
-    GetSettingsHooksExtensionsErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options?.client ?? this.client).get<
-      GetSettingsHooksExtensionsResponses,
-      GetSettingsHooksExtensionsErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/hooks-extensions",
-      ...options,
-    });
-  }
-
-  /**
-   * Update the hooks and extensions settings section
-   */
-  public updateSettingsHooksExtensions<ThrowOnError extends boolean = true>(
-    options: Options<UpdateSettingsHooksExtensionsData, ThrowOnError>
-  ): RequestResult<
-    UpdateSettingsHooksExtensionsResponses,
-    UpdateSettingsHooksExtensionsErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).patch<
-      UpdateSettingsHooksExtensionsResponses,
-      UpdateSettingsHooksExtensionsErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/hooks-extensions",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Delete one settings-backed hook declaration
-   */
-  public deleteSettingsHook<ThrowOnError extends boolean = true>(
-    options: Options<DeleteSettingsHookData, ThrowOnError>
-  ): RequestResult<DeleteSettingsHookResponses, DeleteSettingsHookErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).delete<
-      DeleteSettingsHookResponses,
-      DeleteSettingsHookErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/hooks/{name}",
-      ...options,
-    });
-  }
-
-  /**
-   * Create or replace one settings-backed hook declaration
-   */
-  public putSettingsHook<ThrowOnError extends boolean = true>(
-    options: Options<PutSettingsHookData, ThrowOnError>
-  ): RequestResult<PutSettingsHookResponses, PutSettingsHookErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).put<
-      PutSettingsHookResponses,
-      PutSettingsHookErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/hooks/{name}",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Read global marketplace catalog settings
-   */
-  public getSettingsMarketplace<ThrowOnError extends boolean = true>(
-    options?: Options<GetSettingsMarketplaceData, ThrowOnError>
-  ): RequestResult<
-    GetSettingsMarketplaceResponses,
-    GetSettingsMarketplaceErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options?.client ?? this.client).get<
-      GetSettingsMarketplaceResponses,
-      GetSettingsMarketplaceErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/marketplace",
-      ...options,
-    });
-  }
-
-  /**
-   * Apply global marketplace catalog URL, TTL, and timeout
-   */
-  public updateSettingsMarketplace<ThrowOnError extends boolean = true>(
-    options: Options<UpdateSettingsMarketplaceData, ThrowOnError>
-  ): RequestResult<
-    UpdateSettingsMarketplaceResponses,
-    UpdateSettingsMarketplaceErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).patch<
-      UpdateSettingsMarketplaceResponses,
-      UpdateSettingsMarketplaceErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/marketplace",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * List manual and extension-owned MCP servers
-   */
-  public listSettingsMCPServers<ThrowOnError extends boolean = true>(
-    options?: Options<ListSettingsMCPServersData, ThrowOnError>
-  ): RequestResult<
-    ListSettingsMCPServersResponses,
-    ListSettingsMCPServersErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options?.client ?? this.client).get<
-      ListSettingsMCPServersResponses,
-      ListSettingsMCPServersErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/mcp-servers",
-      ...options,
-    });
-  }
-
-  /**
-   * Delete a manual MCP server or reset its extension override
-   */
-  public deleteSettingsMCPServer<ThrowOnError extends boolean = true>(
-    options: Options<DeleteSettingsMCPServerData, ThrowOnError>
-  ): RequestResult<
-    DeleteSettingsMCPServerResponses,
-    DeleteSettingsMCPServerErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).delete<
-      DeleteSettingsMCPServerResponses,
-      DeleteSettingsMCPServerErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/mcp-servers/{name}",
-      ...options,
-    });
-  }
-
-  /**
-   * Get one owner-qualified MCP server
-   */
-  public getSettingsMCPServer<ThrowOnError extends boolean = true>(
-    options: Options<GetSettingsMCPServerData, ThrowOnError>
-  ): RequestResult<
-    GetSettingsMCPServerResponses,
-    GetSettingsMCPServerErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).get<
-      GetSettingsMCPServerResponses,
-      GetSettingsMCPServerErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/mcp-servers/{name}",
-      ...options,
-    });
-  }
-
-  /**
-   * Replace a manual MCP server or its extension override
-   */
-  public putSettingsMCPServer<ThrowOnError extends boolean = true>(
-    options: Options<PutSettingsMCPServerData, ThrowOnError>
-  ): RequestResult<
-    PutSettingsMCPServerResponses,
-    PutSettingsMCPServerErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).put<
-      PutSettingsMCPServerResponses,
-      PutSettingsMCPServerErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/mcp-servers/{name}",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Revoke workspace MCP consent
-   */
-  public deleteSettingsMCPApproval<ThrowOnError extends boolean = true>(
-    options: Options<DeleteSettingsMCPApprovalData, ThrowOnError>
-  ): RequestResult<
-    DeleteSettingsMCPApprovalResponses,
-    DeleteSettingsMCPApprovalErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).delete<
-      DeleteSettingsMCPApprovalResponses,
-      DeleteSettingsMCPApprovalErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/mcp-servers/{name}/approval",
-      ...options,
-    });
-  }
-
-  /**
-   * Approve an exact workspace MCP definition
-   */
-  public putSettingsMCPApproval<ThrowOnError extends boolean = true>(
-    options: Options<PutSettingsMCPApprovalData, ThrowOnError>
-  ): RequestResult<
-    PutSettingsMCPApprovalResponses,
-    PutSettingsMCPApprovalErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).put<
-      PutSettingsMCPApprovalResponses,
-      PutSettingsMCPApprovalErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/mcp-servers/{name}/approval",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Begin daemon-mediated OAuth for one MCP server
-   */
-  public beginSettingsMCPAuth<ThrowOnError extends boolean = true>(
-    options: Options<BeginSettingsMCPAuthData, ThrowOnError>
-  ): RequestResult<
-    BeginSettingsMCPAuthResponses,
-    BeginSettingsMCPAuthErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).post<
-      BeginSettingsMCPAuthResponses,
-      BeginSettingsMCPAuthErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/mcp-servers/{name}/auth/begin",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Complete daemon-mediated OAuth for one MCP server
-   */
-  public exchangeSettingsMCPAuth<ThrowOnError extends boolean = true>(
-    options: Options<ExchangeSettingsMCPAuthData, ThrowOnError>
-  ): RequestResult<
-    ExchangeSettingsMCPAuthResponses,
-    ExchangeSettingsMCPAuthErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).post<
-      ExchangeSettingsMCPAuthResponses,
-      ExchangeSettingsMCPAuthErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/mcp-servers/{name}/auth/exchange",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Log out one scoped MCP server
-   */
-  public logoutSettingsMCPAuth<ThrowOnError extends boolean = true>(
-    options: Options<LogoutSettingsMCPAuthData, ThrowOnError>
-  ): RequestResult<
-    LogoutSettingsMCPAuthResponses,
-    LogoutSettingsMCPAuthErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).post<
-      LogoutSettingsMCPAuthResponses,
-      LogoutSettingsMCPAuthErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/mcp-servers/{name}/auth/logout",
-      ...options,
-    });
-  }
-
-  /**
-   * Get redacted daemon-mediated OAuth state for one MCP server
-   */
-  public getSettingsMCPAuthStatus<ThrowOnError extends boolean = true>(
-    options: Options<GetSettingsMCPAuthStatusData, ThrowOnError>
-  ): RequestResult<
-    GetSettingsMCPAuthStatusResponses,
-    GetSettingsMCPAuthStatusErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).get<
-      GetSettingsMCPAuthStatusResponses,
-      GetSettingsMCPAuthStatusErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/mcp-servers/{name}/auth/status",
-      ...options,
-    });
-  }
-
-  /**
-   * Retry one scoped MCP server runtime probe
-   */
-  public checkSettingsMCPServer<ThrowOnError extends boolean = true>(
-    options: Options<CheckSettingsMCPServerData, ThrowOnError>
-  ): RequestResult<
-    CheckSettingsMCPServerResponses,
-    CheckSettingsMCPServerErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).post<
-      CheckSettingsMCPServerResponses,
-      CheckSettingsMCPServerErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/mcp-servers/{name}/check",
-      ...options,
-    });
-  }
-
-  /**
-   * Turn one scoped MCP server on or off
-   */
-  public setSettingsMCPServerEnabled<ThrowOnError extends boolean = true>(
-    options: Options<SetSettingsMCPServerEnabledData, ThrowOnError>
-  ): RequestResult<
-    SetSettingsMCPServerEnabledResponses,
-    SetSettingsMCPServerEnabledErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).put<
-      SetSettingsMCPServerEnabledResponses,
-      SetSettingsMCPServerEnabledErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/mcp-servers/{name}/enabled",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Read the observability settings section
-   */
-  public getSettingsObservability<ThrowOnError extends boolean = true>(
-    options?: Options<GetSettingsObservabilityData, ThrowOnError>
-  ): RequestResult<
-    GetSettingsObservabilityResponses,
-    GetSettingsObservabilityErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options?.client ?? this.client).get<
-      GetSettingsObservabilityResponses,
-      GetSettingsObservabilityErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/observability",
-      ...options,
-    });
-  }
-
-  /**
-   * Update the observability settings section
-   */
-  public updateSettingsObservability<ThrowOnError extends boolean = true>(
-    options: Options<UpdateSettingsObservabilityData, ThrowOnError>
-  ): RequestResult<
-    UpdateSettingsObservabilityResponses,
-    UpdateSettingsObservabilityErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).patch<
-      UpdateSettingsObservabilityResponses,
-      UpdateSettingsObservabilityErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/observability",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Read profile-layerable persona defaults
-   */
-  public getSettingsPersona<ThrowOnError extends boolean = true>(
-    options?: Options<GetSettingsPersonaData, ThrowOnError>
-  ): RequestResult<GetSettingsPersonaResponses, GetSettingsPersonaErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      GetSettingsPersonaResponses,
-      GetSettingsPersonaErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/persona",
-      ...options,
-    });
-  }
-
-  /**
-   * Update profile-layerable persona defaults
-   */
-  public updateSettingsPersona<ThrowOnError extends boolean = true>(
-    options: Options<UpdateSettingsPersonaData, ThrowOnError>
-  ): RequestResult<
-    UpdateSettingsPersonaResponses,
-    UpdateSettingsPersonaErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).patch<
-      UpdateSettingsPersonaResponses,
-      UpdateSettingsPersonaErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/persona",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * List project declarations and their approval states
-   */
-  public listProjectDeclarations<ThrowOnError extends boolean = true>(
-    options: Options<ListProjectDeclarationsData, ThrowOnError>
-  ): RequestResult<
-    ListProjectDeclarationsResponses,
-    ListProjectDeclarationsErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).get<
-      ListProjectDeclarationsResponses,
-      ListProjectDeclarationsErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/project-declarations",
-      ...options,
-    });
-  }
-
-  /**
-   * Revoke approval for a project declaration
-   */
-  public revokeProjectDeclaration<ThrowOnError extends boolean = true>(
-    options: Options<RevokeProjectDeclarationData, ThrowOnError>
-  ): RequestResult<
-    RevokeProjectDeclarationResponses,
-    RevokeProjectDeclarationErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).delete<
-      RevokeProjectDeclarationResponses,
-      RevokeProjectDeclarationErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/project-declarations/{id}/approval",
-      ...options,
-    });
-  }
-
-  /**
-   * Approve the reviewed version of a project declaration
-   */
-  public approveProjectDeclaration<ThrowOnError extends boolean = true>(
-    options: Options<ApproveProjectDeclarationData, ThrowOnError>
-  ): RequestResult<
-    ApproveProjectDeclarationResponses,
-    ApproveProjectDeclarationErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).put<
-      ApproveProjectDeclarationResponses,
-      ApproveProjectDeclarationErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/project-declarations/{id}/approval",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Read the managed ACP adapter settings section
-   */
-  public getSettingsProviderAdapters<ThrowOnError extends boolean = true>(
-    options?: Options<GetSettingsProviderAdaptersData, ThrowOnError>
-  ): RequestResult<
-    GetSettingsProviderAdaptersResponses,
-    GetSettingsProviderAdaptersErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options?.client ?? this.client).get<
-      GetSettingsProviderAdaptersResponses,
-      GetSettingsProviderAdaptersErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/provider-adapters",
-      ...options,
-    });
-  }
-
-  /**
-   * Update the managed ACP adapter settings section
-   */
-  public updateSettingsProviderAdapters<ThrowOnError extends boolean = true>(
-    options: Options<UpdateSettingsProviderAdaptersData, ThrowOnError>
-  ): RequestResult<
-    UpdateSettingsProviderAdaptersResponses,
-    UpdateSettingsProviderAdaptersErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).patch<
-      UpdateSettingsProviderAdaptersResponses,
-      UpdateSettingsProviderAdaptersErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/provider-adapters",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Read the provider usage settings section
-   */
-  public getSettingsProviderUsage<ThrowOnError extends boolean = true>(
-    options?: Options<GetSettingsProviderUsageData, ThrowOnError>
-  ): RequestResult<
-    GetSettingsProviderUsageResponses,
-    GetSettingsProviderUsageErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options?.client ?? this.client).get<
-      GetSettingsProviderUsageResponses,
-      GetSettingsProviderUsageErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/provider-usage",
-      ...options,
-    });
-  }
-
-  /**
-   * Update the provider usage settings section
-   */
-  public updateSettingsProviderUsage<ThrowOnError extends boolean = true>(
-    options: Options<UpdateSettingsProviderUsageData, ThrowOnError>
-  ): RequestResult<
-    UpdateSettingsProviderUsageResponses,
-    UpdateSettingsProviderUsageErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).patch<
-      UpdateSettingsProviderUsageResponses,
-      UpdateSettingsProviderUsageErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/provider-usage",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * List settings-backed providers
-   */
-  public listSettingsProviders<ThrowOnError extends boolean = true>(
-    options?: Options<ListSettingsProvidersData, ThrowOnError>
-  ): RequestResult<
-    ListSettingsProvidersResponses,
-    ListSettingsProvidersErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options?.client ?? this.client).get<
-      ListSettingsProvidersResponses,
-      ListSettingsProvidersErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/providers",
-      ...options,
-    });
-  }
-
-  /**
-   * Delete one settings-backed provider overlay
-   */
-  public deleteSettingsProvider<ThrowOnError extends boolean = true>(
-    options: Options<DeleteSettingsProviderData, ThrowOnError>
-  ): RequestResult<
-    DeleteSettingsProviderResponses,
-    DeleteSettingsProviderErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).delete<
-      DeleteSettingsProviderResponses,
-      DeleteSettingsProviderErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/providers/{name}",
-      ...options,
-    });
-  }
-
-  /**
-   * Read one settings-backed provider
-   */
-  public getSettingsProvider<ThrowOnError extends boolean = true>(
-    options: Options<GetSettingsProviderData, ThrowOnError>
-  ): RequestResult<GetSettingsProviderResponses, GetSettingsProviderErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).get<
-      GetSettingsProviderResponses,
-      GetSettingsProviderErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/providers/{name}",
-      ...options,
-    });
-  }
-
-  /**
-   * Create or replace one settings-backed provider overlay
-   */
-  public putSettingsProvider<ThrowOnError extends boolean = true>(
-    options: Options<PutSettingsProviderData, ThrowOnError>
-  ): RequestResult<PutSettingsProviderResponses, PutSettingsProviderErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).put<
-      PutSettingsProviderResponses,
-      PutSettingsProviderErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/providers/{name}",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Enable or disable one provider
-   */
-  public setSettingsProviderEnabled<ThrowOnError extends boolean = true>(
-    options: Options<SetSettingsProviderEnabledData, ThrowOnError>
-  ): RequestResult<
-    SetSettingsProviderEnabledResponses,
-    SetSettingsProviderEnabledErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).patch<
-      SetSettingsProviderEnabledResponses,
-      SetSettingsProviderEnabledErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/providers/{name}/enabled",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Reconcile config.toml with the daemon active generation
-   */
-  public reloadSettings<ThrowOnError extends boolean = true>(
-    options?: Options<ReloadSettingsData, ThrowOnError>
-  ): RequestResult<ReloadSettingsResponses, ReloadSettingsErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).post<
-      ReloadSettingsResponses,
-      ReloadSettingsErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/reload",
-      ...options,
-    });
-  }
-
-  /**
-   * Read the background-role routing settings section
-   */
-  public getSettingsRoles<ThrowOnError extends boolean = true>(
-    options?: Options<GetSettingsRolesData, ThrowOnError>
-  ): RequestResult<GetSettingsRolesResponses, GetSettingsRolesErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      GetSettingsRolesResponses,
-      GetSettingsRolesErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/roles",
-      ...options,
-    });
-  }
-
-  /**
-   * Update the background-role routing settings section
-   */
-  public updateSettingsRoles<ThrowOnError extends boolean = true>(
-    options: Options<UpdateSettingsRolesData, ThrowOnError>
-  ): RequestResult<UpdateSettingsRolesResponses, UpdateSettingsRolesErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).patch<
-      UpdateSettingsRolesResponses,
-      UpdateSettingsRolesErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/roles",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * List runtime MCP servers from native configuration files
-   */
-  public listRuntimeMCPServers<ThrowOnError extends boolean = true>(
-    options?: Options<ListRuntimeMCPServersData, ThrowOnError>
-  ): RequestResult<
-    ListRuntimeMCPServersResponses,
-    ListRuntimeMCPServersErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options?.client ?? this.client).get<
-      ListRuntimeMCPServersResponses,
-      ListRuntimeMCPServersErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/runtime-mcp-servers",
-      ...options,
-    });
-  }
-
-  /**
-   * Copy a runtime MCP server into CompozyOS
-   */
-  public importRuntimeMCPServer<ThrowOnError extends boolean = true>(
-    options: Options<ImportRuntimeMCPServerData, ThrowOnError>
-  ): RequestResult<
-    ImportRuntimeMCPServerResponses,
-    ImportRuntimeMCPServerErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).post<
-      ImportRuntimeMCPServerResponses,
-      ImportRuntimeMCPServerErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/runtime-mcp-servers/{runtime}/{name}/import",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Read the operator shell settings section
-   */
-  public getSettingsShell<ThrowOnError extends boolean = true>(
-    options?: Options<GetSettingsShellData, ThrowOnError>
-  ): RequestResult<GetSettingsShellResponses, GetSettingsShellErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      GetSettingsShellResponses,
-      GetSettingsShellErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/shell",
-      ...options,
-    });
-  }
-
-  /**
-   * Update the operator shell settings section
-   */
-  public updateSettingsShell<ThrowOnError extends boolean = true>(
-    options: Options<UpdateSettingsShellData, ThrowOnError>
-  ): RequestResult<UpdateSettingsShellResponses, UpdateSettingsShellErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).patch<
-      UpdateSettingsShellResponses,
-      UpdateSettingsShellErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/shell",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Read the skills settings section
-   */
-  public getSettingsSkills<ThrowOnError extends boolean = true>(
-    options?: Options<GetSettingsSkillsData, ThrowOnError>
-  ): RequestResult<GetSettingsSkillsResponses, GetSettingsSkillsErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      GetSettingsSkillsResponses,
-      GetSettingsSkillsErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/skills",
-      ...options,
-    });
-  }
-
-  /**
-   * Update the skills settings section
-   */
-  public updateSettingsSkills<ThrowOnError extends boolean = true>(
-    options: Options<UpdateSettingsSkillsData, ThrowOnError>
-  ): RequestResult<
-    UpdateSettingsSkillsResponses,
-    UpdateSettingsSkillsErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).patch<
-      UpdateSettingsSkillsResponses,
-      UpdateSettingsSkillsErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/skills",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Read the current CompozyOS software update status
-   */
-  public getSettingsUpdate<ThrowOnError extends boolean = true>(
-    options?: Options<GetSettingsUpdateData, ThrowOnError>
-  ): RequestResult<GetSettingsUpdateResponses, GetSettingsUpdateErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      GetSettingsUpdateResponses,
-      GetSettingsUpdateErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/update",
-      ...options,
-    });
-  }
-
-  /**
-   * Durably acquire an asynchronous software update operation
-   */
-  public applySettingsUpdate<ThrowOnError extends boolean = true>(
-    options: Options<ApplySettingsUpdateData, ThrowOnError>
-  ): RequestResult<ApplySettingsUpdateResponses, ApplySettingsUpdateErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      ApplySettingsUpdateResponses,
-      ApplySettingsUpdateErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/update/apply",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Cancel and archive a dormant software update operation
-   */
-  public cancelSettingsUpdate<ThrowOnError extends boolean = true>(
-    options?: Options<CancelSettingsUpdateData, ThrowOnError>
-  ): RequestResult<
-    CancelSettingsUpdateResponses,
-    CancelSettingsUpdateErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options?.client ?? this.client).post<
-      CancelSettingsUpdateResponses,
-      CancelSettingsUpdateErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/update/cancel",
-      ...options,
-    });
-  }
-
-  /**
-   * Refresh update discovery, limited to one upstream check per minute
-   */
-  public checkSettingsUpdate<ThrowOnError extends boolean = true>(
-    options?: Options<CheckSettingsUpdateData, ThrowOnError>
-  ): RequestResult<CheckSettingsUpdateResponses, CheckSettingsUpdateErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).post<
-      CheckSettingsUpdateResponses,
-      CheckSettingsUpdateErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/update/check",
-      ...options,
-    });
-  }
-
-  /**
-   * Read the window-manager settings section
-   */
-  public getSettingsWindowManager<ThrowOnError extends boolean = true>(
-    options?: Options<GetSettingsWindowManagerData, ThrowOnError>
-  ): RequestResult<
-    GetSettingsWindowManagerResponses,
-    GetSettingsWindowManagerErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options?.client ?? this.client).get<
-      GetSettingsWindowManagerResponses,
-      GetSettingsWindowManagerErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/window-manager",
-      ...options,
-    });
-  }
-
-  /**
-   * Update the window-manager settings section
-   */
-  public updateSettingsWindowManager<ThrowOnError extends boolean = true>(
-    options: Options<UpdateSettingsWindowManagerData, ThrowOnError>
-  ): RequestResult<
-    UpdateSettingsWindowManagerResponses,
-    UpdateSettingsWindowManagerErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).patch<
-      UpdateSettingsWindowManagerResponses,
-      UpdateSettingsWindowManagerErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/settings/window-manager",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-}
-
 export class migrationNotices extends HeyApiClient {
   /**
    * List undismissed upgrade notices on this computer
@@ -14858,6 +14984,33 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/sessions/{session_id}/components/{block_id}/live/{view_session}/events",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Continue a turn that a daemon restart interrupted
+   */
+  public continueInterruptedSession<ThrowOnError extends boolean = true>(
+    options: Options<ContinueInterruptedSessionData, ThrowOnError>
+  ): RequestResult<
+    ContinueInterruptedSessionResponses,
+    ContinueInterruptedSessionErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ContinueInterruptedSessionResponses,
+      ContinueInterruptedSessionErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/continue-interrupted",
       ...options,
       headers: {
         "Content-Type": "application/json",
@@ -20342,6 +20495,11 @@ export class Compozy extends HeyApiClient {
     return (this._credentials ??= new credentials({ client: this.client }));
   }
 
+  private _settings?: settings;
+  get settings(): settings {
+    return (this._settings ??= new settings({ client: this.client }));
+  }
+
   private _extensions?: extensions;
   get extensions(): extensions {
     return (this._extensions ??= new extensions({ client: this.client }));
@@ -20375,11 +20533,6 @@ export class Compozy extends HeyApiClient {
   private _marketplace?: marketplace;
   get marketplace(): marketplace {
     return (this._marketplace ??= new marketplace({ client: this.client }));
-  }
-
-  private _settings?: settings;
-  get settings(): settings {
-    return (this._settings ??= new settings({ client: this.client }));
   }
 
   private _migrationNotices?: migrationNotices;

@@ -98,6 +98,30 @@ func (c *Client) ConnectProviderProxy(ctx context.Context, body ProviderProxyCon
 	return &out, nil
 }
 
+// ContinueInterruptedSessionParams carries the path, query, and header parameters.
+type ContinueInterruptedSessionParams struct {
+	SessionID string  `url:"session_id"`
+	Profile   *string `url:"profile"`
+}
+
+// ContinueInterruptedSession Continue a turn that a daemon restart interrupted
+func (c *Client) ContinueInterruptedSession(ctx context.Context, params ContinueInterruptedSessionParams, body ContinueInterruptedRequest) (*ContinueInterruptedResponse, error) {
+	path := "/api/sessions/{session_id}/continue-interrupted"
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ContinueInterruptedResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ContinueSessionParams carries the path, query, and header parameters.
 type ContinueSessionParams struct {
 	WorkspaceID string  `url:"workspace_id"`
