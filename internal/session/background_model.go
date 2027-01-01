@@ -24,11 +24,15 @@ type BackgroundLaunch struct {
 	ProfileID, WorkspaceID, SpawnRole string
 }
 
+func (launch *BackgroundLaunch) validRole() bool {
+	return launch != nil && (launch.SpawnRole == SpawnRoleActionReview || launch.SpawnRole == SpawnRoleBackground)
+}
+
 // RunBackgroundModel uses the manager's driver without opening a session database or a transcript.
 func (m *Manager) RunBackgroundModel(
 	ctx context.Context, launch *BackgroundLaunch, prompt string,
 ) (raw []byte, terminal acp.AgentEvent, err error) {
-	if launch == nil || launch.SpawnRole != SpawnRoleActionReview && launch.SpawnRole != SpawnRoleBackground {
+	if !launch.validRole() {
 		return nil, terminal, errors.New("session: invalid background role")
 	}
 	id, err := m.createSessionID("")

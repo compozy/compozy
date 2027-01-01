@@ -467,14 +467,14 @@ func TestDeliveryChecks(t *testing.T) {
 	// UT-005
 	t.Run("Should bound findings and keep only observed tools and statuses", func(t *testing.T) {
 		t.Parallel()
-		c := deliveryChecks{DeliveryCheckOptions: DeliveryCheckOptions{
+		c := deliveryChecks{
 			Timeout: func() time.Duration { return time.Minute },
 			Runner: deliveryRunner(func(context.Context, backgroundmodel.Request) (backgroundmodel.Response, error) {
 				return backgroundmodel.Response{JSON: []byte(`{"state":"waiting","missing":"Test token=gap-secret ` +
 					strings.Repeat("á", 400) + `","next_action":"Run token=next-secret ` + strings.Repeat("á", 200) +
 					`","evidence":[0,2,-1,1,100]}`)}, nil
 			}),
-		}}
+		}
 		got := c.judge(t.Context(), "instance", deliveryEvidence{Steps: []deliveryStep{
 			{ID: 1, Tool: "edit", Status: "ok", Result: "private"},
 			{ID: 2, Tool: "test", Status: "failed", Result: "private"},
