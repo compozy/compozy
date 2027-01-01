@@ -238,7 +238,9 @@ func (d *Daemon) prepareShutdownSessions(ctx context.Context, sessions SessionMa
 		}
 	}
 	if recoverer, ok := sessions.(restartSessionManager); ok {
-		return recoverer.PrepareDaemonShutdown(ctx, restart)
+		captureCtx, cancel := context.WithTimeout(ctx, restartCheckpointBudget)
+		defer cancel()
+		return recoverer.PrepareDaemonShutdown(captureCtx, restart)
 	}
 	return nil
 }

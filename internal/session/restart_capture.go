@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 
 	"github.com/compozy/compozy/internal/store"
 )
@@ -12,47 +13,37 @@ import (
 // Agent exits finalized from here on take the daemon's shutdown classification.
 func (m *Manager) PrepareDaemonShutdown(ctx context.Context, restart bool) error {
 	m.markDaemonShutdown(restart)
-	var errs []error
-	infos, err := m.ListAll(ctx)
-	if err != nil {
-		return err
-	}
-	for _, info := range infos {
-		active, ok := m.Get(info.ID)
-		if ok && active.IsPrompting() && active.promptCancellationRequested(active.CurrentTurnID()) {
-			// The user already canceled this turn; it is not interrupted work to continue.
-			m.skipDaemonShutdownResume(ctx, active, active.CurrentTurnID())
-			continue
-		}
-		if !ok || !active.IsPrompting() {
-			if !restart && info.StopReason == store.StopShutdown {
-				errs = append(errs, m.cancelPendingRestart(ctx, info.ID))
+	active := m.activeSessions()
+	errs := make([]error, len(active))
+	var workers sync.WaitGroup
+	jobs := make(chan int)
+	for range min(len(active), restartResumeConcurrency) {
+		workers.Go(func() {
+			for index := range jobs {
+				session := active[index]
+				if !session.IsPrompting() || ctx.Err() != nil {
+					continue
+				}
+				turnID := session.CurrentTurnID()
+				if !session.promptCancellationRequested(turnID) {
+					meta := session.Meta()
+					errs[index] = m.captureRestartInterruption(ctx, &meta, daemonShutdownCaptureReason(restart))
+				}
+				if session.promptCancellationRequested(turnID) {
+					m.skipDaemonShutdownResume(ctx, session, turnID)
+				}
 			}
-			continue
-		}
-		meta := active.Meta()
-		turnID := active.CurrentTurnID()
-		if err := m.captureRestartInterruption(ctx, &meta, daemonShutdownCaptureReason(restart)); err != nil {
-			errs = append(errs, err)
-		}
-		if active.promptCancellationRequested(turnID) {
-			m.skipDaemonShutdownResume(ctx, active, turnID)
-		}
+		})
 	}
-	return errors.Join(errs...)
-}
-
-func (m *Manager) cancelPendingRestart(ctx context.Context, id string) error {
-	meta, err := m.readMetaWithContext(ctx, id)
-	if err != nil {
-		return err
+	for index := range active {
+		if ctx.Err() != nil {
+			break
+		}
+		jobs <- index
 	}
-	checkpoint, pending, err := m.pendingRestartCheckpoint(ctx, &meta)
-	if err != nil || !pending {
-		return err
-	}
-	checkpoint.Reason = "daemon_stopped_by_user"
-	return m.appendRestartEvent(ctx, &meta, restartSkippedEvent, checkpoint, "Stopped by user.")
+	close(jobs)
+	workers.Wait()
+	return errors.Join(append(errs, ctx.Err())...)
 }
 
 // CaptureRestartInterruptions runs before pending-interaction expiration and history repair. A session
@@ -78,7 +69,13 @@ func (m *Manager) captureStoppedSession(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	return m.captureRestartInterruption(ctx, &meta, "")
+	if err := m.captureRestartInterruption(ctx, &meta, ""); err != nil {
+		return err
+	}
+	if !restartResumeOwns(normalizeSessionType(Type(meta.SessionType)), meta.Lineage) {
+		return nil
+	}
+	return m.reserveRestartInput(ctx, &meta)
 }
 
 func (m *Manager) captureRestartInterruption(ctx context.Context, meta *store.SessionMeta, reason string) error {
@@ -104,7 +101,7 @@ func (m *Manager) captureRestartInterruption(ctx context.Context, meta *store.Se
 	if quotaOwned {
 		return nil
 	}
-	terminal, err := m.restartTurnTerminal(ctx, meta.ID, checkpoint.TurnID)
+	terminal, err := m.restartTurnTerminal(ctx, meta, checkpoint.TurnID)
 	if err != nil || terminal {
 		return err
 	}

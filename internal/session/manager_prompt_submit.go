@@ -446,6 +446,13 @@ func (m *Manager) prepareReservedPromptInput(
 	if err := m.validateSpawnWake(ctx, session.ID, req.meta.Synthetic); err != nil {
 		return "", reserved, err
 	}
+	if req.delivery == PromptDeliveryNormal {
+		notice, err := m.restartNotice(ctx, session.ID)
+		if err != nil {
+			return "", reserved, err
+		}
+		input.message = notice + input.message
+	}
 	if err := m.recordRestartBoundary(session, *req); err != nil {
 		return "", reserved, err
 	}

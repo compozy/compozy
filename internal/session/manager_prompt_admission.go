@@ -141,7 +141,8 @@ func (m *Manager) admitTargetPrompt(
 	ctx context.Context, target *promptAdmissionTarget, preparation sendPromptPreparation,
 	admissionReq store.SessionPromptAdmissionRequest, parked, queuedInstance bool,
 ) (SendPromptResult, error) {
-	queueOnly := parked || queuedInstance
+	_, held := m.restartInputsHeld.Load(preparation.request.target)
+	queueOnly := parked || queuedInstance || held
 	if queueOnly {
 		// The fingerprint keeps the requested mode so a retry matches across a
 		// park or a return; only delivery becomes a queued input.
@@ -175,7 +176,7 @@ func (m *Manager) admitTargetPrompt(
 	if err := m.preparePromptAdmissionDelivery(ctx, target, &preparation.request, &admissionReq, found); err != nil {
 		return SendPromptResult{}, err
 	}
-	if parked || (queuedInstance && target.session == nil) {
+	if parked || held || (queuedInstance && target.session == nil) {
 		return m.enqueueAdmittedOfflinePrompt(
 			ctx,
 			preparation.request.target,
