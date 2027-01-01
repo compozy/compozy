@@ -5288,10 +5288,10 @@ func checkRestartUpgradeFence(t *testing.T, ctx context.Context, db *GlobalDB) {
 		t.Fatal(err)
 	}
 	update := store.InterruptionUpdate{
+		SessionID:   "daemon",
 		UncheckedID: rows[0].ID, SessionState: "stopped", StopReason: store.StopUserCanceled,
 		StopActor: "daemon", StopDetail: "daemon stopped by user",
 	}
-	update.SessionID = "daemon"
 	if err := db.ProjectInterruption(ctx, update); err != nil {
 		t.Fatal(err)
 	}

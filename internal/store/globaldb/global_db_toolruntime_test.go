@@ -444,17 +444,31 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 	active := monitor.Record{
 		Monitor: monitor.Monitor{
 			ID: "mon-aaaaaaaaaaaa", SessionID: "sess-1", Kind: monitor.KindTerminal, Description: "wait for CI",
-			TerminalID: "term-1", Until: monitor.UntilMatch, Pattern: "done", Status: monitor.StatusActive,
+			TerminalID: "term-1", Run: 1, Until: monitor.UntilMatch, Pattern: "done", Status: monitor.StatusActive,
 			CreatedAt: at, DeadlineAt: at.Add(time.Hour),
 		},
 		WorkspaceID: "ws-1", ProfileID: "prof-1", Timeout: time.Hour, OwnerBinding: `{"turn_id":""}`, Version: 1,
 		OwnerCheckFailedAt: new(at.Add(time.Minute)),
 	}
+	t.Run("Should bind a legacy terminal monitor without a run to the first run", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		legacy := active
+		legacy.Monitor.Run = 0
+		if err := db.SaveMonitor(t.Context(), legacy); err != nil {
+			t.Fatal(err)
+		}
+		records, err := db.LoadMonitors(t.Context())
+		if err != nil || len(records) != 1 || !reflect.DeepEqual(records[0], active) {
+			t.Fatalf("legacy monitor = %+v, %v", records, err)
+		}
+	})
 	t.Run("Should keep the remote terminal scope separate from the monitor owner", func(t *testing.T) {
 		t.Parallel()
 		db := openTestGlobalDB(t)
 		watch := active
 		watch.Monitor.ComputerID = "studio"
+		watch.Monitor.Run = 7
 		watch.Monitor.TargetScopes = []monitor.TargetScope{{WorkspaceID: "remote-project", ProfileID: "other-profile"}}
 		if err := db.SaveMonitor(t.Context(), watch); err != nil {
 			t.Fatal(err)

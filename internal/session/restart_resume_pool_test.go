@@ -20,11 +20,13 @@ func TestRestartResumePool(t *testing.T) {
 	t.Parallel()
 	// Recovery owns dispatch order even when input arrives before a provider exists.
 	for _, tc := range []struct {
-		name                                   string
-		interrupted, disabled, stopped, paused bool
+		name                                                                        string
+		interrupted, disabled, stopped, paused, completedDuringDrain, operatorQueue bool
 	}{
 		{name: "Should keep inactive work open to manual input after an explicit stop", interrupted: true, stopped: true},
+		{name: "Should accept a queued operator message after a daemon stop", interrupted: true, stopped: true, operatorQueue: true},
 		{name: "Should admit manual input during a recovery pause", interrupted: true, paused: true},
+		{name: "Should deliver queued input when the captured turn completes during drain", completedDuringDrain: true},
 		{name: "Should reopen a settled shutdown session for queued work without repeating its turn"},
 		{name: "Should continue the interrupted turn before queued input after two shutdowns", interrupted: true},
 		{
@@ -59,6 +61,18 @@ func TestRestartResumePool(t *testing.T) {
 			}
 			if !interruptedTurn {
 				collectEvents(t, stream)
+				if tc.completedDuringDrain {
+					meta := target.Meta()
+					if err := h.manager.appendRestartEvent(
+						ctx,
+						&meta,
+						restartInterruptedEvent,
+						*meta.RestartBoundary,
+						"Interrupted.",
+					); err != nil {
+						t.Fatal(err)
+					}
+				}
 			}
 			if err := h.manager.PrepareDaemonShutdown(ctx, true); err != nil {
 				t.Fatal(err)
@@ -114,7 +128,27 @@ func TestRestartResumePool(t *testing.T) {
 				}
 			}
 			if tc.disabled || tc.stopped || tc.paused {
-				result, err := h.manager.SendPrompt(ctx, target.ID, SendPromptOpts{Message: "manual work"})
+				opts := SendPromptOpts{Message: "manual work"}
+				if tc.operatorQueue {
+					// A message from an agent or one that targets an old turn cannot reopen the session.
+					for _, blocked := range []SendPromptOpts{
+						{Message: "agent work", Caller: PromptCaller{Kind: "agent"}, Mode: BusyInputModeQueue},
+						{Message: "stale work", Caller: PromptCaller{Kind: "human"}, Mode: BusyInputModeQueue, ExpectedTurnID: "old"},
+					} {
+						if _, err := h.manager.SendPrompt(
+							ctx,
+							target.ID,
+							blocked,
+						); !errors.Is(
+							err,
+							ErrSessionNotActive,
+						) {
+							t.Fatalf("explicit queue mode for %+v = %v", blocked.Caller, err)
+						}
+					}
+					opts.Caller, opts.Mode = PromptCaller{Kind: "human"}, BusyInputModeQueue
+				}
+				result, err := h.manager.SendPrompt(ctx, target.ID, opts)
 				if err != nil || result.Events == nil {
 					t.Fatalf("manual input = %+v, %v", result, err)
 				}

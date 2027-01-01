@@ -22,6 +22,14 @@ func (m *Manager) recordCanceledRestart(
 func (m *Manager) pendingRestartCheckpoint(
 	ctx context.Context, meta *store.SessionMeta,
 ) (store.SessionRestartCheckpoint, bool, error) {
+	checkpoint, pending, err := m.unsettledRestartCheckpoint(ctx, meta)
+	return checkpoint, pending && m.bootProcessesCheckpoint(meta, checkpoint), err
+}
+
+// A boot pause defers dispatch. It does not settle the interrupted turn.
+func (m *Manager) unsettledRestartCheckpoint(
+	ctx context.Context, meta *store.SessionMeta,
+) (store.SessionRestartCheckpoint, bool, error) {
 	if restartFilter(ctx).restartSettled(meta.ID) {
 		return store.SessionRestartCheckpoint{}, false, nil
 	}
@@ -33,19 +41,6 @@ func (m *Manager) pendingRestartCheckpoint(
 	checkpoint, err := decodeRestartCheckpoint(rows[0])
 	if err != nil {
 		return store.SessionRestartCheckpoint{}, false, err
-	}
-	// A committed claim belongs to queue recovery, even if the daemon died before dispatch.
-	if repo := m.interruptions(); repo != nil {
-		row, err := repo.SessionInterruption(ctx, meta.ID, interruptionID(meta.ID, checkpoint.TurnID))
-		if err != nil {
-			return checkpoint, false, err
-		}
-		if row != nil {
-			switch row.State {
-			case store.InterruptionClaimed, store.InterruptionContinued, store.InterruptionClosed:
-				return checkpoint, false, nil
-			}
-		}
 	}
 	settled, err := m.restartOutcomeRecorded(ctx, meta.ID, checkpoint.TurnID)
 	if err != nil || settled {
@@ -95,12 +90,27 @@ func (m *Manager) qualifyPendingRestart(
 		}
 		if event.PromptStopReason.Valid() && !restartShutdownTerminal(event) {
 			checkpoint.Reason = restartTurnCompletedReason
+			return checkpoint, false, m.appendRestartEvent(ctx, meta, restartSkippedEvent, checkpoint,
+				"The turn finished before restart recovery.")
 		}
 	}
-	return checkpoint, m.bootProcessesCheckpoint(meta, checkpoint), nil
+	return checkpoint, true, nil
 }
 
 func (m *Manager) restartOutcomeRecorded(ctx context.Context, sessionID, turnID string) (bool, error) {
+	// A committed claim belongs to queue recovery, even if the daemon died before dispatch.
+	if repo := m.interruptions(); repo != nil {
+		row, err := repo.SessionInterruption(ctx, sessionID, interruptionID(sessionID, turnID))
+		if err != nil {
+			return false, err
+		}
+		if row != nil {
+			switch row.State {
+			case store.InterruptionClaimed, store.InterruptionContinued, store.InterruptionClosed:
+				return true, nil
+			}
+		}
+	}
 	for _, eventType := range []string{restartResumedEvent, restartSkippedEvent} {
 		if settled, err := m.restartEventExists(ctx, sessionID, turnID, eventType); err != nil || settled {
 			return settled, err

@@ -4835,6 +4835,28 @@ func TestRequestCompaction(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should refuse an identified compaction during restart without queueing it", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openManagerInputQueueStore(t)
+		h := newHarness(t, WithSessionPromptAdmissionStore(db), WithSessionInputQueueStore(db))
+		registerManagerInputQueueWorkspace(t, db, h)
+		target := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
+		registerManagerInputQueueSession(t, db, h, target)
+		target.replaceAdvertisedCommands([]store.SessionAdvertisedCommand{{Name: "compact"}}, h.manager.now())
+		h.manager.reserveRestartInput(target.ID)
+		defer h.manager.releaseBootReservation(target.ID)
+		_, _, err := h.manager.RequestCompactionWithOpts(ctx, target.ID, CompactionRequestOpts{
+			MessageID: "compact-held", IdempotencyKey: "compact-held",
+		})
+		if !errors.Is(err, ErrPromptInProgress) {
+			t.Fatalf("compaction error = %v, want busy", err)
+		}
+		if rows, err := db.ListPendingSessionInputs(ctx, target.ID); err != nil || len(rows) != 0 {
+			t.Fatalf("pending input = %+v, %v", rows, err)
+		}
+	})
 	t.Run("Should refuse a mutated maintenance command before dispatch", func(t *testing.T) {
 		t.Parallel()
 		var hookCalls atomic.Int32

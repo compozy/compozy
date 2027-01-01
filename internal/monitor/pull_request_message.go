@@ -103,7 +103,10 @@ func reviewLines(changes *PullRequestChanges, add func(string, ...any)) {
 		add("review counts are partial: the forge reported more than one read returns")
 	}
 	if changes.ReviewsDown {
-		add("reviews have been unreadable for 15 minutes; this monitor stays armed and will report them when it can")
+		add("reviews have been unreadable for 15 minutes")
+		if !changes.TimedOut && !changes.FireCapHit && changes.Terminal == "" {
+			add("this monitor stays armed and will report reviews when it can")
+		}
 	}
 }
 

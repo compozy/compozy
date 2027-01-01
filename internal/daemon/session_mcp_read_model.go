@@ -11,7 +11,6 @@ import (
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
-	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/runtimemcp"
 	"github.com/compozy/compozy/internal/session"
 	settingspkg "github.com/compozy/compozy/internal/settings"
@@ -334,7 +333,7 @@ func isSessionMCPOAuthCapable(item *settingspkg.MCPServerItem) bool {
 
 func setSessionMCPPreview(row *session.MCPServerRow, item *settingspkg.MCPServerItem) {
 	row.Command = diagnosticspkg.Redact(item.Command)
-	row.Args = redact.Args(item.Args)
+	row.Args = diagnosticspkg.RedactArgs(item.Args)
 	row.Source.Path = diagnosticspkg.Redact(item.DefinitionSource)
 	if launch := item.Launch; launch != nil {
 		row.Launch = &session.MCPServerLaunch{

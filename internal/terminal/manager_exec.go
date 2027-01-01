@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/compozy/compozy/internal/redact"
+	"github.com/compozy/compozy/internal/diagnostics"
 	terminalpty "github.com/compozy/compozy/internal/terminal/pty"
 )
 
@@ -346,7 +346,7 @@ func (m *Service) startExec(
 	}
 	item.captureOutput = true
 	item.runsCommand = true
-	item.monitorCommand = strings.Join(redact.Args(argv), " ")
+	item.monitorCommand = strings.Join(diagnostics.RedactArgs(argv), " ")
 	item.activity.command = true
 	item.environmentRelease = release
 	if err := m.registerExec(ctx, item, spec, delivery); err != nil {
@@ -401,7 +401,7 @@ func (m *Service) execInfo(id ID, mode Mode, request ExecRequest, argv []string)
 	createdAt := m.now()
 	return boundInfo(Info{
 		ID: id, WS: request.WS, ProfileID: request.Actor.ProfileID,
-		Title: SanitizeTitle(strings.Join(redact.Args(argv), " ")),
+		Title: SanitizeTitle(strings.Join(diagnostics.RedactArgs(argv), " ")),
 		Shell: argv[0], Cwd: request.Cwd, Mode: mode, State: terminalStateRunning,
 		Foreground:   commandForeground(argv[0], createdAt),
 		Capabilities: request.Capabilities, CreatedAt: createdAt,

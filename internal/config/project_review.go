@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/redact"
 	shellquote "github.com/kballard/go-shellquote"
@@ -80,7 +81,7 @@ func reviewCommandLine(argv []string) string {
 		parts[i] = commandAssignment.ReplaceAllStringFunc(part, maskAssignment)
 	}
 	// Keep the separator shielded through the final pass over the quoted line.
-	line := redact.String(shellquote.Join(redact.Args(parts)...))
+	line := redact.String(shellquote.Join(diagnostics.RedactArgs(parts)...))
 	return strings.ReplaceAll(line, substitutionSeparator, "=")
 }
 
