@@ -21,7 +21,8 @@ import { SessionCreateDialog } from "@/systems/session/components/session-create
 import type { ComputerFixture, LocalComputerFixture } from "../../lib/remote-computers-types";
 import { useComputerWorkspaces } from "../../hooks/use-computer-workspaces";
 import { runOnOptions } from "../../lib/computer-view";
-import { placementExclusionViews, resolveEffectiveRunOnTarget } from "../../lib/placement-view";
+import { placementExclusionViews } from "../../lib/placement-candidates";
+import { resolveEffectiveRunOnTarget } from "../../lib/placement-view";
 import { RunOnNotices } from "../run-on-notices";
 import { RunOnPicker } from "../run-on-picker";
 

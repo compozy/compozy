@@ -92,6 +92,7 @@ export {
   ComputerPlatformIcon,
   type ComputerPlatformIconProps,
 } from "./components/computer-platform-icon";
+export { ComputerProjects } from "./components/computer-projects";
 export { ComputerRow, type ComputerRowProps } from "./components/computer-row";
 export {
   ComputersBanners,
@@ -135,6 +136,7 @@ export {
   type ScopedComputerSkeletonProps,
 } from "./components/scoped-computer-status";
 export { useAccountRemoteEviction } from "./hooks/use-account-eviction";
+export { useCandidateProjects } from "./hooks/use-candidate-projects";
 export { useComputerPlacement, type ComputerPlacementState } from "./hooks/use-computer-placement";
 export {
   useComputerProviders,

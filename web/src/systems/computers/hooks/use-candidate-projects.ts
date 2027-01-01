@@ -1,0 +1,45 @@
+import { useQuery } from "@tanstack/react-query";
+
+import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
+import { projectIdentitiesOptions } from "@/systems/workspace";
+
+import { canAddProjects } from "../lib/computer-projects";
+import type { PlacementCandidateView } from "../lib/placement-candidates";
+import type { ComputerPayload } from "../types";
+import { useAddProject } from "./use-add-project";
+
+/**
+ * Lets Auto add the project to each candidate that does not have it. `workspaceId` is the project
+ * on this computer, or null when this computer does not have it.
+ */
+export function useCandidateProjects(
+  candidates: readonly PlacementCandidateView[],
+  computers: readonly Pick<ComputerPayload, "id" | "enabled" | "status" | "scopes">[],
+  workspaceId: string | null
+) {
+  const { addProject, stateOf } = useAddProject();
+
+  const targets = new Set<string>();
+  if (workspaceId) {
+    for (const { id, state } of candidates) {
+      const computer = computers.find(item => item.id === id);
+      if (state === "project_not_found" && computer && canAddProjects(computer)) targets.add(id);
+    }
+  }
+  const projects = useQuery(projectIdentitiesOptions(LOCAL_COMPUTER_ID, targets.size > 0));
+  const hasOrigin = projects.data?.some(item => item.id === workspaceId && item.repository_key);
+
+  return {
+    candidates:
+      workspaceId && hasOrigin
+        ? candidates.map(candidate =>
+            targets.has(candidate.id)
+              ? { ...candidate, addProject: stateOf(candidate.id, workspaceId) }
+              : candidate
+          )
+        : candidates,
+    onAddProject: (computerId: string) => {
+      if (workspaceId) addProject(computerId, workspaceId);
+    },
+  };
+}

@@ -70,6 +70,16 @@ O mesmo vale para 5% ou menos de memória livre. Uma leitura desconhecida não e
 Nessas condições, este computador conta como cheio. Se todos estiverem cheios, a sessão entra na fila normal daqui.
 Se este computador não puder executar o projeto, o controlador escolhe a menor proporção de vagas ocupadas.
 
+Consulte `reason` na prévia ou em `session.placement` após a criação.
+
+- `local_available` indica uma vaga neste computador. `preferred_computer` indica que um computador vinculado tem preferência maior.
+- `local_full` indica que este computador atingiu o limite automático e outro tem uma vaga.
+- `local_pressure`, `local_on_battery` e `local_low_disk` explicam a escolha de outro computador. Para `local_pressure`, o campo `cause` identifica CPU ou memória.
+- `local_execution_disabled` indica que a execução local está desativada. `local_unavailable` indica que este computador não pode executar o trabalho. Consulte o estado do candidato.
+- `all_full` indica que o computador escolhido atingiu o limite automático. Com `no_other_computer`, o trabalho fica aqui apesar da carga, da pouca memória, do pouco espaço ou do uso da bateria.
+  Nos dois casos, a sessão entra na fila normal sem reserva.
+- `local_resource` mantém a sessão no computador da worktree, da pasta ou da sessão pai.
+
 Com `new_worktree`, o destino busca a branch padrão em `origin`. Essa operação pode levar vários minutos.
 Se a busca falhar, a sessão usa o último commit obtido. Consulte `starting_commit` e `fetch_warning` em `session.placement`.
 Uma worktree existente, uma pasta ou uma sessão pai mantém o trabalho no computador de origem.
@@ -85,6 +95,19 @@ Após adicionar um computador remoto, defina `computers.local_run_agents` como `
 Defina **Limite automático** com um número de 1 a 100. O campo vazio ou o valor 0 usa o limite calculado, que aparece como texto de exemplo no campo. Quando `limits.max_concurrent_agents` é menor, a linha mostra o número menor. Para mudar o limite de um computador vinculado, este dispositivo precisa da permissão `settings:write` nesse computador. Sem ela, o limite é somente para leitura.
 
 Em **Nova sessão**, selecione **Automático** em **Executar em**. O painel mostra por que o modo automático seleciona um computador e, em seguida, o estado de cada computador. Depois que a sessão começa, **Detalhes da sessão → Executa aqui porque** mantém o motivo e o commit inicial de uma nova worktree.
+
+### Adicione um projeto a outro computador
+
+O modo Automático não pode usar um computador que não tem o projeto. Para adicionar o projeto a partir deste computador, use um destes lugares:
+
+- Em **Nova sessão**, selecione **Automático**. A linha com "Projeto não encontrado" tem **Adicionar projeto**.
+- Em **Configurações → Computadores**, abra os detalhes do computador. Em **Status**, o grupo **Projetos** lista os projetos deste computador que o outro não tem.
+
+O outro computador clona o projeto do origin com o próprio acesso ao Git. O CompozyOS não copia arquivos, segredos nem logins de provedores, e a preferência desse computador não muda. Projetos grandes podem levar alguns minutos.
+
+Depois do clone, **Projetos** mostra a pasta e o que ainda falta, por exemplo "Falta entrar em claude no computador devbox." Se o clone falhar, a linha mostra a mensagem do Git. Corrija o problema e selecione **Tentar de novo**.
+
+A ação precisa de um computador conectado, das permissões `settings:write` e `files:write` nele e de um projeto com origin. Um projeto sem origin mostra "Sem origin".
 
 ## Mova uma sessão para outro computador
 
@@ -143,6 +166,7 @@ Use o mesmo `profile`, `workspace`, `project_computer_id`, `agent_name` e `place
 O campo `placement_runtime` informa o provider e o modelo para a escolha. O primeiro prompt configura a sessão.
 Se a resposta se perder, repita a mesma chamada com a mesma `idempotency_key` em até dez minutos.
 O controlador mantém o destino mesmo se a carga mudar. Se o destino não responder, a API retorna `503 session_create_unconfirmed`.
+Uma falha confirmada antes da criação libera a chave. Se a reserva terminou e a sessão não existe, o modo automático seleciona de novo.
 Reiniciar um dos daemons encerra essa garantia. Sem chave, consulte as sessões existentes antes de tentar novamente.
 Uma reserva inválida para o dispositivo retorna `403 invalid_reservation`.
 

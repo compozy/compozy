@@ -658,11 +658,12 @@ func TestHostSlotOwnership(t *testing.T) {
 			AgentName:      computerFixtureAgent,
 			ReservationID:  grant.ReservationID,
 			IdempotencyKey: "placed-once",
+			Placed:         &contract.SessionPlacementInput{Reason: "local_unavailable", FromComputer: "controller"},
 		}
 		sessions := bridgeAPI(id, controllerSessions)
 		second.uds(t, http.MethodPost, sessions, create).expect(t, http.StatusForbidden, "invalid_reservation")
 		created := first.uds(t, http.MethodPost, sessions, create)
-		created.expect(t, http.StatusCreated, "session")
+		created.expect(t, http.StatusCreated, "local_unavailable")
 		sessionID := authJSON[contract.SessionResponse](t, created).Session.ID
 		second.uds(t, http.MethodPost, sessions, create).expect(t, http.StatusForbidden, "invalid_reservation")
 		create.ReservationID = ""
@@ -689,7 +690,7 @@ func TestAutomaticSessionDelivery(t *testing.T) {
 	t.Parallel()
 	t.Run("Should keep the target across lost replies and a change of transport [IT-002]", func(t *testing.T) {
 		t.Parallel()
-		var drop, offline atomic.Bool
+		var drop, offline, reject atomic.Bool
 		var sends atomic.Int32
 		first := make(chan string, 2)
 		lab := newMoveDaemonLab(t, t.TempDir(), func(next http.Handler) http.Handler {
@@ -701,6 +702,17 @@ func TestAutomaticSessionDelivery(t *testing.T) {
 				sends.Add(1)
 				if offline.Load() {
 					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				}
+				if reject.Swap(false) {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusUnprocessableEntity)
+					if err := json.MarshalWrite(
+						w,
+						contract.ErrorPayload{Code: "invalid_request", Error: "Rejected"},
+					); err != nil {
+						t.Error(err)
+					}
 					return
 				}
 				if !drop.Swap(false) {
@@ -745,10 +757,38 @@ func TestAutomaticSessionDelivery(t *testing.T) {
 		lab.source.request(t, http.MethodPost, controllerSessions, req).expect(t, 201, id)
 		lab.source.uds(t, http.MethodPost, controllerSessions, req).expect(t, 201, id)
 		lab.target.uds(t, http.MethodGet, contract.HostResourcesPath, nil).expect(t, 200, `"occupied":1`)
-		req.IdempotencyKey = ""
-		req.Name = "No replay"
 		lab.target.uds(t, http.MethodPatch, contract.HostLimitsPath, contract.PatchHostLimitsRequest{AutomaticLimit: new(3)}).
 			expect(t, 200, "effective")
+
+		// IT-002. The target never saw the first create, and its unused grant was released.
+		req.IdempotencyKey = "lost-before-delivery"
+		req.Name = "Delivered after retry"
+		offline.Store(true)
+		lab.source.uds(t, http.MethodPost, controllerSessions, req).expect(t, 503, "session_create_unconfirmed")
+		offline.Store(false)
+		lab.target.uds(t, http.MethodGet, contract.HostResourcesPath, nil).expect(t, 200, `"occupied":1`)
+		retried := lab.source.uds(t, http.MethodPost, controllerSessions, req)
+		retried.expect(t, http.StatusCreated, string(lab.targetID))
+		recovered := authJSON[contract.SessionResponse](t, retried).Session.ID
+		if recovered == "" || recovered == id {
+			t.Fatalf("session after lost request = %q", recovered)
+		}
+		lab.source.request(t, http.MethodPost, controllerSessions, req).expect(t, 201, recovered)
+		lab.target.uds(t, http.MethodGet, contract.HostResourcesPath, nil).expect(t, 200, `"occupied":2`)
+
+		// A definite refusal frees the key. The next attempt does not replay the released grant.
+		req.IdempotencyKey = "refused"
+		reject.Store(true)
+		lab.source.uds(t, http.MethodPost, controllerSessions, req).expect(t, 422, "invalid_request")
+		beforeRetry := sends.Load()
+		lab.source.uds(t, http.MethodPost, controllerSessions, req).expect(t, 201, string(lab.targetID))
+		if sends.Load() != beforeRetry+1 {
+			t.Fatal("retried a released grant after a definite refusal")
+		}
+		lab.target.uds(t, http.MethodPatch, contract.HostLimitsPath, contract.PatchHostLimitsRequest{AutomaticLimit: new(4)}).
+			expect(t, 200, "effective")
+		req.IdempotencyKey = ""
+		req.Name = "No replay"
 		before := sends.Load()
 		drop.Store(true)
 		reply := lab.source.uds(t, http.MethodPost, controllerSessions, req)
@@ -756,6 +796,32 @@ func TestAutomaticSessionDelivery(t *testing.T) {
 		if sends.Load() != before+1 || !bytes.Contains(reply.body, []byte("sessions")) {
 			t.Fatalf("unkeyed sends = %d, reply = %s", sends.Load()-before, reply.body)
 		}
+	})
+	t.Run("Should release the key after a definite local failure [IT-001]", func(t *testing.T) {
+		t.Parallel()
+		options := placementLabOptions()
+		options.targetUnregistered = true
+		lab := newMoveDaemonLab(t, t.TempDir(), nil, options)
+		preferPlacementTarget(t, &lab)
+		req := contract.CreateSessionRequest{
+			Workspace: lab.sourceWorkspace, AgentName: computerFixtureAgent, Computer: "auto",
+			IdempotencyKey: "retry-local", NewWorktree: &contract.NewSessionWorktreeRequest{Name: "retry-local"},
+		}
+		// Fetch cannot repair this broken remote HEAD. The failure comes after the start consumes the grant.
+		lab.origin.Close()
+		const head = "refs/remotes/origin/HEAD"
+		runMoveGit(t, lab.sourceProject, "symbolic-ref", head, "refs/remotes/origin/absent")
+		lab.source.uds(t, http.MethodPost, controllerSessions, req).expect(t, 409, "base_ref_not_found")
+		lab.source.uds(t, http.MethodGet, contract.HostResourcesPath, nil).expect(t, 200, `"occupied":0`)
+		runMoveGit(t, lab.sourceProject, "symbolic-ref", head, "refs/remotes/origin/main")
+		reply := lab.source.uds(t, http.MethodPost, controllerSessions, req)
+		reply.expect(t, http.StatusCreated, "local_available")
+		created := authJSON[contract.SessionResponse](t, reply)
+		if created.ComputerID != computers.LocalID || created.Session.ID == "" {
+			t.Fatalf("local retry = %+v", created)
+		}
+		lab.source.uds(t, http.MethodPost, controllerSessions, req).expect(t, 201, created.Session.ID)
+		lab.source.uds(t, http.MethodGet, contract.HostResourcesPath, nil).expect(t, 200, `"occupied":1`)
 	})
 	t.Run(
 		"Should wait for origin on the target and report the last fetched commit offline [IT-003]",

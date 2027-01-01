@@ -14,14 +14,13 @@ import type { ComputerFixture, LocalComputerFixture } from "@/systems/computers/
 
 import type { SessionCreateDialogDraft } from "../lib/session-create-draft";
 import { ROOT_ENVIRONMENT_TARGET } from "../lib/session-environment-target";
-import { restorePendingTerminalQuoteAfterFailedCreate } from "../lib/session-terminal-quote";
 import { resolveSessionCreateDestination } from "../lib/session-create-destination";
 import {
   sessionCreateErrorMessage,
   sessionCreateStoreLogic,
   type SessionCreateStore,
 } from "../stores/session-create-store";
-import { useSessionEnvironment, type SessionEnvironmentModel } from "./use-session-environment";
+import type { SessionEnvironmentModel } from "./use-session-environment";
 import { type AgentPayload, useAgents } from "@/systems/agent";
 import {
   useUserHomeDir,
@@ -38,6 +37,7 @@ import {
   useSessionCreatePlacement,
 } from "./use-session-create-computer";
 import { useSessionCreateDialogActions } from "./use-session-create-dialog-actions";
+import { useSessionCreateEnvironment } from "./use-session-create-environment";
 
 interface SessionCreateDialogContext {
   agents: AgentPayload[] | undefined;
@@ -102,6 +102,7 @@ export interface SessionCreateDialogApi extends SessionCreateDialogState {
   onComputerChange: (next: RunOnTarget) => void;
   onReconnectComputer: (computerId: string) => void;
   onUpgradeComputer: (computerId: string) => void;
+  onAddProject: (computerId: string) => void;
   onAddComputer: () => void;
   onOpenChange: (open: boolean) => void;
   onModeChange: (mode: EntityMode) => void;
@@ -237,20 +238,15 @@ export function useSessionCreateDialogViewModel(
     open: flow.open,
     agents,
   });
-  // The worktrees of this computer are an option only while it owns the project.
-  const showEnvironment =
-    destination.scope === "project" && (!isAuto || !isRemoteComputerId(projectSourceComputerId));
-  const environment = useSessionEnvironment({
-    workspaceId: destination.environmentWorkspaceId,
-    target: draft.environment,
-    onTargetChange: next => {
-      restorePendingTerminalQuoteAfterFailedCreate(
-        store.getSnapshot().context.pendingSubmit?.terminalQuote ?? null
-      );
-      store.trigger.environmentSelected({ environment: next });
-    },
-    enabled: flow.open && !remoteState.isRemote && showEnvironment && binding !== null,
-    createdWithSession: isAuto,
+  const { environment, view: environmentView } = useSessionCreateEnvironment({
+    destination,
+    destinationReady: binding !== null,
+    draft,
+    isAuto,
+    isRemote: remoteState.isRemote,
+    open: flow.open,
+    projectComputerId: projectSourceComputerId,
+    store,
   });
 
   const submit = useSessionCreateSubmit({
@@ -293,9 +289,7 @@ export function useSessionCreateDialogViewModel(
     pendingAgentName: pendingOp.pendingAgentName,
     pendingWorkspaceId: pendingOp.pendingWorkspaceId,
     userHomeDir,
-    environment: showEnvironment ? environment.field : undefined,
-    environmentListingState: showEnvironment ? environment.listingState : "unsupported",
-    environmentListingError: environment.listingError,
+    ...environmentView,
     isAwaitingEnvironment: pendingSubmit !== null,
     computerId,
     computers: computers.computerViews,
@@ -304,6 +298,7 @@ export function useSessionCreateDialogViewModel(
     autoResolution: placement.autoResolution,
     autoLoading: placement.autoLoading,
     autoCandidates: placement.autoCandidates,
+    onAddProject: placement.onAddProject,
     autoNoEligible: placement.autoNoEligible,
     autoError: placement.autoError,
     computerLocked: flow.fixedComputer || draft.sent || pendingOp.isSubmitting,

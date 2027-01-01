@@ -14,6 +14,7 @@
     "native_placement_local_execution_disabled": "A execução de agents neste computador está desativada.",
     "native_placement_all_full": "Todos os computadores atingiram o limite automático.",
     "native_placement_no_other_computer": "Nenhum outro computador pode executar este trabalho agora.",
+    "native_placement_local_unavailable": "Este computador não pode executar este trabalho.",
     "native_placement_local_on_battery": "Este computador usa a bateria.",
     "native_placement_local_low_disk": "Este computador tem pouco espaço livre em disco.",
     "native_placement_named": "Selecionado pelo nome.",

@@ -43,7 +43,9 @@ No manual walk for this change. CI coverage: Verify `internal/hostmodel` and `us
    - Start a local turn. Preview and create with Auto. Confirm the remote workspace and `local_full` with 1 of 1.
    - Repeat with the same key after the load changes. Confirm the same session ID and original reason.
    - Fill both computers. Confirm `all_full` and normal local admission. Check that a named destination still works.
-   - Free a remote slot. Create a new worktree with Auto. Compare the starting commit with the default branch of origin.
+   - Free a local slot and use battery power. Confirm `no_other_computer` and normal local admission without a reservation.
+   - Set this computer to Manual only. Free a remote slot. Confirm `local_unavailable` and the remote destination.
+   - Restore Normal and fill the local slot. Create a new worktree with Auto. Compare the starting commit with the default branch of origin.
    - Disconnect origin. Confirm a warning and the last fetched commit. Check the reason in both languages.
 7. Turn off local execution after adding a remote computer. Try creating a local session, Loop run, and automation run. Each returns `local_execution_disabled`, and the existing local session list still includes its prior records. Set all linked computers to Manual only and verify that the Auto preview returns `no_eligible_computer`.
 8. From a permitted agent session, forward `compozy__session_create` to the target project and check `_meta.computer_id`. Create a User session on the target, then forward `compozy__session_list` with only `computer` and compare the result to the target's User list. Repeat the create call from a session denied the tool, then from the allowed session after narrowing the controller device to `files:read`. Confirm the source refusal and the target's `remote_scope_denied` respectively.
@@ -145,6 +147,16 @@ Move the Sidecar session with its uncommitted prefix-search change. Confirm the 
     Start the session. Confirm that **Session details** names the computer that made the choice in **Runs here because**,
     for example "office-mac was at its automatic limit (1 of 1 agents)."
     Switch languages and confirm that the panel and the details use the new language.
+31. Use a linked computer without one project of this computer, and set it to **Manual only**. Open its details.
+    Confirm that **Projects** in the **Status** tab lists only the projects that it does not have.
+    Confirm that a project without an origin shows "No origin" and no action.
+    Remove the Git access of the target to that origin. Select **Add project** and confirm the Git message and **Try again**.
+    Restore the access and select **Try again**. Close the details during the clone and open them again.
+    Confirm that the row still shows "Adding project…", then the folder, each missing item, and "Auto does not use this computer."
+    Set the computer to **Normal** and use a second project that it does not have. In **New session**, select **Auto**.
+    Select **Add project** on the "Project not found" row. Confirm that the row changes to its new state after the clone.
+    Remove `files:write` from this device on the target. Confirm that **Projects** and the action in Auto are absent.
+    Disconnect the computer and confirm that **Projects** is absent.
 
 ### Small panes and hosted phone
 

@@ -65,6 +65,7 @@ export { workspaceProviderToOption } from "./lib/provider-runtime-option";
 export { workspaceKeys, workspaceKeysFor } from "./lib/query-keys";
 export {
   computerWorkspacesOptions,
+  projectIdentitiesOptions,
   workspaceDetailOptions,
   worktreeDetailOptions,
   worktreeExitPlanOptions,

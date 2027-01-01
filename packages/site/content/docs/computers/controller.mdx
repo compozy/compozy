@@ -74,6 +74,16 @@ The same rule applies at or below 5% free memory. An unknown reading does not ex
 These conditions count as full here. If all candidates are full, the session enters the normal queue here.
 If this computer cannot run the project, Auto chooses the candidate with the lowest occupied share.
 
+Read `reason` in the preview or in `session.placement` after creation.
+
+- `local_available` means this computer has a free slot. `preferred_computer` means a linked computer has a higher preference.
+- `local_full` means this computer reached its automatic limit and another computer has a free slot.
+- `local_pressure`, `local_on_battery` and `local_low_disk` explain why Auto used another computer. For pressure, `cause` identifies CPU or memory.
+- `local_execution_disabled` means local execution is off. `local_unavailable` means this computer cannot run the work. Check its candidate state.
+- `all_full` means the selected computer reached its automatic limit. `no_other_computer` means the work stays here despite load, low memory, low disk or battery use.
+  Both use the normal queue without a reservation.
+- `local_resource` keeps the session with its worktree, folder or parent.
+
 With `new_worktree`, the destination fetches the default branch from `origin`. This can take several minutes.
 If the fetch fails, the session uses the last fetched commit. See `starting_commit` and `fetch_warning` in `session.placement`.
 An existing worktree, folder or parent session keeps the work on its computer.
@@ -89,6 +99,19 @@ Set `computers.local_run_agents` to `false` once you have added a remote compute
 Set **Automatic limit** to a number from 1 to 100. An empty field or 0 uses the calculated limit, which the field shows as its placeholder. When `limits.max_concurrent_agents` is lower, the row shows the lower number. To change the limit of a linked computer, this device needs the `settings:write` permission on that computer. Without it, the limit is read-only.
 
 In **New session**, select **Auto** in **Run on**. The panel shows why Auto selects a computer, then the state of each computer. After the session starts, **Session details → Runs here because** keeps the reason and the starting commit of a new worktree.
+
+### Add a project to another computer
+
+Auto cannot use a computer that does not have the project. To add it from this computer, use one of these places:
+
+- In **New session**, select **Auto**. A row with "Project not found" has **Add project**.
+- In **Settings → Computers**, open the details of the computer. In **Status**, the **Projects** group lists the projects of this computer that the other one does not have.
+
+The other computer clones the project from its origin with its own Git access. CompozyOS copies no files, secrets or provider sign-ins, and the preference of that computer does not change. Large projects can take some minutes.
+
+After the clone, **Projects** shows the folder and what is still missing, for example "claude is not signed in on devbox." If the clone fails, the row shows the Git message. Correct the problem, then select **Try again**.
+
+The action needs a connected computer, the `settings:write` and `files:write` permissions on it, and a project with an origin. A project without one shows "No origin".
 
 ## Move a session to another computer
 
@@ -160,6 +183,7 @@ Use the same `profile`, `workspace`, `project_computer_id`, `agent_name` and `pl
 The `placement_runtime` field specifies the provider and model for selection. The first prompt sets the session runtime.
 After a lost response, repeat the same request with the same `idempotency_key` within ten minutes.
 The controller keeps the destination even if the load changes. An unreachable destination returns `503 session_create_unconfirmed`.
+A definite failure before creation frees the key. If a retry finds a released reservation and no session, Auto selects again.
 A restart of either daemon ends this guarantee. Without a key, inspect existing sessions before another attempt.
 A reservation that does not belong to the device returns `403 invalid_reservation`.
 

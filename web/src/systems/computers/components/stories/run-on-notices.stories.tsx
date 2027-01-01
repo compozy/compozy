@@ -1,7 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { fn } from "storybook/test";
 
 import { CenteredSurface } from "@/storybook/story-layout";
 
+import type { AddProjectState } from "../../lib/computer-projects";
 import { placementCandidateViews, placementExclusionViews } from "../../lib/placement-candidates";
 import { RunOnNotices } from "../run-on-notices";
 
@@ -81,6 +83,35 @@ export const AutoNoEligibleComputer: Story = {
     ),
   },
 };
+
+export const AutoCanAddProject: Story = { args: withoutProject({ status: "idle" }) };
+
+export const AutoAddsProject: Story = { args: withoutProject({ status: "adding" }) };
+
+export const AutoCouldNotAddProject: Story = {
+  args: withoutProject({
+    status: "failed",
+    message:
+      "devbox could not clone storefront: git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.",
+  }),
+};
+
+function withoutProject(addProject: AddProjectState) {
+  return {
+    autoReason: "This computer has room (4 of 12 agents).",
+    autoCandidates: placementCandidateViews(
+      {
+        candidates: [
+          candidate("local", "office-mac", "selected", 4, 12),
+          { ...candidate("cmp_devbox", "devbox", "project_not_found", 0, 0), agents: null },
+          candidate("cmp_laptop", "laptop", "on_battery", 0, 6),
+        ],
+      },
+      "en"
+    ).map(view => (view.id === "cmp_devbox" ? { ...view, addProject } : view)),
+    onAddProject: fn(),
+  };
+}
 
 function candidate(id: string, name: string, state: string, occupied: number, limit: number) {
   return { computer_id: id, name, preference: 50, agents: { occupied, limit }, state };
