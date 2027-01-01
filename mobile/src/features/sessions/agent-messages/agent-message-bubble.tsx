@@ -117,16 +117,16 @@ function TruncatedNote({ peer, onOpen }: { peer: AgentPeer | null; onOpen?: Open
         {m.transcript_messages_reply_truncated({}, { locale })}
       </Text>
       {ref && name && onOpen && (
-        <Text
-          variant="caption"
-          weight="medium"
-          tone="secondary"
+        <Pressable
+          className="active:opacity-60"
           accessibilityRole="link"
-          onPress={() => onOpen(ref, name)}
           hitSlop={12}
+          onPress={() => onOpen(ref, name)}
         >
-          {m.transcript_messages_read_the_full_turn({}, { locale })}
-        </Text>
+          <Text variant="caption" weight="medium" tone="secondary">
+            {m.transcript_messages_read_the_full_turn({}, { locale })}
+          </Text>
+        </Pressable>
       )}
     </View>
   );
@@ -147,8 +147,70 @@ function waitsFor(
   return item.direction === "out" ? (peer?.name ?? null) : self.label;
 }
 
+/** The face of the writer. */
+function WriterFace({
+  outgoing,
+  self,
+  peer,
+}: {
+  outgoing: boolean;
+  self: ConversationSelf;
+  peer: AgentPeer | null;
+}) {
+  if (!outgoing) return <PeerFace agent={peer?.agent ?? null} size={FACE} />;
+  return (
+    <SessionAgentFace
+      computerId={self.session.computerId}
+      workspaceId={self.session.workspaceId}
+      agentName={self.agentName}
+      size={FACE}
+      state="unknown"
+      decorative
+    />
+  );
+}
+
+function Attachments({
+  attachments,
+  load,
+}: {
+  attachments: MessageRow["attachments"];
+  load: LoadAttachment;
+}) {
+  return attachments.map(attachment =>
+    attachment.isImage ? (
+      <AttachmentThumbnail key={attachment.id} attachment={attachment} load={load} />
+    ) : (
+      <FileTile key={attachment.id} name={attachment.name} />
+    )
+  );
+}
+
+/** What the reader must know below the text: a cut reply, or a sender that no agent can answer. */
+function BubbleNote({
+  item,
+  truncated,
+  peer,
+  onOpen,
+}: {
+  item: AgentMessageItem;
+  truncated: boolean;
+  peer: AgentPeer | null;
+  onOpen?: OpenPeer;
+}) {
+  if (item.source === "reply" && truncated) return <TruncatedNote peer={peer} onOpen={onOpen} />;
+  if (item.source !== "received" || !peer?.noReply) return null;
+  return (
+    <Text variant="caption" tone="subtle">
+      {peer.noReply}
+    </Text>
+  );
+}
+
+type MessageRow = Extract<ConversationRow, { kind: "message" }>;
+
 export interface AgentMessageBubbleProps {
-  row: Extract<ConversationRow, { kind: "message" }>;
+  row: MessageRow;
   self: ConversationSelf;
   /** The reader asked for this message. */
   ring: boolean;
@@ -173,26 +235,15 @@ export function AgentMessageBubble({
   const peer = first ? view : null;
   const outgoing = item.direction === "out";
   const waiting = waitsFor(item, self, peer);
-  const noReply = item.source === "received" ? peer?.noReply : null;
   const wide = content.text.length > FULL_WIDTH_LENGTH || content.text.includes("\n");
-  const face = outgoing ? (
-    <SessionAgentFace
-      computerId={self.session.computerId}
-      workspaceId={self.session.workspaceId}
-      agentName={self.agentName}
-      size={FACE}
-      state="unknown"
-      decorative
-    />
-  ) : (
-    <PeerFace agent={peer?.agent ?? null} size={FACE} />
-  );
   return (
     <View
       className={cn("gap-2", outgoing ? "flex-row-reverse pl-9" : "flex-row pr-9")}
       style={{ paddingTop: continues ? 4 : 18 }}
     >
-      <View style={{ width: FACE }}>{!continues && face}</View>
+      <View style={{ width: FACE }}>
+        {!continues && <WriterFace outgoing={outgoing} self={self} peer={peer} />}
+      </View>
       <View className={cn("min-w-0 flex-1 gap-1", outgoing ? "items-end" : "items-start")}>
         {!continues && (
           <MessageHeader
@@ -205,10 +256,10 @@ export function AgentMessageBubble({
         )}
         <View
           className={cn(
-            "max-w-full gap-1.5 rounded-xl border-2 border-transparent px-3 py-2",
+            "max-w-full gap-1.5 rounded-xl border-2 px-3 py-2",
             outgoing ? "bg-surface-2" : "bg-surface-2/50",
             wide && "self-stretch",
-            ring && "border-line-focus"
+            ring ? "border-line-focus" : "border-transparent"
           )}
         >
           {quote && <Quote quote={quote} self={self} onTarget={onTarget} />}
@@ -216,25 +267,8 @@ export function AgentMessageBubble({
           <Clamped>
             <Body item={item} content={content} />
           </Clamped>
-          {attachments.map(attachment =>
-            attachment.isImage ? (
-              <AttachmentThumbnail
-                key={attachment.id}
-                attachment={attachment}
-                load={loadAttachment}
-              />
-            ) : (
-              <FileTile key={attachment.id} name={attachment.name} />
-            )
-          )}
-          {noReply && (
-            <Text variant="caption" tone="subtle">
-              {noReply}
-            </Text>
-          )}
-          {item.source === "reply" && content.truncated && (
-            <TruncatedNote peer={peer} onOpen={onOpenPeer} />
-          )}
+          <Attachments attachments={attachments} load={loadAttachment} />
+          <BubbleNote item={item} truncated={content.truncated} peer={peer} onOpen={onOpenPeer} />
         </View>
         {waiting && (
           <Text variant="caption" tone="subtle">

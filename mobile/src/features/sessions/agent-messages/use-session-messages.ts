@@ -57,9 +57,9 @@ export function useSessionMessages(
       available: !atStart,
       loading: loadingOlder,
       failed: olderFailed,
-      onLoad: store.loadOlder,
+      onLoad: () => void store.loadOlder(),
     },
     loadAttachment: store.loadAttachment,
-    onRetry: store.connect,
+    onRetry: () => void store.connect(),
   };
 }

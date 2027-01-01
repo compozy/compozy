@@ -183,7 +183,9 @@ export function AgentConversation({
   const background = useThemeColor("background");
   const reducedMotion = useReducedMotion();
   const list = useRef<LegendListRef>(null);
-  const [target, setTarget] = useState(opening);
+  /** The message that the reader went to from here. */
+  const [chosen, setChosen] = useState<TalkTarget | null>(null);
+  const target = chosen ?? opening;
   /** The first message in view after the reader moved the list. */
   const [visibleKey, setVisibleKey] = useState<string | null>(null);
   const moved = useRef(false);
@@ -201,7 +203,7 @@ export function AgentConversation({
     if (index < 0) return;
     moved.current = false;
     setVisibleKey(null);
-    setTarget(next);
+    setChosen(next);
     void list.current?.scrollToIndex({ index, animated: !reducedMotion });
   });
 

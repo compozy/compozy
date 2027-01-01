@@ -1,7 +1,7 @@
 import type { AgentMessageItem, AgentMessagePeer } from "@compozy/client-core/transcript";
 import * as m from "@compozy/i18n/messages/transcript_messages";
 import { useLocale } from "@compozy/i18n/react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 
 import { Text } from "@/components/ui";
 import type { SessionRef } from "@/data/sessions";
@@ -31,8 +31,7 @@ interface PeerNameProps {
 /** The name of the other session. A press opens that session. */
 function PeerName({ peer: { name, ink, ref }, writer = false, onOpen }: PeerNameProps) {
   const locale = useLocale();
-  const open = ref && onOpen ? () => onOpen(ref, name) : undefined;
-  return (
+  const text = (
     <Text
       variant="meta"
       weight="medium"
@@ -40,15 +39,21 @@ function PeerName({ peer: { name, ink, ref }, writer = false, onOpen }: PeerName
       numberOfLines={1}
       className="shrink"
       style={writer && ink ? { color: ink } : undefined}
-      accessibilityRole={open ? "link" : undefined}
-      accessibilityLabel={
-        open ? m.transcript_messages_open_title({ title: name }, { locale }) : undefined
-      }
-      onPress={open}
-      hitSlop={10}
     >
       {name}
     </Text>
+  );
+  if (!ref || !onOpen) return text;
+  return (
+    <Pressable
+      className="min-w-0 shrink active:opacity-60"
+      accessibilityRole="link"
+      accessibilityLabel={m.transcript_messages_open_title({ title: name }, { locale })}
+      hitSlop={10}
+      onPress={() => onOpen(ref, name)}
+    >
+      {text}
+    </Pressable>
   );
 }
 

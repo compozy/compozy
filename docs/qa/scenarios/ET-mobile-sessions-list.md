@@ -108,7 +108,7 @@ Walk (E2E-003, US-012):
 26. Use a computer with four or more always-on agents, and give one of their sessions a name. Open
     **Sessions**. The **Always-on** section has every agent of the desktop list. Each row shows the
     face and the name of the agent, its state or next check, and the name of its session below. An
-    agent that needs you comes first and shows a count in place of the time.
+    agent that needs you shows a count in place of the time.
 27. In **View options**, choose each placement of the always-on agents: in the list, as a strip of
     faces, and in a shelf that the list opens. In each one, open every agent. Restart the app. The
     last choice stays.

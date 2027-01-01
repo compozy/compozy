@@ -219,8 +219,9 @@ function AgentFacts({ view }: { view: RowView }) {
       >
         {[detail.text, ...notes].join(" · ")}
       </Text>
+      {/* It takes only the room that is left, so the state of the agent stays whole. */}
       {subtitle && (
-        <Text variant="meta" tone="subtle" numberOfLines={1} className="shrink">
+        <Text variant="meta" tone="subtle" numberOfLines={1} className="min-w-0 flex-1">
           {subtitle}
         </Text>
       )}

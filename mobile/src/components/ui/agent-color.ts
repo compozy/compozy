@@ -18,5 +18,5 @@ export function agentColor(agentName: string, saved: AgentAppearance | null): st
   if (look.avatar === "character") return characterColor(look.character);
   if (look.avatar !== "generated") return FALLBACK_SYMBOL_COLOR;
   const hue = traits(look.seed, true).num("hue", 0, 360);
-  return palette(hue, false, GENERATED_FACE_COLOR_TONE).head;
+  return palette(hue, false, GENERATED_FACE_COLOR_TONE).head ?? FALLBACK_SYMBOL_COLOR;
 }
