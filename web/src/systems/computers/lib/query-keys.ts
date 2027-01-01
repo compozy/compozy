@@ -14,6 +14,7 @@ export const computerRegistryKeys = {
   placements: () => [...computerRegistryKeys.all, "placement"] as const,
   placement: (request: ComputerPlacementRequest, profile: string) =>
     [...computerRegistryKeys.placements(), profile, request] as const,
+  addProject: () => [...computerRegistryKeys.all, "add-project"] as const,
   hostResources: (computerId: ComputerId) => computerQueryKey(computerId, "host-resources"),
   hostLimits: (computerId: ComputerId) => computerQueryKey(computerId, "host-limits"),
   activeLocalSessionsCount: () => computerQueryKey(LOCAL_COMPUTER_ID, "sessions", "active-count"),

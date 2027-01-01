@@ -145,6 +145,16 @@ Move the Sidecar session with its uncommitted prefix-search change. Confirm the 
     Start the session. Confirm that **Session details** names the computer that made the choice in **Runs here because**,
     for example "office-mac was at its automatic limit (1 of 1 agents)."
     Switch languages and confirm that the panel and the details use the new language.
+31. Use a linked computer without one project of this computer, and set it to **Manual only**. Open its details.
+    Confirm that **Projects** in the **Status** tab lists only the projects that it does not have.
+    Confirm that a project without an origin shows "No origin" and no action.
+    Remove the Git access of the target to that origin. Select **Add project** and confirm the Git message and **Try again**.
+    Restore the access and select **Try again**. Close the details during the clone and open them again.
+    Confirm that the row still shows "Adding project…", then the folder, each missing item, and "Auto does not use this computer."
+    Set the computer to **Normal** and use a second project that it does not have. In **New session**, select **Auto**.
+    Select **Add project** on the "Project not found" row. Confirm that the row changes to its new state after the clone.
+    Remove `files:write` from this device on the target. Confirm that **Projects** and the action in Auto are absent.
+    Disconnect the computer and confirm that **Projects** is absent.
 
 ### Small panes and hosted phone
 

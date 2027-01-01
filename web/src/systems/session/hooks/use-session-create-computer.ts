@@ -21,6 +21,7 @@ import {
   placementCandidateViews,
   placementExclusionViews,
   resolveEffectiveRunOnTarget,
+  useCandidateProjects,
   useComputerPlacement,
   useComputers,
   type ComputerPlacementInput,
@@ -182,11 +183,17 @@ export function useSessionCreatePlacement({
   const candidates = placement.placement
     ? placementCandidateViews(placement.placement, locale)
     : placementExclusionViews(placement.reasons, computers.computers, locale);
+  const projects = useCandidateProjects(
+    candidates,
+    computers.computers,
+    isRemoteComputerId(projectComputerId) ? null : input.workspace || null
+  );
   return {
     input,
     autoResolution: placement.resolution,
     autoLoading: placement.isLoading,
-    autoCandidates: candidates,
+    autoCandidates: projects.candidates,
+    onAddProject: projects.onAddProject,
     autoNoEligible: placement.noEligible,
     autoError: placement.error,
     submitBlocked: isAuto && !placement.resolution && !placement.error,

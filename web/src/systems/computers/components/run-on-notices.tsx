@@ -5,12 +5,15 @@ import { RefreshCw, Scale, TriangleAlert, WifiOff } from "@compozy/ui/icons";
 import { Alert, AlertActions, AlertDescription, Button, cn, Pill, Spinner } from "@compozy/ui";
 
 import type { PlacementCandidateView } from "../lib/placement-candidates";
+import { AddProjectAction, AddProjectError } from "./add-project-action";
 
 export interface RunOnNoticesProps {
   /** Why Auto selects the computer. */
   autoReason?: string | null;
   /** The candidates of the daemon, in its order. */
   autoCandidates?: readonly PlacementCandidateView[];
+  /** Adds the project to a candidate that has `addProject`. */
+  onAddProject?: (computerId: string) => void;
   /** True when no computer can run the session. `autoCandidates` then says why. */
   autoNoEligible?: boolean;
   /** Why the daemon could not answer. The create can still work. */
@@ -30,6 +33,7 @@ export interface RunOnNoticesProps {
 export function RunOnNotices({
   autoReason = null,
   autoCandidates = [],
+  onAddProject,
   autoNoEligible = false,
   autoError = null,
   offlineComputer = null,
@@ -61,6 +65,7 @@ export function RunOnNotices({
           <PlacementCandidates
             candidates={autoCandidates}
             className="border-t border-line-soft pt-2"
+            onAddProject={onAddProject}
           />
         </div>
       ) : null}
@@ -73,7 +78,11 @@ export function RunOnNotices({
               {m.computers_no_computer_can_run_this_project({}, { locale })}
             </span>{" "}
             {m.computers_pick_another_project_or_choose_a_specific_computer({}, { locale })}
-            <PlacementCandidates candidates={autoCandidates} className="mt-2" />
+            <PlacementCandidates
+              candidates={autoCandidates}
+              className="mt-2"
+              onAddProject={onAddProject}
+            />
           </AlertDescription>
         </Alert>
       ) : null}
@@ -141,9 +150,11 @@ export function RunOnNotices({
 function PlacementCandidates({
   candidates,
   className,
+  onAddProject,
 }: {
   candidates: readonly PlacementCandidateView[];
   className?: string;
+  onAddProject?: (computerId: string) => void;
 }) {
   const locale = useLocale();
   if (candidates.length === 0) return null;
@@ -156,23 +167,35 @@ function PlacementCandidates({
       {candidates.map(candidate => (
         <li
           className={cn(
-            "flex items-center justify-between gap-3 text-eyebrow",
+            "flex flex-col gap-1 text-eyebrow",
             candidate.chosen ? "text-fg" : "text-muted-foreground"
           )}
           data-testid={`auto-candidate-${candidate.id}`}
           key={candidate.id}
         >
-          <span className="flex min-w-0 items-center gap-1.5">
-            <span className={cn("truncate", candidate.chosen && "font-medium")}>
-              {candidate.name}
+          <div className="flex items-center justify-between gap-3">
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className={cn("truncate", candidate.chosen && "font-medium")}>
+                {candidate.name}
+              </span>
+              {candidate.chosen ? (
+                <Pill form="tint" size="sm" tone="success">
+                  {m.computers_chosen({}, { locale })}
+                </Pill>
+              ) : null}
             </span>
-            {candidate.chosen ? (
-              <Pill form="tint" size="sm" tone="success">
-                {m.computers_chosen({}, { locale })}
-              </Pill>
-            ) : null}
-          </span>
-          <span className="shrink-0 tabular-nums">{candidate.detail}</span>
+            <span className="flex shrink-0 items-center gap-2 tabular-nums">
+              {candidate.addProject?.status === "adding" ? null : candidate.detail}
+              {candidate.addProject && onAddProject ? (
+                <AddProjectAction
+                  onAdd={() => onAddProject(candidate.id)}
+                  state={candidate.addProject}
+                  subject={candidate.name}
+                />
+              ) : null}
+            </span>
+          </div>
+          {candidate.addProject ? <AddProjectError state={candidate.addProject} /> : null}
         </li>
       ))}
     </ul>

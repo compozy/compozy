@@ -1,7 +1,7 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Copy, RefreshCw, TriangleAlert } from "@compozy/ui/icons";
 
 import {
@@ -91,6 +91,8 @@ function buildDiagnosticsText(computer: ComputerFixture, locale: Locale = getLoc
 
 export interface ComputerDetailsStatusTabProps {
   computer: ComputerFixture;
+  /** The projects that this computer can add to the other one. */
+  projectsContent?: ReactNode;
   onSelectTab?: (tab: "routes" | "permissions" | "providers" | "update") => void;
   onRetry?: () => void;
 }
@@ -102,6 +104,7 @@ export interface ComputerDetailsStatusTabProps {
  */
 export function ComputerDetailsStatusTab({
   computer,
+  projectsContent,
   onSelectTab,
   onRetry,
 }: ComputerDetailsStatusTabProps) {
@@ -173,6 +176,8 @@ export function ComputerDetailsStatusTab({
       <ComputerCapacity computer={computer} />
 
       {!computer.diagnosis ? <ComputerConnectionCheck computer={computer} /> : null}
+
+      {projectsContent}
 
       <section className="border-t border-line-soft pt-3">
         <Disclosure label={m.computers_about({}, { locale })} variant="inline">

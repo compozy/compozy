@@ -15,6 +15,8 @@ export function workspaceKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
     lists,
     list: () => [...lists()] as const,
     archived: () => [...lists(), "archived"] as const,
+    /** The projects with the identity of their repository. */
+    identities: () => [...all, "identities"] as const,
     details,
     detail: (workspaceID: string) => [...details(), workspaceID] as const,
     // Worktree reads are workspace-qualified so a catalog frame can only ever

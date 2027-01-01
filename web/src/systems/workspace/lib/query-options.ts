@@ -55,6 +55,17 @@ export function computerWorkspacesOptions(
   });
 }
 
+/** The projects of a computer with `repository_key`, which is the same on each computer. */
+export function projectIdentitiesOptions(computerId: ComputerId, enabled = true) {
+  return queryOptions({
+    queryKey: workspaceKeys.forComputer(computerId).identities(),
+    queryFn: ({ signal }) => fetchWorkspaces(signal, false, computerId, true),
+    enabled,
+    staleTime: 30_000,
+    retry: false,
+  });
+}
+
 export function workspaceDetailOptions(
   workspaceID: string,
   computerId: ComputerId = LOCAL_COMPUTER_ID,

@@ -15,6 +15,7 @@ import {
   AccountComputersSection,
   AddComputerDialog,
   ComputerDetailsPanel,
+  ComputerProjects,
   ComputersBanners,
   ComputersListSection,
   ComputersThisComputerSection,
@@ -199,6 +200,7 @@ export function ComputersSettingsPage() {
           }}
           open
           placement="pane"
+          projectsContent={<ComputerProjects computer={view.selectedComputer} />}
           providersError={view.selectedProviders.error}
           providersLoading={view.selectedProviders.isLoading}
           showRouteReorder={false}

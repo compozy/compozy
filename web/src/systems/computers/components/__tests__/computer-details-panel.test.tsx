@@ -2,18 +2,22 @@
 // Invariant: renders right-docked at top-0 in pane mode, shows 4-hop diagnosis + Retry + Copy,
 // routes with mismatch removal, admin vs read-only permissions, and conditional Update tab only
 // when incompatible. The header shows the machine and its model. The Status tab reports passed
-// checks only while the connection is open.
+// checks only while the connection is open. Its Projects group offers only projects that the
+// computer lacks and that this device can add, and keeps the result of each action (UT-040).
 import { LocaleProvider } from "@compozy/i18n/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { toast } from "@compozy/ui";
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
 import { takePendingTerminalCommand } from "@/systems/terminal/parts";
 
+import { createDeferred } from "@/test/event-recorder";
+
 import { useComputerProviders } from "../../hooks/use-computer-providers";
 import { ComputerDetailsPanel } from "../computer-details-panel";
+import { ComputerProjects } from "../computer-projects";
 import {
   DETAILS_DEVBOX,
   DETAILS_GPU_VM,
@@ -425,5 +429,172 @@ describe("ComputerDetailsPanel", () => {
     expect(
       screen.getByText(/Turn on Terminals permission on devbox to sign in remotely/i)
     ).toBeInTheDocument();
+  });
+});
+
+describe("ComputerDetailsPanel — Projects (UT-040)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const STOREFRONT = { id: "ws_store", name: "storefront", repository_key: "acme/storefront" };
+  const BILLING = { id: "ws_billing", name: "billing", repository_key: "acme/billing" };
+  const SCRATCH = { id: "ws_scratch", name: "scratch" };
+  const ADDED = {
+    computer_id: DETAILS_DEVBOX.id,
+    name: "devbox",
+    workspace_id: "ws_remote",
+    path: "/home/dev/Code/storefront",
+    created: true,
+    preference: 50,
+    missing: [],
+  };
+
+  /** Answers the project lists of both computers and the add requests in order. */
+  function stubDaemon({
+    local = [STOREFRONT, BILLING, SCRATCH],
+    remote = [BILLING],
+    answers = [],
+  }: {
+    local?: unknown[];
+    remote?: unknown[];
+    answers?: (() => Response | Promise<Response>)[];
+  } = {}) {
+    const requests: { method: string; path: string; body: unknown }[] = [];
+    const queue = [...answers];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = input instanceof Request ? input : new Request(String(input), init);
+        const { pathname } = new URL(request.url);
+        const body = request.method === "POST" ? await request.json() : null;
+        requests.push({ method: request.method, path: pathname, body });
+        if (pathname === "/api/workspaces") {
+          return Response.json({ workspaces: local });
+        }
+        if (pathname === `/c/${DETAILS_DEVBOX.id}/api/workspaces`) {
+          return Response.json({ workspaces: remote });
+        }
+        return queue.shift()?.() ?? new Response("not found", { status: 404 });
+      })
+    );
+    return requests;
+  }
+
+  function renderProjects(computer: ComputerFixture = ADDABLE) {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ComputerDetailsPanel
+          {...panelDefaults}
+          computer={computer}
+          open
+          placement="pane"
+          projectsContent={<ComputerProjects computer={computer} />}
+        />
+      </QueryClientProvider>
+    );
+  }
+
+  const ADDABLE: ComputerFixture = {
+    ...DETAILS_DEVBOX,
+    name: "devbox",
+    enabled: true,
+    status: "connected",
+    scopes: ["settings:write", "files:write"],
+    loadBalancingWeight: 50,
+  };
+
+  it("offers only the projects that the computer does not have", async () => {
+    stubDaemon();
+    renderProjects();
+
+    const missing = await screen.findByTestId("computer-project-ws_store");
+    expect(within(missing).getByRole("button", { name: /^Add project/ })).toBeEnabled();
+    expect(screen.queryByTestId("computer-project-ws_billing")).not.toBeInTheDocument();
+
+    const withoutOrigin = screen.getByTestId("computer-project-ws_scratch");
+    expect(withoutOrigin).toHaveTextContent("No origin");
+    expect(within(withoutOrigin).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("shows the failure, adds the project on a new attempt, and says what is missing", async () => {
+    const clone = createDeferred<Response>();
+    const requests = stubDaemon({
+      answers: [
+        () =>
+          Response.json(
+            {
+              error: "devbox could not clone storefront: Permission denied.",
+              code: "clone_denied",
+            },
+            { status: 502 }
+          ),
+        () => clone.promise,
+      ],
+    });
+    renderProjects({ ...ADDABLE, loadBalancingWeight: 0 });
+
+    const row = await screen.findByTestId("computer-project-ws_store");
+    fireEvent.click(within(row).getByRole("button", { name: /^Add project/ }));
+    expect(await within(row).findByRole("alert")).toHaveTextContent(
+      "devbox could not clone storefront: Permission denied."
+    );
+
+    fireEvent.click(within(row).getByRole("button", { name: /^Try again/ }));
+    expect(await within(row).findByText("Adding project…")).toBeInTheDocument();
+    expect(within(row).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(row).queryByRole("alert")).not.toBeInTheDocument();
+
+    clone.resolve(
+      Response.json(
+        { ...ADDED, missing: [{ state: "provider_unavailable", name: "claude" }] },
+        { status: 201 }
+      )
+    );
+    expect(await within(row).findByText("Added at /home/dev/Code/storefront.")).toBeVisible();
+    expect(row).toHaveTextContent("claude is not signed in on devbox.");
+    expect(row).toHaveTextContent("Auto does not use this computer.");
+    expect(requests.filter(request => request.method === "POST")).toEqual(
+      Array.from({ length: 2 }, () => ({
+        method: "POST",
+        path: `/api/computers/${DETAILS_DEVBOX.id}/projects`,
+        body: { workspace_id: "ws_store" },
+      }))
+    );
+  });
+
+  it.each([
+    [{ created: true, missing: [] }, ["Added at", "Ready for work."]],
+    [{ created: false, missing: [] }, ["Already there at", "Ready for work."]],
+    [
+      { created: null, missing: null },
+      ["On devbox at", "Update CompozyOS on devbox to see what is missing."],
+    ],
+  ])("reads the result %o", async (result, texts) => {
+    stubDaemon({ answers: [() => Response.json({ ...ADDED, ...result })] });
+    renderProjects();
+
+    const row = await screen.findByTestId("computer-project-ws_store");
+    fireEvent.click(within(row).getByRole("button", { name: /^Add project/ }));
+    for (const text of texts) await waitFor(() => expect(row).toHaveTextContent(text));
+    expect(row).not.toHaveTextContent("Auto does not use this computer.");
+  });
+
+  it("says when the computer has all projects", async () => {
+    stubDaemon({ local: [STOREFRONT, BILLING], remote: [STOREFRONT, BILLING] });
+    renderProjects();
+    expect(
+      await screen.findByText("devbox has all projects of this computer.")
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ["offline", { ...ADDABLE, status: "offline" as const }],
+    ["without settings:write", { ...ADDABLE, scopes: ["files:write" as const] }],
+    ["without files:write", { ...ADDABLE, scopes: ["settings:write" as const] }],
+  ])("has no group for a computer that is %s", (_case, computer) => {
+    const requests = stubDaemon();
+    renderProjects(computer);
+    expect(screen.queryByTestId("computer-details-projects")).not.toBeInTheDocument();
+    expect(requests).toEqual([]);
   });
 });
