@@ -12,9 +12,7 @@ import (
 )
 
 type CreateOptions struct {
-	// DonorPath is a checkout of the same repository whose unchanged files the new
-	// checkout may share. Only caller_head children set it. Empty uses plain Git and
-	// emits no checkout event. It never changes the result's content.
+	// DonorPath supplies the checkout to share. An empty value lets the service select a donor.
 	DonorPath string
 	// BaseFromCallerHead distinguishes a sampled HEAD from an explicit ref, including an explicit commit ID.
 	BaseFromCallerHead bool

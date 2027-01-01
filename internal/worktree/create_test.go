@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -402,6 +403,7 @@ func TestServiceCreate(t *testing.T) {
 	t.Run("Should unwind an interrupted locked checkout before deleting its branch", func(t *testing.T) {
 		t.Parallel()
 		settings := config.DefaultWorktreesConfig()
+		settings.CloneChildCheckouts = false
 		settings.CheckoutTimeout = 42 * time.Minute
 		fixture := newCreateTestFixture(t, settings)
 		fixture.interruptWorktreeAdd.Store(true)
@@ -422,7 +424,7 @@ func TestServiceCreate(t *testing.T) {
 		addIndex := slices.IndexFunc(invocations, func(call gitInvocation) bool {
 			return strings.HasPrefix(strings.Join(call.args, " "), "worktree add ")
 		})
-		if addIndex < 0 || invocations[addIndex].timeout != settings.CheckoutTimeout {
+		if addIndex < 0 || invocations[addIndex].timeout <= 41*time.Minute || invocations[addIndex].timeout > settings.CheckoutTimeout {
 			t.Fatalf("checkout invocation = %#v, want worktrees.checkout_timeout budget", invocations)
 		}
 		commands := invocationCommands(invocations)
@@ -974,7 +976,9 @@ func TestServiceCreate(t *testing.T) {
 
 	t.Run("Should create a branch and persist every phase before completing", func(t *testing.T) {
 		t.Parallel()
-		fixture := newCreateTestFixture(t, config.DefaultWorktreesConfig())
+		settings := config.DefaultWorktreesConfig()
+		settings.CloneChildCheckouts = false
+		fixture := newCreateTestFixture(t, settings)
 		events := &recordingEventSink{}
 		fixture.service.events = events
 		item, err := fixture.service.Create(
@@ -1866,6 +1870,7 @@ func TestServiceCreate(t *testing.T) {
 		worktreesConfig := config.DefaultWorktreesConfig()
 		worktreesConfig.CopyList = []string{".env"}
 		fixture := newCreateTestFixture(t, worktreesConfig)
+		fixture.service.runner = struct{ GitRunner }{fixture.runner}
 		fixture.stubBootstrapList(strings.Repeat(".env\x00", maxGitOutputBytes)[:maxGitOutputBytes])
 		if err := os.WriteFile(filepath.Join(fixture.workspace.Root, ".env"), []byte("source"), 0o600); err != nil {
 			t.Fatalf("write bootstrap source: %v", err)
@@ -2410,10 +2415,10 @@ func containsCommandPrefix(commands []string, prefix string) bool {
 
 func TestCloneCheckoutChoice(t *testing.T) {
 	t.Parallel()
-	for _, reason := range []string{"disabled", "unsupported_platform", "unsupported_filesystem", "donor_unavailable", "sparse_checkout", "object_format", "line_endings", "no_donor"} {
+	for _, reason := range []string{"disabled", "unsupported_platform", "unsupported_filesystem", "donor_unavailable", "sparse_checkout", "object_format", "line_endings"} {
 		t.Run("Should preserve plain Git for "+reason, func(t *testing.T) {
 			t.Parallel()
-			if runtime.GOOS != "darwin" && runtime.GOOS != "linux" && reason != "disabled" && reason != "no_donor" &&
+			if runtime.GOOS != "darwin" && runtime.GOOS != "linux" && reason != "disabled" &&
 				reason != "unsupported_platform" {
 				t.Skip("platform always uses Git")
 			}
@@ -2468,11 +2473,12 @@ func TestCloneCheckoutChoice(t *testing.T) {
 				return os.ErrPermission
 			}
 			donor := f.workspace.Root
-			if reason == "no_donor" {
-				donor = ""
-			}
 			item := Worktree{ID: "wt-choice", Path: filepath.Join(f.worktreesRoot, "choice"), Branch: "choice"}
-			if err := f.service.addCheckout(t.Context(), f.workspace, item, donor); err != nil {
+			choice, err := f.service.chooseClone(t.Context(), f.workspace, f.commonDir, item, donor)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := f.service.addCheckout(t.Context(), f.workspace, item, choice); err != nil {
 				t.Fatal(err)
 			}
 			commands := invocationCommands(f.runner.invocations())
@@ -2493,14 +2499,51 @@ func TestCloneCheckoutChoice(t *testing.T) {
 			if !slices.Contains(commands, "worktree add "+item.Path+" choice") {
 				t.Fatalf("commands=%v", commands)
 			}
-			logs := f.logs.String()
-			if reason == "no_donor" {
-				if strings.Contains(logs, "worktree child checkout ready") {
-					t.Fatal(logs)
-				}
-			} else if !strings.Contains(logs, `"reason":"`+reason+`"`) {
-				t.Fatal(logs)
+			requireCheckoutEvent(t, f.logs, item.ID, "git", reason)
+			if containsCommandPrefix(commands, "rev-list ") || containsCommandPrefix(commands, "rev-parse --verify refs/heads/") || containsCommandPrefix(commands, f.pinnedCommand("worktree list")) {
+				t.Fatalf("supplied donor started a search: %v", commands)
 			}
+		})
+	}
+	for _, tc := range []struct {
+		name   string
+		reason string
+		setup  func(*donorFixture)
+	}{
+		{"six changed files", "donor_distant", func(d *donorFixture) { d.diffs[donorID(1)] = gitResponse{stdout: []byte(strings.Repeat("b\x00", 6))} }},
+		{"five changed files and a failed probe", "unsupported_filesystem", func(d *donorFixture) {
+			d.diffs[donorID(1)] = gitResponse{stdout: []byte(strings.Repeat("b\x00", 5))}
+			d.failures[d.paths[0]] = syscall.EIO
+		}},
+		{"an empty list", "donor_unavailable", func(d *donorFixture) { d.list = gitResponse{} }},
+		{"a failed list", "donor_unavailable", func(d *donorFixture) { d.list.err = syscall.EIO }},
+		{"an incomplete list", "donor_unavailable", func(d *donorFixture) { d.list.stdout = []byte("worktree /truncated") }},
+		{"a missing target date", "donor_unavailable", func(d *donorFixture) { d.dates = donorID(1) + " 101\n" }},
+		{"a partial diff", "donor_unavailable", func(d *donorFixture) { d.diffs[donorID(1)] = gitResponse{stdout: []byte("bad")} }},
+		{"a failed diff", "donor_unavailable", func(d *donorFixture) { d.diffs[donorID(1)] = gitResponse{err: syscall.EIO} }},
+		{"a partial tree", "donor_unavailable", func(d *donorFixture) { d.tree.stdout = []byte("bad") }},
+	} {
+		t.Run("Should use plain Git for "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := newDonorFixture(t, 1)
+			tc.setup(d)
+			choice := d.choose(t)
+			if choice.Reason != tc.reason || (len(d.attempts) == 1) != (tc.reason == "unsupported_filesystem") {
+				t.Fatalf("choice=%+v probes=%v", choice, d.attempts)
+			}
+			if err := d.service.addCheckout(t.Context(), d.workspace, *d.item, choice); err != nil {
+				t.Fatal(err)
+			}
+			var adds []string
+			for _, command := range invocationCommands(d.runner.invocations()) {
+				if strings.HasPrefix(command, "worktree add ") {
+					adds = append(adds, command)
+				}
+			}
+			if !slices.Equal(adds, []string{"worktree add " + d.item.Path + " choice"}) {
+				t.Fatalf("adds=%v", adds)
+			}
+			requireCheckoutEvent(t, d.logs, d.item.ID, "git", tc.reason)
 		})
 	}
 	t.Run("Should reject an expired budget before invoking a runner", func(t *testing.T) {
@@ -2549,8 +2592,8 @@ func TestCloneCheckoutErrors(t *testing.T) {
 		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		service := &Service{}
-		if _, err := service.probeClone(item, root); !errors.Is(err, os.ErrExist) {
+		search := donorSearch{service: &Service{}, item: &item}
+		if _, err := search.probeClone(root, 0, false); !errors.Is(err, os.ErrExist) {
 			t.Fatalf("probe error = %v, want file exists", err)
 		}
 		raw, err := os.ReadFile(file)
@@ -2682,4 +2725,381 @@ func (r *cloneVersionRunner) RunWithTimeout(
 		err = nil
 	}
 	return out, stderr, err
+}
+
+type checkoutEvent struct {
+	Level    string
+	Msg      string
+	ID       string `json:"worktree_id"`
+	Method   string
+	Reason   string
+	Donor    string
+	Changed  *int   `json:"donor_changed_files"`
+	Cloned   *int   `json:"cloned_files"`
+	Git      *int   `json:"git_files"`
+	Duration *int64 `json:"duration_ms"`
+}
+
+func requireCheckoutEvent(t *testing.T, logs *lockedLogBuffer, id, method, reason string) checkoutEvent {
+	t.Helper()
+	var events []checkoutEvent
+	for line := range strings.SplitSeq(strings.TrimSpace(logs.String()), "\n") {
+		var event checkoutEvent
+		if err := json.Unmarshal([]byte(line), &event); err != nil {
+			t.Fatal(err)
+		}
+		if event.Msg == "worktree checkout ready" && event.ID == id {
+			events = append(events, event)
+		}
+	}
+	if len(events) != 1 {
+		t.Fatalf("got %d checkout events for %s: %s", len(events), id, logs.String())
+	}
+	e := events[0]
+	if e.Level != "INFO" || e.Duration == nil || *e.Duration < 0 || e.Method != method || e.Reason != reason {
+		t.Fatalf("want method=%s reason=%s: %s", method, reason, logs.String())
+	}
+	if method == "git" {
+		if e.Donor != "" || e.Changed != nil || e.Cloned != nil || e.Git != nil {
+			t.Fatalf("unexpected clone details: %s", logs.String())
+		}
+	} else if e.Cloned == nil || *e.Cloned <= 0 || e.Git == nil || *e.Git < 0 ||
+		(e.Donor != "caller" && e.Donor != "nearest") || (e.Changed != nil) != (e.Donor == "nearest") {
+		t.Fatalf("invalid clone event: %s", logs.String())
+	}
+	return e
+}
+
+type donorFixture struct {
+	*createTestFixture
+	item        *Worktree
+	target      string
+	paths       []string
+	dates       string
+	list, tree  gitResponse
+	diffs       map[string]gitResponse
+	failures    map[string]error
+	attempts    []string
+	invalidRoot string
+}
+
+func donorID(n int) string { return fmt.Sprintf("%040x", n+1) }
+
+func newDonorFixture(t *testing.T, commits ...int) *donorFixture {
+	t.Helper()
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("donor selection requires macOS or Linux")
+	}
+	f := newCreateTestFixture(t, config.DefaultWorktreesConfig())
+	d := &donorFixture{
+		createTestFixture: f, target: donorID(0), dates: donorID(0) + " 100\n",
+		item:  &Worktree{ID: "wt-choice", Path: filepath.Join(f.worktreesRoot, "choice"), Branch: "choice"},
+		tree:  gitResponse{stdout: []byte(strings.Repeat("a\x00", 10))},
+		diffs: make(map[string]gitResponse), failures: make(map[string]error),
+	}
+	for i, n := range commits {
+		path := t.TempDir()
+		d.paths = append(d.paths, path)
+		if err := os.WriteFile(filepath.Join(path, ".git"), []byte("fixture"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		id := donorID(n)
+		d.list.stdout = fmt.Appendf(d.list.stdout, "worktree %s\x00HEAD %s\x00detached\x00\x00", path, id)
+		if n != 0 && !slices.Contains(commits[:i], n) {
+			d.dates += fmt.Sprintf("%s %d\n", id, 100+n)
+		}
+	}
+	previous := f.runner.run
+	f.runner.run = func(call gitInvocation) gitResponse {
+		command := strings.Join(call.args, " ")
+		switch {
+		case command == "config --bool core.sparseCheckout" || command == "config --bool core.autocrlf" || command == "config --get core.eol":
+			return gitResponse{err: gitExitCodeError(1)}
+		case command == "rev-parse --show-object-format":
+			return gitResponse{stdout: []byte("sha1\n")}
+		case command == "rev-parse --verify refs/heads/choice^{commit}":
+			return gitResponse{stdout: []byte(d.target + "\n")}
+		case command == f.pinnedCommand("worktree list --porcelain -z"):
+			return d.list
+		case command == "rev-parse --show-toplevel":
+			if call.dir == d.invalidRoot {
+				return gitResponse{err: os.ErrPermission}
+			}
+			return gitResponse{stdout: []byte(call.dir + "\n")}
+		case strings.HasPrefix(command, "rev-list --no-walk=unsorted --ignore-missing --no-commit-header --format=%H %ct "+d.target+" "):
+			return gitResponse{stdout: []byte(d.dates)}
+		case command == "ls-tree -r --name-only -z "+d.target:
+			return d.tree
+		case strings.HasPrefix(command, "diff-tree -r --no-renames --name-only --no-commit-id -z "+d.target+" "):
+			return d.diffs[call.args[len(call.args)-1]]
+		default:
+			return previous(call)
+		}
+	}
+	f.service.cloneFile = func(src, dst string) error {
+		path := filepath.Dir(src)
+		d.attempts = append(d.attempts, path)
+		return d.failures[path]
+	}
+	return d
+}
+
+func (d *donorFixture) choose(t *testing.T) cloneChoice {
+	t.Helper()
+	choice, err := d.service.chooseClone(t.Context(), d.workspace, d.commonDir, *d.item, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if choice.Reason == "" && (choice.Source != "nearest" || choice.Target != d.target) {
+		t.Fatalf("choice = %+v", choice)
+	}
+	return choice
+}
+
+func TestDonorRanking(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep eligible checkouts in Git order within each group", func(t *testing.T) {
+		t.Parallel()
+		id := donorID(1)
+		list := []GitWorktree{
+			{Path: "bare", HeadSHA: id, Bare: true},
+			{Path: "stale", HeadSHA: id, Prunable: true},
+			{Path: "partial", HeadSHA: id, Locked: true, LockReason: "initializing"},
+			{Path: "keep", HeadSHA: id, Locked: true, LockReason: "editing"},
+			{Path: "destination", HeadSHA: id},
+			{Path: "missing"},
+			{Path: "unborn", HeadSHA: strings.Repeat("0", 40)},
+			{Path: "other", HeadSHA: id},
+		}
+		groups := groupDonors(list, "destination")
+		if len(groups) != 1 || groups[0].Commit != id || !slices.Equal(groups[0].Entries, []donorEntry{{"keep", 3}, {"other", 7}}) {
+			t.Fatalf("groups = %+v", groups)
+		}
+	})
+	t.Run("Should compare only the eight closest dates and break date ties by list order", func(t *testing.T) {
+		t.Parallel()
+		d := newDonorFixture(t, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1)
+		d.dates = strings.Replace(d.dates, donorID(9)+" 109", donorID(9)+" 92", 1)
+		choice := d.choose(t)
+		if choice.Donor != d.paths[1] || choice.Changed != 0 {
+			t.Fatalf("choice=%+v", choice)
+		}
+		var compared []string
+		var trees, dates int
+		for _, call := range d.runner.invocations() {
+			switch call.args[0] {
+			case "diff-tree":
+				compared = append(compared, call.args[len(call.args)-1])
+			case "ls-tree":
+				trees++
+			case "rev-list":
+				dates++
+			}
+		}
+		want := []string{donorID(1), donorID(2), donorID(3), donorID(4), donorID(5), donorID(6), donorID(7), donorID(9)}
+		if trees != 1 || dates != 1 || !slices.Equal(compared, want) {
+			t.Fatalf("compared=%v trees=%d dates=%d", compared, trees, dates)
+		}
+	})
+	t.Run("Should interleave tied commits in Git order and skip a missing date", func(t *testing.T) {
+		t.Parallel()
+		d := newDonorFixture(t, 3, 2, 1, 2)
+		d.dates = strings.Replace(d.dates, donorID(3)+" 103\n", "", 1)
+		d.failures[d.paths[1]], d.failures[d.paths[2]] = syscall.EIO, syscall.EIO
+		choice := d.choose(t)
+		if !slices.Equal(d.attempts, d.paths[1:]) || choice.Donor != d.paths[3] || choice.Changed != 0 {
+			t.Fatalf("choice=%+v attempts=%v", choice, d.attempts)
+		}
+		for _, call := range d.runner.invocations() {
+			if call.args[0] == "diff-tree" && slices.Contains(call.args, donorID(3)) {
+				t.Fatal("compared commit without a date")
+			}
+		}
+	})
+	t.Run("Should find the exact checkout past the Git output limit", func(t *testing.T) {
+		t.Parallel()
+		d := newDonorFixture(t, 0)
+		record := "worktree " + strings.Repeat("x", 1024) + "\x00prunable\x00\x00"
+		d.list.stdout = append([]byte(strings.Repeat(record, 1024)), d.list.stdout...)
+		if choice := d.choose(t); choice.Donor != d.paths[0] {
+			t.Fatalf("choice=%+v", choice)
+		}
+	})
+	t.Run("Should stream the full tree and diff past a NUL at the output limit", func(t *testing.T) {
+		t.Parallel()
+		d := newDonorFixture(t, 1, 2)
+		path := strings.Repeat("a", 1023) + "\x00"
+		d.tree.stdout = []byte(strings.Repeat(path, 2400))
+		d.diffs[donorID(1)] = gitResponse{stdout: []byte(strings.Repeat(path, 1150))}
+		d.diffs[donorID(2)] = gitResponse{stdout: []byte(strings.Repeat(path, 1100))}
+		limited, _, err := d.runner.Run(t.Context(), d.workspace.Root, "ls-tree", "-r", "--name-only", "-z", d.target)
+		if err != nil || len(limited) != maxGitOutputBytes || limited[len(limited)-1] != 0 {
+			t.Fatalf("Run size=%d err=%v", len(limited), err)
+		}
+		if choice := d.choose(t); choice.Donor != d.paths[1] || choice.Changed != 1100 {
+			t.Fatalf("choice=%+v", choice)
+		}
+	})
+}
+
+func TestDonorRetry(t *testing.T) {
+	t.Parallel()
+	for _, failure := range []string{"probe", "repository", "EXDEV", "ENOTSUP"} {
+		t.Run("Should try the next exact checkout after "+failure, func(t *testing.T) {
+			t.Parallel()
+			d := newDonorFixture(t, 0, 0, 0, 1)
+			want := d.paths[1]
+			attempts := d.paths[:2]
+			switch failure {
+			case "probe":
+				d.failures[d.paths[0]] = syscall.EIO
+			case "repository":
+				d.invalidRoot = d.paths[0]
+				attempts = d.paths[1:2]
+			default:
+				d.failures[d.paths[0]] = syscall.EXDEV
+				if failure == "ENOTSUP" {
+					d.failures[d.paths[0]] = syscall.ENOTSUP
+				}
+				// A link to the null device supplies a different st_dev without a second writable volume.
+				source := filepath.Join(d.paths[2], ".git")
+				if err := os.Remove(source); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(os.DevNull, source); err != nil {
+					t.Fatal(err)
+				}
+				want = d.paths[2]
+				attempts = []string{d.paths[0], want}
+			}
+			choice := d.choose(t)
+			if choice.Donor != want || !slices.Equal(d.attempts, attempts) {
+				t.Fatalf("choice=%+v attempts=%v", choice, d.attempts)
+			}
+			commands := invocationCommands(d.runner.invocations())
+			for _, prefix := range []string{"ls-tree ", "diff-tree ", "rev-list "} {
+				if containsCommandPrefix(commands, prefix) {
+					t.Fatal(commands)
+				}
+			}
+		})
+	}
+	t.Run("Should reject a distant commit after closer probes fail", func(t *testing.T) {
+		t.Parallel()
+		d := newDonorFixture(t, 0, 1, 2)
+		d.diffs[donorID(1)] = gitResponse{stdout: []byte("one\x00")}
+		d.diffs[donorID(2)] = gitResponse{stdout: []byte(strings.Repeat("a\x00", 9))}
+		d.failures[d.paths[0]], d.failures[d.paths[1]] = syscall.EIO, syscall.EIO
+		if choice := d.choose(t); choice.Reason != "donor_distant" || !slices.Equal(d.attempts, d.paths[:2]) {
+			t.Fatalf("choice=%+v attempts=%v", choice, d.attempts)
+		}
+	})
+}
+
+func TestDonorSelectionContext(t *testing.T) {
+	t.Parallel()
+	for _, scenario := range []string{"cancellation", "a new destination", "an unreadable rollback list"} {
+		t.Run("Should protect the destination and branch on "+scenario, func(t *testing.T) {
+			t.Parallel()
+			d := newDonorFixture(t, 0)
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				previous := d.runner.run
+				release := make(chan struct{})
+				stop := sync.OnceFunc(func() { close(release) })
+				defer stop()
+				inSearch := false
+				d.runner.run = func(call gitInvocation) gitResponse {
+					if strings.Join(call.args, " ") == "rev-parse --verify refs/heads/choice^{commit}" {
+						inSearch = true
+						<-release
+					} else if inSearch && scenario == "an unreadable rollback list" && slices.Contains(call.args, "list") {
+						return gitResponse{err: syscall.EIO}
+					}
+					return previous(call)
+				}
+				done := make(chan error, 1)
+				go func() {
+					_, err := d.service.Create(ctx, d.workspace.ID, CreateOptions{ID: d.item.ID, ProfileID: testWorktreeProfileID, Name: "choice", BaseRef: "main"})
+					done <- err
+				}()
+				synctest.Wait()
+				row, err := d.store.Get(t.Context(), d.workspace.ID, d.item.ID)
+				if !inSearch || err != nil || row.PendingPhase != PhaseBranch || row.State != StatePending {
+					t.Fatalf("during search: row=%+v err=%v", row, err)
+				}
+				want := context.Canceled
+				if scenario == "a new destination" {
+					if err := os.Mkdir(row.Path, 0o700); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(filepath.Join(row.Path, "keep"), []byte("safe"), 0o600); err != nil {
+						t.Fatal(err)
+					}
+					want = ErrPathExists
+				} else {
+					cancel()
+				}
+				stop()
+				if err := <-done; !errors.Is(err, want) {
+					t.Fatalf("got %v want %v", err, want)
+				}
+				commands := invocationCommands(d.runner.invocations())
+				kept := scenario == "an unreadable rollback list"
+				if hasBranchDeletion(commands) == kept || containsCommandPrefix(commands, "worktree add ") || strings.Contains(strings.Join(commands, "\n"), "worktree remove ") {
+					t.Fatal(commands)
+				}
+				current, err := d.store.Get(t.Context(), d.workspace.ID, d.item.ID)
+				if kept {
+					if err != nil || current.State != StateFailed || current.CreateRollbackError == "" {
+						t.Fatalf("row=%+v err=%v", current, err)
+					}
+				} else if !errors.Is(err, ErrNotFound) {
+					t.Fatalf("row=%+v err=%v", current, err)
+				}
+				if scenario == "a new destination" {
+					data, err := os.ReadFile(filepath.Join(row.Path, "keep"))
+					if err != nil || string(data) != "safe" {
+						t.Fatalf("destination=%q err=%v", data, err)
+					}
+				}
+			})
+		})
+	}
+	for _, slow := range []string{"list", "successful probe"} {
+		t.Run("Should preserve the full checkout budget after a late "+slow, func(t *testing.T) {
+			t.Parallel()
+			d := newDonorFixture(t, 0)
+			synctest.Test(t, func(t *testing.T) {
+				previous := d.runner.run
+				d.runner.run = func(call gitInvocation) gitResponse {
+					if slices.Contains(call.args, "list") && slow == "list" {
+						<-call.ctx.Done()
+					}
+					return previous(call)
+				}
+				if slow == "successful probe" {
+					d.service.cloneFile = func(string, string) error {
+						<-time.After(6 * time.Second)
+						return nil
+					}
+				}
+				start := time.Now()
+				choice := d.choose(t)
+				if time.Since(start) < 5*time.Second || time.Since(start) > 6*time.Second || choice.Reason != "donor_unavailable" {
+					t.Fatalf("elapsed=%v choice=%+v", time.Since(start), choice)
+				}
+				if err := d.service.addCheckout(t.Context(), d.workspace, *d.item, choice); err != nil {
+					t.Fatal(err)
+				}
+				calls := d.runner.invocations()
+				last := calls[len(calls)-1]
+				if !slices.Equal(last.args, []string{"worktree", "add", d.item.Path, "choice"}) || last.timeout != d.service.checkoutTimeout(d.workspace) {
+					t.Fatalf("last call=%+v", last)
+				}
+				requireCheckoutEvent(t, d.logs, d.item.ID, "git", "donor_unavailable")
+			})
+		})
+	}
 }

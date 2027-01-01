@@ -3,6 +3,7 @@
 package worktree
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"io/fs"
@@ -57,6 +58,61 @@ func TestCloneCheckoutSharesBlocks(t *testing.T) {
 		if string(original) != string(content) {
 			t.Fatal("donor changed")
 		}
+	})
+	t.Run("Should share an ordinary checkout without transferring donor attributes", func(t *testing.T) {
+		t.Parallel()
+		f, logs := newCloneIntegrationFixture(t)
+		f.service.cloneFile = cloneFile
+		donor := filepath.Join(t.TempDir(), "donor")
+		f.git(f.workspace.Root, "worktree", "add", "-b", "donor", donor, "main")
+		data := bytes.Repeat([]byte("shared01"), 1<<20)
+		source := filepath.Join(donor, "shared")
+		if err := os.WriteFile(source, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		f.git(donor, "add", "shared")
+		f.git(donor, "commit", "-m", "shared file")
+		const attribute = "com.compozy.test"
+		tagged := filepath.Join(donor, "README.md")
+		if err := unix.Setxattr(tagged, attribute, []byte("private"), 0); err != nil {
+			t.Fatal(err)
+		}
+		item := createAtCommit(t, f, "ordinary", "donor")
+		requireNearest(t, logs, item.ID, 0, 1)
+		target := filepath.Join(item.Path, "shared")
+		private, err := clonePrivateSize(target)
+		if err != nil || private > 1<<20 {
+			t.Fatalf("private bytes=%d error=%v", private, err)
+		}
+		if _, err := unix.Getxattr(filepath.Join(item.Path, "README.md"), attribute, nil); !errors.Is(err, unix.ENOATTR) {
+			t.Fatalf("target attribute error=%v", err)
+		}
+		if _, err := unix.Getxattr(tagged, attribute, nil); err != nil {
+			t.Fatalf("source attribute: %v", err)
+		}
+		if status := f.git(item.Path, "status", "--porcelain"); status != "" {
+			t.Fatal(status)
+		}
+		file, err := os.OpenFile(target, os.O_WRONLY, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, writeErr := file.WriteAt([]byte("changed!"), 0)
+		if err := errors.Join(writeErr, file.Close()); err != nil {
+			t.Fatal(err)
+		}
+		original, err := os.ReadFile(source)
+		if err != nil || !bytes.Equal(original, data) {
+			t.Fatalf("donor changed: %v", err)
+		}
+		f.git(f.workspace.Root, "worktree", "remove", donor)
+		copy(data, "changed!")
+		got, err := os.ReadFile(target)
+		if err != nil || !bytes.Equal(got, data) {
+			t.Fatalf("ordinary checkout lost data: %v", err)
+		}
+		assertFileContent(t, filepath.Join(item.Path, "README.md"), "initial\n")
+		assertFileContent(t, filepath.Join(item.Path, ".gitignore"), ".env\n.setup-marker\n")
 	})
 	t.Run("Should match Git for case colliding index paths", testCloneCaseCollision)
 	t.Run("Should leave append only files to Git", testCloneAppendFlag)
@@ -147,9 +203,10 @@ func testCloneCaseCollision(t *testing.T) {
 				f.git(root, "update-index", "--add", "--cacheinfo", mode+","+object+","+name)
 			}
 			f.git(root, "commit", "-m", "path collisions")
-			plain := createCloneFixture(t, f, "CollisionPlain", "")
+			plain := createPlainReference(t, f, logs, "CollisionPlain", "")
 			f.service.cloneFile = cloneFile
 			cloned := createCloneFixture(t, f, "CollisionCloned", root)
+			requireCheckoutEvent(t, logs, cloned.ID, "git", "path_collision")
 			if !reflect.DeepEqual(clonePhysicalTree(t, plain.Path), clonePhysicalTree(t, cloned.Path)) {
 				t.Fatal("checkout names, types or bytes differ")
 			}

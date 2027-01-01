@@ -101,35 +101,40 @@ func (s *Service) cloneEntry(
 			err = errors.Join(err, closeErr)
 		}
 	}()
-	if err := checkCloneAttributes(file); err != nil {
-		return stat, false, err
-	}
-	info, err = file.Stat()
-	if err != nil {
-		return stat, false, err
-	}
 	mode := modes.regular
 	if entry.executable {
 		mode = modes.executable
 	}
-	if info.Mode().Perm() != mode {
-		if err := file.Chmod(mode); err != nil {
-			return stat, false, err
-		}
-	}
-	if err := setCloneTimes(file, modified); err != nil {
+	size, err := prepareCloneFile(file, mode, modified)
+	if err != nil {
 		return stat, false, err
 	}
 	before, err := readIndexStat(file)
 	if err != nil {
 		return stat, false, err
 	}
-	digest, err := s.hashClone(ctx, file, info.Size())
+	digest, err := s.hashClone(ctx, file, size)
 	if err != nil {
 		return stat, false, err
 	}
 	stat, err = readIndexStat(file)
 	return stat, err == nil && before == stat && bytes.Equal(digest, entry.objectID[:]), err
+}
+
+func prepareCloneFile(file *os.File, mode os.FileMode, modified time.Time) (int64, error) {
+	if err := checkCloneAttributes(file); err != nil {
+		return 0, err
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return 0, err
+	}
+	if info.Mode().Perm() != mode {
+		if err := file.Chmod(mode); err != nil {
+			return 0, err
+		}
+	}
+	return info.Size(), setCloneTimes(file, modified)
 }
 
 func hashClone(ctx context.Context, file *os.File, size int64) ([]byte, error) {
