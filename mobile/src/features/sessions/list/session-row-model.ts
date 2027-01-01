@@ -2,7 +2,9 @@ import {
   interactionBlocksAgent,
   pendingInteractions,
   resolveSessionTitle,
+  restartReason,
   type PendingInteraction,
+  type RestartReason,
 } from "@compozy/client-core";
 import type { AlwaysOnLineTone } from "@compozy/client-core/always-on";
 import { humanizeAgentSlug, type AgentAvatarState } from "@compozy/client-core/identity";
@@ -84,8 +86,31 @@ const SOURCE_RANK: Record<string, number> = { attention: 0, stale: 1, unknown: 2
 /** A sentence can start with the name of a source. */
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
+const RESTART_REASONS: Record<
+  RestartReason,
+  (inputs: Record<string, never>, options: { locale: Locale }) => string
+> = {
+  interruption_too_old: status.session_status_restart_interruption_too_old,
+  operator_stop: status.session_status_restart_operator_stop,
+  crash_loop: status.session_status_restart_crash_loop,
+  attempt_limit: status.session_status_restart_attempt_limit,
+  disabled: status.session_status_restart_disabled,
+  archived: status.session_status_restart_archived,
+  permissions_changed: status.session_status_restart_permissions_changed,
+  directory_missing: status.session_status_restart_directory_missing,
+  worktree_missing: status.session_status_restart_worktree_missing,
+  provider_unavailable: status.session_status_restart_provider_unavailable,
+  question_expired: status.session_status_restart_question_expired,
+  unknown: status.session_status_restart_unknown,
+};
+
 /** How the last turn ended, when the computer names it as the cause. */
-function turnEndCause(attention: string | undefined, locale: Locale): string | null {
+function turnEndCause(
+  { attention, restart }: Pick<SessionSummary, "attention" | "restart">,
+  locale: Locale
+): string | null {
+  if (restart?.state === "interrupted")
+    return RESTART_REASONS[restartReason(restart.reason)]({}, { locale });
   if (attention === "ended_early") return m.mobile_list_stopped_before_delivering({}, { locale });
   if (attention === "turn_failed") return m.mobile_list_turn_failed({}, { locale });
   return null;
@@ -94,8 +119,7 @@ function turnEndCause(attention: string | undefined, locale: Locale): string | n
 /** Why the computer asks for attention, as on the desktop. Null when it names no cause. */
 export function attentionReason(session: SessionSummary, locale: Locale): string | null {
   if (session.attention_acknowledged) return status.session_status_answer_pending({}, { locale });
-  const turnEnd =
-    session.badge === "needs-attention" ? turnEndCause(session.attention, locale) : null;
+  const turnEnd = session.badge === "needs-attention" ? turnEndCause(session, locale) : null;
   if (session.returned_from_later_at) {
     return `${m.mobile_list_back_from_later({}, { locale })}${turnEnd ? " (+1)" : ""}`;
   }

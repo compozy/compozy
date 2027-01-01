@@ -14,6 +14,7 @@ export {
   SESSION_BADGES,
   sessionAttentionClass,
   sessionBadgeSignal,
+  sessionSignal,
   toSessionBadge,
 } from "./lib/session-badge";
 export type {

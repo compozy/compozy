@@ -3,6 +3,7 @@ import {
   isOperationalStatusEvent,
   isQueueFailureMarker,
   isQueueRemovalMarker,
+  isRestartEvent,
   isRuntimeActivityEvent,
   isSessionErrorEvent,
   isSessionMoveMarker,
@@ -30,6 +31,7 @@ import type { TranscriptMarkerPayload } from "../types";
 import { isMCPReloadEventData, parseMCPReloadEvent } from "../lib/session-mcp-reload-event";
 import { SessionMCPReloadMarker } from "./session-mcp-reload-marker";
 import { SessionMoveMarker } from "./session-move-marker";
+import { SessionRestartRow } from "./session-restart-row";
 
 function formatDuration(seconds: number | undefined): string | null {
   if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 0) {
@@ -338,16 +340,6 @@ function RuntimeActivityMarker({
   );
 }
 
-/** Fallback copy for the daemon restart events when the event carries no text. */
-const RESTART_FALLBACK_TEXT: ReadonlyMap<
-  string,
-  typeof m.transcript_interrupted_by_compozy_os_restart
-> = new Map([
-  ["session.restart_interrupted", m.transcript_interrupted_by_compozy_os_restart],
-  ["session.restart_resumed", m.transcript_resumed_after_compozy_os_restart],
-  ["session.restart_skipped", m.transcript_automatic_continuation_paused_review_this_session],
-]);
-
 /**
  * Runtime events as one-line markers — the calm replacement for the old tinted
  * Alert cards. Tone lives in the 12px glyph; raw kind strings never reach the
@@ -368,14 +360,7 @@ export function RuntimeActivityNotice({
     const reload = parseMCPReloadEvent(event);
     return reload ? <SessionMCPReloadMarker reload={reload} /> : null;
   }
-  const restartText = RESTART_FALLBACK_TEXT.get(event.type)?.({}, { locale });
-  if (restartText !== undefined) {
-    return (
-      <Marker role="status" tone="neutral" icon={<Info />}>
-        {event.text?.trim() || restartText}
-      </Marker>
-    );
-  }
+  if (isRestartEvent(event)) return <SessionRestartRow events={[event]} />;
   if (isSessionErrorEvent(event)) {
     return <SessionErrorNotice event={event} count={count} />;
   }

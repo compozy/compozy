@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import {
   useSessionDisplayTitle,
   SessionBadgeGlyph,
-  sessionBadgeSignal,
+  sessionSignal,
   sessionBadgeWordClass,
   sessionWaitingOn,
   type SessionPayload,
@@ -39,7 +39,7 @@ export function OsPaletteSessionRow({ session, owner, workspaceLabel }: OsPalett
   const locale = useLocale();
 
   const waitingOn = sessionWaitingOn(session);
-  const signal = sessionBadgeSignal(session.badge, waitingOn, locale);
+  const signal = sessionSignal(session, locale);
   const agentName = session.agent_name?.trim() ?? "";
   const title = useSessionDisplayTitle(session);
   return (
