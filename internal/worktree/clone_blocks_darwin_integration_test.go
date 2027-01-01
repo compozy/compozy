@@ -122,7 +122,12 @@ func TestCloneCheckoutSharesBlocks(t *testing.T) {
 		assertFileContent(t, filepath.Join(item.Path, ".gitignore"), ".env\n.setup-marker\n")
 	})
 	t.Run("Should match Git for case colliding index paths", testCloneCaseCollision)
-	t.Run("Should leave append only files to Git", testCloneAppendFlag)
+	t.Run("Should leave append only files to Git", func(t *testing.T) {
+		testCloneFileFlag(t, unix.UF_APPEND)
+	})
+	t.Run("Should leave hidden files to Git", func(t *testing.T) {
+		testCloneFileFlag(t, unix.UF_HIDDEN)
+	})
 	t.Run("Should find normalization collisions on a volume that keeps case", func(t *testing.T) {
 		t.Parallel()
 		// The directory has no ".git" file, so ".GIT" is absent as on a volume that keeps case.
@@ -261,13 +266,13 @@ func clonePhysicalTree(t *testing.T, root string) map[string]string {
 	return result
 }
 
-func testCloneAppendFlag(t *testing.T) {
+func testCloneFileFlag(t *testing.T, flag uint32) {
 	t.Helper()
 	t.Parallel()
 	f, logs := newCloneIntegrationFixture(t)
 	f.service.cloneFile = cloneFile
 	source := filepath.Join(f.workspace.Root, "README.md")
-	if err := unix.Chflags(source, unix.UF_APPEND); err != nil {
+	if err := unix.Chflags(source, int(flag)); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -275,18 +280,24 @@ func testCloneAppendFlag(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	item := createCloneFixture(t, f, "AppendFlag", f.workspace.Root)
+	item := createCloneFixture(t, f, "FileFlag", f.workspace.Root)
 	target := filepath.Join(item.Path, "README.md")
 	assertFileContent(t, target, "initial\n")
+	var stat unix.Stat_t
+	if err := unix.Lstat(target, &stat); err != nil {
+		t.Fatal(err)
+	}
+	if stat.Flags&flag != 0 {
+		t.Fatalf("checkout inherited flag %#x", flag)
+	}
 	if err := os.Remove(target); err != nil {
 		t.Fatal(err)
 	}
-	var stat unix.Stat_t
 	if err := unix.Lstat(source, &stat); err != nil {
 		t.Fatal(err)
 	}
-	if stat.Flags&unix.UF_APPEND == 0 {
-		t.Fatal("donor append flag changed")
+	if stat.Flags&flag == 0 {
+		t.Fatalf("donor lost flag %#x", flag)
 	}
 	if !strings.Contains(logs.String(), `"git_files":1`) {
 		t.Fatal(logs.String())

@@ -110,20 +110,24 @@ func (s *Service) creationRollbackTargets(
 // An absent ref needs no cleanup. A symbolic replacement belongs to another writer, even at the same commit.
 func (s *Service) createdBranchRef(ctx context.Context, root, commonDir string, item Worktree) (string, error) {
 	ref := "refs/heads/" + item.Branch
-	head, stderr, err := s.runner.Run(ctx, root, gitDirFlag, commonDir,
-		"for-each-ref", "--format=%(objectname) %(symref)", ref)
+	refs, stderr, err := s.runner.Run(ctx, root, gitDirFlag, commonDir,
+		"for-each-ref", "--format=%(refname) %(objectname) %(symref)", ref)
 	if err != nil {
 		return "", fmt.Errorf("worktree: read branch for creation rollback: %s: %w",
 			diagnostics.RedactAndBound(string(stderr), 2048), err)
 	}
-	switch strings.TrimSpace(string(head)) {
-	case "":
-		return "", nil
-	case item.CreatedHead:
+	// Git also lists descendants of the requested ref.
+	for line := range strings.Lines(string(refs)) {
+		name, head, _ := strings.Cut(line, " ")
+		if name != ref {
+			continue
+		}
+		if strings.TrimSpace(head) != item.CreatedHead {
+			return "", fmt.Errorf("worktree: branch %s changed after creation", item.Branch)
+		}
 		return ref, nil
-	default:
-		return "", fmt.Errorf("worktree: branch %s changed after creation", item.Branch)
 	}
+	return "", nil
 }
 
 func (s *Service) rollbackCreatedBranch(ctx context.Context, root, commonDir, ref, head string) error {

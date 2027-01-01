@@ -1839,8 +1839,9 @@ func newRemovalTestFixture(t *testing.T) *removalTestFixture {
 				list = append(list, worktreeListFixture(checkout, branch)...)
 			}
 			return gitResponse{stdout: list}
-		case command == "--git-dir "+commonDir+" for-each-ref --format=%(objectname) %(symref) refs/heads/run/recover":
-			return gitResponse{stdout: []byte("base-head \n")}
+		case command == "--git-dir "+commonDir+
+			" for-each-ref --format=%(refname) %(objectname) %(symref) refs/heads/run/recover":
+			return gitResponse{stdout: []byte("refs/heads/run/recover base-head \n")}
 		case call.dir == workspace.Root && command == "--git-dir "+commonDir+" update-ref --no-deref -d refs/heads/run/recover base-head":
 			return gitResponse{}
 		case strings.HasPrefix(command, "update-ref -d "):

@@ -56,16 +56,60 @@ func (s *Service) startPendingBranch(
 		item.CreatedBranch = false
 		return err
 	}
-	_, stderr, err := s.runner.Run(ctx, workspace.Root, createBranchArgs(*item)...)
+	base := item.BaseRef
+	if item.ExtensionOwner != "" {
+		base = item.CreatedHead
+	}
+	// Git can report the same error for a duplicate branch and an ambiguous upstream after creation.
+	_, stderr, err := s.runner.Run(ctx, workspace.Root, "branch", item.Branch, base, "--no-track")
 	if err != nil {
-		// Git exits with 1 when it made the branch and then could not write its upstream. A refusal exits with 128.
 		status, exited := gitExitStatus(err)
 		item.CreatedBranch = !errors.Is(err, errGitStart) &&
-			(errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
-				(exited && (status < 0 || status == 1)))
+			(errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || (exited && status < 0))
 		return refusal(ErrBaseRefNotFound, diagnostics.RedactAndBound(string(stderr), 2048))
 	}
+	// Extension children track their pinned base after checkout.
+	if item.ExtensionOwner != "" || !remoteBranchNamed(item.BaseRef, item.Branch) {
+		return nil
+	}
+	return s.autoTrackPendingBranch(ctx, workspace.Root, *item)
+}
+
+func (s *Service) autoTrackPendingBranch(ctx context.Context, root string, item Worktree) error {
+	mode, stderr, err := s.runner.Run(ctx, root, "config", "--get", "--default=true", "branch.autoSetupMerge")
+	if err != nil {
+		return s.autoTrackFailure(ctx, item.ID, stderr, err)
+	}
+	// An explicit upstream overrides Git's policy. A remote-tracking branch has no upstream to inherit.
+	switch strings.ToLower(strings.TrimSpace(string(mode))) {
+	case "", "false", "no", "off", "0", "inherit":
+		return nil
+	}
+	// A local branch such as release/topic can also match the name of the new branch, topic.
+	base, err := s.baseBranchName(ctx, root, item.BaseRef)
+	if err != nil || base != item.Branch {
+		return err
+	}
+	if stderr, err := s.setPendingUpstream(ctx, root, item); err != nil {
+		return s.autoTrackFailure(ctx, item.ID, stderr, err)
+	}
 	return nil
+}
+
+// A fetched ref can exist outside the remote's fetch refspec. Git can still use it as a base.
+func (s *Service) autoTrackFailure(ctx context.Context, id string, stderr []byte, err error) error {
+	if errors.Is(err, errGitStart) || !gitAnswered(err) {
+		return fmt.Errorf("worktree: configure branch upstream: %w", err)
+	}
+	s.logger.WarnContext(ctx, "worktree: Git refused automatic upstream tracking",
+		logWorktreeIDKey, id, "stderr", diagnostics.RedactAndBound(string(stderr), 2048))
+	return nil
+}
+
+func (s *Service) setPendingUpstream(ctx context.Context, root string, item Worktree) ([]byte, error) {
+	upstream := "refs/remotes/" + item.BaseRef
+	_, stderr, err := s.runner.Run(ctx, root, "branch", "--set-upstream-to="+upstream, "--", item.Branch)
+	return stderr, err
 }
 
 func (s *Service) recordPendingBranchBase(
@@ -92,10 +136,7 @@ func (s *Service) recordPendingBranchBase(
 	}
 	// Starting at the pinned commit prevents Git from inferring the remote upstream.
 	if item.ExtensionOwner != "" && base == item.Branch && remoteBranchNamed(item.BaseRef, item.Branch) {
-		upstream := "refs/remotes/" + item.BaseRef
-		if _, stderr, err := s.runner.Run(
-			ctx, workspace.Root, "branch", "--set-upstream-to="+upstream, "--", item.Branch,
-		); err != nil {
+		if stderr, err := s.setPendingUpstream(ctx, workspace.Root, *item); err != nil {
 			return fmt.Errorf(
 				"worktree: track branch base: %s: %w",
 				diagnostics.RedactAndBound(string(stderr), 2048),
@@ -112,17 +153,4 @@ func (s *Service) recordPendingBranchBase(
 		)
 	}
 	return nil
-}
-
-func createBranchArgs(item Worktree) []string {
-	base := item.BaseRef
-	if item.ExtensionOwner != "" {
-		base = item.CreatedHead
-	}
-	args := []string{"branch", item.Branch, base}
-	// Git refuses to push a branch when its upstream has another name, so the base is not an upstream then.
-	if !remoteBranchNamed(item.BaseRef, item.Branch) {
-		args = append(args, "--no-track")
-	}
-	return args
 }

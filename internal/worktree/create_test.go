@@ -195,12 +195,14 @@ func newCreateTestFixture(t *testing.T, worktreesConfig config.WorktreesConfig) 
 			return gitResponse{stdout: []byte("refs/heads/main \n")}
 		case strings.HasPrefix(command, "for-each-ref --format=%(refname) %(symref) refs/heads/"):
 			return gitResponse{}
-		case call.dir == root && strings.HasPrefix(command, fixture.pinnedCommand("for-each-ref --format=%(objectname) %(symref) refs/heads/")):
-			branch := strings.TrimPrefix(call.args[len(call.args)-1], "refs/heads/")
+		case call.dir == root && strings.HasPrefix(command,
+			fixture.pinnedCommand("for-each-ref --format=%(refname) %(objectname) %(symref) refs/heads/")):
+			ref := call.args[len(call.args)-1]
+			branch := strings.TrimPrefix(ref, "refs/heads/")
 			rows, err := fixture.store.List(call.ctx, fixture.workspace.ID)
 			for _, row := range rows {
 				if row.Branch == branch {
-					return gitResponse{stdout: []byte(row.CreatedHead + " \n")}
+					return gitResponse{stdout: []byte(ref + " " + row.CreatedHead + " \n")}
 				}
 			}
 			return gitResponse{err: err}
@@ -370,7 +372,7 @@ func TestServiceCreate(t *testing.T) {
 		{"a refusal", gitExitCodeError(128), false},
 		{"a failed start", os.ErrNotExist, false},
 		{"cancellation before start", gitStartError([]string{"branch", "race", "main"}, context.Canceled), false},
-		{"an upstream write failure", gitExitCodeError(1), true},
+		{"a branch creation failure", gitExitCodeError(1), false},
 		{"a timeout", context.DeadlineExceeded, true},
 		{"a signal", gitExitCodeError(-1), true},
 		{"cancellation", context.Canceled, true},
@@ -395,6 +397,37 @@ func TestServiceCreate(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("Should skip tracking and warn when Git refuses the tracking policy query", func(t *testing.T) {
+		t.Parallel()
+		f := newCreateTestFixture(t, config.DefaultWorktreesConfig())
+		const secret = "private-tracking-policy-value"
+		t.Cleanup(diagnostics.RegisterRequiredSecret(secret))
+		run := f.runner.run
+		f.runner.run = func(call gitInvocation) gitResponse {
+			if slices.Contains(call.args, "branch.autoSetupMerge") {
+				detail := secret + strings.Repeat(" diagnostic", 256)
+				return gitResponse{stderr: []byte(detail), err: gitExitCodeError(128)}
+			}
+			return run(call)
+		}
+		item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+			ProfileID: testWorktreeProfileID, Name: "topic", BaseRef: "origin/topic",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		calls := invocationCommands(f.runner.invocations())
+		if containsCommandPrefix(calls, "branch --set-upstream-to=") {
+			t.Fatalf("unexpected tracking command: %v", calls)
+		}
+		log := f.logs.String()
+		if !strings.Contains(log, `"level":"WARN"`) || !strings.Contains(log, `"worktree_id":"`+item.ID+`"`) ||
+			strings.Contains(log, secret) || !strings.Contains(log, `"stderr":"[REDACTED]`) ||
+			!strings.Contains(log, diagnostics.TruncationSuffix) {
+			t.Fatalf("missing bounded and redacted tracking warning: %s", log)
+		}
+	})
 
 	t.Run("Should keep a failed record with its cause after an accepted creation rolls back", func(t *testing.T) {
 		t.Parallel()

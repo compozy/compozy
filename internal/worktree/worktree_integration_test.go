@@ -6366,6 +6366,117 @@ func TestCheckoutBranchInUseIntegration(t *testing.T) {
 		})
 	}
 
+	for _, tc := range []struct {
+		name      string
+		ambiguous bool
+		locked    bool
+	}{
+		{name: "Should create a checkout without an upstream when two remotes claim it", ambiguous: true},
+		{name: "Should create a checkout when no fetch refspec matches the base"},
+		{name: "Should remove the new branch when Git cannot record the pull request base", locked: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newCleanWorktreeFixture(t)
+			logs := &lockedLogBuffer{}
+			f.service.logger = slog.New(slog.NewJSONHandler(logs, nil))
+			root := f.workspace.Root
+			f.git(root, "config", "branch.autoSetupMerge", "true")
+			f.git(root, "remote", "add", "shared", filepath.Join(t.TempDir(), "shared.git"))
+			f.git(root, "update-ref", "refs/remotes/shared/topic", "main")
+			switch {
+			case tc.locked:
+				writeCloneFixture(t, filepath.Join(root, ".git"), "config.lock", "", 0o600)
+			case tc.ambiguous:
+				f.git(root, "remote", "add", "second", filepath.Join(t.TempDir(), "second.git"))
+				f.git(root, "config", "remote.second.fetch", "+refs/heads/*:refs/remotes/shared/*")
+			default:
+				f.git(root, "config", "remote.shared.fetch", "+refs/heads/main:refs/remotes/shared/main")
+			}
+			item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+				ID: "wt-topic", ProfileID: testWorktreeProfileID, Name: "topic", BaseRef: "shared/topic",
+			})
+			if log := logs.String(); !strings.Contains(log, `"level":"WARN"`) ||
+				!strings.Contains(log, `"worktree_id":"wt-topic"`) || !strings.Contains(log, `"stderr":`) {
+				t.Fatalf("missing upstream warning: %s", log)
+			}
+			if tc.locked {
+				if err == nil || !strings.Contains(err.Error(), "worktree: record branch base:") ||
+					!strings.Contains(err.Error(), "branch.topic.gh-merge-base") {
+					t.Fatalf("base configuration error=%v", err)
+				}
+				_, _, err = f.runner.Run(t.Context(), root, "show-ref", "--verify", "--quiet", "refs/heads/topic")
+				if !gitExitedWithCode(err, 1) {
+					t.Fatalf("branch lookup after rollback=%v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := f.git(item.Path, "branch", "--show-current"); got != "topic" {
+				t.Fatalf("branch=%q", got)
+			}
+			if got := f.git(root, "branch", "--list", "--format=%(upstream:short)", "topic"); got != "" {
+				t.Fatalf("unexpected upstream=%q", got)
+			}
+		})
+	}
+
+	t.Run("Should remove the new branch when Git is canceled during upstream configuration", func(t *testing.T) {
+		t.Parallel()
+		f := newCleanWorktreeFixture(t)
+		root := f.workspace.Root
+		f.git(root, "config", "branch.autoSetupMerge", "true")
+		f.trackDefaultBranch("origin", "topic", "main")
+		f.service.runner = &interceptingGitRunner{
+			inner: f.runner,
+			intercept: func(_ string, args []string) ([]byte, []byte, error, bool) {
+				if slices.Contains(args, "--set-upstream-to=refs/remotes/origin/topic") {
+					return nil, nil, context.Canceled, true
+				}
+				return nil, nil, nil, false
+			},
+		}
+		_, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+			ProfileID: testWorktreeProfileID, Name: "topic", BaseRef: "origin/topic",
+		})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("upstream cancellation=%v", err)
+		}
+		_, _, err = f.runner.Run(t.Context(), root, "show-ref", "--verify", "--quiet", "refs/heads/topic")
+		if !gitExitedWithCode(err, 1) {
+			t.Fatalf("branch lookup after cancellation=%v", err)
+		}
+	})
+
+	for _, tc := range []struct{ mode, upstream string }{
+		{mode: "true", upstream: "origin/topic"},
+		{mode: "false"},
+	} {
+		t.Run("Should respect branch.autoSetupMerge="+tc.mode+" for a matching remote branch", func(t *testing.T) {
+			t.Parallel()
+			f := newCleanWorktreeFixture(t)
+			root := f.workspace.Root
+			f.git(root, "config", "branch.autoSetupMerge", tc.mode)
+			f.git(root, "remote", "add", "origin", filepath.Join(t.TempDir(), "origin.git"))
+			f.git(root, "update-ref", "refs/remotes/origin/topic", "main")
+			item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+				ProfileID: testWorktreeProfileID, Name: "topic", BaseRef: "origin/topic",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := f.git(item.Path, "branch", "--show-current"); got != "topic" {
+				t.Fatalf("branch=%q", got)
+			}
+			got := f.git(root, "branch", "--list", "--format=%(upstream:short)", "topic")
+			if got != tc.upstream {
+				t.Fatalf("upstream=%q want %q", got, tc.upstream)
+			}
+		})
+	}
+
 	for _, blocked := range []bool{false, true} {
 		name := "when Git refuses the duplicate branch"
 		if blocked {
@@ -6389,7 +6500,13 @@ func TestCheckoutBranchInUseIntegration(t *testing.T) {
 			_, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
 				ProfileID: testWorktreeProfileID, Name: "winner", BaseRef: "main", Path: filepath.Join(parent, "child"),
 			})
-			if err == nil || (!blocked && !errors.Is(err, ErrBaseRefNotFound)) {
+			if blocked {
+				failure, ok := errors.AsType[*RefusalError](err)
+				if !ok || !errors.Is(failure, ErrConfigInvalid) ||
+					failure.Detail != "worktree path cannot be canonicalized" {
+					t.Fatalf("placement error=%v", err)
+				}
+			} else if !errors.Is(err, ErrBaseRefNotFound) {
 				t.Fatalf("creation error=%v", err)
 			}
 			if got := f.git(root, "rev-parse", "--verify", "refs/heads/winner"); got != base {
@@ -6397,6 +6514,35 @@ func TestCheckoutBranchInUseIntegration(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("Should complete rollback when only a nested branch remains", func(t *testing.T) {
+		t.Parallel()
+		f, _ := newCloneIntegrationFixture(t)
+		root := f.workspace.Root
+		head := f.emptyCommit("main", "nested branch")
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		f.service.cloneFile = func(src, dst string) error {
+			if filepath.Base(dst) == "probe" {
+				f.git(root, "update-ref", "-d", "refs/heads/foo")
+				f.git(root, "branch", "foo/bar", head)
+				cancel()
+			}
+			return copyCloneFixture(src, dst)
+		}
+		_, err := f.service.Create(ctx, f.workspace.ID, CreateOptions{
+			ProfileID: testWorktreeProfileID, Name: "foo", BaseRef: "main",
+		})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("creation error=%v", err)
+		}
+		if _, err := f.store.Get(t.Context(), f.workspace.ID, "foo"); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("reservation after rollback=%v", err)
+		}
+		if got := f.git(root, "rev-parse", "--verify", "refs/heads/foo/bar"); got != head {
+			t.Fatalf("nested branch=%s want %s", got, head)
+		}
+	})
 
 	t.Run("Should preserve a symbolic replacement and its target on cancellation and recovery", func(t *testing.T) {
 		t.Parallel()
@@ -6497,8 +6643,9 @@ func TestCheckoutBranchInUseIntegration(t *testing.T) {
 			if _, err := os.Stat(item.Path); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("folder after retry=%v", err)
 			}
-			if got := f.git(f.workspace.Root, "for-each-ref", ref); got != "" {
-				t.Fatalf("branch after retry=%s", got)
+			_, _, lookupErr := f.runner.Run(ctx, f.workspace.Root, "show-ref", "--verify", "--quiet", ref)
+			if !gitExitedWithCode(lookupErr, 1) {
+				t.Fatalf("branch lookup after retry=%v", lookupErr)
 			}
 		})
 	}
