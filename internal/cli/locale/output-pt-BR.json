@@ -6120,6 +6120,7 @@
     "This session cannot continue: the question expired.": "Esta sessão não pode continuar porque a pergunta expirou.",
     "This session cannot continue: the session is archived.": "Esta sessão não pode continuar porque a sessão está arquivada.",
     "This session cannot continue: the permissions changed.": "Esta sessão não pode continuar porque as permissões mudaram.",
+    "Restore the directory, then try again. To start over, send a new message.": "Restaure o diretório e tente novamente. Para recomeçar, envie uma nova mensagem.",
     "This session cannot continue: the project directory is missing.": "Esta sessão não pode continuar porque o diretório do projeto não existe.",
     "This session cannot continue: the worktree is missing.": "Esta sessão não pode continuar porque a worktree não existe.",
     "This session cannot continue: the provider is unavailable.": "Esta sessão não pode continuar porque o provider está indisponível.",

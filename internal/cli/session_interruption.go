@@ -22,19 +22,17 @@ func newSessionContinueInterruptedCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			info, err := client.GetSession(cmd.Context(), strings.TrimSpace(args[0]))
+			ctx := withClientAgentCredentials(cmd.Context(), agentCredentialsFromEnv(deps))
+			info, err := client.GetSession(ctx, strings.TrimSpace(args[0]))
 			if err != nil {
 				return err
 			}
 			if info.Restart == nil || info.Restart.InterruptionID == "" {
 				return errors.New(humanLabel("This session has no interrupted work."))
 			}
-			result, err := client.ContinueInterruptedSession(cmd.Context(), info.ID, info.Restart.InterruptionID)
+			result, err := client.ContinueInterruptedSession(ctx, info.ID, info.Restart.InterruptionID)
 			if err != nil {
-				if localizedCommand(cmd) && humanLabel(err.Error()) != err.Error() {
-					return errors.New(humanLabel(err.Error()))
-				}
-				return err
+				return continueInterruptedError(cmd, err)
 			}
 			return writeCommandOutput(cmd, outputBundle{jsonValue: result, human: func() (string, error) {
 				return fmt.Sprintf(humanLabel("Continuing session %s."), result.SessionID), nil
@@ -58,4 +56,25 @@ func (c *daemonClient) ContinueInterruptedSession(
 		&result,
 	)
 	return result, err
+}
+
+func continueInterruptedError(cmd *cobra.Command, err error) error {
+	api, ok := errors.AsType[*daemonAPIError](err)
+	if !ok {
+		return err
+	}
+	switch api.payload.Code {
+	case "stale_interruption", "nothing_interrupted", "continue_refused":
+		format, formatErr := resolveOutputFormat(cmd)
+		if formatErr != nil || format != OutputHuman {
+			return api
+		}
+		message := humanLabel(api.Error())
+		if api.payload.Details["reason"] == "directory_missing" {
+			message += "\n" + humanLabel("Restore the directory, then try again. To start over, send a new message.")
+		}
+		return errors.New(message)
+	default:
+		return err
+	}
 }
