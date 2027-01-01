@@ -127,21 +127,21 @@ func (s *Service) CreateSubagentWorktree(
 	return s.Create(ctx, workspaceID, opts)
 }
 
-type SubagentCodeState string
+type SubagentReturnState string
 
 const (
-	SubagentCodePending   SubagentCodeState = "pending"
-	SubagentCodeReturned  SubagentCodeState = "returned"
-	SubagentCodeNoCommits SubagentCodeState = "no_commits"
-	SubagentCodeTooLarge  SubagentCodeState = "too_large"
-	SubagentCodeFailed    SubagentCodeState = "failed"
+	SubagentReturnPending   SubagentReturnState = "pending"
+	SubagentReturnReturned  SubagentReturnState = "returned"
+	SubagentReturnNoCommits SubagentReturnState = "no_commits"
+	SubagentReturnTooLarge  SubagentReturnState = "too_large"
+	SubagentReturnFailed    SubagentReturnState = "failed"
 )
 
 type SubagentReturn struct {
 	Base, Head                string
 	Commits, UncommittedFiles int
 	ChangedFiles              []string
-	State                     SubagentCodeState
+	State                     SubagentReturnState
 }
 
 // Persist these facts before export. The bundle excludes the starting commit.
@@ -158,7 +158,7 @@ func (s *Service) InspectSubagentReturn(ctx context.Context, path, base string) 
 		return SubagentReturn{}, err
 	}
 	result := SubagentReturn{
-		Base: base, Head: status.HeadSHA, UncommittedFiles: status.DirtyFiles, State: SubagentCodePending,
+		Base: base, Head: status.HeadSHA, UncommittedFiles: status.DirtyFiles, State: SubagentReturnPending,
 	}
 	if !moveOID(result.Head) {
 		return SubagentReturn{}, ErrRefInvalid
@@ -172,7 +172,7 @@ func (s *Service) InspectSubagentReturn(ctx context.Context, path, base string) 
 		return SubagentReturn{}, err
 	}
 	if result.Commits == 0 {
-		result.State = SubagentCodeNoCommits
+		result.State = SubagentReturnNoCommits
 		return result, nil
 	}
 	result.ChangedFiles, err = git.changedPaths(ctx, base, result.Head)
