@@ -14,6 +14,7 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/sessionprocess"
@@ -341,6 +342,6 @@ func (d *Daemon) labelRestartProcesses(out *contract.RestartReport) {
 			ProfileID:   item.ProfileID,
 		}
 		cmd := processes.SurvivorCommand(owner, pid, *out.ReadyAt)
-		item.Label = redact.String(strings.Join(redact.Args(strings.Fields(cmd)), " "))
+		item.Label = redact.String(strings.Join(diagnostics.RedactArgs(strings.Fields(cmd)), " "))
 	}
 }
