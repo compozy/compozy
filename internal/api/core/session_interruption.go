@@ -26,7 +26,7 @@ func (h *BaseHandlers) ContinueInterruptedSession(c *gin.Context) {
 	}
 	var req contract.ContinueInterruptedRequest
 	if err := decodeStrictJSONBody(c, &req); err != nil || strings.TrimSpace(req.InterruptionID) == "" {
-		h.respondError(c, http.StatusBadRequest, errors.New("Specify an interruption ID."))
+		h.respondError(c, http.StatusBadRequest, errors.New("specify an interruption ID"))
 		return
 	}
 	ctx := c.Request.Context()
@@ -44,7 +44,7 @@ func (h *BaseHandlers) ContinueInterruptedSession(c *gin.Context) {
 	}
 	manager, ok := h.Sessions.(InterruptionManager)
 	if !ok {
-		h.respondError(c, http.StatusServiceUnavailable, errors.New("Session continuation is unavailable."))
+		h.respondError(c, http.StatusServiceUnavailable, errors.New("session continuation is unavailable"))
 		return
 	}
 	_, err = manager.ClaimInterruption(ctx, session.InterruptionClaim{
@@ -72,7 +72,7 @@ func (h *BaseHandlers) continueInterruptedAsAgent(c *gin.Context, id, interrupti
 		return
 	}
 	if h.Tools == nil {
-		h.respondError(c, http.StatusServiceUnavailable, errors.New("Session continuation is unavailable."))
+		h.respondError(c, http.StatusServiceUnavailable, errors.New("session continuation is unavailable"))
 		return
 	}
 	scope := toolspkg.Scope{

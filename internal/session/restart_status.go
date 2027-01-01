@@ -50,6 +50,9 @@ func (e *InterruptionError) Error() string {
 }
 
 func restartForInfo(info *Info) *RestartStatus {
+	if info == nil {
+		return nil
+	}
 	if info.State == StateStopped && !isDaemonShutdownStop(info.StopReason, info.StopActor, info.StopDetail) {
 		return nil
 	}

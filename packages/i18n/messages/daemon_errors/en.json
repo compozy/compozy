@@ -1,4 +1,7 @@
 {
+    "daemon_errors_nothing_interrupted": "This session has no interrupted work.",
+    "daemon_errors_stale_interruption": "This work already has a result. Read the session again.",
+    "daemon_errors_continue_refused": "This session cannot continue. Check the interruption reason.",
     "daemon_errors_schedule_changed": "This scheduled restart changed. Read it, then try again.",
     "daemon_errors_restart_already_scheduled": "A restart already waits. Cancel it or choose Restart now.",
     "daemon_errors_no_scheduled_restart": "No restart is scheduled.",

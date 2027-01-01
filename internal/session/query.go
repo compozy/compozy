@@ -137,6 +137,7 @@ func (m *Manager) readPersistedSessionInfos(
 		if info := activeByID[id]; info != nil {
 			if row, ok := rows[id]; ok {
 				info.InstanceID = row.InstanceID
+				info.Restart = restartProjection(info, row.Interruption)
 			}
 			infos = append(infos, info)
 			seen[id] = struct{}{}

@@ -334,3 +334,27 @@ these rules.
 3. Reinstall from the original home. Check the 90-second shutdown allowance.
 4. On Linux, restart the documented system unit through the CLI. Verify that systemd owns the replacement PID.
 5. Stop that unit with systemctl. Verify that the daemon stays stopped.
+
+## Session status and Continue
+
+1. In the isolated home, stop the daemon during a turn. Start the daemon twice.
+2. Compare the session on HTTP, UDS and the native session tool. Verify `operator_stop` and the same interruption ID.
+3. Check a released idle session, an unseen result and a manually canceled session. Expect idle, done and stopped.
+4. Request Continue twice with the same interruption ID. Verify one queued continuation and one provider turn.
+5. Repeat with new operator input before dispatch. Verify that only the operator message runs and includes the interruption notice.
+6. Remove the project directory in the lab. Check `directory_missing`. Restore the directory and verify that Continue becomes available.
+7. Verify that an agent cannot override an operator stop. Verify that a stale ID leaves the current interruption unchanged.
+8. Check that a wait stays open during recovery. Confirm that a released target satisfies idle after its runnable queue drains.
+
+## Restart impact and idle scheduling
+
+1. Start a turn, a build in an unmarked terminal and a timer. Run `compozy daemon restart --dry-run -o json`.
+2. Compare the output with `GET /api/daemon/restart-impact`. Expect the turn to continue, the build to end and the timer to reopen.
+3. Limit the profile and workspace. Confirm that only the hidden count reflects work outside this scope.
+4. Set `daemon.restart.ask_after` to `"5m"` in the lab home and restart. Start a long turn.
+5. Run `compozy daemon restart --when-idle --wait`. Check the schedule ID with `compozy daemon restart --status` in another shell.
+6. Ignore two questions. Verify that admission stays open. Answer an older revision and confirm HTTP 409 with `schedule_changed`.
+7. Type in the terminal. Finish the turn. Verify the two-minute grace period and the ten-minute total limit.
+8. Confirm that the replacement completes the same schedule. Check that the waiting command returns 0.
+9. Repeat with Cancel and confirm exit 1. A second cancellation must leave a later schedule unchanged.
+10. Repeat with a scheduled app update. Kill the disposable daemon after acceptance and confirm one operation after recovery.
