@@ -422,6 +422,7 @@ type PushRegistration struct {
 	Finished        bool
 	MutedComputers  []string
 	UpdatedAt       pgtype.Timestamptz
+	Notices         bool
 }
 
 type PushResolvedMarker struct {

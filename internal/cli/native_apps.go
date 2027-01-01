@@ -73,7 +73,13 @@ func (o *nativeAppOptions) bind(cmd *cobra.Command, spec nativeAppCommand) {
 
 func (o *nativeAppOptions) request(spec nativeAppCommand, ws string, args []string) (url.Values, any) {
 	in := o.input
-	query := url.Values{cliWorkspaceIDKey: {ws}, workspaceAgentNameKey: {o.agent}}
+	query := url.Values{}
+	if ws != "" {
+		query.Set(cliWorkspaceIDKey, ws)
+	}
+	if o.agent != "" {
+		query.Set(workspaceAgentNameKey, o.agent)
+	}
 	var body any
 	if len(args) > 0 {
 		in.AppID = args[0]
@@ -97,6 +103,11 @@ func (o *nativeAppOptions) request(spec nativeAppCommand, ws string, args []stri
 	return query, body
 }
 
+func (o *nativeAppOptions) listProfile(spec nativeAppCommand, deps commandDeps) bool {
+	return spec.path == nativeapps.GrantsPath && spec.method == http.MethodGet &&
+		o.agent == "" && o.workspace == "" && !agentIdentityEnvironmentPresent(deps)
+}
+
 func (o *nativeAppOptions) run(cmd *cobra.Command, args []string, deps commandDeps, spec nativeAppCommand) error {
 	if spec.method == http.MethodPut || spec.method == http.MethodDelete || spec.path == nativeapps.OpStop {
 		if agentIdentityEnvironmentPresent(deps) {
@@ -108,7 +119,8 @@ func (o *nativeAppOptions) run(cmd *cobra.Command, args []string, deps commandDe
 		return err
 	}
 	ws := ""
-	if o.workspace != "" || spec.path != nativeapps.OpStatus && spec.path != nativeapps.OpStop {
+	allAgents := o.listProfile(spec, deps)
+	if o.workspace != "" || !allAgents && spec.path != nativeapps.OpStatus && spec.path != nativeapps.OpStop {
 		ws, err = resolveDesktopWorkspace(cmd, deps, client, o.workspace)
 		if err != nil {
 			return err
@@ -144,21 +156,30 @@ func (o *nativeAppOptions) run(cmd *cobra.Command, args []string, deps commandDe
 	}
 	return writeCommandOutput(
 		cmd,
-		outputBundle{jsonValue: raw, human: func() (string, error) { return formatNativeGrants(raw) }},
+		outputBundle{jsonValue: raw, human: func() (string, error) { return formatNativeGrants(raw, allAgents) }},
 	)
 }
 
-func formatNativeGrants(raw json.RawMessage) (string, error) {
+func formatNativeGrants(raw json.RawMessage, allAgents bool) (string, error) {
 	var response nativeapps.Result
 	if err := json.Unmarshal(raw, &response); err != nil {
 		return "", err
 	}
 	var buf strings.Builder
 	w := tabwriter.NewWriter(&buf, 0, 4, 2, ' ', 0)
-	if _, err := fmt.Fprintln(w, humanLabel("APP\tID\tACCESS")); err != nil {
+	header := humanLabel("APP\tID\tACCESS")
+	if allAgents {
+		header = humanLabel("AGENT\tWORKSPACE\tAPP\tID\tACCESS")
+	}
+	if _, err := fmt.Fprintln(w, header); err != nil {
 		return "", err
 	}
 	for _, app := range response.Grants {
+		if allAgents {
+			if _, err := fmt.Fprintf(w, "%s\t%s\t", app.AgentName, app.WorkspaceID); err != nil {
+				return "", err
+			}
+		}
 		if _, err := fmt.Fprintf(w, "%s\t%s\t%s\n", app.DisplayName, app.AppID, app.Access); err != nil {
 			return "", err
 		}

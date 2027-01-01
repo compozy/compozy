@@ -21,6 +21,14 @@ Each `X-Compozy-Cloud-Revision` must include commit `4178b45a83` in its history.
 If the check fails, inspect both replicas and the deployment history before you retry the release.
 When another relay change requires a newer Cloud revision, update the required commit in the script with the fallback removal.
 
+## Agent notices on phones
+
+Apply migration `00020` and deploy all Cloud replicas before clients send `prefs.notices` or the `notice` kind.
+An older replica rejects the registration. It also deletes notice receipts after 24 hours.
+
+For rollback, stop new notices and keep a compatible relay until the last receipt expires after 30 days.
+Keep the schema while any registration has notices enabled. The downgrade refuses these preferences and all remaining notice rows.
+
 ## Release order for the mobile gate
 
 Deploy the cloud to production before you publish the first CompozyOS release that contains the mobile gate (`mobile_gate.v1`). A computer with the gate treats a device without a `kind` as a phone, and an older cloud sends no `kind`, so the opposite order locks out desktop devices.

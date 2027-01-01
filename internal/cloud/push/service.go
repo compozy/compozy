@@ -137,6 +137,8 @@ func (s *Service) Register(ctx context.Context, principal Principal, input remot
 		}
 		if exists {
 			next.Prefs = previous.Prefs
+			// An older app can register again without preferences after a downgrade.
+			next.Prefs.Notices = false
 			if previous.KeyID == kid && attestationHolds(previous.Attestation, device) {
 				// A fresh signature over an unchanged key must not move the epoch.
 				next.Attestation = previous.Attestation
@@ -295,7 +297,7 @@ func sameRegistration(previous, next store.PushRegistration) bool {
 	if previous.Platform != next.Platform || previous.Token != next.Token ||
 		previous.Environment != next.Environment || previous.KeyID != next.KeyID ||
 		previous.Attestation != next.Attestation || previous.Prefs.NeedsYou != next.Prefs.NeedsYou ||
-		previous.Prefs.Finished != next.Prefs.Finished ||
+		previous.Prefs.Finished != next.Prefs.Finished || previous.Prefs.Notices != next.Prefs.Notices ||
 		len(previous.Prefs.MutedComputers) != len(next.Prefs.MutedComputers) {
 		return false
 	}

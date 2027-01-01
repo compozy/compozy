@@ -4,7 +4,7 @@ import "github.com/compozy/compozy/internal/api/contract"
 
 func registryFirstTaskOperations() []OperationSpec {
 	const runs = "/api/first-tasks/runs"
-	workspace := queryParam("workspace", "Project ID or name", true)
+	workspace := queryParam("workspace", "Project ID, project name or @user for pasted text", true)
 	locale := queryParam("locale", "Catalog language (en or pt-BR)", false)
 	byID := withProfileSelector(pathParam("id", "First task run ID"), workspace)
 	operations := []OperationSpec{

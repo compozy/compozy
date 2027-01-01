@@ -3025,6 +3025,13 @@
             "resource": "agents",
             "app_access": "denied"
         },
+        "listAgentMemoryChanges": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.listAgentMemoryChanges({ path: { \"name\": \"name\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListAgentMemoryChanges(ctx, client.ListAgentMemoryChangesParams{Name: \"name\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "agents",
+            "app_access": "denied"
+        },
         "listAgentMemoryHistory": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.listAgentMemoryHistory({ path: { \"name\": \"name\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListAgentMemoryHistory(ctx, client.ListAgentMemoryHistoryParams{Name: \"name\"})\nif err != nil { return err }\nfmt.Println(result)",
@@ -5613,6 +5620,13 @@
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.UnbindSessionWorktree(ctx, client.UnbindSessionWorktreeParams{WorkspaceID: \"workspace_id\", SessionID: \"session_id\"})\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "sessions",
+            "app_access": "denied"
+        },
+        "undoAgentMemoryChange": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.undoAgentMemoryChange({ path: { \"name\": \"name\", \"id\": \"id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.UndoAgentMemoryChange(ctx, client.UndoAgentMemoryChangeParams{Name: \"name\", ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "agents",
             "app_access": "denied"
         },
         "undrainDaemon": {

@@ -11,6 +11,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 const runRunning = "running"
@@ -106,11 +107,12 @@ func (s *Service) Shutdown(ctx context.Context) error {
 }
 
 func (s *Service) Start(ctx context.Context, scope *Scope, req *StartRequest) (Run, error) {
-	if strings.TrimSpace(req.Key) == "" || len(req.Key) > 256 || scope.Profile == "" || scope.Workspace == "" {
+	if strings.TrimSpace(req.Key) == "" || len(req.Key) > 256 || scope.Profile == "" {
 		return Run{}, ErrInvalid
 	}
 	task, ok := lookup(req.TaskID)
-	if !ok {
+	user := strings.TrimSpace(req.Workspace) == workspaceaccess.UserSelector
+	if !ok || user != (scope.Workspace == "") || user && task.goal == goalProject {
 		return Run{}, ErrInvalid
 	}
 	s.mu.Lock()

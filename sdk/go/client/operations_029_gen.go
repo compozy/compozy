@@ -9,6 +9,33 @@ import (
 	"strings"
 )
 
+// ListCredentialFields List field names
+func (c *Client) ListCredentialFields(ctx context.Context, params ListCredentialFieldsParams) (*CredentialFieldsResponse, error) {
+	path := "/api/credentials/items/fields"
+	query := url.Values{}
+	query.Set("ref", params.Ref)
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out CredentialFieldsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListCredentialGrantsParams carries the path, query, and header parameters.
+type ListCredentialGrantsParams struct {
+	Session     *string `url:"session"`
+	Cursor      *string `url:"cursor"`
+	Limit       *int    `url:"limit"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
 // ListCredentialGrants List active access
 func (c *Client) ListCredentialGrants(ctx context.Context, params ListCredentialGrantsParams) (*CredentialGrantsResponse, error) {
 	path := "/api/credentials/grants"
@@ -420,14 +447,4 @@ func (c *Client) ListGlobalSessionEvents(ctx context.Context, params ListGlobalS
 		return nil, err
 	}
 	return &out, nil
-}
-
-// ListGoalTurnsParams carries the path, query, and header parameters.
-type ListGoalTurnsParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	RunID       string  `url:"run_id"`
-	Node        *string `url:"node"`
-	Item        *int    `url:"item"`
-	AfterSeq    *int    `url:"after_seq"`
-	Limit       *int    `url:"limit"`
 }

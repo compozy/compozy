@@ -213,16 +213,70 @@ func TestDesktopInput(t *testing.T) {
 				},
 			}}, nil
 		})
-		svc.active = &Activity{AgentName: "other", AppID: editor, DisplayName: "TextEdit"}
+		if status := svc.Status(t.Context(), Scope{Operator: true, ProfileID: "other"}); status.Active != nil {
+			t.Fatal("another profile saw the active session")
+		}
 		if status := svc.Status(t.Context(), a); len(status.Apps) != 0 || status.Active != nil {
 			t.Fatal("the agent saw the app list or another agent")
 		}
-		status := svc.Status(t.Context(), Scope{Operator: true})
+		status := svc.Status(t.Context(), Scope{Operator: true, ProfileID: a.ProfileID})
 		if len(status.Permissions) != 3 || !status.Permissions[0].Granted || status.Permissions[1].Granted ||
 			status.Permissions[1].Name != "screen_recording" || len(status.Apps) != 2 || status.Apps[0].Refusal != "terminal" ||
-			status.Apps[1].Refusal != "" || status.Active == nil || status.Active.AgentName != "other" {
+			status.Apps[1].Refusal != "" || status.Active == nil || status.Active.AgentName != a.AgentName {
 			t.Fatalf("operator status = %+v", status)
 		}
+	})
+	t.Run("Should keep activity between calls and publish the quiet and idle transitions", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			svc, a, in := inputFixture(t, func(_ context.Context, cmd Command) (Result, error) {
+				if cmd.Op == OpOpen {
+					return Result{Effect: "confirmed"}, nil
+				}
+				return Result{Status: &Status{State: stateReady}}, nil
+			})
+			var wakes atomic.Int32
+			svc.SetActivityObserver(func(id string) {
+				if id == a.SessionID {
+					wakes.Add(1)
+				}
+			})
+			current := func() *Activity {
+				return svc.Status(t.Context(), Scope{Operator: true, ProfileID: a.ProfileID}).Active
+			}
+			first := current()
+			if first == nil || first.SessionID != a.SessionID || first.AppID != editor || first.Waiting {
+				t.Fatalf("snapshot activity = %+v", first)
+			}
+			svc.PhysicalInput()
+			if item := current(); item == nil || !item.Waiting || first.Waiting || wakes.Load() != 1 {
+				t.Fatalf("physical input activity = %+v", item)
+			}
+			<-time.After(3 * time.Second)
+			synctest.Wait()
+			if item := current(); item == nil || item.Waiting || wakes.Load() != 2 {
+				t.Fatalf("quiet activity = %+v", item)
+			}
+			if _, err := svc.Execute(t.Context(), a, OpOpen, in); err != nil {
+				t.Fatal(err)
+			}
+			<-time.After(14 * time.Second)
+			if current() == nil {
+				t.Fatal("the second call did not extend the activity interval")
+			}
+			<-time.After(time.Second)
+			synctest.Wait()
+			if wakes.Load() != 3 || current() != nil {
+				t.Fatal("missing idle transition after 15 seconds")
+			}
+			if _, err := svc.Execute(t.Context(), a, OpSnapshot, in); err != nil {
+				t.Fatal(err)
+			}
+			svc.PromptRunChanged(a.SessionID, a.RunID, false)
+			if current() != nil || wakes.Load() != 5 {
+				t.Fatal("activity did not start again and end with the run")
+			}
+		})
 	})
 	t.Run("Should reject oversized snapshots and omit unrequested images", func(t *testing.T) {
 		t.Parallel()
@@ -256,7 +310,10 @@ func TestDesktopStop(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		finish := make(chan struct{})
-		svc, active, in := inputFixture(t, func(context.Context, Command) (Result, error) {
+		svc, active, in := inputFixture(t, func(_ context.Context, cmd Command) (Result, error) {
+			if cmd.Op == OpStatus {
+				return Result{Status: &Status{State: stateReady}}, nil
+			}
 			<-finish
 			return Result{Error: interrupted(32, true)}, nil
 		})
@@ -272,7 +329,20 @@ func TestDesktopStop(t *testing.T) {
 			go func() { _, err := svc.Execute(t.Context(), actor, "open", in); done <- err }()
 			synctest.Wait()
 		}
+		operator := Scope{ProfileID: active.ProfileID, Operator: true}
+		if item := svc.Status(t.Context(), operator).Active; item == nil || item.SessionID != active.SessionID {
+			t.Fatal("missing active exchange")
+		}
 		svc.Stop()
+		status := svc.Status(t.Context(), operator)
+		if status.Active != nil || len(status.Stopped) != 3 || status.Stopped[0].SessionID != read.SessionID ||
+			status.Stopped[1].SessionID != queued.SessionID || status.Stopped[2].SessionID != active.SessionID {
+			t.Fatalf("stopped sessions = %+v", status)
+		}
+		if len(svc.Status(t.Context(), active).Stopped) != 0 ||
+			len(svc.Status(t.Context(), Scope{Operator: true, ProfileID: "other"}).Stopped) != 0 {
+			t.Fatal("stop notice outside the operator profile")
+		}
 		if e := Failure(<-done); e.Reason != "stopped_by_person" || e.Retryable || e.EffectMayHaveCommitted {
 			t.Fatal(e)
 		}
@@ -290,7 +360,20 @@ func TestDesktopStop(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			svc.PromptRunChanged(actor.SessionID, actor.RunID, false)
+			status := svc.Status(t.Context(), operator)
+			if status.Active != nil || len(status.Stopped) == 0 {
+				t.Fatal("the stop notice must survive another snapshot and the end of the run")
+			}
 			actor.RunID = "later"
+			if actor.SessionID == read.SessionID {
+				svc.EndSession(actor.SessionID)
+			} else {
+				svc.PromptRunChanged(actor.SessionID, actor.RunID, true)
+			}
+			if len(svc.Status(t.Context(), operator).Stopped) != len(status.Stopped)-1 {
+				t.Fatal("the stop notice survived the next run or session end")
+			}
 			if err := svc.Authorize(t.Context(), actor, "open", in); err != nil {
 				t.Fatal(err)
 			}

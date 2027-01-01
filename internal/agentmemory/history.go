@@ -87,7 +87,7 @@ func saveRevision(dir, content string) error {
 
 func (s *Store) History(key Key) ([]Revision, error) {
 	defer s.lock(key)()
-	dir, err := s.directory(key)
+	dir, err := s.prepare(key)
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +159,7 @@ func (s *Store) rollback(key Key, revision string, guardRules bool) (Document, e
 			}
 		}
 		return "", os.ErrNotExist
-	}, false, guardRules)
+	}, false, guardRules, kindRollback)
 }
 
 func (s *Store) Retire(key Key, now time.Time) error {
@@ -174,11 +174,20 @@ func (s *Store) Retire(key Key, now time.Time) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err := os.Rename(dir, target); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
+	moveErr := os.Rename(dir, target)
+	if moveErr != nil && !errors.Is(moveErr, os.ErrNotExist) {
+		return moveErr
+	}
+	if s.ledger != nil {
+		if err := s.ledger.RetireMemory(key); err != nil {
+			if moveErr == nil {
+				return errors.Join(err, os.Rename(target, dir))
+			}
+			return err
 		}
-		return err
+	}
+	if moveErr != nil {
+		return nil
 	}
 	s.refreshIndex(key, dir)
 	return fileutil.SyncDir(filepath.Dir(dir))

@@ -12,6 +12,9 @@ func agentMemoryDocumentPayload(doc agentmemory.Document) contract.AgentMemoryDo
 			EntryDigest: entry.EntryDigest, Text: entry.Text, Learned: entry.Learned,
 			SessionID: entry.SessionID, TurnID: entry.TurnID,
 		}
+		for _, link := range entry.Sources {
+			entries[i].Sources = append(entries[i].Sources, contract.AgentMemorySource(link))
+		}
 	}
 	return contract.AgentMemoryDocument{
 		Entries: entries,
@@ -60,4 +63,12 @@ func agentMemoryValidationPayload(content string) contract.AgentMemoryValidateRe
 		diagnostics = append(diagnostics, err.Error())
 	}
 	return contract.AgentMemoryValidateResponse{Valid: err == nil, Diagnostics: diagnostics}
+}
+
+func agentMemoryChangesPayload(changes []agentmemory.Change) contract.AgentMemoryChangesResponse {
+	result := contract.AgentMemoryChangesResponse{Changes: make([]contract.AgentMemoryChange, len(changes))}
+	for i := range changes {
+		result.Changes[i] = contract.AgentMemoryChange(changes[i])
+	}
+	return result
 }

@@ -78,7 +78,18 @@ The overview and next steps use the beginning of each file.
 `project-open-notes` searches eligible files locally for `TODO` and `FIXME`.
 It sends numbered excerpts only after confirmation. The preview and result give the file count when more than 24 files match.
 Without matches, the task cannot start.
-In your home directory or without eligible files, choose a text task such as `text-to-summary`.
+
+Use `--workspace @user` to start without a project. Only tasks that use pasted text appear in User scope.
+
+```bash
+compozy first-task list --workspace @user
+compozy first-task run text-to-summary --workspace @user
+compozy first-task show <run-id> --workspace @user
+```
+
+The run starts in an empty private folder. Use the same scope for `show`, `cancel` and `routine`.
+A User routine applies to the profile and requests new text each time.
+
 Paste up to 20,000 characters. Text tasks cannot read files.
 CompozyOS saves the result, which can quote the input. It does not save the pasted text separately.
 
