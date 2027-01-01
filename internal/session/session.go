@@ -47,7 +47,6 @@ const (
 	SessionTypeSpawned     Type = "spawned"
 )
 
-// EventTypeSessionStopped is emitted when a session transitions to the stopped state.
 const EventTypeSessionStopped = "session_stopped"
 
 // Info is the external read model returned by session list/get operations.
@@ -97,6 +96,7 @@ type Info struct {
 	RuntimeFailure           string
 	RuntimeGeneration        int64
 	RuntimeRecovery          *store.SessionRuntimeRecovery
+	LimitFallback            *store.SessionLimitFallback
 	SelectedRuntime          *RuntimeSelection
 	RuntimeSelectionRevision int64
 	EffectiveWorkspaceAccess string
@@ -323,6 +323,7 @@ type Session struct {
 	restartBoundary     *store.SessionRestartCheckpoint
 	earlyStopRetry      store.SessionEarlyStopRetry
 	earlyStopRetryDirty bool
+	limitFallback       *store.SessionLimitFallback
 	quotaWaitTTL        *store.SessionQuotaWaitTTL
 	// Promotion preserves the original derivation and imported context.
 	sidePromotion       *store.SessionSidePromotion

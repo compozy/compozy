@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"time"
+
+	"github.com/compozy/compozy/internal/store"
 )
 
 // silentQuotaWaitStage tells how much of a provisional silent wait exists. The wait is provisional until
@@ -50,6 +52,7 @@ func (t *quotaWaitTracker) isSilentWaitSettled(sessionID, turnID string) bool {
 // claimSilentQuotaWait claims the stop of the turn and marks its silent wait in one step for settlement.
 func (m *Manager) claimSilentQuotaWait(
 	target *Session, turnID string, pool ProviderPoolState, key quotaGateKey, now time.Time,
+	episode *store.SessionLimitFallback,
 ) (*silentQuotaTurnPlan, bool) {
 	m.quotaWaitTrack.rowMu.Lock()
 	defer m.quotaWaitTrack.rowMu.Unlock()
@@ -58,6 +61,7 @@ func (m *Manager) claimSilentQuotaWait(
 		return nil, false
 	}
 	plan := m.buildSilentQuotaTurnPlan(target, claim, pool, key, now)
+	m.setLimitWaitRoute(plan.wait, episode)
 	m.quotaWaitTrack.markSilentCancelState(target.ID, turnID, plan.schedule.exhausted)
 	m.quotaWaitTrack.setSilentWait(target.ID, plan.wait)
 	return plan, true
@@ -167,7 +171,8 @@ func (m *Manager) silentQuotaTurnMayWait(
 // lookup fails when the process of the turn is bound to another runtime route. An open pool is no proof.
 func (m *Manager) silentQuotaPoolStillWaits(plan *silentQuotaTurnPlan) bool {
 	pool, key, routed := m.quotaPoolForActiveTurn(plan.target, plan.turnID)
-	return routed && key == plan.key && pool.Status == ProviderPoolWaiting && pool.ResumeSessions
+	return routed && key == plan.key && pool.ResumeSessions &&
+		(pool.Status == ProviderPoolWaiting || (pool.Status == ProviderPoolNoAccount && plan.wait.LimitFallback != nil))
 }
 
 func (m *Manager) silentQuotaTurnStillEligible(plan *silentQuotaTurnPlan) bool {

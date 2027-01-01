@@ -321,6 +321,8 @@ Empty effort sends no RPC; explicit
 
 ### Fallback chain
 
+After startup, the same list permits a [temporary model change](/docs/agents/providers#wait-for-a-provider-limit-to-reset) when a provider reaches its limit.
+
 `fallback_chain` lists ordered routes to try when a provider refuses a session **before** ACP accepts
 it. A route's `command` names the account (seat) the same way `command` does for the agent: shell-style
 quoting, no shell, and leading `NAME=value` tokens become private environment forwarded literally — `~`

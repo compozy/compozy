@@ -7,6 +7,10 @@ import (
 	"time"
 )
 
+type PromptWait string
+
+type PromptWhenBusy string
+
 /*
 ProviderModelConfigurationPayload is one public valid runtime-option combination.
 Provider transport identifiers remain daemon-private.
@@ -155,22 +159,3 @@ type ResourceOwner struct {
 
 // ResourceOwnerKind identifies the stamped ownership family for a record.
 type ResourceOwnerKind string
-
-// ResourceRecord is the generic Host API desired-state shape exposed to extensions.
-type ResourceRecord struct {
-	Kind      ResourceKind    `json:"kind"`
-	ID        string          `json:"id"`
-	Version   int64           `json:"version"`
-	Scope     ResourceScope   `json:"scope"`
-	Owner     ResourceOwner   `json:"owner"`
-	Source    ResourceSource  `json:"source"`
-	Spec      json.RawMessage `json:"spec"`
-	CreatedAt time.Time       `json:"created_at"`
-	UpdatedAt time.Time       `json:"updated_at"`
-}
-
-// ResourceScope describes the persistence scope for one record.
-type ResourceScope struct {
-	Kind ResourceScopeKind `json:"kind"`
-	ID   string            `json:"id,omitempty"`
-}

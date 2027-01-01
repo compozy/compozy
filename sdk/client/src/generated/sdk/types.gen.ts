@@ -751,6 +751,7 @@ export type AgentInstancePayload = {
   id: string;
   label: string;
   last_wake_at: string;
+  limit_fallback?: LimitFallbackPayload | null;
   main_session_id: string;
   monthly_budget?: AgentInstanceMonthlyBudget | null;
   needs_attention: boolean;
@@ -6796,6 +6797,18 @@ export type KindDescriptor = {
   kind: string;
   params_schema?: unknown;
   title: string;
+};
+
+export type LimitFallbackPayload = {
+  from: LimitFallbackRoute;
+  reason: string;
+  to: LimitFallbackRoute;
+  until?: string | null;
+};
+
+export type LimitFallbackRoute = {
+  model: string;
+  provider: string;
 };
 
 export type LocalComputer = {
@@ -13280,6 +13293,7 @@ export type SessionPayload = {
   label_root_id?: string;
   label_sort_key?: SessionLabelSortKey | null;
   later?: SessionLaterPayload | null;
+  limit_fallback?: LimitFallbackPayload | null;
   lineage?: SessionLineagePayload | null;
   linked_work?: SessionLinkedWorkSummary | null;
   mcp_summary?: MCPSummary | null;
@@ -13537,8 +13551,10 @@ export type SessionQuotaWaitCancelResponse = {
 };
 
 export type SessionQuotaWaitPayload = {
+  all_limited?: boolean;
   attempt: number;
   message_waiting: boolean;
+  next_selection_at?: string | null;
   provider: string;
   since: string;
   state: "waiting" | "resume_off" | "continuing" | "attempts_ended";
@@ -13885,6 +13901,7 @@ export type SessionStatusResponse = {
     | "session_health_dead"
     | "session_health_unknown";
   lifecycle_state?: "starting" | "active" | "stopping" | "stopped";
+  limit_fallback?: LimitFallbackPayload | null;
   lineage?: SessionLineagePayload | null;
   pending_interactions: Array<PendingInteractionPayload>;
   queue?: SessionQueueSummaryPayload | null;

@@ -14,6 +14,7 @@ func defaultSessionConfig() SessionConfig {
 	return SessionConfig{
 		ComponentCatalog: true,
 		Restart:          DefaultSessionRestartConfig(),
+		ProviderFallback: SessionProviderFallbackConfig{OnLimit: true, MinWait: 15 * time.Minute},
 		AuthRecovery:     DefaultSessionAuthRecoveryConfig(),
 		Stop:             DefaultSessionStopConfig(),
 		Limits:           SessionLimitsConfig{},

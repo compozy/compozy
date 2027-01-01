@@ -4,6 +4,18 @@ package contracts
 
 import "time"
 
+// SchedulerPauseHealth exposes the daemon scheduler pause singleton state.
+type SchedulerPauseHealth struct {
+	Paused    bool      `json:"paused"`
+	PausedBy  string    `json:"paused_by,omitempty"`
+	PausedAt  time.Time `json:"paused_at,omitzero"`
+	Reason    string    `json:"reason,omitempty"`
+	UpdatedAt time.Time `json:"updated_at,omitzero"`
+}
+
+// SchedulerSkipReason identifies why a scheduled fire advanced without dispatch.
+type SchedulerSkipReason string
+
 // Scope identifies the visibility boundary of an automation resource.
 type Scope string
 
@@ -232,28 +244,4 @@ type SessionEventsParams struct {
 	Forward      bool      `json:"forward,omitempty"`
 	TopLevelOnly bool      `json:"top_level_only,omitempty"`
 	Since        time.Time `json:"since,omitzero"`
-}
-
-// SessionFailureHealth is a compact, redacted lifecycle failure row.
-type SessionFailureHealth struct {
-	SessionID       string      `json:"session_id"`
-	AgentName       string      `json:"agent_name,omitempty"`
-	Provider        string      `json:"provider,omitempty"`
-	WorkspaceID     string      `json:"workspace_id,omitempty"`
-	State           string      `json:"state,omitempty"`
-	FailureKind     FailureKind `json:"failure_kind"`
-	Summary         string      `json:"summary,omitempty"`
-	CrashBundlePath string      `json:"crash_bundle_path,omitempty"`
-	UpdatedAt       time.Time   `json:"updated_at"`
-}
-
-/*
-SessionFailurePayload is the redacted lifecycle failure diagnostic shared by
-session read paths, event streams, and health summaries.
-*/
-type SessionFailurePayload struct {
-	Kind            FailureKind       `json:"kind"`
-	ReasonCode      FailureReasonCode `json:"reason_code,omitempty"`
-	Summary         string            `json:"summary,omitempty"`
-	CrashBundlePath string            `json:"crash_bundle_path,omitempty"`
 }

@@ -22,8 +22,10 @@ func (s *sessionStartSpec) newStartingSession(
 	}
 
 	var retry store.SessionEarlyStopRetry
+	var limitFallback *store.SessionLimitFallback
 	var quotaWaitTTL *store.SessionQuotaWaitTTL
 	if s.resumeMeta != nil {
+		limitFallback = s.resumeMeta.LimitFallback.Clone()
 		retry = s.resumeMeta.EarlyStopRetry.Clone()
 		quotaWaitTTL = store.CloneSessionQuotaWaitTTL(s.resumeMeta.QuotaWaitTTL)
 	}
@@ -64,6 +66,7 @@ func (s *sessionStartSpec) newStartingSession(
 		acceptedRoute:       store.CloneSessionAcceptedRoute(s.acceptedRoute),
 		restartBoundary:     store.CloneSessionRestartCheckpoint(s.restartBoundary),
 		earlyStopRetry:      retry,
+		limitFallback:       limitFallback,
 		quotaWaitTTL:        quotaWaitTTL,
 		TranscriptEpoch:     s.transcriptEpoch,
 		sidePromotion:       s.sidePromotion.Clone(),

@@ -62,13 +62,20 @@ credential, or `inspect` to check a no-auth provider configuration. `provider_ra
 provider recovers. A session on the provider proxy can wait and continue by itself: see
 [Waiting For Quota](#waiting-for-quota). An auth error event appears only after the automatic sign-in wait (`references/runtime-operations-session-lifecycle.md`) ran out or is
 disabled (`session.auth_recovery.enabled=false`). The failed turn ends but the session remains usable;
-do not stop or recreate it solely for these codes. A turn failure never runs the agent `fallback_chain` and never carries
-`use_fallback`, which appears only on refusals before ACP acceptance. `occurrence_count` and first/last-seen timestamps are scoped to that provider
+do not stop or recreate it solely for these codes. Only refusals before ACP acceptance carry `use_fallback`. `occurrence_count` and first/last-seen timestamps are scoped to that provider
 process, and old events can omit this additive object. No retry-after seconds are implied.
 
 ## Waiting For Quota
 
-Applies to a session whose provider uses the provider proxy. When every account of the pool is at its limit,
+Read `limit_fallback` on the session or instance before you retry. It identifies the original route
+(`from`), temporary route (`to`), `reason` and optional reset time (`until`). A free proxy account takes priority.
+With `session.provider_fallback.on_limit=true`, an eligible session can use its agent's `fallback_chain`.
+The first wait must reach `min_wait` (default `15m`) unless the proxy has no account and no reset time.
+A direct provider must supply `retry_at`. When `quota_wait.all_limited` is true, check `quota_wait.next_selection_at`.
+Do not send the original message again. The queue replays unstarted work or continues partial work once.
+The original route returns on the first new turn after reset or, without a time, after the pool opens.
+
+The following rules apply when the session waits for a proxy account. When every account of the pool is at its limit,
 the turn stops and the session waits with `waiting_on: "provider_quota"`, `badge: "waiting"` and
 `quota_wait` (`provider`, `since`, `until`, `attempt`, `state`, `message_waiting`). `until` is absent when no
 return time is known. `message_waiting` is `true` when an operator message did not run yet and stays in the queue. A

@@ -66,6 +66,7 @@ func (parts sessionRowParts) payload(info *session.Info, spawnMaxChildren int, n
 		BoardColumn:               session.BoardColumnFor(badge, ""),
 		WaitingOn:                 sessionPayloadWaitingOn(info, badge),
 		QuotaWait:                 sessionQuotaWaitPayload(info.QuotaWait),
+		LimitFallback:             contract.LimitFallbackFromInfo(info),
 		Attachable:                session.AttachableForInfo(info, now),
 		AttachedTo:                strings.TrimSpace(info.AttachedTo),
 		AttachExpiresAt:           cloneTimePtr(info.AttachExpiresAt),
@@ -382,6 +383,7 @@ func sessionQuotaWaitPayload(wait *session.QuotaWaitInfo) *contract.SessionQuota
 		return nil
 	}
 	return &contract.SessionQuotaWaitPayload{
+		AllLimited: wait.AllLimited, NextSelectionAt: cloneTimePtr(wait.NextSelectionAt),
 		Provider:       wait.Provider,
 		Since:          wait.Since.UTC(),
 		Until:          cloneTimePtr(wait.Until),

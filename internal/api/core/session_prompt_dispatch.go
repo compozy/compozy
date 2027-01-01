@@ -90,6 +90,7 @@ func (h *BaseHandlers) DispatchSessionPrompt(c *gin.Context) (*PromptDispatch, b
 			Mode:               session.BusyInputMode(request.Mode),
 			ExpectedTurnID:     request.ExpectedTurnID,
 			Runtime:            PromptRuntimeSelectionFromPayload(request.Runtime),
+			RuntimeSnapshot:    len(request.Messages) > 0,
 			Attachments:        contract.AttachmentMetaFromRefs(input.Attachments),
 			DeliveryContext:    deliveryContext,
 			Caller:             caller,

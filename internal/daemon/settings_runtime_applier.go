@@ -70,6 +70,12 @@ func (a daemonSettingsRuntimeApplier) ApplyActiveConfig(
 	if a.state.workspaceResolver != nil {
 		a.state.workspaceResolver.InvalidateAll()
 	}
+	if !reflect.DeepEqual(previous.Agents, next.Agents) || !reflect.DeepEqual(previous.Providers, next.Providers) ||
+		previous.Session.ProviderFallback != next.Session.ProviderFallback {
+		if manager, ok := a.daemon.sessions.(interface{ FallbackRoutesChanged() }); ok {
+			manager.FallbackRoutesChanged()
+		}
+	}
 	if worktrees != nil {
 		worktrees.Reconfigure(next.Worktrees, next.Worktrees.ResolveRoot(a.daemon.homePaths))
 	}
