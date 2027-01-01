@@ -87,7 +87,8 @@ const NO_PAGE: SessionListPage = { sessions: [], nextCursor: null };
 /**
  * Reads the first pages of a computer. While the computer has more sessions, it also reads the ones
  * that are pinned, need the user, or work, and every always-on agent, because they can be past
- * those pages.
+ * those pages. The active sessions of every profile come with each read, because a new one can belong
+ * to a profile that the phone does not know yet.
  */
 export async function readList(
   api: ListApi,
@@ -95,7 +96,6 @@ export async function readList(
   { pages, order, profile, readsAlwaysOn, hasOtherProfiles }: ListReadInput
 ): Promise<ListRead> {
   const scope = profile === null ? {} : { profile };
-  const readsOthers = profile !== null && hasOtherProfiles;
   const inList = (row: SessionSummary) => profile === null || profileOf(row) === profile;
   const rows = new Map<string, SessionSummary>();
   const ancestors = new Map<string, SessionSummary>();
@@ -103,18 +103,22 @@ export async function readList(
     for (const session of page.sessions) rows.set(session.id, session);
     for (const session of page.ancestors ?? []) ancestors.set(session.id, session);
   };
-  const loaded = await pagesOf(api, computerId, { ...scope, order }, pages);
+  const [loaded, elsewhere] = await Promise.all([
+    pagesOf(api, computerId, { ...scope, order }, pages),
+    profile === null ? NO_PAGE : api.list(computerId, { active: true }),
+  ]);
+  const readsOthers =
+    profile !== null && (hasOtherProfiles || !elsewhere.sessions.every(row => inList(row)));
   const cursor = loaded.at(-1)?.nextCursor ?? null;
   let first: SessionListPage[] = [];
   let last: SessionListPage[] = [];
   let moreActive = false;
-  const [pinned, active, agents, elsewhere] = await Promise.all([
+  const [pinned, active, agents] = await Promise.all([
     cursor ? api.list(computerId, { ...scope, pinned: true, order: { sort: "created" } }) : null,
     cursor ? api.list(computerId, { ...scope, active: true }) : null,
     readsAlwaysOn && (cursor || readsOthers)
       ? alwaysOnPage(api, computerId, readsOthers ? {} : scope)
       : NO_PAGE,
-    readsOthers ? api.list(computerId, { active: true }) : NO_PAGE,
   ]);
   if (pinned && active) {
     moreActive = active.nextCursor !== null;

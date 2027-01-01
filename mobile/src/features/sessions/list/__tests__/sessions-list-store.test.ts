@@ -103,9 +103,12 @@ function setup(rows: SessionSummary[] = fixtureStudioSessions, cached = [offline
   const draw = jest.fn();
   const stop = store.subscribe(draw);
   const hide = store.show();
+  /** The order of each list page that the store read. */
+  const orders = () =>
+    list.mock.calls.flatMap(([, options]) => (readsEveryProfile(options) ? [] : [options?.order]));
   /** The list pages and the single sessions that the store read since the last call. */
   const reads = () => {
-    const counts = { list: list.mock.calls.length, sessions: get.mock.calls.length };
+    const counts = { list: orders().length, sessions: get.mock.calls.length };
     list.mockClear();
     get.mockClear();
     return counts;
@@ -116,6 +119,7 @@ function setup(rows: SessionSummary[] = fixtureStudioSessions, cached = [offline
     hide,
     draw,
     reads,
+    orders,
     computer,
     watches,
     list,
@@ -132,6 +136,10 @@ function firstOf(store: SessionsListStore): ComputerSessions | undefined {
 }
 
 const sessionsOf = (store: SessionsListStore) => firstOf(store)?.sessions ?? [];
+
+/** The read of the active sessions of every profile. It goes with each read of the list. */
+const readsEveryProfile = (options: Parameters<List>[1]) =>
+  Boolean(options?.active && !options.profile);
 
 const advance = (ms: number) => jest.advanceTimersByTimeAsync(ms);
 
@@ -744,6 +752,34 @@ describe("SessionsListStore", () => {
     stop();
   });
 
+  it("Should count a new session of a profile that the phone does not know yet", async () => {
+    const { store, stop, list, watches, computer, profiles } = setup();
+    const own = fixtureSessionSummary({ id: "ses_own", updated_at: minutesAgo(5) });
+    computer.rows = [own];
+    list.mockImplementation(async (_id, { profile } = {}) => ({
+      sessions: computer.rows.filter(row => !profile || row.profile_name === profile),
+      nextCursor: null,
+    }));
+    store.setComputers(ready(online));
+    await advance(0);
+    expect(firstOf(store)).toMatchObject({ profiles: ["default"], otherProfiles: [] });
+
+    const waiting = fixtureSessionSummary({
+      id: "ses_new",
+      profile_name: "design",
+      badge: "waiting-for-input",
+      updated_at: minutesAgo(0),
+    });
+    computer.rows = [own, waiting];
+    watches[0]!.onEvent(NEW_SESSION);
+    await advance(CHANGE_INTERVAL_MS);
+    expect(firstOf(store)?.otherProfiles?.map(({ id }) => id)).toEqual(["ses_new"]);
+    expect(firstOf(store)?.profiles).toEqual(["default", "design"]);
+    expect(Object.keys(rowsOf(store))).toEqual(["ses_own"]);
+    expect(profiles).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
   it("Should know the always-on agents of the other profiles, also without an active one", async () => {
     const { store, stop, list, computer } = setup();
     const own = fixtureSessionSummary({ id: "ses_own", updated_at: minutesAgo(5) });
@@ -898,8 +934,7 @@ describe("SessionsListStore", () => {
   });
 
   it("Should read the pages in the chosen order and drop the answer of the old one", async () => {
-    const { store, stop, list } = setup();
-    const orders = () => list.mock.calls.map(([, options]) => options?.order);
+    const { store, stop, list, orders } = setup();
     store.setComputers(ready(online));
     await advance(0);
     expect(orders()).toEqual([{ sort: "created" }]);
@@ -924,21 +959,21 @@ describe("SessionsListStore", () => {
   });
 
   it("Should sort by a label group with the ID of the computer", async () => {
-    const { store, stop, list } = setup();
+    const { store, stop, orders } = setup();
     store.setOrder({ ...DEFAULT_VIEW, labelSort: "single:priority" });
     store.setComputers(ready(online));
     await advance(0);
-    expect(list.mock.calls.at(-1)![1]?.order).toEqual({ labelGroupId: "grp_priority" });
+    expect(orders().at(-1)).toEqual({ labelGroupId: "grp_priority" });
 
     // A computer without the group has nothing to sort by it.
     store.setOrder({ ...DEFAULT_VIEW, labelSort: "single:gone" });
     await advance(0);
-    expect(list.mock.calls.at(-1)![1]?.order).toEqual({ sort: "created" });
+    expect(orders().at(-1)).toEqual({ sort: "created" });
     stop();
   });
 
   it("Should recover when the computer deletes the label group that sorts the list", async () => {
-    const { store, stop, list, computer } = setup();
+    const { store, stop, list, computer, orders } = setup();
     store.setOrder({ ...DEFAULT_VIEW, labelSort: "single:priority" });
     store.setComputers(ready(online));
     await advance(0);
@@ -952,7 +987,7 @@ describe("SessionsListStore", () => {
     });
     await store.refresh();
     await store.refresh();
-    expect(list.mock.calls.at(-1)![1]?.order).toEqual({ sort: "created" });
+    expect(orders().at(-1)).toEqual({ sort: "created" });
     expect(rowsOf(store).ses_replay).not.toBe("Can't connect");
     stop();
   });

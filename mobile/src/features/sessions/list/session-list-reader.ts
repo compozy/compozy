@@ -31,9 +31,8 @@ const hasOtherProfiles = (
   profile: string | null
 ) => moreProfiles || profiles.some(name => name !== profile);
 
-/** While the phone does not know every profile, the rows that it reads add their names. */
+/** The rows that a read finds can name a profile that the last read of the profiles did not. */
 function learnProfiles(entry: ComputerEntry, rows: readonly SessionSummary[]): void {
-  if (!entry.moreProfiles) return;
   entry.profiles = shareEqual(entry.profiles, profileNames(rows, entry.profiles));
 }
 
