@@ -10,6 +10,8 @@ import (
 	"github.com/compozy/compozy/internal/transcript"
 )
 
+var errLimitRouteChanged = errors.New("session: the reserve model list changed")
+
 type limitChange struct {
 	episode   *store.SessionLimitFallback
 	returning bool
@@ -90,18 +92,20 @@ func (m *Manager) switchLimitRuntime(
 	index := 0
 	route := FallbackRoute{}
 	next := runtimeSelectionFromSessionStore(episode.Original)
-	if !change.returning {
+	if change.returning && episode.OriginalRoute != nil && episode.OriginalRoute.Attempt > 0 {
+		route, index = m.originalLimitRoute(ctx, &meta, episode.OriginalRoute)
+	} else if !change.returning {
 		list, err := m.currentLimitRoutes(ctx, &meta)
 		if err != nil {
 			return nil, err
 		}
 		index = episode.Index
 		if list.digest != episode.Digest || index < 1 || index > len(list.routes) {
-			return nil, errors.New("session: the reserve model list changed")
+			return nil, errLimitRouteChanged
 		}
 		route = list.routes[index-1]
 		next = runtimeSelectionFromSessionStore(episode.Selected)
-		if next == nil || !list.admit(*next) {
+		if next == nil || !list.enabled(next.Provider) || !list.admit(*next) {
 			return nil, ErrInvalidRuntimeOverride
 		}
 	}
@@ -121,6 +125,36 @@ func (m *Manager) switchLimitRuntime(
 	plan.attempt, plan.spec.fallbackAttempt = index, index
 	plan.limitChange = change
 	return m.replacePromptRuntime(ctx, s, &snapshot, plan)
+}
+
+// An earlier startup fallback can bind the original model to a different account.
+// Resolve its fingerprint again instead of saving a launch command in the episode.
+func (m *Manager) originalLimitRoute(
+	ctx context.Context, meta *store.SessionMeta, record *store.SessionAcceptedRoute,
+) (FallbackRoute, int) {
+	workspace, err := m.resolveResumeWorkspace(ctx, meta)
+	if err != nil {
+		return FallbackRoute{}, 0
+	}
+	def, err := resolveWorkspaceSessionAgentDefinition(
+		meta.AgentName,
+		Type(meta.SessionType),
+		&workspace,
+		m.agentResolver,
+	)
+	if err != nil {
+		return FallbackRoute{}, 0
+	}
+	spec, err := sessionStartSpecFromMeta(meta, &workspace, workspace.RootDir)
+	if err != nil {
+		return FallbackRoute{}, 0
+	}
+	for i, route := range fallbackRoutesForAgent(&workspace.Config, def) {
+		if m.fallbackRouteMatchesAcceptedRoute(ctx, &spec, def, route, record) {
+			return route, i + 1
+		}
+	}
+	return FallbackRoute{}, 0
 }
 
 // Commit the episode and the accepted binding in the same metadata write.

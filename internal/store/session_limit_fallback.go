@@ -7,6 +7,7 @@ import (
 
 // SessionLimitFallback retains routing intent without copying commands or environment variables.
 type SessionLimitFallback struct {
+	OriginalRoute   *SessionAcceptedRoute    `json:"original_route,omitempty"`
 	Original        *SessionRuntimeSelection `json:"original"`
 	Selected        *SessionRuntimeSelection `json:"selected,omitempty"`
 	Reason          string                   `json:"reason"`
@@ -31,6 +32,7 @@ func (f *SessionLimitFallback) Clone() *SessionLimitFallback {
 		return nil
 	}
 	c := *f
+	c.OriginalRoute = CloneSessionAcceptedRoute(f.OriginalRoute)
 	c.Original = CloneSessionRuntimeSelection(f.Original)
 	c.Selected = CloneSessionRuntimeSelection(f.Selected)
 	c.Tried = slices.Clone(f.Tried)

@@ -173,6 +173,7 @@ func (m *Manager) applyActiveRuntimeSelection(
 		return info, err
 	}
 	defer m.recheckProviderWakes(active)
+	m.refreshSelectedLimitWait(active.ID)
 	if selection == nil {
 		return info, nil
 	}
@@ -219,6 +220,7 @@ func (m *Manager) updateStoppedRuntimeSelection(
 	if err := m.persistSessionCatalogFromMeta(ctx, &meta); err != nil {
 		return nil, err
 	}
+	m.refreshSelectedLimitWait(target)
 	return m.sessionInfoFromMeta(ctx, &meta), nil
 }
 

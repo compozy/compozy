@@ -61,6 +61,14 @@ func (m *Manager) handleQuotaWaitDispatchError(
 	}
 	m.quotaReopen.clear(target)
 	claimQuotaWaitExitReconcile(session)
+	if entry.quotaWait.LimitFallback != nil &&
+		(errors.Is(cause, errLimitRouteChanged) || errors.Is(cause, ErrRuntimeSelectionConflict)) {
+		m.unregisterQuotaGateSession(target)
+		if m.releaseQueuedInput(session, target, entry.id, entry.attemptCount) {
+			m.registerLimitWait(ctx, target, entry.quotaWait, entry.id, false)
+		}
+		return true
+	}
 
 	now := m.now().UTC()
 	prev := entry.quotaWait

@@ -15,6 +15,7 @@ type limitWaitWatch struct {
 	boot    bool
 	timer   *time.Timer
 	running bool
+	changed bool
 }
 
 func (g *quotaGate) cancelSelectionLocked(id string) {
@@ -49,6 +50,16 @@ func (m *Manager) registerLimitWait(
 	return true
 }
 
+func (m *Manager) refreshSelectedLimitWait(id string) {
+	g := &m.quotaGate
+	g.mu.Lock()
+	watch := g.selections[id]
+	g.mu.Unlock()
+	if watch != nil {
+		m.startTrackedPromptTask(func() { m.refreshLimitWait(m.fallbackLifecycleContext(), id, watch) })
+	}
+}
+
 // FallbackRoutesChanged rechecks waiting turns after an agent or provider configuration change.
 func (m *Manager) FallbackRoutesChanged() {
 	m.startTrackedPromptTask(m.reselectLimitWaits)
@@ -71,7 +82,12 @@ func (m *Manager) reselectLimitWaits() {
 func (m *Manager) refreshLimitWait(ctx context.Context, id string, watch *limitWaitWatch) {
 	g := &m.quotaGate
 	g.mu.Lock()
-	if g.closed || g.selections[id] != watch || watch.running {
+	if g.closed || g.selections[id] != watch {
+		g.mu.Unlock()
+		return
+	}
+	if watch.running {
+		watch.changed = true
 		g.mu.Unlock()
 		return
 	}
@@ -83,6 +99,12 @@ func (m *Manager) refreshLimitWait(ctx context.Context, id string, watch *limitW
 	watch.running = false
 	if g.closed || g.selections[id] != watch {
 		g.mu.Unlock()
+		return
+	}
+	if watch.changed {
+		watch.changed = false
+		g.mu.Unlock()
+		m.refreshSelectedLimitWait(id)
 		return
 	}
 	if watch.timer != nil {

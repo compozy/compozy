@@ -82,7 +82,8 @@ func (m *Manager) planLimitFallback(
 		original := effectiveRuntimeFromMeta(&meta)
 		original.Provider, original.Model = key.provider, key.model
 		episode = &store.SessionLimitFallback{
-			Original: storeSessionRuntimeSelection(original), Reason: InputHeldProviderLimit,
+			OriginalRoute: store.CloneSessionAcceptedRoute(meta.AcceptedRoute),
+			Original:      storeSessionRuntimeSelection(original), Reason: InputHeldProviderLimit,
 			Revision: revision, Until: reset, ReturnState: "timed",
 		}
 		if reset.IsZero() {
@@ -127,7 +128,7 @@ func (m *Manager) selectLimitRoute(
 		return
 	}
 	original := runtimeSelectionFromSessionStore(episode.Original)
-	if m.limitRouteAvailable(episode, original, profile, now) {
+	if list.enabled(original.Provider) && m.limitRouteAvailable(episode, original, profile, now) {
 		episode.Selected = store.CloneSessionRuntimeSelection(episode.Original)
 		return
 	}
