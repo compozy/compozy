@@ -37,11 +37,13 @@ WHERE origin_session_id=sqlc.arg(origin_session_id) AND request_id=sqlc.arg(requ
  AND updated_at=sqlc.arg(updated_at) AND published_at=0;
 
 -- name: SaveDeliveryCheck :exec
-INSERT INTO turn_checks(origin_session_id,request_id,state,checked_turn_id,correction_session_id,correction_message_id,updated_at)
-VALUES(?,?,?,?,?,?,?)
+INSERT INTO turn_checks(origin_session_id,request_id,state,checked_turn_id,correction_session_id,correction_message_id,
+ updated_at,gap,next_action,evidence_json)
+VALUES(?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT(origin_session_id,request_id) DO UPDATE SET state=excluded.state,
 checked_turn_id=excluded.checked_turn_id, correction_session_id=excluded.correction_session_id,
-correction_message_id=excluded.correction_message_id, updated_at=excluded.updated_at, published_at=0;
+correction_message_id=excluded.correction_message_id, updated_at=excluded.updated_at, published_at=0,
+gap=excluded.gap, next_action=excluded.next_action, evidence_json=excluded.evidence_json;
 
 -- name: RecordActDelivery :exec
 UPDATE automation_runs SET metadata_json=json_set(metadata_json,'$.delivery_state',CAST(sqlc.arg(delivery_state) AS TEXT))

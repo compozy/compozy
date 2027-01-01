@@ -489,7 +489,9 @@ action, a fixture MCP server, and a real provider.
 6. **Activity report (U4).** A check-in that wrote and found nothing publishes a report titled
    "The check-in made N change(s)" (or "…may have changed something" for only `maybe` writes),
    with the tool list open by default and no proposals or Pick buttons.
-   A delivery check is not a check-in and never uses this report. In the web conversation and on the
+   A delivery check is not a check-in and never uses this report. For a blocked delivery with a gap,
+   compare the report payload with the instance reports API. Verify the missing result, next step and recorded tool statuses.
+   Without a gap, in the web conversation and on the
    phone, `needs_you` reads "<agent> needs you" ("The agent needs you" on the phone) and `blocked`
    reads "<agent> couldn't finish this request". `done`, `waiting` and `unchecked` show no card and
    leave no blank space. The While you were away card does not count a delivery check.

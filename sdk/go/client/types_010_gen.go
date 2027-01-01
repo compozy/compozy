@@ -413,6 +413,12 @@ type DeleteSideFamilyResponse struct {
 	DeletedPredecessorIDs []string `json:"deleted_predecessor_ids"`
 }
 
+// DeliveryEvidenceStep is a daemon API value.
+type DeliveryEvidenceStep struct {
+	Tool   string `json:"tool"`
+	Status string `json:"status"`
+}
+
 // DesktopID is a daemon API value.
 type DesktopID string
 

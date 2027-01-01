@@ -1974,3 +1974,230 @@ func TestFirstTaskRestart(t *testing.T) {
 		}
 	})
 }
+
+// Simulate shutdown after the transaction commits and before the caller can start the next step.
+type interruptedDeliveryStore struct {
+	*globaldb.GlobalDB
+	stopAt string
+}
+
+func (s interruptedDeliveryStore) TransitionDelivery(
+	ctx context.Context,
+	change store.DeliveryTransition,
+) (bool, error) {
+	saved, err := s.GlobalDB.TransitionDelivery(ctx, change)
+	if saved && change.After.State == s.stopAt && change.After.Gap != "" {
+		return false, errors.New("interrupted after delivery transition")
+	}
+	return saved, err
+}
+
+// A concurrent end-of-turn drain must also stop at the queue boundary.
+func (s interruptedDeliveryStore) PeekNextSessionInput(
+	ctx context.Context, id string, deferred ...string,
+) (store.SessionInputQueueEntry, bool, error) {
+	entry, found, err := s.GlobalDB.PeekNextSessionInput(ctx, id, deferred...)
+	if s.stopAt == "queued" && found && entry.OwnerKind == store.SessionInputOwnerSynthetic {
+		return store.SessionInputQueueEntry{}, false, nil
+	}
+	return entry, found, err
+}
+
+type restartDeliveryJudge struct{ resumed bool }
+
+func (j restartDeliveryJudge) Run(_ context.Context, req backgroundmodel.Request) (backgroundmodel.Response, error) {
+	if j.resumed {
+		if !strings.Contains(req.Prompt, `"previous_gap":"TestBilling did not run."`) {
+			return backgroundmodel.Response{}, errors.New("missing gap after restart")
+		}
+		return backgroundmodel.Response{JSON: []byte(`{"state":"continue"}`)}, nil
+	}
+	return backgroundmodel.Response{
+		JSON: []byte(
+			`{"state":"continue","missing":"TestBilling did not run.","next_action":"Run TestBilling.","evidence":[1]}`,
+		),
+	}, nil
+}
+
+// IT-003: recover from each durable boundary with one correction and one report.
+func TestDeliveryCheckRestart(t *testing.T) {
+	t.Parallel()
+	for _, phase := range []string{"due", "queued", "checking"} {
+		t.Run("Should preserve the delivery gap after shutdown in "+phase, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+			reply := []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "I updated the file."}}
+			home, deps, resolved, diagnostics, d := newBoundedRebuildFixture(
+				t,
+				true,
+				false,
+				acpmock.TurnFixture{
+					Name:  "request",
+					Match: acpmock.TurnMatch{TurnSource: acp.PromptTurnSourceUser},
+					Steps: []acpmock.Step{
+						{
+							Kind:       acpmock.StepKindToolCall,
+							ToolCallID: "edit-1",
+							Title:      "edit",
+							ToolKind:   "edit",
+							Status:     "completed",
+						},
+						reply[0],
+					},
+				},
+				acpmock.TurnFixture{
+					Name:  "correction",
+					Match: acpmock.TurnMatch{TurnSource: acp.PromptTurnSourceSynthetic},
+					Steps: reply,
+				},
+			)
+			db := d.registry.(*globaldb.GlobalDB)
+			now := time.Now().UTC()
+			if err := db.InsertWorkspace(
+				ctx,
+				workspacepkg.Workspace{
+					ID:        resolved.ID,
+					Name:      resolved.Name,
+					RootDir:   resolved.RootDir,
+					CreatedAt: now,
+					UpdatedAt: now,
+				},
+			); err != nil {
+				t.Fatal(err)
+			}
+			m := newHarnessIntegrationManager(t, home, deps, resolved,
+				session.NewACPDriverAdapter(acp.New(acp.WithProviderPreStarter(d.providerPreStarter))),
+				session.WithHostedMCPLauncher(deps.HostedMCP), session.WithSessionCatalog(db),
+				session.WithSessionInputQueueStore(interruptedDeliveryStore{db, phase}), session.WithEventLedger(db))
+			t.Cleanup(func() {
+				if err := m.Shutdown(testutil.Context(t)); err != nil {
+					t.Error(err)
+				}
+			})
+			main, err := m.Create(ctx, &session.CreateOpts{AgentName: "rebuild-agent", Workspace: resolved.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			stopOnCleanup := func(manager *session.Manager) {
+				t.Helper()
+				t.Cleanup(func() {
+					if _, active := manager.Get(main.ID); active {
+						if err := manager.StopWithCause(
+							testutil.Context(t),
+							main.ID,
+							session.CauseShutdown,
+							"",
+						); err != nil {
+							t.Error(err)
+						}
+					}
+				})
+			}
+			stopOnCleanup(m)
+			instance, err := db.Instances().Adopt(ctx, agentinstance.Instance{
+				ProfileID: main.ProfileID, AgentName: main.AgentName, WorkspaceID: resolved.ID,
+				PermissionCeiling: string(mustWorkLogCeiling(t, main.Info().Workspace)), CreatedByKind: "human",
+			}, main.ID, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bind := func(daemon *Daemon, manager *session.Manager, resumed bool) {
+				t.Helper()
+				if err := db.SetUnattendedTurnLimit(10); err != nil {
+					t.Fatal(err)
+				}
+				manager.SetInstanceCeilingReader(instanceCeilingReader(db.Instances()))
+				state := &bootState{
+					cfg:             resolved.Config,
+					registry:        db,
+					sessions:        manager,
+					logger:          discardLogger(),
+					backgroundModel: restartDeliveryJudge{resumed},
+				}
+				state.cfg.Agents.AlwaysOn.DeliveryCheck = true
+				daemon.bindDeliveryChecks(state, manager, db)
+			}
+			bind(d, m, false)
+			sent, err := m.SendPrompt(ctx, main.ID, session.SendPromptOpts{
+				Caller: session.PromptCaller{
+					Kind:   "human",
+					ID:     "operator",
+					Source: "web",
+				},
+				Message:        "Change the file and run TestBilling.",
+				MessageID:      "request",
+				IdempotencyKey: "request",
+				Mode:           session.BusyInputModeQueue,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if sent.Events == nil {
+				t.Fatalf("expected a running operator turn, got %q", sent.Status)
+			}
+			drainHarnessIntegrationEvents(sent.Events)
+			if err := m.WaitForPromptDrains(ctx); err != nil {
+				t.Fatal(err)
+			}
+			before, err := db.DeliveryCheck(ctx, main.ID, "request")
+			if err != nil || before.State != phase || before.Gap != "TestBilling did not run." ||
+				before.NextAction != "Run TestBilling." || before.EvidenceJSON == "" {
+				t.Fatalf("before restart: %+v, %v", before, err)
+			}
+			if err := m.StopWithCause(ctx, main.ID, session.CauseShutdown, ""); err != nil {
+				t.Fatal(err)
+			}
+			if err := m.Shutdown(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := d.Shutdown(ctx); err != nil {
+				t.Fatal(err)
+			}
+			restarted, newDeps := bootHarnessPolicyDaemon(t, home, &resolved.Config)
+			t.Cleanup(func() {
+				if err := restarted.Shutdown(testutil.Context(t)); err != nil {
+					t.Error(err)
+				}
+			})
+			db = restarted.registry.(*globaldb.GlobalDB)
+			recovered := newInstanceQueueManager(t, home, newDeps, resolved, restarted)
+			bind(restarted, recovered, true)
+			stopOnCleanup(recovered)
+			if _, err := recovered.Resume(ctx, main.ID); err != nil {
+				t.Fatal(err)
+			}
+			recovered.RecoverDeliveryChecks()
+			if err := recovered.WaitForPromptDrains(ctx); err != nil {
+				t.Fatal(err)
+			}
+			after, err := db.DeliveryCheck(ctx, main.ID, "request")
+			if err != nil || after.State != "blocked" || after.PublishedAt == 0 || after.Gap != before.Gap ||
+				after.NextAction != before.NextAction || after.EvidenceJSON != before.EvidenceJSON {
+				t.Fatalf("after restart: %+v, %v", after, err)
+			}
+			input, err := db.DeliveryInput(ctx, after)
+			if err != nil || input.Status != store.SessionInputQueueStatusSent ||
+				!strings.Contains(input.Text, before.Gap) {
+				t.Fatalf("correction: %q, %v", input.Text, err)
+			}
+			rows, err := db.InstanceReports().
+				ListReports(ctx, agentinstance.ReportQuery{InstanceID: instance.ID, Limit: 10})
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("reports=%+v error=%v", rows, err)
+			}
+			var payload compozycontract.AgentInstanceReportPayload
+			if err := json.Unmarshal(
+				rows[0].Payload,
+				&payload,
+			); err != nil || payload.Gap != before.Gap || payload.NextAction != before.NextAction ||
+				payload.DeliveryState != "blocked" || len(payload.Evidence) != 1 {
+				t.Fatalf("report=%+v error=%v", payload, err)
+			}
+			records, err := acpmock.ReadDiagnostics(diagnostics)
+			if err != nil || len(acpmock.PromptDiagnostics(records)) != 2 {
+				t.Fatalf("expected one request and one correction: %v, %v", records, err)
+			}
+		})
+	}
+}
