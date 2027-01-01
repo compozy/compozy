@@ -61,6 +61,7 @@ export function buildReleaseConfig(input: ReleaseConfigInput): Record<string, un
       : input.platform === "win"
         ? ["nsis"]
         : ["AppImage", "deb", "pacman"];
+  const extraResources = [{ from: ".artifacts/native-apps", to: "native-apps" }];
   return {
     extends: "./electron-builder.yml",
     extraMetadata: {
@@ -77,6 +78,9 @@ export function buildReleaseConfig(input: ReleaseConfigInput): Record<string, un
           ...(input.notarize ? { electronFuses: { enableCookieEncryption: true } } : {}),
           dmg: { sign: true },
           mac: {
+            extraResources,
+            // Preserve the vendor signature and Apple Events entitlement on every nested binary.
+            signIgnore: "/Contents/Resources/native-apps/CuaDriver[.]app(/|$)",
             ...(signedMac ? { sign: "./scripts/sign-mac.cjs" } : {}),
             detectUpdateChannel: false,
             hardenedRuntime: true,
@@ -94,6 +98,7 @@ export function buildReleaseConfig(input: ReleaseConfigInput): Record<string, un
       : input.platform === "win"
         ? {
             win: {
+              extraResources,
               artifactName: "CompozyOS-${version}-win-x64.${ext}",
               ...(input.windowsAzureSigning ? { azureSignOptions: input.windowsAzureSigning } : {}),
               detectUpdateChannel: false,
@@ -102,6 +107,7 @@ export function buildReleaseConfig(input: ReleaseConfigInput): Record<string, un
           }
         : {
             linux: {
+              extraResources,
               artifactName: "CompozyOS-${version}-linux-x64.${ext}",
               detectUpdateChannel: false,
               executableName: "compozyos",
