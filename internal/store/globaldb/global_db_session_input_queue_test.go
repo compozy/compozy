@@ -1353,45 +1353,67 @@ func TestGlobalDBSessionInputQueueOriginPolicy(t *testing.T) {
 		return ids
 	}
 
-	t.Run("Should dispatch the restart continuation before held human and agent input", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t)
-		db := openTestGlobalDB(t)
-		id := registerInputQueueSession(t, db)
-		now := time.Date(2026, 10, 16, 12, 0, 0, 0, time.UTC)
-		enqueue(t, db, store.SessionInputQueueInsert{ID: "human", SessionID: id, Text: "operator", Now: now})
-		enqueue(t, db, store.SessionInputQueueInsert{
-			ID: "agent", SessionID: id, Text: "status", Origin: agentOrigin("sess-a"), Now: now,
+	for _, tc := range []struct {
+		name, next string
+	}{
+		{"Should dispatch the restart continuation before held human and agent input", "human"},
+		{"Should claim the restart continuation without releasing later input across a frozen Goal", "goal"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			db := openTestGlobalDB(t)
+			id := registerInputQueueSession(t, db)
+			now := time.Date(2026, 10, 16, 12, 0, 0, 0, time.UTC)
+			if tc.next == "goal" {
+				enqueue(t, db, store.SessionInputQueueInsert{ID: "goal", SessionID: id, Text: "goal", Now: now})
+				if _, err := db.DB().ExecContext(ctx, `UPDATE session_input_queue
+            SET owner_kind='goal', origin_class='synthetic', dispatchable=0, goal_input_batch_max_rowid=0
+            WHERE id='goal'`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			enqueue(t, db, store.SessionInputQueueInsert{ID: "human", SessionID: id, Text: "operator", Now: now})
+			enqueue(t, db, store.SessionInputQueueInsert{
+				ID: "agent", SessionID: id, Text: "status", Origin: agentOrigin("sess-a"), Now: now,
+			})
+			enqueue(t, db, store.SessionInputQueueInsert{
+				ID:        "restart",
+				SessionID: id,
+				MessageID: "restart:old",
+				TurnID:    "turn-continue",
+				Priority:  1,
+				Text:      "continue",
+				OwnerKind: store.SessionInputOwnerSynthetic,
+				Now:       now.Add(time.Second),
+				SyntheticPrompt: &store.SessionInputSyntheticPrompt{
+					RunID:    "run",
+					Metadata: []byte(`{"kind":"restart_continuation"}`),
+				},
+			})
+			if got := pendingIDs(t, db, id); !slices.Equal(got, []string{"restart", "human", "agent"}) {
+				t.Fatalf("pending order = %v", got)
+			}
+			if peek, ok, err := db.PeekNextSessionInput(ctx, id); err != nil || !ok || peek.ID != "restart" {
+				t.Fatalf("peek = %q/%v/%v", peek.ID, ok, err)
+			}
+			if claimed, ok, err := db.ClaimSelectedSessionInput(
+				ctx,
+				id,
+				"restart",
+				now.Add(time.Minute),
+			); err != nil || !ok ||
+				claimed.ID != "restart" {
+				t.Fatalf("claim = %q/%v/%v", claimed.ID, ok, err)
+			}
+			if err := db.MarkSessionInputSent(ctx, id, "restart", now.Add(time.Minute)); err != nil {
+				t.Fatal(err)
+			}
+			if peek, ok, err := db.PeekNextSessionInput(ctx, id); err != nil || !ok || peek.ID != tc.next {
+				t.Fatalf("next after restart = %q/%v/%v, want %s", peek.ID, ok, err, tc.next)
+			}
 		})
-		enqueue(t, db, store.SessionInputQueueInsert{
-			ID:        "restart",
-			SessionID: id,
-			MessageID: "restart:old",
-			TurnID:    "turn-continue",
-			Priority:  1,
-			Text:      "continue",
-			OwnerKind: store.SessionInputOwnerSynthetic,
-			Now:       now.Add(time.Second),
-			SyntheticPrompt: &store.SessionInputSyntheticPrompt{
-				RunID:    "run",
-				Metadata: []byte(`{"kind":"restart_continuation"}`),
-			},
-		})
-		if got := pendingIDs(t, db, id); !slices.Equal(got, []string{"restart", "human", "agent"}) {
-			t.Fatalf("pending order = %v", got)
-		}
-		if peek, ok, err := db.PeekNextSessionInput(ctx, id); err != nil || !ok || peek.ID != "restart" {
-			t.Fatalf("peek = %q/%v/%v", peek.ID, ok, err)
-		}
-		if claimed, ok, err := db.ClaimNextSessionInput(
-			ctx,
-			id,
-			now.Add(time.Minute),
-		); err != nil || !ok ||
-			claimed.ID != "restart" {
-			t.Fatalf("claim = %q/%v/%v", claimed.ID, ok, err)
-		}
-	})
+	}
 	t.Run("Should dispatch human input before agent input and wakes and report its rank", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t)

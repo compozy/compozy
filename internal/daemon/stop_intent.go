@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -15,7 +16,15 @@ func stopIntentPath(path string, target Info) string {
 	return fmt.Sprintf("%s.stop-%d-%d", path, target.PID, target.StartedAt.UnixNano())
 }
 
-func HoldStopIntent(path string, target Info) (func() error, error) {
+// StopReceiptPath isolates delayed CLI writes from later instances, including reused PIDs.
+func StopReceiptPath(path string, target Info) string {
+	return stopIntentPath(path, target) + ".stopped"
+}
+
+func HoldStopIntent(ctx context.Context, path string, target Info) (func() error, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	name := stopIntentPath(path, target)
 	lease := flock.New(name)
 	held, err := lease.TryLock()
@@ -34,7 +43,7 @@ func HoldStopIntent(path string, target Info) (func() error, error) {
 	}, nil
 }
 
-func hasStopIntent(path string, target Info) bool {
+func hasStopIntent(ctx context.Context, path string, target Info) bool {
 	name := stopIntentPath(path, target)
 	if _, err := os.Stat(name); err != nil {
 		return false
@@ -42,12 +51,12 @@ func hasStopIntent(path string, target Info) bool {
 	probe := flock.New(name)
 	acquired, err := probe.TryRLock()
 	if err != nil {
-		slog.Warn("daemon: inspect stop intent", "path", name, "error", err)
+		slog.WarnContext(ctx, "daemon: inspect stop intent", "path", name, "error", err)
 		return false
 	}
 	if acquired {
 		if err := probe.Close(); err != nil {
-			slog.Warn("daemon: release stop intent probe", "path", name, "error", err)
+			slog.WarnContext(ctx, "daemon: release stop intent probe", "path", name, "error", err)
 		}
 	}
 	return !acquired

@@ -58,7 +58,7 @@ func (d *Daemon) beginShutdownOperation(
 
 	operation := &daemonShutdownOperation{done: make(chan struct{}), withdrawDiscovery: withdrawDiscovery}
 	if !d.operatorStop && d.info.PID > 0 {
-		d.operatorStop = hasStopIntent(d.homePaths.DaemonInfo, d.info)
+		d.operatorStop = hasStopIntent(ctx, d.homePaths.DaemonInfo, d.info)
 	}
 	targets := d.snapshotShutdownTargetsLocked()
 	timeout := d.gracefulShutdownTimeoutLocked()
@@ -85,7 +85,7 @@ func (d *Daemon) runShutdownOperation(
 		if targets.operatorStop {
 			exit = operatorExit
 		}
-		intentErr = targets.restartHistory.save(shutdownCtx, targets.registry, exit)
+		intentErr = targets.recordExit(shutdownCtx, exit)
 	}
 	// Stop admitting renewals before the drain. An admitted refresh can still finish using storage.
 	if worker := targets.runtimeWorkers.mcpAuthRenewal; worker != nil {
