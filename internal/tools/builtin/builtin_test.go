@@ -4090,6 +4090,7 @@ func TestBuiltinToolsetCatalog(t *testing.T) {
 			toolspkg.ToolIDTerminalOpen,
 			toolspkg.ToolIDTerminalRead,
 			toolspkg.ToolIDTerminalRequestInput,
+			toolspkg.ToolIDTerminalRunAgain,
 			toolspkg.ToolIDTerminalSignal,
 			toolspkg.ToolIDTerminalWait,
 			toolspkg.ToolIDTerminalWrite,

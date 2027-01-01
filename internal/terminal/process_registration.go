@@ -44,5 +44,9 @@ func (m *Service) processRegistration(
 	if err != nil {
 		return nil, fmt.Errorf("terminal: register process %q: %w", info.ID, err)
 	}
+	// Registration exposes the interrupt callback before it returns the checkpoint handle.
+	item.mu.Lock()
+	item.processRecord = handle
+	item.mu.Unlock()
 	return handle, nil
 }

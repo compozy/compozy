@@ -328,11 +328,10 @@ func (m *Service) startExec(
 	startedProc = proc
 	info.Cwd = spec.Cwd
 	profileName := m.eventProfileName(ctx, request.Actor.ProfileID)
-	item := newSession(ctx, m, proc, info, request.Actor, settings, spec.MarkerNonce, profileName, 80, 24, true)
+	item := newSession(ctx, m, proc, info, record, request.Actor, settings, spec.MarkerNonce, profileName, 80, 24, true)
 	if delivery != nil {
 		item.secrets.Store(delivery.filter)
 	}
-	item.bindRecord(record)
 	item.captureOutput = true
 	item.runsCommand = true
 	item.monitorCommand = strings.Join(redact.Args(argv), " ")

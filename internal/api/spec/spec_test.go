@@ -3141,6 +3141,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addTerminalAppearance(t, baseline)
 		addTerminalOwnershipContext(t, baseline)
 		addTerminalBackgroundCleanup(t, baseline)
+		addTerminalRuns(t, baseline, current)
 		addMobileAppSchemas(t, baseline)
 		addToolReadAgentNotFoundBody(t, baseline)
 		addToolAndMCPReadParameters(t, baseline)

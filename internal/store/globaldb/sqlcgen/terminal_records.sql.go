@@ -156,8 +156,9 @@ func (q *Queries) GetTerminalLaunch(ctx context.Context, arg GetTerminalLaunchPa
 }
 
 const growTerminalSequence = `-- name: GrowTerminalSequence :execrows
-UPDATE terminal_records SET seq_limit = ?3
-WHERE terminal_id = ? AND run = ? AND state = 'live' AND seq_limit = ?4
+UPDATE terminal_records SET seq_limit = ?1
+WHERE terminal_id = ?2 AND run = ?3
+    AND state = 'live' AND seq_limit = ?4
 `
 
 type GrowTerminalSequenceParams struct {
@@ -460,9 +461,11 @@ func (q *Queries) ReserveTerminalRun(ctx context.Context, arg ReserveTerminalRun
 }
 
 const saveTerminalOutputTail = `-- name: SaveTerminalOutputTail :execrows
-UPDATE terminal_records SET output_tail = ?, output_clipped = ?, output_state = ?, last_seq = ?,
-    cwd = CASE WHEN ?7 = '' THEN cwd ELSE ?7 END
-WHERE terminal_id = ? AND run = ? AND state = 'ended' AND output_run = run
+UPDATE terminal_records SET output_tail = ?1, output_clipped = ?2,
+    output_state = ?3, last_seq = ?4,
+    cwd = CASE WHEN ?5 = '' THEN cwd ELSE ?5 END
+WHERE terminal_id = ?6 AND run = ?7
+    AND state = 'ended' AND output_run = run
 `
 
 type SaveTerminalOutputTailParams struct {

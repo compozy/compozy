@@ -356,6 +356,7 @@ client_secret_ref = "vault:mcp/profile/foreign/repair-cloud/oauth/client-secret"
 		want := compozyconfig.TerminalAppearanceConfig{
 			CursorStyle: "bar", CursorBlink: false, ScrollbackLines: 15000, MinimumContrastRatio: 4.5,
 		}
+		update.Terminal.SaveOutput = false
 		update.Terminal.Appearance = want
 		update.Terminal.AgentIdleTTL = 0
 		req := SectionUpdateRequest{Section: SectionGeneral, General: &update, ExpectedRevision: before.Revision}
@@ -368,6 +369,8 @@ client_secret_ref = "vault:mcp/profile/foreign/repair-cloud/oauth/client-secret"
 		}
 		update.Terminal.Appearance = compozyconfig.DefaultTerminalConfig().Appearance
 		update.PreserveTerminalAppearance = true
+		update.Terminal.SaveOutput = true
+		update.PreserveTerminalSaveOutput = true
 		update.Terminal.AgentIdleTTL = compozyconfig.DefaultTerminalAgentIdleTTL
 		update.PreserveTerminalAgentIdleTTL = true
 		update.Terminal.ShellIntegration = !update.Terminal.ShellIntegration
@@ -379,7 +382,7 @@ client_secret_ref = "vault:mcp/profile/foreign/repair-cloud/oauth/client-secret"
 		if err != nil {
 			t.Fatal(err)
 		}
-		if cfg.Terminal.Appearance != want || cfg.Terminal.AgentIdleTTL != 0 ||
+		if cfg.Terminal.SaveOutput || cfg.Terminal.Appearance != want || cfg.Terminal.AgentIdleTTL != 0 ||
 			cfg.Terminal.ShellIntegration != update.Terminal.ShellIntegration {
 			t.Fatalf("legacy writer changed terminal preferences: %#v", cfg.Terminal)
 		}
