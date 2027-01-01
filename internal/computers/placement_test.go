@@ -56,13 +56,13 @@ func TestComputerPlacement(t *testing.T) {
 		{
 			"Should compare free slots for equal shares [UT-004]",
 			[]PlacementCandidate{candidate("a", 1, 4, ""), candidate("b", 2, 8, "")},
-			"b", "no_other_computer",
+			"b", LocalUnavailable,
 		},
 
 		{
 			"Should break a tie by name [UT-004]",
 			[]PlacementCandidate{b, candidate("a", 0, 16, "")},
-			"a", "no_other_computer",
+			"a", LocalUnavailable,
 		},
 
 		{
@@ -146,13 +146,33 @@ func TestComputerPlacement(t *testing.T) {
 		{
 			"Should still queue here on battery [UT-008]",
 			[]PlacementCandidate{candidate(LocalID, 0, 8, "on_battery")},
-			LocalID, AllFull,
+			LocalID, NoOtherComputer,
 		},
 
 		{
 			"Should still queue here with low disk [UT-008]",
 			[]PlacementCandidate{candidate(LocalID, 0, 8, "low_disk")},
+			LocalID, NoOtherComputer,
+		},
+		{
+			"Should report the limit when the local computer is also on battery [UT-008]",
+			[]PlacementCandidate{candidate(LocalID, 8, 8, "on_battery"), busy},
 			LocalID, AllFull,
+		},
+		{
+			"Should report an unavailable manual computer [UT-007]",
+			[]PlacementCandidate{candidate(LocalID, 0, 8, "manual_only"), b},
+			"b", LocalUnavailable,
+		},
+		{
+			"Should report a missing local provider [UT-007]",
+			[]PlacementCandidate{candidate(LocalID, 0, 8, "provider_unavailable"), b},
+			"b", LocalUnavailable,
+		},
+		{
+			"Should report a missing local project [UT-007]",
+			[]PlacementCandidate{candidate(LocalID, 0, 8, "project_not_found"), b},
+			"b", LocalUnavailable,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -213,6 +233,25 @@ func TestComputerPlacement(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should queue without a grant under local pressure [UT-008]", func(t *testing.T) {
+		t.Parallel()
+		for _, state := range []CandidateState{"cpu_busy", "memory_busy", "on_battery", "low_disk"} {
+			service := PlacementService{
+				Candidates: func(context.Context, PlacementRequest) ([]PlacementCandidate, error) {
+					return []PlacementCandidate{candidate(LocalID, 2, 8, state), busy}, nil
+				},
+				Capacity: func(context.Context, PlacementRequest, *PlacementCandidate) {},
+				Acquire: func(context.Context, PlacementRequest, PlacementCandidate) (Reservation, CandidateState) {
+					t.Fatal("normal admission must not reserve a slot")
+					return Reservation{}, NoAnswer
+				},
+			}
+			d, grant, err := service.Reserve(t.Context(), PlacementRequest{})
+			if err != nil || d.Reason != NoOtherComputer || d.Chosen.State != state || grant.ID != "" {
+				t.Fatalf("state %s: %+v, grant %+v, %v", state, d, grant, err)
+			}
+		}
+	})
 	t.Run("Should probe in parallel and skip a silent reservation [IT-012]", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			start := time.Now()

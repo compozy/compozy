@@ -70,6 +70,16 @@ O mesmo vale para 5% ou menos de memória livre. Uma leitura desconhecida não e
 Nessas condições, este computador conta como cheio. Se todos estiverem cheios, a sessão entra na fila normal daqui.
 Se este computador não puder executar o projeto, o controlador escolhe a menor proporção de vagas ocupadas.
 
+Consulte `reason` na prévia ou em `session.placement` após a criação.
+
+- `local_available` indica uma vaga neste computador. `preferred_computer` indica que um computador vinculado tem preferência maior.
+- `local_full` indica que este computador atingiu o limite automático e outro tem uma vaga.
+- `local_pressure`, `local_on_battery` e `local_low_disk` explicam a escolha de outro computador. Para `local_pressure`, o campo `cause` identifica CPU ou memória.
+- `local_execution_disabled` indica que a execução local está desativada. `local_unavailable` indica que este computador não pode executar o trabalho. Consulte o estado do candidato.
+- `all_full` indica que o computador escolhido atingiu o limite automático. Com `no_other_computer`, o trabalho fica aqui apesar da carga, da pouca memória, do pouco espaço ou do uso da bateria.
+  Nos dois casos, a sessão entra na fila normal sem reserva.
+- `local_resource` mantém a sessão no computador da worktree, da pasta ou da sessão pai.
+
 Com `new_worktree`, o destino busca a branch padrão em `origin`. Essa operação pode levar vários minutos.
 Se a busca falhar, a sessão usa o último commit obtido. Consulte `starting_commit` e `fetch_warning` em `session.placement`.
 Uma worktree existente, uma pasta ou uma sessão pai mantém o trabalho no computador de origem.
@@ -156,6 +166,7 @@ Use o mesmo `profile`, `workspace`, `project_computer_id`, `agent_name` e `place
 O campo `placement_runtime` informa o provider e o modelo para a escolha. O primeiro prompt configura a sessão.
 Se a resposta se perder, repita a mesma chamada com a mesma `idempotency_key` em até dez minutos.
 O controlador mantém o destino mesmo se a carga mudar. Se o destino não responder, a API retorna `503 session_create_unconfirmed`.
+Uma falha confirmada antes da criação libera a chave. Se a reserva terminou e a sessão não existe, o modo automático seleciona de novo.
 Reiniciar um dos daemons encerra essa garantia. Sem chave, consulte as sessões existentes antes de tentar novamente.
 Uma reserva inválida para o dispositivo retorna `403 invalid_reservation`.
 

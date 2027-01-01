@@ -81,7 +81,7 @@ func (h *BaseHandlers) CreateSession(c *gin.Context) {
 		c.Request = c.Request.WithContext(ctx)
 	}
 	if req.Placed != nil || h.admitLocalSessionCreation(c) {
-		h.createLocalSession(c, req, "")
+		h.createLocalSession(c, req, "", false)
 	}
 }
 
@@ -89,7 +89,8 @@ func (h *BaseHandlers) createLocalSession(
 	c *gin.Context,
 	req contract.CreateSessionRequest,
 	computerID remoteproto.ComputerID,
-) (refused computers.CandidateState) {
+	replay bool,
+) (result placementAttempt) {
 	parent, err := h.resolveCreateSessionParent(c, req)
 	if err != nil {
 		h.respondError(c, StatusForAgentIdentityError(err), err)
@@ -110,27 +111,32 @@ func (h *BaseHandlers) createLocalSession(
 	}
 	// The parent can come from the caller, so a repeat must have the same one.
 	req.ParentSessionID = parent.sessionID
-	settle, claimed := h.claimSessionCreate(c, mutationScope.ProfileID, req, computerID)
-	if !claimed {
-		return
+	settle, outcome := h.claimSessionCreate(c, mutationScope.ProfileID, req, computerID)
+	if settle == nil {
+		return placementAttempt{outcome: outcome}
 	}
 	var info *session.Info
 	var folderID string
 	defer func() { settle(info, folderID) }()
+	if replay {
+		// A local replay without a stored session cannot reuse its consumed slot.
+		return placementAttempt{outcome: placementStale}
+	}
 	if req.Placed != nil && h.Computers != nil && !h.Computers.LocalSettings().LocalRunAgents {
 		if req.Computer == computers.AutoPlacement {
-			return hostExecutionOff
+			return placementAttempt{refusal: hostExecutionOff}
 		}
 		h.admitLocalSessionCreation(c)
-		return ""
+		return
 	}
 	release, ok, refused := h.beginHostSession(c, &req)
 	if !ok {
-		return
+		return placementAttempt{refusal: refused}
 	}
 	defer release()
 	info, folderID = h.acceptLocalSession(c, req, parent, mutationScope)
 	if info != nil {
+		result.outcome = placementAccepted
 		h.respondCreatedSession(c, info, folderID, computerID)
 	}
 	return

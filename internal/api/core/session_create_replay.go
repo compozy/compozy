@@ -129,19 +129,19 @@ func (r *sessionCreateReplays) forget(key sessionCreateKey, entry *sessionCreate
 	}
 }
 
-// claimSessionCreate answers a repeated create request with the session of the first one. When it
-// returns true, the caller creates the session and must call settle with the result.
+// claimSessionCreate answers a repeated create request with the session of the first one. A non-nil
+// settle function gives the caller ownership of a new create. Call it with the result.
 func (h *BaseHandlers) claimSessionCreate(
 	c *gin.Context,
 	profileID string,
 	req contract.CreateSessionRequest,
 	computerID remoteproto.ComputerID,
-) (settle func(*session.Info, string), claimed bool) {
+) (settle func(*session.Info, string), outcome placementOutcome) {
 	forwarded := req.Placed != nil || req.ReservationID != ""
 	req.ReservationID, req.Placed = "", nil
 	id := strings.TrimSpace(req.IdempotencyKey)
 	if id == "" {
-		return func(*session.Info, string) {}, true
+		return func(*session.Info, string) {}, placementUnbound
 	}
 	ctx := c.Request.Context()
 	key := sessionCreateKey{profileID: profileID, id: id}
@@ -157,16 +157,16 @@ func (h *BaseHandlers) claimSessionCreate(
 				Code:  deriveCodeIdempotencyConflict,
 				Error: "This idempotency key was already used for a different create request.",
 			})
-			return nil, false
+			return nil, placementUnbound
 		}
 		if err != nil {
 			h.respondError(c, StatusForSessionError(err), err)
-			return nil, false
+			return nil, placementUnconfirmed
 		}
 		if owner {
 			return func(info *session.Info, folderID string) {
 				h.sessionCreates.settle(key, info, folderID, h.nowUTC(), ttl)
-			}, true
+			}, placementUnbound
 		}
 		info, err := h.Sessions.Status(ctx, entry.sessionID)
 		if errors.Is(err, session.ErrSessionNotFound) {
@@ -175,7 +175,7 @@ func (h *BaseHandlers) claimSessionCreate(
 		}
 		if err != nil {
 			h.respondError(c, StatusForSessionError(err), err)
-			return nil, false
+			return nil, placementUnconfirmed
 		}
 		if forwarded {
 			h.sessionCreates.mu.Lock()
@@ -183,7 +183,7 @@ func (h *BaseHandlers) claimSessionCreate(
 			h.sessionCreates.mu.Unlock()
 		}
 		h.respondCreatedSession(c, info, entry.folderID, computerID)
-		return nil, false
+		return nil, placementAccepted
 	}
 }
 

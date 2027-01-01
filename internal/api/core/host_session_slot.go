@@ -34,7 +34,7 @@ func validHostPlacement(c *gin.Context, req *contract.CreateSessionRequest) bool
 				return true
 			}
 		case "local_available", "preferred_computer", "local_full", placementLocalPressure,
-			hostExecutionOff, "no_other_computer", "local_on_battery", "local_low_disk", "shared_checkout",
+			hostExecutionOff, string(computers.LocalUnavailable), "local_on_battery", "local_low_disk", "shared_checkout",
 			"local_resource", hostNotPermitted:
 			if req.ReservationID != "" {
 				return true
@@ -53,7 +53,8 @@ func (h *BaseHandlers) beginHostSession(
 	c *gin.Context,
 	req *contract.CreateSessionRequest,
 ) (func(), bool, computers.CandidateState) {
-	if req.ReservationID == "" && (req.Placed == nil || req.Placed.Reason != "all_full") {
+	// Both all_full and a local no_other_computer use normal admission without a grant.
+	if req.ReservationID == "" && (req.Placed == nil || req.Placed.Reason == "named") {
 		return func() {}, true, ""
 	}
 	owner := "local"
