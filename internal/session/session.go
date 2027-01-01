@@ -185,8 +185,8 @@ type Session struct {
 	permissionDenials            *acp.PermissionDenials
 	rotationSuperseded           bool
 	InstanceID                   string
-	InitiatorKind                string
-	InitiatorID                  string
+	spendInstanceID              string
+	InitiatorKind, InitiatorID   string
 	supervisionInspectMu         sync.Mutex
 	supervisionState             *SupervisionState
 	quotaWait                    *QuotaWaitInfo

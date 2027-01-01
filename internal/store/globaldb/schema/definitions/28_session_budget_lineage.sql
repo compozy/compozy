@@ -5,7 +5,8 @@ CREATE TABLE deleted_session_budget_lineage (
     profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
     parent_session_id TEXT,
     instance_id TEXT,
-    lineage_kind TEXT NOT NULL
+    lineage_kind TEXT NOT NULL,
+    spend_instance_id TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX idx_deleted_session_budget_lineage_parent
@@ -14,6 +15,10 @@ CREATE INDEX idx_deleted_session_budget_lineage_parent
 CREATE INDEX idx_deleted_session_budget_lineage_instance
     ON deleted_session_budget_lineage(instance_id, profile_id)
     WHERE instance_id IS NOT NULL;
+
+CREATE INDEX idx_deleted_session_budget_lineage_spend
+    ON deleted_session_budget_lineage(spend_instance_id, profile_id)
+    WHERE spend_instance_id <> '';
 
 CREATE TRIGGER preserve_deleted_session_budget_lineage
 BEFORE DELETE ON sessions
@@ -28,9 +33,9 @@ OR EXISTS (
       AND child.lineage_kind NOT IN ('continue', 'fork', 'provenance', 'side')
 )
 BEGIN
-    INSERT INTO deleted_session_budget_lineage(id, profile_id, parent_session_id, instance_id, lineage_kind)
-    VALUES (OLD.id, OLD.profile_id, OLD.parent_session_id, OLD.instance_id, OLD.lineage_kind)
+    INSERT INTO deleted_session_budget_lineage(id, profile_id, parent_session_id, instance_id, lineage_kind, spend_instance_id)
+    VALUES (OLD.id, OLD.profile_id, OLD.parent_session_id, OLD.instance_id, OLD.lineage_kind, OLD.spend_instance_id)
     ON CONFLICT(id) DO UPDATE SET profile_id = excluded.profile_id,
         parent_session_id = excluded.parent_session_id, instance_id = excluded.instance_id,
-        lineage_kind = excluded.lineage_kind;
+        lineage_kind = excluded.lineage_kind, spend_instance_id = excluded.spend_instance_id;
 END;

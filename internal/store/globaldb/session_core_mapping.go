@@ -64,6 +64,7 @@ func newSessionUpsertParams(
 		EffectiveWorkspaceAccess: session.EffectiveWorkspaceAccess,
 		ProfileID:                session.ProfileID,
 		ID:                       session.ID,
+		SpendInstanceID:          session.SpendInstanceID,
 		Name:                     nullableSessionString(session.Name),
 		AgentName:                session.AgentName,
 		Provider:                 strings.TrimSpace(session.Provider),
