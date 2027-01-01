@@ -5,7 +5,8 @@ import type { ComputerId } from "@/lib/computer-scope";
 import { fetchTerminal, TerminalApiError } from "../adapters/terminal-api";
 import { runTerminalAgain } from "../adapters/terminal-runs-api";
 import { terminalKeys } from "../lib/query-keys";
-import { terminalRunAgainRefusal, type TerminalRunAgainRefusal } from "../lib/terminal-ended";
+import type { TerminalRunAgainRefusal } from "../lib/terminal-ended";
+import { terminalRunAgainRefusal } from "../lib/terminal-run-again-refusal";
 import { terminalRun } from "../lib/terminal-run";
 import type { TerminalInfo } from "../types";
 

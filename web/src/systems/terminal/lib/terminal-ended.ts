@@ -2,7 +2,6 @@ import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/terminal";
 import type { StateGlyphState } from "@compozy/ui";
 
-import { TerminalApiError } from "../adapters/terminal-api-http";
 import type { TerminalEnded, TerminalInfo } from "../types";
 
 /** Why a request to run the command again started nothing. */
@@ -13,29 +12,6 @@ export type TerminalRunAgainRefusal =
   | { kind: "not_allowed" }
   | { kind: "limit"; message: string }
   | { kind: "failed"; message: string };
-
-export function terminalRunAgainRefusal(error: Error): TerminalRunAgainRefusal {
-  if (!(error instanceof TerminalApiError)) return { kind: "failed", message: error.message };
-  switch (error.code) {
-    case "run_again_unavailable":
-      // The person can end that process, so the action stays.
-      return error.details?.reason === "previous_process_uncertain"
-        ? { kind: "previous_process" }
-        : { kind: "unavailable", reason: error.details?.reason };
-    case "invalid_cwd":
-    case "worktree_not_found":
-    case "worktree_missing":
-      return { kind: "unavailable", reason: error.code };
-    case "approval_required":
-      return { kind: "needs_approval" };
-    case "approval_rejected":
-      return { kind: "not_allowed" };
-    case "terminal_limit_reached":
-      return { kind: "limit", message: error.message };
-    default:
-      return { kind: "failed", message: error.message };
-  }
-}
 
 /** What ended the terminal. A reason from a newer daemon gets the general text. */
 export function terminalEndedLabel({ reason }: TerminalEnded, locale: Locale): string {
