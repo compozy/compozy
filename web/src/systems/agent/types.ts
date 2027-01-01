@@ -231,6 +231,20 @@ export type AgentInstanceProposalDisposition = OperationResponse<
 export type DraftAgentInstructionsParams = OperationRequestBody<"draftAgentInstructions">;
 export type DraftAgentInstructionsResponse = OperationResponse<"draftAgentInstructions", 200>;
 
+/** One page of what the agent delivered, with the counts of the full list. */
+export type AgentDeliveriesResponse = OperationResponse<"listAgentDeliveries", 200>;
+export type AgentDelivery = AgentDeliveriesResponse["items"][number];
+export type AgentDeliverySource = AgentDelivery["sources"][number];
+export interface AgentDeliveriesRead {
+  workspace: string | null;
+  profile: string;
+  kind?: string;
+  proof?: string;
+  since?: string;
+  locale?: string;
+  limit: number;
+}
+
 export type AgentActivityPayload = OperationResponse<"getAgentActivity", 200>;
 
 export type AgentInstanceReportKind =

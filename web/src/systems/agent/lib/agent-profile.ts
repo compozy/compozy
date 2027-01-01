@@ -18,6 +18,7 @@ export const AGENT_EDITOR_PAGES = [
   "memory",
   "where",
   "permissions",
+  "deliveries",
 ] as const;
 export type AgentEditorPage = (typeof AGENT_EDITOR_PAGES)[number];
 

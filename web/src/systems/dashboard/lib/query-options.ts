@@ -10,8 +10,9 @@ import {
   listHomeAttentionLoopNodes,
   type HomeSummaryRequest,
 } from "../adapters/home-summary-api";
+import { getFirstTaskRun, listFirstTasks } from "../adapters/first-task-api";
 import { getHomeActivity, getHomeOverview } from "../adapters/overview-api";
-import type { HomeActivityFilter, HomeOverviewFilter } from "../types";
+import type { FirstTaskScope, HomeActivityFilter, HomeOverviewFilter } from "../types";
 import type { ActivityFilter } from "./activity-view";
 import { NEEDS_YOU_LOOP_NODE_LIMIT } from "./home-working-now-query";
 import { dashboardKeys } from "./query-keys";
@@ -133,5 +134,46 @@ export function homeLoopAttentionNodesOptions(
     staleTime: ATTENTION_NODES_STALE_TIME,
     refetchInterval,
     enabled: (aggregate || Boolean(target.workspaceId)) && enabled,
+  });
+}
+
+/**
+ * The catalog of first tasks. Each task carries the identity of the preview on screen, so the
+ * catalog never changes behind the person: only an explicit refetch replaces it, and the daemon
+ * refuses a start when the preview is old.
+ */
+export function firstTaskCatalogOptions(
+  scope: FirstTaskScope,
+  locale: string,
+  provider: string | null,
+  enabled = true
+) {
+  const queryKey = dashboardKeys.firstTaskCatalog(scope, locale, provider);
+  const samePopulation = JSON.stringify(queryKey.slice(0, -1));
+  return queryOptions({
+    queryKey,
+    queryFn: ({ signal }) => listFirstTasks(scope, { locale, provider }, signal),
+    // Only the provider may differ: a new project, profile or language shows nothing old.
+    placeholderData: (previous, previousQuery) =>
+      JSON.stringify(previousQuery?.queryKey.slice(0, -1)) === samePopulation
+        ? previous
+        : undefined,
+    staleTime: Number.POSITIVE_INFINITY,
+    refetchOnWindowFocus: false,
+    retry: false,
+    enabled,
+  });
+}
+
+export const FIRST_TASK_RUN_REFETCH_INTERVAL = 1_500;
+
+export function firstTaskRunOptions(scope: FirstTaskScope, id: string, enabled = true) {
+  return queryOptions({
+    queryKey: dashboardKeys.firstTaskRun(scope, id),
+    queryFn: ({ signal }) => getFirstTaskRun(scope, id, signal),
+    refetchInterval: query =>
+      query.state.data?.state === "running" ? FIRST_TASK_RUN_REFETCH_INTERVAL : false,
+    retry: false,
+    enabled: enabled && id !== "",
   });
 }

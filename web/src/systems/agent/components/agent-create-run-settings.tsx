@@ -175,7 +175,7 @@ export function AgentCreateRunSettings({
         <FieldHeader>
           <Eyebrow id={modeId}>{m.agent_how_it_works({}, { locale })}</Eyebrow>
           <HelpTip label={m.agent_about_always_on_and_on_demand({}, { locale })}>
-            {m.agent_always_on_agents_check_in_on_a_schedule({}, { locale })}
+            {`${m.agent_always_on_agents_check_in_on_a_schedule({}, { locale })} ${m.agent_heartbeat_meaning({}, { locale })}`}
           </HelpTip>
         </FieldHeader>
         <RadioCardGroup

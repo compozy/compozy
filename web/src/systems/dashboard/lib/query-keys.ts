@@ -3,7 +3,7 @@ import { PROFILE_AGGREGATE, type ProfileScopeParams } from "@/systems/profiles";
 import type { LoopBreadthTarget } from "@/systems/workspace";
 
 import type { HomeSummaryWorkspaceScope } from "./home-scope";
-import type { HomeActivityFilter, HomeOverviewFilter } from "../types";
+import type { FirstTaskScope, HomeActivityFilter, HomeOverviewFilter } from "../types";
 
 function normalizeText(value?: string | null): string {
   return typeof value === "string" ? value : "";
@@ -90,6 +90,14 @@ export const dashboardKeys = {
     [...dashboardKeys.all, "permission-rollup", filter, normalizeText(tz), profile] as const,
   permissionEntries: (filter: string, profile: ProfileScopeParams, tz?: string) =>
     [...dashboardKeys.all, "permission-entries", filter, normalizeText(tz), profile] as const,
+
+  firstTasks: (scope: FirstTaskScope) =>
+    [...dashboardKeys.all, "first-tasks", scope.profile, scope.workspace] as const,
+  /** The provider is last, so one prefix names the catalog of every provider in one language. */
+  firstTaskCatalog: (scope: FirstTaskScope, locale: string, provider: string | null) =>
+    [...dashboardKeys.firstTasks(scope), "catalog", locale, normalizeText(provider)] as const,
+  firstTaskRun: (scope: FirstTaskScope, id: string) =>
+    [...dashboardKeys.firstTasks(scope), "run", id] as const,
 
   activityRoot: () => [...dashboardKeys.all, "activity"] as const,
   activity: (filters: HomeActivityFilter = {}) =>

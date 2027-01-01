@@ -3,11 +3,18 @@
 //   reads as unknown, never as no activity, and the Model row is the runtime selector itself.
 //   The plan card is the Usage row of the agent's own provider, and only of that one. With a
 //   provider proxy it is one row for each account of that provider.
-// Boundary IN: `AgentProfileHome` from its view model. Boundary OUT: the side panels and the cases
-//   link, which read their own daemon routes; the plan card's usage read is stubbed.
-import { render, screen, waitFor, within } from "@testing-library/react";
+//   The deliveries keep the daemon's groups, counts, filters and order (UT-037).
+// Boundary IN: `AgentProfileHome` from its view model, and the deliveries page from its route.
+//   Boundary OUT: the side panels and the cases link, which read their own daemon routes; the plan
+//   card's usage read is stubbed.
+import { setLocalePreference, getLocalePreference } from "@compozy/i18n";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { HttpResponse, http } from "msw";
+import { setupServer } from "msw/node";
+import type { ReactNode } from "react";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { TooltipProvider, UIProvider } from "@compozy/ui";
 
@@ -23,11 +30,49 @@ import {
 import type { UseAgentProfile } from "../../hooks/use-agent-profile";
 import type { UseAgentRuntimeEditorResult } from "../../hooks/use-agent-runtime-editor";
 import { agentPlaceFromInstance } from "../../lib/agent-team";
+import {
+  deliveriesResponse,
+  deliveryFixture,
+  deliveryHandlers,
+} from "../../mocks/delivery-fixtures";
+import { primaryAgentFixture } from "../../mocks/fixtures";
 import { agentInstanceFixture } from "../../mocks/instance-fixtures";
 import { activityFixture } from "../../mocks/team-fixtures";
+import { AgentDeliveriesPage } from "../agent-deliveries/agent-deliveries-page";
 import { AgentProfileHome } from "../agent-profile/agent-profile-home";
 
 vi.mock("../agent-profile/agent-profile-panels", () => ({ AgentProfilePanels: () => null }));
+vi.mock("../agent-deliveries/agent-deliveries-link", () => ({
+  AgentDeliveriesLink: ({ agentName }: { agentName: string }) => (
+    <span data-testid="agent-deliveries">{agentName}</span>
+  ),
+}));
+const windowScope = vi.hoisted(() => ({
+  current: { scope: { kind: "all" }, workspace: null as string | null, bindingSearch: {} },
+}));
+vi.mock("../../hooks/use-agent-window-scope", () => ({
+  useAgentWindowScope: () => windowScope.current,
+}));
+vi.mock("@tanstack/react-router", async importOriginal => ({
+  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  Link: ({
+    children,
+    params,
+    search,
+    to,
+  }: {
+    children: ReactNode;
+    params: Record<string, string>;
+    search: Record<string, string>;
+    to: string;
+  }) => (
+    <a
+      href={`${to.replace(/\$(\w+)/g, (_match, key: string) => params[key] ?? "")}?${new URLSearchParams(search)}`}
+    >
+      {children}
+    </a>
+  ),
+}));
 vi.mock("@/systems/cases", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/cases")>()),
   AgentCasesLink: ({ agentName }: { agentName: string }) => (
@@ -280,6 +325,21 @@ describe("AgentProfileHome", () => {
     ]);
     expect(screen.getByTestId("agent-setup-model-select")).toHaveAttribute("aria-disabled", "true");
     expect(within(screen.getByTestId("agent-setup-memory")).getByText("Memory")).toBeVisible();
+  });
+
+  it("Should explain Heartbeat beside its setup row without opening the row", async () => {
+    const user = userEvent.setup();
+    const page = pageFixture();
+    render(<AgentProfileHome page={page} />);
+    const help = screen.getByRole("button", { name: "About Heartbeat" });
+    expect(screen.getByTestId("agent-setup-check-ins")).not.toContainElement(help);
+
+    await user.click(help);
+    expect(
+      (await screen.findAllByText(/^A heartbeat, also called a check-in, is one scheduled look/))
+        .length
+    ).toBeGreaterThan(0);
+    expect(page.onOpenEditor).not.toHaveBeenCalled();
   });
 
   it("Should omit every Always-on section for an on-demand agent", () => {
@@ -553,5 +613,219 @@ describe("AgentProfileHome", () => {
     const row = screen.getByTestId("agent-setup-model");
     expect(within(row).getByTestId("agent-setup-model-select")).toHaveTextContent("Opus");
     expect(within(row).queryByRole("button", { name: "Use default" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Deliveries of an agent [UT-037]", () => {
+  const reads: URL[] = [];
+  const server = setupServer(...deliveryHandlers);
+
+  beforeAll(() => {
+    server.listen({ onUnhandledRequest: "error" });
+    server.events.on("request:start", ({ request }) => reads.push(new URL(request.url)));
+  });
+  afterEach(() => {
+    server.resetHandlers();
+    reads.length = 0;
+    windowScope.current = { scope: { kind: "all" }, workspace: null, bindingSearch: {} };
+  });
+  afterAll(() => server.close());
+
+  function deliveriesPage(client: QueryClient) {
+    return (
+      <QueryClientProvider client={client}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <TooltipProvider delay={0}>
+            <AgentDeliveriesPage agent={{ ...primaryAgentFixture, name: "triage" }} state="idle" />
+          </TooltipProvider>
+        </UIProvider>
+      </QueryClientProvider>
+    );
+  }
+
+  function renderDeliveries() {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = render(deliveriesPage(client));
+    return { ...view, again: () => view.rerender(deliveriesPage(client)) };
+  }
+
+  const group = (name: string) => screen.findByRole("list", { name });
+  const lastReads = (count: number) => reads.slice(-count).map(url => url.searchParams);
+
+  it("Should separate what the daemon confirmed from what the agent stated, with its counts", async () => {
+    renderDeliveries();
+
+    const confirmed = await group("Confirmed");
+    expect(within(confirmed).getAllByTestId(/^agent-delivery-/)).toHaveLength(3);
+    const stated = await group("Stated by the agent");
+    expect(within(stated).getByText("Migration plan")).toBeVisible();
+    expect(within(stated).getByText("Could not verify the file.")).toBeVisible();
+    expect(screen.getByTestId("agent-deliveries-confirmed")).toHaveTextContent(
+      "It does not mean that the work is correct."
+    );
+    expect(screen.getByText("Files are listed from November 4, 2026.")).toBeVisible();
+    expect(
+      reads.map(url => [url.searchParams.get("proof"), url.searchParams.get("profile")]).sort()
+    ).toEqual([
+      ["declared", "default"],
+      ["proven", "default"],
+    ]);
+  });
+
+  it("Should show one pull request once, with its state and a link to each session", async () => {
+    renderDeliveries();
+
+    const row = await screen.findByTestId("agent-delivery-pr:acme/app#42");
+    expect(within(row).getByText("Merged")).toBeVisible();
+    expect(within(row).getByText(/^Checked /)).toBeVisible();
+    expect(within(row).getByRole("link", { name: /github\.com/ })).toHaveAttribute(
+      "href",
+      "https://github.com/acme/app/pull/42"
+    );
+    expect(within(row).getByRole("link", { name: "Answer the review" })).toHaveAttribute(
+      "href",
+      "/agents/triage/sessions/sess-review?workspace=ws-compozy"
+    );
+    await userEvent.setup().click(within(row).getByRole("button", { name: "1 more source" }));
+    expect(await within(row).findByRole("link", { name: "Fix the upload" })).toHaveAttribute(
+      "href",
+      "/agents/triage/sessions/sess-upload?workspace=%40user"
+    );
+    expect(within(row).getByText("User")).toBeVisible();
+  });
+
+  it("Should keep a missing file and a deleted session in the list without a dead link", async () => {
+    renderDeliveries();
+
+    const row = await screen.findByTestId("agent-delivery-file:notes");
+    expect(within(row).getByText("File missing")).toBeVisible();
+    expect(within(row).getByText("Collect the notes (session deleted)")).toBeVisible();
+    expect(within(row).queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("Should send the type and the period to the daemon and show its counts", async () => {
+    const user = userEvent.setup();
+    renderDeliveries();
+    await group("Confirmed");
+
+    await user.click(screen.getByRole("button", { name: "Pull requests" }));
+    await waitFor(() =>
+      expect(lastReads(2).map(read => read.get("kind"))).toEqual(["pull_request", "pull_request"])
+    );
+    await waitFor(async () =>
+      expect(within(await group("Confirmed")).getAllByTestId(/^agent-delivery-/)).toHaveLength(1)
+    );
+    expect(screen.getByTestId("agent-deliveries-stated")).toHaveTextContent(
+      "Nothing in this group."
+    );
+
+    await user.click(screen.getByRole("button", { name: "All types" }));
+    await user.click(screen.getByRole("button", { name: "7 days" }));
+    await waitFor(() => expect(lastReads(2).map(read => read.get("since"))).toEqual(["7d", "7d"]));
+    await waitFor(async () =>
+      expect(within(await group("Confirmed")).getAllByTestId(/^agent-delivery-/)).toHaveLength(2)
+    );
+  });
+
+  it("Should count the full group while only the first page is on screen", async () => {
+    const many = Array.from({ length: 51 }, (_, index) =>
+      deliveryFixture({ id: `file:${index}`, title: `Report ${index}` })
+    );
+    server.use(
+      http.get("*/api/agents/:name/deliveries", ({ request }) =>
+        HttpResponse.json(deliveriesResponse(new URL(request.url), many))
+      )
+    );
+    renderDeliveries();
+
+    const confirmed = await group("Confirmed");
+    expect(within(confirmed).getAllByTestId(/^agent-delivery-/)).toHaveLength(50);
+    expect(within(screen.getByTestId("agent-deliveries-confirmed")).getByText("51")).toBeVisible();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Show more: Confirmed" }));
+    await waitFor(() =>
+      expect(within(confirmed).getAllByTestId(/^agent-delivery-/)).toHaveLength(51)
+    );
+    expect(screen.queryByRole("button", { name: /^Show more/ })).not.toBeInTheDocument();
+  });
+
+  it("Should keep one group when the other fails, and read it again on request", async () => {
+    server.use(
+      http.get("*/api/agents/:name/deliveries", ({ request }) =>
+        new URL(request.url).searchParams.get("proof") === "declared"
+          ? HttpResponse.json({ error: "busy" }, { status: 500 })
+          : undefined
+      )
+    );
+    renderDeliveries();
+
+    expect(await group("Confirmed")).toBeVisible();
+    const retry = await screen.findByRole("button", { name: "Try again: Stated by the agent" });
+    server.resetHandlers();
+    await userEvent.setup().click(retry);
+    expect(within(await group("Stated by the agent")).getByText("Migration plan")).toBeVisible();
+  });
+
+  it("Should say in one sentence that nothing was delivered, and clear filters that hide all", async () => {
+    server.use(
+      http.get("*/api/agents/:name/deliveries", ({ request }) =>
+        HttpResponse.json(deliveriesResponse(new URL(request.url), []))
+      )
+    );
+    const user = userEvent.setup();
+    renderDeliveries();
+    expect(await screen.findByText("This agent has delivered nothing yet.")).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "30 days" }));
+    expect(await screen.findByText("No delivery matches these filters.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(await screen.findByText("This agent has delivered nothing yet.")).toBeVisible();
+  });
+
+  it("Should drop the rows of one project as soon as the window shows another", async () => {
+    windowScope.current = {
+      scope: { kind: "project" },
+      workspace: "ws-compozy",
+      bindingSearch: { workspace: "ws-compozy" },
+    };
+    const { again } = renderDeliveries();
+    await group("Confirmed");
+    expect(reads.every(url => url.searchParams.get("workspace") === "ws-compozy")).toBe(true);
+
+    windowScope.current = { ...windowScope.current, workspace: "ws-other" };
+    again();
+    expect(screen.queryByTestId("agent-delivery-file:notes")).not.toBeInTheDocument();
+    await group("Confirmed");
+    expect(lastReads(2).map(read => read.get("workspace"))).toEqual(["ws-other", "ws-other"]);
+  });
+
+  it("Should link the home to the page with the daemon's count, in each language", async () => {
+    const { AgentDeliveriesLink } = await vi.importActual<
+      typeof import("../agent-deliveries/agent-deliveries-link")
+    >("../agent-deliveries/agent-deliveries-link");
+    windowScope.current = {
+      scope: { kind: "project" },
+      workspace: "ws-compozy",
+      bindingSearch: { workspace: "ws-compozy" },
+    };
+    const link = () => (
+      <QueryClientProvider client={new QueryClient()}>
+        <AgentDeliveriesLink agentName="triage" />
+      </QueryClientProvider>
+    );
+    const previous = getLocalePreference();
+    try {
+      const view = render(link());
+      expect(await screen.findByRole("link", { name: "4 deliveries" })).toHaveAttribute(
+        "href",
+        "/agents/triage/deliveries?workspace=ws-compozy"
+      );
+      view.unmount();
+      setLocalePreference("pt-BR");
+      render(link());
+      expect(await screen.findByRole("link", { name: "4 entregas" })).toBeVisible();
+    } finally {
+      cleanup();
+      setLocalePreference(previous);
+    }
   });
 });
