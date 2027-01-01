@@ -703,6 +703,11 @@ func restartLabFixture(t *testing.T, root string) {
 	fixture := acpmock.Fixture{Version: acpmock.FixtureVersion, Agents: []acpmock.AgentFixture{{
 		Name: "restart-lab", Provider: acpmock.ProviderName, Permissions: "approve-all",
 		Turns: []acpmock.TurnFixture{
+			{Name: "open-terminal", Match: acpmock.TurnMatch{UserText: "open a background terminal"},
+				Steps: []acpmock.Step{
+					{Kind: acpmock.StepKindCommand, Command: "cat", LeaveRunning: true},
+					{Kind: acpmock.StepKindAssistant, Text: "Terminal started."},
+				}},
 			{Name: "inspect", Match: acpmock.TurnMatch{UserTextContains: "inspect restart changes"},
 				Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "Inspected."}}},
 			{Name: "idle", Match: acpmock.TurnMatch{UserText: "idle restart lab work"},
@@ -3342,7 +3347,7 @@ func TestDaemonRestartNote(t *testing.T) {
 		); err != nil {
 			t.Fatal(err)
 		}
-		runRestartNotePrompt(t, d, active.ID)
+		runRestartNotePrompt(t, d, active.ID, "inspect restart changes")
 		t.Fatal("the daemon did not stop at the requested boundary")
 	}
 	t.Run("Should keep an idle session idle and report a detached listener once (IT-020, IT-021)", func(t *testing.T) {
@@ -3352,21 +3357,17 @@ func TestDaemonRestartNote(t *testing.T) {
 		first := bootRestartLabDaemon(t, root, driver, nil)
 		active := createRestartNoteOwner(t, first, root)
 		ctx := t.Context()
-		pipe, err := first.terminals.OpenPipe(ctx, terminalpkg.PipeRequest{
-			WS: active.WorkspaceID,
-			Actor: terminalpkg.Actor{
-				Kind:      terminalpkg.ActorKindAgent,
-				ID:        "restart-lab",
-				SessionID: active.ID,
-				ProfileID: active.ProfileID,
-			},
-			Argv: []string{"sh", "-c", "echo ready; exec sleep 90"},
-		})
-		if err != nil {
+		// ACP opens the terminal with the actual run identity. The owner is idle at shutdown.
+		runRestartNotePrompt(t, first, active.ID, "open a background terminal")
+		manager := first.sessions.(*session.Manager)
+		if _, err := manager.SessionPresence(ctx, active.ID, "", true); err != nil {
 			t.Fatal(err)
 		}
-		waitForRestartOutput(t, pipe, "ready")
-		id := string(pipe.Info().ID)
+		terminals, err := first.terminals.List(ctx, active.WorkspaceID, store.ReadScope{ProfileID: active.ProfileID})
+		if err != nil || len(terminals) != 1 || terminals[0].Exit != nil || terminals[0].Ended != nil {
+			t.Fatalf("expected one running terminal, got %d, %v", len(terminals), err)
+		}
+		id := string(terminals[0].ID)
 		pid, port := startRestartNoteListener(t, first, active, id)
 		if err := first.Shutdown(ctx); err != nil {
 			t.Fatal(err)
@@ -3376,13 +3377,12 @@ func TestDaemonRestartNote(t *testing.T) {
 		if err != nil || info.State != session.StateStopped || session.BadgeForInfo(info) != session.BadgeIdle {
 			t.Fatalf("idle session after boot = %+v, %v", info, err)
 		}
-		resumed, err := next.sessions.Resume(ctx, active.ID)
+		_, err = next.sessions.Resume(ctx, active.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for range 2 {
-			runRestartNotePrompt(t, next, active.ID)
-			testutil.Eventually(t, "prompt settlement", 5*time.Second, func() bool { return !resumed.IsPrompting() })
+			runRestartNotePrompt(t, next, active.ID, "inspect restart changes")
 		}
 		records, err := acpmock.ReadDiagnostics(filepath.Join(root, "runtime", "logs", "acpmock", "restart-lab.jsonl"))
 		if err != nil {
@@ -3390,7 +3390,7 @@ func TestDaemonRestartNote(t *testing.T) {
 		}
 		var prompts []string
 		for _, r := range records {
-			if r.TurnName != "" {
+			if r.TurnName != "" && r.TurnName != "open-terminal" {
 				prompts = append(prompts, r.Prompt)
 			}
 		}
@@ -3430,7 +3430,7 @@ func TestDaemonRestartNote(t *testing.T) {
 			}
 			d := bootRestartLabWithPolicy(t, root, driver, nil, false)
 			var got string
-			if err := d.registry.(*globaldb.GlobalDB).DB().QueryRowContext(ctx,
+			if err := d.registry.(*globaldb.GlobalDB).DB().QueryRowContext(t.Context(),
 				"SELECT state FROM session_restart_notes WHERE session_id = 'sess-restart-note' AND items_json LIKE '%permission-1%'").
 				Scan(&got); err != nil || got != tc.want {
 				t.Fatalf("note after SIGKILL = %q, %v, want %q", got, err, tc.want)
@@ -3454,16 +3454,21 @@ func createRestartNoteOwner(t *testing.T, d *Daemon, root string) *session.Sessi
 	return active
 }
 
-func runRestartNotePrompt(t *testing.T, d *Daemon, id string) {
+func runRestartNotePrompt(t *testing.T, d *Daemon, id, message string) {
 	t.Helper()
-	stream, err := d.sessions.Prompt(t.Context(), id, "inspect restart changes")
+	stream, err := d.sessions.Prompt(t.Context(), id, message)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for event := range stream {
-		if event.Type == acp.EventTypeError {
-			t.Fatalf("restart prompt: %s", event.Error)
+		if event.Type == acp.EventTypeError || event.ToolError() {
+			t.Fatalf("restart prompt: %s %s", event.Error, event.ToolErrorDetail())
 		}
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := d.sessions.(*session.Manager).WaitForPromptDrains(ctx); err != nil {
+		t.Fatal(err)
 	}
 }
 
