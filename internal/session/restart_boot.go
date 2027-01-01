@@ -3,6 +3,8 @@ package session
 import (
 	"context"
 	"time"
+
+	"github.com/compozy/compozy/internal/sessionprocess"
 )
 
 // WithRestartMaxAge overrides the 24-hour automatic continuation window.
@@ -16,6 +18,7 @@ func WithRestartMaxAge(age time.Duration) Option {
 
 // Boot sets this policy before repair. A delayed recovery still uses the boot time.
 type restartBootPolicy struct {
+	processes      *sessionprocess.Service
 	id             string
 	at             time.Time
 	crashAt        time.Time
