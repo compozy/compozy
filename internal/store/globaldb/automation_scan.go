@@ -13,7 +13,7 @@ import (
 func scanAutomationJob(scanner rowScanner) (automation.Job, error) {
 	var row sqlcgen.AutomationJob
 	if err := scanner.Scan(
-		&row.ProfileID, &row.TargetInstanceScope, &row.ExpiresAt, &row.DeliveryMode,
+		&row.PrecheckJson, &row.ProfileID, &row.TargetInstanceScope, &row.ExpiresAt, &row.DeliveryMode,
 		&row.AuthoredBy, &row.AuthorLevel, &row.AuthorWordsJson, &row.AuthorInstanceID,
 		&row.RespectQuietWindow, &row.RequiredReads, &row.FailureLimit, &row.GrantCeiling,
 		&row.ID, &row.Scope, &row.Name,
@@ -33,6 +33,7 @@ func scanAutomationTrigger(scanner rowScanner) (automation.Trigger, error) {
 		scope            string
 		workspaceID      sql.NullString
 		filterRaw        sql.NullString
+		rules, params    string
 		retryRaw         string
 		fireLimitRaw     string
 		source           string
@@ -45,7 +46,7 @@ func scanAutomationTrigger(scanner rowScanner) (automation.Trigger, error) {
 		updatedAt        string
 	)
 	if err := scanner.Scan(
-		&trigger.GrantCeiling,
+		&trigger.ProfileID, &trigger.GrantCeiling,
 		&trigger.ID,
 		&scope,
 		&trigger.Name,
@@ -53,7 +54,7 @@ func scanAutomationTrigger(scanner rowScanner) (automation.Trigger, error) {
 		&workspaceID,
 		&trigger.Prompt,
 		&trigger.Event,
-		&filterRaw,
+		&filterRaw, &rules, &trigger.TemplateID, &params,
 		&trigger.Enabled,
 		&retryRaw,
 		&fireLimitRaw,
@@ -74,6 +75,10 @@ func scanAutomationTrigger(scanner rowScanner) (automation.Trigger, error) {
 		return automation.Trigger{}, fmt.Errorf("store: scan automation trigger: %w", err)
 	}
 
+	trigger.TemplateConfig = []byte(params)
+	if err := decodeAutomationJSON(rules, &trigger.FilterRules, "trigger.filter_rules"); err != nil {
+		return automation.Trigger{}, err
+	}
 	trigger.Scope = automation.Scope(strings.TrimSpace(scope))
 	trigger.WorkspaceID = automationNullStringValue(workspaceID)
 	trigger.Source = automation.JobSource(strings.TrimSpace(source))

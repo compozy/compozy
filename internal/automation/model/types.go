@@ -1,6 +1,7 @@
 package model
 
 import (
+	"encoding/json/jsontext"
 	"strings"
 	"time"
 
@@ -170,6 +171,7 @@ type LoopTarget struct {
 
 // Job is the canonical scheduled automation definition used by runtime and storage layers.
 type Job struct {
+	Precheck            *Precheck          `json:"precheck,omitempty"`
 	AuthoredBy          string             `json:"authored_by,omitempty"`
 	AuthorLevel         string             `json:"author_level,omitempty"`
 	AuthorInstanceID    string             `json:"-"`
@@ -217,6 +219,9 @@ type ScheduleSpec struct {
 
 // Trigger is the canonical event-driven automation definition used by runtime and storage layers.
 type Trigger struct {
+	FilterRules         []FilterRule      `json:"filter_rules,omitempty"`
+	TemplateID          string            `json:"template_id,omitempty"`
+	TemplateConfig      jsontext.Value    `json:"template_config,omitempty"`
 	DeliveryMode        string            `json:"delivery_mode,omitempty"`
 	TargetInstanceScope string            `json:"target_instance_scope,omitempty"`
 	GrantCeiling        string            `json:"grant_ceiling"`
@@ -257,6 +262,10 @@ type FireLimitConfig struct {
 
 // Run records the execution state of a single automation fire.
 type Run struct {
+	QuietCount      int            `json:"quiet_count,omitzero"`
+	QuietSince      time.Time      `json:"quiet_since,omitzero"`
+	PrecheckResult  string         `json:"precheck_result,omitempty"`
+	ChangeCount     int            `json:"change_count,omitzero"`
 	QueueSessionID  string         `json:"-"`
 	QueueMessageID  string         `json:"-"`
 	TurnID          string         `json:"-"`

@@ -78,7 +78,7 @@ const hydrateAutomationJobCatalog = `-- name: HydrateAutomationJobCatalog :many
 WITH requested(job_id, ordinal) AS (
   SELECT CAST(value AS TEXT), CAST(key AS INTEGER) FROM json_each(?1)
 )
-SELECT j.target_instance_scope, j.expires_at, j.delivery_mode, j.authored_by, j.author_level, j.author_words_json, j.author_instance_id, j.respect_quiet_window, j.required_reads, j.failure_limit, j.grant_ceiling, j.profile_id, j.id, j.scope, j.name, j.agent_name, j.workspace_id, j.prompt, j.schedule, j.task,
+SELECT j.precheck_json, j.target_instance_scope, j.expires_at, j.delivery_mode, j.authored_by, j.author_level, j.author_words_json, j.author_instance_id, j.respect_quiet_window, j.required_reads, j.failure_limit, j.grant_ceiling, j.profile_id, j.id, j.scope, j.name, j.agent_name, j.workspace_id, j.prompt, j.schedule, j.task,
   CASE WHEN j.source IN ('config', 'package') AND o.enabled_override IS NOT NULL
     THEN o.enabled_override ELSE j.enabled END AS enabled,
   j.retry, j.fire_limit, j.source, j.target_kind, j.loop_workspace_id,
@@ -90,6 +90,7 @@ ORDER BY requested.ordinal
 `
 
 type HydrateAutomationJobCatalogRow struct {
+	PrecheckJson        string         `json:"precheck_json"`
 	TargetInstanceScope string         `json:"target_instance_scope"`
 	ExpiresAt           sql.NullString `json:"expires_at"`
 	DeliveryMode        string         `json:"delivery_mode"`
@@ -134,6 +135,7 @@ func (q *Queries) HydrateAutomationJobCatalog(ctx context.Context, idsJson any) 
 	for rows.Next() {
 		var i HydrateAutomationJobCatalogRow
 		if err := rows.Scan(
+			&i.PrecheckJson,
 			&i.TargetInstanceScope,
 			&i.ExpiresAt,
 			&i.DeliveryMode,
@@ -184,7 +186,7 @@ const hydrateAutomationTriggerCatalog = `-- name: HydrateAutomationTriggerCatalo
 WITH requested(trigger_id, ordinal) AS (
   SELECT CAST(value AS TEXT), CAST(key AS INTEGER) FROM json_each(?1)
 )
-SELECT t.grant_ceiling, t.profile_id, t.id, t.scope, t.name, t.agent_name, t.workspace_id, t.prompt, t.event, t.filter,
+SELECT t.grant_ceiling, t.profile_id, t.id, t.scope, t.name, t.agent_name, t.workspace_id, t.prompt, t.event, t.filter, t.filter_rules_json, t.template_id, t.template_config_json,
   CASE WHEN t.source IN ('config', 'package') AND o.enabled_override IS NOT NULL
     THEN o.enabled_override ELSE t.enabled END AS enabled,
   t.retry, t.fire_limit, t.source, t.webhook_id, t.endpoint_slug, t.webhook_secret_ref,
@@ -208,6 +210,9 @@ type HydrateAutomationTriggerCatalogRow struct {
 	Prompt              string         `json:"prompt"`
 	Event               string         `json:"event"`
 	Filter              sql.NullString `json:"filter"`
+	FilterRulesJson     string         `json:"filter_rules_json"`
+	TemplateID          string         `json:"template_id"`
+	TemplateConfigJson  string         `json:"template_config_json"`
 	Enabled             any            `json:"enabled"`
 	Retry               string         `json:"retry"`
 	FireLimit           string         `json:"fire_limit"`
@@ -246,6 +251,9 @@ func (q *Queries) HydrateAutomationTriggerCatalog(ctx context.Context, idsJson a
 			&i.Prompt,
 			&i.Event,
 			&i.Filter,
+			&i.FilterRulesJson,
+			&i.TemplateID,
+			&i.TemplateConfigJson,
 			&i.Enabled,
 			&i.Retry,
 			&i.FireLimit,
