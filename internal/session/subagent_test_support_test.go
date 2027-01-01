@@ -538,6 +538,7 @@ type subagentTestRuntime struct {
 	afterSnapshot                   func(subagentSnapshot) error
 	wakeTurnErr                     error
 	errorResume                     error
+	resumeAttempts                  []int
 	mu                              sync.Mutex
 	snapshots                       map[string]subagentSnapshot
 	spawned                         []SpawnOpts
@@ -1160,9 +1161,15 @@ func (r *subagentTestRuntime) WakeTurnCompleted(_ context.Context, _, turn strin
 	defer r.mu.Unlock()
 	return r.completedWakeTurns[turn], r.wakeTurnErr
 }
-func (r *subagentTestRuntime) ResumeChild(_ context.Context, row *store.SessionSubagent, _ *restartAttempt) error {
+
+func (r *subagentTestRuntime) ResumeChild(
+	_ context.Context,
+	row *store.SessionSubagent,
+	attempt *restartAttempt,
+) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.resumeAttempts = append(r.resumeAttempts, attempt.number)
 	if r.errorResume != nil {
 		return r.errorResume
 	}

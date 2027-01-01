@@ -39,6 +39,7 @@ func (s *subagentService) scheduleChildRestart(
 		return err
 	}}
 	if jobs := restartFilter(ctx).delegated; jobs != nil {
+		job.checkChildInput = row.PendingTask == nil && (snap.Info == nil || snap.Info.StopReason == store.StopShutdown)
 		*jobs = append(*jobs, job)
 		return nil
 	}

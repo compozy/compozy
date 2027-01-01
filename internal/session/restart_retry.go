@@ -54,10 +54,11 @@ func newRestartFailure(err error, idle bool) *restartFailure {
 }
 
 type restartJob struct {
-	info    *Info
-	run     func(context.Context, *restartAttempt) error
-	attempt restartAttempt
-	pending bool
+	info            *Info
+	run             func(context.Context, *restartAttempt) error
+	attempt         restartAttempt
+	pending         bool
+	checkChildInput bool
 }
 
 type restartJobs []*restartJob

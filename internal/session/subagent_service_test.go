@@ -2526,6 +2526,13 @@ func TestSubagentRecovery(t *testing.T) {
 			if len(jobs) != 0 || r.snapshots[child].Info.State != StateActive || len(r.queues) != 0 {
 				t.Fatal("child did not resume after worktree delivery")
 			}
+			want := []int{1}
+			if duringRetry {
+				want = []int{1, 2, 3}
+			}
+			if !slices.Equal(r.resumeAttempts, want) {
+				t.Fatalf("provider attempts = %v, want %v", r.resumeAttempts, want)
+			}
 		})
 	}
 

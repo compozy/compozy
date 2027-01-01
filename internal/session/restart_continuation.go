@@ -76,7 +76,7 @@ func (m *Manager) ResumeInterruptedSessionsForBoot(
 			return err
 		}})
 	}
-	m.retainRestartInputs(jobs)
+	m.retainRestartInputs(ctx, jobs)
 	err = jobs.run(ctx)
 	m.logRestartPhase(ctx, "resumes", started, int(attempted.Load()))
 	if err != nil {

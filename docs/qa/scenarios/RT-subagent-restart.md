@@ -19,6 +19,7 @@ overlaps: RT-subagent-delegate; RT-session-spawn-wake
 ## Retry a delegated child
 
 Interrupt the parent and its child. Make the first parent restart attempt fail. Confirm that the child waits.
+Send a manual prompt to the child during the parent retry. Verify that the interrupted turn runs first.
 Restore the parent and make the child provider fail once. Check that the delegation stays open without a result.
 Confirm one result after recovery. Repeat until the attempt limit. Expect one interruption and one parent wake.
 Repeat with an unreadable child snapshot at boot. Restore access and verify that the parent still resumes first.

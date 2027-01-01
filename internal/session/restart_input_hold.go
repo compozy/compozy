@@ -48,10 +48,14 @@ func (hold *restartInputHold) stop() {
 
 // A capture reservation expires if no pool takes ownership. Once enrolled, the
 // job owns its hold across parent waits, backoff and deferred refusal writes.
-func (m *Manager) retainRestartInputs(jobs restartJobs) {
+func (m *Manager) retainRestartInputs(ctx context.Context, jobs restartJobs) {
 	for _, job := range jobs {
 		id := job.info.ID
-		value, _ := m.restartInputsHeld.Load(id)
+		value, held := m.restartInputsHeld.Load(id)
+		if !held && job.checkChildInput && m.childRestartNeedsInputHold(ctx, id) {
+			m.holdRestartJob(id, nil, &job.attempt)
+			continue
+		}
 		if hold, ok := value.(*restartInputHold); ok && hold.timer != nil {
 			m.holdRestartJob(id, hold, &job.attempt)
 			hold.stop()
@@ -59,11 +63,33 @@ func (m *Manager) retainRestartInputs(jobs restartJobs) {
 	}
 }
 
+// Delegated children have no capture reservation. Check their interruption before the
+// parent can delay the first attempt. A transient read failure must not let input overtake it.
+func (m *Manager) childRestartNeedsInputHold(ctx context.Context, id string) bool {
+	if restartFilter(ctx).restartSettled(id) {
+		return false
+	}
+	meta, err := m.readMetaWithContext(ctx, id)
+	if err != nil {
+		return !errors.Is(err, ErrSessionNotFound)
+	}
+	if State(meta.State) != StateStopped || sessionMetaStopReason(&meta) != store.StopShutdown {
+		return false
+	}
+	_, pending, err := m.pendingRestartCheckpoint(ctx, &meta)
+	return pending || err != nil
+}
+
 func (m *Manager) holdRestartJob(id string, previous any, attempt *restartAttempt) {
 	hold := &restartInputHold{}
-	if m.restartInputsHeld.CompareAndSwap(id, previous, hold) {
-		attempt.releaseInput = func() { m.restartInputsHeld.CompareAndDelete(id, hold) }
+	if previous == nil {
+		if _, loaded := m.restartInputsHeld.LoadOrStore(id, hold); loaded {
+			return
+		}
+	} else if !m.restartInputsHeld.CompareAndSwap(id, previous, hold) {
+		return
 	}
+	attempt.releaseInput = func() { m.restartInputsHeld.CompareAndDelete(id, hold) }
 }
 
 func (m *Manager) newRestartInputHold(id string) *restartInputHold {

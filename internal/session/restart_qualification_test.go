@@ -666,6 +666,44 @@ func TestRestartContinuationRuntime(t *testing.T) {
 // The session manager retries temporary failures after readiness. Only a final refusal needs attention.
 func TestRestartContinuationRetry(t *testing.T) {
 	t.Parallel()
+	t.Run("Should queue manual input while an interrupted delegated child waits for its parent", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, child := interruptedRestartSession(t)
+		s, db, _ := newSubagentTestService(t)
+		s.runtime = managerSubagentRuntime{m: h.manager}
+		row := store.SessionSubagent{
+			ID: "delegation", ParentSessionID: "parent", ChildSessionID: &child.ID,
+			WorkspaceID: h.workspaceID, Status: store.SubagentStatusRunning,
+		}
+		db.rows[row.ID] = row
+		var jobs restartJobs
+		filter := CheckpointResumeFilter{delegated: &jobs}
+		if err := s.recoverChild(filter.WithContext(ctx), &row); err != nil || len(jobs) != 1 {
+			t.Fatalf("child enrollment = %d, %v", len(jobs), err)
+		}
+		jobs = append(jobs, &restartJob{
+			info: &Info{ID: row.ParentSessionID},
+			run:  func(context.Context, *restartAttempt) error { return errors.New("parent unavailable") },
+		})
+		h.manager.retainRestartInputs(ctx, jobs)
+		if err := jobs.run(ctx); err != nil || len(jobs) != 2 {
+			t.Fatalf("pending jobs = %d, %v", len(jobs), err)
+		}
+		if h.manager.needsPromptAdmission(&promptRequest{target: row.ParentSessionID, turnID: "idle"}) {
+			t.Fatal("an idle parent received an input hold")
+		}
+		result, err := h.manager.SendPrompt(ctx, child.ID, SendPromptOpts{Message: "manual work", WhenBusyQueue: true})
+		if err != nil || result.Status != store.SessionPromptResultStatusQueued || len(managerPromptCalls(h)) != 1 {
+			t.Fatalf("manual input while the parent retries = %+v, %v", result, err)
+		}
+		retryCtx, cancel := context.WithCancel(ctx)
+		cancel()
+		jobs.retry(retryCtx, time.Second)
+		if h.manager.needsPromptAdmission(&promptRequest{target: child.ID, turnID: "after"}) {
+			t.Fatal("canceled child recovery retained its input hold")
+		}
+	})
 	t.Run("Should hold manual input past the capture timeout until the retry settles", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -684,7 +722,7 @@ func TestRestartContinuationRetry(t *testing.T) {
 				return nil
 			}}
 			jobs := restartJobs{job}
-			m.retainRestartInputs(jobs)
+			m.retainRestartInputs(t.Context(), jobs)
 			time.Sleep(2 * time.Second)
 			synctest.Wait()
 			if !m.needsPromptAdmission(&promptRequest{target: id, turnID: "before"}) ||
