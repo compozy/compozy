@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentimport"
 	"github.com/compozy/compozy/internal/nativeapps"
 
 	"github.com/compozy/compozy/internal/credential"
@@ -36,6 +37,7 @@ import (
 
 // BaseHandlerConfig configures a shared handler set for one transport.
 type BaseHandlerConfig struct {
+	AgentImports                 *agentimport.Service
 	FirstTasks                   *firsttask.Service
 	AgentInstances               *AgentInstanceAPI
 	TransportName                string
@@ -152,6 +154,7 @@ type BaseHandlerConfig struct {
 
 // BaseHandlers contains the shared transport-independent API handler logic.
 type BaseHandlers struct {
+	AgentImports                 *agentimport.Service
 	NativeApps                   *nativeapps.Service
 	FirstTasks                   *firsttask.Service
 	Browser                      BrowserService
@@ -355,6 +358,7 @@ func baseHandlersFromConfig(cfg *BaseHandlerConfig, defaults baseHandlerDefaults
 		WindowManager:                cfg.WindowManager,
 		Terminal:                     cfg.Terminal,
 		Onboarding:                   cfg.Onboarding,
+		AgentImports:                 cfg.AgentImports,
 		FirstTasks:                   cfg.FirstTasks,
 		AgentCatalog:                 cfg.AgentCatalog,
 		AgentDefinitionSync:          cfg.AgentDefinitionSync,

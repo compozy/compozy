@@ -157,7 +157,6 @@ function kindProblem(
   }
 }
 
-/** The Vault references that a check can use. */
 /** The secrets that a check can use, and the saved one even when the Vault does not list it. */
 export function checkSecretRefs(
   secrets: readonly { ref: string }[],

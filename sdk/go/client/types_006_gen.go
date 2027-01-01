@@ -2,10 +2,61 @@
 
 package client
 
-import (
-	"encoding/json"
-	"time"
-)
+import "time"
+
+// BrowserImportSourceProfile is a daemon API value.
+type BrowserImportSourceProfile struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	CookieCount int    `json:"cookie_count"`
+}
+
+// BrowserImportSources is a daemon API value.
+type BrowserImportSources struct {
+	Sources []BrowserImportSource `json:"sources"`
+}
+
+// BrowserInstallingResponse is a daemon API value.
+type BrowserInstallingResponse struct {
+	Code   ErrorCode    `json:"code"`
+	Status StatusResult `json:"status"`
+}
+
+// BrowserOK is a daemon API value.
+type BrowserOK struct {
+	OK bool `json:"ok"`
+}
+
+// BrowserPeersResponse is a daemon API value.
+type BrowserPeersResponse struct {
+	Peers []HostedPeer `json:"peers"`
+}
+
+// BrowserProfileSummary is a daemon API value.
+type BrowserProfileSummary struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Kind        string `json:"kind"`
+	CookieCount int    `json:"cookie_count"`
+}
+
+// BrowserProfilesResult is a daemon API value.
+type BrowserProfilesResult struct {
+	Profiles []BrowserProfileSummary `json:"profiles"`
+}
+
+// BrowserServersResult is a daemon API value.
+type BrowserServersResult struct {
+	NextCursor string          `json:"next_cursor,omitempty"`
+	Total      int             `json:"total,omitempty"`
+	Servers    []DevServerInfo `json:"servers"`
+}
+
+// BrowserSessionRequest is a daemon API value.
+type BrowserSessionRequest struct {
+	Code         string `json:"code"`
+	CodeVerifier string `json:"code_verifier"`
+}
 
 // BrowserSessionResponse is a daemon API value.
 type BrowserSessionResponse struct {
@@ -99,6 +150,13 @@ type CancelComputerMoveResponse struct {
 // CancelWorktreeExitActionRequest is a daemon API value.
 type CancelWorktreeExitActionRequest struct {
 	OperationID string `json:"op_id"`
+}
+
+// Candidate is a daemon API value.
+type Candidate struct {
+	ID      string `json:"id"`
+	Product string `json:"product"`
+	Name    string `json:"name"`
 }
 
 // Case is a daemon API value.
@@ -386,57 +444,4 @@ type CaseRelation struct {
 type CaseSeenAgain struct {
 	Count  int    `json:"count"`
 	LastAt string `json:"last_at"`
-}
-
-// CaseSender is a daemon API value.
-type CaseSender struct {
-	Session *CaseSessionRef `json:"session"`
-	Title   string          `json:"title"`
-}
-
-// CaseSessionRef is a daemon API value.
-type CaseSessionRef struct {
-	Accessible  bool   `json:"accessible"`
-	SessionID   string `json:"session_id,omitempty"`
-	WorkspaceID string `json:"workspace_id,omitempty"`
-	Title       string `json:"title,omitempty"`
-	AgentName   string `json:"agent_name,omitempty"`
-}
-
-// CaseSignal is a daemon API value.
-type CaseSignal struct {
-	Untrusted     bool            `json:"untrusted"`
-	Truncated     bool            `json:"truncated,omitempty"`
-	Key           string          `json:"key"`
-	Title         string          `json:"title"`
-	Summary       string          `json:"summary,omitempty"`
-	URL           string          `json:"url,omitempty"`
-	Attributes    json.RawMessage `json:"attributes,omitempty"`
-	FirstSeenAt   string          `json:"first_seen_at"`
-	LastSeenAt    string          `json:"last_seen_at"`
-	State         string          `json:"state,omitempty"`
-	StateEvidence string          `json:"state_evidence,omitempty"`
-	Outcome       *CaseOutcome    `json:"outcome,omitempty"`
-}
-
-// CaseState is a daemon API value.
-type CaseState struct {
-	ID              string `json:"id"`
-	State           string `json:"state"`
-	WorkingSessions int    `json:"working_sessions,omitempty"`
-}
-
-// CaseStated is a daemon API value.
-type CaseStated struct {
-	Kind string `json:"kind"`
-	By   string `json:"by"`
-	At   string `json:"at"`
-	Note string `json:"note,omitempty"`
-}
-
-// CaseStatedResult is a daemon API value.
-type CaseStatedResult struct {
-	Created bool         `json:"created"`
-	Outcome *CaseOutcome `json:"outcome"`
-	Case    CaseState    `json:"case"`
 }

@@ -726,7 +726,7 @@
     "automation_check_address_invalid": "Enter an address that starts with https:// and has no user name, password or # part.",
     "automation_check_approve": "Approve this script",
     "automation_check_arguments": "Fixed arguments",
-    "automation_check_arguments_invalid": "Enter a JSON object, for example {}.",
+    "automation_check_arguments_invalid": "Enter a JSON object, for example {example}.",
     "automation_check_choose_script": "Choose a script",
     "automation_check_choose_tool": "Choose a tool",
     "automation_check_first": "Check first",

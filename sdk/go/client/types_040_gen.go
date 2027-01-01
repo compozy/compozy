@@ -4,6 +4,36 @@ package client
 
 import "time"
 
+// TerminalActivityReason is a daemon API value.
+type TerminalActivityReason string
+
+// TerminalActivityResponse is a daemon API value.
+type TerminalActivityResponse struct {
+	Activity TerminalActivityPayload `json:"activity"`
+}
+
+// TerminalActivityState is a daemon API value.
+type TerminalActivityState string
+
+// TerminalActorKind is a daemon API value.
+type TerminalActorKind string
+
+// TerminalAnswerInputRequest is a daemon API value.
+type TerminalAnswerInputRequest struct {
+	Credential *CredentialRef `json:"credential,omitzero"`
+	Input      *string        `json:"input,omitzero"`
+}
+
+// TerminalApprovalCountPayload is a daemon API value.
+type TerminalApprovalCountPayload struct {
+	WorkspaceID string `json:"workspace_id"`
+	ProfileID   string `json:"profile_id"`
+	Count       int    `json:"count"`
+}
+
+// TerminalAttachMode is a daemon API value.
+type TerminalAttachMode string
+
 // TerminalAttachTicketRequest is a daemon API value.
 type TerminalAttachTicketRequest struct {
 	Mode     TerminalAttachMode `json:"mode"`
@@ -410,38 +440,4 @@ type TicketResult struct {
 	Ticket    string    `json:"ticket"`
 	Mode      string    `json:"mode"`
 	ExpiresAt time.Time `json:"expires_at"`
-}
-
-// TimeWindow is a daemon API value.
-type TimeWindow struct {
-	Days     []Weekday `json:"days,omitempty"`
-	Timezone string    `json:"timezone"`
-	Start    string    `json:"start"`
-	End      string    `json:"end"`
-}
-
-// TimelineEntry is a daemon API value.
-type TimelineEntry struct {
-	Seq        int64        `json:"seq"`
-	FirstSeq   int64        `json:"first_seq,omitzero"`
-	Kind       RunEventKind `json:"kind"`
-	Generation int64        `json:"generation,omitzero"`
-	NodeID     NodeID       `json:"node_id,omitempty"`
-	Attempt    int          `json:"attempt,omitzero"`
-	Title      string       `json:"title"`
-	At         time.Time    `json:"at"`
-}
-
-// TimelinePage is a daemon API value.
-type TimelinePage struct {
-	RunID      RunID           `json:"run_id"`
-	HeadSeq    int64           `json:"head_seq"`
-	Entries    []TimelineEntry `json:"entries"`
-	NextCursor string          `json:"next_cursor,omitempty"`
-}
-
-// ToastEffect is a daemon API value.
-type ToastEffect struct {
-	Tone    string `json:"tone"`
-	Message string `json:"message"`
 }

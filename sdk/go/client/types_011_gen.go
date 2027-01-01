@@ -7,6 +7,61 @@ import (
 	"time"
 )
 
+// DeleteProfilePlan is a daemon API value.
+type DeleteProfilePlan struct {
+	Revision          string                `json:"revision"`
+	Removed           ProfileRemovalSummary `json:"removed"`
+	SelectionsToSweep int                   `json:"selections_to_sweep"`
+	ApprovalBlockers  []string              `json:"approval_blockers"`
+}
+
+// DeleteProfileResponse is a daemon API value.
+type DeleteProfileResponse struct {
+	Deleted bool                  `json:"deleted"`
+	Removed ProfileRemovalSummary `json:"removed"`
+}
+
+// DeleteResourceRequest is a daemon API value.
+type DeleteResourceRequest struct {
+	ExpectedVersion int64 `json:"expected_version"`
+}
+
+// DeleteSideFamilyResponse is a daemon API value.
+type DeleteSideFamilyResponse struct {
+	DeletedSessionID      string   `json:"deleted_session_id"`
+	DeletedSubagentIDs    []string `json:"deleted_subagent_ids"`
+	DeletedPredecessorIDs []string `json:"deleted_predecessor_ids"`
+}
+
+// Delivery is a daemon API value.
+type Delivery struct {
+	ID           string           `json:"id"`
+	Kind         string           `json:"kind"`
+	Title        string           `json:"title"`
+	Ref          string           `json:"ref"`
+	Proof        string           `json:"proof"`
+	FirstAt      string           `json:"first_at"`
+	LastAt       string           `json:"last_at"`
+	FileState    string           `json:"file_state,omitempty"`
+	PRState      string           `json:"pr_state,omitempty"`
+	ObservedAt   string           `json:"observed_at,omitempty"`
+	SessionCount int              `json:"session_count"`
+	Sources      []DeliverySource `json:"sources"`
+}
+
+// DeliveryEvidenceStep is a daemon API value.
+type DeliveryEvidenceStep struct {
+	Tool   string `json:"tool"`
+	Status string `json:"status"`
+}
+
+// DeliveryLabels is a daemon API value.
+type DeliveryLabels struct {
+	Proven      string `json:"proven"`
+	Declared    string `json:"declared"`
+	Unavailable string `json:"unavailable"`
+}
+
 // DeliverySource is a daemon API value.
 type DeliverySource struct {
 	ProfileID      string `json:"profile_id"`
@@ -390,58 +445,4 @@ type EmptyState struct {
 	Title string `json:"title"`
 	Hint  string `json:"hint,omitempty"`
 	Icon  string `json:"icon,omitempty"`
-}
-
-// EngineStatus is a daemon API value.
-type EngineStatus struct {
-	State              string `json:"state"`
-	Version            string `json:"version"`
-	ExecutablePath     string `json:"executable_path"`
-	RemediationCommand string `json:"remediation_command"`
-	BytesDownloaded    int64  `json:"bytes_downloaded"`
-	BytesTotal         int64  `json:"bytes_total"`
-}
-
-// EntitlementStatus is a daemon API value.
-type EntitlementStatus struct {
-	ValidUntil time.Time `json:"valid_until"`
-	Plan       string    `json:"plan"`
-}
-
-// Entry is a daemon API value.
-type Entry struct {
-	PartsPatch    *PartsPatch `json:"parts_patch,omitempty"`
-	Message       UIMessage   `json:"message"`
-	StartSequence int64       `json:"start_sequence"`
-	Sequence      int64       `json:"sequence"`
-}
-
-// Error is a daemon API value.
-type Error struct {
-	Code                   string    `json:"code"`
-	Message                string    `json:"message"`
-	Reason                 string    `json:"reason,omitempty"`
-	Retryable              bool      `json:"retryable"`
-	EffectMayHaveCommitted bool      `json:"effect_may_have_committed"`
-	Details                *Progress `json:"details,omitempty"`
-}
-
-// ErrorCode is a daemon API value.
-type ErrorCode string
-
-// ErrorPayload is a daemon API value.
-type ErrorPayload struct {
-	Retryable       bool                      `json:"retryable,omitzero"`
-	ClientMessageID string                    `json:"client_message_id,omitempty"`
-	ProviderError   string                    `json:"provider_error,omitempty"`
-	Blockers        []WorkspaceArchiveBlocker `json:"blockers,omitempty"`
-	Error           string                    `json:"error"`
-	Code            string                    `json:"code,omitempty"`
-	Field           string                    `json:"field,omitempty"`
-	CurrentTurnID   string                    `json:"current_turn_id,omitempty"`
-	CurrentRevision string                    `json:"current_revision,omitempty"`
-	Details         map[string]string         `json:"details,omitempty"`
-	Diagnostic      *DiagnosticItem           `json:"diagnostic,omitzero"`
-	ConfigPath      string                    `json:"config_path,omitempty"`
-	UnknownKeys     []string                  `json:"unknown_keys,omitempty"`
 }

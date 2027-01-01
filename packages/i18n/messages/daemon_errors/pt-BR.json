@@ -1,4 +1,6 @@
 {
+    "daemon_errors_import_changed": "A origem mudou. Revise o novo plano de importação.",
+    "daemon_errors_agent_import_conflict": "Este nome já está em uso. Escolha outro nome para o agente.",
     "daemon_errors_native_apps_unavailable": "Os apps do computador estão indisponíveis. Consulte o estado dos apps.",
     "daemon_errors_native_app_not_allowed": "O operador precisa permitir este app para este agente.",
     "daemon_errors_stale_target": "A janela mudou. Leia a janela novamente.",
@@ -941,7 +943,7 @@
     "daemon_errors_instance_paused": "Retome o agente antes de iniciar ou retomar uma meta.",
     "daemon_errors_instance_child_depth": "Apenas a sessão principal ativa do agente pode adicionar membros.",
     "daemon_errors_instance_children_disabled": "O operador desativou as sessões filhas de agentes always-on.",
-    "daemon_errors_instance_child_needs_worktree": "Cada membro precisa de um worktree próprio.",
+    "daemon_errors_instance_child_needs_worktree": "Cada membro precisa de uma worktree própria.",
     "daemon_errors_instance_child_limit": "O agente atingiu o limite de membros ativos.",
     "daemon_errors_instance_child_tools_denied": "O agente não permite as ferramentas necessárias para os membros.",
     "daemon_errors_instance_budget_exhausted": "O agente atingiu o limite diário. Aguarde o próximo período de orçamento.",

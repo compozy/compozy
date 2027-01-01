@@ -204,3 +204,18 @@ Use fixture usage records and the lab clock. Keep daily usage below its limit un
 9. Select **Resume** for one agent. Only that agent should resume. Reload and confirm the exception persists.
 10. Give the other agent a separate manual pause. Select **Resume all**. Verify the shared pause ends without clearing the manual pause.
 11. Repeat with a failed resume request. Confirm a visible error and unchanged server state. Check that a read-only viewer cannot resume work.
+
+## Import a local agent (US-003)
+
+1. In an isolated home, prepare synthetic Hermes, OpenClaw and OpenBot agents with notes, instructions and routines.
+   Make one database unreadable. Check that `unreadable` identifies only that app and the CLI lists agents from other apps. Restore the fixture.
+2. Include a fake secret, a linked file, a scripted routine, a critical skill and an ordinary note with `[rule]`.
+3. Compare `compozy agent import --from hermes --dry-run -o json` with the HTTP and UDS previews. Repeat for both other apps.
+4. Check the exclusion reasons, selection, omitted line count and redacted text in English and Brazilian Portuguese.
+5. Discard the plan. Verify that no agent, note, instance or routine appeared.
+6. Change one source file. Apply the earlier plan. Expect `409 import_changed` and a replacement plan.
+7. Apply selected items. Confirm the note has no rule authority, Heartbeat is off and no instance exists.
+8. Restart the daemon. Verify that all imported routines remain paused and have no runs.
+9. Edit the local definition. Add a source note and repeat. Confirm only the new note enters.
+10. Try an unrelated agent name collision and a failed routine. Verify the existing definition and the failure list.
+11. Try all three routes as an agent. Expect `403 person_only`. Check that logs omit note text and home paths.
