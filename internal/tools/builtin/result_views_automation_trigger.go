@@ -45,6 +45,8 @@ const automationTriggerCompactRecordSchema = `{
   "agent_name":{"type":"string"},
   "workspace_id":{"type":"string"},
   "event":{"type":"string"},
+  "template_id":{"type":"string"},
+  "filter_rules":` + automationFilterRulesSchema + `,
   "enabled":{"type":"boolean"},
   "source":{"type":"string"},
   "webhook_id":{"type":"string"},

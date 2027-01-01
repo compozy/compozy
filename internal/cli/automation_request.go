@@ -61,7 +61,12 @@ func buildAutomationTriggerCreateRequest(
 		return AutomationTriggerCreateRequest{}, err
 	}
 
+	config, rules, err := input.values(cmd)
+	if err != nil {
+		return AutomationTriggerCreateRequest{}, err
+	}
 	request := AutomationTriggerCreateRequest{
+		FilterRules: rules, TemplateConfig: config, TemplateID: strings.TrimSpace(input.Template),
 		TargetInstanceScope: target.InstanceScope,
 		Scope:               scope,
 		Name:                strings.TrimSpace(input.Name),
@@ -89,7 +94,17 @@ func buildAutomationTriggerUpdateRequest(
 	cmd *cobra.Command,
 	input automationTriggerCommandInput,
 ) (AutomationTriggerUpdateRequest, error) {
-	request := AutomationTriggerUpdateRequest{}
+	config, rules, err := input.values(cmd)
+	if err != nil {
+		return AutomationTriggerUpdateRequest{}, err
+	}
+	request := AutomationTriggerUpdateRequest{TemplateConfig: config}
+	if rules != nil {
+		request.FilterRules = &rules
+	}
+	if cmd.Flags().Changed("template") {
+		request.TemplateID = new(strings.TrimSpace(input.Template))
+	}
 	if cmd.Flags().Changed(automationNameKey) {
 		request.Name = new(strings.TrimSpace(input.Name))
 	}
