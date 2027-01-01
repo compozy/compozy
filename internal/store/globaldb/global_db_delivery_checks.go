@@ -1,6 +1,7 @@
 package globaldb
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -28,7 +29,14 @@ func (g *SessionRepo) DeliveryMain(ctx context.Context, id string) (store.Delive
 }
 
 func deliveryRow(row sqlcgen.TurnCheck) store.DeliveryCheck {
+	// Keep the zero value comparable with the SQL default for an empty list.
+	if row.EvidenceJson == "[]" {
+		row.EvidenceJson = ""
+	}
 	return store.DeliveryCheck{
+		Gap:                 row.Gap,
+		NextAction:          row.NextAction,
+		EvidenceJSON:        row.EvidenceJson,
 		OriginSessionID:     row.OriginSessionID,
 		RequestID:           row.RequestID,
 		CheckedTurnID:       row.CheckedTurnID,
@@ -174,6 +182,9 @@ func (g *SessionRepo) TransitionDelivery(ctx context.Context, t store.DeliveryTr
 			}
 		}
 		if err := q.SaveDeliveryCheck(ctx, sqlcgen.SaveDeliveryCheckParams{
+			Gap:             next.Gap,
+			NextAction:      next.NextAction,
+			EvidenceJson:    cmp.Or(next.EvidenceJSON, "[]"),
 			OriginSessionID: next.OriginSessionID,
 			RequestID:       next.RequestID,
 			State:           next.State,

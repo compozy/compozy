@@ -144,6 +144,9 @@ CREATE TABLE turn_checks (
     checked_turn_id TEXT NOT NULL,
     published_at INTEGER NOT NULL DEFAULT 0,
     updated_at INTEGER NOT NULL,
+    gap TEXT NOT NULL DEFAULT '',
+    next_action TEXT NOT NULL DEFAULT '',
+    evidence_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(evidence_json)),
     PRIMARY KEY (origin_session_id, request_id)
 );
 

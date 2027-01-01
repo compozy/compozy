@@ -229,10 +229,11 @@ func TestDaemonBoundedRebuildPressure(t *testing.T) {
 func newBoundedRebuildFixture(
 	t *testing.T,
 	native, pressure bool,
+	turns ...acpmock.TurnFixture,
 ) (compozyconfig.HomePaths, SessionManagerDeps, workspacepkg.ResolvedWorkspace, string, *Daemon) {
 	t.Helper()
 	driverPath := acpmock.RequireDriver(t)
-	fixturePath := writeBoundedRebuildAgent(t, native, pressure)
+	fixturePath := writeBoundedRebuildAgent(t, native, pressure, turns...)
 	diagnostics := filepath.Join(t.TempDir(), "rebuild-diagnostics.jsonl")
 	command := acpmock.BuildCommand(driverPath, fixturePath, "rebuild-agent", diagnostics)
 	home := testHomePaths(t)
@@ -322,7 +323,7 @@ func newBoundedRebuildManager(
 	return manager
 }
 
-func writeBoundedRebuildAgent(t *testing.T, native, pressure bool) string {
+func writeBoundedRebuildAgent(t *testing.T, native, pressure bool, turns ...acpmock.TurnFixture) string {
 	t.Helper()
 	steps := []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "bounded rebuild acknowledged"}}
 	if pressure {
@@ -334,6 +335,11 @@ func writeBoundedRebuildAgent(t *testing.T, native, pressure bool) string {
 			}},
 		)
 	}
+	if len(turns) == 0 {
+		turns = []acpmock.TurnFixture{
+			{Name: "user", Match: acpmock.TurnMatch{TurnSource: acp.PromptTurnSourceUser}, Steps: steps},
+		}
+	}
 	fixture := acpmock.Fixture{Version: acpmock.FixtureVersion, Agents: []acpmock.AgentFixture{
 		{
 			Name:        "rebuild-agent",
@@ -343,9 +349,7 @@ func writeBoundedRebuildAgent(t *testing.T, native, pressure bool) string {
 				ID: "model", Name: "Model", Current: "rebuild-model",
 				Values: []acpmock.SessionConfigOptionValueFixture{{Value: "rebuild-model", Label: "Rebuild model"}},
 			}},
-			Turns: []acpmock.TurnFixture{
-				{Name: "user", Match: acpmock.TurnMatch{TurnSource: acp.PromptTurnSourceUser}, Steps: steps},
-			},
+			Turns: turns,
 		},
 	}}
 	data, err := json.Marshal(fixture)
