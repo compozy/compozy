@@ -30,6 +30,8 @@ const (
 )
 
 type Failure struct {
+	OwnerComputerID       remoteproto.ComputerID
+	OwnerComputerName     string
 	Status                int
 	Code, Message, Reason string
 	RetryAt               time.Time
@@ -203,9 +205,13 @@ func (c *Client) open(
 
 func (c *Client) readFailure(group endpointGroup, response *http.Response) *Failure {
 	var wire struct {
-		Code   string `json:"code"`
-		Error  string `json:"error"`
-		Reason string `json:"reason"`
+		Code    string `json:"code"`
+		Error   string `json:"error"`
+		Reason  string `json:"reason"`
+		Details struct {
+			ID   remoteproto.ComputerID `json:"computer_id"`
+			Name string                 `json:"computer_name"`
+		} `json:"details"`
 	}
 	status := response.StatusCode
 	var failure *Failure
@@ -215,7 +221,8 @@ func (c *Client) readFailure(group endpointGroup, response *http.Response) *Fail
 	case status >= http.StatusInternalServerError || status < 400:
 		failure = unavailable()
 	case json.UnmarshalRead(io.LimitReader(response.Body, maxBody), &wire) == nil && wire.Code != "":
-		return &Failure{Status: status, Code: wire.Code, Message: wire.Error, Reason: wire.Reason}
+		return &Failure{Status: status, Code: wire.Code, Message: wire.Error, Reason: wire.Reason,
+			OwnerComputerID: wire.Details.ID, OwnerComputerName: wire.Details.Name}
 	default:
 		return &Failure{Status: status, Code: "cloud_request_failed", Message: "Compozy Cloud rejected the request."}
 	}
