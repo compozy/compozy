@@ -66,7 +66,7 @@ export function CheckAddressFields({
           id="automation-check-address"
           inputMode="url"
           onChange={event => onChange(patchCheckParams(check, { url: event.target.value.trim() }))}
-          placeholder="https://"
+          placeholder={m.automation_check_address_example({}, { locale })}
           value={address}
         />
         {invalid ? (
@@ -150,7 +150,7 @@ export function ProjectPathField({
         data-testid={id}
         id={id}
         onChange={event => onChange(event.target.value)}
-        placeholder="reports/*.csv"
+        placeholder={m.automation_path_example({}, { locale })}
         value={value}
       />
       {invalid ? (

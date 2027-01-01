@@ -149,6 +149,8 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"agent memory write":                singleArgSpec(kindAgent),
 	"agent memory validate":             singleArgSpec(kindAgent),
 	"agent memory search":               singleArgSpec(kindAgent),
+	"agent memory changes":              singleArgSpec(kindAgent),
+	"agent memory undo":                 singleArgSpec(kindAgent),
 	"agent memory history":              singleArgSpec(kindAgent),
 	"agent memory rollback":             singleArgSpec(kindAgent),
 	"agent instance create":             singleArgSpec(kindAgent),

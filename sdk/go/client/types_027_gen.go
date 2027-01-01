@@ -7,6 +7,26 @@ import (
 	"time"
 )
 
+// RemotePatchRequest is a daemon API value.
+type RemotePatchRequest struct {
+	Name                  *string `json:"name,omitempty"`
+	Enabled               *bool   `json:"enabled,omitempty"`
+	Direct                *bool   `json:"direct,omitempty"`
+	CloudRoute            *bool   `json:"cloud_route,omitempty"`
+	RequireDeviceApproval *bool   `json:"require_device_approval,omitempty"`
+}
+
+// RemotePushTestRequest is a daemon API value.
+type RemotePushTestRequest struct {
+	DeviceID DeviceID `json:"device_id,omitempty"`
+}
+
+// RemotePushTestResponse is a daemon API value.
+type RemotePushTestResponse struct {
+	EventID string            `json:"event_id"`
+	Results []PushTestOutcome `json:"results"`
+}
+
 // RemoteReply is a daemon API value.
 type RemoteReply struct {
 	Hop       int         `json:"hop"`
@@ -428,21 +448,3 @@ type Result struct {
 	Effect   string              `json:"effect,omitempty"`
 	Error    *Error              `json:"error,omitempty"`
 }
-
-// ResultContract is a daemon API value.
-type ResultContract struct {
-	FailureField string `json:"failure_field"`
-	MessageField string `json:"message_field,omitempty"`
-}
-
-// ResultPage is a daemon API value.
-type ResultPage struct {
-	DataBase64 string `json:"data_base64"`
-	Offset     int64  `json:"offset"`
-	NextOffset int64  `json:"next_offset"`
-	EOF        bool   `json:"eof"`
-	TotalBytes int64  `json:"total_bytes"`
-}
-
-// ResultTrust is a daemon API value.
-type ResultTrust string

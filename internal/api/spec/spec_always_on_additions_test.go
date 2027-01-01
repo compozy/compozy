@@ -202,8 +202,11 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/AgentInstanceUpdateRequest", []string{"monthly_budget"}},
 	{"#/components/schemas/SettingsAlwaysOnConfigPayload", []string{"swarm_enabled", "swarm_max_live_members"}},
 	{"#/components/schemas/SettingsAlwaysOnPatch", []string{"swarm_enabled", "swarm_max_live_members"}},
-	{"#/components/schemas/SettingsAlwaysOnConfigPayload", []string{"monthly_token_limit", "monthly_usd_limit"}},
-	{"#/components/schemas/SettingsAlwaysOnPatch", []string{"monthly_token_limit", "monthly_usd_limit"}},
+	{
+		"#/components/schemas/SettingsAlwaysOnConfigPayload",
+		[]string{"monthly_token_limit", "monthly_usd_limit", "memory_tidy"},
+	},
+	{"#/components/schemas/SettingsAlwaysOnPatch", []string{"monthly_token_limit", "monthly_usd_limit", "memory_tidy"}},
 	{"#/components/schemas/AgentInstanceUpdateRequest", []string{"daily_budget"}},
 	// #1293: the operator-only per-instance skill auto-approve toggle, read and changed on its own.
 	{"#/components/schemas/AgentInstancePayload", []string{"skill_auto_approve"}},
@@ -226,6 +229,7 @@ var alwaysOnHardeningAdditions = []struct {
 	// Extension removal reports whether a built-in was removed permanently and its tombstone time (`_dx.md`).
 	{"#/components/schemas/ManagedExtensionRemovePayload", []string{"permanent", "tombstoned_at"}},
 	// Agent memory documents identify notes and their source turns.
+	{"#/components/schemas/AgentMemoryEntry", []string{"sources"}},
 	{"#/components/schemas/AgentMemoryDocument", []string{"entries", "search_ready"}},
 	{"#/paths/~1api~1agents~1{name}~1memory", []string{"entries"}},
 	// Agent memory add: note (default) or operator rule.

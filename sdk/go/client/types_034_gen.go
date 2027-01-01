@@ -4,6 +4,22 @@ package client
 
 import "time"
 
+// SessionSearchTargetKind is a daemon API value.
+type SessionSearchTargetKind string
+
+// SessionSearchTargetMatch is a daemon API value.
+type SessionSearchTargetMatch struct {
+	SessionID    string                    `json:"session_id"`
+	SessionTitle string                    `json:"session_title,omitempty"`
+	AgentName    string                    `json:"agent_name,omitempty"`
+	Kind         SessionSearchTargetKind   `json:"kind"`
+	Action       SessionSearchTargetAction `json:"action"`
+	Target       string                    `json:"target"`
+	Uses         int                       `json:"uses"`
+	Sequence     int64                     `json:"sequence"`
+	At           time.Time                 `json:"at"`
+}
+
 // SessionSearchTargetResult is a daemon API value.
 type SessionSearchTargetResult struct {
 	Session    SessionPayload           `json:"session"`
@@ -340,6 +356,7 @@ type SettingsAlwaysOnConfigPayload struct {
 	MonthlyTokenLimit     int64                       `json:"monthly_token_limit"`
 	DeliveryCheck         bool                        `json:"delivery_check"`
 	RoutineSuggestions    bool                        `json:"routine_suggestions"`
+	MemoryTidy            bool                        `json:"memory_tidy"`
 	AutoAcceptPerDay      int                         `json:"auto_accept_per_day"`
 	CheckInTools          string                      `json:"check_in_tools"`
 	CheckInMaxToolCalls   int                         `json:"check_in_max_tool_calls"`
@@ -366,6 +383,7 @@ type SettingsAlwaysOnPatch struct {
 	MonthlyTokenLimit     *int64                       `json:"monthly_token_limit,omitempty"`
 	DeliveryCheck         *bool                        `json:"delivery_check,omitempty"`
 	RoutineSuggestions    *bool                        `json:"routine_suggestions,omitempty"`
+	MemoryTidy            *bool                        `json:"memory_tidy,omitempty"`
 	AutoAcceptPerDay      *int                         `json:"auto_accept_per_day,omitempty"`
 	CheckInTools          *string                      `json:"check_in_tools,omitempty"`
 	CheckInMaxToolCalls   *int                         `json:"check_in_max_tool_calls,omitempty"`
@@ -429,22 +447,3 @@ type SettingsApplyResponse struct {
 
 // SettingsApplyTargetName is a daemon API value.
 type SettingsApplyTargetName string
-
-// SettingsAttentionPayload is a daemon API value.
-type SettingsAttentionPayload struct {
-	Toasts          bool     `json:"toasts"`
-	Sound           bool     `json:"sound"`
-	System          bool     `json:"system"`
-	MutedWorkspaces []string `json:"muted_workspaces"`
-}
-
-// SettingsAttentionResponse is a daemon API value.
-type SettingsAttentionResponse struct {
-	Section         SettingsSectionName        `json:"section"`
-	Scope           SettingsLayeredScopeKind   `json:"scope"`
-	Revision        string                     `json:"revision,omitempty"`
-	WorkspaceID     string                     `json:"workspace_id,omitempty"`
-	Profile         string                     `json:"profile,omitempty"`
-	AvailableScopes []SettingsLayeredScopeKind `json:"available_scopes"`
-	Config          SettingsAttentionPayload   `json:"config"`
-}

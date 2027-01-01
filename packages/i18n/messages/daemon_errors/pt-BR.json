@@ -669,6 +669,8 @@
     "daemon_errors_heartbeat_source_untrusted_script": "Um check-in não pode executar scripts de uma extensão.",
     "daemon_errors_agent_memory_unavailable": "A memória deste agente está indisponível.",
     "daemon_errors_agent_memory_identity_unavailable": "Não foi possível identificar o agente dono desta memória.",
+    "daemon_errors_memory_changed_again": "A nota mudou de novo.",
+    "daemon_errors_memory_already_back": "A nota já voltou ou você já desfez essa alteração.",
     "daemon_errors_agent_memory_conflict": "A memória mudou. Atualize e tente novamente.",
     "daemon_errors_agent_memory_budget_exceeded": "A memória deste agente está cheia. Remova uma entrada e tente novamente.",
     "daemon_errors_agent_memory_entry_too_large": "Esta entrada da memória é longa demais.",

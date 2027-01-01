@@ -4,6 +4,25 @@ package client
 
 import "time"
 
+// SettingsAttentionPayload is a daemon API value.
+type SettingsAttentionPayload struct {
+	Toasts          bool     `json:"toasts"`
+	Sound           bool     `json:"sound"`
+	System          bool     `json:"system"`
+	MutedWorkspaces []string `json:"muted_workspaces"`
+}
+
+// SettingsAttentionResponse is a daemon API value.
+type SettingsAttentionResponse struct {
+	Section         SettingsSectionName        `json:"section"`
+	Scope           SettingsLayeredScopeKind   `json:"scope"`
+	Revision        string                     `json:"revision,omitempty"`
+	WorkspaceID     string                     `json:"workspace_id,omitempty"`
+	Profile         string                     `json:"profile,omitempty"`
+	AvailableScopes []SettingsLayeredScopeKind `json:"available_scopes"`
+	Config          SettingsAttentionPayload   `json:"config"`
+}
+
 // SettingsAutomationConfigPayload is a daemon API value.
 type SettingsAutomationConfigPayload struct {
 	Enabled           bool            `json:"enabled"`
@@ -423,28 +442,4 @@ type SettingsMCPAuthConfigPayload struct {
 	ClientID        string   `json:"client_id,omitempty"`
 	ClientSecretRef string   `json:"client_secret_ref,omitempty"`
 	Scopes          []string `json:"scopes,omitempty"`
-}
-
-// SettingsMCPAuthConfigViewPayload is a daemon API value.
-type SettingsMCPAuthConfigViewPayload struct {
-	Registration           string   `json:"registration,omitempty"`
-	IssuerURL              string   `json:"issuer_url,omitempty"`
-	ClientID               string   `json:"client_id,omitempty"`
-	ClientSecretConfigured bool     `json:"client_secret_configured"`
-	Scopes                 []string `json:"scopes,omitempty"`
-}
-
-// SettingsMCPAuthExchangeRequest is a daemon API value.
-type SettingsMCPAuthExchangeRequest struct {
-	RedirectURL string `json:"redirect_url"`
-}
-
-// SettingsMCPAuthRefreshFailurePayload is a daemon API value.
-type SettingsMCPAuthRefreshFailurePayload struct {
-	Class         string    `json:"class"`
-	HTTPStatus    int       `json:"http_status,omitempty"`
-	OAuthError    string    `json:"oauth_error,omitempty"`
-	GrantRejected bool      `json:"grant_rejected"`
-	Attempts      int       `json:"attempts"`
-	OccurredAt    time.Time `json:"occurred_at"`
 }
