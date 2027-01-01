@@ -7,7 +7,8 @@ import { CheckInToolCallRows } from "@/systems/agent/companion-view";
 import type { CheckInToolCall } from "@/systems/agent/lib/agent-check-in-tool-calls";
 
 import { COMPANION_COPY } from "./companion-copy";
-import { useDraftCopy, type DraftLocale } from "./locale";
+import { useDraftCopy } from "./hooks/use-draft-copy";
+import type { DraftLocale } from "./locale";
 
 interface Check {
   at: string;

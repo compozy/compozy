@@ -14,19 +14,20 @@ interface AutomationEditorSentenceBarProps {
 
 /**
  * The live sentence under the editor head: `describeAutomation(draft)` with
- * missing parts dashed, and the status pill "Ready" or "Needs a fix".
+ * missing parts dashed, and the status pill "Ready" or "Needs a fix". On a
+ * phone the pill goes below the sentence, so the sentence keeps the full width.
  */
 export function AutomationEditorSentenceBar({ sentence, ready }: AutomationEditorSentenceBarProps) {
   const locale = useLocale();
 
   return (
     <EntityDialogToolbar
-      className="flex-nowrap border-b border-line-soft bg-sunken"
+      className="border-b border-line-soft bg-sunken"
       data-testid="automation-editor-sentence-bar"
       leading={
         <p
           aria-live="polite"
-          className="min-w-0 flex-1 wrap-anywhere text-small-body leading-snug text-muted-foreground"
+          className="min-w-0 grow-999 basis-60 wrap-anywhere text-small-body leading-snug text-muted-foreground"
           data-testid="automation-editor-sentence"
         >
           <AutomationSentenceText sentence={sentence} />

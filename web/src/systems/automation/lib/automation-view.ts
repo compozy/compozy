@@ -112,7 +112,7 @@ function nonEmpty(value: string | null | undefined): string | undefined {
 export function automationLastRun(entity: AutomationEntity): AutomationLastRun | undefined {
   const run = entity.last_run;
   if (!run) return undefined;
-  const skipReason = parseAutomationSkipReason(run.skip_reason);
+  const skipReason = parseAutomationSkipReason(run.skip_reason, run.precheck_result);
   return {
     id: run.id,
     status: run.status,

@@ -7,6 +7,65 @@ import (
 	"time"
 )
 
+// RoleFallbackStatus is a daemon API value.
+type RoleFallbackStatus struct {
+	SessionEnv         map[string]SessionEnvBindingPayload `json:"session_env,omitempty"`
+	Provider           string                              `json:"provider"`
+	Model              string                              `json:"model"`
+	ReasoningEffort    string                              `json:"reasoning_effort,omitempty"`
+	Speed              Speed                               `json:"speed,omitempty"`
+	ACPOptions         []AgentACPOptionSelection           `json:"acp_options,omitempty"`
+	Command            string                              `json:"command,omitempty"`
+	CommandFingerprint string                              `json:"command_fingerprint,omitempty"`
+}
+
+// RoleResolutionMode is a daemon API value.
+type RoleResolutionMode string
+
+// RoleStatus is a daemon API value.
+type RoleStatus struct {
+	Role            string                    `json:"role"`
+	Enabled         bool                      `json:"enabled"`
+	ResolutionMode  RoleResolutionMode        `json:"resolution_mode"`
+	Agent           *string                   `json:"agent"`
+	Provider        *string                   `json:"provider"`
+	Model           *string                   `json:"model"`
+	ReasoningEffort *string                   `json:"reasoning_effort"`
+	Speed           *Speed                    `json:"speed"`
+	ACPOptions      []AgentACPOptionSelection `json:"acp_options"`
+	Timeout         *string                   `json:"timeout,omitzero"`
+	FallbackChain   []RoleFallbackStatus      `json:"fallback_chain"`
+	Provenance      map[string]string         `json:"provenance"`
+	Diagnostics     []RoleDiagnostic          `json:"diagnostics"`
+}
+
+// RoleStatusResponse is a daemon API value.
+type RoleStatusResponse struct {
+	Role RoleStatus `json:"role"`
+}
+
+// RolesResponse is a daemon API value.
+type RolesResponse struct {
+	Roles []RoleStatus `json:"roles"`
+}
+
+// RootLabelChange is a daemon API value.
+type RootLabelChange struct {
+	ExpectedRevision string   `json:"expected_revision"`
+	CatalogRevision  string   `json:"catalog_revision"`
+	Add              []string `json:"add,omitzero"`
+	Remove           []string `json:"remove,omitzero"`
+	ClearGroup       string   `json:"clear_group,omitzero"`
+}
+
+// RootLabels is a daemon API value.
+type RootLabels struct {
+	RootID          string   `json:"root_id"`
+	Revision        string   `json:"revision"`
+	CatalogRevision string   `json:"catalog_revision"`
+	LabelIDs        []string `json:"label_ids"`
+}
+
 // RosterNode is a daemon API value.
 type RosterNode struct {
 	Generation        int               `json:"generation"`
@@ -384,65 +443,4 @@ type SchedulerPauseHealthPayload struct {
 // SchedulerPauseRequest is a daemon API value.
 type SchedulerPauseRequest struct {
 	Reason string `json:"reason,omitempty"`
-}
-
-// SchedulerResumeRequest is a daemon API value.
-type SchedulerResumeRequest struct {
-	Reason string `json:"reason,omitempty"`
-}
-
-// SchedulerSkipReason is a daemon API value.
-type SchedulerSkipReason string
-
-// SchedulerStatusPayload is a daemon API value.
-type SchedulerStatusPayload struct {
-	Counters               *SchedulerCountersPayload `json:"counters,omitzero"`
-	Paused                 bool                      `json:"paused"`
-	PausedBy               string                    `json:"paused_by,omitempty"`
-	PausedAt               *time.Time                `json:"paused_at,omitempty"`
-	PausedReason           string                    `json:"paused_reason,omitempty"`
-	ActiveClaimCount       int                       `json:"active_claim_count"`
-	QueuedRunCount         int                       `json:"queued_run_count"`
-	NeedsAttentionRunCount int                       `json:"needs_attention_run_count"`
-	AsOf                   time.Time                 `json:"as_of"`
-}
-
-// SchedulerStatusResponse is a daemon API value.
-type SchedulerStatusResponse struct {
-	Scheduler SchedulerStatusPayload `json:"scheduler"`
-}
-
-// SchemaStreamStatus is a daemon API value.
-type SchemaStreamStatus struct {
-	Stream       string `json:"stream"`
-	Version      int64  `json:"version"`
-	AppliedCount int    `json:"applied_count"`
-	SumDigest    string `json:"sum_digest"`
-}
-
-// Scope is a daemon API value.
-type Scope string
-
-// SearchMatch is a daemon API value.
-type SearchMatch struct {
-	Origin    *OutlineOrigin  `json:"origin,omitempty"`
-	Sequence  int64           `json:"sequence"`
-	TurnID    string          `json:"turn_id"`
-	Role      string          `json:"role"`
-	Snippet   string          `json:"snippet"`
-	PartIndex *int            `json:"part_index,omitzero"`
-	Field     string          `json:"field,omitempty"`
-	Segments  []SearchSegment `json:"segments,omitempty"`
-}
-
-// SearchResult is a daemon API value.
-type SearchResult struct {
-	Matches   []SearchMatch `json:"matches"`
-	Truncated bool          `json:"truncated"`
-}
-
-// SearchSegment is a daemon API value.
-type SearchSegment struct {
-	Text string `json:"text"`
-	Hit  bool   `json:"hit,omitzero"`
 }

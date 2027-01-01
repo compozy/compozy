@@ -5,6 +5,7 @@ var nativeEntries = map[string]Entry{
 	"compozy__account_device_rename":             nativeEntry("Renaming", " ", false, "🖥️", "auto"),
 	"compozy__account_status":                    nativeEntry("Reading", " ", false, "🖥️", "auto"),
 	"compozy__agent_activity":                    nativeEntry("Reading", " ", false, "🤖", "auto"),
+	"compozy__agent_deliveries":                  nativeEntry("Reading", " ", false, "🤖", "auto"),
 	"compozy__agent_draft_instructions":          nativeEntry("Drafting", " ", false, "🤖", "auto"),
 	"compozy__agent_instance_archive":            nativeEntry("Archiving", " ", false, "🤖", "auto"),
 	"compozy__agent_instance_unarchive":          nativeEntry("Restoring", " ", false, "🤖", "auto"),

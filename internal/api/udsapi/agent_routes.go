@@ -47,6 +47,7 @@ func registerAgentRoutes(api gin.IRouter, handlers *Handlers) {
 		agents.POST("/:name/heartbeat/wake", handlers.WakeAgentHeartbeat)
 		agents.POST("/activity", handlers.BatchAgentActivity)
 		agents.GET("/:name/activity", handlers.GetAgentActivity)
+		agents.GET("/:name/deliveries", handlers.ListAgentDeliveries)
 		agents.GET("/:name", handlers.GetAgent)
 	}
 }

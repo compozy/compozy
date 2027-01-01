@@ -4,6 +4,67 @@ package client
 
 import "time"
 
+// SchedulerResumeRequest is a daemon API value.
+type SchedulerResumeRequest struct {
+	Reason string `json:"reason,omitempty"`
+}
+
+// SchedulerSkipReason is a daemon API value.
+type SchedulerSkipReason string
+
+// SchedulerStatusPayload is a daemon API value.
+type SchedulerStatusPayload struct {
+	Counters               *SchedulerCountersPayload `json:"counters,omitzero"`
+	Paused                 bool                      `json:"paused"`
+	PausedBy               string                    `json:"paused_by,omitempty"`
+	PausedAt               *time.Time                `json:"paused_at,omitempty"`
+	PausedReason           string                    `json:"paused_reason,omitempty"`
+	ActiveClaimCount       int                       `json:"active_claim_count"`
+	QueuedRunCount         int                       `json:"queued_run_count"`
+	NeedsAttentionRunCount int                       `json:"needs_attention_run_count"`
+	AsOf                   time.Time                 `json:"as_of"`
+}
+
+// SchedulerStatusResponse is a daemon API value.
+type SchedulerStatusResponse struct {
+	Scheduler SchedulerStatusPayload `json:"scheduler"`
+}
+
+// SchemaStreamStatus is a daemon API value.
+type SchemaStreamStatus struct {
+	Stream       string `json:"stream"`
+	Version      int64  `json:"version"`
+	AppliedCount int    `json:"applied_count"`
+	SumDigest    string `json:"sum_digest"`
+}
+
+// Scope is a daemon API value.
+type Scope string
+
+// SearchMatch is a daemon API value.
+type SearchMatch struct {
+	Origin    *OutlineOrigin  `json:"origin,omitempty"`
+	Sequence  int64           `json:"sequence"`
+	TurnID    string          `json:"turn_id"`
+	Role      string          `json:"role"`
+	Snippet   string          `json:"snippet"`
+	PartIndex *int            `json:"part_index,omitzero"`
+	Field     string          `json:"field,omitempty"`
+	Segments  []SearchSegment `json:"segments,omitempty"`
+}
+
+// SearchResult is a daemon API value.
+type SearchResult struct {
+	Matches   []SearchMatch `json:"matches"`
+	Truncated bool          `json:"truncated"`
+}
+
+// SearchSegment is a daemon API value.
+type SearchSegment struct {
+	Text string `json:"text"`
+	Hit  bool   `json:"hit,omitzero"`
+}
+
 // Section is a daemon API value.
 type Section struct {
 	Title string `json:"title,omitempty"`
@@ -380,65 +441,4 @@ type SessionChangesResponse struct {
 	Files       []FileChangePayload        `json:"files"`
 	Truncated   bool                       `json:"truncated"`
 	Revision    string                     `json:"revision"`
-}
-
-// SessionCheckpoint is a daemon API value.
-type SessionCheckpoint struct {
-	MessageID         string    `json:"message_id"`
-	TurnID            string    `json:"turn_id"`
-	CheckpointIndex   int64     `json:"checkpoint_index"`
-	Sequence          int64     `json:"sequence"`
-	CreatedAt         time.Time `json:"created_at"`
-	PromptPreview     string    `json:"prompt_preview"`
-	AttachmentCount   int64     `json:"attachment_count"`
-	FileState         string    `json:"file_state"`
-	UnavailableReason string    `json:"unavailable_reason"`
-	FilesChanged      int64     `json:"files_changed"`
-	Insertions        int64     `json:"insertions"`
-	Deletions         int64     `json:"deletions"`
-	CheckoutRoot      string    `json:"checkout_root,omitempty"`
-	HeadSHA           string    `json:"head_sha,omitempty"`
-}
-
-// SessionCheckpointConflict is a daemon API value.
-type SessionCheckpointConflict struct {
-	SessionID string `json:"session_id"`
-	Title     string `json:"title"`
-	State     string `json:"state"`
-}
-
-// SessionCheckpointsResponse is a daemon API value.
-type SessionCheckpointsResponse struct {
-	SessionID                   string                      `json:"session_id"`
-	TranscriptEpoch             int64                       `json:"transcript_epoch"`
-	Generation                  int64                       `json:"generation"`
-	MaxSequence                 int64                       `json:"max_sequence"`
-	RewindEligible              bool                        `json:"rewind_eligible"`
-	RewindIneligibleReason      string                      `json:"rewind_ineligible_reason"`
-	FileRestoreSupported        bool                        `json:"file_restore_supported"`
-	FileRestoreEligible         bool                        `json:"file_restore_eligible"`
-	FileRestoreIneligibleReason string                      `json:"file_restore_ineligible_reason"`
-	HasHiddenConflicts          bool                        `json:"has_hidden_conflicts"`
-	ConflictingSessions         []SessionCheckpointConflict `json:"conflicting_sessions"`
-	Checkpoints                 []SessionCheckpoint         `json:"checkpoints"`
-	NextCursor                  string                      `json:"next_cursor"`
-}
-
-// SessionChildrenPayload is a daemon API value.
-type SessionChildrenPayload struct {
-	Total    int `json:"total"`
-	NeedsYou int `json:"needs_you"`
-	Working  int `json:"working"`
-	Waiting  int `json:"waiting"`
-	InReview int `json:"in_review"`
-	Done     int `json:"done"`
-}
-
-// SessionCommandInvokeRequest is a daemon API value.
-type SessionCommandInvokeRequest struct {
-	Args                    string `json:"args,omitempty"`
-	AllowUnadvertised       bool   `json:"allow_unadvertised,omitempty"`
-	ExpectedCatalogRevision string `json:"expected_catalog_revision,omitempty"`
-	MessageID               string `json:"message_id,omitempty"`
-	IdempotencyKey          string `json:"idempotency_key,omitempty"`
 }

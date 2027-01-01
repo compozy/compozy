@@ -4,6 +4,7 @@ import (
 	"encoding/json/jsontext"
 	"reflect"
 
+	"github.com/compozy/compozy/internal/agentimport"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/importer"
@@ -155,6 +156,45 @@ var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
 	},
 	reflect.TypeFor[browser.DownloadInfo](): func(schema *openapi3.Schema) {
 		setStringEnum(schema.Properties["state"].Value, browserDownloadStates)
+	},
+	reflect.TypeFor[agentimport.PreviewItem](): func(schema *openapi3.Schema) {
+		setStringEnum(
+			schema.Properties[specKindKey].Value,
+			[]string{
+				agentimport.KindInstructions,
+				agentimport.KindNote,
+				agentimport.KindRoutine,
+				agentimport.KindSkill,
+				agentimport.KindHeartbeat,
+				agentimport.KindExcluded,
+			},
+		)
+		setStringEnum(schema.Properties["reason"].Value, []string{
+			agentimport.ReasonIncluded,
+			agentimport.ReasonSecret,
+			agentimport.ReasonSuspicious,
+			agentimport.ReasonCritical,
+			agentimport.ReasonMemoryLimit,
+			agentimport.ReasonUnsupportedSchedule,
+			agentimport.ReasonScript,
+			agentimport.ReasonChained,
+			agentimport.ReasonBundled,
+			agentimport.ReasonPermissions,
+			agentimport.ReasonChannels,
+			agentimport.ReasonCredentials,
+			agentimport.ReasonHistory,
+			agentimport.ReasonSettings,
+			agentimport.ReasonUnsupported,
+			agentimport.ReasonTooLarge,
+			agentimport.ReasonExisting,
+			agentimport.ReasonScheduleChanged,
+		})
+	},
+	reflect.TypeFor[contract.AgentImportSources](): func(schema *openapi3.Schema) {
+		setStringEnum(schema.Properties["unreadable"].Value.Items.Value, agentImportProducts)
+	},
+	reflect.TypeFor[agentimport.Candidate](): func(schema *openapi3.Schema) {
+		setStringEnum(schema.Properties["product"].Value, agentImportProducts)
 	},
 	reflect.TypeFor[contract.AgentInstanceCheckRequest](): func(schema *openapi3.Schema) {
 		customizeClosedObjectSchema(schema)
@@ -357,3 +397,5 @@ func customizeSchedulerDrainRequestSchema(schema *openapi3.Schema) {
 func customizeReadStatusSchema(schema *openapi3.Schema) {
 	setStringEnum(schema.Properties["read_status"].Value, []string{"ok", "incomplete_read", "skipped", "failed"})
 }
+
+var agentImportProducts = []string{"hermes", "openclaw", "openbot"}

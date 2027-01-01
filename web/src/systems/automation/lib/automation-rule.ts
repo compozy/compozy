@@ -6,7 +6,13 @@ import * as m from "@compozy/i18n/messages/automation";
  * `describeAutomation()` in `automation-sentence.ts`. Pure derivation.
  */
 
-import { getEventDef, type EventIconKey } from "./trigger-catalog";
+import { ruleText } from "./automation-filter-rules";
+import {
+  readyTriggerInterval,
+  readyTriggerOf,
+  triggerEventDef,
+} from "./automation-trigger-templates";
+import type { EventIconKey } from "./trigger-catalog";
 import { parseEventSelection } from "./trigger-event-id";
 import { humanizeFilterKey, triggerFilterEntries } from "./trigger-filter";
 import type { AutomationTrigger } from "../types";
@@ -35,13 +41,14 @@ export interface TriggerIfPathNote {
 export interface TriggerIfDescriptor {
   /** Empty when the trigger has no filter ("Any event of this kind"). */
   clauses: TriggerIfClause[];
+  /** Typed rules as phrases, such as `Labels contains bug`. All of them must match too. */
+  rules: string[];
   note: TriggerIfPathNote | null;
 }
 
 /** Event display label for the subhead pill and the rail Event row. */
 export function triggerEventLabel(trigger: AutomationTrigger, locale = getLocale()): string {
-  const selection = parseEventSelection(trigger.event, locale);
-  return getEventDef(selection.catalogId, locale)?.label ?? trigger.event;
+  return triggerEventDef(trigger, locale)?.label ?? (trigger.template_id || trigger.event);
 }
 
 export function describeTriggerWhen(
@@ -50,8 +57,19 @@ export function describeTriggerWhen(
   locale = getLocale()
 ): TriggerWhenDescriptor {
   const selection = parseEventSelection(trigger.event, locale);
-  const def = getEventDef(selection.catalogId, locale);
-  const icon = def?.icon ?? "extension";
+  const icon = triggerEventDef(trigger, locale)?.icon ?? "extension";
+  const ready = readyTriggerOf(trigger);
+  if (ready) {
+    return {
+      icon,
+      headline:
+        ready === "file.changed"
+          ? m.automation_when_a_file_changes({}, { locale })
+          : m.automation_when_a_new_github_issue_opens({}, { locale }),
+      eventId: trigger.event,
+      sub: readyTriggerInterval(trigger, locale),
+    };
+  }
   const workspaceSub =
     trigger.scope === "workspace"
       ? m
@@ -97,7 +115,7 @@ export function describeTriggerWhen(
       return {
         icon,
         headline: m.automation_extension_event({}, { locale }),
-        eventId: trigger.event,
+        eventId: trigger.template_id || trigger.event,
         sub: m.automation_anywhere_in_compozyos({}, { locale }),
       };
   }
@@ -108,8 +126,9 @@ export function describeTriggerIf(
   locale = getLocale()
 ): TriggerIfDescriptor {
   const entries = triggerFilterEntries(trigger);
+  const rules = (trigger.filter_rules ?? []).map(rule => ruleText(rule, locale));
   if (entries.length === 0) {
-    return { clauses: [], note: null };
+    return { clauses: [], rules, note: null };
   }
   const clauses = entries.map(([key, value], index) => {
     const prose = humanizeFilterKey(key, locale);
@@ -127,7 +146,7 @@ export function describeTriggerIf(
     entries.length === 1
       ? { lead: m.automation_exact_match_on({}, { locale }), paths }
       : { lead: m.automation_and_of({}, { locale }), paths };
-  return { clauses, note };
+  return { clauses, rules, note };
 }
 
 /**

@@ -7,6 +7,85 @@ import (
 	"time"
 )
 
+// HeartbeatRevisionPayload is a daemon API value.
+type HeartbeatRevisionPayload struct {
+	ID             string                     `json:"id"`
+	AgentName      string                     `json:"agent_name"`
+	SourcePath     string                     `json:"source_path"`
+	Operation      HeartbeatRevisionOperation `json:"operation"`
+	PreviousDigest string                     `json:"previous_digest,omitempty"`
+	NewDigest      string                     `json:"new_digest,omitempty"`
+	NewSnapshotID  string                     `json:"new_snapshot_id,omitempty"`
+	Actor          HeartbeatActorPayload      `json:"actor"`
+	CreatedAt      time.Time                  `json:"created_at"`
+}
+
+// HeartbeatRollbackByPathRequest is a daemon API value.
+type HeartbeatRollbackByPathRequest struct {
+	WorkspaceID    string `json:"workspace_id,omitempty"`
+	RevisionID     string `json:"revision_id,omitempty"`
+	TargetDigest   string `json:"target_digest,omitempty"`
+	ExpectedDigest string `json:"expected_digest"`
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
+}
+
+// HeartbeatScriptApprovalPayload is a daemon API value.
+type HeartbeatScriptApprovalPayload struct {
+	Script     string    `json:"script"`
+	SHA256     string    `json:"sha256"`
+	ApprovedAt time.Time `json:"approved_at"`
+}
+
+// HeartbeatScriptApprovalRequest is a daemon API value.
+type HeartbeatScriptApprovalRequest struct {
+	SHA256 string `json:"sha256"`
+}
+
+// HeartbeatSourceCatalogPayload is a daemon API value.
+type HeartbeatSourceCatalogPayload struct {
+	Agent          string                         `json:"agent"`
+	ScriptsEnabled bool                           `json:"scripts_enabled"`
+	Limits         HeartbeatSourceLimitsPayload   `json:"limits"`
+	Kinds          []KindDescriptor               `json:"kinds"`
+	Scripts        []HeartbeatSourceScriptPayload `json:"scripts"`
+}
+
+// HeartbeatSourceLimitsPayload is a daemon API value.
+type HeartbeatSourceLimitsPayload struct {
+	MaxPerAgent int `json:"max_per_agent"`
+	MaxItems    int `json:"max_items"`
+}
+
+// HeartbeatSourceScriptPayload is a daemon API value.
+type HeartbeatSourceScriptPayload struct {
+	LineCount      int        `json:"line_count,omitzero"`
+	LastModified   *time.Time `json:"last_modified,omitempty"`
+	Name           string     `json:"name"`
+	Path           string     `json:"path,omitempty"`
+	Executable     bool       `json:"executable"`
+	SHA256         string     `json:"sha256"`
+	Approved       bool       `json:"approved"`
+	ApprovedSHA256 *string    `json:"approved_sha256"`
+}
+
+// HeartbeatSourceStatus is a daemon API value.
+type HeartbeatSourceStatus struct {
+	Warnings         []string     `json:"warnings,omitempty"`
+	ID               string       `json:"id"`
+	Kind             string       `json:"kind,omitempty"`
+	Script           string       `json:"script,omitempty"`
+	Status           string       `json:"status"`
+	LastPolledAt     string       `json:"last_polled_at,omitempty"`
+	LastSuccessAt    string       `json:"last_success_at,omitempty"`
+	LastItemCount    int64        `json:"last_item_count"`
+	FailureStreak    int64        `json:"failure_streak"`
+	Error            *SourceError `json:"error,omitempty"`
+	NextPollAt       string       `json:"next_poll_at,omitempty"`
+	ScriptSHA256     string       `json:"script_sha256,omitempty"`
+	ScriptPath       string       `json:"script_path,omitempty"`
+	AwaitingApproval bool         `json:"awaiting_approval,omitempty"`
+}
+
 // HeartbeatStatusResponse is a daemon API value.
 type HeartbeatStatusResponse struct {
 	AgentName        string                             `json:"agent_name"`
@@ -364,85 +443,4 @@ type InteractionResolver struct {
 	ComputerName string `json:"computer_name,omitempty"`
 	SessionID    string `json:"session_id,omitempty"`
 	SessionTitle string `json:"session_title,omitempty"`
-}
-
-// Inventory is a daemon API value.
-type Inventory struct {
-	Runtimes    []Snapshot `json:"runtimes"`
-	GeneratedAt time.Time  `json:"generated_at"`
-}
-
-// InvokeStatus is a daemon API value.
-type InvokeStatus string
-
-// Item is a daemon API value.
-type Item struct {
-	Expects            string     `json:"expects"`
-	AnswerMessageID    string     `json:"answer_message_id,omitempty"`
-	AnswerText         string     `json:"answer_text,omitempty"`
-	AnswerAt           *time.Time `json:"answer_at,omitempty"`
-	AnswerVerdict      string     `json:"answer_verdict,omitempty"`
-	ID                 string     `json:"id"`
-	InstanceID         string     `json:"instance_id"`
-	Origin             string     `json:"origin"`
-	Kind               string     `json:"kind"`
-	Owner              string     `json:"owner"`
-	Title              string     `json:"title"`
-	Quote              string     `json:"quote,omitempty"`
-	DueAt              *time.Time `json:"due_at,omitempty"`
-	DueDateOnly        bool       `json:"due_date_only"`
-	Timezone           string     `json:"timezone,omitempty"`
-	Person             string     `json:"person,omitempty"`
-	Subject            string     `json:"subject,omitempty"`
-	SourceTool         string     `json:"source_tool,omitempty"`
-	SourceAccount      string     `json:"source_account,omitempty"`
-	SourceRef          string     `json:"source_ref,omitempty"`
-	SourceSessionID    string     `json:"source_session_id,omitempty"`
-	SourceTurnID       string     `json:"source_turn_id,omitempty"`
-	State              string     `json:"state"`
-	SnoozedUntil       *time.Time `json:"snoozed_until,omitempty"`
-	DeadlineGeneration int64      `json:"deadline_generation"`
-	NudgedGeneration   int64      `json:"nudged_generation"`
-	LastCheckAt        *time.Time `json:"last_check_at,omitempty"`
-	LastCheckError     string     `json:"last_check_error,omitempty"`
-	ClosedReason       string     `json:"closed_reason,omitempty"`
-	ClosedAt           *time.Time `json:"closed_at,omitempty"`
-}
-
-// JobPayload is a daemon API value.
-type JobPayload struct {
-	Precheck            *Precheck                        `json:"precheck,omitempty"`
-	Warning             string                           `json:"warning,omitempty"`
-	AuthoredBy          string                           `json:"authored_by,omitempty"`
-	AuthorLevel         string                           `json:"author_level,omitempty"`
-	TargetInstanceScope string                           `json:"target_instance_scope,omitempty"`
-	ExpiresAt           *time.Time                       `json:"expires_at,omitempty"`
-	DeliveryMode        string                           `json:"delivery_mode,omitempty"`
-	RequiredReads       []RequiredReadSpec               `json:"required_reads,omitempty"`
-	RespectQuietWindow  *bool                            `json:"respect_quiet_window,omitempty"`
-	LastReadStatus      *JobReadStatus                   `json:"last_read_status,omitempty"`
-	ID                  string                           `json:"id"`
-	ProfileID           string                           `json:"profile_id"`
-	ProfileName         string                           `json:"profile_name"`
-	ProfileColor        string                           `json:"profile_color,omitempty"`
-	ProfileIcon         string                           `json:"profile_icon,omitempty"`
-	Scope               ModelScope                       `json:"scope"`
-	Name                string                           `json:"name"`
-	TargetKind          TargetKind                       `json:"target_kind"`
-	AgentName           string                           `json:"agent_name"`
-	WorkspaceID         string                           `json:"workspace_id,omitempty"`
-	Prompt              string                           `json:"prompt"`
-	Schedule            *ScheduleSpec                    `json:"schedule,omitzero"`
-	Task                *JobTaskConfig                   `json:"task,omitzero"`
-	LoopTarget          *LoopTarget                      `json:"loop_target,omitzero"`
-	Enabled             bool                             `json:"enabled"`
-	Retry               RetryConfig                      `json:"retry"`
-	FireLimit           FireLimitConfig                  `json:"fire_limit"`
-	FailureLimit        int                              `json:"failure_limit,omitempty"`
-	Source              JobSource                        `json:"source"`
-	CreatedAt           time.Time                        `json:"created_at"`
-	UpdatedAt           time.Time                        `json:"updated_at"`
-	NextRun             *time.Time                       `json:"next_run,omitempty"`
-	Scheduler           *AutomationSchedulerStatePayload `json:"scheduler,omitzero"`
-	LastRun             *AutomationLastRunPayload        `json:"last_run,omitzero"`
 }

@@ -445,6 +445,17 @@ export type AgentDefinitionShadowPayload = {
   path: string;
 };
 
+export type AgentDeliveriesResponse = {
+  confirmed: number;
+  declared: number;
+  files_since: string;
+  items: Array<Delivery>;
+  labels: DeliveryLabels;
+  limit: number;
+  next_cursor?: string;
+  total: number;
+};
+
 export type AgentDiagnosticPayload = {
   error_kind: string;
   message: string;
@@ -501,6 +512,69 @@ export type AgentIdentityPayload = {
   model?: string;
   provider: string;
   session_id: string;
+};
+
+export type AgentImportConflict = {
+  code: string;
+  error: string;
+  plan?: AgentImportPlan | null;
+};
+
+export type AgentImportItem = {
+  entered: boolean;
+  id: string;
+  kind: "instructions" | "note" | "routine" | "skill" | "heartbeat" | "excluded";
+  reason:
+    | "included"
+    | "secret"
+    | "suspicious"
+    | "critical"
+    | "memory_limit"
+    | "unsupported_schedule"
+    | "script"
+    | "chained"
+    | "bundled"
+    | "permissions"
+    | "channels"
+    | "credentials"
+    | "history"
+    | "settings"
+    | "unsupported"
+    | "too_large"
+    | "existing"
+    | "schedule_changed";
+  rule?: string;
+  schedule?: ScheduleSpec | null;
+  secret_lines: number;
+  selectable: boolean;
+  selected: boolean;
+  text?: string;
+  title: string;
+};
+
+export type AgentImportPlan = {
+  agent: string;
+  digest: string;
+  expires_at: string;
+  id: string;
+  items: Array<AgentImportItem>;
+  secret_lines: number;
+  source: Candidate;
+};
+
+export type AgentImportResult = {
+  agent: string;
+  catalog_pending?: boolean;
+  failed_routines: Array<string>;
+  paused_routines: number;
+  provenance_pending?: boolean;
+  source_may_still_run: boolean;
+};
+
+export type AgentImportSources = {
+  computer: string;
+  sources: Array<Candidate>;
+  unreadable: Array<"hermes" | "openclaw" | "openbot">;
 };
 
 export type AgentInstanceAdoptRequest = {
@@ -1533,6 +1607,11 @@ export type AppTokensResponse = {
   app_tokens: Array<AppTokenPayload>;
 };
 
+export type ApplyAgentImportRequest = {
+  digest: string;
+  selection: Array<string>;
+};
+
 export type Approval = {
   created_at: string;
   decided_at: string | null;
@@ -2041,6 +2120,12 @@ export type CancelComputerMoveResponse = {
 
 export type CancelWorktreeExitActionRequest = {
   op_id: string;
+};
+
+export type Candidate = {
+  id: string;
+  name: string;
+  product: "hermes" | "openclaw" | "openbot";
 };
 
 export type Case = {
@@ -4106,9 +4191,45 @@ export type DeleteSideFamilyResponse = {
   deleted_subagent_ids: Array<string>;
 };
 
+export type Delivery = {
+  file_state?: string;
+  first_at: string;
+  id: string;
+  kind: string;
+  last_at: string;
+  observed_at?: string;
+  pr_state?: string;
+  proof: string;
+  ref: string;
+  session_count: number;
+  sources: Array<DeliverySource>;
+  title: string;
+};
+
 export type DeliveryEvidenceStep = {
   status: string;
   tool: string;
+};
+
+export type DeliveryLabels = {
+  declared: string;
+  proven: string;
+  unavailable: string;
+};
+
+export type DeliverySource = {
+  agent: string;
+  at: string;
+  forge_account?: string;
+  profile_id: string;
+  proof: string;
+  session_deleted: boolean;
+  session_id?: string;
+  session_title: string;
+  title: string;
+  turn_id?: string;
+  workspace_id: string;
+  workspace_name: string;
 };
 
 export type DesktopProcessSample = {
@@ -5105,6 +5226,7 @@ export type FirstTaskOption = {
   goal_title: string;
   id: string;
   input: string;
+  notice?: string;
   preview_id: string;
   reads: Array<string>;
   title: string;
@@ -9898,6 +10020,11 @@ export type Pick = {
 
 export type PickFilesEffect = {
   directories?: boolean;
+};
+
+export type PlanAgentImportRequest = {
+  name?: string;
+  source_id: string;
 };
 
 export type Precheck = {
@@ -20254,6 +20381,157 @@ export type RevokeAccountTokenResponses = {
 export type RevokeAccountTokenResponse =
   RevokeAccountTokenResponses[keyof RevokeAccountTokenResponses];
 
+export type PlanAgentImportData = {
+  /**
+   * JSON request body
+   */
+  body: PlanAgentImportRequest;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-imports/plans";
+};
+
+export type PlanAgentImportErrors = {
+  /**
+   * Invalid import selection
+   */
+  400: ErrorPayload;
+  /**
+   * Only a person can import agents
+   */
+  403: ErrorPayload;
+  /**
+   * Unknown source or expired plan
+   */
+  404: ErrorPayload;
+  /**
+   * Agent name in use or source changed
+   */
+  409: AgentImportConflict;
+  /**
+   * Agent import unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type PlanAgentImportError = PlanAgentImportErrors[keyof PlanAgentImportErrors];
+
+export type PlanAgentImportResponses = {
+  /**
+   * OK
+   */
+  200: AgentImportPlan;
+};
+
+export type PlanAgentImportResponse = PlanAgentImportResponses[keyof PlanAgentImportResponses];
+
+export type ApplyAgentImportData = {
+  /**
+   * JSON request body
+   */
+  body: ApplyAgentImportRequest;
+  path: {
+    /**
+     * Agent import plan ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-imports/plans/{id}/apply";
+};
+
+export type ApplyAgentImportErrors = {
+  /**
+   * Invalid import selection
+   */
+  400: ErrorPayload;
+  /**
+   * Only a person can import agents
+   */
+  403: ErrorPayload;
+  /**
+   * Unknown source or expired plan
+   */
+  404: ErrorPayload;
+  /**
+   * Agent name in use or source changed
+   */
+  409: AgentImportConflict;
+  /**
+   * Agent import unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ApplyAgentImportError = ApplyAgentImportErrors[keyof ApplyAgentImportErrors];
+
+export type ApplyAgentImportResponses = {
+  /**
+   * OK
+   */
+  200: AgentImportResult;
+};
+
+export type ApplyAgentImportResponse = ApplyAgentImportResponses[keyof ApplyAgentImportResponses];
+
+export type ListAgentImportSourcesData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-imports/sources";
+};
+
+export type ListAgentImportSourcesErrors = {
+  /**
+   * Invalid import selection
+   */
+  400: ErrorPayload;
+  /**
+   * Only a person can import agents
+   */
+  403: ErrorPayload;
+  /**
+   * Unknown source or expired plan
+   */
+  404: ErrorPayload;
+  /**
+   * Agent name in use or source changed
+   */
+  409: AgentImportConflict;
+  /**
+   * Agent import unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListAgentImportSourcesError =
+  ListAgentImportSourcesErrors[keyof ListAgentImportSourcesErrors];
+
+export type ListAgentImportSourcesResponses = {
+  /**
+   * OK
+   */
+  200: AgentImportSources;
+};
+
+export type ListAgentImportSourcesResponse =
+  ListAgentImportSourcesResponses[keyof ListAgentImportSourcesResponses];
+
 export type ListAgentInstancesData = {
   body?: never;
   path?: never;
@@ -24241,6 +24519,102 @@ export type GetAgentActivityResponses = {
 };
 
 export type GetAgentActivityResponse = GetAgentActivityResponses[keyof GetAgentActivityResponses];
+
+export type ListAgentDeliveriesData = {
+  body?: never;
+  path: {
+    /**
+     * Agent name
+     */
+    name: string;
+  };
+  query?: {
+    /**
+     * Project ID or name
+     */
+    workspace?: string;
+    /**
+     * Catalog language (en or pt-BR)
+     */
+    locale?: string;
+    /**
+     * File type or pull_request
+     */
+    kind?: string;
+    /**
+     * proven or declared
+     */
+    proof?: string;
+    /**
+     * Start time in RFC 3339, 7d, 30d or all
+     */
+    since?: string;
+    /**
+     * Exclusive end time in RFC 3339
+     */
+    until?: string;
+    /**
+     * Cursor from the previous page
+     */
+    cursor?: string;
+    /**
+     * Number of deliveries per page (1 to 100, default 50)
+     */
+    limit?: number;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agents/{name}/deliveries";
+};
+
+export type ListAgentDeliveriesErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type ListAgentDeliveriesError = ListAgentDeliveriesErrors[keyof ListAgentDeliveriesErrors];
+
+export type ListAgentDeliveriesResponses = {
+  /**
+   * Agent deliveries
+   */
+  200: AgentDeliveriesResponse;
+};
+
+export type ListAgentDeliveriesResponse =
+  ListAgentDeliveriesResponses[keyof ListAgentDeliveriesResponses];
 
 export type DuplicateAgentData = {
   /**

@@ -18,8 +18,10 @@ import {
   SearchInput,
 } from "@compozy/ui";
 
-import { useDraftCopy, type DraftLocale } from "../always-on-parity-shared/locale";
-import { AppGlyph, appName, APPS, type Holder, type InstalledApp } from "./apps";
+import { useDraftCopy } from "../always-on-parity-shared/hooks/use-draft-copy";
+import type { DraftLocale } from "../always-on-parity-shared/locale";
+import { AppGlyph } from "./app-glyph";
+import { appName, APPS, type Holder, type InstalledApp } from "./apps";
 import { DESKTOP_APPS_COPY, type Access } from "./copy";
 import { AccessPicker } from "./holders";
 
@@ -144,7 +146,7 @@ export function AddAppDialog({
             {t.dialogHint}
           </p>
           <Button
-            className="max-[760px]:min-h-(--height-button-cta-lg) max-[760px]:w-full"
+            className="max-[760px]:min-h-button-cta-lg max-[760px]:w-full"
             onClick={onClose}
             type="button"
             variant="primary"

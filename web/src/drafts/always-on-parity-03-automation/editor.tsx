@@ -44,13 +44,16 @@ import {
   type AutomationSentence,
 } from "@/systems/automation/lib/automation-sentence";
 
-import { useDraftCopy } from "../always-on-parity-shared/locale";
+import { useDraftCopy } from "../always-on-parity-shared/hooks/use-draft-copy";
 import { PROJECT } from "../always-on-parity-shared/world";
-import { CheckFirstSection, type CheckResult } from "./check-first";
+import { CheckFirstSection } from "./check-first";
 import { AUTOMATION_COPY, type CheckKind } from "./copy";
 import { TEMPLATES, type TemplateId } from "./filter-rules";
 import { FilterSection } from "./filter-section";
-import { BLOCKED, THEN_RUN_ACTION, ThenRun, type ThenRunState } from "./then-run";
+import type { CheckResult } from "./hooks/use-check-first-section";
+import { ThenRun } from "./then-run";
+import { BLOCKED, THEN_RUN_ACTION, type ThenRunState } from "./then-run-state";
+import { triggerSentence } from "./trigger-sentence";
 import { TriggerStart } from "./trigger-start";
 import { useDraftForm } from "./use-draft-form";
 import { CONTEXT, lateOrdersJob, templateTrigger } from "./world";
@@ -247,7 +250,7 @@ export function JobEditor({
       onlyReports={action === BLOCKED}
       sentence={sentence}
     >
-      <StartsSection draft={draft} form={form} mode="edit" number={2} />
+      <StartsSection draft={draft} form={form} mode="edit" number={2} readyTriggers />
       <CheckFirstSection initialKind={check} initialResult={result} scriptChanged={scriptChanged} />
       <AutomationFormSection
         description={m.automation_the_agent_and_the_kind_of_target_stay({}, { locale })}
@@ -372,19 +375,4 @@ export function TriggerEditor({
       />
     </Editor>
   );
-}
-
-export function triggerSentence(
-  t: (typeof AUTOMATION_COPY)["en"],
-  template: TemplateId,
-  agent: string
-): AutomationSentence {
-  return [
-    { text: template === "file" ? t.whenFile : t.whenIssue, emphasis: true },
-    { text: t.ask, emphasis: false },
-    { text: agent, emphasis: true },
-    { text: t.inProject, emphasis: false },
-    { text: PROJECT, emphasis: true },
-    { text: ".", emphasis: false },
-  ];
 }

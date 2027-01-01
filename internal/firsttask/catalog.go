@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -33,6 +34,7 @@ type Option struct {
 	Title     string   `json:"title"`
 	Input     string   `json:"input"`
 	Reads     []string `json:"reads"`
+	Notice    string   `json:"notice,omitempty"`
 	PreviewID string   `json:"preview_id"`
 }
 
@@ -54,7 +56,7 @@ var entries = []entry{
 		"Explain the project, its main parts and how they work together."},
 	{"project-next-steps", goalProject, "Next steps", "Próximos passos",
 		"Recommend the next steps for this project. Cite evidence for each step."},
-	{"project-open-notes", goalProject, "Open notes in the code", "Notas pendentes no código",
+	{notesTask, goalProject, "Open notes in the code", "Notas pendentes no código",
 		"List open notes, TODOs and FIXMEs. Include their file paths."},
 	{"text-to-plan", goalWork, "Turn text into a plan", "Transformar texto em plano",
 		"Organize the text into a plan with priorities and next actions."},
@@ -103,7 +105,8 @@ func (e entry) task(scope *Scope, paths []string, locale string) Option {
 }
 
 func Preview(ctx context.Context, scope *Scope, locale string) Catalog {
-	paths := trackedPaths(ctx, scope.Root)
+	tracked := trackedPaths(ctx, scope.Root)
+	paths := samplePaths(ctx, scope.Root, tracked)
 	catalog := Catalog{Workspace: scope.Workspace, Provider: scope.Agent.Provider, Model: scope.Agent.Model,
 		FileBytes: acp.FirstTaskFileLimit, CreditNotice: localized(locale,
 			"This run uses your provider credits. It cannot change your files.",
@@ -112,7 +115,15 @@ func Preview(ctx context.Context, scope *Scope, locale string) Catalog {
 		if e.goal == goalProject && len(paths) == 0 {
 			continue
 		}
-		catalog.Tasks = append(catalog.Tasks, e.task(scope, paths, locale))
+		task := e.task(scope, paths, locale)
+		if e.id == notesTask {
+			var err error
+			task, _, err = e.notes(ctx, scope, tracked, locale, &acp.FirstTaskScope{})
+			if err != nil {
+				task.PreviewID = ""
+			}
+		}
+		catalog.Tasks = append(catalog.Tasks, task)
 	}
 	return catalog
 }
@@ -139,14 +150,17 @@ func trackedPaths(ctx context.Context, root string) []string {
 	if err != nil {
 		return nil
 	}
-	data, _, err := git.Run(ctx, root, args...)
+	var output bytes.Buffer
+	_, _, err = git.RunStreaming(ctx, root, func(chunk worktree.GitOutput) {
+		if chunk.Stream == worktree.GitOutputStdout {
+			output.Write(chunk.Chunk)
+		}
+	}, args...)
 	if err != nil {
 		return nil
 	}
-	// The runner caps stdout. Discard any incomplete final record.
-	data = data[:bytes.LastIndexByte(data, 0)+1]
 	var paths []string
-	for record := range strings.SplitSeq(string(data), "\x00") {
+	for record := range strings.SplitSeq(output.String(), "\x00") {
 		meta, path, ok := strings.Cut(record, "\t")
 		if !ok || !strings.HasPrefix(meta, "100") || !strings.HasSuffix(meta, " 0") || !eligiblePath(path) {
 			continue
@@ -154,7 +168,10 @@ func trackedPaths(ctx context.Context, root string) []string {
 		paths = append(paths, path)
 	}
 	slices.SortStableFunc(paths, func(a, b string) int { return priority(a) - priority(b) })
-	// Check regular files without consuming any content before confirmation.
+	return paths
+}
+
+func samplePaths(ctx context.Context, root string, paths []string) []string {
 	var eligible []string
 	for _, path := range paths[:min(len(paths), 96)] {
 		if ctx.Err() != nil {
@@ -168,7 +185,7 @@ func trackedPaths(ctx context.Context, root string) []string {
 			continue
 		}
 		eligible = append(eligible, path)
-		if len(eligible) == 24 {
+		if len(eligible) == maxProjectFiles {
 			break
 		}
 	}
@@ -198,12 +215,70 @@ func priority(path string) int {
 	return 1 + strings.Count(path, "/")
 }
 
-func (e entry) input(ctx context.Context, scope *Scope, req *StartRequest, reads *acp.FirstTaskScope) (string, error) {
+const (
+	notesTask       = "project-open-notes"
+	maxProjectFiles = 24
+)
+
+func (e entry) notes(
+	ctx context.Context,
+	scope *Scope,
+	tracked []string,
+	locale string,
+	reads *acp.FirstTaskScope,
+) (Option, map[string]string, error) {
+	reads.Root = scope.Root
+	files, count, err := reads.CaptureNotes(ctx, tracked, maxProjectFiles)
+	t := e.task(scope, reads.Paths, locale)
+	switch {
+	case err != nil:
+		t.Notice = localized(locale, "The search did not finish.", "A busca não terminou.")
+		return t, nil, ErrPreview
+	case count == 0:
+		t.Notice = localized(
+			locale,
+			"No eligible file contains TODO or FIXME.",
+			"Nenhum arquivo elegível contém TODO ou FIXME.",
+		)
+		return t, nil, ErrInvalid
+	case count > maxProjectFiles:
+		t.Notice = fmt.Sprintf(localized(locale, "The task includes %d of %d files with notes.",
+			"A tarefa inclui %d de %d arquivos com notas."), maxProjectFiles, count)
+	}
+	digest := sha256.New()
+	fmt.Fprintf(digest, "%s:%d", t.PreviewID, count)
+	for _, path := range reads.Paths {
+		fmt.Fprintf(digest, "\x00%s", files[path])
+	}
+	t.PreviewID = hex.EncodeToString(digest.Sum(nil))
+	return t, files, nil
+}
+
+func (e entry) input(
+	ctx context.Context,
+	scope *Scope,
+	req *StartRequest,
+	reads *acp.FirstTaskScope,
+	notice *string,
+) (string, error) {
 	var paths []string
 	if e.goal == goalProject {
 		paths = trackedPaths(ctx, scope.Root)
+		if e.id != notesTask {
+			paths = samplePaths(ctx, scope.Root, paths)
+		}
 	}
 	t := e.task(scope, paths, req.Locale)
+	var notes map[string]string
+	if e.id == notesTask {
+		var err error
+		t, notes, err = e.notes(ctx, scope, paths, req.Locale, reads)
+		if err != nil {
+			return "", err
+		}
+		paths = t.Reads
+		*notice = t.Notice
+	}
 	if t.PreviewID != req.PreviewID || req.Provider != scope.Agent.Provider || req.Model != scope.Agent.Model {
 		return "", ErrPreview
 	}
@@ -215,12 +290,18 @@ func (e entry) input(ctx context.Context, scope *Scope, req *StartRequest, reads
 		if len(paths) == 0 || req.Input != "" {
 			return "", ErrInvalid
 		}
-		*reads = acp.FirstTaskScope{Root: scope.Root, Paths: paths}
-		files, err := reads.Capture()
-		if err != nil {
-			return "", errors.Join(ErrPreview, err)
+		if e.id == notesTask {
+			input.Files = notes
+			e.prompt += " Cite line numbers. The excerpts can omit notes."
+		} else {
+			e.prompt += " You have only the beginnings of selected files. Do not claim a complete review."
+			*reads = acp.FirstTaskScope{Root: scope.Root, Paths: paths}
+			files, err := reads.Capture()
+			if err != nil {
+				return "", errors.Join(ErrPreview, err)
+			}
+			input.Files = files
 		}
-		input.Files = files
 	} else if strings.TrimSpace(req.Input) == "" || utf8.RuneCountInString(req.Input) > 20000 {
 		return "", ErrInvalid
 	}

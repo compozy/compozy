@@ -87,6 +87,18 @@ type AgentDefinitionShadowPayload struct {
 	Path  string `json:"path"`
 }
 
+// AgentDeliveriesResponse is a daemon API value.
+type AgentDeliveriesResponse struct {
+	Labels     DeliveryLabels `json:"labels"`
+	Items      []Delivery     `json:"items"`
+	Total      int            `json:"total"`
+	Confirmed  int            `json:"confirmed"`
+	Declared   int            `json:"declared"`
+	FilesSince string         `json:"files_since"`
+	Limit      int            `json:"limit"`
+	NextCursor string         `json:"next_cursor,omitempty"`
+}
+
 // AgentDiagnosticPayload is a daemon API value.
 type AgentDiagnosticPayload struct {
 	Path      string `json:"path"`
@@ -145,6 +157,49 @@ type AgentIdentityPayload struct {
 	AgentName string `json:"agent_name"`
 	Provider  string `json:"provider"`
 	Model     string `json:"model,omitempty"`
+}
+
+// AgentImportItem is a daemon API value.
+type AgentImportItem struct {
+	ID          string        `json:"id"`
+	Kind        string        `json:"kind"`
+	Title       string        `json:"title"`
+	Entered     bool          `json:"entered"`
+	Selected    bool          `json:"selected"`
+	Selectable  bool          `json:"selectable"`
+	Reason      string        `json:"reason"`
+	SecretLines int           `json:"secret_lines"`
+	Text        string        `json:"text,omitempty"`
+	Rule        string        `json:"rule,omitempty"`
+	Schedule    *ScheduleSpec `json:"schedule,omitempty"`
+}
+
+// AgentImportPlan is a daemon API value.
+type AgentImportPlan struct {
+	ID          string            `json:"id"`
+	Digest      string            `json:"digest"`
+	Agent       string            `json:"agent"`
+	Source      Candidate         `json:"source"`
+	Items       []AgentImportItem `json:"items"`
+	SecretLines int               `json:"secret_lines"`
+	ExpiresAt   time.Time         `json:"expires_at"`
+}
+
+// AgentImportResult is a daemon API value.
+type AgentImportResult struct {
+	CatalogPending    bool     `json:"catalog_pending,omitzero"`
+	ProvenancePending bool     `json:"provenance_pending,omitzero"`
+	Agent             string   `json:"agent"`
+	PausedRoutines    int      `json:"paused_routines"`
+	FailedRoutines    []string `json:"failed_routines"`
+	SourceMayStillRun bool     `json:"source_may_still_run"`
+}
+
+// AgentImportSources is a daemon API value.
+type AgentImportSources struct {
+	Unreadable []string    `json:"unreadable"`
+	Computer   string      `json:"computer"`
+	Sources    []Candidate `json:"sources"`
 }
 
 // AgentInstanceAdoptRequest is a daemon API value.
@@ -380,47 +435,4 @@ type AgentInstancePickRequest struct {
 // AgentInstancePickResponse is a daemon API value.
 type AgentInstancePickResponse struct {
 	Pick Pick `json:"pick"`
-}
-
-// AgentInstanceProposal is a daemon API value.
-type AgentInstanceProposal struct {
-	Kind             string                        `json:"kind,omitempty"`
-	Fact             string                        `json:"fact,omitempty"`
-	ActionText       string                        `json:"action_text,omitempty"`
-	NextStep         string                        `json:"next_step,omitempty"`
-	Confidence       string                        `json:"confidence,omitempty"`
-	HeldUntil        *time.Time                    `json:"held_until,omitempty"`
-	GroupKey         string                        `json:"group_key,omitempty"`
-	Action           *AgentInstanceProposalAction  `json:"action,omitempty"`
-	AutoAcceptStatus AutoAcceptStatus              `json:"auto_accept_status"`
-	Sources          []AgentInstanceProposalSource `json:"sources,omitempty"`
-	Title            string                        `json:"title"`
-	Body             string                        `json:"body"`
-	ItemKeys         []string                      `json:"item_keys"`
-}
-
-// AgentInstanceProposalAction is a daemon API value.
-type AgentInstanceProposalAction struct {
-	ID         string `json:"id"`
-	Title      string `json:"title"`
-	AutoAccept bool   `json:"auto_accept"`
-}
-
-// AgentInstanceProposalKindsResponse is a daemon API value.
-type AgentInstanceProposalKindsResponse struct {
-	RoutineModel *RoutineModel  `json:"routine_model,omitempty"`
-	Kinds        []ProposalKind `json:"kinds"`
-}
-
-// AgentInstanceProposalSource is a daemon API value.
-type AgentInstanceProposalSource struct {
-	SourceID   string `json:"source_id,omitempty"`
-	SourceRef  string `json:"source_ref,omitempty"`
-	ItemKey    string `json:"item_key,omitempty"`
-	URL        string `json:"url,omitempty"`
-	Kind       string `json:"kind"`
-	EventID    string `json:"event_id"`
-	TriggerID  string `json:"trigger_id"`
-	RunID      string `json:"run_id"`
-	ReceivedAt string `json:"received_at"`
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/compozy/compozy/internal/automation"
 	"github.com/compozy/compozy/internal/diagnosticcontract"
+	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/extension/contract"
 	protocol "github.com/compozy/compozy/internal/extensionprotocol"
 	"github.com/compozy/compozy/internal/heartbeat/source"
@@ -84,7 +85,8 @@ func templateFromManifest(m *Manifest, d contract.AutomationTemplateDeclaration)
 // A malformed declaration cannot hide the other templates or prevent extension startup.
 func validateAutomationSources(m *Manifest) {
 	seen := map[string]bool{}
-	m.Resources.TriggerTemplates = slices.DeleteFunc(
+	declared := len(m.Resources.TriggerTemplates)
+	valid := slices.DeleteFunc(
 		m.Resources.TriggerTemplates,
 		func(d contract.AutomationTemplateDeclaration) bool {
 			tpl, err := templateFromManifest(m, d)
@@ -95,7 +97,7 @@ func validateAutomationSources(m *Manifest) {
 				seen[tpl.ID] = true
 				return false
 			}
-			m.IngestDiagnostics = append(m.IngestDiagnostics, diagnosticcontract.DiagnosticItem{
+			m.IngestDiagnostics = append(m.IngestDiagnostics, diagnostics.NewItem(diagnostics.ItemSpec{
 				ID:       fmt.Sprintf("extension:%s:template:%d", m.Name, len(m.IngestDiagnostics)),
 				Code:     diagnosticcontract.CodeExtensionInputInvalid,
 				Severity: diagnosticcontract.SeverityWarn,
@@ -107,10 +109,14 @@ func validateAutomationSources(m *Manifest) {
 					err,
 				),
 				DataFreshness: diagnosticcontract.FreshnessLive,
-			})
+			}))
 			return true
 		},
 	)
+	// Concurrent installations can validate the same manifest. A valid manifest stays unchanged.
+	if len(valid) != declared {
+		m.Resources.TriggerTemplates = valid
+	}
 }
 
 func (m *Manager) AutomationTemplates(

@@ -17,7 +17,7 @@ import {
 
 import { AutomationFormSection } from "@/systems/automation/components/automation-form/automation-form-section";
 
-import { useDraftCopy } from "../always-on-parity-shared/locale";
+import { useDraftCopy } from "../always-on-parity-shared/hooks/use-draft-copy";
 import { AUTOMATION_COPY, type FilterOp } from "./copy";
 import { rowMatches, TEMPLATES, valueLabel, type FilterRow, type TemplateId } from "./filter-rules";
 

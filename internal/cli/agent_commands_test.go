@@ -2536,6 +2536,14 @@ func TestAgentReadCommands(t *testing.T) {
 		{"Should page check-ins", "GET", "/api/agent-instances/ainst-test/check-ins", `{"check_ins":[],"next_cursor":""}`, []string{"agent", "instance", "check-ins", "ainst-test", "--global", "--limit", "10", "-o", "json"}},
 		{"Should read quiet groups as JSON", "GET", "/api/agent-instances/quiet-check-ins", `{"groups":[],"source_failures":[],"agents":[],"history_from":"","recorded_total":0,"called_model_total":0,"unknown_total":0}`, []string{"agent", "instance", "quiet", "--since", "24h", "--until", "1h", "--reason", "nothing_found", "-o", "json"}},
 		{"Should forward check-in evidence filters", "GET", "/api/agent-instances/ainst-test/check-ins", `{"check_ins":[],"next_cursor":""}`, []string{"agent", "instance", "check-ins", "ainst-test", "--global", "--limit", "10", "--quiet-reason", "source_failed", "--evidence", "recorded", "--failed-source", "alarms", "--since", "2026-11-01T00:00:00Z", "--until", "2h", "-o", "json"}},
+		{
+			"Should forward the delivery filters", "GET", "/api/agents/coder/deliveries",
+			`{"labels":{"proven":"Confirmed","declared":"Stated by the agent",` +
+				`"unavailable":"Could not verify the file."},"items":[],"total":0,` +
+				`"confirmed":0,"declared":0,"files_since":"2027-01-01T00:00:00Z","limit":5}`,
+			[]string{"agent", "deliveries", "coder", "--kind", "report", "--proof", "declared", "--since", "7d",
+				"--until", "2027-01-10T00:00:00Z", "--workspace", "demo", "--cursor", "next", "--limit", "5", "-o", "json"},
+		},
 		{"Should read agent activity", "GET", "/api/agents/coder/activity", `{"reports_by_day":[],"cost_by_project":[],"busy_by_hour":[]}`, []string{"agent", "activity", "coder", "--days", "7", "-o", "json"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -2556,6 +2564,16 @@ func TestAgentReadCommands(t *testing.T) {
 				if tc.name == "Should forward check-in evidence filters" &&
 					(r.URL.Query().Get("quiet_reason") != "source_failed" || r.URL.Query().Get("evidence") != "recorded" || r.URL.Query().Get("failed_source") != "alarms") {
 					t.Error("missing evidence filters")
+				}
+				if strings.HasSuffix(tc.path, "/deliveries") {
+					for name, value := range map[string]string{
+						"workspace": "demo", "cursor": "next", "limit": "5", "kind": "report",
+						"proof": "declared", "since": "7d", "until": "2027-01-10T00:00:00Z",
+					} {
+						if r.URL.Query().Get(name) != value {
+							t.Errorf("unexpected %s in %s", name, r.URL.RawQuery)
+						}
+					}
 				}
 				if strings.HasSuffix(tc.path, "activity") && r.URL.Query().Get("days") != "7" {
 					t.Error("missing time window")
@@ -3147,6 +3165,64 @@ func TestAgentReadPreviewLanguage(t *testing.T) {
 			}
 			if text, ok := renderHumanExecutionError(err); !ok || !strings.Contains(text, item.code+": "+item.hint) {
 				t.Fatalf("check guidance = %q", text)
+			}
+		})
+	}
+}
+
+func TestAgentImportCommand(t *testing.T) {
+	t.Parallel()
+	for _, flag := range []string{"--dry-run", "--yes"} {
+		t.Run("Should submit only reviewed defaults with "+flag, func(t *testing.T) {
+			t.Parallel()
+			var applied atomic.Int32
+			client := &daemonClient{
+				target: LocalClientTarget("/tmp/compozy.sock"),
+				httpClient: &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+					res := httptest.NewRecorder()
+					res.Header().Set("Content-Type", "application/json")
+					if profiles, ok := sourceScriptProfileReads[req.URL.Path]; ok {
+						res.Body.WriteString(profiles)
+						return res.Result(), nil
+					}
+					switch req.Method + " " + req.URL.Path {
+					case "GET /api/agent-imports/sources":
+						res.Body.WriteString(`{"unreadable":["openbot"],
+							"sources":[{"id":"a","name":"Review","product":"hermes"}]}`)
+					case "POST /api/agent-imports/plans":
+						var plan contract.PlanAgentImportRequest
+						if err := json.NewDecoder(req.Body).Decode(&plan); err != nil || plan.SourceID != "a" {
+							t.Errorf("plan request = %+v, err = %v", plan, err)
+						}
+						res.Body.WriteString(`{"id":"p","digest":"d","items":[
+							{"id":"safe","kind":"note","selected":true,"entered":true,"reason":"included"},
+							{"id":"other","kind":"skill","selected":false,"reason":"suspicious"}]}`)
+					case "POST /api/agent-imports/plans/p/apply":
+						applied.Add(1)
+						var apply contract.ApplyAgentImportRequest
+						if err := json.NewDecoder(req.Body).Decode(&apply); err != nil || apply.Digest != "d" ||
+							!slices.Equal(apply.Selection, []string{"safe"}) {
+							t.Errorf("apply request = %+v, err = %v", apply, err)
+						}
+						res.Body.WriteString(`{"agent":"review","source_may_still_run":true}`)
+					default:
+						t.Errorf("unexpected request %s %s", req.Method, req.URL.Path)
+						res.WriteHeader(http.StatusNotFound)
+					}
+					return res.Result(), nil
+				})},
+			}
+			deps := newWorkspaceTestDeps(t, client)
+			out, warnings, err := executeRootCommand(t, deps, "agent", "import", "--from", "hermes", flag, "-o", "json")
+			if !strings.Contains(warnings, "Close OpenBot and try again.") {
+				t.Fatalf("missing retry guidance: %s", warnings)
+			}
+			if err != nil || !json.Valid([]byte(out)) {
+				t.Fatalf("output = %q, err = %v", out, err)
+			}
+			if flag == "--dry-run" && (applied.Load() != 0 || !strings.Contains(out, "suspicious")) ||
+				flag == "--yes" && (applied.Load() != 1 || !strings.Contains(out, "source_may_still_run")) {
+				t.Fatalf("apply calls = %d, output = %s", applied.Load(), out)
 			}
 		})
 	}

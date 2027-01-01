@@ -7,6 +7,67 @@ import (
 	"time"
 )
 
+// CreateCredentialRequest is a daemon API value.
+type CreateCredentialRequest struct {
+	Credentials     []CredentialBinding `json:"credentials"`
+	Purpose         string              `json:"purpose"`
+	DurationSeconds int64               `json:"duration_seconds,omitzero"`
+	Command         string              `json:"command,omitempty"`
+	Args            []string            `json:"args,omitempty"`
+	Cwd             string              `json:"cwd,omitempty"`
+	Worktree        string              `json:"worktree,omitempty"`
+	Env             map[string]string   `json:"env,omitempty"`
+	Visible         bool                `json:"visible,omitzero"`
+	TerminalID      string              `json:"terminal_id,omitempty"`
+}
+
+// CreateCredentialResponse is a daemon API value.
+type CreateCredentialResponse struct {
+	Request *CredentialRequest `json:"request,omitzero"`
+	Status  string             `json:"status,omitempty"`
+	Grant   *CredentialGrant   `json:"grant,omitzero"`
+}
+
+// CreateJobRequest is a daemon API value.
+type CreateJobRequest struct {
+	Precheck            *Precheck          `json:"precheck,omitempty"`
+	TargetInstanceScope string             `json:"target_instance_scope,omitempty"`
+	ExpiresAt           *time.Time         `json:"expires_at,omitempty"`
+	DeliveryMode        string             `json:"delivery_mode,omitempty"`
+	RequiredReads       []RequiredReadSpec `json:"required_reads,omitempty"`
+	RespectQuietWindow  *bool              `json:"respect_quiet_window,omitempty"`
+	Scope               ModelScope         `json:"scope"`
+	Name                string             `json:"name"`
+	TargetKind          TargetKind         `json:"target_kind,omitempty"`
+	AgentName           string             `json:"agent_name"`
+	WorkspaceID         string             `json:"workspace_id,omitempty"`
+	Prompt              string             `json:"prompt,omitempty"`
+	Schedule            ScheduleSpec       `json:"schedule"`
+	Task                *JobTaskConfig     `json:"task,omitempty"`
+	LoopTarget          *LoopTarget        `json:"loop_target,omitempty"`
+	Enabled             *bool              `json:"enabled,omitempty"`
+	Retry               *RetryConfig       `json:"retry,omitempty"`
+	FireLimit           *FireLimitConfig   `json:"fire_limit,omitempty"`
+	FailureLimit        *int               `json:"failure_limit,omitempty"`
+}
+
+// CreateLoopRequest is a daemon API value.
+type CreateLoopRequest struct {
+	Definition   *LoopDefinitionDocument `json:"definition,omitzero"`
+	ForkFromName string                  `json:"fork_from_name,omitempty"`
+}
+
+// CreateProfileRequest is a daemon API value.
+type CreateProfileRequest struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// CreateSessionFolderRequest is a daemon API value.
+type CreateSessionFolderRequest struct {
+	Name string `json:"name"`
+}
+
 // CreateSessionRequest is a daemon API value.
 type CreateSessionRequest struct {
 	Computer          string                     `json:"computer,omitempty"`
@@ -386,48 +447,3 @@ type DeleteLoopInputDefaultResponse struct {
 	Scope    LoopInputDefaultsScope `json:"scope"`
 	Deleted  bool                   `json:"deleted"`
 }
-
-// DeleteProfilePlan is a daemon API value.
-type DeleteProfilePlan struct {
-	Revision          string                `json:"revision"`
-	Removed           ProfileRemovalSummary `json:"removed"`
-	SelectionsToSweep int                   `json:"selections_to_sweep"`
-	ApprovalBlockers  []string              `json:"approval_blockers"`
-}
-
-// DeleteProfileResponse is a daemon API value.
-type DeleteProfileResponse struct {
-	Deleted bool                  `json:"deleted"`
-	Removed ProfileRemovalSummary `json:"removed"`
-}
-
-// DeleteResourceRequest is a daemon API value.
-type DeleteResourceRequest struct {
-	ExpectedVersion int64 `json:"expected_version"`
-}
-
-// DeleteSideFamilyResponse is a daemon API value.
-type DeleteSideFamilyResponse struct {
-	DeletedSessionID      string   `json:"deleted_session_id"`
-	DeletedSubagentIDs    []string `json:"deleted_subagent_ids"`
-	DeletedPredecessorIDs []string `json:"deleted_predecessor_ids"`
-}
-
-// DeliveryEvidenceStep is a daemon API value.
-type DeliveryEvidenceStep struct {
-	Tool   string `json:"tool"`
-	Status string `json:"status"`
-}
-
-// DesktopID is a daemon API value.
-type DesktopID string
-
-// DesktopProcessSample is a daemon API value.
-type DesktopProcessSample struct {
-	ProcessType string   `json:"process_type"`
-	CPUPercent  *float64 `json:"cpu_percent"`
-	MemoryBytes *int64   `json:"memory_bytes"`
-}
-
-// DesktopTransition is a daemon API value.
-type DesktopTransition string

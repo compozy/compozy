@@ -17,7 +17,7 @@ import type { ComponentType } from "react";
 
 import { Button, ListingRow, RadioCardGroup, Skeleton } from "@compozy/ui";
 
-import { useDraftCopy } from "../always-on-parity-shared/locale";
+import { useDraftCopy } from "../always-on-parity-shared/hooks/use-draft-copy";
 import { FIRST_RUN_COPY, type FirstTask, type GoalId } from "./copy";
 
 type Glyph = ComponentType<{ className?: string; size?: number }>;

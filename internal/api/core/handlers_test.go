@@ -36,6 +36,7 @@ import (
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/agentmemory"
+	"github.com/compozy/compozy/internal/agentoutput"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/api/testutil"
@@ -11273,6 +11274,71 @@ func (r *firstTaskRunner) RunFirstTask(ctx context.Context, _, _ string, agent *
 // IT-027. The scoped store admits a single provider call and one routine per task.
 func TestFirstTaskHandlers(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preview deep notes and freeze numbered excerpts from only 24 matching files", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		root, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		git := worktree.NewDeferredGitRunner(5 * time.Second)
+		if _, _, err := git.Run(ctx, root, "init"); err != nil {
+			t.Fatal(err)
+		}
+		write := func(name, body string) {
+			t.Helper()
+			path := filepath.Join(root, name)
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		preview := func() firsttask.Option {
+			t.Helper()
+			if _, _, err := git.Run(ctx, root, "add", "--", "."); err != nil {
+				t.Fatal(err)
+			}
+			catalog := firsttask.Preview(ctx, &firsttask.Scope{Root: root}, "en")
+			for _, opt := range catalog.Tasks {
+				if opt.ID == "project-open-notes" {
+					return opt
+				}
+			}
+			t.Fatal("missing notes task")
+			return firsttask.Option{}
+		}
+		for i := range 30 {
+			write(fmt.Sprintf("plain%d.go", i), "package plain")
+		}
+		if task := preview(); task.PreviewID != "" || task.Notice == "" {
+			t.Fatal(task)
+		}
+		// A tracked data dump with an oversized line must not hide the next file.
+		write("dump.txt", strings.Repeat("x", (8<<20)+1))
+		const deep = "a/b/c/d/notes.go"
+		write(deep, strings.Repeat("line\n", 1000)+"// TODO repair\n")
+		one := preview()
+		if !slices.Equal(one.Reads, []string{deep}) || one.PreviewID == "" {
+			t.Fatal(one)
+		}
+		reads := acp.FirstTaskScope{Root: root}
+		files, count, err := reads.CaptureNotes(ctx, one.Reads, 24)
+		if err != nil || count != 1 || !strings.Contains(files[deep], "1001: // TODO repair") {
+			t.Fatal(files, count, err)
+		}
+		write(deep, "// FIXME changed")
+		if text, err := reads.Read(deep); err != nil || text != files[deep] || preview().PreviewID == one.PreviewID {
+			t.Fatal(text, err)
+		}
+		for i := range 24 {
+			write(fmt.Sprintf("note%d.go", i), "// FIXME another")
+		}
+		if task := preview(); len(task.Reads) != 24 || !strings.Contains(task.Notice, "24 of 25") {
+			t.Fatal(task)
+		}
+	})
 	t.Run("Should use the preview model once and open the same routine", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -11412,6 +11478,142 @@ func TestFirstTaskHandlers(t *testing.T) {
 		if a.Suggestion.ID == "" || a.Suggestion.ID != b.Suggestion.ID || !a.Suggestion.PersonOnly ||
 			a.Suggestion.DedupKey != "first-task:v1:text-to-summary" || a.Suggestion.Status != "pending" {
 			t.Fatal(a, b)
+		}
+	})
+}
+
+// IT-030. Reject callers before inspecting local assistant folders.
+func TestAgentImportHandlers(t *testing.T) {
+	t.Parallel()
+	t.Run("Should refuse a session on every import route", func(t *testing.T) {
+		t.Parallel()
+		fixture := newHandlerFixture(
+			t,
+			&testutil.StubSessionManager{},
+			testutil.StubObserver{},
+			testutil.StubWorkspaceService{},
+		)
+		core.RegisterAgentImportRoutes(fixture.Engine.Group("/api"), fixture.Handlers)
+		for _, route := range []string{"GET /sources", "POST /plans", "POST /plans/preview/apply"} {
+			method, path, _ := strings.Cut(route, " ")
+			r := httptest.NewRequestWithContext(t.Context(), method, "/api/agent-imports"+path, nil)
+			r.Header.Set(agentidentity.HeaderShellSession, "S16")
+			rec := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(rec, r)
+			if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "person_only") {
+				t.Fatalf("%s status=%d body=%s", route, rec.Code, rec.Body)
+			}
+		}
+	})
+}
+
+// IT-028. Project and profile restrictions apply before the page and its counts.
+func TestAgentDeliveryHandlers(t *testing.T) {
+	t.Parallel()
+	t.Run("Should omit invisible sources and bind each page to one profile and filter", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, err := globaldb.OpenGlobalDB(ctx, filepath.Join(t.TempDir(), "deliveries.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		const foreign = "ffffffffffffffffffffffffff"
+		if _, err := db.DB().ExecContext(ctx, `INSERT INTO profiles(id,name,color,icon,state,created_at)
+      VALUES (?, 'foreign', '#8E8EB5', 'circle', 'active', '2026-01-01')`, foreign); err != nil {
+			t.Fatal(err)
+		}
+		ws := workspacepkg.Workspace{ID: "visible", Name: "project", RootDir: t.TempDir()}
+		for _, w := range []workspacepkg.Workspace{ws, {ID: "hidden", Name: "private", RootDir: t.TempDir()}} {
+			if err := db.InsertWorkspace(ctx, w); err != nil {
+				t.Fatal(err)
+			}
+		}
+		at := time.Date(2027, 1, 4, 12, 0, 0, 0, time.UTC)
+		for _, s := range []struct {
+			id, profile, project string
+			number               int
+		}{
+			{"first", store.DefaultProfileID, ws.ID, 1}, {"second", store.DefaultProfileID, ws.ID, 2},
+			{"private", store.DefaultProfileID, "hidden", 2}, {"foreign", foreign, ws.ID, 3},
+		} {
+			info := store.SessionInfo{
+				ID:            s.id,
+				Name:          s.id,
+				ProfileID:     s.profile,
+				WorkspaceID:   s.project,
+				AgentName:     "assistant",
+				RuntimeStatus: store.SessionRuntimeUnbound,
+				SessionType:   "user",
+				State:         "stopped",
+				CreatedAt:     at,
+				UpdatedAt:     at,
+			}
+			if err := db.RegisterSession(ctx, &info); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.SaveSessionWorkLink(ctx, store.SessionWorkLink{
+				SessionID:   s.id,
+				WorkspaceID: s.project,
+				Repository:  "github.com/example/repo",
+				Branch:      s.id,
+				PRNumber:    s.number,
+				Provenance:  "user",
+			}, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		fixture := newHandlerFixture(
+			t,
+			&testutil.StubSessionManager{},
+			testutil.StubObserver{},
+			testutil.StubWorkspaceService{
+				ListFn: func(context.Context) ([]workspacepkg.Workspace, error) { return []workspacepkg.Workspace{ws}, nil },
+				ResolveFn: func(context.Context, string) (workspacepkg.ResolvedWorkspace, error) {
+					return workspacepkg.ResolvedWorkspace{Workspace: ws}, nil
+				},
+			},
+		)
+		fixture.Handlers.AgentInstances = &core.AgentInstanceAPI{Store: db.Instances()}
+		fixture.Engine.GET("/api/agents/:name/deliveries", fixture.Handlers.ListAgentDeliveries)
+		const endpoint = "/api/agents/assistant/deliveries?"
+		get := func(query string, status int) agentoutput.Page {
+			t.Helper()
+			rec := performRequest(t, fixture.Engine, "GET", endpoint+query, nil)
+			if rec.Code != status || rec.Body.Len() == 0 || strings.Contains(rec.Body.String(), "private") ||
+				strings.Contains(rec.Body.String(), "foreign") {
+				t.Fatalf("%d %s", rec.Code, rec.Body.String())
+			}
+			var page agentoutput.Page
+			if status == 200 {
+				decodeJSON(t, rec.Body.Bytes(), &page)
+			}
+			return page
+		}
+		page := get("limit=1&locale=pt-BR", 200)
+		if page.Labels.Proven != "Confirmado" || page.Labels.Declared != "Declarado pelo agente" ||
+			page.Labels.Unavailable != "Não foi possível verificar o arquivo." {
+			t.Fatal(page.Labels)
+		}
+		if page.Total != 2 || page.Declared != 2 || len(page.Items) != 1 || page.Items[0].SessionCount != 1 ||
+			page.NextCursor == "" ||
+			page.FilesSince == "" {
+			t.Fatal(page)
+		}
+		cursor := url.QueryEscape(page.NextCursor)
+		next := get("limit=1&cursor="+cursor, 200)
+		if next.Total != 2 || len(next.Items) != 1 || next.Items[0].ID == page.Items[0].ID || next.NextCursor != "" {
+			t.Fatal(next)
+		}
+		get("limit=1&kind=file&cursor="+cursor, 422)
+		get("limit=101", 422)
+		get("all_profiles=true", 400)
+		if got := get("kind=report", 200); got.Total != 0 || len(got.Items) != 0 {
+			t.Fatal(got)
 		}
 	})
 }
