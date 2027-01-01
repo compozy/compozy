@@ -22,7 +22,7 @@ import { applyTheme } from "@/systems/theme/lib/apply-theme";
 import { useMediaQuery } from "./hooks/use-media-query";
 import { useCanvasTheme } from "./use-canvas-theme";
 
-export type DraftApp = "sessions" | "agents" | "dashboard" | "automations";
+export type DraftApp = "sessions" | "agents" | "dashboard" | "automations" | "settings";
 
 const DOCK = [
   { id: "dashboard", name: "Dashboard", icon: "dashboard" },
