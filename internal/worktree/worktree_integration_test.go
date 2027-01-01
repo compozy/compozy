@@ -6366,6 +6366,66 @@ func TestCheckoutBranchInUseIntegration(t *testing.T) {
 		})
 	}
 
+	for _, tc := range []struct {
+		name   string
+		locked bool
+	}{
+		{name: "two remotes claim its upstream"},
+		{name: "Git cannot write its upstream", locked: true},
+	} {
+		t.Run("Should remove the new branch when "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newCleanWorktreeFixture(t)
+			root := f.workspace.Root
+			f.git(root, "config", "branch.autoSetupMerge", "true")
+			f.git(root, "remote", "add", "shared", filepath.Join(t.TempDir(), "shared.git"))
+			f.git(root, "update-ref", "refs/remotes/shared/topic", "main")
+			if tc.locked {
+				writeCloneFixture(t, filepath.Join(root, ".git"), "config.lock", "", 0o600)
+			} else {
+				f.git(root, "remote", "add", "second", filepath.Join(t.TempDir(), "second.git"))
+				f.git(root, "config", "remote.second.fetch", "+refs/heads/*:refs/remotes/shared/*")
+			}
+			_, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+				ProfileID: testWorktreeProfileID, Name: "topic", BaseRef: "shared/topic",
+			})
+			if !errors.Is(err, ErrBaseRefNotFound) {
+				t.Fatalf("upstream error=%v", err)
+			}
+			_, _, err = f.runner.Run(t.Context(), root, "show-ref", "--verify", "--quiet", "refs/heads/topic")
+			if !gitExitedWithCode(err, 1) {
+				t.Fatalf("branch lookup after rollback=%v", err)
+			}
+		})
+	}
+
+	for _, tc := range []struct{ mode, upstream string }{
+		{mode: "true", upstream: "origin/topic"},
+		{mode: "false"},
+	} {
+		t.Run("Should respect branch.autoSetupMerge="+tc.mode+" for a matching remote branch", func(t *testing.T) {
+			t.Parallel()
+			f := newCleanWorktreeFixture(t)
+			root := f.workspace.Root
+			f.git(root, "config", "branch.autoSetupMerge", tc.mode)
+			f.git(root, "remote", "add", "origin", filepath.Join(t.TempDir(), "origin.git"))
+			f.git(root, "update-ref", "refs/remotes/origin/topic", "main")
+			item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+				ProfileID: testWorktreeProfileID, Name: "topic", BaseRef: "origin/topic",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := f.git(item.Path, "branch", "--show-current"); got != "topic" {
+				t.Fatalf("branch=%q", got)
+			}
+			got := f.git(root, "branch", "--list", "--format=%(upstream:short)", "topic")
+			if got != tc.upstream {
+				t.Fatalf("upstream=%q want %q", got, tc.upstream)
+			}
+		})
+	}
+
 	for _, blocked := range []bool{false, true} {
 		name := "when Git refuses the duplicate branch"
 		if blocked {
