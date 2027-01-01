@@ -196,7 +196,9 @@ func (s *Service) staleReason(ctx context.Context, entry store.PushOutboxEntry, 
 			return remoteproto.PushReasonResolved, nil
 		}
 	}
-	newer, err := s.db.NewerPushAlertExists(ctx, entry.DeviceID, entry.GroupKey, entry.Seq)
+	newer, err := s.db.NewerPushAlertExists(
+		ctx, entry.DeviceID, entry.GroupKey, entry.Seq, entry.Kind == remoteproto.PushKindNotice,
+	)
 	if err != nil || !newer {
 		return "", err
 	}

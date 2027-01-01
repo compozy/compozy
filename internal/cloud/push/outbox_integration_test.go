@@ -737,3 +737,84 @@ func TestPushOutbox(t *testing.T) {
 		}
 	})
 }
+
+// IT-025 covers the Cloud half of notice delivery. The daemon decides when to send a summary.
+func TestPushNotices(t *testing.T) {
+	t.Parallel()
+	const (
+		queued   = remoteproto.PushStateQueued
+		dropped  = remoteproto.PushStateDropped
+		accepted = remoteproto.PushStateProviderAccepted
+	)
+	notice := func(name string, seq int64) remoteproto.PushRelayRequest {
+		input := notification(remoteproto.PushKindNotice, name, seq)
+		input.RequestID = ""
+		return input
+	}
+	t.Run("Should require explicit consent at registration and again before delivery", func(t *testing.T) {
+		t.Parallel()
+		f := newOutboxFixture(t)
+		f.relay(t, notice("old", 1), dropped, remoteproto.PushReasonKindDisabled)
+		phone := f.phone
+		phone.input.Prefs = &remoteproto.PushPrefs{NeedsYou: true, Notices: true}
+		f.register(t, phone)
+		waiting := notice("waiting", 2)
+		f.relay(t, waiting, queued, "")
+		phone.input.Prefs.Notices = false
+		f.register(t, phone)
+		f.deliver(t)
+		f.expectOutcome(t, waiting.EventID, dropped, remoteproto.PushReasonKindDisabled)
+		phone.input.Prefs.Notices = true
+		phone.input.Prefs.MutedComputers = []remoteproto.ComputerID{f.computer.ID}
+		f.register(t, phone)
+		f.relay(t, notice("muted", 3), dropped, remoteproto.PushReasonComputerMuted)
+		phone.input.Prefs.MutedComputers = nil
+		f.register(t, phone)
+		f.register(t, f.phone)
+		f.relay(t, notice("downgrade", 4), dropped, remoteproto.PushReasonKindDisabled)
+		f.expectSent(t)
+	})
+
+	t.Run("Should replace only earlier revisions and retain a content-free receipt for 30 days", func(t *testing.T) {
+		t.Parallel()
+		f := newOutboxFixture(t)
+		f.phone.input.Prefs = &remoteproto.PushPrefs{NeedsYou: true, Notices: true}
+		f.register(t, f.phone)
+		request := notification(remoteproto.PushKindNeedsYou, "question", 1)
+		first, next := notice("first", 2), notice("next", 3)
+		f.relay(t, request, queued, "")
+		f.relay(t, first, queued, "")
+		f.relay(t, next, queued, "")
+		f.expectOutcome(t, first.EventID, dropped, remoteproto.PushReasonSuperseded)
+		f.expectOutcome(t, request.EventID, queued, "")
+		f.deliver(t)
+		f.expectOutcome(t, request.EventID, accepted, "")
+		f.expectOutcome(t, next.EventID, accepted, "")
+		if len(f.provider.sent) != 2 || f.provider.sent[0].GroupKey == f.provider.sent[1].GroupKey {
+			t.Fatalf("expected two different collapse groups, got %v", f.provider.events())
+		}
+		f.now = f.now.Add(30*24*time.Hour - time.Minute)
+		if err := f.service.Sweep(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		f.expectOutcome(t, next.EventID, accepted, "")
+		f.relay(t, next, accepted, "")
+		f.deliver(t)
+		if rows := f.count(
+			t,
+			"SELECT count(*) FROM %s.push_outbox WHERE payload IS NOT NULL OR kind <> 'notice'",
+		); rows != 0 {
+			t.Fatalf("unexpected payload or expired request in %d rows", rows)
+		}
+		if len(f.provider.events()) != 2 {
+			t.Fatal("outcome or retry sent another alert")
+		}
+		f.now = f.now.Add(time.Minute)
+		if err := f.service.Sweep(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if rows := f.count(t, "SELECT count(*) FROM %s.push_outbox"); rows != 0 {
+			t.Fatalf("expired receipts = %d", rows)
+		}
+	})
+}

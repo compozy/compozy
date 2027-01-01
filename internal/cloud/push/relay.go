@@ -5,6 +5,8 @@ package push
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"slices"
@@ -37,6 +39,11 @@ func (s *Service) Relay(
 	if !validRelay(input) {
 		s.countRelay("invalid")
 		return remoteproto.PushRelayResult{}, ErrInvalidInput
+	}
+	if input.Kind == remoteproto.PushKindNotice {
+		// Separate provider collapse IDs even if a client sends the session group for a notice.
+		sum := sha256.Sum256([]byte(string(computer.ID) + "\x00" + input.GroupKey))
+		input.GroupKey = "notice:" + hex.EncodeToString(sum[:16])
 	}
 	now := s.config.Now()
 	result := remoteproto.PushRelayResult{Results: make([]remoteproto.PushDeviceResult, 0, len(input.Envelopes))}
@@ -192,7 +199,7 @@ func (r *relayContext) enqueue(ctx context.Context, envelope remoteproto.PushEnv
 	// A retry can carry a newer sequence. It must not supersede its own queued row.
 	if inserted && state == remoteproto.PushStateQueued && alertKind(r.input.Kind) {
 		if _, err := r.q.SupersedePushAlerts(
-			ctx, envelope.DeviceID, r.input.GroupKey, r.input.Seq, r.now,
+			ctx, envelope.DeviceID, r.input.GroupKey, r.input.Seq, r.input.Kind == remoteproto.PushKindNotice, r.now,
 		); err != nil {
 			return "", "", err
 		}
@@ -218,7 +225,9 @@ func (r *relayContext) dropReason(ctx context.Context, id remoteproto.DeviceID) 
 			return remoteproto.PushReasonResolved, err
 		}
 	}
-	newer, err := r.q.NewerPushAlertExists(ctx, id, r.input.GroupKey, r.input.Seq)
+	newer, err := r.q.NewerPushAlertExists(
+		ctx, id, r.input.GroupKey, r.input.Seq, r.input.Kind == remoteproto.PushKindNotice,
+	)
 	if err != nil || newer {
 		return remoteproto.PushReasonSuperseded, err
 	}
@@ -262,7 +271,8 @@ func recipientReason(
 		return remoteproto.PushReasonNotEligible, nil
 	case (kind == remoteproto.PushKindNeedsYou || kind == remoteproto.PushKindResolved ||
 		kind == remoteproto.PushKindReminder) && !device.Prefs.NeedsYou,
-		kind == remoteproto.PushKindFinished && !device.Prefs.Finished:
+		kind == remoteproto.PushKindFinished && !device.Prefs.Finished,
+		kind == remoteproto.PushKindNotice && !device.Prefs.Notices:
 		return remoteproto.PushReasonKindDisabled, nil
 	case slices.Contains(device.Prefs.MutedComputers, computer.ID):
 		return remoteproto.PushReasonComputerMuted, nil
@@ -272,7 +282,7 @@ func recipientReason(
 
 func alertKind(kind string) bool {
 	return kind == remoteproto.PushKindNeedsYou || kind == remoteproto.PushKindFinished ||
-		kind == remoteproto.PushKindReminder
+		kind == remoteproto.PushKindReminder || kind == remoteproto.PushKindNotice
 }
 
 func validRelay(input remoteproto.PushRelayRequest) bool {
@@ -286,7 +296,7 @@ func validRelay(input remoteproto.PushRelayRequest) bool {
 		if input.RequestID == "" {
 			return false
 		}
-	case remoteproto.PushKindReminder:
+	case remoteproto.PushKindReminder, remoteproto.PushKindNotice:
 		if input.RequestID != "" {
 			return false
 		}
