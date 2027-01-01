@@ -104,10 +104,11 @@ func ObservedFailureReport(reads []model.UnsatisfiedRead) (string, *agentinstanc
 	}
 	detail := "The check could not read from " + strings.Join(names, ", ") + "."
 	payload, err := json.Marshal(struct {
+		ReadStatus  string                  `json:"read_status"`
 		Reason      string                  `json:"reason"`
 		Detail      string                  `json:"detail"`
 		Unsatisfied []model.UnsatisfiedRead `json:"unsatisfied_reads"`
-	}{ReasonIncompleteRead, detail, reads})
+	}{ReasonIncompleteRead, ReasonIncompleteRead, detail, reads})
 	if err != nil {
 		return "", nil, err
 	}

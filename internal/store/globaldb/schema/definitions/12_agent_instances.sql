@@ -268,6 +268,7 @@ CREATE TABLE agent_instance_check_tool_calls (
  created_at TEXT NOT NULL,
  updated_at TEXT NOT NULL,
  matched_read_ids TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(matched_read_ids) AND json_type(matched_read_ids) = 'array'),
+ input_digest TEXT NOT NULL DEFAULT '',
  PRIMARY KEY (occurrence_id,seq)
 );
 CREATE INDEX idx_agent_instance_check_tool_calls_history ON agent_instance_check_tool_calls(instance_id,created_at);

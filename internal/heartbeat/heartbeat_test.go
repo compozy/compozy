@@ -2622,14 +2622,31 @@ func TestRequiredReadAudit(t *testing.T) {
 	// UT-003. Older rows have no digest. A later success cannot establish which input it read.
 	for _, tc := range []struct {
 		name, outcome, digest, retryTool, retryDigest, status string
-		preview, scheduled, proposal, declared                bool
+		preview, scheduled, briefing, proposal, declared      bool
 	}{
 		{name: "leave a check without reads quiet"},
-		{name: "report a timeout", outcome: "cancelled", digest: "a", status: ReasonIncompleteRead}, //nolint:misspell // Persisted enum.
-		{name: "resolve a matching retry", outcome: "error", digest: "a", retryTool: call.ToolID, retryDigest: "a", scheduled: true, status: "ok"},
-		{name: "reject another input", outcome: "error", digest: "a", retryTool: call.ToolID, retryDigest: "b", status: ReasonIncompleteRead},
-		{name: "reject another tool", outcome: "error", digest: "a", retryTool: "other", retryDigest: "a", status: ReasonIncompleteRead},
-		{name: "reject missing digests", outcome: "error", retryTool: call.ToolID, status: ReasonIncompleteRead, scheduled: true},
+		{name: "report a timeout", outcome: string(WakeResultCancelled), digest: "a", status: ReasonIncompleteRead},
+		{
+			name:    "resolve a matching retry",
+			outcome: "error", digest: "a", retryTool: call.ToolID, retryDigest: "a", scheduled: true,
+			status: "ok",
+		},
+		{
+			name:    "reject another input",
+			outcome: "error", digest: "a", retryTool: call.ToolID, retryDigest: "b",
+			status: ReasonIncompleteRead,
+		},
+		{
+			name:    "reject another tool",
+			outcome: "error", digest: "a", retryTool: "other", retryDigest: "a",
+			status: ReasonIncompleteRead,
+		},
+		{
+			name:    "reject missing digests",
+			outcome: "error", retryTool: call.ToolID,
+			status: ReasonIncompleteRead, scheduled: true,
+		},
+		{name: "reject a false briefing", outcome: "error", scheduled: true, briefing: true, status: ReasonIncompleteRead},
 		{name: "report an open call", outcome: "running", preview: true, status: ReasonIncompleteRead},
 		{name: "preserve proposals", outcome: "unknown", proposal: true, status: ReasonIncompleteRead},
 		{name: "use declared reads alone", outcome: "error", declared: true, status: "ok"},
@@ -2642,6 +2659,9 @@ func TestRequiredReadAudit(t *testing.T) {
 				target.Scheduled = &ScheduledEvent{}
 			}
 			out := TriageOutcome{Result: "quiet"}
+			if tc.briefing {
+				out, _ = briefingReply(triageQuietReply, CheckDigest{})
+			}
 			if tc.declared {
 				target.RequiredReads = []RequiredReadSpec{rule}
 				out.ReadEvidence = []ReadEvidence{{ReadID: rule.ID, ToolID: call.ToolID, CallSeq: 1, Complete: true}}

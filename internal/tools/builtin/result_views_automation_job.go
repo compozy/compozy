@@ -51,7 +51,8 @@ const automationJobCompactRecordSchema = `{
     "unsatisfied_reads":{"type":"array","items":{
      "type":"object",
      "required":["read_id","reason"],
-     "properties":{"read_id":{"type":"string"},"reason":{"type":"string"}},
+     "properties":{"read_id":{"type":"string"},"reason":{"type":"string"},
+      "observed":{"type":"boolean"},"call_seq":{"type":"integer"}},
      "additionalProperties":false
     }}
    },

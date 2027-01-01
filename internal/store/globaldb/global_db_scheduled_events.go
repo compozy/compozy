@@ -183,7 +183,7 @@ func settleScheduledEvent(ctx context.Context, q *sqlcgen.Queries, req *heartbea
 	req.Scheduled = true
 	req.DeliveryMode = row.DeliveryMode
 	status, code := req.ReadStatus, ""
-	if status == string(heartbeat.WakeResultFailed) {
+	if status == string(heartbeat.WakeResultFailed) || status == heartbeat.ReasonIncompleteRead {
 		code = "tool_error"
 	} else if req.Reason == string(heartbeat.WakeReasonScheduledBriefing) {
 		status = "briefing"
@@ -218,6 +218,9 @@ func settleScheduledEvent(ctx context.Context, q *sqlcgen.Queries, req *heartbea
 			!heartbeat.IsTriageDiagnostic(req.Reason):
 			req.Report = nil
 		}
+	}
+	if err := suppressRepeatedReadFailure(ctx, q, req, row.JobID); err != nil {
+		return err
 	}
 	return writeScheduledStatus(ctx, q, req, row.JobID, row.RunID, status, code)
 }
