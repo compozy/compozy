@@ -102,9 +102,10 @@ export function hostedBrowserPeersOptions(enabled = true) {
  */
 export function computerPlacementOptions(input: ComputerPlacementInput, enabled = true) {
   const request = computerPlacementRequest(input);
+  const profile = input.profile?.trim() ?? "";
   return queryOptions({
-    queryKey: computerRegistryKeys.placement(request, input.profile?.trim() ?? ""),
-    queryFn: ({ signal }) => previewComputerPlacement(request, signal),
+    queryKey: computerRegistryKeys.placement(request, profile),
+    queryFn: ({ signal }) => previewComputerPlacement(request, profile, signal),
     enabled: enabled && request.workspace !== "",
     staleTime: 5_000,
     retry: false,

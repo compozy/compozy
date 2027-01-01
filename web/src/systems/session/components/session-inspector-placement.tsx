@@ -2,7 +2,7 @@ import * as m from "@compozy/i18n/messages/session_inspector";
 import { useLocale } from "@compozy/i18n/react";
 import { PropertyRow } from "@compozy/ui";
 
-import { placementReasonText, type PlacementReason } from "@/systems/computers";
+import { placementReasonText } from "@/systems/computers";
 
 import type { SessionPayload } from "../types";
 
@@ -24,7 +24,7 @@ const SHORT_COMMIT_LENGTH = 7;
 export function SessionInspectorPlacement({
   placement,
 }: {
-  placement: NonNullable<SessionPayload["placement"]> & Pick<PlacementReason, "cause">;
+  placement: NonNullable<SessionPayload["placement"]>;
 }) {
   const locale = useLocale();
 

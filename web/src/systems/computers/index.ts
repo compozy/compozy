@@ -116,10 +116,6 @@ export {
   type ComputerStatusChipProps,
 } from "./components/computer-status-chip";
 export {
-  AutomaticLimitField,
-  type AutomaticLimitFieldProps,
-} from "./components/automatic-limit-field";
-export {
   LoadBalancingSection,
   type LoadBalancingSectionProps,
 } from "./components/load-balancing-section";
@@ -188,7 +184,7 @@ export {
   placementExclusionViews,
   type PlacementCandidateView,
 } from "./lib/placement-candidates";
-export { placementReasonText, type PlacementReason } from "./lib/placement-reason";
+export { placementReasonText } from "./lib/placement-reason";
 export { computerPlacementRequest, type ComputerPlacementInput } from "./lib/placement-input";
 export {
   computerCanOperateSessions,

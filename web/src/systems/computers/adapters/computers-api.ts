@@ -149,9 +149,11 @@ export async function patchLocalComputer(
 
 export async function previewComputerPlacement(
   body: ComputerPlacementRequest,
+  profile: string,
   signal?: AbortSignal
 ): Promise<ComputerPlacementResponse> {
   const { data, error, response } = await apiClient.POST("/api/computers/placement", {
+    params: { query: profile ? { profile } : {} },
     body,
     signal,
   });

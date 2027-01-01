@@ -88,10 +88,7 @@ function checkoutText(cause: string | undefined, locale: Locale): string | null 
 }
 
 /** Says why Auto selects the computer of a preview. */
-export function previewReasonText(
-  placement: ComputerPlacementResponse & Pick<PlacementReason, "cause">,
-  locale: Locale
-): string {
+export function previewReasonText(placement: ComputerPlacementResponse, locale: Locale): string {
   const local = placement.candidates.find(item => item.computer_id === LOCAL_COMPUTER_ID);
   return placementReasonText(
     {

@@ -233,7 +233,11 @@ describe("SessionCreateDialog Auto placement & local execution off (US-014, US-0
       folder_id: "sf-releases",
     };
     await waitFor(() => {
-      expect(previewSpy).toHaveBeenLastCalledWith(placementFields, expect.any(AbortSignal));
+      expect(previewSpy).toHaveBeenLastCalledWith(
+        placementFields,
+        "default",
+        expect.any(AbortSignal)
+      );
       expect(screen.getByTestId("session-create-run-on")).toHaveTextContent("Auto");
       expect(screen.getByTestId("session-create-run-on")).toHaveTextContent("→ studio");
       expect(screen.getByTestId("auto-resolution-reason")).toHaveTextContent(
