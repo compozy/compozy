@@ -10,6 +10,26 @@ import (
 
 const completionWorktreeFlagName = "worktree"
 
+type completionArgSpec struct {
+	kind completionKind
+	file bool
+}
+
+type completionCommandSpec struct {
+	args     []completionArgSpec
+	variadic bool
+	// textFlag names the flag that makes the arguments free text, which has no candidate.
+	textFlag string
+}
+
+func singleArgSpec(kind completionKind) completionCommandSpec {
+	return completionCommandSpec{args: []completionArgSpec{{kind: kind}}}
+}
+
+func variadicArgSpec(kind completionKind) completionCommandSpec {
+	return completionCommandSpec{args: []completionArgSpec{{kind: kind}}, variadic: true}
+}
+
 var completionFlagFamilyTable = map[string]completionKind{
 	workspaceFlagName:           kindWorkspace,
 	automationLoopWorkspaceFlag: kindWorkspace,
