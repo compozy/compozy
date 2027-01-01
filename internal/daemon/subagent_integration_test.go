@@ -5400,14 +5400,14 @@ func TestInstanceNativeCreateJourney(t *testing.T) {
 			if _, err := db.SetSchedulerPaused(t.Context(), "operator", "inspect linked Goal"); err != nil {
 				t.Fatal(err)
 			}
-			result, err := manager.SendPrompt(t.Context(), id, session.SendPromptOpts{
+			chatResult, err := manager.SendPrompt(t.Context(), id, session.SendPromptOpts{
 				Message: "/goal Work elsewhere", AllowCommands: true, MessageID: "chat-goal", IdempotencyKey: "chat-goal",
 				Caller: session.PromptCaller{Kind: "human", ID: "operator", Source: "http"},
 			})
-			if err != nil || result.Goal == nil || result.Goal.Outcome != session.GoalOutcomeStarted || result.Goal.Snapshot == nil {
-				t.Fatalf("main chat Goal = %+v, %v", result.Goal, err)
+			if err != nil || chatResult.Goal == nil || chatResult.Goal.Outcome != session.GoalOutcomeStarted || chatResult.Goal.Snapshot == nil {
+				t.Fatalf("main chat Goal = %+v, %v", chatResult.Goal, err)
 			}
-			snapshot := result.Goal.Snapshot
+			snapshot := chatResult.Goal.Snapshot
 			if snapshot.OriginSessionID == id || snapshot.GoalSessionID != snapshot.OriginSessionID || !snapshot.SharedFolder {
 				t.Fatalf("linked snapshot = %+v", snapshot)
 			}
@@ -5428,7 +5428,7 @@ func TestInstanceNativeCreateJourney(t *testing.T) {
 					t.Fatalf("initial prompt failed: %#v", event)
 				}
 			}
-			// Exercise the live main before the goal request and its approval wake.
+			// Exercise the live main before the replacement and its approval wake.
 			assertInstanceMainGoalTransports(t, d, workspace, info, snapshot)
 			cleared, err := manager.ClearConversation(t.Context(), id)
 			if err != nil {

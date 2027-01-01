@@ -48,15 +48,9 @@ func (s *daemonLoopAPIService) routeInstanceGoal(ctx context.Context, ws, id str
 				if err != nil {
 					return session.GoalDispatchDecision{}, err
 				}
-				if link.State == goalActive || link.State == goalReserved {
-					owner, err := provider.Instances().Get(ctx, link.InstanceID)
-					if err != nil {
-						return session.GoalDispatchDecision{}, err
-					}
-					if owner.WorkspaceID != ws {
-						return session.GoalDispatchDecision{}, session.ErrSessionNotFound
-					}
-					return s.startInstanceGoal(ctx, owner, caller, cmd, runtime, actor, link)
+				if link.ID != "" {
+					// Only the current main can authorize a new run on this link.
+					return goalCommandErrorDecision(session.GoalReasonCallerUnauthorized, nil), nil
 				}
 			}
 		}
@@ -85,10 +79,24 @@ func (s *daemonLoopAPIService) routeInstanceGoal(ctx context.Context, ws, id str
 		}
 		return s.startInstanceGoal(ctx, instance, caller, cmd, runtime, actor, link)
 	}
+	return s.controlInstanceGoal(ctx, instance, link, cmd, runtime, actor)
+}
+
+func (s *daemonLoopAPIService) controlInstanceGoal(ctx context.Context, instance agentinstance.Instance,
+	link globaldb.InstanceGoal, cmd session.GoalCommand, runtime *looppkg.RuntimeSpec, actor actorpkg.Context,
+) (session.GoalDispatchDecision, error) {
+	ws, id := instance.WorkspaceID, instance.MainSessionID
 	if cmd.Verb == session.GoalCommandVerbStatus {
 		return s.statusSessionGoal(ctx, ws, id)
 	}
 	if link.RunID == "" {
+		return goalCommandErrorDecision(session.GoalReasonNotActive, nil), nil
+	}
+	projection, err := s.goalPersistence.GetSessionGoalProjection(ctx, looppkg.WorkspaceID(ws), link.SessionID)
+	if err != nil {
+		return session.GoalDispatchDecision{}, err
+	}
+	if !projection.Found || projection.Cleared || string(projection.RunID) != link.RunID {
 		return goalCommandErrorDecision(session.GoalReasonNotActive, nil), nil
 	}
 	if cmd.Verb == session.GoalCommandVerbResume {
@@ -148,7 +156,12 @@ func (s *daemonLoopAPIService) startInstanceGoal(ctx context.Context, instance a
 		return session.GoalDispatchDecision{}, err
 	}
 	if previous.ID != "" {
-		return s.replayInstanceGoal(ctx, ws, previous, digest)
+		decision, err := s.replayInstanceGoal(ctx, ws, previous, digest)
+		if cmd.Verb == session.GoalCommandVerbReplace && decision.Result != nil &&
+			decision.Result.Outcome == session.GoalOutcomeStarted && cmd.ExpectedRunID != previous.RunID {
+			return goalCommandSuccessDecision(session.GoalOutcomeReplaced, decision.Result.Snapshot, &cmd.ExpectedRunID), nil
+		}
+		return decision, err
 	}
 	if reason, err := s.checkGoalAdmission(ctx, instance); err != nil || reason != "" {
 		return goalCommandErrorDecision(reason, nil), err
@@ -160,7 +173,7 @@ func (s *daemonLoopAPIService) startInstanceGoal(ctx context.Context, instance a
 	}
 	if cmd.Verb == session.GoalCommandVerbReplace {
 		if link.State != goalActive || link.RunID != cmd.ExpectedRunID {
-			return goalCommandErrorDecision(session.GoalReasonReplaceStale, nil), nil
+			return s.instanceGoalConflict(ctx, ws, instance.MainSessionID, session.GoalReasonReplaceStale)
 		}
 		link.RequestKey, link.ObjectiveDigest = key, digest
 		decision, err := s.replaceSessionGoal(ctx, ws, link.SessionID, cmd.ExpectedRunID, objective, runtime, actor, &link)
@@ -170,8 +183,7 @@ func (s *daemonLoopAPIService) startInstanceGoal(ctx context.Context, instance a
 		return decision, err
 	}
 	if link.State == goalReserved || link.State == goalActive {
-		snapshot, err := s.linkedSnapshot(ctx, ws, link, false)
-		return goalCommandErrorDecision(session.GoalReasonReplaceRequired, snapshot), err
+		return s.instanceGoalConflict(ctx, ws, instance.MainSessionID, session.GoalReasonReplaceRequired)
 	}
 	parent, err := s.sessionStatus.Status(ctx, instance.MainSessionID)
 	if err != nil {
@@ -195,8 +207,7 @@ func (s *daemonLoopAPIService) startInstanceGoal(ctx context.Context, instance a
 		if winner.ID != "" {
 			return s.replayInstanceGoal(ctx, ws, winner, digest)
 		}
-		snapshot, readErr := s.GetSessionGoal(ctx, ws, parent.ID)
-		return goalCommandErrorDecision(session.GoalReasonReplaceRequired, snapshot), readErr
+		return s.instanceGoalConflict(ctx, ws, parent.ID, session.GoalReasonReplaceRequired)
 	} else if err != nil {
 		return session.GoalDispatchDecision{}, err
 	}
@@ -230,7 +241,20 @@ func (s *daemonLoopAPIService) replayInstanceGoal(ctx context.Context, ws string
 		return session.GoalDispatchDecision{}, err
 	}
 	if link.State == "failed" && link.RunID == "" {
-		return goalCommandErrorDecision(session.GoalReasonCode(looppkg.ReasonCodeGoalOriginInvalid), snapshot), nil
+		return goalCommandErrorDecision(session.GoalReasonCode(looppkg.ReasonCodeGoalOriginInvalid), nil), nil
 	}
 	return goalCommandSuccessDecision(session.GoalOutcomeStarted, snapshot, nil), nil
+}
+
+func (s *daemonLoopAPIService) instanceGoalConflict(ctx context.Context, ws, mainID string,
+	reason session.GoalReasonCode,
+) (session.GoalDispatchDecision, error) {
+	current, err := s.GetSessionGoal(ctx, ws, mainID)
+	if err != nil {
+		return session.GoalDispatchDecision{}, err
+	}
+	if current == nil {
+		return goalCommandErrorDecision(session.GoalReasonNotActive, nil), nil
+	}
+	return goalCommandErrorDecision(reason, current), nil
 }
