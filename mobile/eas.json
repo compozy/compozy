@@ -60,7 +60,8 @@
                 "ascAppId": "6850792407"
             },
             "android": {
-                "track": "internal"
+                "track": "internal",
+                "changesNotSentForReview": true
             }
         }
     }
