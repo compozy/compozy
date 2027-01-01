@@ -310,6 +310,7 @@ export type AddCredentialApproverRequest = {
 export type AddFollowUpRequest = {
   due_at?: string | null;
   due_date_only?: boolean;
+  expects?: string;
   kind?: string;
   owner?: string;
   person?: string;
@@ -6369,11 +6370,16 @@ export type Inventory = {
 };
 
 export type Item = {
+  answer_at?: string | null;
+  answer_message_id?: string;
+  answer_text?: string;
+  answer_verdict?: string;
   closed_at?: string | null;
   closed_reason?: string;
   deadline_generation: number;
   due_at?: string | null;
   due_date_only: boolean;
+  expects: string;
   id: string;
   instance_id: string;
   kind: string;
@@ -18021,6 +18027,7 @@ export type UpdateFollowUpRequest = {
   due_at?: string | null;
   due_date_only?: boolean;
   evidence?: string;
+  expects?: string;
   snoozed_until?: string | null;
   state?: string;
   timezone?: string;

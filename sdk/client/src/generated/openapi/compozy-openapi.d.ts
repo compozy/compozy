@@ -488,7 +488,7 @@ export interface paths {
     delete?: never;
     options?: never;
     head?: never;
-    /** Reschedule, snooze, complete or dismiss a follow-up */
+    /** Change the expected answer, reschedule, snooze, complete or dismiss a follow-up */
     patch: operations["updateAgentInstanceFollowUp"];
     trace?: never;
   };
@@ -12063,6 +12063,7 @@ export interface components {
       /** Format: date-time */
       due_at?: string | null;
       due_date_only?: boolean;
+      expects?: string;
       kind?: string;
       owner?: string;
       person?: string;
@@ -18078,6 +18079,11 @@ export interface components {
     IssueSeverity: "error" | "warning" | "warn" | "info";
     Item: {
       /** Format: date-time */
+      answer_at?: string | null;
+      answer_message_id?: string;
+      answer_text?: string;
+      answer_verdict?: string;
+      /** Format: date-time */
       closed_at?: string | null;
       closed_reason?: string;
       /** Format: int64 */
@@ -18085,6 +18091,7 @@ export interface components {
       /** Format: date-time */
       due_at?: string | null;
       due_date_only: boolean;
+      expects: string;
       id: string;
       instance_id: string;
       kind: string;
@@ -29884,6 +29891,7 @@ export interface components {
       due_at?: string | null;
       due_date_only?: boolean;
       evidence?: string;
+      expects?: string;
       /** Format: date-time */
       snoozed_until?: string | null;
       state?: string;

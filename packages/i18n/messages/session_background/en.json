@@ -13,6 +13,7 @@
     "session_background_follow_load_error": "I could not load follow-ups.",
     "session_background_follow_save_error": "I could not save the change. Try again.",
     "session_background_follow_unbound": "I cannot check this one",
+    "session_background_follow_approval_unconfirmed": "A message arrived, but it does not confirm the approval.",
     "session_background_follow_unverified": "I could not verify this automatically.",
     "session_background_follow_failed": "I could not read {source}.",
     "session_background_follow_retry_at": "I could not read {source}. I will try again at {time}.",

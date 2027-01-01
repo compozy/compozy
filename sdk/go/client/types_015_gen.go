@@ -159,6 +159,11 @@ type InvokeStatus string
 
 // Item is a daemon API value.
 type Item struct {
+	Expects            string     `json:"expects"`
+	AnswerMessageID    string     `json:"answer_message_id,omitempty"`
+	AnswerText         string     `json:"answer_text,omitempty"`
+	AnswerAt           *time.Time `json:"answer_at,omitempty"`
+	AnswerVerdict      string     `json:"answer_verdict,omitempty"`
 	ID                 string     `json:"id"`
 	InstanceID         string     `json:"instance_id"`
 	Origin             string     `json:"origin"`
@@ -436,11 +441,4 @@ type LoginImportOperation struct {
 	OperationID string              `json:"operation_id"`
 	Result      OperationResult     `json:"result"`
 	Error       *LoginImportFailure `json:"error,omitempty"`
-}
-
-// LoginImportProfile is a daemon API value.
-type LoginImportProfile struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	LastUsed bool   `json:"last_used"`
 }

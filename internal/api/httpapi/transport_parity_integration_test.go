@@ -2263,6 +2263,17 @@ func TestAlwaysOnInstanceTransportParity(t *testing.T) {
 				t.Fatalf("complete: %s", raw)
 			}
 			p.both("GET", path+"?state=done", "", nil, 200, receipt.FollowUp.ID, "Sent receipt 42")
+			raw = p.call(transport, "POST", path, `{"title":"Budget","expects":"approval"}`, agent, 201)
+			var approval compozycontract.FollowUpResponse
+			if err := json.Unmarshal(raw, &approval); err != nil || approval.FollowUp.Expects != "approval" {
+				t.Fatalf("approval: %s %v", raw, err)
+			}
+			target := path + "/" + approval.FollowUp.ID
+			for _, fields := range []string{`{"expects":"reply"}`, `{"expects":"item","clear_due":true}`,
+				`{"state":"done","evidence":"ok"}`} {
+				p.both("PATCH", target, fields, agent, 403, `"code":"follow_up_needs_person"`)
+			}
+			p.both("PATCH", target, `{"expects":"reply"}`, nil, 200, `"expects":"reply"`)
 		}
 	})
 

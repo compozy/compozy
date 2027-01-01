@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// UpdateAgentInstanceFollowUp Reschedule, snooze, complete or dismiss a follow-up
+// UpdateAgentInstanceFollowUp Change the expected answer, reschedule, snooze, complete or dismiss a follow-up
 func (c *Client) UpdateAgentInstanceFollowUp(ctx context.Context, params UpdateAgentInstanceFollowUpParams, body UpdateFollowUpRequest) (*FollowUpResponse, error) {
 	path := "/api/agent-instances/{id}/follow-ups/{follow_up_id}"
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))

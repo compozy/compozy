@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+// LoginImportProfile is a daemon API value.
+type LoginImportProfile struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	LastUsed bool   `json:"last_used"`
+}
+
 // LoginImportProfiles is a daemon API value.
 type LoginImportProfiles struct {
 	SourceProfiles []LoginImportProfile `json:"source_profiles"`
