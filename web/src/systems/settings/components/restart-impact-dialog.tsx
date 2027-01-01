@@ -108,49 +108,69 @@ function RestartImpactPanel({
       </DialogHeader>
       {hasBody || dialog.error ? (
         <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 py-4">
-          {dialog.error ? (
-            <Alert role="alert" variant="destructive">
-              <TriangleAlert aria-hidden="true" />
-              <AlertTitle>
-                {isUpdate
-                  ? m.restart_update_not_started({}, { locale })
-                  : m.restart_restart_not_started({}, { locale })}
-              </AlertTitle>
-              <AlertDescription>{dialog.error}</AlertDescription>
-            </Alert>
-          ) : null}
+          {dialog.error ? <NotStartedAlert isUpdate={isUpdate} message={dialog.error} /> : null}
           {hasBody ? <RestartImpactBody list={list} target={target} /> : null}
         </div>
       ) : null}
-      <DialogFooter variant="ruled">
-        <DialogClose className="sm:me-auto" render={<Button type="button" variant="ghost" />}>
-          {m.restart_cancel({}, { locale })}
-        </DialogClose>
-        <Button
-          data-testid="restart-dialog-now"
-          disabled={dialog.isPending}
-          onClick={dialog.restartNow}
-          type="button"
-          variant={canWait ? "neutral" : "primary"}
-        >
-          {isUpdate ? m.restart_update_now({}, { locale }) : m.restart_restart_now({}, { locale })}
-        </Button>
-        {canWait ? (
-          <Button
-            autoFocus
-            data-testid="restart-dialog-when-idle"
-            disabled={dialog.isPending || dialog.isSupportPending}
-            onClick={dialog.restartWhenIdle}
-            type="button"
-            variant="primary"
-          >
-            {isUpdate
-              ? m.restart_update_when_idle({}, { locale })
-              : m.restart_restart_when_idle({}, { locale })}
-          </Button>
-        ) : null}
-      </DialogFooter>
+      <RestartImpactActions canWait={canWait} dialog={dialog} isUpdate={isUpdate} />
     </>
+  );
+}
+
+function NotStartedAlert({ isUpdate, message }: { isUpdate: boolean; message: string }) {
+  const locale = useLocale();
+  return (
+    <Alert role="alert" variant="destructive">
+      <TriangleAlert aria-hidden="true" />
+      <AlertTitle>
+        {isUpdate
+          ? m.restart_update_not_started({}, { locale })
+          : m.restart_restart_not_started({}, { locale })}
+      </AlertTitle>
+      <AlertDescription>{message}</AlertDescription>
+    </Alert>
+  );
+}
+
+function RestartImpactActions({
+  dialog,
+  canWait,
+  isUpdate,
+}: {
+  dialog: ReturnType<typeof useRestartImpactDialog>;
+  canWait: boolean;
+  isUpdate: boolean;
+}) {
+  const locale = useLocale();
+  return (
+    <DialogFooter variant="ruled">
+      <DialogClose className="sm:me-auto" render={<Button type="button" variant="ghost" />}>
+        {m.restart_cancel({}, { locale })}
+      </DialogClose>
+      <Button
+        data-testid="restart-dialog-now"
+        disabled={dialog.isPending}
+        onClick={dialog.restartNow}
+        type="button"
+        variant={canWait ? "neutral" : "primary"}
+      >
+        {isUpdate ? m.restart_update_now({}, { locale }) : m.restart_restart_now({}, { locale })}
+      </Button>
+      {canWait ? (
+        <Button
+          autoFocus
+          data-testid="restart-dialog-when-idle"
+          disabled={dialog.isPending || dialog.isSupportPending}
+          onClick={dialog.restartWhenIdle}
+          type="button"
+          variant="primary"
+        >
+          {isUpdate
+            ? m.restart_update_when_idle({}, { locale })
+            : m.restart_restart_when_idle({}, { locale })}
+        </Button>
+      ) : null}
+    </DialogFooter>
   );
 }
 

@@ -70,6 +70,8 @@ export function useScheduleRestart(computerId: ComputerId = LOCAL_COMPUTER_ID) {
       }
     },
     onSuccess: schedule => (schedule ? publish(schedule) : undefined),
+    // A refusal can mean that the schedule changed on another device.
+    onError: () => queryClient.invalidateQueries({ queryKey: options.queryKey }),
   });
 }
 
