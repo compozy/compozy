@@ -374,6 +374,32 @@ func (q *Queries) PruneTargetDelegations(ctx context.Context, cutoff string) ([]
 	return items, nil
 }
 
+const updateDelegationReturns = `-- name: UpdateDelegationReturns :execrows
+UPDATE session_subagents SET remote_json = ?1, file_return_json = ?2,
+ updated_at = ?3
+WHERE id = ?4 AND settled_at IS NOT NULL
+`
+
+type UpdateDelegationReturnsParams struct {
+	RemoteJson     string `json:"remote_json"`
+	FileReturnJson string `json:"file_return_json"`
+	UpdatedAt      string `json:"updated_at"`
+	ID             string `json:"id"`
+}
+
+func (q *Queries) UpdateDelegationReturns(ctx context.Context, arg UpdateDelegationReturnsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateDelegationReturns,
+		arg.RemoteJson,
+		arg.FileReturnJson,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const updateSourceDelegation = `-- name: UpdateSourceDelegation :execrows
 UPDATE session_subagent_remotes SET
  attached = ?1,
@@ -394,6 +420,8 @@ UPDATE session_subagent_remotes SET
 WHERE delegation_id = ?16 AND phase = ?17
  AND revision = ?18 AND updated_at = ?19
  AND cancel_requested_at = ?20
+ AND (request_json = '' OR request_json = ?6)
+ AND (attached = 1 OR start_sent_at = ?9)
  AND attempt = ?21 AND attached = ?22
  AND (start_sent_at = '' OR (computer_id = ?2 AND start_sent_at = ?9))
 `
@@ -472,7 +500,10 @@ UPDATE remote_delegations SET
  last_seen_at = ?14,
  source_unlinked_at = ?15,
  updated_at = ?16
-WHERE delegation_id = ?17 AND phase = ?18
+WHERE delegation_id = ?17
+ AND (request_json = '' OR request_json = ?2)
+ AND (prepared_json = '' OR prepared_json = ?8)
+ AND (result_json = '' OR result_json = ?13) AND phase = ?18
  AND revision = ?19 AND updated_at = ?20
  AND cancel_requested_at = ?21
  AND source_computer_id = ?22
@@ -536,16 +567,20 @@ func (q *Queries) UpdateTargetDelegation(ctx context.Context, arg UpdateTargetDe
 
 const writeDelegationRoster = `-- name: WriteDelegationRoster :execrows
 UPDATE session_subagents SET remote_json = ?1, placement_json = ?2,
- status = ?3, work_state = ?4, progress = ?5,
- result = ?6, error = ?7, result_truncated = ?8,
- file_return_json = ?9, delivery = ?10,
- started_at = ?11, settled_at = ?12, updated_at = ?13
-WHERE id = ?14 AND status IN ('queued','running','waiting')
+ child_activity = ?3,
+ pending_task = CASE WHEN ?4 IS NULL THEN pending_task ELSE NULL END,
+ status = ?5, work_state = ?6, progress = ?7,
+ result = ?8, error = ?9, result_truncated = ?10,
+ file_return_json = ?11, delivery = ?12,
+ started_at = ?13, settled_at = ?4, updated_at = ?14
+WHERE id = ?15 AND status IN ('queued','running','waiting')
 `
 
 type WriteDelegationRosterParams struct {
 	RemoteJson      string         `json:"remote_json"`
 	PlacementJson   string         `json:"placement_json"`
+	ChildActivity   string         `json:"child_activity"`
+	SettledAt       sql.NullString `json:"settled_at"`
 	Status          string         `json:"status"`
 	WorkState       string         `json:"work_state"`
 	Progress        string         `json:"progress"`
@@ -555,7 +590,6 @@ type WriteDelegationRosterParams struct {
 	FileReturnJson  string         `json:"file_return_json"`
 	Delivery        string         `json:"delivery"`
 	StartedAt       sql.NullString `json:"started_at"`
-	SettledAt       sql.NullString `json:"settled_at"`
 	UpdatedAt       string         `json:"updated_at"`
 	ID              string         `json:"id"`
 }
@@ -564,6 +598,8 @@ func (q *Queries) WriteDelegationRoster(ctx context.Context, arg WriteDelegation
 	result, err := q.db.ExecContext(ctx, writeDelegationRoster,
 		arg.RemoteJson,
 		arg.PlacementJson,
+		arg.ChildActivity,
+		arg.SettledAt,
 		arg.Status,
 		arg.WorkState,
 		arg.Progress,
@@ -573,7 +609,6 @@ func (q *Queries) WriteDelegationRoster(ctx context.Context, arg WriteDelegation
 		arg.FileReturnJson,
 		arg.Delivery,
 		arg.StartedAt,
-		arg.SettledAt,
 		arg.UpdatedAt,
 		arg.ID,
 	)

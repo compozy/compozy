@@ -13,8 +13,15 @@ SELECT * FROM session_subagent_remotes WHERE phase <> 'closed' ORDER BY computer
 -- name: ListTargetDelegations :many
 SELECT * FROM remote_delegations WHERE phase <> 'closed' ORDER BY source_computer_id, delegation_id;
 
+-- name: UpdateDelegationReturns :execrows
+UPDATE session_subagents SET remote_json = sqlc.arg(remote_json), file_return_json = sqlc.arg(file_return_json),
+ updated_at = sqlc.arg(updated_at)
+WHERE id = sqlc.arg(id) AND settled_at IS NOT NULL;
+
 -- name: WriteDelegationRoster :execrows
 UPDATE session_subagents SET remote_json = sqlc.arg(remote_json), placement_json = sqlc.arg(placement_json),
+ child_activity = sqlc.arg(child_activity),
+ pending_task = CASE WHEN sqlc.narg(settled_at) IS NULL THEN pending_task ELSE NULL END,
  status = sqlc.arg(status), work_state = sqlc.arg(work_state), progress = sqlc.arg(progress),
  result = sqlc.narg(result), error = sqlc.narg(error), result_truncated = sqlc.arg(result_truncated),
  file_return_json = sqlc.arg(file_return_json), delivery = sqlc.arg(delivery),
@@ -52,6 +59,8 @@ UPDATE session_subagent_remotes SET
 WHERE delegation_id = sqlc.arg(delegation_id) AND phase = sqlc.arg(old_phase)
  AND revision = sqlc.arg(old_revision) AND updated_at = sqlc.arg(old_updated_at)
  AND cancel_requested_at = sqlc.arg(old_cancel)
+ AND (request_json = '' OR request_json = sqlc.arg(request_json))
+ AND (attached = 1 OR start_sent_at = sqlc.arg(start_sent_at))
  AND attempt = sqlc.arg(old_attempt) AND attached = sqlc.arg(old_attached)
  AND (start_sent_at = '' OR (computer_id = sqlc.arg(computer_id) AND start_sent_at = sqlc.arg(start_sent_at)));
 
@@ -77,7 +86,10 @@ UPDATE remote_delegations SET
  last_seen_at = sqlc.arg(last_seen_at),
  source_unlinked_at = sqlc.arg(source_unlinked_at),
  updated_at = sqlc.arg(updated_at)
-WHERE delegation_id = sqlc.arg(delegation_id) AND phase = sqlc.arg(old_phase)
+WHERE delegation_id = sqlc.arg(delegation_id)
+ AND (request_json = '' OR request_json = sqlc.arg(request_json))
+ AND (prepared_json = '' OR prepared_json = sqlc.arg(prepared_json))
+ AND (result_json = '' OR result_json = sqlc.arg(result_json)) AND phase = sqlc.arg(old_phase)
  AND revision = sqlc.arg(old_revision) AND updated_at = sqlc.arg(old_updated_at)
  AND cancel_requested_at = sqlc.arg(old_cancel)
  AND source_computer_id = sqlc.arg(source_computer_id);

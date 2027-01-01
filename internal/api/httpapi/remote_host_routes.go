@@ -17,6 +17,10 @@ import (
 	"github.com/compozy/compozy/internal/tools/builtin"
 )
 
+func WithDelegationPeer(peer http.Handler) Option {
+	return func(s *Server) { s.delegationPeer = peer }
+}
+
 func WithRemoteHost(service core.RemoteHostService) Option {
 	return func(server *Server) { server.remote = service }
 }
@@ -53,6 +57,7 @@ func NewRemoteOperatorHandler(browser bool, opts ...Option) http.Handler {
 	server.applyDefaults()
 	server.configureAddress()
 	handlers := newHandlers(server.handlerConfig(nil))
+	handlers.delegationPeer = server.delegationPeer
 	handlers.Browser = server.browser
 	handlers.BrowserLogins = server.browserLogins
 	return newRemoteOperatorRouter(handlers, browser)
@@ -71,6 +76,12 @@ func newRemoteOperatorRouter(handlers *Handlers, browser bool) *gin.Engine {
 		registerOperatorRoutes(operator, handlers)
 		registerSignedOutOperatorRoutes(operator, handlers)
 		if !browser {
+			if handlers.delegationPeer != nil {
+				peer := operator.group("/remote/delegations", remoteproto.ScopeSessions)
+				for _, operation := range []string{"admit", "prepare", "payload", "start", "follow", "cancel"} {
+					peer.POST("/"+operation, RequireScope(remoteproto.ScopeFilesW), gin.WrapH(handlers.delegationPeer))
+				}
+			}
 			operator.group("", remoteproto.ScopeSessions).POST(core.MonitorSessionsPath, handlers.RemoteMonitorSessions)
 			operator.group("", remoteproto.ScopeTerminal).
 				POST(core.MonitorTerminalsPath, handlers.RemoteMonitorTerminals)

@@ -63,6 +63,7 @@ func httpServerOptions(deps *RuntimeDeps) []httpapi.Option {
 		httpapi.WithComputers(deps.Computers),
 		httpapi.WithSessionCreateRegistry(deps.CreateRegistry),
 		httpapi.WithSessionMoveCoordinator(deps.MoveCoordinator),
+		httpapi.WithDelegationPeer(deps.DelegationPeer),
 		httpapi.WithProviderProxyService(deps.ProviderProxy),
 		httpapi.WithProviderUsageService(deps.ProviderUsage),
 		httpapi.WithProviderAdapterService(deps.ProviderAdapters),
