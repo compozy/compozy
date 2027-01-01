@@ -65,7 +65,11 @@ func (m *Manager) ReplayDiscardedEvent(ctx context.Context, id string) (Run, err
 		return Run{}, err
 	}
 	result, err := m.dispatchUntilAccepted(ctx, func(ctx context.Context, accepted func(Run)) (TriggerResult, error) {
-		runID, created, err := m.store.(discardStore).ClaimDiscard(ctx, id, *req.ReservedRun)
+		repo, ok := m.store.(discardStore)
+		if !ok {
+			return TriggerResult{}, ErrDiscardedEventNotFound
+		}
+		runID, created, err := repo.ClaimDiscard(ctx, id, *req.ReservedRun)
 		if err != nil {
 			return TriggerResult{}, err
 		}
@@ -131,8 +135,8 @@ func (m *Manager) replayRequest(ctx context.Context, event *DiscardedEvent) (Dis
 			run.Metadata["act_revision"] = revision
 		}
 		reading := &PrecheckResult{
-			PrecheckTestResult: PrecheckTestResult{ChangeCount: 1, Result: "changed"},
-			Items:              []source.Item{item},
+			ChangeCount: 1, Result: precheckChanged,
+			Items: []source.Item{item},
 		}
 		return DispatchRequest{Job: &job, Kind: DispatchKindManual, ReservedRun: &run, reading: reading}, nil
 	}

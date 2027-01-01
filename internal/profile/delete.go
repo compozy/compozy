@@ -145,6 +145,7 @@ func deleteProfileOwnedRows(
 		{label: "command palette query hits", statement: `DELETE FROM cmd_palette_query_hits WHERE profile_lens_id = ?`},
 		{label: "command palette pins", statement: `DELETE FROM cmd_palette_pins WHERE profile_lens_id = ?`},
 		{label: "tool approval history", statement: `DELETE FROM tool_approval_pending WHERE profile_id = ?`},
+		{label: "delivery sources", statement: `DELETE FROM agent_delivery_sources WHERE profile_id = ?`},
 		{label: "first tasks", statement: `DELETE FROM first_task_runs WHERE profile_id = ?`},
 		{label: "request reminders", statement: `DELETE FROM request_reminders WHERE profile_id = ?`},
 		{label: "monthly budget state", statement: `DELETE FROM monthly_budget_state WHERE profile_id = ?`},

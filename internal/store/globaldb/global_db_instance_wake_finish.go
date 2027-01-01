@@ -62,14 +62,8 @@ func (r *InstanceRepo) Finish(ctx context.Context, input *heartbeat.FinishReques
 				return err
 			}
 
-			if !req.ObservedReadFailure {
-				if err := countFinishedCheck(ctx, q, &req); err != nil {
-					return err
-				}
-
-				if err := pauseFatiguedInstance(ctx, q, &req, failures); err != nil {
-					return err
-				}
+			if err := applyFinishedCheckLimits(ctx, q, &req, failures); err != nil {
+				return err
 			}
 			quiet, err = finalizeCheckInActivity(ctx, q, &req, quiet)
 			if err != nil {
@@ -308,6 +302,21 @@ func recordFinishedWakeEvent(
 }
 
 const instanceWakeReportedResult = "reported"
+
+func applyFinishedCheckLimits(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	req *heartbeat.FinishRequest,
+	failures int64,
+) error {
+	if req.ObservedReadFailure {
+		return nil
+	}
+	if err := countFinishedCheck(ctx, q, req); err != nil {
+		return err
+	}
+	return pauseFatiguedInstance(ctx, q, req, failures)
+}
 
 func countFinishedCheck(ctx context.Context, q *sqlcgen.Queries, req *heartbeat.FinishRequest) error {
 	if req.Result != instanceWakeReportedResult && !countsAsCheckFailure(req) {

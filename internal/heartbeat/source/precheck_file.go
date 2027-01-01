@@ -59,7 +59,7 @@ func readFiles(ctx context.Context, req Request, pattern string) (Result, error)
 	}
 	next := fileSnapshot{}
 	err = next.collect(ctx, root, ".", path.Clean(pattern), req.Limits)
-	if err = errors.Join(err, root.Close()); err != nil {
+	if err := errors.Join(err, root.Close()); err != nil {
 		return Result{}, err
 	}
 	state, err := json.Marshal(next, json.Deterministic(true))

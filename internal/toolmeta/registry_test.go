@@ -82,6 +82,7 @@ func expectedNativeEntries() map[string]toolmeta.Entry {
 		"compozy__account_device_rename":             expectedNativeEntry("Renaming", " ", false, "🖥️", "auto"),
 		"compozy__account_status":                    expectedNativeEntry("Reading", " ", false, "🖥️", "auto"),
 		"compozy__agent_activity":                    expectedNativeEntry("Reading", " ", false, "🤖", "auto"),
+		"compozy__agent_deliveries":                  expectedNativeEntry("Reading", " ", false, "🤖", "auto"),
 		"compozy__agent_draft_instructions":          expectedNativeEntry("Drafting", " ", false, "🤖", "auto"),
 		"compozy__agent_instance_archive":            expectedNativeEntry("Archiving", " ", false, "🤖", "auto"),
 		"compozy__agent_instance_unarchive":          expectedNativeEntry("Restoring", " ", false, "🤖", "auto"),

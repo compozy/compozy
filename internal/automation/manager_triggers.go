@@ -94,16 +94,7 @@ func (m *Manager) CreateTrigger(
 		next.ID = generatedID
 	}
 	next = applyWebhookSecretRef(next, nil, &webhookSecret)
-	if err := requireWebhookSecretRef(next); err != nil {
-		return Trigger{}, err
-	}
-	if err := next.Validate("trigger"); err != nil {
-		return Trigger{}, err
-	}
-	if err := ValidateTriggerAgentName(next, "trigger"); err != nil {
-		return Trigger{}, err
-	}
-	if err := m.validateTriggerLoopTarget(ctx, next); err != nil {
+	if err := m.validateStoredTrigger(ctx, next); err != nil {
 		return Trigger{}, err
 	}
 
@@ -197,6 +188,13 @@ func (m *Manager) UpdateTrigger(
 		return Trigger{}, err
 	}
 
+	return m.activateUpdatedTrigger(ctx, updatedStored, currentStored, previousEffective)
+}
+
+func (m *Manager) activateUpdatedTrigger(
+	ctx context.Context,
+	updatedStored, currentStored, previousEffective Trigger,
+) (Trigger, error) {
 	currentEffective, err := m.effectiveTriggerFromStored(ctx, updatedStored)
 	if err != nil {
 		if _, rollbackErr := m.store.UpdateTrigger(ctx, currentStored); rollbackErr != nil {
@@ -221,6 +219,10 @@ func (m *Manager) validateTriggerUpdate(ctx context.Context, current Trigger, ne
 	if err := ValidateImmutableTriggerTarget(current, next); err != nil {
 		return err
 	}
+	return m.validateStoredTrigger(ctx, next)
+}
+
+func (m *Manager) validateStoredTrigger(ctx context.Context, next Trigger) error {
 	if err := requireWebhookSecretRef(next); err != nil {
 		return err
 	}

@@ -358,6 +358,10 @@ func WithDispatcherHooks(hooks HookDispatcher) DispatcherOption {
 	}
 }
 
+func (r *DispatchRequest) hasScheduledPrecheck() bool {
+	return r.Kind == DispatchKindSchedule && r.Job != nil && r.Job.Precheck != nil
+}
+
 // Dispatch executes one automation request through the shared governance path.
 func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (_ *Run, err error) {
 	if ctx == nil {
@@ -391,7 +395,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (_ *Run,
 		}
 	}
 
-	if req.Kind == DispatchKindSchedule && req.Job != nil && req.Job.Precheck != nil {
+	if req.hasScheduledPrecheck() {
 		req.reading = &PrecheckResult{}
 	}
 	attempt := 1

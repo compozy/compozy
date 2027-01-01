@@ -7,6 +7,35 @@ import (
 	"time"
 )
 
+// DeliverySource is a daemon API value.
+type DeliverySource struct {
+	ProfileID      string `json:"profile_id"`
+	WorkspaceID    string `json:"workspace_id"`
+	WorkspaceName  string `json:"workspace_name"`
+	Agent          string `json:"agent"`
+	SessionID      string `json:"session_id,omitempty"`
+	SessionTitle   string `json:"session_title"`
+	SessionDeleted bool   `json:"session_deleted"`
+	TurnID         string `json:"turn_id,omitempty"`
+	Title          string `json:"title"`
+	Proof          string `json:"proof"`
+	ForgeAccount   string `json:"forge_account,omitempty"`
+	At             string `json:"at"`
+}
+
+// DesktopID is a daemon API value.
+type DesktopID string
+
+// DesktopProcessSample is a daemon API value.
+type DesktopProcessSample struct {
+	ProcessType string   `json:"process_type"`
+	CPUPercent  *float64 `json:"cpu_percent"`
+	MemoryBytes *int64   `json:"memory_bytes"`
+}
+
+// DesktopTransition is a daemon API value.
+type DesktopTransition string
+
 // Detail is a daemon API value.
 type Detail struct {
 	ProfileID           string          `json:"profile_id"`
@@ -415,35 +444,4 @@ type ErrorPayload struct {
 	Diagnostic      *DiagnosticItem           `json:"diagnostic,omitzero"`
 	ConfigPath      string                    `json:"config_path,omitempty"`
 	UnknownKeys     []string                  `json:"unknown_keys,omitempty"`
-}
-
-// ErrorPolicy is a daemon API value.
-type ErrorPolicy struct {
-	Route     NodeID       `json:"route,omitempty"`
-	AllowFail bool         `json:"allow_fail,omitzero"`
-	Effects   []EffectSpec `json:"effects,omitempty"`
-}
-
-// EvalErrorPolicy is a daemon API value.
-type EvalErrorPolicy string
-
-// EvaluateRequest is a daemon API value.
-type EvaluateRequest struct {
-	Expression   string `json:"expression"`
-	AwaitPromise bool   `json:"await_promise"`
-	TimeoutMS    int    `json:"timeout_ms"`
-}
-
-// EvaluateResult is a daemon API value.
-type EvaluateResult struct {
-	TabID     string          `json:"tab_id"`
-	Value     json.RawMessage `json:"value"`
-	LoadError *TabLoadError   `json:"load_error,omitempty"`
-}
-
-// Event is a daemon API value.
-type Event struct {
-	ID    string `json:"id"`
-	Event string `json:"event"`
-	Data  Change `json:"data"`
 }

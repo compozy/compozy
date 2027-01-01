@@ -12,6 +12,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
+const instanceCallAllowed = "allowed"
+
 type agentInstanceOccurrenceClient interface {
 	AgentInstanceOccurrence(context.Context, string, string) (contract.AgentInstanceOccurrenceResponse, error)
 }
@@ -227,7 +229,7 @@ func observedOccurrenceText(result contract.AgentInstanceOccurrenceResponse, nex
 	fmt.Fprintf(&b, "%s\t%s\n%s\t%s\n", humanLabel("Result"), humanLabel("incomplete"), humanLabel("Reason"), reason)
 	label := humanLabel("Reads")
 	for _, c := range result.ToolCalls {
-		if c.Access != "read" || c.Decision != "allowed" {
+		if c.Access != "read" || c.Decision != instanceCallAllowed {
 			continue
 		}
 		if c.Outcome == "ok" {

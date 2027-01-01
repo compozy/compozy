@@ -73,7 +73,11 @@ Replace `<run-id>` with the ID from `run`. Use `cancel` instead of `show` to sto
 Only one first task can run per profile. Each run has a three-minute limit.
 If the daemon restarts, the run becomes `interrupted`. Start a new run only if you want to spend credits again.
 
-Project tasks use the first 4,096 bytes of each listed file, up to 24 tracked files.
+Project tasks use up to 24 tracked files and 4,096 bytes per file.
+The overview and next steps use the beginning of each file.
+`project-open-notes` searches eligible files locally for `TODO` and `FIXME`.
+It sends numbered excerpts only after confirmation. The preview and result give the file count when more than 24 files match.
+Without matches, the task cannot start.
 In your home directory or without eligible files, choose a text task such as `text-to-summary`.
 Paste up to 20,000 characters. Text tasks cannot read files.
 CompozyOS saves the result, which can quote the input. It does not save the pasted text separately.

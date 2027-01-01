@@ -7,6 +7,23 @@ import (
 	"time"
 )
 
+// RootLabelChange is a daemon API value.
+type RootLabelChange struct {
+	ExpectedRevision string   `json:"expected_revision"`
+	CatalogRevision  string   `json:"catalog_revision"`
+	Add              []string `json:"add,omitzero"`
+	Remove           []string `json:"remove,omitzero"`
+	ClearGroup       string   `json:"clear_group,omitzero"`
+}
+
+// RootLabels is a daemon API value.
+type RootLabels struct {
+	RootID          string   `json:"root_id"`
+	Revision        string   `json:"revision"`
+	CatalogRevision string   `json:"catalog_revision"`
+	LabelIDs        []string `json:"label_ids"`
+}
+
 // RosterNode is a daemon API value.
 type RosterNode struct {
 	Generation        int               `json:"generation"`
@@ -422,27 +439,3 @@ type SchemaStreamStatus struct {
 
 // Scope is a daemon API value.
 type Scope string
-
-// SearchMatch is a daemon API value.
-type SearchMatch struct {
-	Origin    *OutlineOrigin  `json:"origin,omitempty"`
-	Sequence  int64           `json:"sequence"`
-	TurnID    string          `json:"turn_id"`
-	Role      string          `json:"role"`
-	Snippet   string          `json:"snippet"`
-	PartIndex *int            `json:"part_index,omitzero"`
-	Field     string          `json:"field,omitempty"`
-	Segments  []SearchSegment `json:"segments,omitempty"`
-}
-
-// SearchResult is a daemon API value.
-type SearchResult struct {
-	Matches   []SearchMatch `json:"matches"`
-	Truncated bool          `json:"truncated"`
-}
-
-// SearchSegment is a daemon API value.
-type SearchSegment struct {
-	Text string `json:"text"`
-	Hit  bool   `json:"hit,omitzero"`
-}

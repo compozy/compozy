@@ -4,6 +4,28 @@ package client
 
 import "time"
 
+// SessionMarkSeenBatchRequest is a daemon API value.
+type SessionMarkSeenBatchRequest struct {
+	SessionIDs          []string `json:"session_ids,omitempty"`
+	RootSessionID       string   `json:"root_session_id,omitempty"`
+	WorkspaceID         string   `json:"workspace_id,omitempty"`
+	AllWorkspaces       bool     `json:"all_workspaces,omitempty"`
+	AcknowledgeBlockers bool     `json:"acknowledge_blockers,omitempty"`
+	DryRun              bool     `json:"dry_run,omitempty"`
+}
+
+// SessionMarkSeenBatchResponse is a daemon API value.
+type SessionMarkSeenBatchResponse struct {
+	DryRun       bool                     `json:"dry_run"`
+	Matched      int                      `json:"matched"`
+	Marked       int                      `json:"marked"`
+	Acknowledged int                      `json:"acknowledged"`
+	Unchanged    int                      `json:"unchanged"`
+	Skipped      int                      `json:"skipped"`
+	SkipCounts   map[string]int           `json:"skip_counts"`
+	Failures     []SessionMarkSeenFailure `json:"failures"`
+}
+
 // SessionMarkSeenFailure is a daemon API value.
 type SessionMarkSeenFailure struct {
 	SessionID string `json:"session_id"`
@@ -423,27 +445,4 @@ type SessionPullRequestLookupPayload struct {
 	ObservedAt *time.Time                    `json:"observed_at"`
 	Stale      bool                          `json:"stale"`
 	RetryAfter *time.Time                    `json:"retry_after,omitempty"`
-}
-
-// SessionPullRequestPayload is a daemon API value.
-type SessionPullRequestPayload struct {
-	Title          string                          `json:"title,omitempty"`
-	Provider       string                          `json:"provider"`
-	Number         int                             `json:"number"`
-	URL            string                          `json:"url"`
-	State          PullRequestState                `json:"state"`
-	Draft          *bool                           `json:"draft"`
-	HeadSHA        string                          `json:"head_sha"`
-	Checks         SessionPullRequestChecksPayload `json:"checks"`
-	ReviewDecision SessionReviewDecision           `json:"review_decision"`
-	Mergeable      Mergeable                       `json:"mergeable"`
-	ReadyToMerge   bool                            `json:"ready_to_merge"`
-}
-
-// SessionPullRequestResponse is a daemon API value.
-type SessionPullRequestResponse struct {
-	SessionID         string                           `json:"session_id"`
-	Branch            string                           `json:"branch"`
-	PullRequest       *SessionPullRequestPayload       `json:"pull_request"`
-	PullRequestLookup *SessionPullRequestLookupPayload `json:"pull_request_lookup"`
 }

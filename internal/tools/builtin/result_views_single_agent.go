@@ -9,6 +9,7 @@ var singleResultAgent = map[toolspkg.ToolID]SingleResultReason{
 	toolspkg.ToolIDFollowUpAdd:                   SingleResultContent,
 	toolspkg.ToolIDFollowUpUpdate:                SingleResultContent,
 	toolspkg.ToolIDAgentActivity:                 SingleResultCallerBounded,
+	toolspkg.ToolIDAgentDeliveries:               SingleResultCallerBounded,
 	toolspkg.ToolIDAgentDraftInstructions:        SingleResultContent,
 	toolspkg.ToolIDAgentHeartbeatWake:            SingleResultMinimal,
 	toolspkg.ToolIDAgentInstanceAway:             SingleResultContent,

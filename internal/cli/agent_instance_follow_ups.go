@@ -255,7 +255,7 @@ func followUpText(items []followups.Item) string {
 			kind = item.Expects
 		}
 		if item.Expects == followups.ExpectedItem {
-			kind = "file"
+			kind = cliFileKey
 		}
 		fmt.Fprintf(&out, "%s\t%s\t%s\t%s\t%s\n", item.ID, due, humanState("follow_up.", kind), item.Title, state)
 	}
