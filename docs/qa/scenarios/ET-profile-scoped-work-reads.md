@@ -80,3 +80,16 @@ session policy when it is configured; cross-profile denial and grant remain auth
 User task fixtures preserve lease, audit, blocking, and wake invariants. Session JSON/JSONL listings
 preserve profile frames without fetching display-only workspace labels. Owning race suites pass;
 see [the CI1 report](../reports/2026-10-21-all-projects-ci1.md). The broader walkthrough remains outstanding.
+
+## Agent deliveries
+
+1. Link the same numbered pull request from two projects. Give the second session a distinct title.
+2. Confirm the pull request through the forge in the second project only.
+3. Read `GET /api/agents/{name}/deliveries?limit=1` through HTTP and UDS. Expect one item with two sources.
+4. Restrict access to the first project. Check that the second title, proof, session and count disappear.
+5. Compare `compozy agent deliveries <name> --workspace <project> -o json` with `compozy__agent_deliveries` for that project.
+6. Change profiles. Check that the prior cursor cannot expose another profile's deliveries.
+7. Ask a subagent to save a report. Check the root agent's list and the source agent.
+8. Change the report, then remove it. Check `changed` and `missing` on successive reads.
+9. Delete the session. Check that the source remains without a session link.
+10. Remove the last project. Check that its delivery disappears.

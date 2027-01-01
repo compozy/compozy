@@ -2455,6 +2455,13 @@ func TestAgentReadCommands(t *testing.T) {
 		{"Should page check-ins", "GET", "/api/agent-instances/ainst-test/check-ins", `{"check_ins":[],"next_cursor":""}`, []string{"agent", "instance", "check-ins", "ainst-test", "--global", "--limit", "10", "-o", "json"}},
 		{"Should read quiet groups as JSON", "GET", "/api/agent-instances/quiet-check-ins", `{"groups":[],"source_failures":[],"agents":[],"history_from":"","recorded_total":0,"called_model_total":0,"unknown_total":0}`, []string{"agent", "instance", "quiet", "--since", "24h", "--until", "1h", "--reason", "nothing_found", "-o", "json"}},
 		{"Should forward check-in evidence filters", "GET", "/api/agent-instances/ainst-test/check-ins", `{"check_ins":[],"next_cursor":""}`, []string{"agent", "instance", "check-ins", "ainst-test", "--global", "--limit", "10", "--quiet-reason", "source_failed", "--evidence", "recorded", "--failed-source", "alarms", "--since", "2026-11-01T00:00:00Z", "--until", "2h", "-o", "json"}},
+		{
+			"Should forward the delivery filters", "GET", "/api/agents/coder/deliveries",
+			`{"labels":{"proven":"Confirmed","declared":"Stated by the agent"},"items":[],"total":0,` +
+				`"confirmed":0,"declared":0,"files_since":"2027-01-01T00:00:00Z","limit":5}`,
+			[]string{"agent", "deliveries", "coder", "--kind", "report", "--proof", "declared", "--since", "7d",
+				"--until", "2027-01-10T00:00:00Z", "--workspace", "demo", "--cursor", "next", "--limit", "5", "-o", "json"},
+		},
 		{"Should read agent activity", "GET", "/api/agents/coder/activity", `{"reports_by_day":[],"cost_by_project":[],"busy_by_hour":[]}`, []string{"agent", "activity", "coder", "--days", "7", "-o", "json"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -2475,6 +2482,16 @@ func TestAgentReadCommands(t *testing.T) {
 				if tc.name == "Should forward check-in evidence filters" &&
 					(r.URL.Query().Get("quiet_reason") != "source_failed" || r.URL.Query().Get("evidence") != "recorded" || r.URL.Query().Get("failed_source") != "alarms") {
 					t.Error("missing evidence filters")
+				}
+				if strings.HasSuffix(tc.path, "/deliveries") {
+					for name, value := range map[string]string{
+						"workspace": "demo", "cursor": "next", "limit": "5", "kind": "report",
+						"proof": "declared", "since": "7d", "until": "2027-01-10T00:00:00Z",
+					} {
+						if r.URL.Query().Get(name) != value {
+							t.Errorf("unexpected %s in %s", name, r.URL.RawQuery)
+						}
+					}
 				}
 				if strings.HasSuffix(tc.path, "activity") && r.URL.Query().Get("days") != "7" {
 					t.Error("missing time window")

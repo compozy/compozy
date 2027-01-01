@@ -66,6 +66,20 @@ func agentInstanceDescriptors() []toolspkg.Descriptor {
 	result = append(
 		result,
 		nativeDescriptor(
+			toolspkg.ToolIDAgentDeliveries,
+			"agent_deliveries",
+			"Agent Deliveries",
+			"List the files and pull requests of an agent in an authorized project.",
+			instanceInputStart+`"agent":{"type":"string"},"workspace":{"type":"string"},"kind":{"type":"string","enum":["file","report","pull_request"]},"proof":{"type":"string","enum":["proven","declared"]},"since":{"type":"string"},"until":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":100},"cursor":{"type":"string"}},"additionalProperties":false}`,
+			toolspkg.RiskRead,
+			true,
+			false,
+			false,
+			[]toolspkg.ToolsetID{toolspkg.ToolsetIDAuthoredContext},
+			[]string{descriptorKeywordAgents, "deliveries"},
+			[]string{"agent deliveries"},
+		),
+		nativeDescriptor(
 			toolspkg.ToolIDAgentActivity,
 			"agent_activity",
 			"Agent Activity",

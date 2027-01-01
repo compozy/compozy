@@ -198,6 +198,62 @@ func (c *Client) ListAgentCatalog(ctx context.Context, params ListAgentCatalogPa
 	return &out, nil
 }
 
+// ListAgentDeliveriesParams carries the path, query, and header parameters.
+type ListAgentDeliveriesParams struct {
+	Name      string  `url:"name"`
+	Workspace *string `url:"workspace"`
+	Locale    *string `url:"locale"`
+	Kind      *string `url:"kind"`
+	Proof     *string `url:"proof"`
+	Since     *string `url:"since"`
+	Until     *string `url:"until"`
+	Cursor    *string `url:"cursor"`
+	Limit     *int    `url:"limit"`
+	Profile   *string `url:"profile"`
+}
+
+// ListAgentDeliveries List agent deliveries across authorized projects
+func (c *Client) ListAgentDeliveries(ctx context.Context, params ListAgentDeliveriesParams) (*AgentDeliveriesResponse, error) {
+	path := "/api/agents/{name}/deliveries"
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	query := url.Values{}
+	if params.Workspace != nil {
+		query.Set("workspace", *params.Workspace)
+	}
+	if params.Locale != nil {
+		query.Set("locale", *params.Locale)
+	}
+	if params.Kind != nil {
+		query.Set("kind", *params.Kind)
+	}
+	if params.Proof != nil {
+		query.Set("proof", *params.Proof)
+	}
+	if params.Since != nil {
+		query.Set("since", *params.Since)
+	}
+	if params.Until != nil {
+		query.Set("until", *params.Until)
+	}
+	if params.Cursor != nil {
+		query.Set("cursor", *params.Cursor)
+	}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentDeliveriesResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListAgentHeartbeatHistoryParams carries the path, query, and header parameters.
 type ListAgentHeartbeatHistoryParams struct {
 	Name        string  `url:"name"`
@@ -374,69 +430,6 @@ func (c *Client) ListAgentInstanceDecisions(ctx context.Context, params ListAgen
 type ListAgentInstanceFollowUpsParams struct {
 	ID          string  `url:"id"`
 	State       *string `url:"state"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
-}
-
-// ListAgentInstanceFollowUps List commitments and expected replies
-func (c *Client) ListAgentInstanceFollowUps(ctx context.Context, params ListAgentInstanceFollowUpsParams) (*FollowUpsResponse, error) {
-	path := "/api/agent-instances/{id}/follow-ups"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.State != nil {
-		query.Set("state", *params.State)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out FollowUpsResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListAgentInstanceOperationsParams carries the path, query, and header parameters.
-type ListAgentInstanceOperationsParams struct {
-	ID          string  `url:"id"`
-	State       *string `url:"state"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
-}
-
-// ListAgentInstanceOperations List external actions for an agent instance
-func (c *Client) ListAgentInstanceOperations(ctx context.Context, params ListAgentInstanceOperationsParams) (*AgentInstanceOperationsResponse, error) {
-	path := "/api/agent-instances/{id}/operations"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.State != nil {
-		query.Set("state", *params.State)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentInstanceOperationsResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListAgentInstanceProposalKindsParams carries the path, query, and header parameters.
-type ListAgentInstanceProposalKindsParams struct {
-	ID          string  `url:"id"`
 	Profile     *string `url:"profile"`
 	AllProfiles *bool   `url:"all_profiles"`
 }

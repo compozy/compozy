@@ -7,6 +7,44 @@ import (
 	"time"
 )
 
+// CmdPaletteRankSignalsResponse is a daemon API value.
+type CmdPaletteRankSignalsResponse struct {
+	ProfileLens ProfileLens   `json:"profile_lens"`
+	Weights     Weights       `json:"weights"`
+	Usage       []UsageSignal `json:"usage"`
+	QueryHits   []QueryHit    `json:"query_hits"`
+	Pins        []CommandID   `json:"pins"`
+	Revision    string        `json:"revision"`
+}
+
+// CmdPaletteUsageRequest is a daemon API value.
+type CmdPaletteUsageRequest struct {
+	Workspace string    `json:"workspace"`
+	CommandID CommandID `json:"command_id"`
+	Query     string    `json:"query"`
+}
+
+// CmdPaletteViewEnvelope is a daemon API value.
+type CmdPaletteViewEnvelope struct {
+	ProfileLens ProfileLens `json:"profile_lens"`
+	ViewID      string      `json:"view_id"`
+	Title       string      `json:"title"`
+	Kind        ViewKind    `json:"kind"`
+	Revision    string      `json:"revision"`
+	StreamEpoch string      `json:"stream_epoch"`
+	Payload     ViewPayload `json:"payload"`
+}
+
+// CmdPaletteViewPatch is a daemon API value.
+type CmdPaletteViewPatch struct {
+	Sequence    int64        `json:"sequence"`
+	StreamEpoch string       `json:"stream_epoch"`
+	Patch       *ViewPatch   `json:"patch,omitzero"`
+	Payload     *ViewPayload `json:"payload,omitzero"`
+	Revision    string       `json:"revision"`
+	Reset       bool         `json:"reset,omitzero"`
+}
+
 // CmdPaletteViewSessionAccepted is a daemon API value.
 type CmdPaletteViewSessionAccepted struct {
 	Accepted bool `json:"accepted"`
@@ -409,34 +447,4 @@ type ComputerMoveWritersPayload struct {
 	Revision  int64                       `json:"revision"`
 	Current   []ComputerMoveWriterPayload `json:"current"`
 	Confirmed []ComputerMoveWriterPayload `json:"confirmed"`
-}
-
-// ComputerPlacementRequest is a daemon API value.
-type ComputerPlacementRequest struct {
-	Workspace         string     `json:"workspace"`
-	ProjectComputerID ComputerID `json:"project_computer_id,omitempty"`
-}
-
-// ComputerPlacementResponse is a daemon API value.
-type ComputerPlacementResponse struct {
-	ComputerID  ComputerID `json:"computer_id"`
-	Name        string     `json:"name"`
-	WorkspaceID string     `json:"workspace_id"`
-}
-
-// ComputerRoute is a daemon API value.
-type ComputerRoute struct {
-	ID        string    `json:"id"`
-	Kind      RouteKind `json:"kind"`
-	Address   string    `json:"address"`
-	InUse     bool      `json:"in_use"`
-	Learned   bool      `json:"learned"`
-	LastError *string   `json:"last_error"`
-}
-
-// ComputerRouteInUse is a daemon API value.
-type ComputerRouteInUse struct {
-	ID    string    `json:"id"`
-	Kind  RouteKind `json:"kind"`
-	Label string    `json:"label"`
 }

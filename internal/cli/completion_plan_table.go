@@ -132,8 +132,8 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"workspace approvals revoke": {}, // Declaration ID
 	"workspace folder reorder":   variadicArgSpec(kindWorkspaceFolder),
 
-	// Agent commands
 	"agent info":                        singleArgSpec(kindAgent),
+	"agent deliveries":                  singleArgSpec(kindAgent),
 	"agent activity":                    singleArgSpec(kindAgent),
 	"agent update":                      singleArgSpec(kindAgent),
 	"agent delete":                      singleArgSpec(kindAgent),

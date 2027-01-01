@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/agentoutput"
+	"github.com/compozy/compozy/internal/listcursor"
 	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/workspaceaccess"
@@ -59,6 +61,33 @@ func (n *daemonNativeTools) nativeAgentActivity(
 			return toolspkg.ToolResult{}, agentinstance.ErrForbidden
 		}
 		markNativeCrossing(ctx, decision)
+	}
+	if req.ToolID == toolspkg.ToolIDAgentDeliveries {
+		reader, ok := n.deps.AgentInstances().Store.(agentoutput.Reader)
+		if !ok {
+			return toolspkg.ToolResult{}, errors.New("agent deliveries unavailable")
+		}
+		page, err := reader.ListAgentDeliveries(
+			ctx,
+			agentoutput.Query{
+				ProfileID:    scope.ProfileID,
+				WorkspaceIDs: []string{workspaceID},
+				Agent:        input.Agent,
+				Kind:         input.Kind,
+				Proof:        input.Proof,
+				Since:        input.Since,
+				Until:        input.Until,
+				Cursor:       input.Cursor,
+				Limit:        input.Limit,
+			},
+		)
+		if errors.Is(err, listcursor.ErrInvalid) || errors.Is(err, agentoutput.ErrFilter) {
+			return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)
+		}
+		if err != nil {
+			return toolspkg.ToolResult{}, err
+		}
+		return structuredResult(page, "Agent deliveries")
 	}
 	reader, ok := n.deps.AgentInstances().Store.(agentinstance.ActivityReader)
 	if !ok {

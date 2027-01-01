@@ -36,6 +36,7 @@ import (
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/agentmemory"
+	"github.com/compozy/compozy/internal/agentoutput"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/api/testutil"
@@ -11475,6 +11476,116 @@ func TestFirstTaskHandlers(t *testing.T) {
 		if a.Suggestion.ID == "" || a.Suggestion.ID != b.Suggestion.ID || !a.Suggestion.PersonOnly ||
 			a.Suggestion.DedupKey != "first-task:v1:text-to-summary" || a.Suggestion.Status != "pending" {
 			t.Fatal(a, b)
+		}
+	})
+}
+
+// IT-028. Project and profile restrictions apply before the page and its counts.
+func TestAgentDeliveryHandlers(t *testing.T) {
+	t.Parallel()
+	t.Run("Should omit invisible sources and bind each page to one profile and filter", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, err := globaldb.OpenGlobalDB(ctx, filepath.Join(t.TempDir(), "deliveries.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		const foreign = "ffffffffffffffffffffffffff"
+		if _, err := db.DB().ExecContext(ctx, `INSERT INTO profiles(id,name,color,icon,state,created_at)
+      VALUES (?, 'foreign', '#8E8EB5', 'circle', 'active', '2026-01-01')`, foreign); err != nil {
+			t.Fatal(err)
+		}
+		ws := workspacepkg.Workspace{ID: "visible", Name: "project", RootDir: t.TempDir()}
+		for _, w := range []workspacepkg.Workspace{ws, {ID: "hidden", Name: "private", RootDir: t.TempDir()}} {
+			if err := db.InsertWorkspace(ctx, w); err != nil {
+				t.Fatal(err)
+			}
+		}
+		at := time.Date(2027, 1, 4, 12, 0, 0, 0, time.UTC)
+		for _, s := range []struct {
+			id, profile, project string
+			number               int
+		}{
+			{"first", store.DefaultProfileID, ws.ID, 1}, {"second", store.DefaultProfileID, ws.ID, 2},
+			{"private", store.DefaultProfileID, "hidden", 2}, {"foreign", foreign, ws.ID, 3},
+		} {
+			info := store.SessionInfo{
+				ID:            s.id,
+				Name:          s.id,
+				ProfileID:     s.profile,
+				WorkspaceID:   s.project,
+				AgentName:     "assistant",
+				RuntimeStatus: store.SessionRuntimeUnbound,
+				SessionType:   "user",
+				State:         "stopped",
+				CreatedAt:     at,
+				UpdatedAt:     at,
+			}
+			if err := db.RegisterSession(ctx, &info); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.SaveSessionWorkLink(ctx, store.SessionWorkLink{
+				SessionID:   s.id,
+				WorkspaceID: s.project,
+				Repository:  "github.com/example/repo",
+				Branch:      s.id,
+				PRNumber:    s.number,
+				Provenance:  "user",
+			}, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		fixture := newHandlerFixture(
+			t,
+			&testutil.StubSessionManager{},
+			testutil.StubObserver{},
+			testutil.StubWorkspaceService{
+				ListFn: func(context.Context) ([]workspacepkg.Workspace, error) { return []workspacepkg.Workspace{ws}, nil },
+				ResolveFn: func(context.Context, string) (workspacepkg.ResolvedWorkspace, error) {
+					return workspacepkg.ResolvedWorkspace{Workspace: ws}, nil
+				},
+			},
+		)
+		fixture.Handlers.AgentInstances = &core.AgentInstanceAPI{Store: db.Instances()}
+		fixture.Engine.GET("/api/agents/:name/deliveries", fixture.Handlers.ListAgentDeliveries)
+		const endpoint = "/api/agents/assistant/deliveries?"
+		get := func(query string, status int) agentoutput.Page {
+			t.Helper()
+			rec := performRequest(t, fixture.Engine, "GET", endpoint+query, nil)
+			if rec.Code != status || rec.Body.Len() == 0 || strings.Contains(rec.Body.String(), "private") ||
+				strings.Contains(rec.Body.String(), "foreign") {
+				t.Fatalf("%d %s", rec.Code, rec.Body.String())
+			}
+			var page agentoutput.Page
+			if status == 200 {
+				decodeJSON(t, rec.Body.Bytes(), &page)
+			}
+			return page
+		}
+		page := get("limit=1&locale=pt-BR", 200)
+		if page.Labels.Proven != "Confirmado" || page.Labels.Declared != "Declarado pelo agente" {
+			t.Fatal(page.Labels)
+		}
+		if page.Total != 2 || page.Declared != 2 || len(page.Items) != 1 || page.Items[0].SessionCount != 1 ||
+			page.NextCursor == "" ||
+			page.FilesSince == "" {
+			t.Fatal(page)
+		}
+		cursor := url.QueryEscape(page.NextCursor)
+		next := get("limit=1&cursor="+cursor, 200)
+		if next.Total != 2 || len(next.Items) != 1 || next.Items[0].ID == page.Items[0].ID || next.NextCursor != "" {
+			t.Fatal(next)
+		}
+		get("limit=1&kind=file&cursor="+cursor, 422)
+		get("limit=101", 422)
+		get("all_profiles=true", 400)
+		if got := get("kind=report", 200); got.Total != 0 || len(got.Items) != 0 {
+			t.Fatal(got)
 		}
 	})
 }

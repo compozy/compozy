@@ -18,6 +18,8 @@ import (
 
 type nativeInstanceInput struct {
 	agentinstance.CheckInFilter
+	Kind          string                       `json:"kind"`
+	Proof         string                       `json:"proof"`
 	Peers         bool                         `json:"peers"`
 	DryRun        bool                         `json:"dry_run"`
 	Mode          string                       `json:"mode"`
@@ -70,6 +72,7 @@ func (n *daemonNativeTools) agentInstanceBindings() map[toolspkg.ToolID]nativeTo
 		toolspkg.ToolIDAgentInstanceProposalUnsnooze,
 		toolspkg.ToolIDAgentInstanceReports,
 		toolspkg.ToolIDAgentActivity,
+		toolspkg.ToolIDAgentDeliveries,
 		toolspkg.ToolIDAgentInstanceGet,
 		toolspkg.ToolIDAgentInstanceAway,
 		toolspkg.ToolIDAgentInstanceSeen,
@@ -113,7 +116,7 @@ func (n *daemonNativeTools) agentInstanceCall(
 	if err := input.applyScope(scope, req.ToolID); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	if req.ToolID == toolspkg.ToolIDAgentActivity {
+	if req.ToolID == toolspkg.ToolIDAgentActivity || req.ToolID == toolspkg.ToolIDAgentDeliveries {
 		return n.nativeAgentActivity(ctx, scope, req, input, actor)
 	}
 	action := strings.TrimPrefix(req.ToolID.String(), "compozy__agent_instance_")
