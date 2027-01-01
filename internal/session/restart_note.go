@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/sessionprocess"
 )
@@ -81,7 +82,7 @@ func restartProcessLine(id *sessionprocess.Survivor, p *sessionprocess.Process) 
 	if id == nil || !id.Matches(p) {
 		return ""
 	}
-	command := restartNoteField(strings.Join(redact.Args(strings.Fields(p.Command)), " "))
+	command := restartNoteField(strings.Join(diagnostics.RedactArgs(strings.Fields(p.Command)), " "))
 	if command == "" {
 		command = restartNoteField(p.KernelName)
 	}
