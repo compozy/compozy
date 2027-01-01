@@ -26,6 +26,18 @@ Direct members use its current commit for `own` and its checkout for `shared`.
 Retirement checks the merge there. Helpers still use their parent's checkout.
 Omit the field to use the lead's checkout.
 
+## Use an always-on agent as the lead
+
+Start the Swarm in the active main session. The agent must permit the `ext__swarm__*` tools.
+If a tool is missing, `start` returns `instance_child_tools_denied` before it creates a member.
+Use `workspace: "own"` for each `add`. Only the lead can add members.
+The lower of the agent and Swarm limits determines how many members can run at once.
+Read `team` in `ext__swarm__status` for `swarm_id`, `live`, `limit`, `state` and `reason`.
+
+The panel shows tokens. The Swarm ignores `default_spend_tokens` and uses the agent's spending limits.
+At the daily limit, running turns finish. The panel shows the reason for the `daily_budget` pause.
+New turns wait until the agent resumes. Finish the Swarm to permit main session rotation.
+
 ## Follow the transcript
 
 For example, send `/swarm Migrate the billing pages to the new table`. A lead

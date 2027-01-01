@@ -17,6 +17,18 @@ Os membros diretos usam o commit atual dele em `own` e o checkout dele em `share
 Ao retirar um membro, o Swarm verifica o merge nesse worktree. Os auxiliares continuam a usar o checkout do membro que os criou.
 Omita o campo para usar o checkout do líder.
 
+## Use um agente sempre ativo como líder
+
+Inicie o Swarm na sessão principal ativa. O agente deve permitir as ferramentas `ext__swarm__*`.
+Se faltar uma ferramenta, `start` retorna `instance_child_tools_denied` antes de criar um membro.
+Use `workspace: "own"` em cada chamada a `add`. Apenas o líder pode adicionar membros.
+O menor limite entre o agente e o Swarm determina quantos membros podem ficar ativos.
+Consulte `team` em `ext__swarm__status` para ver `swarm_id`, `live`, `limit`, `state` e `reason`.
+
+O painel mostra os tokens. O Swarm ignora `default_spend_tokens` e usa os limites do agente.
+Quando o agente atinge o limite diário, os turnos em curso terminam. O painel mostra `daily_budget` como motivo da pausa.
+Novos turnos aguardam a retomada do agente. Encerre o Swarm para liberar a rotação da sessão principal.
+
 ## Acompanhe a transcrição
 
 Por exemplo, envie `/swarm Migrate the billing pages to the new table`. O líder pode planejar um grupo de tarefas, enviar instruções aos membros `invoices` e `receipts` e atribuir uma cópia de trabalho a cada um. A transcrição registra as chamadas das ferramentas e os resultados, incluindo ID da sessão, branch e número das instruções de cada membro.
