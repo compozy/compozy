@@ -29,7 +29,7 @@ func validHostPlacement(c *gin.Context, req *contract.CreateSessionRequest) bool
 			return true
 		}
 		switch req.Placed.Reason {
-		case "all_full", "named":
+		case "all_full", placementNamed:
 			if req.ReservationID == "" {
 				return true
 			}
@@ -54,10 +54,10 @@ func (h *BaseHandlers) beginHostSession(
 	req *contract.CreateSessionRequest,
 ) (func(), bool, computers.CandidateState) {
 	// Both all_full and a local no_other_computer use normal admission without a grant.
-	if req.ReservationID == "" && (req.Placed == nil || req.Placed.Reason == "named") {
+	if req.ReservationID == "" && (req.Placed == nil || req.Placed.Reason == placementNamed) {
 		return func() {}, true, ""
 	}
-	owner := "local"
+	owner := string(computers.LocalID)
 	if req.Computer != computers.AutoPlacement {
 		var ok bool
 		owner, ok = requireHostOperator(c, remoteproto.ScopeSessions, false)
@@ -75,7 +75,7 @@ func (h *BaseHandlers) beginHostSession(
 		return nil, false, ""
 	}
 	if errors.Is(err, session.ErrAutomaticLimit) {
-		if owner == "local" {
+		if owner == string(computers.LocalID) {
 			return nil, false, computers.AutomaticLimitReached
 		}
 		c.AbortWithStatusJSON(

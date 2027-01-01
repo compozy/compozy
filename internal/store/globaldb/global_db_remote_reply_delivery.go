@@ -268,3 +268,35 @@ func resolveReplySource(
 	}
 	return from, nil
 }
+
+// DeliverRemoteInteraction keeps the watch armed for the rest of the turn.
+// The conditional update checks that the request is still open under the write lock.
+func (g *SessionRepo) DeliverRemoteInteraction(
+	ctx context.Context, w *store.ReplyWatch, request *store.PendingInteraction, text string,
+) (bool, error) {
+	var added bool
+	err := g.withImmediateTransaction(ctx, "deliver remote interaction", func(tx globalSQLExecutor) error {
+		q := sqlcgen.New(tx)
+		revision, err := q.RecordRemoteReplyInteraction(ctx, sqlcgen.RecordRemoteReplyInteractionParams{
+			WatchID: w.ID, InteractionID: request.InteractionID, TurnID: request.TurnID,
+		})
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		from, err := resolveReplySource(ctx, q, w, remoteproto.ReplySource{})
+		if err != nil {
+			return err
+		}
+		added = true
+		return g.InsertRemoteReplyOutboxTx(ctx, tx, store.RemoteReplyOutbox{
+			WatchID: w.ID, Revision: revision, Hop: w.Hop, Interim: true, Outcome: request.Kind,
+			ReplyText: text, CreatedAt: g.now(),
+			FromSessionID: from.SessionID, FromWorkspaceID: from.WorkspaceID, FromProfileID: from.ProfileID,
+			FromAgentName: from.AgentName, FromTitle: from.Title,
+		})
+	})
+	return added && err == nil, err
+}

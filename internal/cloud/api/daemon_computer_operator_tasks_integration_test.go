@@ -444,7 +444,7 @@ func holdReachTurn(t *testing.T, d daemonAccountFixture, id string) func() {
 	}
 }
 
-func writeOperatorAgentFixture(t *testing.T, path string) {
+func writeOperatorAgentFixture(t *testing.T, path string, extra ...acpmock.TurnFixture) {
 	t.Helper()
 	fixture := acpmock.Fixture{Version: acpmock.FixtureVersion, Agents: []acpmock.AgentFixture{{
 		Name: operatorTaskAgent, Provider: acpmock.ProviderName, Permissions: "approve-all",
@@ -464,6 +464,7 @@ func writeOperatorAgentFixture(t *testing.T, path string) {
 			Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "ok"}},
 		}},
 	}}}
+	fixture.Agents[0].Turns = append(extra, fixture.Agents[0].Turns...)
 	data, err := json.Marshal(fixture)
 	if err != nil {
 		t.Fatal(err)

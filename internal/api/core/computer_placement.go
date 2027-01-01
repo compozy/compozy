@@ -29,6 +29,7 @@ const (
 	hostMemoryBusy           = "memory_busy"
 	hostNotPermitted         = "not_permitted"
 	placementLocalPressure   = "local_pressure"
+	placementNamed           = "named"
 	placementWorkspacesPath  = "/api/workspaces?include_repository=true"
 	maxComputerResponseBytes = 4 << 20
 )
@@ -149,6 +150,21 @@ func (h *BaseHandlers) placementCapacity(
 	r computers.PlacementRequest,
 	c *computers.PlacementCandidate,
 ) {
+	h.readPlacementCapacity(ctx, r, c, false)
+}
+
+// SubagentPlacementService excludes remote setup scripts before a grant when the parent lacks Full access.
+func (h *BaseHandlers) SubagentPlacementService(fullAccess bool) computers.PlacementService {
+	service := h.PlacementService()
+	service.Capacity = func(ctx context.Context, r computers.PlacementRequest, c *computers.PlacementCandidate) {
+		h.readPlacementCapacity(ctx, r, c, !fullAccess)
+	}
+	return service
+}
+
+func (h *BaseHandlers) readPlacementCapacity(
+	ctx context.Context, r computers.PlacementRequest, c *computers.PlacementCandidate, forbidRemoteSetup bool,
+) {
 	input := contract.HostCapacityRequest{
 		RepositoryKey:      r.RepositoryKey,
 		Profile:            r.ProfileID,
@@ -181,6 +197,10 @@ func (h *BaseHandlers) placementCapacity(
 			c.State = state
 			return
 		}
+		if forbidRemoteSetup && answer.HasSetupCommand {
+			c.State = "setup_requires_full_access"
+			return
+		}
 	}
 	c.WorkspaceID = answer.WorkspaceID
 	if c.ComputerID == r.ProjectComputerID && c.WorkspaceID != "" {
@@ -208,7 +228,7 @@ func (h *BaseHandlers) acquirePlacement(
 			return computers.Reservation{}, hostExecutionOff
 		}
 		grant, err := ledger.ReserveSlot(
-			session.SlotRequest{Owner: "local", RequestID: r.RequestID},
+			session.SlotRequest{Owner: string(computers.LocalID), RequestID: r.RequestID},
 			h.HostLimits().Effective,
 		)
 		if errors.Is(err, session.ErrAutomaticLimit) {
@@ -218,7 +238,8 @@ func (h *BaseHandlers) acquirePlacement(
 			return computers.Reservation{}, computers.NoAnswer
 		}
 		return computers.Reservation{ID: grant.ID, ExpiresAt: grant.ExpiresAt, Release: func() {
-			if err := ledger.ReleaseSlot("local", grant.ID); err != nil && !errors.Is(err, session.ErrSlotReservation) {
+			err := ledger.ReleaseSlot(string(computers.LocalID), grant.ID)
+			if err != nil && !errors.Is(err, session.ErrSlotReservation) {
 				slog.Warn("release local slot", "error", err)
 			}
 		}}, ""
@@ -287,16 +308,23 @@ func (h *BaseHandlers) placementRPC(
 	if err != nil {
 		return 0, err
 	}
-	defer closePlacementBody(response.Body)
+	defer func() {
+		drainErr := drainPlacementBody(response.Body)
+		recordPlacementCloseError(drainErr, response.Body.Close())
+	}()
 	if out != nil {
 		err = json.UnmarshalRead(http.MaxBytesReader(nil, response.Body, maxComputerResponseBytes), out)
 	}
 	return response.StatusCode, err
 }
 
-func closePlacementBody(body io.ReadCloser) {
+func drainPlacementBody(body io.Reader) error {
 	_, err := io.Copy(io.Discard, io.LimitReader(body, maxComputerResponseBytes))
-	if err := errors.Join(err, body.Close()); err != nil {
+	return err
+}
+
+func recordPlacementCloseError(drainErr, closeErr error) {
+	if err := errors.Join(drainErr, closeErr); err != nil {
 		slog.Debug("close placement response", "error", err)
 	}
 }

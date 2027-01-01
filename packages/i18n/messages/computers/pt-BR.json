@@ -712,5 +712,21 @@
     "computers_placement_source_execution_disabled": "A execução de agentes em {computer} estava desativada.",
     "computers_placement_source_unavailable": "{computer} não podia executar este trabalho.",
     "computers_placement_source_on_battery": "{computer} estava na bateria.",
-    "computers_placement_source_low_disk": "{computer} estava com pouco espaço livre em disco."
+    "computers_placement_source_low_disk": "{computer} estava com pouco espaço livre em disco.",
+    "computers_projects_title": "Projetos",
+    "computers_projects_all_present": "{computer} tem todos os projetos deste computador.",
+    "computers_add_project": "Adicionar projeto",
+    "computers_adding_project": "Adicionando projeto…",
+    "computers_failed_to_add_project": "Não foi possível adicionar o projeto.",
+    "computers_project_no_origin": "Sem origin",
+    "computers_project_added_at": "Adicionado em {path}.",
+    "computers_project_exists_at": "Já está lá, em {path}.",
+    "computers_project_present_at": "Em {computer}, na pasta {path}.",
+    "computers_project_ready": "Pronto para trabalhar.",
+    "computers_project_missing_provider": "Falta entrar em {name} no computador {computer}.",
+    "computers_project_missing_model": "{computer} não tem o modelo {name}.",
+    "computers_project_missing_agent": "{computer} não tem o agente {name}.",
+    "computers_project_missing_item": "{name} não está disponível em {computer}.",
+    "computers_project_update_to_check": "Atualize o CompozyOS em {computer} para ver o que falta.",
+    "computers_project_manual_only": "O modo Automático não usa este computador."
 }

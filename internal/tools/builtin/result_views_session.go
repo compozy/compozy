@@ -29,6 +29,11 @@ const sessionCompactRecordSchema = `{
   "attention_dismissible": {"type":"boolean"},
   "attention_acknowledgeable": {"type":"boolean"},
   "attention_acknowledged": {"type":"boolean"},
+  "placement": {"type":"object","additionalProperties":false,
+   "required":["reason","message","from_computer","occupied","limit"],
+   "properties":{"reason":{"type":"string"},"message":{"type":"string"},"from_computer":{"type":"string"},
+    "from_computer_id":{"type":"string"},"occupied":{"type":"integer"},"limit":{"type":"integer"},
+    "cause":{"type":"string"},"starting_commit":{"type":"string"},"fetch_warning":{"type":"string"}}},
   "computer_move": ` + sessionComputerMoveResultSchema + `,
   "computer_move_request": ` + sessionComputerMoveRequestSchema + `,
   "runtime": {

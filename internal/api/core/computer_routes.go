@@ -16,6 +16,7 @@ func RegisterComputerRoutes(api gin.IRouter, handlers *BaseHandlers, middleware 
 	routes.POST("", handlers.AddComputer)
 	routes.GET("/:id", handlers.GetComputer)
 	routes.PATCH("/:id", handlers.PatchComputer)
+	routes.POST("/:id/projects", handlers.AddComputerProject)
 	routes.POST("/:id/update", handlers.StartComputerUpdate)
 	routes.DELETE("/:id", handlers.RemoveComputer)
 	routes.DELETE("/:id/routes/:route_id", handlers.RemoveComputerRoute)

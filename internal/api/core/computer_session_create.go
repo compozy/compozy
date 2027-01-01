@@ -64,7 +64,13 @@ func (h *BaseHandlers) createAutoSession(c *gin.Context, req contract.CreateSess
 	}
 	ctx := c.Request.Context()
 	key := sessionCreateKey{profileID: profile.Scope.ProfileID, id: strings.TrimSpace(req.IdempotencyKey)}
-	binding, finish, err := h.placements.claim(ctx, key, req, h.nowUTC)
+	send := func(d computers.PlacementDecision, placed *contract.CreateSessionRequest, replay bool) placementAttempt {
+		if d.Chosen.ComputerID == computers.LocalID {
+			return h.createLocalSession(c, *placed, computers.LocalID, replay)
+		}
+		return h.createPlacedRemoteSession(c, d.Chosen, profile.ProfileName, placed, replay)
+	}
+	err = h.placeAutoSession(ctx, key, autoSessionRequest{request: req}, profile.ProfileName, send)
 	if errors.Is(err, errSessionCreateKeyReused) {
 		c.AbortWithStatusJSON(
 			http.StatusConflict,
@@ -76,97 +82,12 @@ func (h *BaseHandlers) createAutoSession(c *gin.Context, req contract.CreateSess
 		return
 	}
 	if err != nil {
-		h.respondError(c, StatusForSessionError(err), err)
-		return
-	}
-	defer finish()
-	service := h.PlacementService()
-	d := binding.decision
-	grant := computers.Reservation{ID: binding.reservationID}
-	r := binding.input
-	replay := d.Chosen.ComputerID != ""
-	for {
-		if d.Chosen.ComputerID == "" {
-			r, err = h.SessionPlacementRequest(ctx, &req, profile.ProfileName)
-			if err != nil {
-				h.computerResult(c, 0, nil, err)
-				return
-			}
-			binding.input = r
-			d, grant, err = service.Reserve(ctx, r)
-			if err != nil {
-				h.computerResult(c, 0, nil, err)
-				return
-			}
-		}
-		binding.decision, binding.reservationID = d, grant.ID
-		result := h.tryPlacedSession(c, &req, profile.ProfileName, d, grant, replay)
-		if result.outcome == placementAccepted || result.outcome == placementUnconfirmed {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			h.respondError(c, StatusForSessionError(err), err)
 			return
 		}
-		binding.decision = computers.PlacementDecision{}
-		binding.reservationID = ""
-		if replay && result.outcome == placementStale {
-			// The target checked the key before the grant. Nothing started, so take a fresh sample once.
-			replay = false
-			d = computers.PlacementDecision{}
-			continue
-		}
-		if result.refusal == "" {
-			return
-		}
-		replay = false
-		if d.Chosen.State != computers.Available && result.refusal == computers.AutomaticLimitReached {
-			h.computerResult(c, 0, nil, computers.NoEligibleComputer(
-				map[string]string{string(d.Chosen.ComputerID): string(result.refusal)},
-			))
-			return
-		}
-		d, grant, err = service.Retry(ctx, r, d, result.refusal)
-		if err != nil {
-			h.computerResult(c, 0, nil, err)
-			return
-		}
+		h.computerResult(c, 0, nil, err)
 	}
-}
-
-type placementOutcome uint8
-
-const (
-	placementUnbound placementOutcome = iota
-	placementAccepted
-	placementUnconfirmed
-	placementStale
-)
-
-type placementAttempt struct {
-	outcome placementOutcome
-	refusal computers.CandidateState
-}
-
-func (h *BaseHandlers) tryPlacedSession(
-	c *gin.Context,
-	original *contract.CreateSessionRequest,
-	profile string,
-	d computers.PlacementDecision,
-	grant computers.Reservation,
-	replay bool,
-) placementAttempt {
-	req := *original
-	req.ProjectComputerID, req.Workspace, req.WorkspacePath = "", d.Chosen.WorkspaceID, ""
-	req.ReservationID, req.Placed, req.PlacementRuntime = grant.ID, placementInput(d), nil
-	if d.Chosen.ComputerID != computers.LocalID {
-		req.Computer = ""
-		result := h.createPlacedRemoteSession(c, d.Chosen, profile, &req, replay)
-		if result.outcome != placementAccepted && grant.Release != nil {
-			grant.Release()
-		}
-		return result
-	}
-	if grant.Release != nil {
-		defer grant.Release()
-	}
-	return h.createLocalSession(c, req, computers.LocalID, replay)
 }
 
 func (h *BaseHandlers) createPlacedRemoteSession(
@@ -203,7 +124,10 @@ func (h *BaseHandlers) createPlacedRemoteSession(
 	if err != nil {
 		return unconfirmedSession(c, target.Name, req.IdempotencyKey)
 	}
-	defer closePlacementBody(response.Body)
+	defer func() {
+		drainErr := drainPlacementBody(response.Body)
+		recordPlacementCloseError(drainErr, response.Body.Close())
+	}()
 	reader := http.MaxBytesReader(nil, response.Body, maxComputerResponseBytes)
 	if response.StatusCode != http.StatusCreated {
 		var failure contract.ErrorPayload

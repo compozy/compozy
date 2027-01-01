@@ -2,7 +2,10 @@ package session
 
 import (
 	"context"
+	"errors"
+	"time"
 
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/worktree"
 )
 
@@ -35,41 +38,133 @@ func (s *MoveService) inspectMissingProject(ctx context.Context, in *MoveTargetC
 	}, nil
 }
 
-func (s *MoveService) AddProject(ctx context.Context, repository, origin, requestedProfile string) (MoveTarget, error) {
+func (s *MoveService) ProjectOrigin(ctx context.Context, root string) (string, error) {
+	return s.worktrees.ProjectOrigin(ctx, root)
+}
+
+func (s *MoveService) AddProject(
+	ctx context.Context,
+	repository, origin, requestedProfile string,
+) (MoveTarget, bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, worktree.MoveProjectTimeout)
 	defer cancel()
+	stop := context.AfterFunc(s.manager.lifecycleCtx, cancel)
+	defer stop()
 	if err := s.checkTargetAvailable(ctx); err != nil {
-		return MoveTarget{}, err
+		return MoveTarget{}, false, err
 	}
 	if err := s.worktrees.ValidateMoveOrigin(origin); err != nil {
-		return MoveTarget{}, err
+		return MoveTarget{}, false, err
 	}
 	if key, err := worktree.NormalizeRepoKey(origin); err != nil || key != repository {
-		return MoveTarget{}, moveError("invalid_request")
+		return MoveTarget{}, false, moveError("invalid_request")
 	}
 	if s.env.ResolveProjectProfile == nil || s.env.RegisterProject == nil {
-		return MoveTarget{}, moveError("move_target_not_admitting")
+		return MoveTarget{}, false, moveError("move_target_not_admitting")
 	}
-	ctx, unlock, err := s.targetLock(ctx, "project\x00"+repository)
+	ctx, unlock, err := s.targetLock(ctx, projectLockPrefix+repository)
 	if err != nil {
-		return MoveTarget{}, err
+		return MoveTarget{}, false, err
 	}
 	defer unlock()
 	ws, profile, err := s.env.ResolveTarget(ctx, repository, requestedProfile)
-	if MoveErrorCode(err) != "move_project_not_found" {
-		return MoveTarget{WorkspaceID: ws.ID, WorkspacePath: ws.Root, ProfileID: profile}, err
+	if err == nil {
+		project := MoveTarget{WorkspaceID: ws.ID, WorkspacePath: ws.Root, ProfileID: profile}
+		return project, false, s.finishRegisteredClone(ctx, repository, ws.Root)
+	}
+	if MoveErrorCode(err) != moveProjectMissing {
+		return MoveTarget{}, false, err
 	}
 	profile, err = s.env.ResolveProjectProfile(ctx, requestedProfile)
 	if err != nil {
-		return MoveTarget{}, &MoveError{Code: "move_profile_unavailable", Cause: err}
+		return MoveTarget{}, false, &MoveError{Code: moveProfileUnavailableCode, Cause: err}
 	}
-	path, err := s.worktrees.CloneOrigin(ctx, s.env.CloneRoot, origin)
+	project, err := s.resumeProjectClone(ctx, repository)
+	if err != nil || project.WorkspaceID != "" {
+		project.ProfileID = profile
+		return project, false, err
+	}
+	row, err := s.stageProjectClone(ctx, repository, origin)
 	if err != nil {
+		if MoveErrorCode(err) != "" {
+			return MoveTarget{}, false, err
+		}
+		return MoveTarget{}, false, &MoveError{Code: cloneFailed, Cause: err}
+	}
+	project, err = s.publishProjectClone(ctx, row)
+	project.ProfileID = profile
+	return project, err == nil, err
+}
+
+const (
+	projectLockPrefix  = "project\x00"
+	moveProjectMissing = "move_project_not_found"
+	cloneFailed        = "move_clone_failed"
+)
+
+func (s *MoveService) recoverProjectClones(ctx context.Context) error {
+	if s.env.ResolveTarget == nil || s.env.RegisterProject == nil {
+		return nil
+	}
+	keys, err := s.journal.ListProjectCloneKeys(ctx)
+	if err != nil {
+		return err
+	}
+	var result error
+	for _, key := range keys {
+		result = errors.Join(result, s.recoverProjectClone(ctx, key))
+	}
+	return result
+}
+
+func (s *MoveService) recoverProjectClone(ctx context.Context, key string) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	ctx, unlock, err := s.targetLock(ctx, projectLockPrefix+key)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	ws, _, err := s.env.ResolveTarget(ctx, key, "")
+	if err == nil {
+		return s.finishRegisteredClone(ctx, key, ws.Root)
+	}
+	if MoveErrorCode(err) != moveProjectMissing {
+		return err
+	}
+	_, err = s.resumeProjectClone(ctx, key)
+	return err
+}
+
+func (s *MoveService) finishRegisteredClone(ctx context.Context, key, path string) error {
+	row, found, err := s.journal.ProjectClone(ctx, key)
+	if err != nil || !found {
+		return err
+	}
+	if row.FinalPath != "" && row.FinalPath != path {
+		return nil
+	}
+	return s.discardCloneStage(ctx, row)
+}
+
+func (s *MoveService) resumeProjectClone(ctx context.Context, key string) (MoveTarget, error) {
+	row, found, err := s.journal.ProjectClone(ctx, key)
+	if err != nil || !found {
 		return MoveTarget{}, err
 	}
-	id, err := s.env.RegisterProject(ctx, path)
-	if err != nil {
-		return MoveTarget{}, &MoveError{Code: "move_clone_failed", Cause: err}
+	if row.State == "complete" {
+		project, err := s.publishProjectClone(ctx, row)
+		if !errors.Is(err, errCloneProof) {
+			return project, err
+		}
+		return MoveTarget{}, s.discardCloneStage(ctx, row)
 	}
-	return MoveTarget{WorkspaceID: id, WorkspacePath: path, ProfileID: profile}, nil
+	return MoveTarget{}, s.discardCloneStage(ctx, row)
+}
+
+func (s *MoveService) discardCloneStage(ctx context.Context, row store.ProjectClone) error {
+	if err := removeCloneStage(row); err != nil {
+		return err
+	}
+	return s.journal.ForgetProjectClone(ctx, row)
 }

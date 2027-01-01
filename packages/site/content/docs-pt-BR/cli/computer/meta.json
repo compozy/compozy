@@ -2,6 +2,7 @@
     "title": "Computador",
     "pages": [
         "index",
+        "add-project",
         "available",
         "disable",
         "enable",

@@ -24,6 +24,7 @@ import (
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
+	"github.com/compozy/compozy/internal/testutil/e2e"
 	"github.com/compozy/compozy/internal/testutil/remotetest"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
@@ -51,6 +52,7 @@ func newReachBridge(
 }
 
 type reachSetup struct {
+	placement    bool
 	sourceTools  []string
 	holdReplies  *atomic.Bool
 	toolFamilies bool
@@ -75,7 +77,11 @@ func (setup reachSetup) start(
 	root := t.TempDir()
 	sourceHome, targetHome := filepath.Join(root, "source"), filepath.Join(root, "target")
 	fixture := filepath.Join(root, "agent.json")
-	writeOperatorAgentFixture(t, fixture)
+	if setup.placement {
+		writeOperatorAgentFixture(t, fixture, placementReviewTurns()...)
+	} else {
+		writeOperatorAgentFixture(t, fixture)
+	}
 	for _, level := range []config.PermissionMode{
 		config.PermissionModeApproveAll, config.PermissionModeApproveEdits, config.PermissionModeAuto,
 		config.PermissionModeApproveReads, config.PermissionModeDenyAll,
@@ -132,6 +138,12 @@ func (setup reachSetup) startComputer(
 	opts ...daemon.Option,
 ) (daemonAccountFixture, *daemonAccountKeyring) {
 	t.Helper()
+	if setup.placement {
+		binary := e2e.BuildCompozyBinary(t)
+		opts = append(opts, daemon.WithCompozyExecutableResolver(func() (string, error) { return binary, nil }))
+		sample := fixedHostLoadSnapshot(8, 0.2, 16<<30, 12<<30)
+		opts = append(opts, daemon.WithHostLoadSnapshotSource(newFixedHostLoadSource(cloud.clock.Now, sample)))
+	}
 	if setup.longWait {
 		// Measure the session wait in real time. Keep the tunnel on the account fixture clock.
 		opts = append(opts, daemon.WithMoveFixtureClocks(time.Now, cloud.clock.Now))

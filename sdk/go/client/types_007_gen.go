@@ -7,6 +7,36 @@ import (
 	"time"
 )
 
+// CaseWithdrawnResult is a daemon API value.
+type CaseWithdrawnResult struct {
+	Withdrawn bool         `json:"withdrawn"`
+	Outcome   *CaseOutcome `json:"outcome,omitempty"`
+	Case      CaseState    `json:"case"`
+}
+
+// CatalogCursor is a daemon API value.
+type CatalogCursor struct {
+	Epoch string `json:"epoch"`
+	Seq   uint64 `json:"seq"`
+}
+
+// CatalogMeta is a daemon API value.
+type CatalogMeta struct {
+	UseWhen  string   `json:"use_when,omitempty"`
+	Keywords []string `json:"keywords,omitempty"`
+	Category string   `json:"category,omitempty"`
+}
+
+// CertificateDetails is a daemon API value.
+type CertificateDetails struct {
+	Subject     string    `json:"subject"`
+	Issuer      string    `json:"issuer"`
+	ExpiresAt   time.Time `json:"expires_at"`
+	Fingerprint string    `json:"fingerprint"`
+	Trustable   bool      `json:"trustable"`
+	ChallengeID string    `json:"challenge_id,omitempty"`
+}
+
 // ChainLocation is a daemon API value.
 type ChainLocation struct {
 	Next *ComputerMoveParty `json:"next,omitempty"`
@@ -417,32 +447,4 @@ type CmdPaletteRankSignalsResponse struct {
 	QueryHits   []QueryHit    `json:"query_hits"`
 	Pins        []CommandID   `json:"pins"`
 	Revision    string        `json:"revision"`
-}
-
-// CmdPaletteUsageRequest is a daemon API value.
-type CmdPaletteUsageRequest struct {
-	Workspace string    `json:"workspace"`
-	CommandID CommandID `json:"command_id"`
-	Query     string    `json:"query"`
-}
-
-// CmdPaletteViewEnvelope is a daemon API value.
-type CmdPaletteViewEnvelope struct {
-	ProfileLens ProfileLens `json:"profile_lens"`
-	ViewID      string      `json:"view_id"`
-	Title       string      `json:"title"`
-	Kind        ViewKind    `json:"kind"`
-	Revision    string      `json:"revision"`
-	StreamEpoch string      `json:"stream_epoch"`
-	Payload     ViewPayload `json:"payload"`
-}
-
-// CmdPaletteViewPatch is a daemon API value.
-type CmdPaletteViewPatch struct {
-	Sequence    int64        `json:"sequence"`
-	StreamEpoch string       `json:"stream_epoch"`
-	Patch       *ViewPatch   `json:"patch,omitzero"`
-	Payload     *ViewPayload `json:"payload,omitzero"`
-	Revision    string       `json:"revision"`
-	Reset       bool         `json:"reset,omitzero"`
 }

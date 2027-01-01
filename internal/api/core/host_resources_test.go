@@ -2,22 +2,29 @@ package core
 
 import (
 	"context"
+	"encoding/json/v2"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/gin-gonic/gin"
+
 	"github.com/compozy/compozy/internal/admission"
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/computers"
 	"github.com/compozy/compozy/internal/config"
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
 	"github.com/compozy/compozy/internal/modelcatalog"
 	"github.com/compozy/compozy/internal/providerusage"
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/sessionmove"
 	"github.com/compozy/compozy/internal/settings"
 	"github.com/compozy/compozy/internal/skills"
 	"github.com/compozy/compozy/internal/uilocale"
@@ -291,6 +298,54 @@ func TestPlacementProtocol(t *testing.T) {
 			}
 		})
 	})
+	t.Run("Should respect reach and retry through the same sender on replay [IT-002]", func(t *testing.T) {
+		t.Parallel()
+		h := BaseHandlers{SessionCreateRegistry: &SessionCreateRegistry{}}
+		key := sessionCreateKey{profileID: "profile", id: "replay"}
+		in := autoSessionRequest{request: contract.CreateSessionRequest{
+			Computer: computers.AutoPlacement, Workspace: "source", IdempotencyKey: key.id,
+			PlacementRuntime: &contract.PlacementRuntime{Provider: "private"},
+		}}
+		entry, finish, err := h.placements.claim(t.Context(), key, in.request, h.nowUTC)
+		if err != nil {
+			t.Fatal(err)
+		}
+		target := computers.PlacementCandidate{
+			ComputerID: "target", WorkspaceID: "destination", State: computers.Available, Preference: 50, Limit: 1,
+		}
+		entry.decision, err = computers.SelectPlacement([]computers.PlacementCandidate{target})
+		if err != nil {
+			t.Fatal(err)
+		}
+		entry.reservationID = "ended"
+		finish()
+		var sends int
+		send := func(d computers.PlacementDecision, req *contract.CreateSessionRequest, replay bool) placementAttempt {
+			sends++
+			if req.PlacementRuntime != nil || req.Workspace != "destination" || req.Computer != "" ||
+				req.IdempotencyKey != key.id || req.Placed == nil {
+				t.Fatalf("misdirected request: %+v", req)
+			}
+			if sends == 1 {
+				if !replay || req.ReservationID != "ended" {
+					t.Fatalf("expected original replay, got %+v", req)
+				}
+				return placementAttempt{refusal: computers.AutomaticLimitReached}
+			}
+			if sends != 2 || replay || req.ReservationID != "" || d.Reason != computers.AllFull {
+				t.Fatalf("expected one normal admission, got %+v", req)
+			}
+			return placementAttempt{outcome: placementAccepted}
+		}
+		in.reach = func(remoteproto.ComputerID) bool { return false }
+		if err := h.placeAutoSession(t.Context(), key, in, "default", send); err == nil || sends != 0 {
+			t.Fatalf("unreachable replay: %v, sends %d", err, sends)
+		}
+		in.reach = func(id remoteproto.ComputerID) bool { return id == target.ComputerID }
+		if err := h.placeAutoSession(t.Context(), key, in, "default", send); err != nil || sends != 2 {
+			t.Fatalf("retry: %v, sends %d", err, sends)
+		}
+	})
 	t.Run("Should preserve a confirmed session through a lost worktree response [IT-002]", func(t *testing.T) {
 		t.Parallel()
 		var replays sessionCreateReplays
@@ -362,6 +417,99 @@ func TestPlacementProtocol(t *testing.T) {
 		if english.Cause != hostMemoryBusy || english.Message != "This computer is low on memory." ||
 			portuguese.Message != "Este computador tem pouca memória livre." {
 			t.Fatal(english, portuguese)
+		}
+	})
+}
+
+func TestSubagentSetupAccess(t *testing.T) {
+	t.Parallel()
+	t.Run("Should exclude a remote setup script below Full access [UT-017]", func(t *testing.T) {
+		t.Parallel()
+		h := BaseHandlers{Computers: remoteComputerStub{roundTrip: func(r *http.Request) (*http.Response, error) {
+			body := `{"capabilities":["placement/1"]}`
+			if r.URL.Path == contract.HostCapacityPath {
+				body = `{"state":"available","has_setup_command":true,"workspace_id":"target"}`
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+		}}}
+		for _, full := range []bool{false, true} {
+			candidate := computers.PlacementCandidate{ComputerID: "peer"}
+			h.SubagentPlacementService(full).
+				Capacity(t.Context(), computers.PlacementRequest{RepositoryKey: "repo"}, &candidate)
+			if full && candidate.State != computers.Available ||
+				!full && candidate.State != "setup_requires_full_access" {
+				t.Fatalf("full=%t candidate=%+v", full, candidate)
+			}
+		}
+	})
+}
+
+func TestProjectCapacity(t *testing.T) {
+	t.Parallel()
+	t.Run("Should return each missing runtime name and preserve Manual only [UT-038]", func(t *testing.T) {
+		t.Parallel()
+		handlers := &BaseHandlers{
+			Computers: remoteComputerStub{roundTrip: func(req *http.Request) (*http.Response, error) {
+				if req.URL.Path != contract.HostCapacityPath || req.Method != http.MethodPost {
+					t.Fatalf("unexpected request %v", req)
+				}
+				return &http.Response{
+					StatusCode: 200,
+					Body: io.NopCloser(
+						strings.NewReader(`{"workspace_id":"remote","state":"agent_unavailable","missing":[
+    {"state":"agent_unavailable","name":"reviewer"},{"state":"provider_unavailable","name":"claude"},
+    {"state":"model_unavailable","name":"sonnet"},{"state":"low_disk"}]}`),
+					),
+				}, nil
+			}},
+		}
+		result := contract.AddComputerProjectResponse{ComputerID: "cmp_two", WorkspaceID: "remote"}
+		want := []contract.ComputerProjectMissing{
+			{State: hostAgentMissing, Name: "reviewer"},
+			{State: hostProviderMissing, Name: "claude"},
+			{State: hostModelMissing, Name: "sonnet"},
+		}
+		if !handlers.readProjectCapacity(t.Context(), "example.test/org/repo", &result) || result.Preference != 0 ||
+			result.Missing == nil || !slices.Equal(*result.Missing, want) {
+			t.Fatalf("capacity result = %+v", result)
+		}
+	})
+}
+
+func TestComputerProjectOperator(t *testing.T) {
+	t.Parallel()
+	t.Run("Should refuse a shell session before project lookup", func(t *testing.T) {
+		t.Parallel()
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/computers/cmp_B/projects", nil)
+		c.Request.Header.Set(agentidentity.HeaderShellSession, "sess_agent")
+		new(BaseHandlers).AddComputerProject(c)
+		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "operator_only") {
+			t.Fatalf("session result = %d, %s", w.Code, w.Body)
+		}
+	})
+	t.Run("Should keep the original Git message in both languages", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct{ locale, prefix string }{
+			{"en", "devbox could not clone demo"},
+			{"pt-BR", "devbox não conseguiu clonar demo"},
+		} {
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Request = httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", nil)
+			c.Request.Header.Set("Accept-Language", tc.locale)
+			failure := &sessionmove.Error{
+				Status:  http.StatusBadGateway,
+				Code:    "move_clone_failed",
+				Message: "Git error",
+			}
+			respondProjectError(c, failure, "devbox", "demo")
+			var result contract.ErrorPayload
+			if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil ||
+				w.Code != http.StatusBadGateway || result.Error != tc.prefix+": Git error" {
+				t.Fatalf("clone result = %d, %s, %v", w.Code, w.Body, err)
+			}
 		}
 	})
 }

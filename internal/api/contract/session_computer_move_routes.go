@@ -67,6 +67,7 @@ type ComputerMoveCapture struct {
 }
 
 type ComputerMoveProject struct {
+	Created     *bool  `json:"created,omitempty"`
 	WorkspaceID string `json:"workspace_id"`
 	Path        string `json:"path"`
 }

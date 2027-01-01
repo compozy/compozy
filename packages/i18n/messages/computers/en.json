@@ -712,5 +712,21 @@
     "computers_placement_source_execution_disabled": "Running agents on {computer} was off.",
     "computers_placement_source_unavailable": "{computer} could not run this work.",
     "computers_placement_source_on_battery": "{computer} ran on battery.",
-    "computers_placement_source_low_disk": "{computer} had little free disk space."
+    "computers_placement_source_low_disk": "{computer} had little free disk space.",
+    "computers_projects_title": "Projects",
+    "computers_projects_all_present": "{computer} has all projects of this computer.",
+    "computers_add_project": "Add project",
+    "computers_adding_project": "Adding project…",
+    "computers_failed_to_add_project": "Could not add the project.",
+    "computers_project_no_origin": "No origin",
+    "computers_project_added_at": "Added at {path}.",
+    "computers_project_exists_at": "Already there at {path}.",
+    "computers_project_present_at": "On {computer} at {path}.",
+    "computers_project_ready": "Ready for work.",
+    "computers_project_missing_provider": "{name} is not signed in on {computer}.",
+    "computers_project_missing_model": "{computer} does not have the model {name}.",
+    "computers_project_missing_agent": "{computer} does not have the agent {name}.",
+    "computers_project_missing_item": "{name} is not available on {computer}.",
+    "computers_project_update_to_check": "Update CompozyOS on {computer} to see what is missing.",
+    "computers_project_manual_only": "Auto does not use this computer."
 }

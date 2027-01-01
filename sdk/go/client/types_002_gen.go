@@ -7,6 +7,25 @@ import (
 	"time"
 )
 
+// AgentActivitySelection is a daemon API value.
+type AgentActivitySelection struct {
+	Name       string   `json:"name"`
+	Workspaces []string `json:"workspaces"`
+}
+
+// AgentCapabilityPayload is a daemon API value.
+type AgentCapabilityPayload struct {
+	ID      string `json:"id"`
+	Summary string `json:"summary,omitempty"`
+	Source  string `json:"source,omitempty"`
+}
+
+// AgentCapabilitySectionPayload is a daemon API value.
+type AgentCapabilitySectionPayload struct {
+	Section      AgentContextSectionMetaPayload `json:"section"`
+	Capabilities []AgentCapabilityPayload       `json:"capabilities"`
+}
+
 // AgentCatalogFacetsPayload is a daemon API value.
 type AgentCatalogFacetsPayload struct {
 	Categories []string `json:"categories"`
@@ -410,37 +429,4 @@ type AgentInstanceProposalSource struct {
 	TriggerID  string `json:"trigger_id"`
 	RunID      string `json:"run_id"`
 	ReceivedAt string `json:"received_at"`
-}
-
-// AgentInstanceReportPayload is a daemon API value.
-type AgentInstanceReportPayload struct {
-	DeliveryState    string                     `json:"delivery_state,omitempty"`
-	RequestID        string                     `json:"request_id,omitempty"`
-	OriginSessionID  string                     `json:"origin_session_id,omitempty"`
-	ReadStatus       string                     `json:"read_status,omitempty"`
-	UnsatisfiedReads []UnsatisfiedRead          `json:"unsatisfied_reads"`
-	ReadEvidence     []ReadEvidence             `json:"read_evidence"`
-	Summary          *CheckSummary              `json:"summary,omitempty"`
-	Dispositions     []ProposalDisposition      `json:"dispositions"`
-	Diagnostics      []string                   `json:"diagnostics,omitempty"`
-	OccurrenceID     string                     `json:"occurrence_id,omitempty"`
-	PicksTracked     bool                       `json:"picks_tracked"`
-	Picks            []Pick                     `json:"picks"`
-	ToolCalls        CheckInToolSummary         `json:"tool_calls"`
-	Source           *AgentInstanceReportSource `json:"source,omitempty"`
-	Action           string                     `json:"action,omitempty"`
-	Resource         string                     `json:"resource,omitempty"`
-	SkillReviewID    string                     `json:"skill_review_id,omitempty"`
-	ID               string                     `json:"id"`
-	Kind             string                     `json:"kind"`
-	State            string                     `json:"state"`
-	Proposals        []AgentInstanceProposal    `json:"proposals,omitempty"`
-	Reason           string                     `json:"reason,omitempty"`
-	Detail           string                     `json:"detail,omitempty"`
-	SessionID        string                     `json:"session_id,omitempty"`
-	Tool             string                     `json:"tool,omitempty"`
-	ExpiredBy        string                     `json:"expired_by,omitempty"`
-	Cause            string                     `json:"cause,omitempty"`
-	Since            string                     `json:"since,omitempty"`
-	CreatedAt        time.Time                  `json:"created_at"`
 }

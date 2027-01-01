@@ -1,10 +1,14 @@
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
-import { useId, useState } from "react";
+import { useId } from "react";
 
-import { Input } from "@compozy/ui";
+import { cn, Input } from "@compozy/ui";
 
-import { loweredLimitText, MAX_AUTOMATIC_LIMIT, parseAutomaticLimit } from "../lib/agent-capacity";
+import {
+  useAutomaticLimitDraft,
+  type AutomaticLimitDraft,
+} from "../hooks/use-automatic-limit-draft";
+import { loweredLimitText, MAX_AUTOMATIC_LIMIT } from "../lib/agent-capacity";
 import type { HostLimitsResponse } from "../types";
 
 export interface AutomaticLimitFieldProps {
@@ -29,83 +33,99 @@ export function AutomaticLimitField({
   testId,
 }: AutomaticLimitFieldProps) {
   const locale = useLocale();
-  const inputId = useId();
+  const controlId = useId();
   const noteId = useId();
-  const [draft, setDraft] = useState<string | null>(null);
+  const draft = useAutomaticLimitDraft(limits.configured, onChange);
 
-  const saved = limits.configured > 0 ? String(limits.configured) : "";
-  const text = draft ?? saved;
-  const invalid = parseAutomaticLimit(text) === null;
-  const note = invalid
+  const note = draft.invalid
     ? m.computers_automatic_limit_range(
         { max: MAX_AUTOMATIC_LIMIT.toLocaleString(locale) },
         { locale }
       )
     : loweredLimitText(limits, locale);
-
-  const commit = () => {
-    const limit = parseAutomaticLimit(text);
-    if (limit === null) return;
-    setDraft(null);
-    if (limit !== limits.configured) onChange(limit);
-  };
+  const control = { id: controlId, describedBy: note ? noteId : undefined, limits };
 
   return (
     <div className="flex flex-col items-end gap-1" data-testid={testId}>
       <div className="flex items-center gap-2">
-        <label className="text-eyebrow text-muted-foreground" htmlFor={inputId}>
-          {m.computers_automatic_limit({}, { locale })}
-          <span className="sr-only"> · {computerName}</span>
+        <label className="text-eyebrow text-muted-foreground" htmlFor={controlId}>
+          {m.computers_automatic_limit({}, { locale })}{" "}
+          <span className="sr-only">· {computerName}</span>
         </label>
         {editable ? (
-          <Input
-            aria-describedby={note ? noteId : undefined}
-            aria-invalid={invalid || undefined}
-            autoComplete="off"
-            className="w-16 text-end tabular-nums"
-            id={inputId}
-            inputMode="numeric"
-            onBlur={commit}
-            onChange={event => setDraft(event.target.value)}
-            onKeyDown={event => {
-              if (event.key === "Enter") commit();
-              if (event.key === "Escape" && draft !== null) {
-                event.stopPropagation();
-                setDraft(null);
-              }
-            }}
-            placeholder={limits.calculated.toLocaleString(locale)}
-            type="text"
-            value={text}
-          />
+          <AutomaticLimitInput {...control} draft={draft} />
         ) : (
-          <output
-            aria-describedby={note ? noteId : undefined}
-            className="text-eyebrow text-fg tabular-nums"
-            id={inputId}
-          >
-            {limits.configured > 0
-              ? limits.configured.toLocaleString(locale)
-              : m.computers_automatic_limit_calculated(
-                  { limit: limits.calculated.toLocaleString(locale) },
-                  { locale }
-                )}
-          </output>
+          <AutomaticLimitValue {...control} />
         )}
       </div>
-      {note ? (
-        <p
-          className={
-            invalid
-              ? "text-end text-form-hint text-destructive"
-              : "text-end text-form-hint text-muted-foreground"
-          }
-          id={noteId}
-          role={invalid ? "alert" : undefined}
-        >
-          {note}
-        </p>
-      ) : null}
+      {note ? <AutomaticLimitNote id={noteId} invalid={draft.invalid} text={note} /> : null}
     </div>
+  );
+}
+
+interface AutomaticLimitControlProps {
+  id: string;
+  describedBy: string | undefined;
+  limits: HostLimitsResponse;
+}
+
+function AutomaticLimitInput({
+  id,
+  describedBy,
+  limits,
+  draft,
+}: AutomaticLimitControlProps & { draft: AutomaticLimitDraft }) {
+  const locale = useLocale();
+  return (
+    <Input
+      aria-describedby={describedBy}
+      aria-invalid={draft.invalid || undefined}
+      autoComplete="off"
+      className="w-16 text-end tabular-nums"
+      id={id}
+      inputMode="numeric"
+      onBlur={draft.commit}
+      onChange={event => draft.edit(event.target.value)}
+      onKeyDown={event => {
+        if (event.key === "Enter") draft.commit();
+        if (event.key === "Escape" && draft.edited) {
+          event.stopPropagation();
+          draft.discard();
+        }
+      }}
+      placeholder={limits.calculated.toLocaleString(locale)}
+      type="text"
+      value={draft.text}
+    />
+  );
+}
+
+/** The limit of a computer that this device cannot change. */
+function AutomaticLimitValue({ id, describedBy, limits }: AutomaticLimitControlProps) {
+  const locale = useLocale();
+  return (
+    <output aria-describedby={describedBy} className="text-eyebrow text-fg tabular-nums" id={id}>
+      {limits.configured > 0
+        ? limits.configured.toLocaleString(locale)
+        : m.computers_automatic_limit_calculated(
+            { limit: limits.calculated.toLocaleString(locale) },
+            { locale }
+          )}
+    </output>
+  );
+}
+
+function AutomaticLimitNote({ id, invalid, text }: { id: string; invalid: boolean; text: string }) {
+  return (
+    <p
+      className={cn(
+        "text-end text-form-hint",
+        invalid ? "text-destructive" : "text-muted-foreground"
+      )}
+      id={id}
+      role={invalid ? "alert" : undefined}
+    >
+      {text}
+    </p>
   );
 }

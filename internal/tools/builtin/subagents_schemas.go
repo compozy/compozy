@@ -17,6 +17,7 @@ const subagentReturnFilesDescription = "Worktree only. List paths relative to th
 const subagentDelegateInputSchema = `{
   "type": "object",
   "properties": {
+    "computer": {"type": "string", "minLength": 1, "description": "Only local delegation is available."},
     "signal_keys": {
       "type": "array",
       "maxItems": 100,

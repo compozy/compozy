@@ -64,6 +64,7 @@ export function SessionCreateDialogHost({
           }
           localExecutionBlocked={sessionCreate.localExecutionBlocked}
           offlineComputer={sessionCreate.offlineComputer}
+          onAddProject={sessionCreate.onAddProject}
           onReconnectOffline={sessionCreate.onReconnectComputer}
         />
       }

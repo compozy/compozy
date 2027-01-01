@@ -9,6 +9,7 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/computers"
+	"github.com/compozy/compozy/internal/remoteproto"
 )
 
 // SessionCreateRegistry shares Auto decisions and their results across a daemon's HTTP and UDS handlers.
@@ -80,4 +81,143 @@ func (b *placementBindings) claim(
 			entry.busy = nil
 		}, nil
 	}
+}
+
+type placementOutcome uint8
+
+const (
+	placementUnbound placementOutcome = iota
+	placementAccepted
+	placementUnconfirmed
+	placementStale
+)
+
+type placementAttempt struct {
+	outcome placementOutcome
+	refusal computers.CandidateState
+}
+
+type autoSessionRequest struct {
+	request contract.CreateSessionRequest
+	reach   func(remoteproto.ComputerID) bool
+}
+
+// The sender writes the final answer on its own transport. A refusal or stale grant leaves it unwritten.
+type placementSender func(computers.PlacementDecision, *contract.CreateSessionRequest, bool) placementAttempt
+
+// placeAutoSession owns the key and grants. It returns failures that precede a final send.
+func (h *BaseHandlers) placeAutoSession(
+	ctx context.Context,
+	key sessionCreateKey,
+	in autoSessionRequest,
+	profile string,
+	send placementSender,
+) error {
+	binding, finish, err := h.placements.claim(ctx, key, in.request, h.nowUTC)
+	if err != nil {
+		return err
+	}
+	defer finish()
+	service := h.PlacementService()
+	d := binding.decision
+	grant := computers.Reservation{ID: binding.reservationID}
+	replay := d.Chosen.ComputerID != ""
+	if replay && in.reach != nil && !in.reach(d.Chosen.ComputerID) {
+		return computers.NoEligibleComputer(map[string]string{string(d.Chosen.ComputerID): hostNotPermitted})
+	}
+	for {
+		if d.Chosen.ComputerID == "" {
+			d, grant, err = h.reserveAutoSession(ctx, service, binding, &in, profile)
+			if err != nil {
+				return err
+			}
+		}
+		binding.decision, binding.reservationID = d, grant.ID
+		result := sendPlacedSession(send, in.request, d, grant, replay)
+		if result.outcome == placementAccepted || result.outcome == placementUnconfirmed {
+			return nil
+		}
+		binding.decision = computers.PlacementDecision{}
+		binding.reservationID = ""
+		if replay && result.outcome == placementStale {
+			// The target checked the key before the grant. Nothing started, so take a fresh sample once.
+			replay = false
+			d = computers.PlacementDecision{}
+			continue
+		}
+		if result.refusal == "" {
+			return nil
+		}
+		d, grant, err = binding.retryAutoSession(ctx, service, d, result.refusal, replay, in.reach)
+		replay = false
+		if err != nil {
+			return err
+		}
+	}
+}
+
+func (h *BaseHandlers) reserveAutoSession(
+	ctx context.Context,
+	service computers.PlacementService,
+	binding *placementBinding,
+	in *autoSessionRequest,
+	profile string,
+) (computers.PlacementDecision, computers.Reservation, error) {
+	project := in.request.ProjectComputerID
+	if project != "" && project != computers.LocalID && in.reach != nil && !in.reach(project) {
+		err := computers.NoEligibleComputer(map[string]string{string(project): hostNotPermitted})
+		return computers.PlacementDecision{}, computers.Reservation{}, err
+	}
+	r, err := h.SessionPlacementRequest(ctx, &in.request, profile)
+	if err != nil {
+		return computers.PlacementDecision{}, computers.Reservation{}, err
+	}
+	binding.input = r
+	r.Reach = in.reach
+	return service.Reserve(ctx, r)
+}
+
+func (b *placementBinding) retryAutoSession(
+	ctx context.Context,
+	service computers.PlacementService,
+	d computers.PlacementDecision,
+	refusal computers.CandidateState,
+	replay bool,
+	reach func(remoteproto.ComputerID) bool,
+) (computers.PlacementDecision, computers.Reservation, error) {
+	if replay && reach != nil {
+		// A replay can have narrower access than the original sample.
+		for i := range d.Candidates {
+			if !reach(d.Candidates[i].ComputerID) {
+				d.Candidates[i].State = hostNotPermitted
+			}
+		}
+	}
+	if d.Chosen.State != computers.Available && refusal == computers.AutomaticLimitReached {
+		err := computers.NoEligibleComputer(map[string]string{string(d.Chosen.ComputerID): string(refusal)})
+		return computers.PlacementDecision{}, computers.Reservation{}, err
+	}
+	return service.Retry(ctx, b.input, d, refusal)
+}
+
+func sendPlacedSession(
+	send placementSender,
+	req contract.CreateSessionRequest,
+	d computers.PlacementDecision,
+	grant computers.Reservation,
+	replay bool,
+) (result placementAttempt) {
+	if grant.Release != nil {
+		defer func() {
+			if result.outcome != placementAccepted || d.Chosen.ComputerID == computers.LocalID {
+				grant.Release()
+			}
+		}()
+	}
+	req.ProjectComputerID, req.Workspace, req.WorkspacePath = "", d.Chosen.WorkspaceID, ""
+	req.ReservationID, req.Placed, req.PlacementRuntime = grant.ID, placementInput(d), nil
+	if d.Chosen.ComputerID != computers.LocalID {
+		req.Computer = ""
+	}
+	return send(d, &req, replay)
 }

@@ -418,6 +418,7 @@ func TestAppAccessPolicy(t *testing.T) {
 			"mintBrowserStreamTicket",
 			"listComputers",
 			"listAvailableComputers",
+			"addComputerProject",
 			"addAccountComputer",
 			"getComputer",
 			"patchComputer",

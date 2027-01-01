@@ -15,9 +15,7 @@ import {
   isAccountCloudUnreachableError,
   isAccountGraceActive,
   toAccountView,
-  useOptionalUpgradeSheetActions,
-  useUpgradeSheet,
-  type OpenUpgradeSheetOptions,
+  type AccountStatusPayload,
 } from "@/systems/account";
 
 import {
@@ -50,6 +48,7 @@ import type { UseComputerProvidersOptions } from "./use-computer-providers";
 import { useComputerRename } from "./use-computer-rename";
 import { useComputerScopeChanges } from "./use-computer-scope-changes";
 import { useComputers } from "./use-computers";
+import { useComputersUpgradeSheet } from "./use-computers-upgrade-sheet";
 import { useLiveAddComputer } from "./use-live-add-computer";
 import { useLocalComputerRename } from "./use-local-computer-rename";
 import { useLocalComputerSettings } from "./use-local-computer-settings";
@@ -82,32 +81,32 @@ const FALLBACK_ACCOUNT = (locale: Locale): AccountStateFixture => ({
   hostedRouteGraceDaysLeft: null,
 });
 
+/** The device of this computer in the account. Signed out, it has no identity and no rights. */
+function currentDevice(account: AccountStatusPayload | undefined, locale: Locale) {
+  const device = account?.device;
+  return {
+    id: device?.id ?? null,
+    isAdmin: Boolean(device?.admin),
+    name: device?.name ?? m.computers_this_device({}, { locale }),
+  };
+}
+
 export function useComputersSettingsPage(options: UseComputerProvidersOptions = {}) {
   const locale = useLocale();
 
   const queryClient = useQueryClient();
   const router = useRouter();
-  const sharedUpgradeSheet = useOptionalUpgradeSheetActions();
-  const localUpgradeSheet = useUpgradeSheet();
-
-  const openUpgrade = useCallback(
-    (options?: OpenUpgradeSheetOptions) => {
-      if (sharedUpgradeSheet) {
-        sharedUpgradeSheet.openUpgradeSheet(options);
-        return;
-      }
-      localUpgradeSheet.openUpgradeSheet(options);
-    },
-    [sharedUpgradeSheet, localUpgradeSheet]
-  );
+  const upgradeSheet = useComputersUpgradeSheet();
+  const { openUpgrade } = upgradeSheet;
 
   const accountQuery = useQuery(accountStatusOptions());
   const signedIn = Boolean(accountQuery.data?.signed_in);
   const streamsAllowed = canOpenAccountStreams(accountQuery.data);
-  const currentDeviceId = accountQuery.data?.device?.id ?? null;
-  const currentDeviceIsAdmin = Boolean(accountQuery.data?.device?.admin);
-  const currentDeviceName =
-    accountQuery.data?.device?.name ?? m.computers_this_device({}, { locale });
+  const {
+    id: currentDeviceId,
+    isAdmin: currentDeviceIsAdmin,
+    name: currentDeviceName,
+  } = currentDevice(accountQuery.data, locale);
 
   const computersQuery = useComputers({
     enabled: signedIn,
@@ -115,6 +114,7 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
     withHostResources: true,
   });
   const availableQuery = useQuery(availableComputersOptions(signedIn));
+  const localRunAgents = computersQuery.local?.run_agents ?? true;
   const localRemote = useLocalRemoteControls({
     signedIn,
     streamsAllowed,
@@ -126,12 +126,12 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
   const localRename = useLocalComputerRename();
   const localSettings = useLocalComputerSettings({
     signedIn,
-    localRunAgents: computersQuery.local?.run_agents ?? true,
+    localRunAgents,
   });
 
   const automaticLimits = useAutomaticLimits(computersQuery.computers, {
     enabled: signedIn && computersQuery.loadBalancingEnabled,
-    includeLocal: computersQuery.local?.run_agents ?? true,
+    includeLocal: localRunAgents,
   });
 
   const [addDialogOpen, setAddDialogOpen] = useState(false);
@@ -379,8 +379,6 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
       ? computersQuery.error
       : null;
 
-  const upgradeSheetOpen = sharedUpgradeSheet ? sharedUpgradeSheet.open : localUpgradeSheet.open;
-
   return {
     account,
     isGraceMode: isAccountGraceActive(accountQuery.data),
@@ -405,7 +403,7 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
     error: hardError,
     addDialogOpen,
     setAddDialogOpen: (open: boolean) => {
-      if (!open && upgradeSheetOpen) return;
+      if (!open && upgradeSheet.open) return;
       setAddDialogOpen(open);
       if (!open) addComputer.resetSetup();
     },
@@ -451,7 +449,7 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
     handleToggleRequireApproval: localRemote.handleToggleRequireApproval,
     handleOpenUpgrade: () => openUpgrade(),
     handleOpenUpgradeFromAdd,
-    fallbackUpgradeSheet: sharedUpgradeSheet ? null : localUpgradeSheet,
+    fallbackUpgradeSheet: upgradeSheet.fallback,
     handleToggleLocalDeviceScope: localRemote.handleToggleLocalDeviceScope,
     handleApproveLocalPending: localRemote.handleApproveLocalPending,
     handleDenyLocalPending: localRemote.handleDenyLocalPending,

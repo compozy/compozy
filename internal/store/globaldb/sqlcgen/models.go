@@ -2713,6 +2713,15 @@ type ProfileSelection struct {
 	UpdatedAt   string `json:"updated_at"`
 }
 
+type ProjectClone struct {
+	RepositoryKey string `json:"repository_key"`
+	CloneID       string `json:"clone_id"`
+	StagingPath   string `json:"staging_path"`
+	FinalPath     string `json:"final_path"`
+	State         string `json:"state"`
+	UpdatedAt     string `json:"updated_at"`
+}
+
 type ProjectDeclarationApproval struct {
 	ProfileID   string `json:"profile_id"`
 	WorkspaceID string `json:"workspace_id"`
@@ -3463,6 +3472,7 @@ type SessionPromptReplyWatch struct {
 	FromProfileID     string         `json:"from_profile_id"`
 	FromAgentName     string         `json:"from_agent_name"`
 	FromTitle         string         `json:"from_title"`
+	InteractionsJson  string         `json:"interactions_json"`
 }
 
 type SessionReplacement struct {

@@ -1,4 +1,10 @@
 {
+    "native_placement_project_retry": "O projeto já existe. Tente novamente para ver o que falta.",
+    "native_placement_project_operator": "Somente o operador local pode adicionar um projeto a outro computador.",
+    "native_placement_project_no_origin": "{project} não tem origin. Adicione um remote do Git com o nome origin.",
+    "native_placement_computer_not_ready": "{computer} não executa agents. Ative a execução local nesse computador.",
+    "native_placement_remote_scope_denied": "Este dispositivo não pode adicionar projetos em {computer}. Falta a permissão {scope}.",
+    "native_placement_move_clone_failed": "{computer} não conseguiu clonar {project}: {message}",
     "native_placement_disabled": "O balanceamento de carga está desativado. Ative em Configurações → Computadores ou defina computers.load_balancing.",
     "native_placement_local_available": "Este computador tem espaço ({occupied} de {limit} agents).",
     "native_placement_preferred_computer": "{computer} tem preferência.",

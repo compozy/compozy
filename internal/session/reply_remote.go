@@ -23,6 +23,7 @@ type RemoteReplyTarget interface {
 }
 
 type remoteReplyStore interface {
+	DeliverRemoteInteraction(context.Context, *store.ReplyWatch, *store.PendingInteraction, string) (bool, error)
 	GetRemoteReplyWatchByRequest(context.Context, string, string) (store.ReplyWatch, error)
 	DeliverRemoteReplyWatch(context.Context, string, int64, remoteproto.ReplySource) (int64, error)
 	ListRemoteReplyOutbox(context.Context, string, int64, int) ([]store.RemoteReplyOutbox, error)
@@ -70,12 +71,16 @@ func (s *replyWatchService) deliverRemote(ctx context.Context, w store.ReplyWatc
 	}
 	revision, err := s.remote.db.DeliverRemoteReplyWatch(ctx, w.ID, w.LastRevision, remoteproto.ReplySource{})
 	if err == nil && revision > 0 {
-		s.remote.mu.Lock()
-		close(s.remote.changed)
-		s.remote.changed = make(chan struct{})
-		s.remote.mu.Unlock()
+		s.signalRemoteReply()
 	}
 	return err
+}
+
+func (s *replyWatchService) signalRemoteReply() {
+	s.remote.mu.Lock()
+	close(s.remote.changed)
+	s.remote.changed = make(chan struct{})
+	s.remote.mu.Unlock()
 }
 
 func (s *replyWatchService) FindRemoteReply(ctx context.Context, owner, id string) (remoteproto.FoundWatch, error) {
@@ -158,6 +163,14 @@ func (s *replyWatchService) replyPage(
 		}
 		if err != nil {
 			return remoteproto.ReplyPage{}, err
+		}
+		// The regular sweep skips busy sessions. A poll must observe a blocked consuming turn.
+		if w.State == store.ReplyWatchArmed {
+			if target, ok := s.manager.Get(w.TargetSessionID); ok && len(target.Info().PendingInteractions) > 0 {
+				if err := s.reconcileArmed(ctx, w, replyWatchEvent); err != nil {
+					return remoteproto.ReplyPage{}, err
+				}
+			}
 		}
 		rows, err := s.remote.db.ListRemoteReplyOutbox(ctx, w.ID, cursor.LastRevision, 2)
 		if err != nil {

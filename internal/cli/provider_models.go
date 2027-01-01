@@ -196,7 +196,7 @@ func providerModelListBundle(record ProviderModelListRecord) outputBundle {
 			"Deprecated",
 			"Featured",
 			"Default Effort",
-			"Available",
+			cliAvailableValue,
 			authoredContextStateValue,
 			outputStaleValue,
 			cliSourcesValue,

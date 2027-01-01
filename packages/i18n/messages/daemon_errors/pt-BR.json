@@ -1,4 +1,6 @@
 {
+    "daemon_errors_project_no_origin": "Adicione um remote do Git com o nome origin a este projeto.",
+    "daemon_errors_computer_not_ready": "Ative os agents locais no outro computador primeiro.",
     "daemon_errors_session_create_unconfirmed": "O computador não confirmou a nova sessão. Consulte as sessões dele antes de tentar novamente.",
     "daemon_errors_provider_proxy_status": "Verifique o estado do proxy dos provedores.",
     "daemon_errors_provider_proxy_checking": "Verificando o proxy dos provedores.",

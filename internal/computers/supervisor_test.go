@@ -1006,20 +1006,23 @@ func TestRenameComputer(t *testing.T) {
 			t.Fatalf("first rename error = %v", err)
 		}
 	})
-	t.Run("Should reject reserved, oversized, and control-character names before calling Cloud", func(t *testing.T) {
-		t.Parallel()
-		cloud := &renameCloud{}
-		registry, _ := newRenameRegistry(t, cloud)
-		for _, name := range []string{"local", " ", strings.Repeat("a", 129), "bad\nname"} {
-			_, err := registry.Update(t.Context(), probeComputer, store.ComputerPatch{Name: new(name)})
-			if failure, ok := errors.AsType[*Failure](err); !ok || failure.Code != "invalid_computer_request" {
-				t.Fatalf("rename %q error = %v", name, err)
+	t.Run(
+		"Should reject reserved, oversized, and control-character names before calling Cloud [UT-049]",
+		func(t *testing.T) {
+			t.Parallel()
+			cloud := &renameCloud{}
+			registry, _ := newRenameRegistry(t, cloud)
+			for _, name := range []string{"local", " auto ", " ", strings.Repeat("a", 129), "bad\nname"} {
+				_, err := registry.Update(t.Context(), probeComputer, store.ComputerPatch{Name: new(name)})
+				if failure, ok := errors.AsType[*Failure](err); !ok || failure.Code != "invalid_computer_request" {
+					t.Fatalf("rename %q error = %v", name, err)
+				}
 			}
-		}
-		if cloud.requested != "" {
-			t.Fatalf("cloud received %q for an invalid name", cloud.requested)
-		}
-	})
+			if cloud.requested != "" {
+				t.Fatalf("cloud received %q for an invalid name", cloud.requested)
+			}
+		},
+	)
 }
 
 type renameStore struct {

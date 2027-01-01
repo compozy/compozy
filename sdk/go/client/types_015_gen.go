@@ -7,6 +7,33 @@ import (
 	"time"
 )
 
+// HookRunPayload is a daemon API value.
+type HookRunPayload struct {
+	HookName      string          `json:"hook_name"`
+	Event         string          `json:"event"`
+	Source        string          `json:"source"`
+	Mode          string          `json:"mode"`
+	DurationMS    int64           `json:"duration_ms"`
+	Outcome       string          `json:"outcome"`
+	DispatchDepth int             `json:"dispatch_depth"`
+	PatchApplied  json.RawMessage `json:"patch_applied,omitempty"`
+	Error         string          `json:"error,omitempty"`
+	Required      bool            `json:"required,omitzero"`
+	RecordedAt    time.Time       `json:"recorded_at"`
+}
+
+// HookRunsResponse is a daemon API value.
+type HookRunsResponse struct {
+	Runs []HookRunPayload `json:"runs"`
+}
+
+// HostAgentSlots is a daemon API value.
+type HostAgentSlots struct {
+	Occupied    int    `json:"occupied"`
+	Limit       int    `json:"limit"`
+	LimitSource string `json:"limit_source"`
+}
+
 // HostCapacityRequest is a daemon API value.
 type HostCapacityRequest struct {
 	RepositoryKey      string              `json:"repository_key"`
@@ -416,22 +443,3 @@ type KindDescriptor struct {
 
 // LineageKind is a daemon API value.
 type LineageKind string
-
-// List is a daemon API value.
-type List struct {
-	Executions []Record `json:"executions"`
-	Page       Page     `json:"page"`
-}
-
-// LocalComputer is a daemon API value.
-type LocalComputer struct {
-	DeviceKind          string     `json:"device_kind,omitempty"`
-	Model               string     `json:"model,omitempty"`
-	ID                  ComputerID `json:"id,omitempty"`
-	Name                string     `json:"name,omitempty"`
-	Platform            string     `json:"platform,omitempty"`
-	Version             string     `json:"version,omitempty"`
-	RunAgents           bool       `json:"run_agents"`
-	LoadBalancing       bool       `json:"load_balancing"`
-	LoadBalancingWeight int        `json:"load_balancing_weight"`
-}

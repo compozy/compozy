@@ -340,6 +340,22 @@ type ActorKind string
 // ActorKind2 is a daemon API value.
 type ActorKind2 string
 
+// AddComputerProjectRequest is a daemon API value.
+type AddComputerProjectRequest struct {
+	WorkspaceID string `json:"workspace_id"`
+}
+
+// AddComputerProjectResponse is a daemon API value.
+type AddComputerProjectResponse struct {
+	ComputerID  ComputerID                `json:"computer_id"`
+	Name        string                    `json:"name"`
+	WorkspaceID string                    `json:"workspace_id"`
+	Path        string                    `json:"path"`
+	Created     *bool                     `json:"created"`
+	Preference  int                       `json:"preference"`
+	Missing     *[]ComputerProjectMissing `json:"missing"`
+}
+
 // AddComputerRequest is a daemon API value.
 type AddComputerRequest struct {
 	Kind                 string     `json:"kind"`
@@ -384,6 +400,7 @@ type AddMarketplaceSourceRequest struct {
 type AddProjectRequest struct {
 	Protocol      string `json:"protocol"`
 	ControllerID  string `json:"controller_computer_id"`
+	ReportCreated bool   `json:"report_created,omitempty"`
 	RepositoryKey string `json:"repository_key"`
 	OriginURL     string `json:"origin_url"`
 	ProfileID     string `json:"profile_id,omitempty"`
@@ -425,23 +442,4 @@ type AgentActivityResponse struct {
 	ReportsByDay  []ActivityDay  `json:"reports_by_day"`
 	CostByProject []ActivityCost `json:"cost_by_project"`
 	BusyByHour    []ActivityHour `json:"busy_by_hour"`
-}
-
-// AgentActivitySelection is a daemon API value.
-type AgentActivitySelection struct {
-	Name       string   `json:"name"`
-	Workspaces []string `json:"workspaces"`
-}
-
-// AgentCapabilityPayload is a daemon API value.
-type AgentCapabilityPayload struct {
-	ID      string `json:"id"`
-	Summary string `json:"summary,omitempty"`
-	Source  string `json:"source,omitempty"`
-}
-
-// AgentCapabilitySectionPayload is a daemon API value.
-type AgentCapabilitySectionPayload struct {
-	Section      AgentContextSectionMetaPayload `json:"section"`
-	Capabilities []AgentCapabilityPayload       `json:"capabilities"`
 }

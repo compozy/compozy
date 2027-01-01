@@ -5,6 +5,7 @@ import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 
 import type { ComputerPlacementResponse } from "../types";
 import { agentSlotsText, type AgentSlots } from "./agent-capacity";
+import type { AddProjectState } from "./computer-projects";
 
 export interface PlacementCandidateView {
   id: string;
@@ -12,6 +13,10 @@ export interface PlacementCandidateView {
   chosen: boolean;
   /** "3 of 8 agents", the state in words, or both for a full computer. */
   detail: string;
+  /** The state code of the daemon. */
+  state: string;
+  /** Present when this device can add the project to the computer. */
+  addProject?: AddProjectState;
 }
 
 /** The text of a candidate state. A later daemon can send a state that this app does not know. */
@@ -81,6 +86,7 @@ export function placementCandidateViews(
         : candidate.name,
     chosen: candidate.state === "selected",
     detail: candidateDetail(candidate.state, candidate.agents, locale),
+    state: candidate.state,
   }));
 }
 
@@ -98,5 +104,6 @@ export function placementExclusionViews(
         : (computers.find(computer => computer.id === id)?.name ?? id),
     chosen: false,
     detail: candidateDetail(state, null, locale),
+    state,
   }));
 }

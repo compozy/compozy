@@ -30,6 +30,11 @@ import {
 
 const PICKER_COMPUTERS = COMPUTERS_PRO.slice(0, 4);
 
+/** This draft shows a load meter for each candidate. The Auto answer of the product has no load. */
+const LOAD_BY_COMPUTER_ID = new Map(
+  [LOCAL_COMPUTER, ...COMPUTERS_PRO].map(computer => [computer.id, computer.load])
+);
+
 /**
  * Real Run on showcase inside the landing's `ProductWindow`.
  * Uses the real `RunOnPicker` trigger, and when `pickerDefaultOpen` is true for the capture state,
@@ -240,18 +245,21 @@ export function RunOnShot({
                     <span
                       className={cn(
                         "truncate text-small-body",
-                        candidate.winner ? "font-medium text-fg" : "text-muted-foreground"
+                        candidate.chosen ? "font-medium text-fg" : "text-muted-foreground"
                       )}
                     >
                       {candidate.name}
                     </span>
-                    {candidate.winner ? (
+                    {candidate.chosen ? (
                       <Pill form="tint" size="xs" tone="success">
                         Chosen
                       </Pill>
                     ) : null}
                   </div>
-                  <ComputerLoadMeter computerName={candidate.name} load={candidate.load} />
+                  <ComputerLoadMeter
+                    computerName={candidate.name}
+                    load={LOAD_BY_COMPUTER_ID.get(candidate.id) ?? null}
+                  />
                 </li>
               ))}
             </ul>

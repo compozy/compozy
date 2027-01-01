@@ -306,7 +306,8 @@ func TestTargetRecovery(t *testing.T) {
 			}
 		}
 		got, err := target.load(ctx, "source", call.ID)
-		if err != nil || got.row.Phase != running || got.row.SessionID != e.row.SessionID || got.progress.MessageID != e.progress.MessageID ||
+		if err != nil || got.row.Phase != running || got.row.SessionID != e.row.SessionID ||
+			got.progress.MessageID != e.progress.MessageID ||
 			child.creates != 1 ||
 			child.prompts != 1 {
 			t.Fatalf("restart: %+v %v", child, err)
