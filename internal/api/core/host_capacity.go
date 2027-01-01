@@ -237,7 +237,7 @@ func hostServerReady(def *config.AgentDef, servers []settings.MCPServerItem, nam
 			continue
 		}
 		return !item.Disabled && item.CallableInSessions && item.Approval.State != "waiting" &&
-			(!item.Approval.Required || item.Approval.State == "allowed") &&
+			(!item.Approval.Required || item.Approval.State == mcpApprovalAllowed) &&
 			(item.AuthStatus == nil || item.AuthStatus.Status == mcpauth.StatusAuthenticated) &&
 			item.RuntimeStatus != nil && item.RuntimeStatus.State == settings.MCPServerRuntimeStateReady
 	}

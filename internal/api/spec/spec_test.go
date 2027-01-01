@@ -3150,6 +3150,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 			t.Fatal("approved pacman install method: no historical install_method enums found")
 		}
 		addProviderQuotaWaitSchemas(t, baseline)
+		addComputerDistributionSchemas(t, baseline, current)
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
 		for name, oldSchema := range oldComponents {
 			compareSchemaContract(

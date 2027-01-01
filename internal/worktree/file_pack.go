@@ -261,7 +261,7 @@ func (sel *selection) add(ctx context.Context, src packSource, recursive bool) e
 		return err
 	}
 	linked, linkErr := packLinked(file)
-	if err = errors.Join(linkErr, file.Close()); err != nil {
+	if err := errors.Join(linkErr, file.Close()); err != nil {
 		return err
 	}
 	if reason != "" {
@@ -291,7 +291,7 @@ func (sel *selection) addDirectory(ctx context.Context, src packSource) error {
 		return sourceError(src.name, err)
 	}
 	children, err := d.ReadDir()
-	if err = errors.Join(err, d.Close()); err != nil {
+	if err := errors.Join(err, d.Close()); err != nil {
 		return err
 	}
 	slices.Sort(children)
@@ -323,7 +323,7 @@ func (s *Service) PackFiles(ctx context.Context, in PackInput) (FilePack, error)
 			return FilePack{}, err
 		}
 		pack.Listed = append(pack.Listed, src.name)
-		if err = sel.add(ctx, src, true); err != nil {
+		if err := sel.add(ctx, src, true); err != nil {
 			return FilePack{}, err
 		}
 	}
@@ -350,7 +350,7 @@ func (s *Service) PackFiles(ctx context.Context, in PackInput) (FilePack, error)
 			return FilePack{}, fileDenied(name, packNotIgnored)
 		}
 	}
-	if err = sel.save(ctx, &pack, nil); err != nil {
+	if err := sel.save(ctx, &pack, nil); err != nil {
 		return FilePack{}, err
 	}
 	return pack, nil
@@ -420,7 +420,7 @@ func (s *Service) CollectFiles(ctx context.Context, in CollectInput) (FilePack, 
 		}
 	}
 	sel.names = keep
-	if err = sel.save(ctx, &pack, unchanged); err != nil {
+	if err := sel.save(ctx, &pack, unchanged); err != nil {
 		return FilePack{}, sel.skipped, err
 	}
 	return pack, sel.skipped, nil

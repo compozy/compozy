@@ -14895,10 +14895,8 @@ func TestNativeSubagentBindings(t *testing.T) {
 			t.Fatal(req, err)
 		}
 		row := session.Subagent{
-			SessionSubagent: store.SessionSubagent{
-				FileReturnJSON: `{"state":"pending"}`,
-				FilesJSON:      `{"missing_handoff":["notes"]}`,
-			},
+			FileReturnJSON: `{"state":"pending"}`,
+			FilesJSON:      `{"missing_handoff":["notes"]}`,
 		}
 		got := subagentPayload(&row)
 		if got["file_return"] == nil || got["hint"] != "These files did not travel: notes. Add them to files." {

@@ -1,0 +1,109 @@
+package spec
+
+import "testing"
+
+func addComputerDistributionSchemas(t *testing.T, baseline, current map[string]any) {
+	t.Helper()
+	text := map[string]any{"type": "string"}
+	integer := map[string]any{"type": "integer"}
+	stringList := map[string]any{"type": "array", "items": text}
+	createBody := nodeAt(t, baseline, "paths", specSessionsPath, "post", "requestBody")
+	create := nodeAt(t, createBody, "content", "application/json", "schema", "properties")
+	create["placed"] = nullableSwarmComponent("SessionPlacementInput")
+	create["placement_runtime"] = nullableSwarmComponent("PlacementRuntime")
+	create["reservation_id"] = text
+
+	if walkSchemaProperties(baseline, func(fields map[string]any) int {
+		if fields["id"] == nil || fields["agent_name"] == nil || fields["attachable"] == nil ||
+			fields["runtime"] == nil || fields["state"] == nil || fields["placement"] != nil {
+			return 0
+		}
+		fields["placement"] = nullableSwarmComponent("SessionPlacement")
+		return 1
+	}) == 0 {
+		t.Fatal("no historical session payloads for placement")
+	}
+	if walkSchemaProperties(baseline, func(fields map[string]any) int {
+		if fields["subagent_id"] == nil || fields["work_state"] == nil || fields["file_return"] != nil {
+			return 0
+		}
+		fields["file_return"] = nullableSwarmComponent("SubagentFileReturnPayload")
+		fields["hints"] = stringList
+		return 1
+	}) == 0 {
+		t.Fatal("no historical subagent payloads for file return and hints")
+	}
+
+	components := nodeAt(t, baseline, "components", "schemas")
+	components["PlacementRuntime"] = swarmObjectSchema(map[string]any{"model": text, "provider": text})
+	components["SessionPlacementInput"] = swarmObjectSchema(map[string]any{
+		"from_computer": text, "limit": integer, "occupied": integer, "reason": text,
+	})
+	components["SessionPlacement"] = map[string]any{
+		"type": "object", "required": []any{"from_computer", "limit", "message", "occupied", "reason"},
+		"properties": map[string]any{
+			"fetch_warning": text, "from_computer": text, "from_computer_id": text, "limit": integer,
+			"message": text, "occupied": integer, "reason": text, "starting_commit": text,
+		},
+	}
+	components["SubagentSkippedFilePayload"] = swarmObjectSchema(map[string]any{"path": text, "reason": text})
+	components["SubagentFileReturnPayload"] = map[string]any{
+		"type": "object", "required": []any{"bytes", "files_total", "state"},
+		"properties": map[string]any{
+			"bytes":      map[string]any{"type": "integer", "format": "int64"},
+			"expires_at": map[string]any{"type": "string", "format": "date-time", "nullable": true},
+			"files":      stringList, "files_total": integer, "path": text, "state": text,
+			"skipped": map[string]any{
+				"type": "array", "items": map[string]any{"$ref": "#/components/schemas/SubagentSkippedFilePayload"},
+			},
+		},
+	}
+
+	// Both operations postdate the compressed baseline. Pin their released fields with the additions.
+	paths := nodeAt(t, current, "paths")
+	for _, binding := range []struct {
+		name string
+		keys []string
+	}{
+		{"ComputerPlacementRequest", []string{"/api/computers/placement", "post", "requestBody"}},
+		{"ComputerPlacementResponse", []string{"/api/computers/placement", "post", "responses", "200"}},
+		{"HostResourcesResponse", []string{"/api/host/resources", "get", "responses", "200"}},
+	} {
+		body := nodeAt(t, paths, binding.keys...)
+		schema := nodeAt(t, body, "content", "application/json", "schema")
+		if schema["$ref"] != "#/components/schemas/"+binding.name {
+			t.Fatalf("expected %s at %v, got %v", binding.name, binding.keys, schema["$ref"])
+		}
+	}
+	components["ComputerPlacementRequest"] = map[string]any{
+		"type": "object", "required": []any{"workspace"},
+		"properties": map[string]any{
+			"workspace": text, "project_computer_id": text, "agent_name": text, "folder_id": text,
+			"parent_session_id": text, "worktree": text, "new_worktree": nodeAt(t, create, "new_worktree"),
+			"placement_runtime": nullableSwarmComponent("PlacementRuntime"),
+		},
+	}
+	components["PlacementAgents"] = swarmObjectSchema(map[string]any{"limit": integer, "occupied": integer})
+	components["ComputerPlacementCandidate"] = swarmObjectSchema(map[string]any{
+		"agents": nullableSwarmComponent("PlacementAgents"), "computer_id": text, "name": text,
+		"preference": integer, "state": text,
+	})
+	components["ComputerPlacementResponse"] = swarmObjectSchema(map[string]any{
+		"computer_id": text, "name": text, "workspace_id": text, "message": text, "reason": text,
+		"candidates": map[string]any{
+			"type": "array", "items": map[string]any{"$ref": "#/components/schemas/ComputerPlacementCandidate"},
+		},
+	})
+	byteCount := map[string]any{"type": "integer", "format": "uint64", "minimum": float64(0), "nullable": true}
+	components["HostAgentSlots"] = swarmObjectSchema(map[string]any{
+		"limit": integer, "limit_source": text, "occupied": integer,
+	})
+	components["HostResourcesResponse"] = swarmObjectSchema(map[string]any{
+		"agents":         map[string]any{"$ref": "#/components/schemas/HostAgentSlots"},
+		"cpu_count":      integer,
+		"cpu_util":       map[string]any{"type": "number", "format": "double", "nullable": true},
+		"disk_available": byteCount, "mem_available": byteCount, "mem_total": byteCount,
+		"on_battery": map[string]any{"type": "boolean", "nullable": true},
+		"sampled_at": map[string]any{"type": "string", "format": "date-time"},
+	})
+}

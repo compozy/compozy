@@ -7,6 +7,13 @@ const subagentLabelsDescription = "Optional labels: 16 keys max, 32/256-byte key
 	"Keys and values are trimmed; trimmed keys must be nonempty and unique. " +
 	"Reserved keys are rejected: subagent_id, parent_session_id, workspace_id, event, timestamp, status."
 
+const subagentFilesDescription = "Worktree only. Send files or folders that the starting commit ignores. " +
+	"Search the current directory, checkout root, then project root. Each direction permits 500 files and 50 MiB. " +
+	"Exclude credentials, links and agent configuration."
+
+const subagentReturnFilesDescription = "Worktree only. List paths relative to the new worktree. " +
+	"Changed inputs also return. Missing paths are optional. Read file_return for the separate output folder."
+
 const subagentDelegateInputSchema = `{
   "type": "object",
   "properties": {
@@ -199,11 +206,11 @@ const subagentDelegateInputSchema = `{
     },
     "files": {
       "type": "array", "maxItems": 64, "items": {"type": "string", "minLength": 1},
-      "description": "Worktree only. Send files or folders that the starting commit ignores. Search the current directory, checkout root, then project root. Each direction permits 500 files and 50 MiB. Exclude credentials, links and agent configuration."
+      "description": "` + subagentFilesDescription + `"
     },
     "return_files": {
       "type": "array", "maxItems": 64, "items": {"type": "string", "minLength": 1},
-      "description": "Worktree only. List paths relative to the new worktree. Changed inputs also return. Missing paths are optional. Read file_return for the separate output folder."
+      "description": "` + subagentReturnFilesDescription + `"
     },
     "base_ref": {
       "type": "string",

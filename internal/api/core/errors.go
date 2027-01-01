@@ -36,6 +36,7 @@ type responseMessageError string
 func (e responseMessageError) Error() string { return string(e) }
 
 const (
+	invalidRequestCode             = "invalid_request"
 	personOnlyErrorCode            = "person_only"
 	errorsInternalServerErrorValue = "internal server error"
 	errorsUnknownErrorValue        = "unknown error"
@@ -439,12 +440,10 @@ func openAIErrorTypeForStatus(status int) string {
 	return "invalid_request_error"
 }
 
-const openAIInvalidRequestCode = "invalid_request"
-
 func openAIErrorCodeForStatus(status int) string {
 	switch status {
 	case http.StatusBadRequest:
-		return openAIInvalidRequestCode
+		return invalidRequestCode
 	case http.StatusUnauthorized:
 		return "unauthorized"
 	case http.StatusForbidden:

@@ -8,13 +8,22 @@ import (
 	"io"
 	"os"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/internal/fileutil"
 )
 
+type packParentMode uint8
+
+const (
+	packRead packParentMode = iota
+	packCreate
+	packRollback
+)
+
 // Descend from a held root. Never resolve a relative path through a link.
-func packParent(root *fileutil.Directory, name string, create bool) (*fileutil.Directory, func() error, error) {
+func packParent(root *fileutil.Directory, name string, mode packParentMode) (*fileutil.Directory, func() error, error) {
 	parent := root
 	closeParent := func() error {
 		if parent == root {
@@ -28,9 +37,9 @@ func packParent(root *fileutil.Directory, name string, create bool) (*fileutil.D
 		}
 		var next *fileutil.Directory
 		var err error
-		if create {
+		if mode != packRead {
 			next, err = parent.OpenDirectoryForMutation(part)
-			if errors.Is(err, os.ErrNotExist) {
+			if mode == packCreate && errors.Is(err, os.ErrNotExist) {
 				next, err = parent.CreateDirectory(part, 0700)
 			}
 		} else {
@@ -45,7 +54,7 @@ func packParent(root *fileutil.Directory, name string, create bool) (*fileutil.D
 }
 
 func readPackFile(root *fileutil.Directory, name string, used int64) (data []byte, err error) {
-	d, closeDir, err := packParent(root, name, false)
+	d, closeDir, err := packParent(root, name, packRead)
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +98,7 @@ func (sel *selection) save(ctx context.Context, pack *FilePack, unchanged map[st
 	var total int64
 	var contents [][]byte
 	for _, name := range sel.names {
-		if err = ctx.Err(); err != nil {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
 		src := sel.seen[strings.ToLower(name)]
@@ -159,14 +168,14 @@ func writeFilePack(ctx context.Context, pack *FilePack, contents [][]byte, retur
 		}
 	}()
 	for i, entry := range pack.Files {
-		if err = ctx.Err(); err != nil {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
-		d, closeDir, err := packParent(out, entry.Path, true)
+		d, closeDir, err := packParent(out, entry.Path, packCreate)
 		if err != nil {
 			return err
 		}
-		if err = errors.Join(
+		if err := errors.Join(
 			d.AtomicWriteFile(path.Base(entry.Path), contents[i], 0600, false),
 			closeDir(),
 		); err != nil {
@@ -271,33 +280,24 @@ func installPack(
 		return err
 	}
 	defer func() { err = errors.Join(err, target.Close()) }()
-	result := &err
-	created := make(map[string]*os.File)
-	for i, name := range names {
-		if err = ctx.Err(); err != nil {
-			return err
+	// Keep file identities for the final check and rollback, without retaining open handles.
+	created := make([]os.FileInfo, len(names))
+	defer func() {
+		if err == nil {
+			return
 		}
-		dir, closeDir, err := packParent(target, name, true)
-		if err != nil {
-			return installPathError(name, err)
-		}
-		f, err := dir.CreateRegularFile(path.Base(name), 0600)
-		if errors.Is(err, os.ErrExist) {
-			if err = closeDir(); err != nil {
-				return err
+		for i, info := range slices.Backward(created) {
+			if info != nil {
+				err = errors.Join(err, removeInstalledFile(target, names[i], info))
 			}
-			// Check existing files with the newly written ones before committing the install.
-			continue
 		}
-		if err != nil {
-			return errors.Join(fmt.Errorf("worktree: install %s: %w", name, err), closeDir())
-		}
-		created[name] = f
-		defer finishInstalledFile(dir, f, path.Base(name), closeDir, result)
-		if _, err = f.Write(contents[i]); err != nil {
+	}()
+	for i := range names {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err = f.Sync(); err != nil {
+		created[i], err = installPackFile(target, pack.Files[i], contents[i])
+		if err != nil {
 			return err
 		}
 	}
@@ -307,15 +307,50 @@ func installPack(
 		return err
 	}
 	defer func() { err = errors.Join(err, reopened.Close()) }()
-	for i, name := range names {
-		if err = ctx.Err(); err != nil {
+	for i := range names {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err = verifyInstalledFile(reopened, pack.Files[i], created[name]); err != nil {
+		if err := verifyInstalledFile(reopened, pack.Files[i], created[i]); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func installPackFile(target *fileutil.Directory, entry PackedFile, data []byte) (created os.FileInfo, err error) {
+	dir, closeDir, err := packParent(target, entry.Path, packCreate)
+	if err != nil {
+		return nil, installPathError(entry.Path, err)
+	}
+	defer func() { err = errors.Join(err, closeDir()) }()
+	base := path.Base(entry.Path)
+	f, err := dir.CreateRegularFile(base, 0600)
+	if errors.Is(err, os.ErrExist) {
+		// The final pass checks setup files without adding them to the rollback list.
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("worktree: install %s: %w", entry.Path, err)
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, dir.RemoveBoundRegularFile(f, base))
+			created = nil
+		}
+		err = errors.Join(err, f.Close())
+	}()
+	if _, err := f.Write(data); err != nil {
+		return nil, err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if err := verifyInstalledFile(target, entry, info); err != nil {
+		return nil, err
+	}
+	return info, f.Sync()
 }
 
 func installPathError(name string, err error) error {
@@ -328,8 +363,8 @@ func installPathError(name string, err error) error {
 	return fmt.Errorf("worktree: install %s: %w", name, err)
 }
 
-func verifyInstalledFile(root *fileutil.Directory, entry PackedFile, created *os.File) (err error) {
-	dir, closeDir, err := packParent(root, entry.Path, false)
+func verifyInstalledFile(root *fileutil.Directory, entry PackedFile, created os.FileInfo) (err error) {
+	dir, closeDir, err := packParent(root, entry.Path, packRead)
 	if err != nil {
 		return installPathError(entry.Path, err)
 	}
@@ -350,14 +385,8 @@ func verifyInstalledFile(root *fileutil.Directory, entry PackedFile, created *os
 	if err != nil {
 		return err
 	}
-	if created != nil {
-		original, err := created.Stat()
-		if err != nil {
-			return err
-		}
-		if !os.SameFile(original, info) {
-			return fileConflict(entry.Path, "a replacement file")
-		}
+	if created != nil && !os.SameFile(created, info) {
+		return fileConflict(entry.Path, "a replacement file")
 	}
 	hash := sha256.New()
 	n, err := io.Copy(hash, io.LimitReader(f, entry.Size+1))
@@ -370,9 +399,24 @@ func verifyInstalledFile(root *fileutil.Directory, entry PackedFile, created *os
 	return nil
 }
 
-func finishInstalledFile(d *fileutil.Directory, f *os.File, name string, closeDir func() error, result *error) {
-	if *result != nil {
-		*result = errors.Join(*result, d.RemoveBoundRegularFile(f, name))
+func removeInstalledFile(target *fileutil.Directory, name string, created os.FileInfo) (err error) {
+	dir, closeDir, err := packParent(target, name, packRollback)
+	if err != nil {
+		return installPathError(name, err)
 	}
-	*result = errors.Join(*result, f.Close(), closeDir())
+	defer func() { err = errors.Join(err, closeDir()) }()
+	base := path.Base(name)
+	f, err := dir.OpenRegularFile(base)
+	if err != nil {
+		return installPathError(name, err)
+	}
+	defer func() { err = errors.Join(err, f.Close()) }()
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(created, info) {
+		return fileutil.ErrMoveSourceIdentityChanged
+	}
+	return dir.RemoveBoundRegularFile(f, base)
 }
