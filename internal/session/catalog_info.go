@@ -24,6 +24,7 @@ func InfoFromCatalog(info *store.SessionInfo) *Info {
 		CatalogInstance: info.CatalogInstance,
 		Annotation:      info.Annotation,
 		InstanceID:      info.InstanceID,
+		SpendInstanceID: info.SpendInstanceID,
 		InitiatorKind:   info.InitiatorKind, InitiatorID: info.InitiatorID,
 		VerdictOnly:              info.VerdictOnly,
 		ID:                       strings.TrimSpace(info.ID),

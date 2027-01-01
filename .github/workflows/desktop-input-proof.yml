@@ -1,0 +1,106 @@
+name: Desktop input and notarization proof
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      # The Release workflow signs the same commit in its own desktop job.
+      source_ref:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic:
+    name: SC-010 synthetic inputs (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel, windows-latest, ubuntu-22.04]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.source_ref || github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+        with:
+          install-dependencies: "false"
+      - name: Install XInput and XTEST
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxi-dev libxtst-dev xvfb xauth
+      - name: Verify the archive and compile the packaged detector
+        run: bun desktop/scripts/stage-native-apps.ts
+      - name: Classify 500 native Quartz events without a global event tap
+        if: runner.os == 'macOS'
+        run: bun desktop/src/native-apps/proof.ts quartz
+      - name: Classify 500 SendInput events through both hooks
+        if: runner.os == 'Windows'
+        run: bun desktop/src/native-apps/proof.ts synthetic
+      - name: Classify 500 XTEST events through XI2
+        if: runner.os == 'Linux'
+        run: XDG_SESSION_TYPE=x11 xvfb-run -a bun desktop/src/native-apps/proof.ts synthetic
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: sc-010-${{ matrix.runner }}
+          path: |
+            desktop/.artifacts/sc-010/*.jsonl
+            desktop/.artifacts/native-apps/driver.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+
+  notarize:
+    name: SC-010 signed macOS arm64 package
+    if: inputs.source_ref == ''
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      CGO_ENABLED: "0"
+      COMPOZY_RELEASE_BUILD: "1"
+      COMPOZY_RELEASE_CHANNEL: beta
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+        with:
+          build-cache-job: go-peer-darwin
+      - uses: ./.github/actions/setup-bun
+      - name: Prepare the release resources
+        run: |
+          bun desktop/scripts/stage-native-apps.ts
+          bun run --cwd desktop build:runtime
+          bun run --cwd desktop build:main
+      - name: Sign and notarize without publication
+        env:
+          CSC_LINK: ${{ secrets.APPLE_CERTIFICATE }}
+          CSC_KEY_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_PROVISIONING_PROFILE: ${{ secrets.APPLE_PROVISIONING_PROFILE }}
+        run: |
+          set -euo pipefail
+          : "${CSC_LINK:?}" "${CSC_KEY_PASSWORD:?}" "${APPLE_ID:?}" "${APPLE_APP_SPECIFIC_PASSWORD:?}" "${APPLE_TEAM_ID:?}"
+          version="$(jq -r .version desktop/package.json)"
+          bun run --cwd desktop release:config -- --platform mac --arch arm64 --version "$version" --channel beta --notarize true
+          bun run --cwd desktop electron-builder --config .artifacts/release-config.json \
+            --mac --arm64 --config.forceCodeSigning=true --publish never
+          bun run --cwd desktop release:finalize-mac -- \
+            ".artifacts/builder/CompozyOS-${version}-mac-arm64.dmg" .artifacts/builder/latest-mac.yml
+      - name: Verify the nested vendor signature and Apple ticket in the updater ZIP
+        run: |
+          set -euo pipefail
+          version="$(jq -r .version desktop/package.json)"
+          zip=".artifacts/builder/CompozyOS-${version}-mac-arm64.zip"
+          bun run --cwd desktop release:verify-mac-zip -- "$zip"
+          ditto -x -k "desktop/$zip" "$RUNNER_TEMP/sc-010"
+          bash desktop/scripts/verify-mac-driver.sh "$RUNNER_TEMP/sc-010/CompozyOS.app"

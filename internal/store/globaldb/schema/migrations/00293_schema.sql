@@ -1,21 +1,33 @@
 -- +goose Up
--- disable the enforcement of foreign-keys constraints
-PRAGMA foreign_keys = off;
--- create "new_agent_follow_ups" table
-CREATE TABLE `new_agent_follow_ups` (`id` text NOT NULL, `instance_id` text NOT NULL, `origin` text NOT NULL, `kind` text NOT NULL, `owner` text NOT NULL, `title` text NOT NULL, `quote` text NULL, `quote_digest` text NULL, `due_at` integer NULL, `due_date_only` integer NOT NULL DEFAULT 0, `timezone` text NOT NULL DEFAULT '', `person` text NOT NULL DEFAULT '', `subject` text NOT NULL DEFAULT '', `source_tool` text NOT NULL DEFAULT '', `source_account` text NOT NULL DEFAULT '', `source_ref` text NOT NULL DEFAULT '', `source_session_id` text NULL, `source_turn_id` text NULL, `evidence_after` integer NULL, `source_anchor` text NOT NULL DEFAULT '', `state` text NOT NULL DEFAULT 'open', `snoozed_until` integer NULL, `deadline_generation` integer NOT NULL DEFAULT 1, `nudged_generation` integer NOT NULL DEFAULT 0, `last_check_at` integer NULL, `last_check_error` text NOT NULL DEFAULT '', `closed_reason` text NOT NULL DEFAULT '', `closed_at` integer NULL, `expects` text NOT NULL DEFAULT 'reply', `answer_message_id` text NOT NULL DEFAULT '', `answer_text` text NOT NULL DEFAULT '', `answer_at` integer NULL, `answer_verdict` text NOT NULL DEFAULT '', `name_required_until` integer NULL, PRIMARY KEY (`id`), CONSTRAINT `0` FOREIGN KEY (`instance_id`) REFERENCES `agent_instances` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CHECK (origin IN ('conversation', 'manual')), CHECK (kind IN ('commitment', 'reply')), CHECK (owner IN ('agent', 'person', 'third_party')), CHECK (due_date_only IN (0, 1)), CHECK (state IN ('open', 'snoozed', 'done', 'dismissed')), CHECK (expects IN ('reply', 'approval', 'item')), CHECK ((origin = 'manual' AND quote IS NULL AND quote_digest IS NULL)
-        OR (origin = 'conversation' AND quote IS NOT NULL AND quote <> ''
-            AND quote_digest IS NOT NULL AND quote_digest <> ''
-            AND source_session_id IS NOT NULL AND source_session_id <> ''
-            AND source_turn_id IS NOT NULL AND source_turn_id <> '')));
--- copy rows from old table "agent_follow_ups" to new temporary table "new_agent_follow_ups"
-INSERT INTO `new_agent_follow_ups` (`id`, `instance_id`, `origin`, `kind`, `owner`, `title`, `quote`, `quote_digest`, `due_at`, `due_date_only`, `timezone`, `person`, `subject`, `source_tool`, `source_account`, `source_ref`, `source_session_id`, `source_turn_id`, `evidence_after`, `source_anchor`, `state`, `snoozed_until`, `deadline_generation`, `nudged_generation`, `last_check_at`, `last_check_error`, `closed_reason`, `closed_at`) SELECT `id`, `instance_id`, `origin`, `kind`, `owner`, `title`, `quote`, `quote_digest`, `due_at`, `due_date_only`, `timezone`, `person`, `subject`, `source_tool`, `source_account`, `source_ref`, `source_session_id`, `source_turn_id`, `evidence_after`, `source_anchor`, `state`, `snoozed_until`, `deadline_generation`, `nudged_generation`, `last_check_at`, `last_check_error`, `closed_reason`, `closed_at` FROM `agent_follow_ups`;
--- drop "agent_follow_ups" table after copying rows
-DROP TABLE `agent_follow_ups`;
--- rename temporary table "new_agent_follow_ups" to "agent_follow_ups"
-ALTER TABLE `new_agent_follow_ups` RENAME TO `agent_follow_ups`;
--- create index "idx_agent_follow_ups_source" to table: "agent_follow_ups"
-CREATE UNIQUE INDEX `idx_agent_follow_ups_source` ON `agent_follow_ups` (`source_session_id`, `source_turn_id`, `quote_digest`) WHERE origin = 'conversation';
--- create index "idx_agent_follow_ups_due" to table: "agent_follow_ups"
-CREATE INDEX `idx_agent_follow_ups_due` ON `agent_follow_ups` (`instance_id`, `state`, `due_at`);
--- enable back the enforcement of foreign-keys constraints
-PRAGMA foreign_keys = on;
+-- add column "spend_instance_id" to table: "deleted_session_budget_lineage"
+ALTER TABLE `deleted_session_budget_lineage` ADD COLUMN `spend_instance_id` text NOT NULL DEFAULT '';
+-- create index "idx_deleted_session_budget_lineage_spend" to table: "deleted_session_budget_lineage"
+CREATE INDEX `idx_deleted_session_budget_lineage_spend` ON `deleted_session_budget_lineage` (`spend_instance_id`, `profile_id`) WHERE spend_instance_id <> '';
+-- add column "spend_instance_id" to table: "sessions"
+ALTER TABLE `sessions` ADD COLUMN `spend_instance_id` text NOT NULL DEFAULT '';
+-- create index "idx_sessions_spend_instance" to table: "sessions"
+CREATE INDEX `idx_sessions_spend_instance` ON `sessions` (`spend_instance_id`, `profile_id`) WHERE spend_instance_id <> '';
+-- drop trigger "preserve_deleted_session_budget_lineage" before applying its declarative change
+DROP TRIGGER IF EXISTS `preserve_deleted_session_budget_lineage`;
+-- apply declarative trigger "preserve_deleted_session_budget_lineage" on table "sessions"
+-- +goose StatementBegin
+CREATE TRIGGER preserve_deleted_session_budget_lineage
+BEFORE DELETE ON sessions
+WHEN EXISTS (
+    SELECT 1 FROM sessions child WHERE child.parent_session_id = OLD.id
+      AND child.profile_id = OLD.profile_id
+      AND child.lineage_kind NOT IN ('continue', 'fork', 'provenance', 'side')
+)
+OR EXISTS (
+    SELECT 1 FROM deleted_session_budget_lineage child WHERE child.parent_session_id = OLD.id
+      AND child.profile_id = OLD.profile_id
+      AND child.lineage_kind NOT IN ('continue', 'fork', 'provenance', 'side')
+)
+BEGIN
+    INSERT INTO deleted_session_budget_lineage(id, profile_id, parent_session_id, instance_id, lineage_kind, spend_instance_id)
+    VALUES (OLD.id, OLD.profile_id, OLD.parent_session_id, OLD.instance_id, OLD.lineage_kind, OLD.spend_instance_id)
+    ON CONFLICT(id) DO UPDATE SET profile_id = excluded.profile_id,
+        parent_session_id = excluded.parent_session_id, instance_id = excluded.instance_id,
+        lineage_kind = excluded.lineage_kind, spend_instance_id = excluded.spend_instance_id;
+END;
+-- +goose StatementEnd

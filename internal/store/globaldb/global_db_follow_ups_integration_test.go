@@ -189,7 +189,7 @@ func TestFollowUpAnswerMigration(t *testing.T) {
 	t.Run("Should preserve old waits as replies [IT-001]", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
-		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00293_schema.sql"))
+		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00294_schema.sql"))
 		if err != nil {
 			t.Fatal(err)
 		}
