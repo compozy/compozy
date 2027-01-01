@@ -544,6 +544,24 @@ func TestClarifyBridgeFailurePaths(t *testing.T) {
 		})
 	}
 
+	t.Run("Should release the caller without a terminal event on daemon shutdown (UT-030)", func(t *testing.T) {
+		t.Parallel()
+		publisher := newClarifyPublisherStub()
+		bridge := newTestClarifyBridge(t, time.Minute, publisher)
+		result := askClarification(t, bridge, testClarifyScope(), toolspkg.ClarifyQuestion{Question: "Continue?"})
+		publisher.await(t)
+		bridge.Suspend()
+		if err := bridge.Close(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := awaitClarifyResult(t, result); !errors.Is(got.err, toolspkg.ErrClarifyClosed) {
+			t.Fatalf("suspended caller = %v", got.err)
+		}
+		if got := publisher.statuses(); len(got) != 1 || got[0] != toolspkg.ClarifyStatusPending {
+			t.Fatalf("suspension published a result: %v", got)
+		}
+	})
+
 	t.Run("Should cancel and join callers before closing", func(t *testing.T) {
 		t.Parallel()
 

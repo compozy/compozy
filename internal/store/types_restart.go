@@ -8,9 +8,11 @@ import (
 var ErrStaleInterruption = errors.New("store: the interruption is no longer open")
 
 const (
-	RestartItemPending  = "pending"
-	RestartItemTurn     = "turn"
-	RestartOperatorStop = "operator_stop"
+	RestartItemPending        = "pending"
+	RestartItemTurn           = "turn"
+	RestartOperatorStop       = "operator_stop"
+	RestartQuestionExpired    = "question_expired"
+	RestartPermissionCanceled = "canceled_by_restart"
 )
 
 type DaemonRestart struct {
@@ -72,4 +74,14 @@ type InterruptionAdmission struct {
 	ID, Actor string
 	Prompt    *SessionInputSyntheticPrompt
 	Question  *PendingInteractionTransition
+}
+
+type RestartNoteTurn struct {
+	SessionID, TurnID string
+}
+
+type RestartNoteTerminal struct {
+	Run                                                 int
+	State, Command, Cwd, OutputState, NotRunnableReason string
+	Relaunch, RelaunchReason, ReadyJSON                 string
 }

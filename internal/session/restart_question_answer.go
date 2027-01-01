@@ -1,0 +1,153 @@
+package session
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/compozy/compozy/internal/store"
+	toolspkg "github.com/compozy/compozy/internal/tools"
+)
+
+func (m *Manager) answerRestartQuestion(
+	ctx context.Context,
+	interaction store.PendingInteraction,
+	question toolspkg.ClarifyQuestion,
+	answer toolspkg.ClarifyAnswer,
+) (toolspkg.ClarifyAnswerResult, bool, error) {
+	var empty toolspkg.ClarifyAnswerResult
+	if interaction.Status == store.PendingInteractionStatusCanceled && interaction.Resolution == "skipped" {
+		return restartAnswerResult(interaction, store.PendingInteractionOutcomeAlreadyResolved), true, nil
+	}
+	if interaction.Status != store.PendingInteractionStatusOrphaned {
+		return empty, false, nil
+	}
+	row, err := m.checkedInterruption(ctx, interaction.SessionID, false)
+	if err != nil {
+		return empty, true, err
+	}
+	if row == nil || row.State != store.InterruptionAsking || row.QuestionID != interaction.InteractionID {
+		// An earlier answer may have won between the question read and the interruption read.
+		current, readErr := m.interactionForResolution(
+			ctx,
+			interaction.SessionID,
+			interaction.Kind,
+			interaction.InteractionID,
+		)
+		if readErr != nil {
+			return empty, true, readErr
+		}
+		if current.Status == store.PendingInteractionStatusResolved || current.Resolution == "skipped" {
+			return restartAnswerResult(current, store.PendingInteractionOutcomeAlreadyResolved), true, nil
+		}
+		// An independent question has no interrupted turn. Its normal answer path owns the queue.
+		return empty, false, nil
+	}
+	at := m.now().UTC()
+	if interaction.ExpiresAt != nil && !at.Before(*interaction.ExpiresAt) {
+		err := m.expireRestartQuestion(ctx, interaction.SessionID, interaction.InteractionID, at)
+		return empty, true, errors.Join(toolspkg.ErrClarifyCanceled, err)
+	}
+	change := store.PendingInteractionTransition{
+		InteractionID: interaction.InteractionID, ResolvedBy: resolvedByFromContext(ctx, "operator:control"),
+		Resolver: m.interactionResolver(ctx), At: at,
+	}
+	message := restartContinueMessage
+	if answer.Canceled {
+		change.Status, change.Resolution = store.PendingInteractionStatusCanceled, "skipped"
+	} else {
+		change.Status, change.Resolution = store.PendingInteractionStatusResolved, answer.Resolution(question)
+		change.Answer, change.AnswerIndices, change.AnswerText = storedClarifyAnswer(
+			answer,
+		), clarifyAnswerIndices(
+			&answer,
+		), clarifyAnswerText(
+			&answer,
+		)
+		message = restartAnswerMessage(question, change.Resolution)
+	}
+	result, err := m.claimQuestionAnswer(ctx, interaction, row.ID, message, &change)
+	return result, true, err
+}
+
+func restartAnswerMessage(question toolspkg.ClarifyQuestion, resolution string) string {
+	const header = "[COMPOZY ANSWER - QUESTION FROM BEFORE A RESTART]\n"
+	const instruction = "\nContinue the interrupted work. Verify the current state before you repeat an action."
+	if len(question.Questions) != 0 {
+		return header + resolution + instruction
+	}
+	return fmt.Sprintf(
+		"%sYou asked: %s\nThe operator answered: %s%s",
+		header,
+		question.Question,
+		resolution,
+		instruction,
+	)
+}
+
+func (m *Manager) claimQuestionAnswer(
+	ctx context.Context,
+	interaction store.PendingInteraction,
+	id, message string,
+	change *store.PendingInteractionTransition,
+) (toolspkg.ClarifyAnswerResult, error) {
+	var empty toolspkg.ClarifyAnswerResult
+	before, err := m.attentionStore.GetSessionAttention(ctx, interaction.SessionID)
+	if err != nil {
+		return empty, err
+	}
+	result, claimErr := m.ClaimInterruption(ctx, InterruptionClaim{
+		SessionID:      interaction.SessionID,
+		InterruptionID: id,
+		Actor:          restartOperator,
+		Question:       change,
+		Message:        message,
+	})
+	// Another device can win between the first read and admission. Return only the committed answer.
+	winner, err := m.interactionForResolution(ctx, interaction.SessionID, interaction.Kind, interaction.InteractionID)
+	if err != nil {
+		return empty, errors.Join(claimErr, err)
+	}
+	switch winner.Status {
+	case store.PendingInteractionStatusOrphaned:
+		if errors.Is(claimErr, store.ErrSessionInputQueueFull) {
+			return restartAnswerResult(winner, store.PendingInteractionOutcomeQueueFull), nil
+		}
+		if claimErr != nil {
+			return empty, claimErr
+		}
+		return empty, toolspkg.ErrClarifyNotFound
+	case store.PendingInteractionStatusTimedOut:
+		return empty, toolspkg.ErrClarifyCanceled
+	case store.PendingInteractionStatusCanceled:
+		if winner.Resolution != "skipped" {
+			return empty, toolspkg.ErrClarifyCanceled
+		}
+	}
+	outcome := store.PendingInteractionOutcomeAlreadyResolved
+	if result.Status == "continuing" {
+		outcome = store.PendingInteractionOutcomeResolvedAfterRestart
+		if winner.Status == store.PendingInteractionStatusCanceled {
+			outcome = winner.Status
+		}
+		m.applyPendingInteractionCommit(winner.SessionID, &winner)
+		m.publishAttentionCommit(
+			ctx,
+			winner.SessionID,
+			store.SessionAttentionCommit{Before: before, Interaction: &winner, Outcome: outcome},
+		)
+		if err := m.publishOrphanClarification(ctx, winner); err != nil {
+			return empty, err
+		}
+	}
+	return restartAnswerResult(winner, outcome), nil
+}
+
+func restartAnswerResult(row store.PendingInteraction, outcome string) toolspkg.ClarifyAnswerResult {
+	answer := restoredClarifyAnswer(row.Payload.Answer)
+	answer.Canceled = row.Status == store.PendingInteractionStatusCanceled
+	return toolspkg.ClarifyAnswerResult{
+		ClarifyAnswer: answer, RequestID: row.ProviderRequestID, InteractionID: row.InteractionID, Outcome: outcome,
+		ResolvedAnswer: answer.Resolution(storedClarifyQuestion(row)),
+	}
+}

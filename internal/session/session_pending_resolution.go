@@ -182,6 +182,9 @@ func (m *Manager) resolveOrphanedPermission(
 	if err := permissionResolutionError(interaction, m.now()); err != nil {
 		return ApprovalResult{}, err
 	}
+	if interaction.Status == store.PendingInteractionStatusOrphaned {
+		return ApprovalResult{}, ErrPendingPermissionCanceled
+	}
 	result, err := m.resolveOrphanedInteraction(
 		ctx,
 		interaction,
@@ -231,6 +234,7 @@ func (m *Manager) ResolveOrphanedClarification(
 		return toolspkg.ClarifyAnswerResult{}, err
 	}
 	if !scope.Operator ||
+		(scope.ProfileID != "" && scope.ProfileID != meta.ProfileID) ||
 		// An empty WorkspaceID is the User scope, so it matches exactly, never as a wildcard.
 		strings.TrimSpace(scope.WorkspaceID) != strings.TrimSpace(meta.WorkspaceID) ||
 		(strings.TrimSpace(scope.AgentName) != "" && strings.TrimSpace(scope.AgentName) != meta.AgentName) {
@@ -249,6 +253,9 @@ func (m *Manager) ResolveOrphanedClarification(
 	answer, err := request.Normalize(question)
 	if err != nil {
 		return toolspkg.ClarifyAnswerResult{}, err
+	}
+	if result, handled, err := m.answerRestartQuestion(ctx, interaction, question, answer); handled {
+		return result, err
 	}
 	if request.Cancel {
 		return m.cancelOrphanedClarification(ctx, interaction)

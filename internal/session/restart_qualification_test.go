@@ -2,6 +2,7 @@ package session
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,7 +11,11 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/monitor"
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/terminal"
 	"github.com/compozy/compozy/internal/testutil"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/transcript"
@@ -322,7 +327,7 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 			skipReason: "maintenance_command",
 		},
 		{
-			name:       "Should continue a turn after its prior permission request expires",
+			name:       "Should continue after the restart cancels a permission request (UT-032)",
 			delivery:   store.SessionInputDeliveryAfterTurn,
 			permission: true,
 			wantResume: true,
@@ -446,6 +451,13 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 				h.manager.SetRestartPolicy(at, time.Time{}, false)
 			}
 			resumed, err := h.manager.ResumeInterruptedSession(t.Context(), target.ID)
+			if tc.mode == toolspkg.ClarifyModeBlocking {
+				row, readErr := admissions.SessionInterruption(t.Context(), target.ID, "")
+				if readErr != nil || row == nil || row.State != store.InterruptionAsking ||
+					row.QuestionID == "" || row.Reason != tc.skipReason {
+					t.Fatalf("waiting for answer = %+v, resumed %t, %v, %v", row, resumed, err, readErr)
+				}
+			}
 			if resumed != tc.wantResume {
 				t.Fatalf("resumed = %t, want %t; error %v", resumed, tc.wantResume, err)
 			}
@@ -581,4 +593,378 @@ func TestRestartClaimQualification(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestRestartNoteDelivery(t *testing.T) {
+	t.Parallel()
+	t.Run("Should retry a canceled note until its turn completes (UT-020)", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, db, target := restartNoteSession(t)
+		for range 2 {
+			if err := h.manager.RecordCanceledPermission(ctx, target.ID, "permission-1"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		h.driver.mu.Lock()
+		h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			stream := make(chan acp.AgentEvent, 1)
+			stream <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: req.TurnID, SessionID: proc.handle.SessionID, Timestamp: h.manager.now(),
+				PromptStopReason: acp.PromptStopReasonCancelled, StopReason: string(acp.PromptStopReasonCancelled)}
+			close(stream)
+			return stream, nil
+		}
+		h.driver.mu.Unlock()
+		for i, want := range []string{"pending", "delivered", "delivered"} {
+			events, err := h.manager.Prompt(ctx, target.ID, "check my changes")
+			if err != nil {
+				t.Fatal(err)
+			}
+			collectEvents(t, events)
+			waitForCondition(t, "note turn settles", func() bool { return !target.IsPrompting() })
+			h.driver.mu.Lock()
+			h.driver.promptHook = nil
+			h.driver.mu.Unlock()
+			var got string
+			if err := db.DB().
+				QueryRowContext(ctx, "SELECT state FROM session_restart_notes WHERE session_id = ?", target.ID).
+				Scan(&got); err != nil ||
+				got != want {
+				t.Fatalf("turn %d note = %q, %v, want %q", i, got, err, want)
+			}
+			calls := managerPromptCalls(h)
+			if len(calls) != i+1 ||
+				strings.Count(calls[i].Message, "A permission request was canceled") != min(1, 2-i) {
+				t.Fatalf("turn %d has wrong note count", i)
+			}
+		}
+	})
+	t.Run("Should merge restarts in chronological order (UT-021)", func(t *testing.T) {
+		t.Parallel()
+		h, db, target := restartNoteSession(t)
+		at := h.manager.now()
+		for _, i := range []int{2, 1} {
+			item := fmt.Sprintf(`{"kind":"terminal","id":"term-%d","run":1}`, i)
+			if err := db.AddRestartNoteItems(
+				t.Context(),
+				fmt.Sprintf("rst-%d", i),
+				at.Add(time.Duration(i)*time.Hour),
+				map[string][]string{target.ID: {item}},
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		state := newPromptTurnDispatchState(target, "turn-a", TurnSourceUser, "hello")
+		request := acp.PromptRequest{Message: "hello"}
+		for range 2 {
+			if err := h.manager.injectRestartNotes(t.Context(), target.ID, state, &request); err != nil {
+				t.Fatal(err)
+			}
+		}
+		msg := request.Message
+		if strings.Count(msg, restartNoteHeader) != 1 || !strings.Contains(msg, "term-1") ||
+			strings.Index(msg, "term-1") >= strings.Index(msg, "term-2") ||
+			!strings.HasSuffix(msg, "hello") {
+			t.Fatalf("merged note = %q", msg)
+		}
+	})
+	for _, tc := range []struct {
+		name     string
+		admitted bool
+	}{
+		{"Should omit only the run with a committed monitor wake (UT-022)", true},
+		{"Should retain a terminal after wake refusal and redact its text (UT-022, UT-025)", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			h, db, target := restartNoteSession(t)
+			secret := "restart-note-secret-" + target.ID
+			t.Cleanup(redact.RegisterDynamicSecret(secret))
+			const monID = "mon-aaaaaaaaaaaa"
+			const termID = "term-aaaaaaaaaaaa"
+			now := h.manager.now()
+			if err := db.SaveMonitor(ctx, monitor.Record{
+				WorkspaceID: h.workspaceID,
+				ProfileID:   store.DefaultProfileID,
+				Version:     1,
+				Monitor: monitor.Monitor{
+					Kind:       monitor.KindTerminal,
+					ID:         monID,
+					TerminalID: termID,
+					Run:        1,
+					SessionID:  target.ID,
+					Status:     monitor.StatusActive,
+					CreatedAt:  now,
+					DeadlineAt: now.Add(time.Hour),
+				},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.DB().ExecContext(ctx, `INSERT INTO terminal_records
+                (terminal_id,run,workspace_id,profile_id,session_id,owner_kind,owner_ref,instance_id,mode,state,title,command,cwd)
+                VALUES(?,1,?,?,?,'session',?,'before','pipe','live',?,?,?)`,
+				termID, h.workspaceID, store.DefaultProfileID, target.ID, target.ID, secret, "go test --token "+secret, "/work/"+secret); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.EndTerminalRuns(ctx, "before", terminal.DaemonRestarted, now); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.manager.RecoverRestartNotes(ctx, nil); err != nil {
+				t.Fatal(err)
+			}
+			if tc.admitted {
+				if _, _, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
+					ID:        "monitor-wake",
+					SessionID: target.ID,
+					MessageID: "monitor:" + monID,
+					Priority:  1,
+					OwnerKind: store.SessionInputOwnerSynthetic,
+					Text:      "wake",
+					TurnID:    "monitor-turn",
+					Mode:      store.SessionInputQueueModeQueue,
+					Delivery:  store.SessionInputDeliveryAfterTurn,
+					QueueCap:  3,
+					Now:       now,
+					SyntheticPrompt: &store.SessionInputSyntheticPrompt{
+						RunID:    "monitor:" + monID,
+						Metadata: []byte(`{"kind":"monitor","reason":"monitor_daemon_restarted"}`),
+					},
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			state := newPromptTurnDispatchState(target, "turn-wake", TurnSourceSynthetic, "wake")
+			req := acp.PromptRequest{Message: "wake"}
+			if err := h.manager.injectRestartNotes(ctx, target.ID, state, &req); err != nil {
+				t.Fatal(err)
+			}
+			if tc.admitted && req.Message != "wake" {
+				t.Fatal("a committed monitor wake repeated the loss")
+			}
+			if !tc.admitted &&
+				(!strings.Contains(req.Message, termID+" ended: go test") || strings.Contains(req.Message, secret)) {
+				t.Fatal("missing terminal or unredacted restart note")
+			}
+		})
+	}
+}
+
+func restartNoteSession(t *testing.T) (*harness, *globaldb.GlobalDB, *Session) {
+	t.Helper()
+	db := openManagerInputQueueStore(t)
+	h := newHarness(t, WithSessionInputQueueStore(db), WithSessionPromptAdmissionStore(db))
+	registerManagerInputQueueWorkspace(t, db, h)
+	h.manager.SetRestartPolicy(h.manager.now(), time.Time{}, false)
+	h.manager.SetRestartLedger("rst-test", time.Time{})
+	target := createSession(t, h)
+	registerManagerInputQueueSession(t, db, h, target)
+	t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
+	return h, db, target
+}
+
+// The provider is fake. The question, interruption, admission and queue share the production database.
+func TestRestartBlockingQuestion(t *testing.T) {
+	for _, action := range []string{"answer", "skip", "replace", "expire"} {
+		t.Run("Should settle a question once on "+action+" (UT-030, UT-031, UT-033)", func(t *testing.T) {
+			ctx := t.Context()
+			db := openManagerInputQueueStore(t)
+			h := newHarness(t, WithSessionCatalog(db), WithSessionInputQueueStore(db),
+				WithSessionPromptAdmissionStore(db), WithDaemonShutdownTurnGrace(daemonShutdownTurnTerminalGrace),
+				WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: time.Millisecond}))
+			registerManagerInputQueueWorkspace(t, db, h)
+			active := createSession(t, h)
+			t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
+			h.driver.promptHook = restartPromptUntilProcessExit(t)
+			stream, err := h.manager.Prompt(ctx, active.ID, "finish the refund")
+			if err != nil {
+				t.Fatal(err)
+			}
+			at := h.manager.now().UTC()
+			deadline := at.Add(time.Hour)
+			scope := toolspkg.Scope{
+				Operator:    true,
+				SessionID:   active.ID,
+				WorkspaceID: h.workspaceID,
+				AgentName:   active.Info().AgentName,
+			}
+			request := toolspkg.ClarifyPending{
+				RequestID:   "refund",
+				SessionID:   active.ID,
+				AgentName:   scope.AgentName,
+				WorkspaceID: h.workspaceID,
+				Mode:        toolspkg.ClarifyModeBlocking,
+				Question:    "Which currency?",
+				AskedAt:     at,
+				Deadline:    deadline,
+			}
+			if err := h.manager.PublishClarifyEvent(ctx, toolspkg.ClarifyEvent{
+				Status: toolspkg.ClarifyStatusPending, Request: request, At: at,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.manager.PrepareDaemonShutdown(ctx, true); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.manager.StopWithCause(ctx, active.ID, CauseShutdown, "daemon restart"); err != nil {
+				t.Fatal(err)
+			}
+			collectEvents(t, stream)
+			h.driver.mu.Lock()
+			h.driver.promptHook = nil
+			h.driver.mu.Unlock()
+			simulateDaemonRestart(h.manager)
+			if _, err := h.manager.ExpireRestartInteractions(ctx, active.ID); err != nil {
+				t.Fatal(err)
+			}
+			row, err := db.SessionInterruption(ctx, active.ID, "")
+			if err != nil || row == nil || row.State != store.InterruptionAsking {
+				t.Fatalf("interruption = %+v, %v", row, err)
+			}
+			question, err := h.manager.interactionForResolution(
+				ctx,
+				active.ID,
+				store.PendingInteractionKindClarify,
+				"refund",
+			)
+			if err != nil || question.InteractionID != row.QuestionID || question.Status != store.PendingInteractionStatusOrphaned ||
+				question.ExpiresAt == nil ||
+				!question.ExpiresAt.Equal(deadline) ||
+				question.TurnID != row.TurnID {
+				t.Fatalf("question = %+v, %v", question, err)
+			}
+			page, err := db.PageSessions(ctx, store.SessionCatalogPageQuery{
+				ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID}, WorkspaceID: h.workspaceID,
+				Sort: "recent", Limit: 5, Badges: []string{string(BadgeWaitingForInput)},
+			})
+			if err != nil || len(page.Sessions) != 1 || page.Sessions[0].ID != active.ID ||
+				BadgeForInfo(InfoFromCatalog(&page.Sessions[0])) != BadgeWaitingForInput {
+				t.Fatalf("waiting page = %+v, %v", page, err)
+			}
+			other := scope
+			other.ProfileID = "unrelated"
+			if _, err := h.manager.ResolveOrphanedClarification(
+				ctx,
+				other,
+				"refund",
+				toolspkg.ClarifyAnswerRequest{Cancel: true},
+			); !errors.Is(
+				err,
+				toolspkg.ErrClarifyNotFound,
+			) {
+				t.Fatalf("other profile answered: %v", err)
+			}
+			want := restartContinueMessage
+			switch action {
+			case "answer":
+				want = raceRestartAnswers(t, h.manager, scope)
+			case "skip":
+				result, err := h.manager.ResolveOrphanedClarification(
+					ctx,
+					scope,
+					"refund",
+					toolspkg.ClarifyAnswerRequest{Cancel: true},
+				)
+				if err != nil || !result.Canceled || result.ResolvedAnswer != "" {
+					t.Fatalf("skip = %+v, %v", result, err)
+				}
+			case "expire":
+				if err := h.manager.expireRestartQuestion(ctx, active.ID, row.QuestionID, deadline); err != nil {
+					t.Fatal(err)
+				}
+				expired, err := db.SessionInterruption(ctx, active.ID, "")
+				if err != nil || expired == nil || expired.Reason != store.RestartQuestionExpired ||
+					expired.State != store.InterruptionNeedsYou {
+					t.Fatalf("expired = %+v, %v", expired, err)
+				}
+				if _, err := h.manager.ClaimInterruption(
+					ctx,
+					InterruptionClaim{Actor: restartOperator, SessionID: active.ID, InterruptionID: row.ID},
+				); err != nil {
+					t.Fatal(err)
+				}
+			case "replace":
+				want = "new work"
+				if _, err := h.manager.Resume(ctx, active.ID); err != nil {
+					t.Fatal(err)
+				}
+				result, err := h.manager.SendPrompt(ctx, active.ID, SendPromptOpts{
+					Caller: PromptCaller{Kind: "human"}, Message: want, MessageID: "replace", IdempotencyKey: "replace",
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if result.Events != nil {
+					collectEvents(t, result.Events)
+				}
+				closed, err := db.SessionInterruption(ctx, active.ID, row.ID)
+				if err != nil || closed == nil || closed.State != store.InterruptionClosed ||
+					closed.Reason != restartSupersededReason {
+					t.Fatalf("replacement = %+v, %v", closed, err)
+				}
+			}
+			testutil.Eventually(t, "one new provider prompt", 5*time.Second, func() bool {
+				h.driver.mu.Lock()
+				defer h.driver.mu.Unlock()
+				return len(h.driver.promptCalls) >= 2
+			})
+			if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+				t.Fatal(err)
+			}
+			h.driver.mu.Lock()
+			calls := append([]acp.PromptRequest(nil), h.driver.promptCalls...)
+			h.driver.mu.Unlock()
+			if len(calls) != 2 || !strings.Contains(calls[1].Message, want) ||
+				(action != "answer" && strings.Contains(calls[1].Message, "The operator answered:")) {
+				t.Fatalf("provider prompts = %+v", calls)
+			}
+			final, err := h.manager.interactionForResolution(
+				ctx,
+				active.ID,
+				store.PendingInteractionKindClarify,
+				"refund",
+			)
+			expected := map[string]string{
+				"answer":  "resolved",
+				"skip":    "canceled",
+				"expire":  "timed_out",
+				"replace": "canceled",
+			}
+			if err != nil || final.Status != expected[action] ||
+				(action == "replace" && final.Resolution != "superseded") {
+				t.Fatalf("final question = %+v, %v", final, err)
+			}
+		})
+	}
+}
+
+func raceRestartAnswers(t *testing.T, manager *Manager, scope toolspkg.Scope) string {
+	t.Helper()
+	ctx := t.Context()
+	results := make(chan toolspkg.ClarifyAnswerResult, 2)
+	for _, currency := range []string{"BRL", "USD"} {
+		go func() {
+			result, err := manager.ResolveOrphanedClarification(
+				ctx,
+				scope,
+				"refund",
+				toolspkg.ClarifyAnswerRequest{Text: currency},
+			)
+			if err != nil {
+				t.Errorf("answer = %v", err)
+			}
+			results <- result
+		}()
+	}
+	a, b := <-results, <-results
+	if a.Outcome == store.PendingInteractionOutcomeAlreadyResolved {
+		a, b = b, a
+	}
+	if a.Outcome != store.PendingInteractionOutcomeResolvedAfterRestart ||
+		b.Outcome != store.PendingInteractionOutcomeAlreadyResolved ||
+		a.ResolvedAnswer == "" ||
+		a.ResolvedAnswer != b.ResolvedAnswer {
+		t.Fatalf("concurrent answers = %+v, %+v", a, b)
+	}
+	return "You asked: Which currency?\nThe operator answered: " + a.ResolvedAnswer
 }

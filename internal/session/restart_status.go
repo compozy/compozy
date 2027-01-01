@@ -129,7 +129,7 @@ var restartReasons = map[string]struct{ text, override string }{
 	restartCrashLoopReason:           {"the daemon stopped repeatedly", restartOperator},
 	"attempt_limit":                  {"the session reached the attempt limit", restartBothActors},
 	"disabled":                       {"automatic continuation is off", restartOperator},
-	"question_expired":               {"the question expired", restartOperator},
+	store.RestartQuestionExpired:     {"the question expired", restartOperator},
 	restartArchivedReason:            {"the session is archived", ""},
 	restartPermissionsChangedReason:  {"the permissions changed", ""},
 	restartDirectoryMissingReason:    {"the project directory is missing", ""},

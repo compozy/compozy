@@ -55,6 +55,11 @@ func (m *Manager) startHostedPromptRun(
 		m.releaseHostedPromptRun(session, state)
 		return nil, err
 	}
+	if err := m.injectRestartNotes(ctx, session.ID, state, &request); err != nil {
+		m.clearActivePromptRunForState(session, state)
+		m.releaseHostedPromptRun(session, state)
+		return nil, err
+	}
 	if err := m.injectPromptReports(ctx, session, state, &request); err != nil {
 		m.clearActivePromptRunForState(session, state)
 		m.releaseHostedPromptRun(session, state)

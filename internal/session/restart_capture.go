@@ -132,7 +132,7 @@ func (m *Manager) captureRestartInterruption(ctx context.Context, meta *store.Se
 	if reason == "" && PromptDelivery(checkpoint.Delivery).isCommand() {
 		checkpoint.Reason = "maintenance_command"
 	}
-	if m.attentionStore != nil && checkpoint.Reason == "" {
+	if m.attentionStore != nil && (checkpoint.Reason == "" || reason == restartUserStopReason) {
 		interactions, err := m.PendingInteractions(ctx, meta.ID, []string{
 			store.PendingInteractionStatusPending, store.PendingInteractionStatusOrphaned,
 		})

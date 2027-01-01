@@ -108,13 +108,16 @@ func (m *Manager) evaluateInterruption(
 	if claim.Actor != restartAgent && claim.Actor != restartOperator {
 		return restartPermissionsChangedReason, nil
 	}
+	if claim.Question != nil && row.State != store.InterruptionAsking {
+		return restartPendingInteractionReason, nil
+	}
 	if row.State == store.InterruptionAsking {
 		if claim.Question == nil || claim.Question.InteractionID != row.QuestionID {
 			return restartPendingInteractionReason, nil
 		}
 		cp.Reason = ""
 	}
-	if row.Reason == "question_expired" && restartOverride(claim.Actor, row.Reason) {
+	if row.Reason == store.RestartQuestionExpired && restartOverride(claim.Actor, row.Reason) {
 		cp.Reason = ""
 	}
 	if m.restartBoot.paused && !restartOverride(claim.Actor, restartCrashLoopReason) {
