@@ -350,6 +350,24 @@ these rules.
 7. Verify that an agent cannot override an operator stop. Verify that a stale ID leaves the current interruption unchanged.
 8. Check that a wait stays open during recovery. Confirm that a released target satisfies idle after its runnable queue drains.
 
+### Status and Continue on the web and the phone
+
+1. Set `session.restart.auto_continue = false`. Leave one session idle and one session in a turn. Restart.
+2. Check the list, the board, the window head, the bell, Home and the agent page. The idle session says Idle.
+   The other session says Interrupted with the reason. No surface says Done or Stopped for these sessions.
+3. On the agent page, select the Done filter. Neither session is in the list.
+4. Open the interrupted session. The transcript has one notice with the reason, the time and Continue.
+5. Select Continue with the keyboard. The button says Continuing and keeps the focus. The notice then becomes a line,
+   and the agent completes the turn.
+6. Repeat with the session open in two windows. Continue in the first window. The second window shows the same result
+   and no error.
+7. Repeat and stop the daemon before you select Continue. The notice stays, and an error message tells you to try again.
+8. Interrupt a session again and mark it as seen. It says Idle, and the transcript keeps Continue.
+9. Remove the project folder. The notice names the missing folder and has no Continue.
+10. Repeat steps 2 and 8 on the phone. Repeat step 4 in Portuguese, in the light theme and at 390 px.
+
+E2E-001 in `web/e2e/__tests__/session-hardening.spec.ts` owns steps 1, 2, 4 and 5 for the session list and the transcript.
+
 ## Restart impact and idle scheduling
 
 1. Start a turn, a build in an unmarked terminal and a timer. Run `compozy daemon restart --dry-run -o json`.

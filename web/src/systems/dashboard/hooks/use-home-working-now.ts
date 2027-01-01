@@ -2,7 +2,7 @@ import { type Locale, getLocale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/dashboard";
 import { useLoopRunsList, type LoopRunRecord } from "@/systems/loops";
-import { sessionBadgeSignal, useSessions, type SessionPayload } from "@/systems/session";
+import { sessionSignal, useSessions, type SessionPayload } from "@/systems/session";
 import { ownerDataScope, windowBindingValue, workspaceBadgeIdentity } from "@/systems/workspace";
 
 import type { HomeScope } from "../lib/home-scope";
@@ -131,7 +131,7 @@ function workingSessionCard(
     title: session.name?.trim() ? session.name : session.agent_name,
     subtitle:
       session.badge === "waiting"
-        ? sessionBadgeSignal(session.badge, session.waiting_on, locale).displayLabel
+        ? sessionSignal(session, locale).displayLabel
         : activity?.current_tool?.trim()
           ? m.dashboard_running_current_tool({ current_tool: activity.current_tool }, { locale })
           : m.dashboard_working_on_the_current_turn({}, { locale }),

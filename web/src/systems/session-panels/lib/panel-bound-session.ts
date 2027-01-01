@@ -3,7 +3,7 @@ import {
   isSessionUnavailable,
   SessionApiError,
 } from "@/systems/session/adapters/session-api-errors";
-import { sessionBadgeOf, sessionBadgeSignal } from "@/systems/session/lib/session-badge";
+import { sessionBadgeOf, sessionSignal } from "@/systems/session/lib/session-badge";
 import type { SessionPayload } from "@/systems/session/types";
 
 /**
@@ -69,7 +69,7 @@ export interface PanelSessionFacts {
 
 export function panelSessionFacts(session: SessionPayload, locale: Locale): PanelSessionFacts {
   const badge = sessionBadgeOf(session);
-  const signal = sessionBadgeSignal(badge, session.waiting_on, locale);
+  const signal = sessionSignal(session, locale);
   const runtime = session.runtime?.effective ?? session.runtime?.last_known ?? null;
   return {
     badge,

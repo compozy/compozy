@@ -161,6 +161,7 @@ export {
   SessionArchivedToggle,
   sessionAttentionClass,
   sessionBadgeSignal,
+  sessionSignal,
   sessionBadgeWordClass,
   sessionBoardSort,
   sessionListSortParam,

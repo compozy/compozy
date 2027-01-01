@@ -11,6 +11,7 @@
 import { CLARIFY_EVENT_TYPE, isAgentEventPayload } from "@compozy/client-core";
 import {
   isFileMutationUnverifiedEvent,
+  isRestartEvent,
   isSessionErrorEvent,
   isVisibleQuotaMarker,
   MCP_RELOADED_EVENT_TYPE,
@@ -256,6 +257,8 @@ function isPersistentTurnRow(row: SessionRow, options: DeriveSessionRowsOptions)
     if (data.type === CLARIFY_EVENT_TYPE || isSessionErrorEvent(data)) return true;
     // A reload changes what the session can use from here on, like a compaction.
     if (data.type === MCP_RELOADED_EVENT_TYPE) return true;
+    // The restart explains the end of the turn, and its notice can hold Continue.
+    if (isRestartEvent(data)) return true;
     // A session steer receipt is an inbound agent message (and may anchor a transcript mark):
     // like a sent message, keep it outside a collapsed work fold.
     if (isSessionSteerReceiptEvent(data, options.steerProvenance)) return true;
