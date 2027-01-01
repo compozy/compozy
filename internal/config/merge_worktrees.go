@@ -12,9 +12,41 @@ const (
 	releasedWorktreeClonePath = worktreesConfigKey + "." + releasedWorktreeCloneKey
 )
 
-var warnReleasedWorktreeCloneKey = sync.OnceFunc(func() {
-	slog.Warn("config.deprecated_key", "key", releasedWorktreeClonePath, "replacement", worktreeCloneCheckoutsPath)
-})
+var worktreeCloneWarning struct {
+	mu     sync.Mutex
+	logger *slog.Logger
+	seen   bool
+}
+
+// RouteWorktreeCloneWarnings delivers the first warning even when the daemon
+// reads the user file before it opens the log. A new logger does not reset it.
+func RouteWorktreeCloneWarnings(logger *slog.Logger) {
+	if logger == nil {
+		return
+	}
+	worktreeCloneWarning.mu.Lock()
+	pending := worktreeCloneWarning.seen && worktreeCloneWarning.logger == nil
+	worktreeCloneWarning.logger = logger
+	worktreeCloneWarning.mu.Unlock()
+	if pending {
+		logWorktreeCloneWarning(logger)
+	}
+}
+
+func warnReleasedWorktreeCloneKey() {
+	worktreeCloneWarning.mu.Lock()
+	first := !worktreeCloneWarning.seen
+	worktreeCloneWarning.seen = true
+	logger := worktreeCloneWarning.logger
+	worktreeCloneWarning.mu.Unlock()
+	if first && logger != nil {
+		logWorktreeCloneWarning(logger)
+	}
+}
+
+func logWorktreeCloneWarning(logger *slog.Logger) {
+	logger.Warn("config.deprecated_key", "key", releasedWorktreeClonePath, "replacement", worktreeCloneCheckoutsPath)
+}
 
 type worktreesOverlay struct {
 	CloneCheckouts      *bool          `toml:"clone_checkouts"`

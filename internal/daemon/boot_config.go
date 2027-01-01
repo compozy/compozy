@@ -63,6 +63,7 @@ func (d *Daemon) bootConfig(state *bootState, cleanup *bootCleanup) (err error) 
 		closeLogger = func() error { return nil }
 	}
 
+	compozyconfig.RouteWorktreeCloneWarnings(logger)
 	compozyconfig.RouteRetiredProviderWarnings(logger)
 	cfg.WarnRetiredProviderReferences()
 

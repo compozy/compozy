@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
 	"github.com/spf13/cobra"
 )
@@ -24,7 +25,9 @@ func WithConfigWarnings(ctx context.Context, args []string, stderr io.Writer) co
 		return ctx
 	}
 	warnings := newConfigWarnings(args, stderr)
-	slog.SetDefault(slog.New(warnings))
+	logger := slog.New(warnings)
+	slog.SetDefault(logger)
+	compozyconfig.RouteWorktreeCloneWarnings(logger)
 	return context.WithValue(ctx, configWarningsContextKey{}, warnings)
 }
 
