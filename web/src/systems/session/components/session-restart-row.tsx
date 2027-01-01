@@ -1,15 +1,16 @@
 import type { AgentEventPayload } from "@compozy/client-core";
-import { restartRecord } from "@compozy/client-core/transcript";
 import * as m from "@compozy/i18n/messages/transcript";
 import { useLocale } from "@compozy/i18n/react";
 import { RefreshCw, TriangleAlert } from "@compozy/ui/icons";
-import { use, useEffect, useRef } from "react";
+import { use } from "react";
 
 import { Button, Marker, Spinner, useRelativeTick } from "@compozy/ui";
 
 import { contractHomePath, useUserHomeDir } from "@/systems/workspace";
 
 import { useContinueInterrupted } from "../hooks/use-continue-interrupted";
+import { useRestartRecord } from "../hooks/use-restart-record";
+import { useRestartRowFocus } from "../hooks/use-restart-row-focus";
 import { restartLineView, restartReasonSentence } from "../lib/session-restart-line";
 import {
   SessionRuntimeRenderContext,
@@ -24,22 +25,13 @@ import { SessionNoticeRow } from "./session-notice-row";
 export function SessionRestartRow({ events }: { events: readonly AgentEventPayload[] }) {
   const locale = useLocale();
   const session = use(SessionRuntimeRenderContext);
-  const record = restartRecord(events);
+  const record = useRestartRecord(events);
   const nowMs = useRelativeTick(record?.turnId ?? "");
-  const rowRef = useRef<HTMLDivElement>(null);
-  const continued = useRef(false);
   const view = record
     ? restartLineView({ record, restart: session?.sessionRestart, nowMs, locale })
     : null;
   const interruptionId = view?.kind === "notice" ? view.interruptionId : null;
-  const hasAction = interruptionId !== null;
-
-  // The button goes away after it works. The row then keeps the place of a keyboard user.
-  useEffect(() => {
-    if (hasAction || !continued.current) return;
-    continued.current = false;
-    if (document.activeElement === document.body) rowRef.current?.focus({ preventScroll: true });
-  }, [hasAction]);
+  const { rowRef, onAction } = useRestartRowFocus(interruptionId !== null);
 
   if (!view) return null;
   return (
@@ -62,9 +54,7 @@ export function SessionRestartRow({ events }: { events: readonly AgentEventPaylo
           {session && interruptionId !== null ? (
             <ContinueButton
               interruptionId={interruptionId}
-              onContinue={() => {
-                continued.current = true;
-              }}
+              onContinue={onAction}
               session={session}
             />
           ) : null}
