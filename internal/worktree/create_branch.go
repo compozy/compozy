@@ -76,13 +76,15 @@ func (s *Service) startPendingBranch(
 }
 
 func (s *Service) autoTrackPendingBranch(ctx context.Context, root string, item Worktree) error {
-	mode, stderr, err := s.runner.Run(ctx, root, "config", "--get", "--default=true", "branch.autoSetupMerge")
+	mode, stderr, err := s.runner.Run(
+		ctx, root, "config", "--get", "--type=bool-or-str", "--default=true", "branch.autoSetupMerge",
+	)
 	if err != nil {
 		return s.autoTrackFailure(ctx, item.ID, stderr, err)
 	}
 	// An explicit upstream overrides Git's policy. A remote-tracking branch has no upstream to inherit.
-	switch strings.ToLower(strings.TrimSpace(string(mode))) {
-	case "", "false", "no", "off", "0", "inherit":
+	switch strings.TrimSpace(string(mode)) {
+	case "false", "inherit":
 		return nil
 	}
 	// A local branch such as release/topic can also match the name of the new branch, topic.
