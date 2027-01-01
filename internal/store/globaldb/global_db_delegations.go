@@ -1,0 +1,202 @@
+package globaldb
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"time"
+
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
+)
+
+func delegationWrite(n int64, err error) error {
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return store.ErrDelegationConflict
+	}
+	return nil
+}
+
+func delegationRead(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return store.ErrDelegationNotFound
+	}
+	return err
+}
+
+func (g *SessionRepo) AttachedDelegation(ctx context.Context, id string) (store.SourceDelegation, error) {
+	row, err := g.readQueries.GetAttachedDelegation(ctx, id)
+	return store.SourceDelegation(row), delegationRead(err)
+}
+
+func (g *SessionRepo) SourceDelegation(ctx context.Context, id string) (store.SourceDelegation, error) {
+	row, err := g.readQueries.GetSourceDelegation(ctx, id)
+	return store.SourceDelegation(row), delegationRead(err)
+}
+
+func (g *SessionRepo) TargetDelegation(ctx context.Context, source, id string) (store.TargetDelegation, error) {
+	row, err := g.readQueries.GetTargetDelegation(
+		ctx,
+		sqlcgen.GetTargetDelegationParams{SourceComputerID: source, DelegationID: id},
+	)
+	return store.TargetDelegation(row), delegationRead(err)
+}
+
+func (g *SessionRepo) SourceDelegations(ctx context.Context) ([]store.SourceDelegation, error) {
+	rows, err := g.readQueries.ListSourceDelegations(ctx)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]store.SourceDelegation, len(rows))
+	for i := range rows {
+		result[i] = store.SourceDelegation(rows[i])
+	}
+	return result, nil
+}
+
+func (g *SessionRepo) TargetDelegations(ctx context.Context) ([]store.TargetDelegation, error) {
+	rows, err := g.readQueries.ListTargetDelegations(ctx)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]store.TargetDelegation, len(rows))
+	for i := range rows {
+		result[i] = store.TargetDelegation(rows[i])
+	}
+	return result, nil
+}
+
+func (g *SessionRepo) InsertTargetDelegation(ctx context.Context, row *store.TargetDelegation) error {
+	return g.executeWriteQuery(ctx, "admit delegation", func(ctx context.Context, q *sqlcgen.Queries) error {
+		return delegationWrite(q.InsertTargetDelegation(ctx, sqlcgen.InsertTargetDelegationParams(*row)))
+	})
+}
+
+func (g *SessionRepo) SaveTargetDelegation(ctx context.Context, old, next *store.TargetDelegation) error {
+	if old.DelegationID != next.DelegationID || old.SourceComputerID != next.SourceComputerID ||
+		next.Revision < old.Revision || old.CancelRequestedAt != "" && next.CancelRequestedAt != old.CancelRequestedAt {
+		return store.ErrDelegationConflict
+	}
+	return g.executeWriteQuery(ctx, "advance target delegation", func(ctx context.Context, q *sqlcgen.Queries) error {
+		return delegationWrite(q.UpdateTargetDelegation(ctx, sqlcgen.UpdateTargetDelegationParams{
+			SourceComputerID:  old.SourceComputerID,
+			DelegationID:      old.DelegationID,
+			OldPhase:          old.Phase,
+			OldRevision:       old.Revision,
+			OldUpdatedAt:      old.UpdatedAt,
+			OldCancel:         old.CancelRequestedAt,
+			Phase:             next.Phase,
+			RequestJson:       next.RequestJson,
+			ProgressJson:      next.ProgressJson,
+			SessionID:         next.SessionID,
+			WorkspaceID:       next.WorkspaceID,
+			WorktreeID:        next.WorktreeID,
+			PartsJson:         next.PartsJson,
+			PreparedJson:      next.PreparedJson,
+			ReservedUntil:     next.ReservedUntil,
+			CancelRequestedAt: next.CancelRequestedAt,
+			Revision:          next.Revision,
+			StateJson:         next.StateJson,
+			ResultJson:        next.ResultJson,
+			LastSeenAt:        next.LastSeenAt,
+			SourceUnlinkedAt:  next.SourceUnlinkedAt,
+			UpdatedAt:         next.UpdatedAt,
+		}))
+	})
+}
+
+// SaveSourceDelegation fences late replies before they can modify a reused roster ID.
+func (g *SessionRepo) SaveSourceDelegation(ctx context.Context, old, next *store.SourceDelegation,
+	apply func(*store.SessionSubagent) error) error {
+	if old.DelegationID != next.DelegationID || old.SubagentID != next.SubagentID || next.Revision < old.Revision ||
+		old.Attached == 0 && (apply != nil || next.Attached != 0) || old.CancelRequestedAt != "" &&
+		(next.CancelRequestedAt != old.CancelRequestedAt || next.StartSentAt != old.StartSentAt) {
+		return store.ErrDelegationConflict
+	}
+	return g.withImmediateTransaction(ctx, "advance source delegation", func(exec globalSQLExecutor) error {
+		q := sqlcgen.New(exec)
+		err := delegationWrite(q.UpdateSourceDelegation(ctx, sqlcgen.UpdateSourceDelegationParams{
+			DelegationID:      old.DelegationID,
+			OldAttempt:        old.Attempt,
+			OldAttached:       old.Attached,
+			OldPhase:          old.Phase,
+			OldRevision:       old.Revision,
+			OldUpdatedAt:      old.UpdatedAt,
+			OldCancel:         old.CancelRequestedAt,
+			Attached:          next.Attached,
+			ComputerID:        next.ComputerID,
+			Attempt:           next.Attempt,
+			Phase:             next.Phase,
+			GrantJson:         next.GrantJson,
+			RequestJson:       next.RequestJson,
+			BundleJson:        next.BundleJson,
+			AttemptsJson:      next.AttemptsJson,
+			StartSentAt:       next.StartSentAt,
+			Revision:          next.Revision,
+			CancelRequestedAt: next.CancelRequestedAt,
+			CancelReason:      next.CancelReason,
+			LastContactAt:     next.LastContactAt,
+			ReturnJson:        next.ReturnJson,
+			UpdatedAt:         next.UpdatedAt,
+		}))
+		if err != nil || apply == nil {
+			return err
+		}
+		row, err := readSubagent(ctx, q, old.SubagentID)
+		if err != nil {
+			return err
+		}
+		if err := apply(&row); err != nil {
+			return err
+		}
+		if err := delegationWrite(q.WriteDelegationRoster(ctx, sqlcgen.WriteDelegationRosterParams{
+			ID:            old.SubagentID,
+			RemoteJson:    row.RemoteJSON,
+			PlacementJson: row.PlacementJSON,
+			Status:        row.Status,
+			WorkState:     row.WorkState,
+			Progress:      row.Progress,
+			Result:        subagentNullString(row.Result),
+			Error:         subagentNullString(row.Error),
+			ResultTruncated: subagentBool(
+				row.ResultTruncated,
+			),
+			FileReturnJson: row.FileReturnJSON,
+			Delivery:       row.Delivery,
+			StartedAt: subagentNullTime(
+				row.StartedAt,
+			),
+			SettledAt: subagentNullTime(row.SettledAt),
+			UpdatedAt: next.UpdatedAt,
+		})); err != nil {
+			return err
+		}
+		if row.SettledAt != nil {
+			recordCaseSubagentStatus(ctx, exec, row.ID, *row.SettledAt)
+		}
+		return nil
+	})
+}
+
+func (g *SessionRepo) PruneDelegations(ctx context.Context, cutoff time.Time) ([]store.TargetDelegation, error) {
+	var removed []store.TargetDelegation
+	err := g.executeWriteQuery(ctx, "prune delegation journals", func(ctx context.Context, q *sqlcgen.Queries) error {
+		at := store.FormatTimestamp(cutoff)
+		if err := q.PruneSourceDelegations(ctx, at); err != nil {
+			return err
+		}
+		rows, err := q.PruneTargetDelegations(ctx, at)
+		if err != nil {
+			return err
+		}
+		removed = make([]store.TargetDelegation, len(rows))
+		for i := range rows {
+			removed[i] = store.TargetDelegation(rows[i])
+		}
+		return nil
+	})
+	return removed, err
+}

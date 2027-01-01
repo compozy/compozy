@@ -2733,6 +2733,30 @@ type RemoteApprovalReplay struct {
 	ExpiresAt int64  `json:"expires_at"`
 }
 
+type RemoteDelegation struct {
+	SourceComputerID  string `json:"source_computer_id"`
+	DelegationID      string `json:"delegation_id"`
+	RequestDigest     string `json:"request_digest"`
+	Phase             string `json:"phase"`
+	RequestJson       string `json:"request_json"`
+	ProgressJson      string `json:"progress_json"`
+	SessionID         string `json:"session_id"`
+	WorkspaceID       string `json:"workspace_id"`
+	WorktreeID        string `json:"worktree_id"`
+	ManifestJson      string `json:"manifest_json"`
+	PartsJson         string `json:"parts_json"`
+	PreparedJson      string `json:"prepared_json"`
+	ReservedUntil     string `json:"reserved_until"`
+	CancelRequestedAt string `json:"cancel_requested_at"`
+	Revision          int64  `json:"revision"`
+	StateJson         string `json:"state_json"`
+	ResultJson        string `json:"result_json"`
+	LastSeenAt        string `json:"last_seen_at"`
+	SourceUnlinkedAt  string `json:"source_unlinked_at"`
+	CreatedAt         string `json:"created_at"`
+	UpdatedAt         string `json:"updated_at"`
+}
+
 type RemoteDeviceApproval struct {
 	ID          string        `json:"id"`
 	DeviceID    string        `json:"device_id"`
@@ -3525,6 +3549,29 @@ type SessionSubagent struct {
 	FailureSeenAt          sql.NullString `json:"failure_seen_at"`
 	FilesJson              string         `json:"files_json"`
 	FileReturnJson         string         `json:"file_return_json"`
+	PlacementJson          string         `json:"placement_json"`
+	RemoteJson             string         `json:"remote_json"`
+}
+
+type SessionSubagentRemote struct {
+	DelegationID      string `json:"delegation_id"`
+	SubagentID        string `json:"subagent_id"`
+	Attached          int64  `json:"attached"`
+	ComputerID        string `json:"computer_id"`
+	Attempt           int64  `json:"attempt"`
+	Phase             string `json:"phase"`
+	GrantJson         string `json:"grant_json"`
+	RequestJson       string `json:"request_json"`
+	BundleJson        string `json:"bundle_json"`
+	AttemptsJson      string `json:"attempts_json"`
+	StartSentAt       string `json:"start_sent_at"`
+	Revision          int64  `json:"revision"`
+	CancelRequestedAt string `json:"cancel_requested_at"`
+	CancelReason      string `json:"cancel_reason"`
+	LastContactAt     string `json:"last_contact_at"`
+	ReturnJson        string `json:"return_json"`
+	CreatedAt         string `json:"created_at"`
+	UpdatedAt         string `json:"updated_at"`
 }
 
 type SessionSubagentWake struct {

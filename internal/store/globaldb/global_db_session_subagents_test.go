@@ -2518,3 +2518,65 @@ func TestSubagentFailureAttention(t *testing.T) {
 		}
 	})
 }
+
+func TestRemoteSubagentOwnership(t *testing.T) {
+	t.Parallel()
+	t.Run(
+		"Should reject a late write after deletion and a new admission with the same key (UT-054)",
+		func(t *testing.T) {
+			t.Parallel()
+			db, ws, parent, now := subagentFixture(t)
+			ctx := t.Context()
+			row := store.SessionSubagent{
+				ID:                 "remote",
+				WorkspaceID:        ws,
+				ParentSessionID:    parent,
+				ParentTurnID:       "turn",
+				Depth:              1,
+				Origin:             store.SubagentOriginDelegated,
+				WakePolicy:         store.SubagentWakePolicySettledOnly,
+				RequestFingerprint: "original",
+				IdempotencyKey:     "same",
+			}
+			at := store.FormatTimestamp(now)
+			first := store.SourceDelegation{
+				DelegationID:  "first",
+				Attached:      1,
+				ComputerID:    "target",
+				SubagentID:    row.ID,
+				Phase:         "admitting",
+				CreatedAt:     at,
+				UpdatedAt:     at,
+				LastContactAt: at,
+			}
+			if _, created, err := db.ReserveRemoteSubagent(ctx, &row, &first); err != nil || !created {
+				t.Fatalf("reserve: %v %v", created, err)
+			}
+			second := first
+			second.DelegationID = "second"
+			if _, created, err := db.ReserveRemoteSubagent(ctx, &row, &second); err != nil || created {
+				t.Fatalf("replay: %v %v", created, err)
+			}
+			if err := db.DeleteSubagent(ctx, ws, row.ID); err != nil {
+				t.Fatal(err)
+			}
+			old, err := db.SourceDelegation(ctx, first.DelegationID)
+			if err != nil || old.Attached != 0 || old.CancelRequestedAt == "" {
+				t.Fatalf("pending stop: %+v %v", old, err)
+			}
+			if _, created, err := db.ReserveRemoteSubagent(ctx, &row, &second); err != nil || !created {
+				t.Fatalf("new admission: %v %v", created, err)
+			}
+			if err := db.SaveSourceDelegation(ctx, &first, &first, func(*store.SessionSubagent) error {
+				t.Fatal("late reply reached new admission")
+				return nil
+			}); !errors.Is(err, store.ErrDelegationConflict) {
+				t.Fatalf("late reply: %v", err)
+			}
+			owner, err := db.AttachedDelegation(ctx, row.ID)
+			if err != nil || owner.DelegationID != second.DelegationID {
+				t.Fatalf("owner: %+v %v", owner, err)
+			}
+		},
+	)
+}
