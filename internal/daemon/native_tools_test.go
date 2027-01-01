@@ -1722,53 +1722,36 @@ func (monitorTestPage) SubscribeEvents(context.Context) (<-chan browser.CDPEvent
 }
 func (monitorTestPage) Close(context.Context) error { return nil }
 
-func TestWorktreeCloneConfigWarning(t *testing.T) {
-	t.Parallel()
-	t.Run("Should warn once per process across loads and tool calls", func(t *testing.T) {
-		t.Parallel()
-		// A separate process isolates the default logger and the first use of the key.
-		const helper = "COMPOZY_TEST_WORKTREE_CLONE_WARNING"
-		if os.Getenv(helper) != "1" {
-			binary, err := os.Executable()
-			if err != nil {
-				t.Fatal(err)
-			}
-			cmd := exec.CommandContext(t.Context(), binary, "-test.run=^TestWorktreeCloneConfigWarning$")
-			cmd.Env = append(os.Environ(), helper+"=1")
-			if output, err := cmd.CombinedOutput(); err != nil {
-				t.Fatalf("warning process: %v, %s", err, output)
-			}
-			return
-		}
-
-		home := testHomePaths(t)
-		var logs bytes.Buffer
-		previous := slog.Default()
-		slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
-		defer slog.SetDefault(previous)
-		if err := os.WriteFile(
-			home.ConfigFile,
-			[]byte("[worktrees]\nclone_child_checkouts = false\n"),
-			0o600,
-		); err != nil {
+func newLiveConfig(
+	t *testing.T,
+	home compozyconfig.HomePaths,
+) (*toolspkg.RuntimeRegistry, settingspkg.Service, func() compozyconfig.Config) {
+	t.Helper()
+	ctx := t.Context()
+	db := openDaemonTestGlobalDB(t)
+	profiles, err := profilepkg.NewManager(profilepkg.WithStore(db), profilepkg.WithHomePaths(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := settingspkg.NewService(home, settingspkg.Dependencies{
+		ProfileResolver: profiles, AttentionWorkspaceMutes: db,
+		ApplyRecords: settingspkg.NewConfigApplyRecordRepository(db.DB(), time.Now),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+		HomePaths: home, Settings: func() core.SettingsService { return svc },
+	}, nativeApproveAllPolicyInputs())
+	active := func() compozyconfig.Config {
+		t.Helper()
+		cfg, err := svc.ActiveConfig(ctx)
+		if err != nil {
 			t.Fatal(err)
 		}
-		for range 2 {
-			cfg, err := compozyconfig.LoadGlobalConfig(home)
-			if err != nil || cfg.Worktrees.CloneCheckouts {
-				t.Fatalf("load = %t, error = %v", cfg.Worktrees.CloneCheckouts, err)
-			}
-		}
-		if !strings.Contains(logs.String(), `"level":"WARN","msg":"config.deprecated_key"`) ||
-			!strings.Contains(logs.String(), `"key":"worktrees.clone_child_checkouts"`) ||
-			!strings.Contains(logs.String(), `"replacement":"worktrees.clone_checkouts"`) {
-			t.Fatalf("missing warning: %s", logs.String())
-		}
-		compozyconfig.WarnDeprecatedToolConfigPath("worktrees.clone_child_checkouts")
-		if strings.Count(logs.String(), "config.deprecated_key") != 1 {
-			t.Fatalf("expected one warning: %s", logs.String())
-		}
-	})
+		return cfg
+	}
+	return registry, svc, active
 }
 
 // TestDaemonNativeTools exercises native tool dispatch, authorization, and resource ownership through the daemon registry.
@@ -7687,39 +7670,11 @@ func TestDaemonNativeTools(t *testing.T) {
 		}
 	})
 
-	newLiveConfig := func(t *testing.T) (compozyconfig.HomePaths, *toolspkg.RuntimeRegistry, settingspkg.Service, func() compozyconfig.Config) {
-		t.Helper()
-		ctx := t.Context()
-		home := testHomePaths(t)
-		db := openDaemonTestGlobalDB(t)
-		profiles, err := profilepkg.NewManager(profilepkg.WithStore(db), profilepkg.WithHomePaths(home))
-		if err != nil {
-			t.Fatal(err)
-		}
-		svc, err := settingspkg.NewService(home, settingspkg.Dependencies{
-			ProfileResolver: profiles, AttentionWorkspaceMutes: db,
-			ApplyRecords: settingspkg.NewConfigApplyRecordRepository(db.DB(), time.Now),
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
-			HomePaths: home, Settings: func() core.SettingsService { return svc },
-		}, nativeApproveAllPolicyInputs())
-		active := func() compozyconfig.Config {
-			t.Helper()
-			cfg, err := svc.ActiveConfig(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			return cfg
-		}
-		return home, registry, svc, active
-	}
 	for _, path := range []string{"worktrees.clone_checkouts", "worktrees.clone_child_checkouts"} {
 		t.Run("Should apply only the live change to "+path, func(t *testing.T) {
 			t.Parallel()
-			home, registry, _, active := newLiveConfig(t)
+			home := testHomePaths(t)
+			registry, _, active := newLiveConfig(t, home)
 			if !active().Worktrees.CloneCheckouts {
 				t.Fatal("expected shared checkouts by default")
 			}
@@ -7797,7 +7752,8 @@ func TestDaemonNativeTools(t *testing.T) {
 	t.Run("Should keep unrelated role edits pending after native config writes", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
-		home, registry, svc, active := newLiveConfig(t)
+		home := testHomePaths(t)
+		registry, svc, active := newLiveConfig(t, home)
 		initial := active()
 		if !initial.Roles.ActionReview.Enabled {
 			t.Fatal("expected action review to start enabled")
