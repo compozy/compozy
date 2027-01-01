@@ -231,6 +231,7 @@ func unsavedFinish(req *FinishRequest) *FinishRequest {
 	replacement := *req
 	replacement.Result, replacement.Reason, replacement.Report = failure.Result, failure.Reason, failure.Report
 	replacement.Detail = "The result of the check could not be saved."
+	replacement.ObservedReadFailure = false
 	replacement.ReadAudit = agentinstance.ReadAudit{ReadStatus: string(WakeResultFailed)}
 	return &replacement
 }
