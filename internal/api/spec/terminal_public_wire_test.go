@@ -272,6 +272,7 @@ func addTerminalAppearance(t *testing.T, baseline map[string]any) {
 			t.Fatal("terminal appearance already exists in the historical baseline")
 		}
 		props["appearance"] = appearance
+		props["save_output"] = map[string]any{"type": "boolean", "nullable": true}
 	}
 }
 

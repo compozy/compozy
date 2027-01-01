@@ -435,6 +435,7 @@ type SettingsTerminalAppearancePayload struct {
 // SettingsTerminalPayload is a daemon API value.
 type SettingsTerminalPayload struct {
 	Appearance             *SettingsTerminalAppearancePayload `json:"appearance,omitempty"`
+	SaveOutput             *bool                              `json:"save_output,omitempty"`
 	DefaultShell           string                             `json:"default_shell"`
 	ShellIntegration       bool                               `json:"shell_integration"`
 	ScrollbackBytes        int                                `json:"scrollback_bytes"`

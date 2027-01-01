@@ -22,6 +22,7 @@ type GeneralSettings struct {
 	PreserveTerminalAppearance bool
 	// PreserveTerminalAgentIdleTTL keeps the current value for clients that predate the key.
 	PreserveTerminalAgentIdleTTL bool
+	PreserveTerminalSaveOutput   bool
 	PreserveIdleTabTimeout       bool
 	PreserveFinishedTabTimeout   bool
 	PreserveHumanControlTimeout  bool

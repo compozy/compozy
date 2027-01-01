@@ -55944,6 +55944,10 @@
           "recording_retention_days": {
             "type": "integer"
           },
+          "save_output": {
+            "nullable": true,
+            "type": "boolean"
+          },
           "scrollback_bytes": {
             "type": "integer"
           },

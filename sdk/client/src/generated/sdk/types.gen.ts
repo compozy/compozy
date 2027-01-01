@@ -15355,6 +15355,7 @@ export type SettingsTerminalPayload = {
   max_subscribers: number;
   recording: boolean;
   recording_retention_days: number;
+  save_output?: boolean | null;
   scrollback_bytes: number;
   shell_integration: boolean;
 };

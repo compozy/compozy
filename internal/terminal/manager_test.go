@@ -7851,9 +7851,13 @@ func TestTerminalRestartRecords(t *testing.T) {
 		}
 		next := &session{ring: NewRing(256)}
 		next.bindRecord(&Record{SeqBase: db.limit, SeqLimit: db.limit + SequenceBlock})
-		next.ring.Append(bytes.Repeat([]byte("x"), 50))
+		output := bytes.Repeat([]byte("x"), 50)
+		next.ring.Append(output)
 		replay := next.ring.ReplayFrom(cursor)
-		if !replay.Truncated || len(replay.Bytes()) != 50 {
+		if !replay.Truncated || string(replay.Preamble) != resetSequence {
+			t.Fatalf("previous cursor did not reset the terminal: %#v", replay)
+		}
+		if replay.Seq != db.limit+uint64(len(output)) || !bytes.Equal(replay.Bytes()[len(replay.Preamble):], output) {
 			t.Fatalf("previous cursor skipped output: %#v", replay)
 		}
 	})
