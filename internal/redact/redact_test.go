@@ -1419,6 +1419,20 @@ func TestArgs(t *testing.T) {
 			}
 		})
 	}
+	for name, prefix := range map[string]string{"with assignment": "TOKEN=foo; ", "without assignment": ""} {
+		t.Run("Should mask a complete shell flag value "+name, func(t *testing.T) {
+			t.Parallel()
+			script := prefix + `docker login --password "first part"open-sesame registry.example; make test`
+			got := Args([]string{"sh", "-c", script})
+			want := "docker login --password " + Marker + " registry.example; make test"
+			if prefix != "" {
+				want = "TOKEN=" + Marker + "; " + want
+			}
+			if !slices.Equal(got, []string{"sh", "-c", want}) {
+				t.Fatalf("Args = %q, want script %q", got, want)
+			}
+		})
+	}
 	t.Run("Should redact flag values without changing argument boundaries", func(t *testing.T) {
 		t.Parallel()
 		args := []string{

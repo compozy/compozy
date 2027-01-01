@@ -23,15 +23,15 @@ func Args(args []string) []string {
 		return nil
 	}
 	result := make([]string, len(args))
-	sensitive := false
+	sensitive, shellScript := false, false
 	for i, arg := range args {
 		flag, isFlag := strings.CutPrefix(arg, "--")
 		name, _, inline := strings.Cut(flag, "=")
 		switch {
 		case sensitive:
 			result[i] = Marker
-		case inline && i > 0 && isShellCommandFlag(args[i-1]) && containsSensitiveAssignmentStem(arg):
-			result[i] = String(maskShellAssignments(arg))
+		case shellScript && containsSensitiveAssignmentStem(arg):
+			result[i] = String(maskShellSecrets(arg))
 		case inline && (isFlag || assignmentKeyStart(name, 0, len(name)) == 0) && IsSensitiveKey(name):
 			// The whole inline value is secret, even when it holds spaces or commas.
 			key, _, _ := strings.Cut(arg, "=")
@@ -39,7 +39,8 @@ func Args(args []string) []string {
 		default:
 			result[i] = String(arg)
 		}
-		sensitive = !sensitive && isFlag && !strings.ContainsAny(flag, "= \t\r\n") && IsSensitiveKey(flag)
+		shellScript = !sensitive && isShellCommandFlag(arg)
+		sensitive = !sensitive && isSensitiveFlag(arg)
 	}
 	return result
 }
