@@ -9,8 +9,9 @@ type AgentMemoryBudget struct {
 }
 
 type AgentMemorySource struct {
-	SessionID string `json:"session_id"`
-	TurnID    string `json:"turn_id"`
+	SessionID string `json:"session_id,omitempty"`
+	TurnID    string `json:"turn_id,omitempty"`
+	ImportID  string `json:"import_id,omitempty"`
 }
 
 type AgentMemoryEntry struct {

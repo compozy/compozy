@@ -87,7 +87,7 @@ func saveRevision(dir, content string) error {
 
 func (s *Store) History(key Key) ([]Revision, error) {
 	defer s.lock(key)()
-	dir, err := s.directory(key)
+	dir, err := s.prepare(key)
 	if err != nil {
 		return nil, err
 	}

@@ -25,6 +25,7 @@ CREATE TABLE agent_memory_extra_sources (
     agent_name TEXT NOT NULL,
     entry_digest TEXT NOT NULL,
     position INTEGER NOT NULL,
+    import_id TEXT NOT NULL DEFAULT '',
     session_id TEXT NOT NULL,
     turn_id TEXT NOT NULL,
     quote TEXT NOT NULL,

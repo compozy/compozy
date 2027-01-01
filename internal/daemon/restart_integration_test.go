@@ -1212,6 +1212,75 @@ func (l interruptedMemoryJournal) ApplyMemoryChange(agentmemory.Key, *agentmemor
 }
 
 func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
+	// IT-029: the import receipt commits the agent. Only its new notes belong to the undo.
+	for _, beforeWrite := range []bool{true, false} {
+		t.Run(
+			fmt.Sprintf("Should finish an import once after a stop with beforeWrite=%t", beforeWrite),
+			func(t *testing.T) {
+				t.Parallel()
+				home := t.TempDir()
+				repo := openDaemonTestGlobalDB(t).Instances()
+				key := agentmemory.Key{ProfileID: store.DefaultProfileID, Origin: "user", Agent: "imported"}
+				now := time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC)
+				mem := agentmemory.NewStore(home)
+				mem.BindLedger(repo)
+				before, err := mem.AddRule(key, "Preserve this rule")
+				if err != nil {
+					t.Fatal(err)
+				}
+				agentDir := filepath.Join(home, "agents", key.Agent)
+				if err := os.MkdirAll(agentDir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				marker := filepath.Join(agentDir, "import.json")
+				receipt, err := json.Marshal(
+					map[string]any{"profile": key.ProfileID, "generation": "batch-one", "date": now},
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				mem.BindLedger(interruptedMemoryJournal{Ledger: repo, beforeWrite: beforeWrite})
+				after := before.Content + "- 2026-12-29 · general · First\n- 2026-12-30 · general · Second\n"
+				if err := mem.PublishImport(key, before.Content, after, "batch-one", func() error {
+					return os.WriteFile(marker, receipt, 0o600)
+				}); err != nil {
+					t.Fatal(err)
+				}
+				restarted := agentmemory.NewStore(home)
+				restarted.BindLedger(repo)
+				versions, err := restarted.History(key)
+				if err != nil || len(versions) != 3 {
+					t.Fatalf("revisions: %v, %v", versions, err)
+				}
+				doc, err := restarted.Read(key)
+				if err != nil || doc.Content != after || versions[2].Digest != doc.Digest || len(doc.Entries) != 2 {
+					t.Fatalf("import: %+v, %v", doc, err)
+				}
+				for _, entry := range doc.Entries {
+					if entry.Learned || len(entry.Sources) != 1 || entry.Sources[0].ImportID != "batch-one" {
+						t.Fatalf("source: %+v", entry)
+					}
+				}
+				changes, err := restarted.Changes(key)
+				if err != nil || len(changes) != 2 || len(changes[0].After) != 2 || !changes[0].CanUndo {
+					t.Fatalf("changes: %v, %v", changes, err)
+				}
+				if _, err := restarted.Add(key, now, "Global", "Later", ""); err != nil {
+					t.Fatal(err)
+				}
+				got, err := restarted.Undo(key, changes[0].ID)
+				if err != nil || got.Content != before.Content+"- 2026-12-30 · Global · Later\n" {
+					t.Fatalf("undo: %+v, %v", got, err)
+				}
+				if extra, err := repo.ExtraMemorySources(key); err != nil || len(extra) != 0 {
+					t.Fatalf("extra sources: %v, %v", extra, err)
+				}
+				if raw, err := os.ReadFile(marker); err != nil || !bytes.Equal(receipt, raw) {
+					t.Fatal("undo changed the import receipt")
+				}
+			},
+		)
+	}
 	t.Run("Should start with a damaged memory and recover other agents", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

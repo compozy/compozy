@@ -62,7 +62,7 @@ func (s *Store) directory(key Key) (string, error) {
 			return "", errors.New("invalid memory key")
 		}
 	}
-	if key.Origin != "user" && !strings.HasPrefix(key.Origin, "extension-") &&
+	if key.Origin != userOrigin && !strings.HasPrefix(key.Origin, "extension-") &&
 		!strings.HasPrefix(key.Origin, "workspace-") {
 		return "", errors.New("invalid memory origin")
 	}

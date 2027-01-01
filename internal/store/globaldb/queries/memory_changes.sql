@@ -32,8 +32,9 @@ SELECT * FROM agent_memory_extra_sources WHERE profile_id = ? AND origin = ? AND
 ORDER BY entry_digest, position;
 
 -- name: AddExtraMemorySource :exec
-INSERT INTO agent_memory_extra_sources(profile_id, origin, agent_name, entry_digest, position, session_id, turn_id, quote, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO agent_memory_extra_sources(profile_id, origin, agent_name, entry_digest, position, import_id,
+                                       session_id, turn_id, quote, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: DeleteExtraMemorySources :exec
 DELETE FROM agent_memory_extra_sources WHERE profile_id = ? AND origin = ? AND agent_name = ? AND entry_digest = ?;

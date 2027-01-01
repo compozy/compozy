@@ -1,6 +1,7 @@
 package globaldb
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json/v2"
@@ -22,7 +23,8 @@ func (r *InstanceRepo) ExtraMemorySources(k agentmemory.Key) (map[string][]agent
 	all := map[string][]agentmemory.Source{}
 	for _, row := range rows {
 		all[row.EntryDigest] = append(all[row.EntryDigest], agentmemory.Source{
-			SessionID: row.SessionID, TurnID: row.TurnID, Quote: row.Quote, CreatedAt: row.CreatedAt,
+			ImportID: row.ImportID, SessionID: row.SessionID, TurnID: row.TurnID,
+			Quote: row.Quote, CreatedAt: row.CreatedAt,
 		})
 	}
 	return all, nil
@@ -176,11 +178,13 @@ func (r *InstanceRepo) applySourceDelta(
 			return err
 		}
 	}
+	// A removal key uses the import ID in the turn slot for a source without a session.
 	for id, sources := range delta.Mark {
 		for _, source := range sources {
 			if err := q.StartMemoryRemoval(ctx, sqlcgen.StartMemoryRemovalParams{
 				ProfileID: k.ProfileID, Origin: k.Origin, AgentName: k.Agent, EntryDigest: id,
-				SessionID: source.SessionID, TurnID: source.TurnID, RemovedAt: r.now().UnixMilli(),
+				SessionID: source.SessionID, TurnID: cmp.Or(source.TurnID, source.ImportID),
+				RemovedAt: r.now().UnixMilli(),
 			}); err != nil {
 				return err
 			}
@@ -207,7 +211,7 @@ func (r *InstanceRepo) applySourceDelta(
 					AgentName:   k.Agent,
 					EntryDigest: id,
 					SessionID:   source.SessionID,
-					TurnID:      source.TurnID,
+					TurnID:      cmp.Or(source.TurnID, source.ImportID),
 				},
 			); err != nil {
 				return err
@@ -235,30 +239,31 @@ func replaceMemorySources(
 	); err != nil {
 		return err
 	}
-	if len(sources) == 0 {
-		return q.DeleteMemoryOrigin(
+	// The original table stores only session provenance. Import-only notes
+	// start at position zero in the ordered source table.
+	if len(sources) == 0 || sources[0].ImportID != "" {
+		if err := q.DeleteMemoryOrigin(ctx, sqlcgen.DeleteMemoryOriginParams{
+			ProfileID: k.ProfileID, Origin: k.Origin, AgentName: k.Agent, EntryDigest: id,
+		}); err != nil {
+			return err
+		}
+	} else {
+		first := sources[0]
+		if err := q.SetMemoryOrigin(
 			ctx,
-			sqlcgen.DeleteMemoryOriginParams{
-				ProfileID:   k.ProfileID,
-				Origin:      k.Origin,
-				AgentName:   k.Agent,
-				EntryDigest: id,
-			},
-		)
+			sqlcgen.SetMemoryOriginParams{ProfileID: k.ProfileID, Origin: k.Origin, AgentName: k.Agent, EntryDigest: id,
+				SessionID: first.SessionID, TurnID: first.TurnID, Quote: first.Quote, CreatedAt: first.CreatedAt},
+		); err != nil {
+			return err
+		}
+		sources = sources[1:]
 	}
-	first := sources[0]
-	if err := q.SetMemoryOrigin(
-		ctx,
-		sqlcgen.SetMemoryOriginParams{ProfileID: k.ProfileID, Origin: k.Origin, AgentName: k.Agent, EntryDigest: id,
-			SessionID: first.SessionID, TurnID: first.TurnID, Quote: first.Quote, CreatedAt: first.CreatedAt},
-	); err != nil {
-		return err
-	}
-	for i, source := range sources[1:] {
+	for i, source := range sources {
 		if err := q.AddExtraMemorySource(
 			ctx,
 			sqlcgen.AddExtraMemorySourceParams{ProfileID: k.ProfileID, Origin: k.Origin, AgentName: k.Agent,
-				EntryDigest: id, Position: int64(i), SessionID: source.SessionID, TurnID: source.TurnID,
+				EntryDigest: id, Position: int64(i), ImportID: source.ImportID,
+				SessionID: source.SessionID, TurnID: source.TurnID,
 				Quote: source.Quote, CreatedAt: source.CreatedAt},
 		); err != nil {
 			return err

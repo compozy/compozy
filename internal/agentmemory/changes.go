@@ -48,7 +48,10 @@ func (s *Store) sources(key Key) (map[string][]Source, error) {
 		return nil, err
 	}
 	for id, source := range origins {
-		all[id] = append([]Source{source}, extra[id]...)
+		all[id] = []Source{source}
+	}
+	for id, links := range extra {
+		all[id] = append(all[id], links...)
 	}
 	return all, nil
 }

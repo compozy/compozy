@@ -58,7 +58,7 @@ func agentMemoryDescriptors() []toolspkg.Descriptor {
 			descriptor.OutputSchema = json.RawMessage(memoryChangesSchema)
 		case toolspkg.ToolIDAgentMemorySearch:
 			descriptor.OutputSchema = json.RawMessage(
-				`{"type":"object","required":["results"],"properties":{"results":{"type":"array","items":{"type":"object","required":["source","text"],"properties":{"source":{"type":"string"},"text":{"type":"string"},"file":{"type":"string"},"line":{"type":"integer"},"score":{"type":"number"},"session_id":{"type":"string"},"turn_id":{"type":"string"},"entry_digest":{"type":"string"},"learned":{"type":"boolean"},"sources":{"type":"array","items":{"type":"object","required":["session_id","turn_id"],"properties":{"session_id":{"type":"string"},"turn_id":{"type":"string"}}}}}}}},"additionalProperties":false}`,
+				`{"type":"object","required":["results"],"properties":{"results":{"type":"array","items":{"type":"object","required":["source","text"],"properties":{"source":{"type":"string"},"text":{"type":"string"},"file":{"type":"string"},"line":{"type":"integer"},"score":{"type":"number"},"session_id":{"type":"string"},"turn_id":{"type":"string"},"entry_digest":{"type":"string"},"learned":{"type":"boolean"},"sources":{"type":"array","items":{"type":"object","properties":{"session_id":{"type":"string"},"turn_id":{"type":"string"},"import_id":{"type":"string"}}}}}}}},"additionalProperties":false}`,
 			)
 		}
 		result = append(result, descriptor)

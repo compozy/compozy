@@ -17,8 +17,9 @@ const (
 )
 
 type SourceLink struct {
-	SessionID string `json:"session_id"`
-	TurnID    string `json:"turn_id"`
+	SessionID string `json:"session_id,omitempty"`
+	TurnID    string `json:"turn_id,omitempty"`
+	ImportID  string `json:"import_id,omitempty"`
 }
 type Entry struct {
 	Sources     []SourceLink `json:"sources,omitempty"`
@@ -30,8 +31,8 @@ type Entry struct {
 }
 
 type Source struct {
-	SessionID, TurnID, Quote string
-	CreatedAt                int64
+	SessionID, TurnID, Quote, ImportID string
+	CreatedAt                          int64
 	// A non-nil digest stages the origin until the note is durable. An addition replaces nothing.
 	PendingReplace *string
 }
@@ -69,20 +70,21 @@ func (s *Store) describe(key Key, content string) (Document, error) {
 		id := digest(line)
 		var source Source
 		var links []SourceLink
-		for i, item := range origins[id] {
-			if i == 0 {
+		for _, item := range origins[id] {
+			if source.SessionID == "" && item.SessionID != "" {
 				source = item
 			}
-			links = append(links, SourceLink{item.SessionID, item.TurnID})
+			links = append(links, SourceLink{SessionID: item.SessionID, TurnID: item.TurnID, ImportID: item.ImportID})
 		}
 		doc.Entries = append(
 			doc.Entries,
 			Entry{
 				EntryDigest: id,
 				Text:        redact.String(line),
-				Learned:     len(links) > 0, Sources: links,
-				SessionID: source.SessionID,
-				TurnID:    source.TurnID,
+				Learned:     source.SessionID != "",
+				Sources:     links,
+				SessionID:   source.SessionID,
+				TurnID:      source.TurnID,
 			},
 		)
 	}
@@ -92,27 +94,37 @@ func (s *Store) describe(key Key, content string) (Document, error) {
 // prepare runs under the document lock. Both files can contain the same note after interrupted archival.
 func (s *Store) prepare(key Key) (string, error) {
 	dir, err := s.directory(key)
-	if err != nil || s.ledger == nil {
-		return dir, err
-	}
-	if err := s.reconcile(key, dir); err != nil {
+	if err != nil {
 		return "", err
+	}
+	// A committed import can have a staged change, even after the file write.
+	if s.ledger != nil {
+		if err := s.reconcile(key, dir); err != nil {
+			return "", err
+		}
+	}
+	if err := s.finishImport(key, dir); err != nil || s.ledger == nil {
+		return dir, err
 	}
 	if err := s.finishLearning(key, dir); err != nil {
 		return "", err
 	}
+	return dir, s.finishRemovals(key, dir)
+}
+
+func (s *Store) finishRemovals(key Key, dir string) error {
 	intents, err := s.ledger.MemoryIntents(key)
 	if err != nil || len(intents) == 0 {
-		return dir, err
+		return err
 	}
 	if err := s.discardUnpublishedEdits(key, dir, intents); err != nil || len(intents) == 0 {
-		return dir, err
+		return err
 	}
 	for _, file := range []string{activeFile, archiveFile} {
 		path := filepath.Join(dir, file)
 		content, err := readFile(path)
 		if err != nil {
-			return "", err
+			return err
 		}
 		all := lines(content)
 		kept := all[:0]
@@ -123,17 +135,17 @@ func (s *Store) prepare(key Key) (string, error) {
 		}
 		if len(kept) != len(all) {
 			if err := fileutil.AtomicWriteFile(path, []byte(join(kept)), 0o600); err != nil {
-				return "", err
+				return err
 			}
 		}
 	}
 	for id := range intents {
 		if err := s.ledger.CommitMemoryOrigin(key, id, "", Source{}); err != nil {
-			return "", err
+			return err
 		}
 	}
 	s.refreshIndex(key, dir)
-	return dir, nil
+	return nil
 }
 
 func (s *Store) discardUnpublishedEdits(key Key, dir string, intents map[string]string) error {
