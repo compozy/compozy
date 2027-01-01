@@ -2,6 +2,19 @@
 
 Read `references/runtime-operations.md` first. It has the safety rules and the list of families.
 
+## Restart impact and idle scheduling
+
+Use `compozy__daemon_restart_impact` to read the effects of a restart. A hidden count includes work outside your scope.
+An unmarked terminal ends. A running build alone does not delay a restart.
+Running turns, subagents, Loop claims, runnable input, automation runs and continuations delay it.
+Terminal typing delays it for two minutes after the last key, up to ten minutes total.
+
+Only the operator can manage a schedule. The operator can preview it with `compozy daemon restart --dry-run -o json`.
+Use `compozy daemon restart --when-idle` or `compozy update --when-idle` to schedule one operation.
+The operator can read it with `compozy daemon restart --status [ID]` and answer with `--keep-waiting` or `--cancel`.
+The daemon asks every hour by default. The global setting `daemon.restart.ask_after` controls the interval.
+Without an answer, the daemon waits for idle. An older daemon returns `when_idle_unsupported`. Do not substitute an immediate restart.
+
 ## Automatic continuation after daemon restart
 
 Use `compozy daemon restart` for a restart that should preserve running work. Only an explicit stop prevents automatic continuation.

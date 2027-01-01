@@ -161,6 +161,29 @@ compozy undrain -o json
 
 `compozy undrain` também é idempotente e retorna `{"state":"active"}`. A rota correspondente por HTTP e UDS é `POST /api/undrain`.
 
+## Como agendar uma reinicialização ou atualização
+
+Consulte o impacto antes de agendar uma reinicialização. A lista agrupa o que continua, reabre, volta ou termina.
+As contagens excluem itens ocultos. Um build em um terminal sem marcação termina mesmo se ainda estiver em execução quando o daemon ficar ocioso.
+
+```bash
+compozy daemon restart --dry-run -o json
+compozy daemon restart --when-idle
+compozy daemon restart --status
+compozy daemon restart --keep-waiting
+compozy daemon restart --cancel
+```
+
+Novos trabalhos podem começar durante a espera. Turnos, subagents, claims de Loop, entradas prontas, automações em execução e continuações adiam a reinicialização.
+Monitores, timers e terminais abertos não causam atraso. A digitação no terminal adia a operação por dois minutos após a última tecla, até dez minutos no total.
+
+Por padrão, o CompozyOS pergunta a cada hora. Escolha Reiniciar agora, Continuar aguardando ou Cancelar. Sem resposta, ele continua a aguardar a ociosidade.
+Use `compozy daemon restart --status ID` para consultar um agendamento anterior.
+Para atualizar, use `compozy update --when-idle --wait`. O download e a verificação do runtime terminam antes do fechamento da admissão.
+Uma atualização apenas do app mantém o daemon em execução.
+A flag `--wait` acompanha o mesmo ID durante a troca do daemon. Retorna 0 após sucesso e 1 após falha, cancelamento ou substituição.
+Se o daemon não aceitar agendamentos, o comando retorna `when_idle_unsupported` sem reiniciar.
+
 ## Como atualizar após a conclusão dos trabalhos
 
 ```bash

@@ -334,3 +334,16 @@ these rules.
 3. Reinstall from the original home. Check the 90-second shutdown allowance.
 4. On Linux, restart the documented system unit through the CLI. Verify that systemd owns the replacement PID.
 5. Stop that unit with systemctl. Verify that the daemon stays stopped.
+
+## Restart impact and idle scheduling
+
+1. Start a turn, a build in an unmarked terminal and a timer. Run `compozy daemon restart --dry-run -o json`.
+2. Compare the output with `GET /api/daemon/restart-impact`. Expect the turn to continue, the build to end and the timer to reopen.
+3. Limit the profile and workspace. Confirm that only the hidden count reflects work outside this scope.
+4. Set `daemon.restart.ask_after` to `"5m"` in the lab home and restart. Start a long turn.
+5. Run `compozy daemon restart --when-idle --wait`. Check the schedule ID with `compozy daemon restart --status` in another shell.
+6. Ignore two questions. Verify that admission stays open. Answer an older revision and confirm HTTP 409 with `schedule_changed`.
+7. Type in the terminal. Finish the turn. Verify the two-minute grace period and the ten-minute total limit.
+8. Confirm that the replacement completes the same schedule. Check that the waiting command returns 0.
+9. Repeat with Cancel and confirm exit 1. A second cancellation must leave a later schedule unchanged.
+10. Repeat with a scheduled app update. Kill the disposable daemon after acceptance and confirm one operation after recovery.
