@@ -4952,6 +4952,9 @@ func TestTerminalRecordTransitions(t *testing.T) {
 		if err := db.MarkTerminalRestartable(ctx, record(2).RunRef, false); err != nil {
 			t.Fatal(err)
 		}
+		if err := db.MarkRestartReady(ctx, id, time.Now()); err != nil {
+			t.Fatal(err)
+		}
 		if err := db.SettleInactiveTerminalRestarts(ctx, id); err != nil {
 			t.Fatal(err)
 		}
@@ -4963,6 +4966,15 @@ func TestTerminalRecordTransitions(t *testing.T) {
 				t.Fatalf("terminal %d: got %q, want %q, error %v", i+1, got, want, err)
 			}
 		}
+		const settled = `SELECT COUNT(*) FROM daemon_restarts WHERE id = 'rst-crash' AND settled_at <> ''`
+		assertSQLInt64(ctx, t, db.ReadDB(), settled, 0)
+		if err := db.MarkTerminalRestartable(ctx, record(3).RunRef, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.SettleInactiveTerminalRestarts(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		assertSQLInt64(ctx, t, db.ReadDB(), settled, 1)
 	})
 	t.Run(
 		"Should retain the disabled switch after another run without changing unmarked commands [UT-062]",

@@ -437,7 +437,7 @@ func terminalReadiness(r *sqlcgen.ListEndedTerminalRecordsRow) (*terminal.ReadyC
 }
 
 func (g *SessionRepo) SettleInactiveTerminalRestarts(ctx context.Context, id string) error {
-	return g.executeWriteQuery(
+	err := g.executeWriteQuery(
 		ctx,
 		"globaldb.SettleInactiveTerminalRestarts",
 		func(ctx context.Context, q *sqlcgen.Queries) error {
@@ -446,4 +446,8 @@ func (g *SessionRepo) SettleInactiveTerminalRestarts(ctx context.Context, id str
 			})
 		},
 	)
+	if err != nil {
+		return err
+	}
+	return g.SettleRestart(ctx, id, g.now())
 }
