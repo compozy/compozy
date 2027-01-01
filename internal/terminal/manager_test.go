@@ -29,6 +29,7 @@ import (
 	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/redact"
+	"github.com/compozy/compozy/internal/sessionprocess"
 	"github.com/compozy/compozy/internal/store"
 	terminalpty "github.com/compozy/compozy/internal/terminal/pty"
 	terminalwire "github.com/compozy/compozy/internal/terminal/wire"
@@ -7977,6 +7978,10 @@ type relaunchTestStore struct {
 	row Record
 }
 
+func (*relaunchTestStore) LoadProcessObservations(context.Context) ([]sessionprocess.Observation, error) {
+	return nil, nil
+}
+
 func (db *relaunchTestStore) ListEndedTerminalRecords(context.Context, RecordScope) ([]Record, error) {
 	return []Record{db.row}, nil
 }
@@ -8006,7 +8011,7 @@ func (db *relaunchTestStore) EndTerminalRuns(context.Context, string, EndReason,
 
 func pendingTerminal(now time.Time) Record {
 	return Record{
-		RunRef:      RunRef{ID: "term-012345abcdef", ProfileID: "profile-a", WorkspaceID: "workspace-a", Run: 1},
+		ID: "term-012345abcdef", ProfileID: "profile-a", WorkspaceID: "workspace-a", Run: 1,
 		OwnerKind:   "operator",
 		State:       EndedState,
 		Restartable: true,
@@ -8146,6 +8151,33 @@ func TestTerminalAutomaticRestart(t *testing.T) {
 		if next.Window.Attempts != 1 || !next.Window.FirstAttempt.Equal(next.StartedAt) ||
 			!next.Window.LostAt.Equal(now) {
 			t.Fatalf("renewed window: %+v", next.Window)
+		}
+	})
+	t.Run("Should refuse three incomplete scans with or without a port [IT-064]", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS == "windows" {
+			t.Skip("uses a kill-on-close job")
+		}
+		for _, port := range []int{0, 5173} {
+			db := &relaunchTestStore{row: pendingTerminal(time.Now())}
+			m, starter, root := newTestManager(t, DefaultSettings(), WithRecordStore(db))
+			db.row.Cwd = root
+			if port != 0 {
+				db.row.Ready = &ReadyCheck{Port: port}
+			}
+			scans := 0
+			m.scan = func(ctx context.Context) (procutil.ProcessSnapshot, error) {
+				scans++
+				interrupted, cancel := context.WithCancel(ctx)
+				cancel()
+				return procutil.ScanProcessesForExit(interrupted)
+			}
+			m.resumeCommands(t.Context(), RelaunchBoot{})
+			if scans != 3 || starter.starts.Load() != 0 || db.row.Relaunch.State != RelaunchStopped ||
+				db.row.Relaunch.Reason != previousUncertain ||
+				db.row.Relaunch.Port != port {
+				t.Fatalf("scans=%d starts=%d state=%+v", scans, starter.starts.Load(), db.row.Relaunch)
+			}
 		}
 	})
 	t.Run("Should keep a live command when the pattern times out [UT-064]", func(t *testing.T) {

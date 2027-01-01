@@ -77,7 +77,7 @@ func (r Record) blockedBy(boot RelaunchBoot, now time.Time) string {
 	case r.Window.Attempts >= 3 && now.Sub(r.Window.FirstAttempt) < 10*time.Minute:
 		return "attempt_limit"
 	case r.SeqLimit >= SequenceLimit:
-		return "sequence_exhausted"
+		return sequenceExhausted
 	}
 	return r.NotRunnableReason
 }
@@ -108,12 +108,12 @@ func (m *Service) resumeCommand(ctx context.Context, r Record, boot RelaunchBoot
 		case slots <- struct{}{}:
 		}
 		result, err := m.startPending(ctx, r, boot)
+		if err == nil && !m.stopping.Load() {
+			m.awaitReadiness(ctx, result)
+		}
 		<-slots
 		if ctx.Err() != nil || m.stopping.Load() {
 			return
-		}
-		if err == nil {
-			m.awaitReadiness(ctx, result)
 		}
 		next, readErr := m.lookupRecord(ctx, r.RunRef, true)
 		if readErr != nil || !next.pending() {
@@ -124,6 +124,10 @@ func (m *Service) resumeCommand(ctx context.Context, r Record, boot RelaunchBoot
 			return
 		}
 		if next.Run != r.Run+1 || next.Window.Attempts == 0 {
+			return
+		}
+		if errors.Is(err, credential.ErrApprovalRequired) {
+			m.stopRelaunch(ctx, next, err)
 			return
 		}
 		r = next
@@ -158,7 +162,7 @@ func (m *Service) startPending(ctx context.Context, r Record, boot RelaunchBoot)
 		Credentials: launch.Credentials, Restartable: true, Ready: r.Ready,
 		Actor: Actor{Kind: ActorKindHuman, ID: OperatorActorID, ProfileID: r.ProfileID, relaunch: true}}
 	if r.OwnerKind != "operator" {
-		if r.OwnerKind != "session" || r.SessionID == "" {
+		if r.OwnerKind != sessionOwnerKind || r.SessionID == "" {
 			return nil, ErrApprovalRequired
 		}
 		authority, err := m.authority(ctx, req)
@@ -176,14 +180,14 @@ func (m *Service) startPending(ctx context.Context, r Record, boot RelaunchBoot)
 
 func (m *Service) stopRelaunch(ctx context.Context, r Record, err error) {
 	state := RelaunchInfo{State: RelaunchStopped, Reason: "start_failed", Port: r.port()}
-	var blocked *relaunchBlocked
+	blocked, isBlocked := errors.AsType[*relaunchBlocked](err)
 	switch {
-	case errors.As(err, &blocked):
+	case isBlocked:
 		state = blocked.info
 	case errors.Is(err, ErrApprovalRequired),
 		errors.Is(err, credential.ErrApprovalRequired),
 		errors.Is(err, ErrPolicyDenied):
-		state.Reason = "approval_required"
+		state.Reason = commandReasonApprovalRequired
 	case errors.Is(err, ErrSessionScope):
 		state.Reason = "session_unavailable"
 	default:
@@ -203,3 +207,15 @@ func (m *Service) stopRelaunch(ctx context.Context, r Record, err error) {
 type relaunchBlocked struct{ info RelaunchInfo }
 
 func (b *relaunchBlocked) Error() string { return b.info.Reason }
+
+func (r *execRun) relaunchResult() *ExecResult {
+	r.finishCaptureRead()
+	info := r.item.Info()
+	return &ExecResult{
+		started:      r.item,
+		relaunched:   &info,
+		TerminalID:   &info.ID,
+		StillRunning: true,
+		Untrusted:    true,
+	}
+}

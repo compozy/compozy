@@ -8,9 +8,9 @@ import (
 func (r Record) owner() *Owner {
 	o := &Owner{SessionID: r.SessionID, HomeSessionID: r.HomeSessionID}
 	switch r.OwnerKind {
-	case "session":
+	case sessionOwnerKind:
 		o.OpenedBy = ActorKindAgent
-	case "remote":
+	case remoteOwnerKind:
 		o.OpenedBy = ActorKindRemoteAgent
 		o.senderKey = r.OwnerRef
 	default:
@@ -34,7 +34,7 @@ func (r Record) info() Info {
 	}
 	reason := r.NotRunnableReason
 	if r.SeqLimit >= SequenceLimit {
-		reason = "sequence_exhausted"
+		reason = sequenceExhausted
 	}
 	return Info{
 		ID:          r.ID,

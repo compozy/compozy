@@ -123,7 +123,7 @@ func (m *Service) listenerReady(ctx context.Context, r *Record) bool {
 			return false
 		}
 		listeners = append(listeners, sessionprocess.Observation{TerminalID: string(r.ID), TerminalRun: r.Run,
-			Identity: sessionprocess.Identity{PID: p.PID, StartedAt: p.StartedAt}, KernelToken: p.KernelToken,
+			PID: p.PID, StartedAt: p.StartedAt, KernelToken: p.KernelToken,
 			PGID: p.PGID, FirstSeen: m.now(), Attribution: "lineage", Owner: sessionprocess.Owner{
 				SessionID: r.SessionID, WorkspaceID: r.WorkspaceID, ProfileID: r.ProfileID,
 			}})
@@ -144,6 +144,9 @@ func listenerOfRun(
 	observed []sessionprocess.Observation,
 	rows []procutil.ScannedProcess,
 ) bool {
+	if p.TerminalRun != "" && p.TerminalRun != r.runMarker() {
+		return false
+	}
 	if belongsToRun(p, r, observed) {
 		return true
 	}

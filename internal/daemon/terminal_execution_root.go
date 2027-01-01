@@ -55,23 +55,8 @@ func resolveTerminalExecutionRoot(
 		info.ProfileID != source.ProfileID {
 		return "", terminalpkg.ErrNotFound
 	}
-	if actor.IsRelaunch() {
-		if info.ArchivedAt != nil || info.AgentName != actor.ID || info.ReplacedBySessionID != "" {
-			return "", terminalpkg.ErrSessionScope
-		}
-	} else {
-		active, err := sessions.ActivePromptRun(ctx, actor.SessionID)
-		if err != nil {
-			return "", err
-		}
-		if active.WorkspaceID != source.WorkspaceID || active.ProfileID != source.ProfileID ||
-			active.SessionID != actor.SessionID ||
-			active.RunID != actor.RunID {
-			return "", terminalpkg.ErrNotFound
-		}
-		if active.Generation != actor.Generation || info.RuntimeGeneration != actor.Generation {
-			return "", terminalpkg.ErrGenerationFenced
-		}
+	if err := checkExecutionOwner(ctx, sessions, actor, workspaceID, info); err != nil {
+		return "", err
 	}
 	if source.WorkspaceID != workspaceID || source.ProfileID != actor.ProfileID {
 		return "", nil
@@ -125,4 +110,33 @@ func terminalExecutionError(err error) error {
 	default:
 		return terminalpkg.ErrServiceUnavailable
 	}
+}
+
+func checkExecutionOwner(
+	ctx context.Context,
+	sessions terminalExecutionSessions,
+	actor terminalpkg.Actor,
+	workspaceID string,
+	info *sessionpkg.Info,
+) error {
+	source := actor.RunScope(workspaceID)
+	if actor.IsRelaunch() {
+		if info.ArchivedAt != nil || info.AgentName != actor.ID || info.ReplacedBySessionID != "" {
+			return terminalpkg.ErrSessionScope
+		}
+	} else {
+		active, err := sessions.ActivePromptRun(ctx, actor.SessionID)
+		if err != nil {
+			return err
+		}
+		if active.WorkspaceID != source.WorkspaceID || active.ProfileID != source.ProfileID ||
+			active.SessionID != actor.SessionID ||
+			active.RunID != actor.RunID {
+			return terminalpkg.ErrNotFound
+		}
+		if active.Generation != actor.Generation || info.RuntimeGeneration != actor.Generation {
+			return terminalpkg.ErrGenerationFenced
+		}
+	}
+	return nil
 }

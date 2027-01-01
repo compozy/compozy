@@ -121,15 +121,7 @@ func (m *Service) Exec(ctx context.Context, request ExecRequest) (*ExecResult, e
 	m.startExecLifecycle(run, request, argv)
 	releaseMove()
 	if request.previous != nil {
-		run.finishCaptureRead()
-		info := run.item.Info()
-		return &ExecResult{
-			started:      run.item,
-			relaunched:   &info,
-			TerminalID:   &info.ID,
-			StillRunning: true,
-			Untrusted:    true,
-		}, nil
+		return run.relaunchResult(), nil
 	}
 	return m.awaitExecResult(ctx, run, request, yield)
 }
@@ -213,7 +205,7 @@ func (m *Service) authorizeExec(
 			return request, nil
 		}
 		request.Approval = ""
-	case "approved_once", "approved_always", string(CommandVerdictAllowlisted):
+	case approvalOnce, "approved_always", string(CommandVerdictAllowlisted):
 		return request, nil
 	case ApprovalOnSource:
 		if request.Actor.Kind == ActorKindRemoteAgent && request.Actor.SenderKey != "" {
@@ -445,18 +437,18 @@ func (m *Service) publishExec(ctx context.Context, run *execRun, request ExecReq
 	return nil
 }
 
-func (request *ExecRequest) execArguments(ctx context.Context) ([]string, time.Duration, error) {
+func (r *ExecRequest) execArguments(ctx context.Context) ([]string, time.Duration, error) {
 	if ctx == nil {
 		return nil, 0, errors.New("terminal: exec context is required")
 	}
-	if err := request.ValidateRestartable(); err != nil {
+	if err := r.ValidateRestartable(); err != nil {
 		return nil, 0, err
 	}
-	argv := append([]string{strings.TrimSpace(request.Command)}, request.Args...)
+	argv := append([]string{strings.TrimSpace(r.Command)}, r.Args...)
 	if argv[0] == "" {
 		return nil, 0, errors.New("terminal: exec command is required")
 	}
-	yield, err := execYieldDuration(request.YieldMs)
+	yield, err := execYieldDuration(r.YieldMs)
 	if err != nil {
 		return nil, 0, err
 	}

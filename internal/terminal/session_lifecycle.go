@@ -78,17 +78,7 @@ func (s *session) finalize(exit Exit) {
 		if earlyExit {
 			info = s.saveAttempt(info)
 		}
-		s.recordingMu.Lock()
-		s.recordingSealed = true
-		s.recordingMu.Unlock()
-		s.recordingWG.Wait()
-		recordingCtx, cancelRecording := boundedCleanupContext(s.ctx, recordingPersistenceTimeout)
-		_, recordingErr := s.stopRecordingForFinalization(recordingCtx, actor, "terminal_closed")
-		cancelRecording()
-		if recordingErr != nil &&
-			!isRecordingNotActive(recordingErr) {
-			s.manager.logger.Warn("terminal: stop recording on exit", "terminal_id", info.ID, "error", recordingErr)
-		}
+		s.finishRecording(actor, info.ID)
 		journalCtx, cancelJournal := boundedCleanupContext(s.ctx, defaultJournalShutdownTimeout)
 		s.persistCommandBeforeExit(journalCtx, info)
 		if err := s.manager.closeJournalTerminal(journalCtx, s); err != nil {
@@ -228,4 +218,18 @@ func cloneExit(exit *Exit) *Exit {
 		return nil
 	}
 	return new(*exit)
+}
+
+func (s *session) finishRecording(actor Actor, id ID) {
+	s.recordingMu.Lock()
+	s.recordingSealed = true
+	s.recordingMu.Unlock()
+	s.recordingWG.Wait()
+	recordingCtx, cancelRecording := boundedCleanupContext(s.ctx, recordingPersistenceTimeout)
+	_, recordingErr := s.stopRecordingForFinalization(recordingCtx, actor, "terminal_closed")
+	cancelRecording()
+	if recordingErr != nil &&
+		!isRecordingNotActive(recordingErr) {
+		s.manager.logger.Warn("terminal: stop recording on exit", "terminal_id", id, "error", recordingErr)
+	}
 }

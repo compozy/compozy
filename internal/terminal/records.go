@@ -6,6 +6,13 @@ import (
 )
 
 const (
+	approvalOnce      = "approved_once"
+	sequenceExhausted = "sequence_exhausted"
+	sessionOwnerKind  = "session"
+	remoteOwnerKind   = "remote"
+)
+
+const (
 	SequenceBlock uint64 = 1 << 40
 	SequenceLimit        = 8192 * SequenceBlock
 )

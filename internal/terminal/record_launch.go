@@ -313,9 +313,9 @@ func (r *Record) setOwner(o *Owner) {
 		r.SessionID, r.HomeSessionID = o.SessionID, o.HomeSessionID
 		switch o.OpenedBy {
 		case ActorKindRemoteAgent:
-			r.OwnerKind, r.OwnerRef = "remote", o.senderKey
+			r.OwnerKind, r.OwnerRef = remoteOwnerKind, o.senderKey
 		case ActorKindAgent:
-			r.OwnerKind, r.OwnerRef = "session", o.SessionID
+			r.OwnerKind, r.OwnerRef = sessionOwnerKind, o.SessionID
 		}
 	}
 }

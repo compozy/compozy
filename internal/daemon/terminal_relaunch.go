@@ -33,6 +33,9 @@ func terminalRestartPolicy(state *bootState) terminal.RelaunchPolicy {
 			ActorKind:   string(terminal.ActorKindAgent),
 		}
 		view, err := state.toolRegistry.Get(ctx, scope, tools.ToolIDTerminalExec)
+		if errors.Is(err, tools.ErrToolNotFound) {
+			return terminal.RelaunchAuthority{}, terminal.ErrPolicyDenied
+		}
 		if err != nil {
 			return terminal.RelaunchAuthority{}, err
 		}

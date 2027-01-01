@@ -30,7 +30,7 @@ func (m *Service) authority(ctx context.Context, req ExecRequest) (RelaunchAutho
 	var owner string
 	if req.previous != nil {
 		ref, owner = req.previous.RunRef, req.previous.SessionID
-		if req.previous.OwnerKind == "remote" {
+		if req.previous.OwnerKind == remoteOwnerKind {
 			return RelaunchAuthority{}, ErrApprovalRequired
 		}
 	} else {
@@ -87,20 +87,22 @@ func (m *Service) authorizeRelaunch(ctx context.Context, req *ExecRequest, setti
 	if !settings.Relaunch {
 		return unavailableRun("disabled")
 	}
-	if req.previous == nil || req.previous.OwnerKind == "session" && req.Actor.ID != authority.Agent {
+	if req.previous == nil || req.previous.OwnerKind == sessionOwnerKind && req.Actor.ID != authority.Agent {
 		return ErrPolicyDenied
 	}
 	classification := ClassifyExec(*req, roots, settings.Inspection)
 	if classification.Verdict == CommandVerdictDenied {
 		return ErrPolicyDenied
 	}
-	if !authority.Allowed && digest != req.previous.ApprovedDigest {
+	requiresApproval := !authority.Allowed || classification.Reason == commandReasonIrreversible ||
+		classification.Reason == commandReasonUnclassifiable
+	if requiresApproval && digest != req.previous.ApprovedDigest {
 		return ErrApprovalRequired
 	}
 	if classification.Reason == ApprovalInspection {
 		req.Approval = ApprovalInspection
 	} else if req.Actor.IsAgent() {
-		req.Approval = "approved_once"
+		req.Approval = approvalOnce
 	}
 	return nil
 }

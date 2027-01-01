@@ -4972,7 +4972,7 @@ func TestTerminalRecordTransitions(t *testing.T) {
 					t.Fatal(err)
 				}
 				got, err := db.ReadTerminalOutput(ctx, r.RunRef)
-				if err != nil || string(got.Bytes) != string(tail.Bytes) {
+				if err != nil || !bytes.Equal(got.Bytes, tail.Bytes) {
 					t.Fatalf("tail: %v, %v", got, err)
 				}
 				raw, err := db.GetTerminalLaunch(ctx, r.RunRef)

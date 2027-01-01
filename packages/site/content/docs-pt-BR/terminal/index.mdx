@@ -140,3 +140,32 @@ Clientes HTTP e UDS podem solicitar `include_run=true` em listas, leituras e str
 Envie o número atual de `run` nas ações. Uma ação sem esse número seleciona a execução 1.
 Uma ação com número antigo retorna `terminal_run_changed`. Leia o terminal atual antes de tentar novamente.
 Uma leitura sem número seleciona a execução atual. Use o número da execução anterior para ler a saída salva.
+
+## Reiniciar um servidor automaticamente
+
+Use `--restartable` apenas para um servidor ou watcher que pode iniciar de novo com segurança.
+Nunca use essa opção em migrações, deploys, builds ou testes.
+
+```sh
+compozy terminal exec --restartable --ready-port 5173 -- bun dev
+compozy terminal restartable <terminal-id> --off
+```
+
+O primeiro comando verifica se a nova execução aceita conexões TCP na porta 5173.
+Para um watcher, use `--ready-pattern 'Watching'` no lugar da porta. Essa opção procura uma expressão regular na saída.
+Após 60 segundos sem confirmação, o processo continua em execução.
+Sem essas opções, o processo precisa continuar em execução por cinco segundos.
+
+Depois de uma reinicialização ou falha, o CompozyOS pode iniciar o comando novamente em até 24 horas.
+O terminal mantém o ID. A sessão não inicia um turno do modelo.
+Uma parada explícita do daemon ou uma pausa por falhas consecutivas impede o início automático.
+O CompozyOS só reutiliza a aprovação se a solicitação e a política permanecerem iguais. O início automático nunca solicita aprovação.
+
+O CompozyOS verifica o processo anterior antes de cada tentativa.
+Ele só encerra um processo na porta se a identidade registrada comprovar que ele pertence à execução anterior.
+Se outro processo ocupar a porta ou houver dúvida sobre a identidade, examine o terminal antes de selecionar **Executar novamente**.
+
+Se o comando terminar antes da confirmação, o CompozyOS tenta novamente após 5 segundos e depois de 30 segundos.
+Três falhas em 10 minutos encerram as tentativas. **Executar novamente** zera o contador.
+Use `--off` para remover a marca ou `--on` para restaurá-la.
+Para desativar todo início automático, defina `relaunch = false` em `[terminal]`.

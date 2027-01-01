@@ -61,8 +61,10 @@ func sameProcess(p procutil.ScannedProcess, pid int, started time.Time, token st
 		started.Equal(p.StartedAt)
 }
 
+func (r Record) runMarker() string { return fmt.Sprintf("%s:%d", r.ID, r.Run) }
+
 func belongsToRun(p procutil.ScannedProcess, r Record, observed []sessionprocess.Observation) bool {
-	if p.TerminalRun != "" && p.TerminalRun != fmt.Sprintf("%s:%d", r.ID, r.Run) {
+	if p.TerminalRun != "" && p.TerminalRun != r.runMarker() {
 		return false
 	}
 	if sameProcess(p, r.PID, r.ProcessStartedAt, r.KernelToken) {
@@ -206,4 +208,9 @@ func (m *Service) endPreviousListener(
 			}
 		}
 	}
+}
+
+func differentProcess(p procutil.ScannedProcess, token string, started time.Time) bool {
+	return p.KernelToken != "" && token != "" && p.KernelToken != token ||
+		!p.StartedAt.IsZero() && !started.IsZero() && !p.StartedAt.Equal(started)
 }

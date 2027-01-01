@@ -309,19 +309,13 @@ func (g *SessionRepo) ListEndedTerminalRecords(
 		if err != nil {
 			return nil, err
 		}
-		var ended time.Time
-		if r.EndedAt != "" {
-			ended, err = store.ParseTimestamp(r.EndedAt)
-			if err != nil {
-				return nil, err
-			}
+		ended, err := terminalOptionalTime(r.EndedAt)
+		if err != nil {
+			return nil, err
 		}
-		var process time.Time
-		if r.ProcessStartedAt != "" {
-			process, err = store.ParseTimestamp(r.ProcessStartedAt)
-			if err != nil {
-				return nil, err
-			}
+		process, err := terminalOptionalTime(r.ProcessStartedAt)
+		if err != nil {
+			return nil, err
 		}
 		if r.Cols < 0 || r.Cols > 65535 || r.Rows < 0 || r.Rows > 65535 || r.SeqBase < 0 || r.SeqLimit < 0 ||
 			r.LastSeq < 0 {

@@ -91,23 +91,9 @@ func terminalEnvironmentDeclarations(
 	if err != nil {
 		return nil, err
 	}
-	providerName := resolved.Config.Defaults.Provider
-	agentName := resolved.Config.Defaults.Agent
-	if actor.IsRelaunch() && actor.Kind == terminal.ActorKindAgent {
-		info, err := state.sessions.Status(ctx, actor.SessionID)
-		if err != nil {
-			return nil, err
-		}
-		if info == nil || info.AgentName != actor.ID || info.ProfileID != actor.ProfileID ||
-			info.WorkspaceID != workspaceID ||
-			info.ArchivedAt != nil ||
-			info.ReplacedBySessionID != "" {
-			return nil, terminal.ErrSessionScope
-		}
-		agentName = actor.ID
-		if info.Provider != "" {
-			providerName = info.Provider
-		}
+	agentName, providerName, err := terminalEnvironmentOwner(ctx, state, workspaceID, actor, &resolved)
+	if err != nil {
+		return nil, err
 	}
 	var agentDeclarations config.SessionEnv
 	for _, agent := range resolved.Agents {
@@ -128,4 +114,32 @@ func terminalEnvironmentDeclarations(
 		return nil, err
 	}
 	return config.MergeSessionEnv(provider.SessionEnv, agentDeclarations), nil
+}
+
+func terminalEnvironmentOwner(
+	ctx context.Context,
+	state *bootState,
+	workspaceID string,
+	actor terminal.Actor,
+	resolved *workspace.ResolvedWorkspace,
+) (string, string, error) {
+	providerName := resolved.Config.Defaults.Provider
+	agentName := resolved.Config.Defaults.Agent
+	if actor.IsRelaunch() && actor.Kind == terminal.ActorKindAgent {
+		info, err := state.sessions.Status(ctx, actor.SessionID)
+		if err != nil {
+			return "", "", err
+		}
+		if info == nil || info.AgentName != actor.ID || info.ProfileID != actor.ProfileID ||
+			info.WorkspaceID != workspaceID ||
+			info.ArchivedAt != nil ||
+			info.ReplacedBySessionID != "" {
+			return "", "", terminal.ErrSessionScope
+		}
+		agentName = actor.ID
+		if info.Provider != "" {
+			providerName = info.Provider
+		}
+	}
+	return agentName, providerName, nil
 }
