@@ -9,6 +9,22 @@ import (
 	"strings"
 )
 
+// ArchiveWorkspaceParams carries the path, query, and header parameters.
+type ArchiveWorkspaceParams struct {
+	ID string `url:"id"`
+}
+
+// ArchiveWorkspace archive a workspace without removing its data
+func (c *Client) ArchiveWorkspace(ctx context.Context, params ArchiveWorkspaceParams) (*WorkspaceResponse, error) {
+	path := "/api/workspaces/{id}/archive"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	var out WorkspaceResponse
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // AttachSessionParams carries the path, query, and header parameters.
 type AttachSessionParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -429,11 +445,4 @@ func (c *Client) BrowserControl(ctx context.Context, params BrowserControlParams
 		return nil, err
 	}
 	return &out, nil
-}
-
-// BrowserCookieBatchParams carries the path, query, and header parameters.
-type BrowserCookieBatchParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	ID          string  `url:"id"`
-	Profile     *string `url:"profile"`
 }

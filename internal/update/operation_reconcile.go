@@ -19,6 +19,14 @@ func (s *OperationStore) reconcileUnlocked(ctx context.Context, operation *Opera
 	if target == "" && operation.Waiting == WaitingForApp {
 		target = TargetApp
 	}
+	// A live coordinator can hold the verified file while the operator waits for idle.
+	if target == TargetRuntime && operation.CorrelationID != "" && operation.Runtime != nil &&
+		operation.Runtime.Phase == PhaseVerifying {
+		live, err := s.HolderLive(operation.Holder)
+		if err != nil || live {
+			return operation, err
+		}
+	}
 	if !deadlineCanSettle(operation, target) {
 		return operation, nil
 	}

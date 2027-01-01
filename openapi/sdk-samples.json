@@ -2250,7 +2250,7 @@
         },
         "getOpenScheduledRestart": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.settings.getOpenScheduledRestart();",
-            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.GetOpenScheduledRestart(ctx)\nif err != nil { return err }\nfmt.Println(result)",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.GetOpenScheduledRestart(ctx, client.GetOpenScheduledRestartParams{})\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "settings",
             "app_access": "denied"
@@ -2355,7 +2355,7 @@
         },
         "getRestartImpact": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.settings.getRestartImpact();",
-            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.GetRestartImpact(ctx)\nif err != nil { return err }\nfmt.Println(result)",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.GetRestartImpact(ctx, client.GetRestartImpactParams{})\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "settings",
             "app_access": "denied"
@@ -5022,7 +5022,7 @@
         },
         "scheduleRestart": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.settings.scheduleRestart({ body: { /* request fields */ } });",
-            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ScheduleRestart(ctx, client.ScheduleRestartRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ScheduleRestart(ctx, client.ScheduleRestartParams{}, client.ScheduleRestartRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "settings",
             "app_access": "denied"

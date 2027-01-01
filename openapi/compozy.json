@@ -40376,6 +40376,15 @@
           },
           "session_id": {
             "type": "string"
+          },
+          "session_name": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          },
+          "workspace_name": {
+            "type": "string"
           }
         },
         "required": [
@@ -40465,6 +40474,15 @@
             "type": "string"
           },
           "session_id": {
+            "type": "string"
+          },
+          "session_name": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          },
+          "workspace_name": {
             "type": "string"
           }
         },
@@ -41841,8 +41859,14 @@
           "failure": {
             "type": "string"
           },
+          "hidden": {
+            "$ref": "#/components/schemas/RestartHidden"
+          },
           "id": {
             "type": "string"
+          },
+          "immediate": {
+            "type": "boolean"
           },
           "operation_id": {
             "type": "string"
@@ -41887,7 +41911,9 @@
         "required": [
           "action",
           "ask_at",
+          "hidden",
           "id",
+          "immediate",
           "requested_at",
           "revision",
           "state",
@@ -96068,6 +96094,24 @@
     "/api/daemon/restart-impact": {
       "get": {
         "operationId": "getRestartImpact",
+        "parameters": [
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -96154,6 +96198,24 @@
     "/api/daemon/scheduled-restarts": {
       "get": {
         "operationId": "getOpenScheduledRestart",
+        "parameters": [
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -96238,6 +96300,24 @@
       },
       "post": {
         "operationId": "scheduleRestart",
+        "parameters": [
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -96344,6 +96424,22 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -96440,6 +96536,22 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
             }
           }
         ],

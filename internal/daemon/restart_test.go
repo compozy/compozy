@@ -2650,10 +2650,14 @@ func TestRestartImpact(t *testing.T) {
 		t.Parallel()
 		otherProfile, otherWorkspace, operator := turn, turn, build
 		otherProfile.profile = "other"
-		otherWorkspace.workspace = "other"
+		otherWorkspace.WorkspaceID = "other"
+		otherWorkspace.SessionName = "Hidden session"
+		otherWorkspace.WorkspaceName = "Hidden project"
+		otherProfile.Label = "Hidden label"
 		operator.SessionID = ""
 		result := projectImpact([]impactRecord{otherProfile, otherWorkspace, operator, build}, scope)
-		if result.Hidden.Items != 3 || len(result.Items) != 1 || result.Items[0].ID != "t" ||
+		if result.Hidden.Items != 3 || strings.Contains(fmt.Sprint(result), "Hidden") || len(result.Items) != 1 ||
+			result.Items[0].ID != "t" ||
 			len(result.WaitsFor) != 0 ||
 			result.Counts.Continues != 0 ||
 			result.Counts.Ends != 1 {

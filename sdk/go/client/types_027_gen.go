@@ -29,11 +29,14 @@ type RestartImpactEffect string
 
 // RestartImpactItem is a daemon API value.
 type RestartImpactItem struct {
-	Kind      string              `json:"kind"`
-	ID        string              `json:"id"`
-	SessionID string              `json:"session_id,omitempty"`
-	Label     string              `json:"label"`
-	Effect    RestartImpactEffect `json:"effect"`
+	Kind          string              `json:"kind"`
+	ID            string              `json:"id"`
+	SessionID     string              `json:"session_id,omitempty"`
+	WorkspaceID   string              `json:"workspace_id,omitempty"`
+	SessionName   string              `json:"session_name,omitempty"`
+	WorkspaceName string              `json:"workspace_name,omitempty"`
+	Label         string              `json:"label"`
+	Effect        RestartImpactEffect `json:"effect"`
 }
 
 // RestartOperationStatus is a daemon API value.
@@ -66,9 +69,12 @@ type RestartStatus struct {
 
 // RestartWait is a daemon API value.
 type RestartWait struct {
-	Reason    RestartWaitReason `json:"reason"`
-	SessionID string            `json:"session_id,omitempty"`
-	Label     string            `json:"label"`
+	Reason        RestartWaitReason `json:"reason"`
+	SessionID     string            `json:"session_id,omitempty"`
+	WorkspaceID   string            `json:"workspace_id,omitempty"`
+	SessionName   string            `json:"session_name,omitempty"`
+	WorkspaceName string            `json:"workspace_name,omitempty"`
+	Label         string            `json:"label"`
 }
 
 // RestartWaitReason is a daemon API value.
@@ -441,9 +447,3 @@ type RuntimeIdentityPayload struct {
 
 // RuntimeKind is a daemon API value.
 type RuntimeKind string
-
-// RuntimeMCP is a daemon API value.
-type RuntimeMCP struct {
-	RuntimeMCP string          `json:"runtime_mcp"`
-	Servers    []RuntimeMCPRow `json:"servers"`
-}

@@ -10,6 +10,13 @@ import (
 	"strings"
 )
 
+// BrowserCookieBatchParams carries the path, query, and header parameters.
+type BrowserCookieBatchParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	ID          string  `url:"id"`
+	Profile     *string `url:"profile"`
+}
+
 // BrowserCookieBatch Browser cookie batch (deprecated, remove in v0.10.0). Use /api/browser/logins.
 func (c *Client) BrowserCookieBatch(ctx context.Context, params BrowserCookieBatchParams, body BrowserImportRequest) (*CookieImportReport, error) {
 	path := "/api/workspaces/{workspace_id}/browser-profiles/{id}/cookies/import-batch"

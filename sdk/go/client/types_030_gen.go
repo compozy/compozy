@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+// SessionContextInjectedPayload is a daemon API value.
+type SessionContextInjectedPayload struct {
+	Estimate string                     `json:"estimate"`
+	Tokens   int64                      `json:"tokens"`
+	Stale    bool                       `json:"stale"`
+	Rows     []SessionContextRowPayload `json:"rows"`
+}
+
 // SessionContextPayload is a daemon API value.
 type SessionContextPayload struct {
 	ClearedBy      *SessionContextClearedByPayload `json:"cleared_by,omitzero"`
@@ -434,17 +442,4 @@ type SessionHistoryCleanupWorkspace struct {
 // SessionHistoryResponse is a daemon API value.
 type SessionHistoryResponse struct {
 	History []TurnHistoryPayload `json:"history"`
-}
-
-// SessionInputClearResponse is a daemon API value.
-type SessionInputClearResponse struct {
-	Inputs          []SessionInputPayload `json:"inputs"`
-	ClearedCount    int                   `json:"cleared_count"`
-	QueueGeneration int64                 `json:"queue_generation"`
-}
-
-// SessionInputListResponse is a daemon API value.
-type SessionInputListResponse struct {
-	Inputs []SessionInputPayload       `json:"inputs"`
-	Queue  *SessionQueueSummaryPayload `json:"queue,omitzero"`
 }

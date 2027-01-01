@@ -19,6 +19,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -51,8 +52,10 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
+	"github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/worktree"
+	"github.com/gin-gonic/gin"
 	"github.com/spf13/cobra"
 )
 
@@ -4037,4 +4040,97 @@ func TestTerminalCredentialCommands(t *testing.T) {
 			}
 		})
 	}
+}
+
+type restartImpactFixture struct{ core.DaemonDrainController }
+
+func (restartImpactFixture) RestartImpact(context.Context, tools.Scope) (contract.RestartImpact, error) {
+	return contract.RestartImpact{
+		Counts: contract.RestartImpactCounts{Continues: 1, Ends: 1},
+		Items: []contract.RestartImpactItem{
+			{Kind: "turn", ID: "turn-a", SessionID: "sess-a", Label: "Payment", Effect: "continues"},
+			{Kind: "terminal", ID: "term-a", Label: "go test", Effect: "ends"},
+		},
+		WaitsFor: []contract.RestartWait{{Reason: "running_turn", SessionID: "sess-a", Label: "Payment"}},
+		Hidden:   contract.RestartHidden{Items: 4},
+	}, nil
+}
+
+func TestRestartCLIIntegration(t *testing.T) {
+	t.Parallel()
+	t.Run("Should print the HTTP impact without changing its scope or counts (IT-040)", func(t *testing.T) {
+		t.Parallel()
+		router := gin.New()
+		core.RegisterScheduledRestartRoutes(
+			router.Group("/api"),
+			&core.BaseHandlers{DrainController: restartImpactFixture{}},
+		)
+		server := httptest.NewServer(router)
+		t.Cleanup(server.Close)
+		client := testDaemonHTTPClient(t, server)
+		want, err := client.RestartImpact(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, _, err := executeRootCommand(t, newTestDeps(t, client), "daemon", "restart", "--dry-run", "-o", "json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got contract.RestartImpact
+		if err := json.Unmarshal([]byte(out), &got); err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("CLI impact = %s, HTTP = %+v, err = %v", out, want, err)
+		}
+	})
+	t.Run("Should follow the same update across a daemon replacement with --wait (IT-043)", func(t *testing.T) {
+		t.Parallel()
+		var writes, reads atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			row := contract.ScheduledRestart{
+				ID:       "srs-update",
+				State:    "waiting",
+				Action:   "update",
+				Targets:  []contract.SettingsUpdateTarget{"app"},
+				Revision: 1,
+			}
+			switch {
+			case r.Method == http.MethodGet && r.URL.Path == contract.ScheduledRestartsPath:
+				writeRemoteCLIJSON(w, http.StatusOK, contract.ScheduledRestartResponse{})
+				return
+			case r.Method == http.MethodPost && r.URL.Path == contract.ScheduledRestartsPath:
+				writes.Add(1)
+				writeRemoteCLIJSON(w, http.StatusAccepted, contract.ScheduledRestartResponse{ScheduledRestart: &row})
+				return
+			case r.Method == http.MethodGet && r.URL.Path == contract.ScheduledRestartsPath+"/"+row.ID:
+				switch reads.Add(1) {
+				case 1:
+					http.Error(w, "starting", http.StatusServiceUnavailable)
+					return
+				case 2:
+					row.State = "applying"
+				default:
+					row.State = "applied"
+				}
+				row.OperationID = "operation-a"
+				writeRemoteCLIJSON(w, http.StatusOK, contract.ScheduledRestartResponse{ScheduledRestart: &row})
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		t.Cleanup(server.Close)
+		cmd := newDaemonRestartCommand(newTestDeps(t, &stubClient{}))
+		ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+		defer cancel()
+		cmd.SetContext(ctx)
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		err := createSchedule(
+			cmd,
+			testDaemonHTTPClient(t, server),
+			contract.ScheduleRestartRequest{Action: "update", Targets: []contract.SettingsUpdateTarget{"app"}},
+			true,
+		)
+		if err != nil || reads.Load() != 3 || writes.Load() != 1 || !strings.Contains(out.String(), "srs-update") {
+			t.Fatalf("wait = %q, reads %d, posts %d, error %v", out.String(), reads.Load(), writes.Load(), err)
+		}
+	})
 }

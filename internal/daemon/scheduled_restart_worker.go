@@ -104,6 +104,10 @@ func (s *restartSchedule) tick(ctx context.Context, boot time.Time) error {
 		}
 		return s.fail(ctx, row, err)
 	}
+	if row.State != "applying" {
+		s.release(ctx, lease)
+		row.State = "applying"
+	}
 	row.OperationID = operation.OperationID
 	return s.advance(ctx, row)
 }
@@ -121,7 +125,7 @@ func (s *restartSchedule) idle(ctx context.Context, row *store.ScheduledRestart)
 	if row.Immediate {
 		return ctx.Err()
 	}
-	records, err := s.d.restartImpactRows(ctx, row)
+	records, err := s.d.restartImpactRows(ctx, row, false)
 	if err != nil {
 		return err
 	}
@@ -158,13 +162,23 @@ type restartAttempt struct {
 }
 
 func (a *restartAttempt) commit(ctx context.Context) error {
-	return a.lease.Commit(func() error {
-		if err := a.schedule.idle(ctx, a.row); err != nil {
+	// The gate serializes the final read with answers. Never wait on a journal write under its mutex.
+	err := a.lease.Commit(func() error {
+		checkCtx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+		defer cancel()
+		if err := a.schedule.idle(checkCtx, a.row); err != nil {
+			if errors.Is(err, context.DeadlineExceeded) {
+				return errScheduleBusy
+			}
 			return err
 		}
-		a.row.State = "applying"
-		return a.schedule.advance(ctx, a.row)
+		return nil
 	})
+	if err != nil {
+		return err
+	}
+	a.row.State = "applying"
+	return a.schedule.advance(ctx, a.row)
 }
 
 func (s *restartSchedule) followRestart(ctx context.Context, row *store.ScheduledRestart) error {
@@ -270,7 +284,10 @@ func (s *restartSchedule) recordUpdate(ctx context.Context, row *store.Scheduled
 	switch {
 	case op.Finished():
 		row.State = "applied"
-		if op.Outcome == "canceled" || op.LastError != "" || op.Outcome == "failed" || op.Outcome == "rolled-back" {
+		if op.Outcome == "canceled" ||
+			op.Runtime != nil &&
+				(op.Runtime.Phase == update.PhaseFailed || op.Runtime.Phase == update.PhaseRolledBack) ||
+			op.App != nil && op.App.Phase == update.PhaseFailed {
 			row.State, row.Failure = "failed", op.LastError
 		}
 	case op.ActiveTarget == update.TargetRuntime && op.Runtime != nil &&
