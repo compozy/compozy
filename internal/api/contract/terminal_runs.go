@@ -53,7 +53,7 @@ type TerminalInfoPayload struct {
 func TerminalInfoPayloadFromDomain(info terminalpkg.Info, profileName string) TerminalInfoPayload {
 	payload := TerminalInfoPayload{
 		Relaunch: (*TerminalRelaunchInfo)(info.Relaunch),
-		Run:      max(1, info.Run), Restartable: new(info.Restartable), Ended: (*TerminalEndedPayload)(info.Ended),
+		Run:      max(1, info.Run), Ended: (*TerminalEndedPayload)(info.Ended),
 		ID:          TerminalID(info.ID),
 		WorkspaceID: info.WS,
 		ProfileID:   info.ProfileID,
@@ -68,6 +68,9 @@ func TerminalInfoPayloadFromDomain(info terminalpkg.Info, profileName string) Te
 			Interactive: info.Capabilities.Interactive,
 		},
 		CreatedAt: info.CreatedAt,
+	}
+	if info.Restartable || info.RestartableSet {
+		payload.Restartable = new(info.Restartable)
 	}
 	if info.BoundRun != nil {
 		payload.BoundRun = &TerminalRunPayload{

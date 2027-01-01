@@ -68,7 +68,7 @@ func (m *Service) checkRestartable(ctx context.Context, r Record) error {
 	}
 	var launch launchRequest
 	if json.Unmarshal([]byte(raw), &launch) != nil || len(launch.Argv) == 0 || launch.Shell {
-		return unavailableRun("not_command")
+		return unavailableRun(notCommandReason)
 	}
 	return ExecRequest{Command: launch.Argv[0], Args: launch.Argv[1:], Env: launch.Env, Credentials: launch.Credentials,
 		Worktree: r.WorktreeID, Cwd: r.Cwd, Restartable: true, Ready: r.Ready}.ValidateRestartable()
@@ -99,6 +99,7 @@ func (m *Service) SetRestartable(ctx context.Context, ref RunRef, actor Actor, o
 	if err := m.records.MarkTerminalRestartable(ctx, r.RunRef, on); err != nil {
 		return Info{}, err
 	}
+	r.RestartableSet = r.RestartableSet || r.Restartable || on
 	r.Restartable = on
 	if !on {
 		r.Relaunch = nil
@@ -107,6 +108,7 @@ func (m *Service) SetRestartable(ctx context.Context, ref RunRef, actor Actor, o
 	if item, err := m.lookup(terminalKey{workspaceID: r.WorkspaceID, profileID: r.ProfileID, id: r.ID}); err == nil {
 		item.mu.Lock()
 		if item.info.Run == ref.Run {
+			item.info.RestartableSet = r.RestartableSet
 			item.info.Restartable = on
 			if !on {
 				item.info.Relaunch = nil

@@ -91,7 +91,7 @@ func (m *Service) Relaunch(ctx context.Context, ref RunRef, actor Actor) (Info, 
 	}
 	var launch launchRequest
 	if err := json.Unmarshal([]byte(encoded), &launch); err != nil || len(launch.Argv) == 0 {
-		return Info{}, unavailableRun("scope_changed")
+		return Info{}, unavailableRun(scopeChangedReason)
 	}
 	if actor.Kind == ActorKindRemoteAgent && len(launch.Credentials) > 0 {
 		return Info{}, credential.ErrRemoteUnsupported

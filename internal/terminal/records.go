@@ -70,24 +70,24 @@ type Record struct {
 	ApprovedDigest string
 	Window         *RelaunchWindow
 	RunRef
-	SessionID, HomeSessionID, WorktreeID string
-	Mode                                 Mode
-	Title, Shell, Cwd, Command           string
-	Cols, Rows                           uint16
-	LaunchJSON, NotRunnableReason        string
-	OwnerKind, OwnerRef                  string
-	InstanceID                           string
-	State                                RunState
-	EndReason                            EndReason
-	PID                                  int
-	ProcessStartedAt, StartedAt, EndedAt time.Time
-	KernelToken                          string
-	SeqBase, SeqLimit, LastSeq           uint64
-	OutputState                          string
-	OutputRun                            int
-	Ready                                *ReadyCheck
-	Relaunch                             *RelaunchInfo
-	OutputClipped, Restartable           bool
+	SessionID, HomeSessionID, WorktreeID       string
+	Mode                                       Mode
+	Title, Shell, Cwd, Command                 string
+	Cols, Rows                                 uint16
+	LaunchJSON, NotRunnableReason              string
+	OwnerKind, OwnerRef                        string
+	InstanceID                                 string
+	State                                      RunState
+	EndReason                                  EndReason
+	PID                                        int
+	ProcessStartedAt, StartedAt, EndedAt       time.Time
+	KernelToken                                string
+	SeqBase, SeqLimit, LastSeq                 uint64
+	OutputState                                string
+	OutputRun                                  int
+	Ready                                      *ReadyCheck
+	Relaunch                                   *RelaunchInfo
+	OutputClipped, Restartable, RestartableSet bool
 }
 
 type RunChange struct {

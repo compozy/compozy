@@ -3638,8 +3638,24 @@ func TestTerminalCommandRecovery(t *testing.T) {
 				t.Fatalf("lost command: %+v, %v", rows, err)
 			}
 			row := rows[0]
+			const restartID = "rst-terminal"
+			kind := "crash"
+			if tc.stage == "planned" {
+				kind = "planned"
+			}
+			if err := db.OpenRestart(ctx, store.DaemonRestart{ID: restartID, Kind: kind}); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.PutRestartItem(ctx, store.DaemonRestartItem{
+				RestartID: restartID, Kind: "terminal", ItemID: string(row.ID),
+				WorkspaceID: row.WorkspaceID, ProfileID: row.ProfileID, SessionID: row.SessionID,
+				Outcome: store.RestartItemPending,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			report := terminalRestartReporter(&bootState{registry: db, restartID: restartID, logger: slog.Default()})
 			ready := make(chan struct{})
-			if err := after.StartRelaunch(ctx, ready, terminalpkg.RelaunchBoot{}); err != nil {
+			if err := after.StartRelaunch(ctx, ready, terminalpkg.RelaunchBoot{Report: report}); err != nil {
 				t.Fatal(err)
 			}
 			if len(after.LiveTerminals()) != 0 {
@@ -3647,6 +3663,10 @@ func TestTerminalCommandRecovery(t *testing.T) {
 			}
 			close(ready)
 			waitRestartCommand(t, after, row.ID, tc.run, port)
+			testutil.Eventually(t, "terminal restart report", 5*time.Second, func() bool {
+				counts, err := db.RestartCounts(ctx, restartID)
+				return err == nil && counts.Relaunched == 1 && counts.Pending == 0
+			})
 			current, err := db.ListEndedTerminalRecords(
 				ctx,
 				terminalpkg.RecordScope{

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/terminal"
 	"github.com/compozy/compozy/internal/tools"
 )
@@ -70,8 +71,49 @@ func (d *Daemon) startTerminalRelaunch(ctx context.Context, state *bootState) {
 	if state.terminals == nil {
 		return
 	}
-	policy := terminal.RelaunchBoot{StoppedThrough: state.restartHistory.StoppedThrough, Paused: state.restartPaused}
+	policy := terminal.RelaunchBoot{
+		Report:         terminalRestartReporter(state),
+		StoppedThrough: state.restartHistory.StoppedThrough,
+		Paused:         state.restartPaused,
+	}
 	if err := state.terminals.StartRelaunch(ctx, d.readyCh, policy); err != nil && !errors.Is(err, context.Canceled) {
 		state.logger.WarnContext(ctx, "daemon: cannot schedule terminal recovery", "error", err)
+	}
+}
+
+func terminalRestartReporter(state *bootState) func(context.Context, terminal.RunRef, string, terminal.RelaunchInfo) {
+	db, ok := state.registry.(interface {
+		PutRestartItem(context.Context, store.DaemonRestartItem) error
+	})
+	if !ok || state.restartID == "" {
+		return nil
+	}
+	return func(ctx context.Context, ref terminal.RunRef, sessionID string, result terminal.RelaunchInfo) {
+		item := store.DaemonRestartItem{
+			RestartID:   state.restartID,
+			Kind:        "terminal",
+			ItemID:      string(ref.ID),
+			ProfileID:   ref.ProfileID,
+			WorkspaceID: ref.WorkspaceID,
+			SessionID:   sessionID,
+			Outcome:     "ended",
+			Reason:      result.Reason,
+		}
+		switch result.State {
+		case terminal.RelaunchReady, terminal.RelaunchUnconfirmed:
+			item.Outcome = "relaunched"
+		case terminal.RelaunchStopped:
+			item.Outcome = store.InterruptionNeedsYou
+		}
+		if err := db.PutRestartItem(ctx, item); err != nil {
+			state.logger.WarnContext(
+				ctx,
+				"daemon: cannot record the terminal restart result",
+				"terminal_id",
+				ref.ID,
+				"error",
+				err,
+			)
+		}
 	}
 }

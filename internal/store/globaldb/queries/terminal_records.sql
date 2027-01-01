@@ -67,7 +67,9 @@ SELECT terminal_id, run, state, workspace_id, profile_id, session_id, home_sessi
     mode, title, shell, cols, rows, cwd, command, not_runnable_reason, owner_kind, owner_ref,
     instance_id, end_reason, pid, process_started_at, started_at, ended_at, kernel_token,
     seq_base, seq_limit, last_seq, output_state, output_run, output_clipped, restartable,
-    ready_json, approved_digest, relaunch, relaunch_reason, relaunch_attempts, relaunch_first_at, lost_at
+    ready_json, approved_digest, relaunch, relaunch_reason, relaunch_attempts, relaunch_first_at, lost_at,
+    CAST(CASE WHEN json_valid(launch_json) THEN coalesce(json_extract(launch_json, '$.restartable_set'), 0)
+        ELSE 0 END AS INTEGER) AS restartable_set
 FROM terminal_records
 WHERE (state = 'ended' OR (sqlc.arg(include_active) AND terminal_id = sqlc.arg(terminal_id)))
     AND (sqlc.arg(all_workspaces) OR workspace_id = sqlc.arg(workspace_id))
@@ -99,6 +101,8 @@ AND (terminal_records.ended_at <= sqlc.arg(cutoff) OR terminal_records.terminal_
 
 -- name: MarkTerminalRestartable :execrows
 UPDATE terminal_records SET restartable = sqlc.arg(mark),
+    launch_json = CASE WHEN (restartable OR sqlc.arg(mark)) AND json_valid(launch_json)
+        THEN json_set(launch_json, '$.restartable_set', json('true')) ELSE launch_json END,
     relaunch = CASE WHEN sqlc.arg(mark) THEN relaunch ELSE 'none' END,
     relaunch_reason = CASE WHEN sqlc.arg(mark) THEN relaunch_reason ELSE '' END
 WHERE terminal_id = sqlc.arg(terminal_id) AND run = sqlc.arg(run)

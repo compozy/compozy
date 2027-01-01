@@ -367,7 +367,7 @@ func (g *SessionRepo) ListEndedTerminalRecords(
 			OutputClipped:     r.OutputClipped != 0,
 			Ready:             ready, ApprovedDigest: r.ApprovedDigest, Relaunch: relaunch,
 			Window:      &terminal.RelaunchWindow{Attempts: int(r.RelaunchAttempts), FirstAttempt: first, LostAt: lost},
-			Restartable: r.Restartable != 0,
+			Restartable: r.Restartable != 0, RestartableSet: r.RestartableSet != 0 || r.Restartable != 0,
 		})
 	}
 	return records, nil

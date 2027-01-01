@@ -11,7 +11,14 @@ import (
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
+const (
+	scopeChangedReason   = "scope_changed"
+	notCommandReason     = "not_command"
+	expiredRestartReason = "expired"
+)
+
 type RelaunchBoot struct {
+	Report         func(context.Context, RunRef, string, RelaunchInfo)
 	Paused         bool
 	StoppedThrough time.Time
 }
@@ -57,8 +64,28 @@ func (m *Service) resumeCommands(ctx context.Context, boot RelaunchBoot) {
 		if !row.pending() {
 			continue
 		}
-		workers.Go(func() { m.resumeCommand(ctx, row, boot, slots) })
+		workers.Go(func() {
+			m.resumeCommand(ctx, row, boot, slots)
+			if boot.Report != nil && ctx.Err() == nil && !m.stopping.Load() {
+				m.reportRelaunch(ctx, row, boot)
+			}
+		})
 	}
+}
+
+func (m *Service) reportRelaunch(ctx context.Context, previous Record, boot RelaunchBoot) {
+	current, err := m.lookupRecord(ctx, previous.RunRef, true)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return
+	}
+	var result RelaunchInfo
+	if current.Relaunch != nil {
+		result = *current.Relaunch
+		if result.State == RelaunchPending || result.State == RelaunchStarting {
+			return
+		}
+	}
+	boot.Report(ctx, previous.RunRef, previous.SessionID, result)
 }
 
 func (r Record) pending() bool {
@@ -73,7 +100,7 @@ func (r Record) blockedBy(boot RelaunchBoot, now time.Time) string {
 	case !boot.StoppedThrough.IsZero() && !r.Window.LostAt.After(boot.StoppedThrough):
 		return "operator_stop"
 	case r.Window.LostAt.IsZero() || now.Before(r.Window.LostAt) || now.Sub(r.Window.LostAt) > 24*time.Hour:
-		return "expired"
+		return expiredRestartReason
 	case r.Window.Attempts >= 3 && now.Sub(r.Window.FirstAttempt) < 10*time.Minute:
 		return "attempt_limit"
 	case r.SeqLimit >= SequenceLimit:
@@ -151,7 +178,7 @@ func (m *Service) startPending(ctx context.Context, r Record, boot RelaunchBoot)
 	}
 	var launch launchRequest
 	if json.Unmarshal([]byte(raw), &launch) != nil || len(launch.Argv) == 0 || launch.Shell {
-		return nil, unavailableRun("not_command")
+		return nil, unavailableRun(notCommandReason)
 	}
 	ws := r.WorkspaceID
 	if ws == "" {
@@ -192,16 +219,36 @@ func (m *Service) stopRelaunch(ctx context.Context, r Record, err error) {
 		state.Reason = "session_unavailable"
 	default:
 		if failure, ok := errors.AsType[*Error](err); ok {
-			state.Reason = string(failure.Code)
-			if failure.Reason != "" {
-				state.Reason = failure.Reason
-			}
+			state.Reason = relaunchFailureReason(failure)
 		}
 	}
 	if err := m.records.UpdateTerminalRelaunch(ctx, r.RunRef, state); err == nil {
 		r.Relaunch = &state
 		m.notifyRelaunch(ctx, r.info())
 	}
+}
+
+func relaunchFailureReason(failure *Error) string {
+	switch failure.Code {
+	case ErrorCodeRestartableSecret, ErrorCodeRestartableStdin:
+		return secretLaunchReason
+	case ErrorCodeInvalidCwd, ErrorCodeWorktreeMissing, ErrorCodeWorktreeNotFound, ErrorCodeWorktreeNotReady:
+		return scopeChangedReason
+	case ErrorCodeRunAgainUnavailable:
+		switch failure.Reason {
+		case "operator_stop",
+			"crash_loop",
+			expiredRestartReason,
+			"disabled",
+			"attempt_limit",
+			sequenceExhausted,
+			scopeChangedReason,
+			notCommandReason,
+			secretLaunchReason:
+			return failure.Reason
+		}
+	}
+	return "start_failed"
 }
 
 type relaunchBlocked struct{ info RelaunchInfo }

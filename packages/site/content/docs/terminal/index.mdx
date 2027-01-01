@@ -188,6 +188,7 @@ If the command exits before readiness, CompozyOS retries after 5 seconds and the
 Three failures in 10 minutes stop the attempts. **Run again** resets the counter.
 Use `--off` to remove the mark or `--on` to restore it.
 To disable all automatic starts, set `relaunch = false` under `[terminal]`.
+A missing `restartable` field means nobody marked the command. A value of `false` means the operator disabled the mark.
 
 ## Choose a path
 

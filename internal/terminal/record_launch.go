@@ -45,15 +45,16 @@ func WithRecordStore(store RecordStore) Option {
 
 // Only caller inputs belong here. A ProcSpec can contain expanded credentials.
 type launchRequest struct {
-	restartable bool
-	ready       *ReadyCheck
-	automatic   bool
-	digest      string
-	Argv        []string                  `json:"argv"`
-	Env         map[string]string         `json:"env,omitempty"`
-	Credentials []credential.FieldBinding `json:"credentials,omitempty"`
-	Shell       bool                      `json:"shell,omitempty"`
-	Visible     bool                      `json:"visible,omitempty"`
+	RestartableSet bool `json:"restartable_set,omitempty"`
+	restartable    bool
+	ready          *ReadyCheck
+	automatic      bool
+	digest         string
+	Argv           []string                  `json:"argv"`
+	Env            map[string]string         `json:"env,omitempty"`
+	Credentials    []credential.FieldBinding `json:"credentials,omitempty"`
+	Shell          bool                      `json:"shell,omitempty"`
+	Visible        bool                      `json:"visible,omitempty"`
 }
 
 func secretEnvironment(env map[string]string) bool {
@@ -139,6 +140,8 @@ func (m *Service) reserveRecord(
 		StartedAt:  info.CreatedAt,
 	}
 	r.setOwner(info.Owner)
+	req.RestartableSet = req.restartable || previous != nil && previous.RestartableSet
+	r.RestartableSet, info.RestartableSet = req.RestartableSet, req.RestartableSet
 	r.setLaunch(req, spec.Env)
 	if req.restartable && r.NotRunnableReason != "" {
 		return nil, restartSecret()
@@ -328,7 +331,7 @@ func (r *Record) nextRun(info *Info, previous *Record) error {
 		}
 		if previous.Cwd != r.Cwd || previous.WorkspaceID != info.WS || previous.ProfileID != info.ProfileID ||
 			previous.WorktreeID != r.WorktreeID {
-			return unavailableRun("scope_changed")
+			return unavailableRun(scopeChangedReason)
 		}
 		info.Run = previous.Run + 1
 		r.SeqBase = previous.SeqLimit
