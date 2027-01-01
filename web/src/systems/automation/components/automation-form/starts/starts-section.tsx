@@ -6,6 +6,7 @@ import { Clock3, Radio, Webhook } from "@compozy/ui/icons";
 import type { AutomationFormDraft } from "../../../lib/automation-form-draft";
 import { EDITOR_EVENT_CARDS } from "../../../lib/automation-form-events";
 import { describeSchedule, type AutomationStart } from "../../../lib/automation-sentence";
+import { readyTriggerLabel, readyTriggerOf } from "../../../lib/automation-trigger-templates";
 import { parseEventSelection } from "../../../lib/trigger-event-id";
 import { AutomationChoiceCards, type AutomationChoice } from "../automation-choice-cards";
 import { AutomationFormSection } from "../automation-form-section";
@@ -50,6 +51,9 @@ function startSummary(
       ? m.automation_the_slug_link({ slug }, { locale })
       : m.automation_a_link_another_app_calls({}, { locale });
   }
+  const ready = readyTriggerOf(draft);
+  if (ready) return readyTriggerLabel(ready, locale);
+  if (draft.template_id) return draft.template_id;
   const catalogId = parseEventSelection(draft.event, locale).catalogId;
   return EDITOR_EVENT_CARDS(locale).find(card => card.id === catalogId)?.label ?? draft.event;
 }
@@ -60,10 +64,19 @@ interface StartsSectionProps {
   form: AutomationFormModel;
   mode: "create" | "edit";
   number: number;
+  /** False for an older CompozyOS, which has only the plain events. */
+  readyTriggers: boolean;
 }
 
 /** Starts: three start cards decide the entity; the chosen one opens its settings. */
-export function StartsSection({ draft, form, mode, number, routine }: StartsSectionProps) {
+export function StartsSection({
+  draft,
+  form,
+  mode,
+  number,
+  readyTriggers,
+  routine,
+}: StartsSectionProps) {
   const locale = useLocale();
 
   const locked = mode === "edit" || routine;
@@ -100,7 +113,9 @@ export function StartsSection({ draft, form, mode, number, routine }: StartsSect
         data-testid={`automation-start-inset-${draft.start}`}
       >
         {draft.start === "schedule" ? <ScheduleStart draft={draft} form={form} /> : null}
-        {draft.start === "event" ? <EventStart form={form} /> : null}
+        {draft.start === "event" ? (
+          <EventStart draft={draft} form={form} readyTriggers={readyTriggers} />
+        ) : null}
         {draft.start === "webhook" ? <WebhookStart draft={draft} form={form} /> : null}
       </div>
     </AutomationFormSection>

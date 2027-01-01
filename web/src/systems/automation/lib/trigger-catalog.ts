@@ -13,7 +13,14 @@ import * as m from "@compozy/i18n/messages/automation";
 
 export type EventFamily = "fixed" | "hook" | "ext" | "webhook";
 
-export type EventIconKey = "session-start" | "session-stop" | "hook" | "webhook" | "extension";
+export type EventIconKey =
+  | "session-start"
+  | "session-stop"
+  | "hook"
+  | "webhook"
+  | "extension"
+  | "file"
+  | "github";
 
 export type EnvelopeScope = "global" | "workspace";
 

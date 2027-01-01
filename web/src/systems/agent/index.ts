@@ -429,7 +429,10 @@ export {
 } from "./lib/agent-instance";
 export { formatRelativeClock } from "./lib/agent-time";
 export { useAgentMemorySummary } from "./hooks/use-agent-memory";
-export { useHeartbeatSourceCatalog } from "./hooks/use-heartbeat-sources";
+export {
+  useHeartbeatSourceCatalog,
+  useHeartbeatSourceCatalogQuery,
+} from "./hooks/use-heartbeat-sources";
 export { checkInSourceRefTitle } from "./lib/agent-check-in-sources";
 export { agentFromOrphanInstance } from "./lib/agent-instance-wire";
 export { proposalPickFailure, useProposalPick } from "./hooks/use-proposal-pick";
@@ -478,14 +481,12 @@ export {
   unarchiveAgentInstance,
   type AgentInstanceRef,
 } from "./adapters/agent-instance-api";
-
 export {
   AgentIdentityCatalogContext,
   AgentIdentityScopeContext,
   noAgentCatalog,
 } from "./lib/agent-identity-context";
 export { InlineCodeText } from "./components/inline-code-text";
-
 export {
   dismissAgentInstanceProposal,
   runAgentInstanceReadPreview,
@@ -493,7 +494,6 @@ export {
   unsnoozeAgentInstanceProposal,
   type RunReadPreviewParams,
 } from "./adapters/agent-instance-actions-api";
-
 export { isMemoryRule, parseMemoryFile } from "./lib/agent-memory-notes";
 export { checkInReason } from "./lib/agent-check-in-activity";
 export { releaseProposalKind } from "./adapters/agent-check-in-controls";

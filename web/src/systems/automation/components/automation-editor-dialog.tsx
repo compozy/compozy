@@ -12,6 +12,8 @@ import type { AgentPayload } from "@/systems/agent";
 import { useAggregateDestination } from "@/systems/profiles";
 
 export interface AutomationEditorDialogState {
+  /** The saved automation that the editor changes. */
+  id?: string;
   draft: AutomationFormDraft;
   suggestionID?: string;
   isPending: boolean;
@@ -104,6 +106,7 @@ export function AutomationEditorDialog({
             agents={agents}
             agentsError={agentsError}
             agentsLoading={agentsLoading}
+            automationId={editor.id}
             draft={editor.draft}
             suggestionID={editor.suggestionID}
             isPending={editor.isPending}

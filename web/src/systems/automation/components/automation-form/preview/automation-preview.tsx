@@ -9,6 +9,7 @@ import {
   projectAutomationFormRequest,
   type AutomationFormDraft,
 } from "../../../lib/automation-form-draft";
+import { ruleText } from "../../../lib/automation-filter-rules";
 import { conditionFieldName } from "../../../lib/automation-form-events";
 import { scheduleNextRuns } from "../../../lib/automation-form-schedule";
 import { zoneLabel } from "../../../lib/automation-schedule-time";
@@ -120,6 +121,14 @@ function EventPreview({ draft, mode }: Pick<AutomationPreviewProps, "draft" | "m
           <FieldDescription className="mt-2">
             {conditionFieldName(failing.key, locale)} {m.automation_must_be({}, { locale })}{" "}
             <span className="font-mono text-fg">{failing.value}</span>.
+          </FieldDescription>
+        ) : null}
+        {preview.failingRule ? (
+          <FieldDescription className="mt-2">
+            {m.automation_did_not_match(
+              { rule: ruleText(preview.failingRule, locale) },
+              { locale }
+            )}
           </FieldDescription>
         ) : null}
       </SampleEventCard>

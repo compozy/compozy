@@ -29,6 +29,26 @@ describe("automationKeys", () => {
     ]);
   });
 
+  it("separates checks, ready triggers and discarded events by project and profile", () => {
+    const one = { profile: "default" };
+    const two = { profile: "marketing" };
+    expect(automationKeys.triggerTemplates("ws_alpha", one)).not.toEqual(
+      automationKeys.triggerTemplates("ws_beta", one)
+    );
+    expect(automationKeys.triggerTemplates("ws_alpha", one)).not.toEqual(
+      automationKeys.triggerTemplates("ws_alpha", two)
+    );
+    expect(automationKeys.discarded("trigger", "trg_1", one)).not.toEqual(
+      automationKeys.discarded("trigger", "trg_1", two)
+    );
+    expect(automationKeys.discarded("trigger", "trg_1", one)).not.toEqual(
+      automationKeys.discarded("job", "trg_1", one)
+    );
+    expect(automationKeys.projectCheckScript("ws_alpha", "orders.sh")).not.toEqual(
+      automationKeys.projectCheckScript("ws_beta", "orders.sh")
+    );
+  });
+
   it("distinguishes workspace-scoped filters in list keys", () => {
     expect(automationKeys.jobList({ scope: "workspace", workspace_id: "ws_alpha" })).toEqual([
       "computer",
