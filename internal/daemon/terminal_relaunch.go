@@ -72,6 +72,7 @@ func (d *Daemon) startTerminalRelaunch(ctx context.Context, state *bootState) {
 		return
 	}
 	policy := terminal.RelaunchBoot{
+		RestartID:      state.restartID,
 		Report:         terminalRestartReporter(state),
 		StoppedThrough: state.restartHistory.StoppedThrough,
 		Paused:         state.restartPaused,
@@ -99,11 +100,8 @@ func terminalRestartReporter(state *bootState) func(context.Context, terminal.Ru
 			Outcome:     "ended",
 			Reason:      result.Reason,
 		}
-		switch result.State {
-		case terminal.RelaunchReady, terminal.RelaunchUnconfirmed:
+		if result.State == terminal.RelaunchReady || result.State == terminal.RelaunchUnconfirmed {
 			item.Outcome = "relaunched"
-		case terminal.RelaunchStopped:
-			item.Outcome = store.InterruptionNeedsYou
 		}
 		if err := db.PutRestartItem(ctx, item); err != nil {
 			state.logger.WarnContext(

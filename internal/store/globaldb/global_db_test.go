@@ -4919,6 +4919,51 @@ func TestTerminalRecordTransitions(t *testing.T) {
 			LaunchJSON:  `{"argv":["echo"]}`,
 		}
 	}
+	t.Run("Should settle only inactive terminal items after a crash [IT-063]", func(t *testing.T) {
+		t.Parallel()
+		ctx, db := t.Context(), openTestGlobalDB(t)
+		const id = "rst-crash"
+		if err := db.OpenRestart(ctx, store.DaemonRestart{ID: id, Kind: "crash"}); err != nil {
+			t.Fatal(err)
+		}
+		for n := 1; n <= 4; n++ {
+			r := record(n)
+			if err := db.PutRestartItem(ctx, store.DaemonRestartItem{
+				RestartID: id, Kind: "terminal", ItemID: string(r.ID), WorkspaceID: r.WorkspaceID,
+				ProfileID: r.ProfileID, Outcome: store.RestartItemPending,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if n == 4 {
+				continue // Retention removed this record.
+			}
+			r.Restartable = true
+			if n == 1 {
+				r.Relaunch = &terminal.RelaunchInfo{State: terminal.RelaunchStarting}
+				r.Window = &terminal.RelaunchWindow{Attempts: 3, FirstAttempt: now, LostAt: now}
+			}
+			if err := db.ReserveTerminalRun(ctx, r); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := db.EndTerminalRuns(ctx, "", terminal.DaemonCrashed, now); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.MarkTerminalRestartable(ctx, record(2).RunRef, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.SettleInactiveTerminalRestarts(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		for i, want := range []string{"ended:attempt_limit", "ended:disabled", "pending:", "ended:"} {
+			var got string
+			err := db.ReadDB().QueryRowContext(ctx, `SELECT outcome || ':' || reason FROM daemon_restart_items
+				WHERE restart_id = ? AND kind = 'terminal' AND item_id = ?`, id, record(i+1).ID).Scan(&got)
+			if err != nil || got != want {
+				t.Fatalf("terminal %d: got %q, want %q, error %v", i+1, got, want, err)
+			}
+		}
+	})
 	t.Run(
 		"Should retain the disabled switch after another run without changing unmarked commands [UT-062]",
 		func(t *testing.T) {

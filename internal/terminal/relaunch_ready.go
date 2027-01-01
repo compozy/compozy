@@ -29,6 +29,7 @@ func (m *Service) awaitReadiness(ctx context.Context, item *session) {
 	if r.Ready != nil && r.Ready.Pattern != "" {
 		pattern = regexp.MustCompile(r.Ready.Pattern)
 	}
+	var lastScan time.Time
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -50,6 +51,12 @@ func (m *Service) awaitReadiness(ctx context.Context, item *session) {
 			}
 			return
 		case <-ticker.C:
+			item.mu.RLock()
+			checking := item.info.Relaunch != nil && item.info.Relaunch.State == RelaunchStarting
+			item.mu.RUnlock()
+			if !checking {
+				return
+			}
 			if r.Ready == nil {
 				continue
 			}
@@ -58,7 +65,7 @@ func (m *Service) awaitReadiness(ctx context.Context, item *session) {
 				if !pattern.Match(output) {
 					continue
 				}
-			} else if !m.listenerReady(wait, r) {
+			} else if !m.listenerReady(wait, r, &lastScan) {
 				continue
 			}
 			if wait.Err() == nil {
@@ -98,13 +105,18 @@ func (s *session) setReadiness(ctx context.Context, state string) bool {
 	return true
 }
 
-func (m *Service) listenerReady(ctx context.Context, r *Record) bool {
+func (m *Service) listenerReady(ctx context.Context, r *Record, lastScan *time.Time) bool {
 	dial := net.Dialer{Timeout: 250 * time.Millisecond}
 	conn, err := dial.DialContext(ctx, "tcp", net.JoinHostPort("localhost", strconv.Itoa(r.port())))
 	if err != nil {
 		return false
 	}
 	_ = conn.Close()
+	// An accepting proxy can keep the port open for the entire readiness window.
+	if time.Since(*lastScan) < 2*time.Second {
+		return false
+	}
+	*lastScan = time.Now()
 	snapshot, err := procutil.ScanProcesses(ctx)
 	if err != nil || !snapshot.Supported {
 		return false

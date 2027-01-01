@@ -3638,24 +3638,9 @@ func TestTerminalCommandRecovery(t *testing.T) {
 				t.Fatalf("lost command: %+v, %v", rows, err)
 			}
 			row := rows[0]
-			const restartID = "rst-terminal"
-			kind := "crash"
-			if tc.stage == "planned" {
-				kind = "planned"
-			}
-			if err := db.OpenRestart(ctx, store.DaemonRestart{ID: restartID, Kind: kind}); err != nil {
-				t.Fatal(err)
-			}
-			if err := db.PutRestartItem(ctx, store.DaemonRestartItem{
-				RestartID: restartID, Kind: "terminal", ItemID: string(row.ID),
-				WorkspaceID: row.WorkspaceID, ProfileID: row.ProfileID, SessionID: row.SessionID,
-				Outcome: store.RestartItemPending,
-			}); err != nil {
-				t.Fatal(err)
-			}
-			report := terminalRestartReporter(&bootState{registry: db, restartID: restartID, logger: slog.Default()})
+			policy := restartCommandReport(t, db, row.ID, tc.stage)
 			ready := make(chan struct{})
-			if err := after.StartRelaunch(ctx, ready, terminalpkg.RelaunchBoot{Report: report}); err != nil {
+			if err := after.StartRelaunch(ctx, ready, policy); err != nil {
 				t.Fatal(err)
 			}
 			if len(after.LiveTerminals()) != 0 {
@@ -3664,7 +3649,7 @@ func TestTerminalCommandRecovery(t *testing.T) {
 			close(ready)
 			waitRestartCommand(t, after, row.ID, tc.run, port)
 			testutil.Eventually(t, "terminal restart report", 5*time.Second, func() bool {
-				counts, err := db.RestartCounts(ctx, restartID)
+				counts, err := db.RestartCounts(ctx, policy.RestartID)
 				return err == nil && counts.Relaunched == 1 && counts.Pending == 0
 			})
 			current, err := db.ListEndedTerminalRecords(
@@ -3686,6 +3671,33 @@ func TestTerminalCommandRecovery(t *testing.T) {
 			}
 		})
 	}
+}
+
+func restartCommandReport(
+	t *testing.T,
+	db *globaldb.GlobalDB,
+	id terminalpkg.ID,
+	stage string,
+) terminalpkg.RelaunchBoot {
+	t.Helper()
+	ctx := t.Context()
+	const restartID = "rst-terminal"
+	kind := "crash"
+	if stage == "planned" {
+		kind = "planned"
+	}
+	if err := db.OpenRestart(ctx, store.DaemonRestart{ID: restartID, Kind: kind}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.PutRestartItem(ctx, store.DaemonRestartItem{
+		RestartID: restartID, Kind: "terminal", ItemID: string(id),
+		WorkspaceID: bridgeTestWorkspace, ProfileID: store.DefaultProfileID, SessionID: "session-a",
+		Outcome: store.RestartItemPending,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	state := &bootState{registry: db, restartID: restartID, logger: slog.Default()}
+	return terminalpkg.RelaunchBoot{RestartID: restartID, Report: terminalRestartReporter(state)}
 }
 
 func restartCommandPolicy() terminalpkg.Option {
@@ -3970,9 +3982,10 @@ func TestTerminalRecoveryPortOwnership(t *testing.T) {
 				held = 0
 			}
 			after := ws.manager(t, db, restartCommandPolicy())
+			policy := restartCommandReport(t, db, id, "planned")
 			ready := make(chan struct{})
 			close(ready)
-			if err := after.StartRelaunch(ctx, ready, terminalpkg.RelaunchBoot{}); err != nil {
+			if err := after.StartRelaunch(ctx, ready, policy); err != nil {
 				t.Fatal(err)
 			}
 			if tc.reason == "" {
@@ -3991,6 +4004,12 @@ func TestTerminalRecoveryPortOwnership(t *testing.T) {
 					info.Relaunch.State == terminalpkg.RelaunchStopped &&
 					info.Relaunch.Reason == tc.reason &&
 					info.Relaunch.Port == held
+			})
+			testutil.Eventually(t, "blocked command in the restart report", 5*time.Second, func() bool {
+				var outcome, reason string
+				err := db.ReadDB().QueryRowContext(ctx, `SELECT outcome, reason FROM daemon_restart_items
+					WHERE restart_id = ? AND kind = 'terminal' AND item_id = ?`, policy.RestartID, id).Scan(&outcome, &reason)
+				return err == nil && outcome == "ended" && reason == tc.reason
 			})
 			if got := restartLabProcessIdentity(
 				t,

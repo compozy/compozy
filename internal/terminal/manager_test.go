@@ -8057,6 +8057,36 @@ func TestTerminalAutomaticRestart(t *testing.T) {
 			t.Fatal("operator opt-out was lost")
 		}
 	})
+	t.Run(
+		"Should count an automatic start if the operator disables future starts during readiness [UT-062]",
+		func(t *testing.T) {
+			t.Parallel()
+			previous := pendingTerminal(time.Now())
+			db := &relaunchTestStore{row: previous}
+			m, _, _ := newTestManager(t, DefaultSettings(), WithRecordStore(db))
+			db.row.Run++
+			db.row.State = Live
+			db.row.Window = &RelaunchWindow{Attempts: 1}
+			db.row.Relaunch = &RelaunchInfo{State: RelaunchStarting}
+			actor := Actor{Kind: ActorKindHuman, ProfileID: db.row.ProfileID}
+			if _, err := m.SetRestartable(t.Context(), db.row.RunRef, actor, false); err != nil {
+				t.Fatal(err)
+			}
+			var got RelaunchInfo
+			boot := RelaunchBoot{Report: func(_ context.Context, _ RunRef, _ string, result RelaunchInfo) {
+				got = result
+			}}
+			m.reportRelaunch(t.Context(), previous, boot)
+			if got.State != RelaunchUnconfirmed || db.row.Restartable {
+				t.Fatalf("automatic run: %+v", got)
+			}
+			db.row.Window = &RelaunchWindow{}
+			m.reportRelaunch(t.Context(), previous, boot)
+			if got.State != "" || got.Reason != "disabled" {
+				t.Fatalf("manual run: %+v", got)
+			}
+		},
+	)
 	t.Run("Should stop blocked commands across boots [UT-061, UT-062]", func(t *testing.T) {
 		t.Parallel()
 		now := time.Now().UTC()
@@ -8184,6 +8214,8 @@ func TestTerminalAutomaticRestart(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			db := &relaunchTestStore{row: pendingTerminal(time.Now())}
+			db.row.State = Live
+			db.row.Relaunch = &RelaunchInfo{State: RelaunchStarting}
 			db.row.Ready = &ReadyCheck{Pattern: "ready"}
 			m := &Service{events: NewNotifier(slog.Default()), now: time.Now}
 			m.records = db
