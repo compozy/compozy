@@ -191,6 +191,9 @@ func scanAutomationRun(scanner rowScanner) (automation.Run, error) {
 		return automation.Run{}, err
 	}
 
+	if err := readPrecheckHistory(&run); err != nil {
+		return automation.Run{}, err
+	}
 	return run, nil
 }
 

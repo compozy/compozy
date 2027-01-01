@@ -55,6 +55,7 @@ func TestOpenGlobalDBCreatesAutomationSchemaAndIndexes(t *testing.T) {
 		"automation_job_overlays",
 		"automation_trigger_overlays",
 		"automation_suggestions",
+		"automation_change_effects", "automation_prechecks", "automation_discarded_events",
 	)
 	// Fresh databases use the column order in schema/definitions/30_automation.sql.
 	assertTableColumns(t, globalDB.db, "automation_jobs", []string{
@@ -90,6 +91,7 @@ func TestOpenGlobalDBCreatesAutomationSchemaAndIndexes(t *testing.T) {
 		"author_level",
 		"author_words_json",
 		"author_instance_id",
+		"precheck_json",
 	})
 	assertTableColumns(t, globalDB.db, "automation_triggers", []string{
 		"grant_ceiling",
@@ -102,6 +104,7 @@ func TestOpenGlobalDBCreatesAutomationSchemaAndIndexes(t *testing.T) {
 		"prompt",
 		"event",
 		"filter",
+		"filter_rules_json", "template_id", "template_config_json",
 		"enabled",
 		"retry",
 		"fire_limit",
@@ -3600,4 +3603,64 @@ func TestGlobalDBAutomationRunAttributionAndCursor(t *testing.T) {
 			t.Fatalf("retained attribution = %#v", retained)
 		}
 	})
+}
+
+// IT-011. Deleting a quiet row must not reopen the scheduled fire.
+func TestAutomationQuietDay(t *testing.T) {
+	t.Parallel()
+	ctx := testutil.Context(t)
+	path := filepath.Join(t.TempDir(), store.GlobalDatabaseName)
+	db, err := OpenGlobalDB(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if db != nil {
+			if err := db.Close(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	job, err := db.CreateJob(ctx, automationJobForTest(automation.AutomationScopeGlobal, "quiet", "", automation.JobSourceDynamic))
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := time.Date(2026, 4, 10, 0, 0, 0, 0, time.UTC)
+	claim := func(i int) (Run, error) {
+		at := first.Add(time.Duration(i) * time.Minute)
+		result, err := db.ClaimScheduledRun(ctx, SchedulerClaim{JobID: job.ID, ProfileID: job.ProfileID, ScheduleHash: "day",
+			ScheduledAt: at, NextRunAt: new(at.Add(time.Minute)), ClaimedAt: at, RunID: fmt.Sprintf("run-%d", i), FireID: fmt.Sprintf("fire-%d", i)})
+		return result.Run, err
+	}
+	for i := range 1440 {
+		run, err := claim(i)
+		if err != nil {
+			t.Fatal(err)
+		}
+		run.Status, run.EndedAt = automation.RunCancelled, run.ScheduledAt
+		run.Metadata = map[string]any{"precheck_result": "no_change"}
+		if _, err := db.UpdateRun(ctx, run); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	db, err = OpenGlobalDB(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, i := range []int{0, 720} {
+		if _, err := claim(i); !errors.Is(err, automation.ErrScheduledFireAlreadyClaimed) {
+			t.Fatalf("claim %d: %v", i, err)
+		}
+	}
+	state, err := db.GetSchedulerState(ctx, job.ID)
+	if err != nil || state.LastFireID != "fire-1439" {
+		t.Fatalf("cursor: %+v %v", state, err)
+	}
+	runs, err := db.ListRuns(ctx, RunQuery{ReadScope: automationAllProfiles, JobID: job.ID})
+	if err != nil || len(runs) != 1 || runs[0].QuietCount != 1440 || !runs[0].QuietSince.Equal(first) {
+		t.Fatalf("quiet runs: %+v %v", runs, err)
+	}
 }
