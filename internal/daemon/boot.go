@@ -89,7 +89,9 @@ type bootState struct {
 	signInDeferred       []func(context.Context) error
 	idleUpgrades         []idleSessionUpgrade
 	restartHistory       restartHistory
+	restartID            string
 	restartBootAt        time.Time
+	restartCrashAt       time.Time
 	restartPaused        bool
 	sessionWatermarks    *bootSessionWatermarks             // Read last by the restart resume, which releases it.
 	heldSessions         map[string]session.RecoveryFailure // Written only by the start itself.
@@ -270,6 +272,7 @@ func (d *Daemon) boot(ctx context.Context) (err error) {
 	if err := d.startBackgroundUpdates(ctx, state, cleanup); err != nil {
 		return err
 	}
+	d.startRestartSchedule(ctx, state, cleanup)
 	if err := d.reconcileSupersededRestarts(); err != nil {
 		state.logger.WarnContext(ctx, "daemon: reconcile abandoned restart observations", "error", err)
 	}
@@ -281,6 +284,9 @@ func (d *Daemon) boot(ctx context.Context) (err error) {
 	d.publishBootState(state)
 	if !d.IsDraining() {
 		resumeQueuedInputDispatch(state.sessions)
+		if manager, ok := state.sessions.(*session.Manager); ok {
+			manager.StartRestartMaintenance()
+		}
 	}
 	// The discovery record names ready only once boot has committed; until then it carries the phase
 	// that was current when it was written. A failed rewrite leaves the conservative earlier phase.

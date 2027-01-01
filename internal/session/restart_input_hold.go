@@ -108,6 +108,15 @@ func (m *Manager) pendingRestartNotice(ctx context.Context, session *Session) (s
 		consumed = session.restartBoundary.NoticeDeliveredFor
 	}
 	session.mu.RUnlock()
+	if repo := m.interruptions(); repo != nil {
+		turn, err := repo.SupersededTurn(ctx, session.ID)
+		if err != nil {
+			return "", err
+		}
+		if turn != "" && turn != consumed {
+			return turn, nil
+		}
+	}
 	query := store.EventQuery{Type: restartSkippedEvent, Limit: 16, Archive: store.EventArchiveUnarchived}
 	for {
 		rows, err := m.Events(ctx, session.ID, query)

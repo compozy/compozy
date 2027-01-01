@@ -7,11 +7,12 @@ import (
 	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/store"
 )
 
 const (
 	// quotaGateMaxRefusals stops automatic retries on the 5th refusal without progress.
-	quotaGateMaxRefusals = 5
+	quotaGateMaxRefusals = store.SessionQuotaRefusalLimit
 	// quotaGateFirstOutputTimeout releases the next waiting session when the probe produces no output.
 	quotaGateFirstOutputTimeout = 30 * time.Second
 	// quotaGateStaggerSpacing spaces subsequent waiting sessions after the probe starts.

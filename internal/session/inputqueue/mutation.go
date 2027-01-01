@@ -273,6 +273,12 @@ func (s *Service) prepareAdmittedEntry(
 	if err != nil {
 		return nil, store.SessionInputQueueInsert{}, err
 	}
+	if claim := admission.Interruption; claim != nil {
+		insert.OwnerKind = store.SessionInputOwnerSynthetic
+		insert.SyntheticPrompt = claim.Prompt.Clone()
+		insert.TurnID = admission.TurnID
+		insert.Priority = 1
+	}
 	insert.HumanSpawnOrigin = admission.HumanSpawnOrigin
 	return admissionStore, insert, nil
 }

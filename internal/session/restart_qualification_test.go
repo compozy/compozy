@@ -2,6 +2,8 @@ package session
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -290,9 +292,13 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 		skipReason string
 		wantResume bool
 		age        time.Duration
+		maxAge     time.Duration
 		pause      bool
 	}{
 		{
+			name: "Should apply the manager interruption limit", age: time.Hour, maxAge: time.Hour,
+			delivery: store.SessionInputDeliveryAfterTurn, skipReason: "interruption_expired",
+		}, {
 			name: "Should skip work interrupted exactly one day before boot", age: 24 * time.Hour,
 			delivery: store.SessionInputDeliveryAfterTurn, skipReason: "interruption_expired",
 		}, {
@@ -325,6 +331,7 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 			admissions := openManagerInputQueueStore(t)
 			h := newHarness(
 				t,
+				WithRestartMaxAge(tc.maxAge),
 				WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: time.Millisecond}),
 				WithDaemonShutdownTurnGrace(daemonShutdownTurnTerminalGrace),
 				WithSessionPromptAdmissionStore(admissions),
@@ -490,6 +497,66 @@ func TestCaptureRestartInterruptionsReportsEachFailure(t *testing.T) {
 		for _, id := range []string{"sess-missing-a", "sess-missing-b"} {
 			if !errors.Is(err, ErrSessionNotFound) || !strings.Contains(err.Error(), id) {
 				t.Fatalf("CaptureRestartInterruptions() error = %v, want it to name %s", err, id)
+			}
+		}
+	})
+}
+
+func TestRestartClaimQualification(t *testing.T) {
+	t.Parallel()
+	t.Run("Should use the boot instant for the age limit (UT-003)", func(t *testing.T) {
+		t.Parallel()
+		boot := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+		for _, age := range []time.Duration{24*time.Hour - time.Minute, 24 * time.Hour, 24*time.Hour + time.Minute} {
+			if restartTooOld(boot, boot.Add(-age), 24*time.Hour) != (age >= 24*time.Hour) {
+				t.Fatalf("unexpected age decision for %s", age)
+			}
+		}
+	})
+	t.Run("Should identify the missing project root or saved start directory (UT-004)", func(t *testing.T) {
+		t.Parallel()
+		root := filepath.Join(t.TempDir(), "project")
+		dir := filepath.Join(root, "billing")
+		meta := &store.SessionMeta{}
+		meta.SetCWD(dir)
+		if path := missingRestartDirectory(root, meta); path != root {
+			t.Fatalf("missing project = %q, want %q", path, root)
+		}
+		if err := os.Mkdir(root, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if path := missingRestartDirectory(root, meta); path != dir {
+			t.Fatalf("missing subdirectory = %q, want %q", path, dir)
+		}
+		if path := missingRestartDirectory("", meta); path != "" {
+			t.Fatalf("hidden project exposed %q", path)
+		}
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if path := missingRestartDirectory(root, meta); path != "" {
+			t.Fatalf("restored directory reported as missing: %q", path)
+		}
+		status := &RestartStatus{Reason: "directory_missing", MissingPath: dir}
+		if status.WithoutPath().MissingPath != "" || status.MissingPath != dir {
+			t.Fatal("the compact view exposed a path or changed the detail view")
+		}
+	})
+	t.Run("Should apply actor limits separately for each refusal (UT-004)", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			reason          string
+			operator, agent bool
+		}{
+			{"interruption_expired", true, true}, {"interruption_too_old", true, true}, {"restart_limit", true, true}, {"attempt_limit", true, true},
+			{"operator_stop", true, false}, {"daemon_stopped_by_user", true, false}, {"disabled", true, false}, {"crash_loop", true, false}, {"question_expired", true, false},
+			{"archived", false, false}, {"permissions_changed", false, false}, {"provider_unavailable", false, false}, {"directory_missing", false, false}, {"worktree_missing", false, false},
+			{"turn_completed", false, false}, {"turn_canceled", false, false}, {"superseded", false, false}, {"unknown", false, false},
+		} {
+			if restartOverride("operator", tc.reason) != tc.operator ||
+				restartOverride("agent", tc.reason) != tc.agent ||
+				restartOverride("boot", tc.reason) {
+				t.Errorf("unexpected override for %s", tc.reason)
 			}
 		}
 	})

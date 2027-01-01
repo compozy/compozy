@@ -40,6 +40,7 @@ func (d *Daemon) bootSessionRuntime(
 	})
 	if manager, ok := sessions.(*session.Manager); ok {
 		manager.SetRestartPolicy(state.restartBootAt, state.restartHistory.StoppedThrough, state.restartPaused)
+		manager.SetRestartLedger(state.restartID, state.restartCrashAt)
 	}
 	state.sessions = sessions
 	d.bootKeepAwake(ctx, state, cleanup)

@@ -98,9 +98,7 @@ func (parts sessionRowParts) payload(info *session.Info, spawnMaxChildren int, n
 		UpdatedAt:                 info.UpdatedAt,
 	}
 	parts.populateRuntimeAndLineage(&payload, info, spawnMaxChildren)
-	if activity := RuntimeActivityPayloadFromSessionMeta(info.Liveness, now); activity != nil {
-		payload.Activity = activity
-	}
+	payload.Activity = RuntimeActivityPayloadFromSessionMeta(info.Liveness, now)
 	payload.Derivation = sessionDerivationPayload(info)
 	payload.ParentTitle = info.ParentTitle
 	if info.StartedBy.Kind != "" {

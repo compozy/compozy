@@ -19,6 +19,7 @@ import (
 )
 
 type daemonRuntimeWorkers struct {
+	schedule              *restartSchedule
 	routineSuggestions    *retention.PeriodicWorker
 	memoryUpkeep          *memoryUpkeep
 	keepAwake             *ownedWorkerGroup
@@ -61,6 +62,9 @@ type daemonRuntimeWorkers struct {
 }
 
 func (w daemonRuntimeWorkers) stop(workers *workerShutdown) {
+	if w.schedule != nil {
+		workers.owned("daemon: stop scheduled restart", "scheduled restart", w.schedule.worker)
+	}
 	workers.owned("daemon: release idle sleep assertion", "keep awake", w.keepAwake)
 	workers.owned("daemon: stop MCP status refresh", mcpStatusRefreshLabel, w.mcpStatusRefresh)
 	workers.owned("daemon: stop session storage conversion", sessionStorageWorkerLabel, w.sessionStorage)

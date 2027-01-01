@@ -12,7 +12,9 @@ import (
 
 func activeCatalogMatch(row *store.SessionInfo, activeByID map[string]*Info) *Info {
 	if active := activeByID[strings.TrimSpace(row.ID)]; active != nil {
-		return active
+		copy := *active
+		copy.Restart = restartProjection(active, row.Interruption)
+		return &copy
 	}
 	return InfoFromCatalog(row)
 }
@@ -21,10 +23,11 @@ func activeCatalogMatch(row *store.SessionInfo, activeByID map[string]*Info) *In
 func InfoFromCatalog(info *store.SessionInfo) *Info {
 	attention := info.AttentionSnapshot()
 	result := &Info{
-		CatalogInstance: info.CatalogInstance,
-		Annotation:      info.Annotation,
-		InstanceID:      info.InstanceID,
-		InitiatorKind:   info.InitiatorKind, InitiatorID: info.InitiatorID,
+		catalogQuotaWait: info.WaitingForQuota,
+		CatalogInstance:  info.CatalogInstance,
+		Annotation:       info.Annotation,
+		InstanceID:       info.InstanceID,
+		InitiatorKind:    info.InitiatorKind, InitiatorID: info.InitiatorID,
 		VerdictOnly:              info.VerdictOnly,
 		ID:                       strings.TrimSpace(info.ID),
 		ProfileID:                strings.TrimSpace(info.ProfileID),
@@ -84,6 +87,7 @@ func InfoFromCatalog(info *store.SessionInfo) *Info {
 		CreatedAt:                info.CreatedAt,
 		UpdatedAt:                info.UpdatedAt,
 	}
+	result.Restart = restartProjection(result, info.Interruption)
 	result.BoardColumn = catalogInstanceColumn(result)
 	return result
 }

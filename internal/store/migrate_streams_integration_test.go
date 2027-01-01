@@ -1236,3 +1236,149 @@ func normalizeSchemaSQL(statement string) string {
 	normalized = strings.ReplaceAll(normalized, "( ", "(")
 	return strings.ReplaceAll(normalized, " )", ")")
 }
+
+// IT-005. A migration preserves the original stop and records only the work that needs inspection.
+func TestRestartInterruptionUpgrade(t *testing.T) {
+	t.Parallel()
+	ctx := migrationTestContext(t)
+	stream := globaldb.MigrationStream()
+	path := filepath.Join(t.TempDir(), "interruption.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := store.Apply(ctx, db, migrationPrefixStream(t, stream, 293)); err != nil {
+		t.Fatal(err)
+	}
+	const date = "2026-12-01T00:00:00Z"
+	if _, err := db.ExecContext(
+		ctx,
+		"INSERT INTO workspaces(id,root_dir,add_dirs,name,created_at,updated_at) VALUES ('ws-restart',?,'[]','restart',?,?)",
+		t.TempDir(),
+		date,
+		date,
+	); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		id, stop, actor string
+		archived        any
+	}{{"restart", "shutdown", "daemon", nil}, {"daemon", "user_canceled", "daemon", nil}, {"person", "user_canceled", "human", nil}, {"archive", "shutdown", "daemon", date}} {
+		if _, err := db.ExecContext(
+			ctx,
+			`INSERT INTO sessions(id,profile_id,agent_name,workspace_id,state,session_type,stop_reason,stop_actor,stop_detail,archived_at,created_at,updated_at)
+ VALUES (?,?,'coder','ws-restart','stopped','user',?,?,'daemon stopped by user',?,?,?)`,
+			tc.id,
+			store.DefaultProfileID,
+			tc.stop,
+			tc.actor,
+			tc.archived,
+			date,
+			date,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.Apply(ctx, db, stream); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(
+		ctx,
+		"UPDATE session_interruptions SET state='held',turn_id='turn-1' WHERE session_id='restart'",
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err = sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Apply(ctx, db, stream); err != nil {
+		t.Fatal(err)
+	}
+	var total, unchecked, held int
+	if err := db.QueryRowContext(ctx, `SELECT count(*),sum(state='unchecked' AND session_id='daemon'),sum(state='held' AND session_id='restart') FROM session_interruptions`).
+		Scan(&total, &unchecked, &held); err != nil ||
+		total != 2 ||
+		unchecked != 1 ||
+		held != 1 {
+		t.Fatalf("upgrade total=%d unchecked=%d held=%d error=%v", total, unchecked, held, err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	registry, err := globaldb.OpenGlobalDB(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = registry.Close(ctx) }()
+	checkRestartUpgradeFence(t, ctx, registry)
+	checkRestartHistoryRetention(t, ctx, registry)
+}
+
+func checkRestartUpgradeFence(t *testing.T, ctx context.Context, db *globaldb.GlobalDB) {
+	t.Helper()
+	rows, err := db.UncheckedInterruptions(ctx)
+	if err != nil || len(rows) != 1 || rows[0].SessionID != "daemon" {
+		t.Fatalf("remaining batch = %+v, %v", rows, err)
+	}
+	if _, err := db.DB().ExecContext(ctx, "UPDATE sessions SET stop_seq=stop_seq+1 WHERE id='daemon'"); err != nil {
+		t.Fatal(err)
+	}
+	update := store.InterruptionUpdate{
+		UncheckedID: rows[0].ID, SessionState: "stopped", StopReason: store.StopUserCanceled,
+		StopActor: "daemon", StopDetail: "daemon stopped by user",
+	}
+	update.SessionID = "daemon"
+	if err := db.ProjectInterruption(ctx, update); err != nil {
+		t.Fatal(err)
+	}
+	current, err := db.SessionInterruption(ctx, "daemon", "")
+	if err != nil || current == nil || *current != rows[0] {
+		t.Fatalf("stale check changed the session: %+v, %v", current, err)
+	}
+	if err := db.DB().
+		QueryRowContext(ctx, "SELECT stop_seq FROM sessions WHERE id='daemon'").
+		Scan(&update.StopSeq); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ProjectInterruption(ctx, update); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := db.UncheckedInterruptions(ctx); err != nil || len(rows) != 0 {
+		t.Fatalf("remaining upgrade rows = %+v, %v", rows, err)
+	}
+}
+
+func checkRestartHistoryRetention(t *testing.T, ctx context.Context, db *globaldb.GlobalDB) {
+	t.Helper()
+	for i := range 51 {
+		restart := store.DaemonRestart{ID: fmt.Sprintf("rst-%d", i), Kind: "system"}
+		if err := db.OpenRestart(ctx, restart); err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			if err := db.AttachRestartInterruptions(ctx, restart.ID, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	row, err := db.SessionInterruption(ctx, "restart", "")
+	if err != nil || row == nil || row.RestartID != "rst-0" || row.State != "held" {
+		t.Fatalf("pruning lost open work: %+v, %v", row, err)
+	}
+	row.State, row.Reason = "needs_you", "interruption_too_old"
+	if err := db.ProjectInterruption(ctx, store.InterruptionUpdate{SessionInterruption: *row}); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := db.DB().
+		QueryRowContext(ctx, "SELECT count(*) FROM daemon_restarts").
+		Scan(&count); err != nil ||
+		count != 50 {
+		t.Fatalf("retained restarts = %d, %v", count, err)
+	}
+}

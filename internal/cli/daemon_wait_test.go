@@ -597,7 +597,8 @@ func TestDaemonStopCommandSignalsAndWaitsForShutdown(t *testing.T) {
 		}}
 		deps.newUserService = func(compozyconfig.HomePaths, string) (userService, error) { return manager, nil }
 
-		if _, _, err := executeRootCommand(t, deps, "service", "stop", "-o", "json"); err == nil || !alive {
+		_, _, err := executeRootCommand(t, deps, "service", "stop", "-o", "json")
+		if !errors.Is(err, service.ErrDaemonConflict) || !alive {
 			t.Fatalf("foreign service stop: alive=%t error=%v", alive, err)
 		}
 		if _, _, err := executeRootCommand(t, deps, "daemon", "stop", "-o", "json"); err != nil || alive {

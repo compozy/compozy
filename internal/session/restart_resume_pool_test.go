@@ -314,3 +314,105 @@ func TestRestartResumePool(t *testing.T) {
 		}
 	})
 }
+
+// The session manager owns qualification. SQLite arbitrates the queue entry and the receipt.
+func TestRestartClaimCompetition(t *testing.T) {
+	t.Parallel()
+	for _, replace := range []bool{false, true} {
+		name := "Should admit one continuation during competing boot and Continue requests (UT-006)"
+		if replace {
+			name = "Should cancel the claimed input when an operator message wins before dispatch (UT-006)"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db := openManagerInputQueueStore(t)
+			h := newHarness(t, WithSessionPromptAdmissionStore(db), WithSessionInputQueueStore(db))
+			registerManagerInputQueueWorkspace(t, db, h)
+			target := createSession(t, h)
+			registerManagerInputQueueSession(t, db, h, target)
+			t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
+			meta := target.Meta()
+			cp := restartCheckpointFromMeta(&meta, "turn-interrupted")
+			cp.InterruptedAt = h.manager.now()
+			update := h.manager.interruptionUpdate(&meta, cp)
+			if err := db.ProjectInterruption(ctx, update); err != nil {
+				t.Fatal(err)
+			}
+			h.manager.reserveRestartInput(target.ID)
+			defer h.manager.releaseBootReservations()
+			var wg sync.WaitGroup
+			for _, actor := range []string{"boot", "retry", "operator", "agent"} {
+				wg.Go(func() {
+					result, err := h.manager.admitRestartContinuation(
+						ctx,
+						target,
+						cp,
+						InterruptionClaim{Actor: actor, SessionID: target.ID, InterruptionID: update.ID},
+					)
+					if err != nil || result.QueueEntryID == "" {
+						t.Errorf("%s admission = %+v, %v", actor, result, err)
+					}
+				})
+			}
+			wg.Wait()
+			row, err := db.SessionInterruption(ctx, target.ID, "")
+			if err != nil || row == nil || row.State != "claimed" || row.InputID == "" {
+				t.Fatalf("claim = %+v, %v", row, err)
+			}
+			var count int
+			if err := db.DB().
+				QueryRowContext(ctx, "SELECT count(*) FROM session_input_queue WHERE session_id=? AND message_id=?", target.ID, "interruption:"+row.ID).
+				Scan(&count); err != nil ||
+				count != 1 {
+				t.Fatalf("queue count = %d, %v", count, err)
+			}
+			t.Run(
+				"Should reject an earlier interruption without changing the current claim (UT-008)",
+				func(t *testing.T) {
+					_, err := h.manager.ClaimInterruption(
+						ctx,
+						InterruptionClaim{SessionID: target.ID, Actor: "operator", InterruptionID: "int-older"},
+					)
+					refused, ok := errors.AsType[*InterruptionError](err)
+					if !ok || refused.Code != "stale_interruption" {
+						t.Fatalf("old claim = %v", err)
+					}
+					after, err := db.SessionInterruption(ctx, target.ID, "")
+					if err != nil || after == nil || *after != *row {
+						t.Fatalf("current interruption changed: %+v, %v", after, err)
+					}
+				},
+			)
+			if replace {
+				result, err := h.manager.SendPrompt(
+					ctx,
+					target.ID,
+					SendPromptOpts{
+						Caller:         PromptCaller{Kind: "human"},
+						Message:        "new work",
+						MessageID:      "human-message",
+						IdempotencyKey: "new-message",
+					},
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if result.Events != nil {
+					collectEvents(t, result.Events)
+				}
+				after, err := db.SessionInterruption(ctx, target.ID, row.ID)
+				if err != nil || after == nil || after.Reason != "superseded" {
+					t.Fatalf("supersession = %+v, %v", after, err)
+				}
+				var status string
+				if err := db.DB().
+					QueryRowContext(ctx, "SELECT status FROM session_input_queue WHERE id=?", row.InputID).
+					Scan(&status); err != nil ||
+					status != "canceled" {
+					t.Fatalf("queue status = %s, %v", status, err)
+				}
+			}
+		})
+	}
+}

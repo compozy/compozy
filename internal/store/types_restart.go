@@ -1,6 +1,11 @@
 package store
 
-import "time"
+import (
+	"errors"
+	"time"
+)
+
+var ErrStaleInterruption = errors.New("store: the interruption is no longer open")
 
 type DaemonRestart struct {
 	ID, Kind, Cause                           string
@@ -23,4 +28,32 @@ type RestartCounts struct {
 	Ended      int64 `json:"ended"`
 	NeedsYou   int64 `json:"needs_you"`
 	Pending    int64 `json:"pending"`
+}
+
+// SessionInterruption is the durable projection of one interrupted turn.
+type SessionInterruption struct {
+	ID            string
+	SessionID     string
+	TurnID        string
+	RestartID     string
+	State         string
+	Reason        string
+	QuestionID    string
+	InputID       string
+	InterruptedAt string
+}
+
+type InterruptionUpdate struct {
+	SessionInterruption
+	// Verify the catalog version before replacing an upgrade placeholder.
+	UncheckedID                         string
+	StopSeq                             int64
+	StopReason                          StopReason
+	StopActor, StopDetail, SessionState string
+}
+
+type InterruptionAdmission struct {
+	ID, Actor string
+	Prompt    *SessionInputSyntheticPrompt
+	Question  *PendingInteractionTransition
 }

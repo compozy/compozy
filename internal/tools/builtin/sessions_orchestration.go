@@ -12,7 +12,8 @@ func sessionOrchestrationDescriptors() []toolspkg.Descriptor {
 			toolspkg.ToolIDSessionContinueInterrupted,
 			"session_continue_interrupted",
 			"Session Continue Interrupted",
-			"Continue one interrupted turn. Use the interruption_id from session_status. A repeated request starts no extra turn.",
+			"Continue one interrupted turn. Use the interruption_id from session_status. "+
+				"A repeated request starts no extra turn.",
 			`{"type":"object","required":["session_id","interruption_id"],"properties":{"session_id":{"type":"string","minLength":1},"interruption_id":{"type":"string","minLength":1}},"additionalProperties":false}`,
 			`{"type":"object","required":["session_id","status"],"properties":{"session_id":{"type":"string"},"status":{"type":"string","const":"continuing"}},"additionalProperties":false}`,
 			toolspkg.RiskMutating,

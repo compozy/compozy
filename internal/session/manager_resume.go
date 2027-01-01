@@ -244,7 +244,8 @@ func (m *Manager) resumeSession(
 		}
 	}
 	if mode == resumeWithoutDispatch &&
-		(State(meta.State) != StateStopped || sessionMetaStopReason(&meta) != store.StopShutdown) {
+		(State(meta.State) != StateStopped ||
+			!isDaemonShutdownStop(sessionMetaStopReason(&meta), meta.StopActor, meta.StopDetail)) {
 		return nil, ErrMonitorOwnerStopped
 	}
 	if err := requirePersistedProvider(&meta); err != nil {

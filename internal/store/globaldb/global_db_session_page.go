@@ -51,7 +51,7 @@ const sessionLaterPendingMessagesExpression = `(CASE WHEN parked_at IS NULL THEN
  AND later_input.origin_class = 'agent'
  AND later_input.session_generation = sessions.input_generation) END)`
 
-const sessionInfoSelectQuery = `SELECT COALESCE(instance_id, ''), initiator_kind, initiator_id,
+var sessionInfoSelectQuery = `SELECT COALESCE(instance_id, ''), initiator_kind, initiator_id,
  started_by_kind, started_by_computer_id, started_by_name, started_by_session_id,
  started_by_workspace_id, started_by_profile_id, started_by_title,
  effective_workspace_access,
@@ -67,6 +67,10 @@ const sessionInfoSelectQuery = `SELECT COALESCE(instance_id, ''), initiator_kind
 	lineage_kind, origin_message_id, origin_agent_name,
 	state, archived_at, acp_session_id, stop_actor, stop_seq, stop_reason,
 	stop_escalated, stop_verification_failed, stop_detail,
+ (SELECT json_object('ID',si.id,'TurnID',si.turn_id,'RestartID',si.restart_id,
+ 'State',si.state,'Reason',si.reason,'QuestionID',si.question_id,'InputID',si.input_id)
+ FROM session_interruptions si WHERE si.session_id = sessions.id AND si.state NOT IN ('continued','closed')),
+ ` + stoppedQuotaWaitSQL + `,
 	failure_kind, failure_summary, crash_bundle_path,
 	subprocess_pid, subprocess_started_at, last_update_at, stall_state, stall_reason,
 	activity_json, attached_to, attach_expires_at, transcript_epoch,

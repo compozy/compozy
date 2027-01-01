@@ -2,6 +2,7 @@ package session
 
 import (
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/store"
@@ -383,4 +384,77 @@ func TestBoardColumnWithLinkedWork(t *testing.T) {
 			}
 		})
 	}
+}
+
+// UT-001 and UT-002. The stop attribution survives a restart, including a daemon stop from the CLI.
+func TestRestartBadge(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, phase string
+		want        Badge
+	}{
+		{"held", "held", BadgeWaiting}, {"claimed", "claimed", BadgeWaiting}, {"blocked", "needs_you", BadgeNeedsAttention},
+		{"question", "asking", BadgeWaitingForInput}, {"upgrade", "unchecked", BadgeIdle}, {"released", "", BadgeIdle},
+	} {
+		t.Run("Should project "+tc.name+" work (UT-001)", func(t *testing.T) {
+			t.Parallel()
+			row := &store.SessionInfo{State: string(StateStopped), StopReason: store.StopShutdown}
+			if tc.phase != "" {
+				row.Interruption = &store.SessionInterruption{State: tc.phase, ID: "int-1"}
+			}
+			info := InfoFromCatalog(row)
+			if got := BadgeForInfo(info); got != tc.want {
+				t.Fatalf("badge = %s, want %s", got, tc.want)
+			}
+			if tc.phase == "needs_you" {
+				info.Later = &store.SessionLater{}
+				if BadgeForInfo(info) != BadgeIdle {
+					t.Fatal("Later session still needs attention")
+				}
+				info.Later = nil
+				info.ArchivedAt = new(time.Time)
+				if BadgeForInfo(info) != BadgeIdle {
+					t.Fatal("archived session still needs attention")
+				}
+				info.ArchivedAt = nil
+				info.BlockerRevision, info.BlockerAckRevision = 1, 1
+				if BadgeForInfo(info) != BadgeIdle {
+					t.Fatal("acknowledged interruption still needs attention")
+				}
+			}
+		})
+	}
+	t.Run("Should preserve explicit cancellation, quota and failure (UT-002)", func(t *testing.T) {
+		t.Parallel()
+		info := &Info{
+			State:      StateStopped,
+			StopReason: store.StopUserCanceled,
+			StopActor:  stopActorDaemon,
+			StopDetail: daemonStoppedDetail,
+		}
+		if got := BadgeForInfo(info); got != BadgeIdle {
+			t.Fatalf("daemon stop = %s", got)
+		}
+		info.LastSettledRevision = 1
+		if got := BadgeForInfo(info); got != BadgeDone {
+			t.Fatalf("unseen = %s", got)
+		}
+		info.StopActor = "human"
+		if got := BadgeForInfo(info); got != BadgeStopped {
+			t.Fatalf("explicit stop = %s", got)
+		}
+		info.Failure = &store.SessionFailure{Kind: store.FailurePrompt}
+		if got := BadgeForInfo(info); got != BadgeFailed {
+			t.Fatalf("failure = %s", got)
+		}
+		if got := CanonicalBadge(
+			BadgeInputs{
+				State:           StateStopped,
+				Restart:         &RestartStatus{State: RestartStateInterrupted},
+				WaitingForQuota: true,
+			},
+		); got != BadgeWaiting {
+			t.Fatalf("quota = %s", got)
+		}
+	})
 }

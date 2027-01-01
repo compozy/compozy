@@ -366,6 +366,7 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"PATCH /api/settings/marketplace",
 			"GET /api/status",
 			"GET /api/daemon/profile/:kind",
+			"POST /api/daemon/scheduled-swap",
 			"GET /api/status/identity",
 			"POST /api/undrain",
 			"GET /api/onboarding",
