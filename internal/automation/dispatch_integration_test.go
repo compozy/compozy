@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/automation/model"
+	"github.com/compozy/compozy/internal/operations"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
@@ -745,9 +747,75 @@ func TestDispatchPrecheckHandover(t *testing.T) {
 func TestPrecheckedActSeparatesData(t *testing.T) {
 	t.Parallel()
 	req := DispatchRequest{Job: &Job{TargetKind: TargetKindAgentInstance, DeliveryMode: DeliveryModeAct},
-		reading: &PrecheckResult{PrecheckTestResult: PrecheckTestResult{ChangeCount: 1}, Items: []source.Item{{Title: "external"}}, Continuation: "external"}}
+		reading: &PrecheckResult{PrecheckTestResult: PrecheckTestResult{ChangeCount: 1}, Items: []source.Item{{Title: "external"}}, Continuation: "confirmed-write"}}
 	prompt, err := req.withReading("approved")
-	if err != nil || strings.Contains(prompt, "external") || !strings.Contains(prompt, "1") || len(req.envelopeData()) != 1 {
+	if err != nil || strings.Contains(prompt, "external") || !strings.Contains(prompt, "confirmed-write") || !strings.Contains(prompt, "1") || len(req.envelopeData()) != 1 {
 		t.Fatalf("Act data: %q %+v %v", prompt, req.envelopeData(), err)
+	}
+}
+
+// IT-010. A retry can use a receipt after the original session ends.
+func TestAutomationChangeEffectsAcrossRuns(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := openAutomationIntegrationDB(t, ctx)
+	job, err := db.CreateJob(ctx, testJob(AutomationScopeGlobal, "effects", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := func(sessionID string) Run {
+		t.Helper()
+		now := time.Now().UTC()
+		run, err := db.CreateRun(ctx, Run{JobID: job.ID, ProfileID: job.ProfileID, SessionID: sessionID, WorkspaceID: new(""),
+			Attribution: "recorded", Status: RunRunning, Attempt: 1, StartedAt: &now})
+		if err != nil {
+			t.Fatal(err)
+		}
+		pos, err := db.AutomationPosition(ctx, "job", job.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		update := model.PositionUpdate{Before: pos, After: pos}
+		update.After.PendingRunID, update.After.PendingItems, update.After.ChangeKey = run.ID, "[{}]", "one"
+		if err := db.SaveAutomationPosition(ctx, &update); err != nil {
+			t.Fatal(err)
+		}
+		return run
+	}
+	run := start("session-first")
+	for range 2 {
+		confirm, receipt, err := db.BeginAutomationEffect(ctx, run.SessionID, "", "comment", "comment", "issue-1")
+		if err != nil || confirm == nil || receipt != nil {
+			t.Fatalf("first write: %q, %v", receipt, err)
+		}
+		if err := confirm(ctx, []byte(`{"id":"123"}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := db.BeginAutomationEffect(ctx, run.SessionID, "", "unknown", "publish", "issue-2"); err != nil {
+		t.Fatal(err)
+	}
+	run.Status, run.EndedAt, run.Error = RunFailed, new(time.Now().UTC()), "provider failure"
+	if _, err := db.UpdateRun(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	retry := start("session-second")
+	confirm, receipt, err := db.BeginAutomationEffect(ctx, retry.SessionID, "", "comment", "comment", "issue-1")
+	if err != nil || confirm != nil || string(receipt) != `{"id":"123"}` {
+		t.Fatalf("retry: %q, %v", receipt, err)
+	}
+	if _, _, err := db.BeginAutomationEffect(ctx, retry.SessionID, "", "unknown", "publish", "issue-2"); !errors.Is(err, operations.ErrUncertain) {
+		t.Fatalf("unknown: %v", err)
+	}
+	prompt, err := db.AutomationContinuation(ctx, job.ID, "one")
+	if err != nil || strings.Count(prompt, "comment issue-1") != 2 || strings.Contains(prompt, "123\"") {
+		t.Fatalf("continuation: %s, %v", prompt, err)
+	}
+	retry.Status, retry.EndedAt = RunCompleted, new(time.Now().UTC())
+	if _, err := db.UpdateRun(ctx, retry); err != nil {
+		t.Fatal(err)
+	}
+	if prompt, err := db.AutomationContinuation(ctx, job.ID, "one"); err != nil || prompt != "" {
+		t.Fatalf("committed: %s, %v", prompt, err)
 	}
 }

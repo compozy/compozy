@@ -50,7 +50,7 @@ type TriggerTemplate struct {
 	Sample            jsontext.Value
 }
 
-func needsPrecheckApproval(p *Precheck) bool {
+func NeedsPrecheckApproval(p *Precheck) bool {
 	if p == nil {
 		return false
 	}
@@ -72,7 +72,7 @@ func authorizePrecheck(ctx context.Context, job, previous *Job) error {
 			return precheckError(err)
 		}
 	}
-	if !needsPrecheckApproval(job.Precheck) || workspaceaccess.OriginFromContext(ctx).Kind == workspaceaccess.ActorHuman {
+	if !NeedsPrecheckApproval(job.Precheck) || workspaceaccess.OriginFromContext(ctx).Kind == workspaceaccess.ActorHuman {
 		return nil
 	}
 	if previous != nil && previous.AgentName == job.AgentName && previous.WorkspaceID == job.WorkspaceID &&
