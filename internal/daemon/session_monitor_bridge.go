@@ -35,6 +35,7 @@ type sessionCatalogChangePublisher interface {
 // input queue and returns once it is queued: an idle session starts a turn, a
 // busy one runs it after the turn. It never reads the woken turn.
 type monitorSessionWaker struct {
+	draining        func() bool
 	sessions        func() monitorSessionManager
 	workspaceAccess func() workspaceaccess.Policy
 	approvalGrants  func() toolspkg.ApprovalGrantStore
@@ -70,6 +71,12 @@ func (w *monitorSessionWaker) WakeSession(ctx context.Context, notification moni
 	// A stopped session is the user's decision; a monitor must not revive it.
 	// A session still starting is transient and retried by the monitor service.
 	if info.State == session.StateStopping || info.State == session.StateStopped {
+		if info.StopCause == session.CauseShutdown || info.StopReason == store.StopShutdown {
+			return monitorpkg.ErrOwnerStopping
+		}
+		if w.draining != nil && w.draining() {
+			return errors.New("daemon: monitor owner is stopping during drain")
+		}
 		return fmt.Errorf("%w: %s is %s", monitorpkg.ErrSessionGone, sessionID, info.State)
 	}
 	if notification.Monitor.Kind == monitorpkg.KindSession {
@@ -184,6 +191,16 @@ func (o monitorSessionOwners) manager() (monitorOwnerManager, error) {
 	return manager, nil
 }
 
+func (o monitorSessionOwners) ReportMonitorInterruption(ctx context.Context, id, monitorID, reason string) error {
+	manager, ok := o.sessions().(interface {
+		ReportMonitorInterruption(context.Context, string, string, string) error
+	})
+	if !ok {
+		return errors.New("daemon: session manager cannot record monitor interruptions")
+	}
+	return manager.ReportMonitorInterruption(ctx, id, monitorID, reason)
+}
+
 func (o monitorSessionOwners) Binding(ctx context.Context, sessionID string) (string, error) {
 	manager, err := o.manager()
 	if err != nil {
@@ -246,7 +263,7 @@ type monitorTerminalWatcher struct {
 
 func (w *monitorTerminalWatcher) WatchTerminal(
 	ctx context.Context,
-	spec monitorpkg.Spec,
+	spec *monitorpkg.Spec,
 ) (monitorpkg.Watch, error) {
 	manager := w.terminals()
 	if manager == nil {
@@ -256,6 +273,12 @@ func (w *monitorTerminalWatcher) WatchTerminal(
 	if err != nil {
 		return nil, err
 	}
+	info := handle.Info()
+	command := info.Shell
+	if source, ok := handle.(interface{ MonitorCommand() string }); ok {
+		command = source.MonitorCommand()
+	}
+	spec.SetTerminalContext(command, info.Cwd)
 	condition := terminalpkg.WaitCondition{
 		Until: spec.Until, Pattern: spec.Pattern, TimeoutMs: int(spec.Timeout.Milliseconds()),
 	}
@@ -271,7 +294,7 @@ func (w *monitorTerminalWatcher) WatchTerminal(
 	}, nil
 }
 
-func newSessionMonitorService(
+func (d *Daemon) newSessionMonitorService(
 	ctx context.Context, state *bootState, options ...monitorpkg.Option,
 ) (*monitorpkg.Service, error) {
 	state.sessionWatchGate = make(chan struct{})
@@ -280,6 +303,7 @@ func newSessionMonitorService(
 		logger = slog.Default()
 	}
 	waker := &monitorSessionWaker{
+		draining:        d.IsDraining,
 		workspaceAccess: func() workspaceaccess.Policy { return state.accessPolicy },
 		approvalGrants: func() toolspkg.ApprovalGrantStore {
 			return state.deps.ApprovalGrants

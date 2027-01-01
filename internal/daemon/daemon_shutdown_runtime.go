@@ -11,6 +11,11 @@ import (
 // exit when its session stops. The session manager refuses new starts once shutdown begins.
 func (d *Daemon) shutdownRuntimeWorkers(ctx context.Context, targets *shutdownTargets, errs *[]error) {
 	d.shutdownPrelude(ctx, targets, errs)
+	if targets.sessionMonitors != nil {
+		captureCtx, cancel := context.WithTimeout(ctx, shutdownPreludeWait(ctx))
+		appendWrappedError(errs, "daemon: capture monitor owners", targets.sessionMonitors.CaptureOwners(captureCtx))
+		cancel()
+	}
 	// The workers budget starts after the prelude, so neither side begins on a context it spent.
 	workersCtx, cancel := context.WithTimeout(ctx, shutdownWorkersBudget)
 	defer cancel()

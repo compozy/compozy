@@ -30,6 +30,6 @@ Integrated Browser · S10 · US-016 · IT-016 · UT-035
 10. Emit one console error. Confirm that the watch wakes its owner once.
 11. Set a new `console_error` watch. Throw one uncaught timer exception. Confirm one wake and one redacted stack.
 12. Reject a promise. Confirm `source: "rejection"`. Load a missing image. Confirm only one network entry for that request.
-13. Restart the daemon with a watch pending. Confirm the resumed owner receives `browser_unavailable`.
+13. Restart the daemon with a watch pending. Confirm the resumed owner receives `daemon_restarted` once. Reopen the dormant tab.
 
 2026-12-19 · Local scope. TestBrowserMonitors ran. The fixture generated a console error. No managed session received a live wake.

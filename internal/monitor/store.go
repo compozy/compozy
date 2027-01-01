@@ -10,6 +10,8 @@ import (
 // output is never stored. Version orders writes made without holding the
 // service lock, so a stale write can never overwrite a newer one.
 type Record struct {
+	Terminal     TerminalContext
+	AwaitingTurn bool
 	Monitor      Monitor
 	WorkspaceID  string
 	ProfileID    string

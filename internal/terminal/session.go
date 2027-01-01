@@ -18,6 +18,7 @@ type session struct {
 	ctx                context.Context
 	cancel             context.CancelFunc
 	proc               Proc
+	monitorCommand     string
 	filter             outputFilter
 	ring               *Ring
 	vt                 *terminalvt.Actor

@@ -334,6 +334,7 @@ func (m *Service) startExec(
 	}
 	item.captureOutput = true
 	item.runsCommand = true
+	item.monitorCommand = strings.Join(redact.Args(argv), " ")
 	item.activity.command = true
 	item.environmentRelease = release
 	if err := m.registerExec(ctx, item, spec, delivery); err != nil {

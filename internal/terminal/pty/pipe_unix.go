@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"syscall"
+	"time"
 
 	"github.com/compozy/compozy/internal/procutil"
 )
@@ -47,11 +48,11 @@ func forcePipeCommand(command *exec.Cmd) error {
 	return errors.Join(termErr, killErr)
 }
 
-func escalatePipeCommand(command *exec.Cmd, beforeForce func()) error {
+func escalatePipeCommand(command *exec.Cmd, wait time.Duration, beforeForce func()) error {
 	if command == nil || command.Process == nil {
 		return nil
 	}
-	if err := procutil.WaitForCommandProcessGroupExit(command, processGroupGrace); err == nil {
+	if err := procutil.WaitForCommandProcessGroupExit(command, wait); err == nil {
 		return nil
 	}
 	if beforeForce != nil {

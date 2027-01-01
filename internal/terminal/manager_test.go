@@ -3106,6 +3106,24 @@ func TestManagerRetentionAndReaper(t *testing.T) {
 func TestManagerProfileAndShutdownLifecycle(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should close all terminals in parallel within the shutdown budget", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			manager, starter, _ := newTestManager(t, DefaultSettings())
+			for range 5 {
+				openTestTerminal(t, manager, "workspace-a", "profile-a")
+				proc := starter.latest()
+				proc.mu.Lock()
+				proc.beforeKill = func() { time.Sleep(time.Second) }
+				proc.mu.Unlock()
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			if err := manager.Shutdown(ctx); err != nil {
+				t.Fatal(err)
+			}
+		})
+	})
 	t.Run("Should attempt producer and journal cleanup after a terminal close failure", func(t *testing.T) {
 		t.Parallel()
 		killErr := errors.New("kill failed")

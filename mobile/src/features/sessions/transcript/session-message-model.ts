@@ -21,6 +21,7 @@ const MONITOR_OUTCOME: Readonly<Record<string, Message>> = {
   timeout: m.mobile_transcript_monitor_timeout,
   stalled: m.mobile_transcript_monitor_stalled,
   timer_elapsed: m.mobile_transcript_monitor_timer,
+  daemon_restarted: m.mobile_transcript_monitor_daemon_restarted,
   terminal_unavailable: m.mobile_transcript_monitor_terminal_unavailable,
   pull_request_changed: m.mobile_transcript_monitor_pr_changed,
   pull_request_merged: m.mobile_transcript_monitor_pr_merged,

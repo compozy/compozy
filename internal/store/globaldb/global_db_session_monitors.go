@@ -60,6 +60,9 @@ func (g *SessionMonitorRepo) SaveMonitor(ctx context.Context, record monitor.Rec
 		Reason:             mon.Reason,
 		ExitCode:           exitCode,
 		OwnerBinding:       record.OwnerBinding,
+		TerminalCommand:    record.Terminal.Command,
+		TerminalCwd:        record.Terminal.CWD,
+		AwaitingTurn:       boolInt64(record.AwaitingTurn),
 		OwnerCheckFailedAt: monitorTimestamp(record.OwnerCheckFailedAt),
 		Version:            record.Version,
 		Branch:             mon.Branch,
@@ -227,7 +230,9 @@ func sessionMonitorRecord(row sqlcgen.SessionMonitor) (monitor.Record, error) {
 		return monitor.Record{}, err
 	}
 	return monitor.Record{
-		Monitor: mon, WorkspaceID: row.WorkspaceID, ProfileID: row.ProfileID,
+		Terminal:     monitor.TerminalContext{Command: row.TerminalCommand, CWD: row.TerminalCwd},
+		AwaitingTurn: row.AwaitingTurn != 0,
+		Monitor:      mon, WorkspaceID: row.WorkspaceID, ProfileID: row.ProfileID,
 		Timeout:      time.Duration(row.TimeoutMs) * time.Millisecond,
 		OwnerBinding: row.OwnerBinding, OwnerCheckFailedAt: checkFailed, Version: row.Version,
 		RepoKey: row.RepoKey, Cursor: row.PrCursor,

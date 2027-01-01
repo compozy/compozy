@@ -62,12 +62,13 @@ const (
 
 // Outcome reasons reported to the woken agent.
 const (
-	ReasonExit           = "exit"
-	ReasonMatch          = "match"
-	ReasonTimeout        = "timeout"
-	ReasonStalled        = "stalled"
-	ReasonTimerElapsed   = "timer_elapsed"
-	ReasonTerminalFailed = "terminal_unavailable"
+	ReasonExit            = "exit"
+	ReasonMatch           = "match"
+	ReasonTimeout         = "timeout"
+	ReasonStalled         = "stalled"
+	ReasonTimerElapsed    = "timer_elapsed"
+	ReasonDaemonRestarted = "daemon_restarted"
+	ReasonTerminalFailed  = "terminal_unavailable"
 	// ReasonConditionMet marks a session monitor whose any or all condition held.
 	ReasonConditionMet = "condition_met"
 	// ReasonSessionStopped marks a monitor canceled because its owner was stopped on purpose.
@@ -127,13 +128,15 @@ var (
 	// ErrNotFound reports an unknown monitor id for the session.
 	ErrNotFound = errors.New("monitor: not found")
 	// ErrStopped reports that the service is shutting down.
-	ErrStopped = errors.New("monitor: service stopped")
+	ErrStopped       = errors.New("monitor: service stopped")
+	ErrOwnerStopping = errors.New("monitor: owner is stopping for shutdown")
 	// ErrSessionGone reports a permanent wake refusal: the owning session is stopped or removed.
 	ErrSessionGone = errors.New("monitor: owning session is not active")
 )
 
 // Spec describes one monitor request from an agent session.
 type Spec struct {
+	terminal     TerminalContext
 	ComputerID   string
 	WorkspaceID  string
 	ProfileID    string

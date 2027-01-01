@@ -261,6 +261,31 @@ func toolProcessIDs(t *testing.T, globalDB *GlobalDB) []string {
 // overwrites a newer one, and retention prunes only finished monitors.
 // Owning layer/canonical suite: globaldb daemon-owned wait persistence.
 func TestGlobalDBSessionMonitors(t *testing.T) {
+	t.Run("Should preserve redacted command context and retain a refusal until the next turn", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		ws, id := registerHeartbeatWorkspaceAndSession(t, db, "terminal-restart", "sess-terminal")
+		at := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+		rec := monitor.Record{Version: 1, WorkspaceID: ws, ProfileID: store.DefaultProfileID, AwaitingTurn: true,
+			Terminal: monitor.TerminalContext{Command: "make test", CWD: "/project"},
+			Monitor:  monitor.Monitor{ID: "mon-terminal", SessionID: id, Kind: monitor.KindTerminal, Status: monitor.StatusInterrupted, Reason: "owner_disabled", CreatedAt: at, DeadlineAt: at.Add(time.Minute), FiredAt: at}}
+		for _, keep := range []bool{true, false} {
+			rec.AwaitingTurn = keep
+			if err := db.SaveMonitor(t.Context(), rec); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.PruneFinishedMonitors(t.Context(), at.Add(time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			rows, err := db.LoadMonitors(t.Context())
+			if err != nil || slices.ContainsFunc(rows, func(row monitor.Record) bool {
+				return row.Monitor.ID == rec.Monitor.ID && row.Terminal == rec.Terminal && row.AwaitingTurn == keep
+			}) != keep {
+				t.Fatalf("records=%v error=%v", rows, err)
+			}
+			rec.Version++
+		}
+	})
 	t.Run("Should persist the browser target and HTTP status threshold [IT-016]", func(t *testing.T) {
 		t.Parallel()
 		db := openTestGlobalDB(t)

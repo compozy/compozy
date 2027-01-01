@@ -10,6 +10,35 @@ import (
 
 const processGroupGrace = time.Second
 
+// HangupBatch starts one grace period after the last group receives its signal.
+type HangupBatch struct {
+	signals  sync.WaitGroup
+	deadline func() time.Time
+}
+
+func NewHangupBatch(count int) *HangupBatch {
+	b := &HangupBatch{deadline: sync.OnceValue(func() time.Time { return time.Now().Add(processGroupGrace) })}
+	b.signals.Add(count)
+	return b
+}
+
+func (b *HangupBatch) Member() (func(Proc) error, func()) {
+	sent := sync.OnceFunc(b.signals.Done)
+	return func(proc Proc) error {
+		if p, ok := proc.(interface {
+			hangup(func() time.Duration) error
+		}); ok {
+			return p.hangup(func() time.Duration {
+				sent()
+				b.signals.Wait()
+				return time.Until(b.deadline())
+			})
+		}
+		sent()
+		return proc.Kill(SignalHUP)
+	}, sent
+}
+
 type waitResult struct {
 	exit Exit
 	err  error

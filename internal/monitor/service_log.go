@@ -148,7 +148,7 @@ func (s *Service) logLifecycle(event string, mon Monitor, reason string) {
 func (s *Service) logLifecycleCause(event string, mon Monitor, reason, cause string) {
 	switch reason {
 	case "registered", "requested", "session_stopped", "daemon_shutdown", "admission_retry",
-		ReasonExit, ReasonMatch, ReasonTimeout, ReasonStalled, ReasonTimerElapsed, ReasonTerminalFailed,
+		ReasonExit, ReasonMatch, ReasonTimeout, ReasonStalled, ReasonTimerElapsed, ReasonTerminalFailed, ReasonDaemonRestarted,
 		ReasonPullRequestChanged, ReasonPullRequestMerged, ReasonPullRequestClosed, ReasonForgeUnavailable,
 		ReasonFireCapReached, ReasonConditionMet, "sweep_only":
 	default:

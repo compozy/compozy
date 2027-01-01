@@ -816,6 +816,42 @@ func TestPipeRunnerContract(t *testing.T) {
 		}
 	})
 
+	t.Run("Should escalate stubborn pipe and PTY groups in one grace period", func(t *testing.T) {
+		t.Parallel()
+		var procs []Proc
+		for _, mode := range []Mode{ModePipe, ModePTY, ModePipe, ModePTY} {
+			proc := startTestProc(t, ProcSpec{Argv: []string{"sh", "-c", `trap "" HUP TERM; echo ready; sleep 300 & wait`}, Mode: mode, Cols: 80, Rows: 24})
+			t.Cleanup(func() { stopTestProc(t, proc) })
+			if _, err := readUntilContaining(bufio.NewReader(proc.Reader()), "ready"); err != nil {
+				t.Fatal(err)
+			}
+			procs = append(procs, proc)
+		}
+		batch := NewHangupBatch(len(procs))
+		results := make(chan error, len(procs))
+		started := time.Now()
+		for _, proc := range procs {
+			go func() {
+				kill, finish := batch.Member()
+				defer finish()
+				results <- kill(proc)
+			}()
+		}
+		for range procs {
+			if err := <-results; err != nil {
+				t.Error(err)
+			}
+		}
+		if elapsed := time.Since(started); elapsed > 3*time.Second {
+			t.Fatalf("shutdown took %s", elapsed)
+		}
+		for _, proc := range procs {
+			exit, err := proc.Wait(t.Context())
+			if err != nil || exit.Signal == nil || *exit.Signal != string(SignalKILL) {
+				t.Fatalf("exit=%v error=%v", exit, err)
+			}
+		}
+	})
 	t.Run("Should escalate an ignored pipe HUP to a process-group kill [UT-007]", func(t *testing.T) {
 		t.Parallel()
 		proc := startTestProc(t, ProcSpec{

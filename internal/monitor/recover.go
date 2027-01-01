@@ -36,7 +36,7 @@ type OwnerScheduler interface {
 // Recover restores durable monitors after a daemon restart. It never reruns a
 // command: a timer resumes on its original deadline, a monitor that had already
 // fired is re-delivered under its stable message id, and a terminal that no
-// longer exists fires terminal_unavailable. A monitor whose owner was stopped on
+// longer exists fires daemon_restarted. A monitor whose owner was stopped on
 // purpose is canceled; one whose owner cannot be resumed is recorded as
 // interrupted, visibly, without a wake.
 func (s *Service) Recover(ctx context.Context) error {
@@ -54,6 +54,9 @@ func (s *Service) Recover(ctx context.Context) error {
 		item, cursorErr := s.entryFromRecord(record)
 		if !item.occupies() {
 			if s.restoreHistory(item) {
+				if record.AwaitingTurn {
+					s.reportInterruption(ctx, record.Monitor)
+				}
 				restored[item.state.SessionID] = struct{}{}
 			}
 			continue
@@ -92,6 +95,7 @@ func (s *Service) entryFromRecord(record Record) (*entry, error) {
 		TargetScopes: mon.TargetScopes,
 	})
 	item := &entry{
+		terminal: record.Terminal, awaitingTurn: record.AwaitingTurn,
 		state: mon, terminalKey: key, timeout: record.Timeout, workspaceID: record.WorkspaceID,
 		sessionKey: sessionKey(Spec{
 			ComputerID:   mon.ComputerID,
@@ -116,7 +120,7 @@ func (s *Service) entryFromRecord(record Record) (*entry, error) {
 // restoreHistory keeps interrupted and delivered outcomes inspectable until retention ends and
 // reports whether the entry was restored.
 func (s *Service) restoreHistory(item *entry) bool {
-	if item.state.Status == StatusCanceled || s.now().Sub(item.state.FiredAt) > finishedRetention {
+	if item.state.Status == StatusCanceled || (!item.awaitingTurn && s.now().Sub(item.state.FiredAt) > finishedRetention) {
 		return false
 	}
 	s.mu.Lock()
@@ -276,6 +280,7 @@ func (s *Service) closeRecovered(item *entry, status Status, reason string) {
 			delete(s.sessions[item.state.SessionID], item.state.ID)
 		}
 	}
+	item.awaitingTurn = status == StatusInterrupted
 	item.state.Status = status
 	item.state.Reason = reason
 	item.state.FiredAt = s.now()
@@ -286,6 +291,9 @@ func (s *Service) closeRecovered(item *entry, status Status, reason string) {
 	}
 	s.mu.Unlock()
 	s.writeDecision(item, record, saveRetries)
+	if record.AwaitingTurn {
+		s.reportInterruption(s.ctx, record.Monitor)
+	}
 }
 
 func (s *Service) rearm(item *entry) {
@@ -343,7 +351,7 @@ func (s *Service) awaitConfirmed(ctx context.Context, item *entry) bool {
 
 func (s *Service) runRecovered(ctx context.Context, mon Monitor, item *entry) {
 	if mon.Kind == KindPullRequest {
-		s.runPullRequest(ctx, item)
+		s.runPullRequest(ctx, item, true)
 		return
 	}
 	if mon.Status == StatusDelivering {
@@ -357,12 +365,12 @@ func (s *Service) runRecovered(ctx context.Context, mon Monitor, item *entry) {
 			closeReason = s.browserCloseReason(ctx, item, mon)
 		}
 		s.deliver(ctx, item, Notification{
-			Monitor: mon,
+			Monitor: mon, Terminal: item.terminal,
 			Outcome: Outcome{
 				CloseReason: closeReason,
 				Reason:      mon.Reason,
 				ExitCode:    mon.ExitCode,
-				OutputLost:  mon.Kind == KindTerminal,
+				OutputLost:  mon.Kind == KindTerminal && mon.Reason != ReasonDaemonRestarted,
 				Targets:     mon.Targets,
 			},
 		})
@@ -391,7 +399,7 @@ func (s *Service) runRecovered(ctx context.Context, mon Monitor, item *entry) {
 	var watch Watch
 	switch mon.Kind {
 	case KindBrowser:
-		watch = func(context.Context) (Outcome, error) { return Outcome{Reason: ReasonBrowserUnavailable}, nil }
+		watch = func(context.Context) (Outcome, error) { return Outcome{Reason: ReasonDaemonRestarted}, nil }
 	case KindTimer:
 		spec.Delay = remaining
 	case KindSession:
@@ -430,12 +438,12 @@ func (s *Service) recoveredSessionWatch(spec Spec) Watch {
 }
 
 // recoveredWatch re-attaches to a terminal that still exists; a missing terminal
-// reports unavailable instead of rerunning anything.
+// reports the restart instead of rerunning anything.
 func (s *Service) recoveredWatch(ctx context.Context, spec Spec) Watch {
 	if s.terminals != nil {
-		if watch, err := s.terminals.WatchTerminal(ctx, spec); err == nil {
+		if watch, err := s.terminals.WatchTerminal(ctx, &spec); err == nil {
 			return watch
 		}
 	}
-	return func(context.Context) (Outcome, error) { return Outcome{Reason: ReasonTerminalFailed}, nil }
+	return func(context.Context) (Outcome, error) { return Outcome{Reason: ReasonDaemonRestarted}, nil }
 }

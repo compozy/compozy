@@ -54,6 +54,9 @@ func TestGlobalDBSessionMonitorKindMigration(t *testing.T) {
 		if mon.Kind != monitor.KindTerminal || mon.TerminalID != "term-1" || mon.ExitCode == nil || *mon.ExitCode != 3 {
 			t.Fatalf("migrated monitor = %+v", records[0])
 		}
+		if records[0].Terminal != (monitor.TerminalContext{}) || records[0].AwaitingTurn {
+			t.Fatalf("unexpected monitor recovery data: %+v", records[0])
+		}
 		if records[0].OwnerBinding != "binding" || records[0].Version != 4 || mon.FireCount != 0 || mon.Branch != "" {
 			t.Fatalf("migrated monitor = %+v", records[0])
 		}

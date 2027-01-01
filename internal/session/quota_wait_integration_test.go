@@ -1879,7 +1879,7 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 			active, ok := restarted.Get(sess.ID)
 			return len(sentPrompts()) == 3 && ok && !active.IsPrompting()
 		})
-		if message := sentPrompts()[2].Message; !strings.Contains(message, restartContinueMessage) {
+		if message := sentPrompts()[2].Message; !strings.Contains(message, restartContinueMessage) || !strings.Contains(message, "background processes") || !strings.Contains(message, "provider-side state") {
 			t.Fatalf("continuation prompt = %q, want the restart continuation", message)
 		}
 		if resumed, err := restarted.ResumeInterruptedSession(ctx, sess.ID); err != nil || resumed {

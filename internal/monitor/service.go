@@ -17,7 +17,7 @@ type Watch func(ctx context.Context) (Outcome, error)
 
 // TerminalWatcher resolves a terminal at creation time and returns the blocking watch.
 type TerminalWatcher interface {
-	WatchTerminal(ctx context.Context, spec Spec) (Watch, error)
+	WatchTerminal(ctx context.Context, spec *Spec) (Watch, error)
 }
 
 // Waker admits one fired monitor to its owning session. It returns as soon as
@@ -83,14 +83,16 @@ type entry struct {
 	state       Monitor
 	terminalKey string
 	// sessionKey identifies a session monitor's condition; empty for other kinds.
-	sessionKey  string
-	timeout     time.Duration
-	cancel      context.CancelFunc
-	workspaceID string
-	profileID   string
-	binding     string
-	pullRequest *pullRequestWatch
-	version     int64
+	sessionKey   string
+	timeout      time.Duration
+	cancel       context.CancelFunc
+	workspaceID  string
+	profileID    string
+	binding      string
+	terminal     TerminalContext
+	awaitingTurn bool
+	pullRequest  *pullRequestWatch
+	version      int64
 	// decided is the version of the latest terminal decision (cancel, fired, undelivered) and saved is
 	// the highest version known durable; the decision is unconfirmed while saved < decided.
 	decided, saved int64
@@ -205,6 +207,7 @@ func (s *Service) Create(ctx context.Context, spec Spec) (Monitor, error) {
 		workspaceID: normalized.WorkspaceID,
 		profileID:   normalized.ProfileID,
 		binding:     binding,
+		terminal:    normalized.terminal,
 	}
 
 	s.mu.Lock()
@@ -264,7 +267,7 @@ func (s *Service) prepareWatch(ctx context.Context, normalized *Spec) (Watch, er
 		if s.terminals == nil {
 			return nil, errors.New("monitor: terminal service is unavailable")
 		}
-		return s.terminals.WatchTerminal(ctx, spec)
+		return s.terminals.WatchTerminal(ctx, normalized)
 	default:
 		return nil, nil
 	}
@@ -461,7 +464,7 @@ func (s *Service) pruneSessionLocked(sessionID string, now time.Time) {
 	bucket := s.sessions[sessionID]
 	finished := make([]Monitor, 0)
 	for id, item := range bucket {
-		if item.occupies() {
+		if item.occupies() || item.awaitingTurn {
 			continue
 		}
 		if now.Sub(item.state.FiredAt) > finishedRetention {
