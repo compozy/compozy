@@ -10,7 +10,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/redact"
 	terminalpty "github.com/compozy/compozy/internal/terminal/pty"
 )
@@ -322,28 +321,11 @@ func (m *Service) startExec(
 			m.failRecord(ctx, record)
 		}
 	}()
-	delivery, err := m.prepareCredentials(ctx, request, id, &spec)
+	proc, delivery, err := m.startExecProcess(ctx, &request, &info, &spec)
 	if err != nil {
 		return nil, err
 	}
-	if delivery != nil && delivery.request.Err() != nil {
-		delivery.finish(ctx, m, "terminal_start_canceled")
-		delivery.filter.close()
-		return nil, delivery.request.Err()
-	}
-	markTerminalRun(&spec, id, info.Run)
-	proc, err := m.startTerminalProcess(ctx, request.Actor, spec)
-	if err != nil {
-		if delivery != nil {
-			delivery.startFailure(ctx, m, err)
-		}
-		return nil, fmt.Errorf("terminal: start exec %q: %w", argv[0], err)
-	}
 	startedProc = proc
-	if delivery != nil {
-		delivery.receipt.Outcome = credential.Delivered
-		request.Cwd = spec.Cwd
-	}
 	info.Cwd = spec.Cwd
 	profileName := m.eventProfileName(ctx, request.Actor.ProfileID)
 	item := newSession(ctx, m, proc, info, request.Actor, settings, spec.MarkerNonce, profileName, 80, 24, true)

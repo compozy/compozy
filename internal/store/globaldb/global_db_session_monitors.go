@@ -245,12 +245,6 @@ func sessionMonitorRecord(row *sqlcgen.SessionMonitor) (monitor.Record, error) {
 		FireCount:    int(row.FireCount),
 		LastFiredAt:  lastFired,
 	}
-	if mon.Kind == monitor.KindTerminal {
-		if row.TerminalRun < 1 || row.TerminalRun > 65535 {
-			return monitor.Record{}, fmt.Errorf("store: invalid terminal run for monitor %s", row.ID)
-		}
-		mon.Run = uint16(row.TerminalRun)
-	}
 	if err := decodeMonitorTargets(row, &mon); err != nil {
 		return monitor.Record{}, err
 	}
@@ -313,7 +307,14 @@ func encodeMonitorTargets(mon monitor.Monitor) (targetSessionIDs, states, target
 }
 
 func decodeMonitorTargets(row *sqlcgen.SessionMonitor, mon *monitor.Monitor) error {
-	if mon.Kind == monitor.KindTerminal && mon.ComputerID != "" {
+	if mon.Kind == monitor.KindTerminal {
+		if row.TerminalRun < 1 || row.TerminalRun > 65535 {
+			return fmt.Errorf("store: invalid terminal run for monitor %s", row.ID)
+		}
+		mon.Run = uint16(row.TerminalRun)
+		if mon.ComputerID == "" {
+			return nil
+		}
 		if err := decodeTargetScopes([]byte(row.TargetScopes), mon); err != nil {
 			return fmt.Errorf("store: parse terminal monitor %s target_scopes: %w", row.ID, err)
 		}
