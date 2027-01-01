@@ -147,22 +147,23 @@ func (m *Manager) restartWaitingSessions(ctx context.Context, infos []*Info) map
 			waiting[parent] = true
 		}
 	}
-	for _, id := range m.waitingSubagentParents(ctx, parents) {
-		waiting[id] = true
-	}
+	m.markWaitingSubagentParents(ctx, parents, waiting)
 	return waiting
 }
 
-func (m *Manager) waitingSubagentParents(ctx context.Context, parents []string) []string {
+func (m *Manager) markWaitingSubagentParents(ctx context.Context, parents []string, waiting map[string]bool) {
 	service, ok := m.subagentService().(*subagentService)
 	if !ok || len(parents) == 0 {
-		return nil
+		return
 	}
 	ids, err := service.store.ListWaitingSubagentParents(ctx, parents)
 	if err != nil {
 		m.logger.WarnContext(ctx, "session: cannot identify parents waiting for subagents", "error", err)
+		return
 	}
-	return ids
+	for _, id := range ids {
+		waiting[id] = true
+	}
 }
 
 func (m *Manager) restartWaitingChild(ctx context.Context, info *Info) (child, creator bool, err error) {
