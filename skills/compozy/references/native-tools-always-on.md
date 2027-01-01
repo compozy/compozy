@@ -254,6 +254,13 @@ Match `call_seq` to the same tool and `matched_read_ids`. Never infer absence fr
 For provider rejection, inspect the instance's `triage_remediation`.
 Set rules with `compozy__automation_jobs_create` or `compozy__automation_jobs_update`. Send an empty array to remove them.
 
+Without `required_reads`, each check audits all allowed gateway reads.
+Only a later successful call to the same tool with the same final input clears a failure.
+For `observed: true`, match `unsatisfied_reads[].call_seq` to `tool_calls[].seq`. The `read_id` identifies the tool.
+`call_incomplete` indicates a timeout, cancellation, open call or unknown outcome. Inspect `error_code` for the cause.
+A check can retain proposals with `read_status: "incomplete_read"`.
+Inspect the occurrence even if a repeated failure has no new report.
+
 - `compozy__agent_instance_get` returns `sources` by default. Each has `id`, `kind` or `script`,
   `status` (`pending_first_poll`, `ok`, `failing`, `unavailable`, `disabled`, `unapproved`),
   `failure_streak`, optional `error`, `next_poll_at` and `awaiting_approval`.

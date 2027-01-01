@@ -30163,6 +30163,9 @@ export interface components {
       state: string;
     };
     UnsatisfiedRead: {
+      /** Format: int64 */
+      call_seq?: number;
+      observed?: boolean;
       read_id: string;
       reason: string;
     };
