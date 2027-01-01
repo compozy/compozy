@@ -84,6 +84,9 @@ func (m *Manager) appendRestartEvent(
 	checkpoint store.SessionRestartCheckpoint,
 	text string,
 ) error {
+	if eventType == restartInterruptedEvent && checkpoint.InterruptedAt.IsZero() {
+		checkpoint.InterruptedAt = m.now().UTC()
+	}
 	id := restartEventID(checkpoint.TurnID, eventType)
 	if eventType == restartAttemptEvent {
 		var err error
@@ -93,6 +96,9 @@ func (m *Manager) appendRestartEvent(
 		}
 	} else {
 		exists, err := m.restartEventExists(ctx, meta.ID, checkpoint.TurnID, eventType)
+		if err == nil && exists && eventType == restartInterruptedEvent {
+			return m.projectRestartEvent(ctx, meta, eventType, checkpoint)
+		}
 		if err != nil || exists {
 			return err
 		}
@@ -113,6 +119,9 @@ func (m *Manager) appendRestartEvent(
 	})
 	if err != nil {
 		return fmt.Errorf("session: persist restart checkpoint: %w", err)
+	}
+	if err := m.projectRestartEvent(ctx, meta, eventType, checkpoint); err != nil {
+		return err
 	}
 	if inserted {
 		if eventType == restartSkippedEvent && checkpoint.Reason == restartSupersededReason {

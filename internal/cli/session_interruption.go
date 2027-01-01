@@ -27,14 +27,17 @@ func newSessionContinueInterruptedCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			if info.Restart == nil || info.Restart.InterruptionID == "" {
-				return errors.New("This session has no interrupted work.")
+				return errors.New(humanLabel("This session has no interrupted work."))
 			}
 			result, err := client.ContinueInterruptedSession(cmd.Context(), info.ID, info.Restart.InterruptionID)
 			if err != nil {
+				if localizedCommand(cmd) && humanLabel(err.Error()) != err.Error() {
+					return errors.New(humanLabel(err.Error()))
+				}
 				return err
 			}
 			return writeCommandOutput(cmd, outputBundle{jsonValue: result, human: func() (string, error) {
-				return fmt.Sprintf("Continuing session %s.", result.SessionID), nil
+				return fmt.Sprintf(humanLabel("Continuing session %s."), result.SessionID), nil
 			}})
 		},
 	}

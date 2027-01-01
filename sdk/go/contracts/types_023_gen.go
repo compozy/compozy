@@ -93,6 +93,7 @@ type SessionChangePending struct {
 
 // SessionChangedNotification is the latest committed snapshot for an annotated session.
 type SessionChangedNotification struct {
+	Restart           *RestartStatus           `json:"restart,omitempty"`
 	SessionID         string                   `json:"session_id"`
 	WorkspaceID       string                   `json:"workspace_id,omitempty"`
 	Revision          int64                    `json:"revision"`

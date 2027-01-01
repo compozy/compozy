@@ -47,10 +47,19 @@ func (m *Manager) QualifyRestartContinuation(ctx context.Context, id string) (bo
 func (m *Manager) restartSkipReason(
 	ctx context.Context, meta *store.SessionMeta, checkpoint store.SessionRestartCheckpoint,
 ) (string, error) {
-	if checkpoint.Reason != "" {
+	return m.restartClaimReason(ctx, meta, checkpoint, "boot")
+}
+
+func (m *Manager) restartClaimReason(
+	ctx context.Context,
+	meta *store.SessionMeta,
+	checkpoint store.SessionRestartCheckpoint,
+	actor string,
+) (string, error) {
+	if checkpoint.Reason != "" && !restartOverride(actor, checkpoint.Reason) {
 		return checkpoint.Reason, nil
 	}
-	if !checkpoint.InterruptedAt.IsZero() && m.restartBoot.at.Sub(checkpoint.InterruptedAt) >= 24*time.Hour {
+	if restartTooOld(m.restartBoot.at, checkpoint.InterruptedAt) && !restartOverride(actor, "interruption_too_old") {
 		return "interruption_expired", nil
 	}
 	if restartFailureRequiresOperator(meta.Failure) {
@@ -67,7 +76,7 @@ func (m *Manager) restartSkipReason(
 		return "workspace_unavailable", nil
 	}
 	cfg := workspace.Config.Session.Restart
-	if !cfg.AutoContinue {
+	if !cfg.AutoContinue && !restartOverride(actor, restartDisabledReason) {
 		return restartDisabledReason, nil
 	}
 	if err := m.requireSessionUnarchived(ctx, meta.WorkspaceID, meta.ID); err != nil {
@@ -76,7 +85,12 @@ func (m *Manager) restartSkipReason(
 	if reason, err := m.restartRuntimeSkipReason(ctx, meta, checkpoint, &workspace); err != nil || reason != "" {
 		return reason, err
 	}
-	if reason, err := m.restartLimitReason(ctx, meta, cfg); err != nil || reason != "" {
+	if reason, err := m.restartLimitReason(
+		ctx,
+		meta,
+		cfg,
+	); err != nil ||
+		reason != "" && !restartOverride(actor, reason) {
 		return reason, err
 	}
 	return m.restartSpawnSkipReason(ctx, meta)
@@ -173,6 +187,9 @@ func (m *Manager) restartRuntimeSkipReason(
 		root = workspace.RootDir
 	}
 	cwd, err := resumeSessionCWD(meta, root)
+	if err != nil && worktree == "" {
+		return "directory_missing", nil
+	}
 	if err != nil || cwd != checkpoint.CWD {
 		return "worktree_changed", nil
 	}
@@ -230,4 +247,8 @@ func sameRestartBinding(checkpoint store.SessionRestartCheckpoint, meta *store.S
 	return strings.TrimSpace(left.Provider) == strings.TrimSpace(right.Provider) &&
 		left.CommandFingerprint == right.CommandFingerprint && left.AuthMode == right.AuthMode &&
 		left.HomePolicy == right.HomePolicy
+}
+
+func restartTooOld(boot, interrupted time.Time) bool {
+	return !interrupted.IsZero() && boot.Sub(interrupted) >= 24*time.Hour
 }

@@ -118,11 +118,20 @@ func monitorTargetState(info *session.Info) (state string, turnFailed bool) {
 	if session.TurnFailedAttention(info, badge) {
 		return monitorpkg.TargetStateFailed, true
 	}
-	if info.State != session.StateStopped || badge == session.BadgeFailed {
-		return string(badge), false
+	if info.RestartPending() && badge == session.BadgeIdle {
+		return string(session.BadgeWaiting), false
 	}
-	if info.StopReason == store.StopShutdown {
+	if info.Restart != nil && info.Restart.State == session.RestartStateInterrupted && badge != session.BadgeFailed &&
+		badge != session.BadgeWaitingForInput {
 		return monitorpkg.TargetStateInterrupted, false
+	}
+	if info.State == session.StateStopped && badge != session.BadgeFailed && info.Restart == nil &&
+		badge != session.BadgeIdle &&
+		badge != session.BadgeDone {
+		return monitorpkg.TargetStateStopped, false
+	}
+	if info.State != session.StateStopped || badge != session.BadgeStopped {
+		return string(badge), false
 	}
 	return monitorpkg.TargetStateStopped, false
 }

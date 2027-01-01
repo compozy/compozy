@@ -5242,6 +5242,17 @@ export interface SessionAttentionChangedPayload {
 
 export type SessionAttentionObservationPatch = Record<string, never>;
 
+export type RestartState = string;
+
+export interface RestartStatus {
+  state: RestartState;
+  reason?: string;
+  interruption_id?: string;
+  restart_id?: string;
+  turn_id?: string;
+  can_continue: boolean;
+}
+
 export interface SessionAnnotationPayload {
   namespace: string;
   key: string;
@@ -5342,6 +5353,7 @@ export interface SessionChangePending {
 }
 
 export interface SessionChangedNotification {
+  restart?: RestartStatus;
   session_id: string;
   workspace_id?: string;
   revision: number;
@@ -5945,17 +5957,6 @@ export interface SessionSoulRefreshParams {
 export interface SessionSoulRefreshRequest {
   expected_digest: string;
   idempotency_key?: string;
-}
-
-export type RestartState = string;
-
-export interface RestartStatus {
-  state: RestartState;
-  reason?: string;
-  interruption_id?: string;
-  restart_id?: string;
-  turn_id?: string;
-  can_continue: boolean;
 }
 
 export type StopReason =

@@ -84,6 +84,7 @@ func InfoFromCatalog(info *store.SessionInfo) *Info {
 		CreatedAt:                info.CreatedAt,
 		UpdatedAt:                info.UpdatedAt,
 	}
+	result.Restart = restartProjection(result, info.Interruption)
 	result.BoardColumn = catalogInstanceColumn(result)
 	return result
 }

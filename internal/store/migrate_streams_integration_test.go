@@ -1236,3 +1236,74 @@ func normalizeSchemaSQL(statement string) string {
 	normalized = strings.ReplaceAll(normalized, "( ", "(")
 	return strings.ReplaceAll(normalized, " )", ")")
 }
+
+// IT-005. A migration preserves the original stop and records only the work that needs inspection.
+func TestRestartInterruptionUpgrade(t *testing.T) {
+	t.Parallel()
+	ctx := migrationTestContext(t)
+	stream := globaldb.MigrationStream()
+	path := filepath.Join(t.TempDir(), "interruption.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := store.Apply(ctx, db, migrationPrefixStream(t, stream, 293)); err != nil {
+		t.Fatal(err)
+	}
+	const date = "2026-12-01T00:00:00Z"
+	if _, err := db.ExecContext(
+		ctx,
+		"INSERT INTO workspaces(id,root_dir,add_dirs,name,created_at,updated_at) VALUES ('ws-restart',?,'[]','restart',?,?)",
+		t.TempDir(),
+		date,
+		date,
+	); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		id, stop, actor string
+		archived        any
+	}{{"restart", "shutdown", "daemon", nil}, {"daemon", "user_canceled", "daemon", nil}, {"person", "user_canceled", "human", nil}, {"archive", "shutdown", "daemon", date}} {
+		if _, err := db.ExecContext(
+			ctx,
+			`INSERT INTO sessions(id,profile_id,agent_name,workspace_id,state,session_type,stop_reason,stop_actor,stop_detail,archived_at,created_at,updated_at)
+ VALUES (?,?,'coder','ws-restart','stopped','user',?,?,'daemon stopped by user',?,?,?)`,
+			tc.id,
+			store.DefaultProfileID,
+			tc.stop,
+			tc.actor,
+			tc.archived,
+			date,
+			date,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.Apply(ctx, db, stream); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(
+		ctx,
+		"UPDATE session_interruptions SET state='held',turn_id='turn-1' WHERE session_id='restart'",
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err = sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Apply(ctx, db, stream); err != nil {
+		t.Fatal(err)
+	}
+	var total, unchecked, held int
+	if err := db.QueryRowContext(ctx, `SELECT count(*),sum(state='unchecked' AND session_id='daemon'),sum(state='held' AND session_id='restart') FROM session_interruptions`).
+		Scan(&total, &unchecked, &held); err != nil || total != 2 ||
+		unchecked != 1 ||
+		held != 1 {
+		t.Fatalf("upgrade total=%d unchecked=%d held=%d error=%v", total, unchecked, held, err)
+	}
+}

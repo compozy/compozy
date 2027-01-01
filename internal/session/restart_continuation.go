@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -354,6 +355,24 @@ func (m *Manager) resumeRestartCheckpoint(
 	if reason != "" {
 		return false, m.skipRestartContinuation(ctx, meta, checkpoint, reason)
 	}
+	if err := m.projectRestartEvent(ctx, meta, restartInterruptedEvent, checkpoint); err != nil {
+		return false, err
+	}
+	return m.startRestartClaim(
+		ctx,
+		meta,
+		checkpoint,
+		InterruptionClaim{SessionID: id, InterruptionID: interruptionID(id, checkpoint.TurnID), Actor: "boot"},
+	)
+}
+
+func (m *Manager) startRestartClaim(
+	ctx context.Context,
+	meta *store.SessionMeta,
+	checkpoint store.SessionRestartCheckpoint,
+	claim InterruptionClaim,
+) (bool, error) {
+	id := meta.ID
 	if err := m.appendRestartEvent(ctx, meta, restartAttemptEvent, checkpoint, ""); err != nil {
 		return false, err
 	}
@@ -368,9 +387,9 @@ func (m *Manager) resumeRestartCheckpoint(
 		return false, errors.Join(m.StopWithCause(ctx, id, CauseShutdown, "Restart continuation needs review."),
 			digestErr, m.skipRestartContinuation(ctx, &current, checkpoint, "binding_changed_during_resume"))
 	}
-	result, err := m.admitRestartContinuation(ctx, active, checkpoint)
+	result, err := m.admitRestartContinuation(ctx, active, checkpoint, claim)
 	if err != nil {
-		if m.daemonShuttingDown() {
+		if m.daemonShuttingDown() || errors.Is(err, store.ErrStaleInterruption) {
 			return false, err
 		}
 		if errors.Is(err, ErrPromptInProgress) {
@@ -415,37 +434,23 @@ func (m *Manager) skipRestartContinuation(
 }
 
 func (m *Manager) admitRestartContinuation(
-	ctx context.Context, active *Session, checkpoint store.SessionRestartCheckpoint,
+	ctx context.Context, active *Session, checkpoint store.SessionRestartCheckpoint, claim InterruptionClaim,
 ) (SendPromptResult, error) {
 	if result, owned, err := m.resumeAutomationAct(ctx, active.ID, checkpoint.TurnID); owned || err != nil {
 		return result, err
 	}
-	identity := "restart:" + checkpoint.TurnID
+	identity := "interruption:" + claim.InterruptionID
 	opts := SyntheticPromptOpts{
 		Message: restartContinueMessage, TurnID: "turn-" + restartEventID(checkpoint.TurnID, "continue"),
 		Metadata: acp.PromptSyntheticMeta{Kind: restartContinuationKind, Reason: daemonRestartedReason,
 			WakeEventID: restartEventID(checkpoint.TurnID, restartInterruptedEvent)},
 	}
+	if claim.Message != "" {
+		opts.Message = claim.Message
+	}
 	req, err := m.parseSyntheticPromptRequest(ctx, active.ID, opts)
 	if err != nil {
 		return SendPromptResult{}, err
-	}
-	instanceLineage, err := m.queueInstancePrompt(ctx, req)
-	if err != nil {
-		return SendPromptResult{}, err
-	}
-	if instanceLineage {
-		// An instance lineage never dispatches non-human work directly: the durable selector applies its
-		// paused hold and unattended accounting. The stable message id keeps a retried recovery on one row.
-		opts.MessageID, opts.Priority = identity, 1
-		entry, err := m.EnqueueSyntheticWake(ctx, active.ID, opts)
-		if err != nil {
-			return SendPromptResult{}, err
-		}
-		return SendPromptResult{
-			Status: store.SessionPromptResultStatusQueued, Mode: BusyInputModeQueue,
-			Delivery: store.SessionInputDeliveryAfterTurn, MessageID: entry.MessageID, QueueEntryID: entry.ID,
-		}, nil
 	}
 	req.messageID, req.idempotencyKey = identity, identity
 	meta := active.Meta()
@@ -460,5 +465,19 @@ func (m *Manager) admitRestartContinuation(
 	}
 	unlock := m.lockPromptAdmission(meta.WorkspaceID, active.ID, identity)
 	defer unlock()
-	return m.submitAdmittedDirectPrompt(ctx, active, req, BusyInputModeQueue, admission)
+	metadata, err := json.Marshal(req.meta.Synthetic)
+	if err != nil {
+		return SendPromptResult{}, err
+	}
+	admission.Interruption = &store.InterruptionAdmission{
+		ID:       claim.InterruptionID,
+		Actor:    claim.Actor,
+		Question: claim.Question,
+		Prompt: &store.SessionInputSyntheticPrompt{
+			RunID:    req.runID,
+			Metadata: metadata,
+			Delivery: string(req.delivery),
+		},
+	}
+	return m.enqueueAdmittedBusyPrompt(ctx, active, false, admission)
 }

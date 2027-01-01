@@ -167,6 +167,9 @@ func (m *Manager) Status(ctx context.Context, id string) (*Info, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := m.refreshContinueEligibility(ctx, info); err != nil {
+		return nil, err
+	}
 	m.decorateMCPAuthority(m.MCPAuthorityReadContext(ctx), info)
 	return info, nil
 }
@@ -225,6 +228,9 @@ func (m *Manager) storedStatus(ctx context.Context, id string, includeInstance b
 
 	if session, ok := m.Get(target); ok {
 		info := normalizeExpiredSessionAttach(m.sessionInfoForRead(session), m.now())
+		if err := m.readRestartProjection(ctx, info); err != nil {
+			return nil, err
+		}
 		if !includeInstance {
 			info.InstanceID = ""
 			return info, nil
@@ -245,6 +251,9 @@ func (m *Manager) storedStatus(ctx context.Context, id string, includeInstance b
 		}
 	}
 	info := m.sessionInfoFromMeta(ctx, &meta)
+	if err := m.readRestartProjection(ctx, info); err != nil {
+		return nil, err
+	}
 	if err := m.hydrateSessionInfoAttention(ctx, info); err != nil {
 		return nil, err
 	}

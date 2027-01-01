@@ -20,12 +20,20 @@ const sessionCatalogNameExpression = "compozy_unicode_lower(" + sessionCatalogDi
 // Health/supervision are runtime overlays and are applied by the manager before paging.
 func sessionCatalogBadgeSQL(prefix string) string {
 	visible := prefix + "blocker_ack_revision < " + prefix + "blocker_revision AND "
+	daemonStop := prefix + "state = 'stopped' AND (" + prefix + "stop_reason = 'shutdown' OR (" + prefix +
+		"stop_reason = 'user_canceled' AND trim(" + prefix + "stop_actor) = 'daemon' AND trim(" + prefix + "stop_detail) = 'daemon stopped by user'))"
+	interruption := "(SELECT si.state FROM session_interruptions si WHERE si.session_id = sessions.id AND si.state NOT IN ('continued','closed'))"
+	attention := prefix + "archived_at IS NULL AND " + prefix + "parked_at IS NULL AND (" + prefix + "blocker_revision = 0 OR " + prefix + "blocker_ack_revision < " + prefix + "blocker_revision)"
 	return `(CASE
  WHEN ` + visible + prefix + `stop_verification_failed = 1 AND ` + prefix + `state <> 'stopped' THEN 'needs-attention'
  WHEN ` + prefix + `state = 'stopped' AND trim(COALESCE(` + prefix + `failure_kind, ''))
  NOT IN ('', '` + string(store.FailureCanceled) + `') THEN (CASE WHEN ` + prefix + `failure_seen_at IS NULL THEN 'failed'
  WHEN ` + visible + prefix + `pending_credential_count > 0 THEN 'waiting-for-auth'
  WHEN ` + prefix + `later_returned_at IS NOT NULL THEN 'needs-attention' ELSE 'stopped' END)
+ WHEN (` + daemonStop + ` OR ` + prefix + `state <> 'stopped') AND ` + interruption + ` IS NOT NULL THEN
+ (CASE ` + interruption + ` WHEN 'asking' THEN CASE WHEN ` + attention + ` THEN 'waiting-for-input' ELSE 'idle' END
+ WHEN 'needs_you' THEN CASE WHEN ` + attention + ` THEN 'needs-attention' ELSE 'idle' END
+ WHEN 'unchecked' THEN 'idle' ELSE 'waiting' END)
  WHEN ` + visible + `(` + prefix + `pending_credential_count > 0 OR ` + prefix + `pending_permission_count > 0
  OR trim(COALESCE(` + prefix + `failure_kind, '')) IN ('` + string(store.FailurePermission) + `', '` +
 		string(store.FailureProviderAuth) + `')
@@ -33,6 +41,7 @@ func sessionCatalogBadgeSQL(prefix string) string {
  THEN ` + prefix + `runtime_recovery_json END, '$.reason') = 'provider_auth')) THEN 'waiting-for-auth'
  WHEN ` + visible + prefix + `pending_clarify_count > 0 THEN 'waiting-for-input'
  WHEN ` + prefix + `state = 'stopped' AND ` + prefix + `later_returned_at IS NOT NULL THEN 'needs-attention'
+ WHEN ` + daemonStop + ` THEN CASE WHEN ` + prefix + `last_settled_revision > ` + prefix + `last_seen_revision THEN 'done' ELSE 'idle' END
  WHEN ` + prefix + `state = 'stopped' THEN 'stopped'
  WHEN trim(COALESCE(` + prefix + `stall_state, '')) = '` + store.SessionStallStateDetected + `' THEN 'hung'
  WHEN ` + prefix + `state IN ('starting', 'stopping') OR trim(COALESCE(json_extract(

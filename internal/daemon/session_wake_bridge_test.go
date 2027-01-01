@@ -771,7 +771,12 @@ func TestMonitorSessionTargets(t *testing.T) {
 				"sess-busy": {ID: "sess-busy", State: session.StateStarting},
 				"sess-auth": {ID: "sess-auth", State: session.StateStopped, PendingPermission: true},
 				"sess-next": {ID: "sess-next", State: session.StateActive},
-				"sess-down": {ID: "sess-down", State: session.StateStopped, StopReason: store.StopShutdown},
+				"sess-down": {
+					ID:         "sess-down",
+					State:      session.StateStopped,
+					StopReason: store.StopShutdown,
+					Restart:    &session.RestartStatus{State: session.RestartStateInterrupted},
+				},
 				"sess-failed": {ID: "sess-failed", State: session.StateActive,
 					EndedEarlyTurnID: store.FailedTurnMark("turn-1")},
 				"sess-again": {ID: "sess-again", State: session.StateActive,

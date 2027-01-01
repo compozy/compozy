@@ -48,6 +48,7 @@ import (
 )
 
 type restartLabSession struct {
+	Restart                      *session.RestartStatus
 	ID, ACPID, State, StopReason string
 	Detail, Transition           string
 	Failure                      *store.SessionFailure
@@ -304,6 +305,11 @@ func TestDaemonRestartContinuesSessions(t *testing.T) {
 						continue
 					}
 					if explicitStop {
+						if got.Restart == nil || got.Restart.State != session.RestartStateInterrupted ||
+							got.Restart.Reason != "operator_stop" ||
+							!got.Restart.CanContinue {
+							t.Fatalf("IT-006: explicit daemon stop lost interruption after %s: %+v", phase, got.Restart)
+						}
 						if got.Continuations != 0 || got.Finished || got.StopReason != string(store.StopUserCanceled) {
 							t.Fatalf("explicit stop resumed: %#v", got)
 						}
@@ -1006,6 +1012,12 @@ func verifyRestartLabPublicState(t *testing.T, d *Daemon, report []restartLabSes
 				t.Fatal(err)
 			}
 			got := detail.Session
+			native := compactSession(&got)
+			if (got.Restart == nil) != (info.Restart == nil) ||
+				(info.Restart != nil && (native.Restart == nil || native.Restart.State != info.Restart.State || native.Restart.Reason != info.Restart.Reason || native.Restart.InterruptionID != info.Restart.InterruptionID)) {
+				t.Fatalf("IT-003: restart status differs for %s: %+v vs %+v", item.ID, got.Restart, info.Restart)
+			}
+			item.Restart = got.Restart
 			if got.ID != item.ID || string(got.State) != item.State ||
 				string(got.StopReason) != item.StopReason || got.Badge == session.BadgeFailed {
 				t.Fatalf("public state differs: got=%+v internal=%+v", got, item)

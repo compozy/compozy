@@ -289,6 +289,21 @@ func assertWaitReachedIdle(t *testing.T, wait <-chan waitCallResult) {
 func TestWaitForBadgeMatchesSnapshotsAndEdges(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should keep idle waits open until restart work settles (UT-009)", func(t *testing.T) {
+		t.Parallel()
+		until := map[Badge]struct{}{BadgeIdle: {}}
+		info := &Info{ID: "child", State: StateStopped, StopReason: store.StopShutdown}
+		for _, phase := range []string{"held", "claimed", "unchecked", "asking"} {
+			info.Restart = restartProjection(info, &store.SessionInterruption{State: phase})
+			if waitEdgeMatches(until, waitEdgeForBadge(info, BadgeForInfo(info))) {
+				t.Fatalf("idle wait ended during %s", phase)
+			}
+		}
+		info.Restart = restartProjection(info, nil)
+		if !waitEdgeMatches(until, waitEdgeForBadge(info, BadgeForInfo(info))) {
+			t.Fatal("idle wait did not end after release")
+		}
+	})
 	for _, failurePoint := range []string{"startup", "delivery"} {
 		t.Run("Should publish idle after prompt "+failurePoint+" fails", func(t *testing.T) {
 			t.Parallel()
