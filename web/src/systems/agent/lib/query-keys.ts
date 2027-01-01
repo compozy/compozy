@@ -92,6 +92,8 @@ export function agentKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
     soulHistory: (name: string, workspace?: string | null, profile = "default") =>
       [...soul(name, workspace, profile), "history"] as const,
     memory,
+    memoryChanges: (name: string, workspace: string | null, profile: string) =>
+      [...memory(name, workspace, profile), "changes"] as const,
     memoryHistory: (name: string, workspace?: string | null, profile = "default") =>
       [...memory(name, workspace, profile), "history"] as const,
     heartbeat,

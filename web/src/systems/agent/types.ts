@@ -66,6 +66,7 @@ export type AgentHeartbeatSourceDecl = NonNullable<
 
 export type AgentMemoryDocument = OperationResponse<"getAgentMemory", 200>;
 export type AgentMemoryEntry = NonNullable<AgentMemoryDocument["entries"]>[number];
+export type AgentMemorySource = NonNullable<AgentMemoryEntry["sources"]>[number];
 export type AgentMemoryBudget = AgentMemoryDocument["budget"];
 export type PutAgentMemoryParams = OperationRequestBody<"putAgentMemory">;
 export type AddAgentMemoryParams = OperationRequestBody<"addAgentMemory">;
@@ -77,6 +78,7 @@ export type SearchAgentMemoryResponse = OperationResponse<"searchAgentMemory", 2
 export type ValidateAgentMemoryParams = OperationRequestBody<"validateAgentMemory">;
 export type ValidateAgentMemoryResponse = OperationResponse<"validateAgentMemory", 200>;
 export type AgentMemoryHistoryResponse = OperationResponse<"listAgentMemoryHistory", 200>;
+export type AgentMemoryChange = OperationResponse<"listAgentMemoryChanges", 200>["changes"][number];
 export type RollbackAgentMemoryParams = OperationRequestBody<"rollbackAgentMemory">;
 
 /** The stored or resolved identity block of `_dx.md`. */

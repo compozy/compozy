@@ -6,46 +6,6 @@ import { Gavel, NotebookPen, Pencil, Trash2 } from "@compozy/ui/icons";
 import type { MemoryEditorModel } from "../../hooks/use-memory-editor";
 import type { AgentMemoryEntry } from "../../types";
 
-export function MemorySourceLink({
-  entry,
-  name,
-  controls,
-}: {
-  entry: AgentMemoryEntry;
-  name: string;
-  controls: MemoryEditorModel["controls"];
-}) {
-  const locale = useLocale();
-  const { session_id: session, turn_id: turn } = entry;
-  if (!session || !turn || controls.missingSessions.has(session)) {
-    return (
-      <span className="text-eyebrow text-muted-foreground">
-        {m.agent_editors_memory_source_missing({}, { locale })}
-      </span>
-    );
-  }
-  const label = m.agent_editors_memory_source({}, { locale });
-  const href = `/agents/${encodeURIComponent(name)}/sessions/${encodeURIComponent(session)}?turn=${encodeURIComponent(turn)}`;
-  return (
-    <Button
-      role="link"
-      nativeButton={false}
-      render={<a href={href} aria-label={label} />}
-      variant="link"
-      size="xs"
-      className="self-start px-0 underline underline-offset-2"
-      disabled={controls.sourcePending}
-      onClick={event => {
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        controls.openSource(session, turn);
-      }}
-    >
-      {label}
-    </Button>
-  );
-}
-
 /** The hover actions of one card: switch kind, edit, remove. */
 export function NoteActions({
   rule,

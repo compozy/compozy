@@ -33,6 +33,7 @@ import { AgentMark } from "../agent-mark";
 import { ConflictCard } from "./conflict-card";
 import { EditorLoadError, EditorLoading } from "./editor-states";
 import { EditorHead } from "./editor-head";
+import { ChangesCard } from "./memory-changes";
 import { FullnessCard, HistoryCard } from "./memory-side";
 import { NoteBoard, NoteCard, NoteComposer, NotePiles, NoteSheet } from "./memory-note-card";
 import { RawFile } from "./raw-file";
@@ -375,9 +376,20 @@ export function AgentMemoryView({ agent, state, model, scopeLabel }: AgentMemory
             percent={percent}
             yours={notes.length - learned}
           />
+          <ChangesCard
+            agentLabel={agent.label || agent.name}
+            busy={model.restoring || controls.savingEntry || document.saving}
+            changes={model.changes}
+            dirty={document.changes > 0}
+          />
           {notes.length > 0 && revisions.length > 0 ? (
             <HistoryCard
-              disabled={document.changes > 0 || model.restoring || controls.savingEntry}
+              disabled={
+                document.changes > 0 ||
+                model.restoring ||
+                controls.savingEntry ||
+                model.changes.undoing !== null
+              }
               onRestore={model.restore}
               revisions={revisions}
             />
