@@ -228,6 +228,26 @@ func TestAgentInstanceReports(t *testing.T) {
 			delivery.Reports[0].DeliveryState != "unchecked" {
 			t.Fatalf("delivery: %d %#v", code, delivery)
 		}
+		if _, err := db.InstanceReports().AppendReport(t.Context(), other.ID, agentinstance.ReportInput{
+			Kind: "activity", SourceKey: "turn:delivery:origin:t2",
+			Payload: []byte(`{"reason":"delivery_check","detail":"Delivery state: blocked.","delivery_state":"blocked",
+ "gap":"Missing test","next_action":"Run TestBilling","evidence":[{"tool":"edit","status":"ok"}]}`),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		code, delivery = read("/instances/" + other.ID + "/reports")
+		if code != 200 || len(delivery.Reports) != 2 {
+			t.Fatalf("delivery: %d %#v", code, delivery)
+		}
+		blocked := &delivery.Reports[0]
+		if blocked.DeliveryState != "blocked" {
+			blocked = &delivery.Reports[1]
+		}
+		if blocked.DeliveryState != "blocked" || blocked.Gap != "Missing test" || blocked.NextAction != "Run TestBilling" ||
+			len(blocked.Evidence) != 1 || blocked.Evidence[0].Tool != "edit" ||
+			blocked.Evidence[0].Status != "ok" {
+			t.Fatalf("blocked delivery = %+v", blocked)
+		}
 		status, filtered := read("/instances/" + first.ID + "/reports?state=delivered")
 		if status != 200 || len(filtered.Reports) != 0 {
 			t.Fatalf("delivered filter: %d %#v", status, filtered)
