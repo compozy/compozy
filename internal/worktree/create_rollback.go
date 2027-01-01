@@ -51,6 +51,18 @@ func (s *Service) rollbackCreatedBranch(ctx context.Context, root, commonDir str
 	if !item.CreatedBranch || item.CreatedHead == "" {
 		return nil
 	}
+	entries, err := s.readWorktreeList(ctx, root, commonDir)
+	if err != nil {
+		return err
+	}
+	if len(entries) == 0 {
+		return errors.New("worktree: Git returned no checkouts during branch rollback")
+	}
+	for _, entry := range entries {
+		if entry.Branch == item.Branch {
+			return refusal(ErrBranchHeld, entry.Path)
+		}
+	}
 	ref := "refs/heads/" + item.Branch
 	if _, stderr, err := s.runner.Run(
 		ctx,
