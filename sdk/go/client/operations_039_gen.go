@@ -325,8 +325,13 @@ type PreviewComputerPlacementParams struct {
 	Profile *string `url:"profile"`
 }
 
-// PreviewComputerPlacement Resolve Auto placement for a project
-func (c *Client) PreviewComputerPlacement(ctx context.Context, params PreviewComputerPlacementParams, body ComputerPlacementRequest) (*ComputerPlacementResponse, error) {
+// PreviewComputerPlacement previews a session in the current profile.
+func (c *Client) PreviewComputerPlacement(ctx context.Context, body ComputerPlacementRequest) (*ComputerPlacementResponse, error) {
+	return c.PreviewComputerPlacementWithParams(ctx, PreviewComputerPlacementParams{}, body)
+}
+
+// PreviewComputerPlacementWithParams Resolve Auto placement for a project
+func (c *Client) PreviewComputerPlacementWithParams(ctx context.Context, params PreviewComputerPlacementParams, body ComputerPlacementRequest) (*ComputerPlacementResponse, error) {
 	path := "/api/computers/placement"
 	query := url.Values{}
 	if params.Profile != nil {
@@ -440,11 +445,4 @@ func (c *Client) PreviewSessionDerive(ctx context.Context, params PreviewSession
 		return nil, err
 	}
 	return &out, nil
-}
-
-// PreviewSessionRewindParams carries the path, query, and header parameters.
-type PreviewSessionRewindParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
 }

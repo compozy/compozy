@@ -133,7 +133,7 @@ func renderClientMethod(g *typeGenerator, op ClientOperation) (*jen.Statement, e
 	if len(op.Params) > 0 {
 		args = append(args, jen.Id("params").Id(name+"Params"))
 	}
-	if op.ID == "listWorkspaces" {
+	if op.ID == "listWorkspaces" || op.ID == "previewComputerPlacement" {
 		name += "WithParams"
 	}
 	if op.ID == "markSessionSeen" {
@@ -210,6 +210,14 @@ func legacyClientWrapper(operationID, name string, result []jen.Code) *jen.State
 			Params(result...).
 			Block(jen.Return(jen.Id("c").Dot(name).Call(
 				jen.Id("ctx"), jen.Id("params"), jen.Id("SessionMarkSeenRequest").Values(),
+			)))
+	case "previewComputerPlacement":
+		return jen.Comment("PreviewComputerPlacement previews a session in the current profile.").Line().Func().
+			Params(jen.Id("c").Op("*").Id("Client")).Id("PreviewComputerPlacement").
+			Params(jen.Id("ctx").Qual("context", "Context"), jen.Id("body").Id("ComputerPlacementRequest")).
+			Params(result...).
+			Block(jen.Return(jen.Id("c").Dot(name).Call(
+				jen.Id("ctx"), jen.Id("PreviewComputerPlacementParams").Values(), jen.Id("body"),
 			)))
 	case "listWorkspaces":
 		return jen.Comment("ListWorkspaces lists active workspaces.").Line().Func().
