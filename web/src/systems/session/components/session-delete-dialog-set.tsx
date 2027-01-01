@@ -21,7 +21,7 @@ import type { SessionBatchResult } from "../lib/session-batch";
 import type { SessionChildrenChoice } from "../lib/session-tree";
 import { sessionSelectionCounts } from "../hooks/use-session-selection";
 import { useSessionDisplayTitle, useSessionTitleOf } from "../hooks/use-session-display-title";
-import { sessionBadgeSignal } from "../lib/session-badge";
+import { sessionSignal } from "../lib/session-badge";
 import { sessionBadgeWordClass } from "../lib/session-badge-classes";
 import { SessionBadgeMark } from "./session-badge-mark";
 import { SessionChildrenCheckbox } from "./session-children-checkbox";
@@ -374,8 +374,7 @@ function SessionDeleteResultRow({
             : sessionBadgeWordClass(session.badge, sessionWaitingOn(session), locale)
         )}
       >
-        {outcome?.label ??
-          sessionBadgeSignal(session.badge, sessionWaitingOn(session), locale).displayLabel}
+        {outcome?.label ?? sessionSignal(session, locale).displayLabel}
       </span>
       {showError ? (
         <span className="col-start-2 col-end-4 text-micro wrap-anywhere text-destructive">

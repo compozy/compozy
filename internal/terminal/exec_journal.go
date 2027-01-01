@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/redact"
 )
 
@@ -40,7 +41,7 @@ func (m *Service) recordExecRow(
 		ProfileName: run.item.profileName,
 		Actor:       request.Actor,
 		Command: redact.String(
-			strings.Join(redact.Args(argv), " "),
+			strings.Join(diagnostics.RedactArgs(argv), " "),
 		),
 		ArgvDigest:  &digest,
 		Cwd:         info.Cwd,

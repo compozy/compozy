@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/compozy/compozy/internal/redact"
+	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/sessionprocess"
 	"github.com/compozy/compozy/internal/store"
 )
@@ -77,7 +77,9 @@ func restartTerminalLine(item RestartNoteItem, current store.RestartNoteTerminal
 		return fmt.Sprintf("%s run %d ended. No exit code.", name, item.Run)
 	}
 	line := name + " ended"
-	if command := restartNoteField(strings.Join(redact.Args(strings.Fields(current.Command)), " ")); command != "" {
+	if command := restartNoteField(
+		strings.Join(diagnostics.RedactArgs(strings.Fields(current.Command)), " "),
+	); command != "" {
 		line += ": " + command
 	}
 	if cwd := restartNoteField(current.Cwd); cwd != "" {

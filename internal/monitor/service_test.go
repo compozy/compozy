@@ -2057,6 +2057,18 @@ func (o *hookedOwners) Resume(context.Context, string, string) error {
 	return nil
 }
 
+type stoppingReporter struct {
+	*fakeOwners
+	stop    func()
+	reports int
+}
+
+func (o *stoppingReporter) ReportMonitorInterruption(context.Context, string, string, string) error {
+	o.reports++
+	o.stop()
+	return nil
+}
+
 func TestServiceRecoveryRegistersEveryRecordBeforeAnyOwnerCheck(t *testing.T) {
 	suspend := func(t *testing.T, store *memoryStore) (ids []string) {
 		t.Helper()
@@ -2076,6 +2088,41 @@ func TestServiceRecoveryRegistersEveryRecordBeforeAnyOwnerCheck(t *testing.T) {
 		}
 		return ids
 	}
+
+	t.Run("Should cancel all retained outcomes when the first notice stops the owner", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			store := newMemoryStore()
+			ids := suspend(t, store)
+			refused := newDurableService(
+				t,
+				store,
+				&fakeOwners{err: &OwnerIneligibleError{Reason: "disabled"}},
+				nil,
+				&recordingWaker{},
+			)
+			if err := refused.Recover(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			owners := &stoppingReporter{fakeOwners: &fakeOwners{}}
+			after := newDurableService(t, store, owners, nil, &recordingWaker{})
+			owners.stop = func() { after.CancelSession("sess-r") }
+			if err := refused.Shutdown(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if err := after.Recover(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if got := after.List("sess-r"); len(got) != 0 || owners.reports != 1 {
+				t.Fatalf("history=%v notices=%d", got, owners.reports)
+			}
+			for _, id := range ids {
+				if row := store.record(id); row.AwaitingTurn || row.Monitor.Status != StatusCanceled {
+					t.Fatal(row)
+				}
+			}
+		})
+	})
 
 	t.Run("Should cancel every monitor of an owner stopped mid-recovery", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
@@ -2835,6 +2882,15 @@ func TestDetectPullRequest(t *testing.T) {
 		text := Notification{Monitor: Monitor{Branch: "feat/x"}, PullRequest: &changes}.Message()
 		if !strings.Contains(text, "this read failed") || strings.Contains(text, "reviews and threads\n") {
 			t.Fatalf("wake confuses a failed read with a forge without reviews:\n%s", text)
+		}
+		if !strings.Contains(text, "will report reviews") {
+			t.Fatal(text)
+		}
+		changes.TimedOut = true
+		expired := Notification{Monitor: Monitor{Branch: "feat/x"}, PullRequest: &changes}.Message()
+		if !strings.Contains(expired, "reviews have been unreadable") || strings.Contains(expired, "stays armed") ||
+			strings.Contains(expired, "will report reviews") {
+			t.Fatal(expired)
 		}
 		again, _ := detectPullRequest(next, failedRead, start.Add(40*time.Minute))
 		if again.Wake {

@@ -4,6 +4,7 @@ import {
   isCompactionItemData,
   isSessionReportData,
 } from "@compozy/client-core";
+import { isRestartEvent } from "@compozy/client-core/transcript";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_chat";
 import { useLocale } from "@compozy/i18n/react";
@@ -72,6 +73,7 @@ import {
   AgentMessageMark,
   WithoutAgentMessages,
 } from "@/systems/session/components/agent-messages/agent-message-mark";
+import { SessionRestartRow } from "@/systems/session/components/session-restart-row";
 import { TimelineMessageIdContext, resolveAgentMessageRow } from "./session-agent-message-parts";
 import {
   AgentMessageIndexContext,
@@ -134,6 +136,10 @@ function SessionDataRowView({ row }: { row: SessionDataRow }) {
     return <ClarificationDataPart data={row.part.data} />;
   }
   if (row.part.name === "data-compozy-event" && isAgentEventPayload(row.part.data)) {
+    if (isRestartEvent(row.part.data)) {
+      const events = row.parts.flatMap(({ data }) => (isAgentEventPayload(data) ? [data] : []));
+      return <SessionRestartRow events={events} />;
+    }
     return <RuntimeActivityNotice event={row.part.data} count={row.count} />;
   }
   if (row.part.name === "data-compozy-permission" && isCompozyPermissionData(row.part.data)) {

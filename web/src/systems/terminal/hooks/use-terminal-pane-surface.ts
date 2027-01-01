@@ -42,7 +42,7 @@ export function useTerminalPaneSurface({
   return { display, ended, paneRef, claimFocus, restart, restartOnEnter };
 }
 
-function isPlainEnter(event: KeyboardEvent): boolean {
+export function isPlainEnter(event: KeyboardEvent): boolean {
   return (
     event.key === "Enter" &&
     !event.repeat &&

@@ -13,7 +13,6 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/fileutil"
-	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -298,7 +297,7 @@ func redactStringSlice(values []string) []string {
 	}
 	redacted := make([]string, 0, len(values))
 	// A sensitive flag and its value are two separate arguments.
-	for _, value := range redact.Args(values) {
+	for _, value := range diagnostics.RedactArgs(values) {
 		redacted = append(redacted, diagnostics.RedactAndBound(value, maxCrashEvidenceBytes))
 	}
 	return redacted

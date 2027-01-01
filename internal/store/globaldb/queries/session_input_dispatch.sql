@@ -74,6 +74,8 @@ WHERE queued.session_id = sqlc.arg(session_id)
          JOIN agent_instances i ON i.id = root.instance_id WHERE target.id = queued.session_id AND i.state = 'paused'
        )))
 ORDER BY CASE
+           WHEN queued.owner_kind = 'synthetic'
+             AND json_extract(queued.synthetic_prompt_json, '$.metadata.kind') = 'restart_continuation' THEN -1
            WHEN queued.delivery = 'interrupt_then_prompt' AND queued.origin_class = 'human' THEN 0
            WHEN queued.owner_kind = 'goal' THEN 2
            WHEN (SELECT cutoff FROM prepared_goal) IS NULL
@@ -152,6 +154,8 @@ WHERE queued.session_id = sqlc.arg(session_id)
   AND (((queued.owner_kind IS NULL OR queued.owner_kind = 'synthetic') AND queued.dispatchable = 1)
        OR (owner_kind = 'goal' AND queued.dispatchable = 0 AND queued.fence_kind IS NULL))
 ORDER BY CASE
+           WHEN queued.owner_kind = 'synthetic'
+             AND json_extract(queued.synthetic_prompt_json, '$.metadata.kind') = 'restart_continuation' THEN -1
            WHEN queued.delivery = 'interrupt_then_prompt' AND queued.origin_class = 'human' THEN 0
            WHEN queued.owner_kind = 'goal' THEN 2
            WHEN (SELECT cutoff FROM prepared_goal) IS NULL
@@ -238,6 +242,8 @@ WHERE queued.session_id = sqlc.arg(session_id)
          JOIN agent_instances i ON i.id = root.instance_id WHERE target.id = queued.session_id AND i.state = 'paused'
        )))
 ORDER BY CASE
+           WHEN queued.owner_kind = 'synthetic'
+             AND json_extract(queued.synthetic_prompt_json, '$.metadata.kind') = 'restart_continuation' THEN -1
            WHEN queued.delivery = 'interrupt_then_prompt' AND queued.origin_class = 'human' THEN 0
            WHEN (SELECT cutoff FROM prepared_goal) IS NULL
              OR queued.rowid <= (SELECT cutoff FROM prepared_goal) THEN 1

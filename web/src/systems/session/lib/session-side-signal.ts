@@ -83,7 +83,7 @@ export function sideChatSignal(
   if (sideChatUnread(side, seenRevision, activeVisible)) {
     return { kind: "unread", label: m.composer_states_unread_reply({}, { locale }), glyph: null };
   }
-  if (side.state === "stopped" || side.badge === "stopped") {
+  if ((side.badge || side.state) === "stopped") {
     return { kind: "stopped", label: m.composer_states_stopped({}, { locale }), glyph: "stopped" };
   }
   return { kind: "idle", label: m.composer_states_idle({}, { locale }), glyph: null };

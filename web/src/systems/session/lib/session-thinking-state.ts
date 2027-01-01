@@ -14,6 +14,7 @@ import {
   isFileMutationUnverifiedEvent,
   isQueueFailureMarker,
   isQueueRemovalMarker,
+  isRestartInterruption,
   isSessionErrorEvent,
   isSessionMoveMarker,
   isVisibleQuotaMarker,
@@ -126,6 +127,8 @@ export function assistantMessageHasRenderableContent(content: unknown): boolean 
         isQueueFailureMarker(marker) ||
         isVisibleQuotaMarker(marker) ||
         isFileMutationUnverifiedEvent(part.data) ||
+        // A restart can cut a turn before its first token. The notice is then the only row.
+        isRestartInterruption(part.data) ||
         isSessionMoveMarker(marker?.kind, marker?.summary)
       );
     })

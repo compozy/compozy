@@ -70,7 +70,7 @@ describe("remote terminal adapter & protocol client", () => {
       COMPUTER_ID
     );
     expect(lastRequest().url).toContain(
-      `/c/${COMPUTER_ID}/api/workspaces/${WORKSPACE_ID}/terminals?profile=default&include_context=true&include_cleanup=true&session_id=sess-1`
+      `/c/${COMPUTER_ID}/api/workspaces/${WORKSPACE_ID}/terminals?profile=default&include_context=true&include_cleanup=true&include_run=true&session_id=sess-1`
     );
     expect(lastRequest().init?.body).toBe(JSON.stringify({ title: "remote" }));
     expect(fetch).toHaveBeenCalledTimes(2);

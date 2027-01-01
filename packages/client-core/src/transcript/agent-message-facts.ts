@@ -12,6 +12,7 @@ import {
   isTranscriptMarkerEvent,
   MCP_RELOADED_EVENT_TYPE,
 } from "./runtime-activity-notice";
+import { isRestartEvent } from "./restart-event";
 import {
   isOperatorPrompt,
   sessionMessageMetadata,
@@ -166,6 +167,7 @@ function isInvisibleEventPart(part: SessionTimelineDataPart): boolean {
   if (!isAgentEventPayload(data)) return false;
   if (data.type === "runtime_progress") return true;
   if (data.type === CLARIFY_EVENT_TYPE || data.type === MCP_RELOADED_EVENT_TYPE) return false;
+  if (isRestartEvent(data)) return false;
   if (isTranscriptMarkerEvent(data)) return isSilentTranscriptMarker(data);
   if (isSessionErrorEvent(data) || isRuntimeActivityEvent(data)) return false;
   return true;
