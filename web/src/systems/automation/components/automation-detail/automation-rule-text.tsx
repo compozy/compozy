@@ -17,5 +17,5 @@ export function RuleSubLine({ children }: { children: ReactNode }) {
 }
 
 export function RuleCode({ children }: { children: ReactNode }) {
-  return <code className="font-mono text-mono-id text-faint">{children}</code>;
+  return <code className="font-mono text-mono-id wrap-anywhere text-faint">{children}</code>;
 }

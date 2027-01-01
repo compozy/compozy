@@ -13,16 +13,18 @@ interface EventStartProps {
   form: AutomationFormModel;
   /** False for an older CompozyOS, which has only the plain events. */
   readyTriggers: boolean;
+  /** True when the extension that reads the issues is not on. */
+  githubMissing: boolean;
 }
 
 /** Event settings: the ready triggers first, then the events that CompozyOS emits. */
-export function EventStart({ draft, form, readyTriggers }: EventStartProps) {
+export function EventStart({ draft, form, readyTriggers, githubMissing }: EventStartProps) {
   const locale = useLocale();
   const usesTemplate = Boolean(draft.template_id);
   if (!readyTriggers && !usesTemplate) return <EventCards form={form} />;
   return (
     <div className="flex flex-col gap-4">
-      <ReadyTriggerStart draft={draft} form={form} />
+      <ReadyTriggerStart draft={draft} form={form} githubMissing={githubMissing} />
       {usesTemplate && form.readyTrigger === null ? (
         <Field>
           <FieldLabel htmlFor="automation-trigger-template">

@@ -2,7 +2,7 @@ import * as m from "@compozy/i18n/messages/automation";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
-import { Field, FieldDescription, FieldLabel, Input, PillGroup } from "@compozy/ui";
+import { FieldDescription, PillGroup } from "@compozy/ui";
 
 import { useAutomationCheckTest } from "../../../hooks/use-automation-checks";
 import type { AutomationFormModel } from "../../../hooks/use-automation-form";
@@ -19,11 +19,9 @@ import {
 } from "../../../lib/automation-precheck";
 import type { AutomationPrecheck } from "../../../types";
 import { AutomationFormSection } from "../automation-form-section";
-import { CheckScriptFields } from "./check-script-fields";
-import { CheckAddressFields, CheckFileFields, CheckToolFields } from "./check-source-fields";
+import { CheckKindFields, type CheckOwner } from "./check-kind-fields";
 import { CheckSwitchLine } from "./check-switch-line";
 import { CheckTestLine } from "./check-test-line";
-import type { ComputerId } from "@/lib/computer-scope";
 import { useProfileReadScope } from "@/systems/profiles";
 
 interface CheckFirstSectionProps {
@@ -167,13 +165,6 @@ function CheckFields({
   );
 }
 
-interface CheckOwner {
-  /** `null` for a Loop, which has no agent. */
-  agentName: string | null;
-  workspaceId: string;
-  profile: string;
-}
-
 /** Whose scripts and tools the check can use. */
 function checkOwner(
   draft: AutomationFormDraft,
@@ -185,55 +176,4 @@ function checkOwner(
     workspaceId: form.effectiveScope === "workspace" ? (draft.workspace_id ?? "") : "",
     profile,
   };
-}
-
-function CheckKindFields({
-  choice,
-  check,
-  owner,
-  computerId,
-  onChange,
-}: {
-  choice: AutomationCheckChoice;
-  check: AutomationPrecheck;
-  owner: CheckOwner;
-  computerId?: ComputerId;
-  onChange: (check: AutomationPrecheck) => void;
-}) {
-  const fields = { check, computerId, onChange };
-  switch (choice) {
-    case "script":
-      return <CheckScriptFields {...fields} {...owner} />;
-    case "http":
-      return <CheckAddressFields {...fields} />;
-    case "file":
-      return <CheckFileFields check={check} onChange={onChange} />;
-    case "mcp":
-      return <CheckToolFields {...fields} {...owner} />;
-    case "extension":
-      return <ExtensionCheck kind={check.kind} />;
-    default:
-      return null;
-  }
-}
-
-function ExtensionCheck({ kind }: { kind: string }) {
-  const locale = useLocale();
-  return (
-    <Field>
-      <FieldLabel htmlFor="automation-check-extension-kind">
-        {m.automation_check_of_extension({}, { locale })}
-      </FieldLabel>
-      <Input
-        aria-describedby="automation-check-extension-hint"
-        className="font-mono text-form-label"
-        id="automation-check-extension-kind"
-        readOnly
-        value={kind}
-      />
-      <FieldDescription id="automation-check-extension-hint">
-        {m.automation_check_of_extension_hint({}, { locale })}
-      </FieldDescription>
-    </Field>
-  );
 }

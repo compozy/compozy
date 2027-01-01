@@ -1,6 +1,5 @@
 import * as m from "@compozy/i18n/messages/automation";
 import { useLocale } from "@compozy/i18n/react";
-import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import {
@@ -18,7 +17,6 @@ import {
   checkAddressValid,
   checkArgumentsText,
   checkParams,
-  checkPathValid,
   checkSecretLabel,
   checkSecretRefs,
   checkText,
@@ -26,11 +24,10 @@ import {
   parseCheckArguments,
   patchCheckParams,
 } from "../../../lib/automation-precheck";
+import type { CheckSecrets, CheckTool } from "../../../hooks/use-check-sources";
 import type { AutomationPrecheck } from "../../../types";
+import { ProjectPathField } from "../project-path-field";
 import { CheckSwitchLine } from "./check-switch-line";
-import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
-import { agentToolsOptions } from "@/systems/agent";
-import { useVaultSecrets } from "@/systems/vault";
 
 const MONO = "font-mono text-form-label";
 
@@ -42,16 +39,14 @@ interface CheckFieldsProps {
 /** A public HTTPS address, and a secret of the Vault that goes with the request. */
 export function CheckAddressFields({
   check,
-  computerId,
+  secrets,
   onChange,
-}: CheckFieldsProps & { computerId?: ComputerId }) {
+}: CheckFieldsProps & { secrets: CheckSecrets }) {
   const locale = useLocale();
   const address = checkText(check, "url");
   const secret = checkText(check, "vault_ref");
   const invalid = address !== "" && !checkAddressValid(address);
-  const local = !isRemoteComputerId(normalizeComputerId(computerId));
-  const secrets = useVaultSecrets({ namespace: "automation" }, { enabled: local });
-  const refs = checkSecretRefs(secrets.data ?? [], secret);
+  const refs = checkSecretRefs(secrets.items, secret);
   return (
     <div className="grid grid-cols-1 gap-3 @lg/automation:grid-cols-[minmax(0,1fr)_12rem]">
       <Field data-invalid={invalid || undefined}>
@@ -124,57 +119,14 @@ export function CheckFileFields({ check, onChange }: CheckFieldsProps) {
   );
 }
 
-/** A path in the project. The check and the "File changed" trigger take the same paths. */
-export function ProjectPathField({
-  id,
-  label,
-  hint,
-  value,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  hint: string;
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  const locale = useLocale();
-  const invalid = value !== "" && !checkPathValid(value);
-  return (
-    <Field data-invalid={invalid || undefined}>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Input
-        aria-describedby={`${id}-hint`}
-        aria-invalid={invalid || undefined}
-        className={MONO}
-        data-testid={id}
-        id={id}
-        onChange={event => onChange(event.target.value)}
-        placeholder={m.automation_path_example({}, { locale })}
-        value={value}
-      />
-      {invalid ? (
-        <FieldError id={`${id}-hint`}>{m.automation_path_invalid({}, { locale })}</FieldError>
-      ) : (
-        <FieldDescription id={`${id}-hint`}>{hint}</FieldDescription>
-      )}
-    </Field>
-  );
-}
-
 /** One MCP tool with fixed arguments. The person confirms that the tool only reads. */
 export function CheckToolFields({
   check,
-  agentName,
-  workspaceId,
-  profile,
-  computerId,
+  choices,
   onChange,
 }: CheckFieldsProps & {
-  agentName: string | null;
-  workspaceId: string;
-  profile: string;
-  computerId?: ComputerId;
+  /** The tools that the person can pick. Without one, they write the ID. */
+  choices: readonly CheckTool[];
 }) {
   const locale = useLocale();
   // The text stays as the person writes it. The check holds an object only when the text is one.
@@ -182,12 +134,6 @@ export function CheckToolFields({
   const tool = checkText(check, "tool_id");
   const params = checkParams(check);
   const argsInvalid = !isCheckObject(params.arguments);
-  const local = !isRemoteComputerId(normalizeComputerId(computerId));
-  const tools = useQuery({
-    ...agentToolsOptions(agentName ?? "", workspaceId || null, profile),
-    enabled: local && Boolean(agentName),
-  });
-  const choices = (tools.data ?? []).filter(item => item.tool_id.startsWith("mcp__"));
   const known = choices.some(item => item.tool_id === tool);
   return (
     <>
