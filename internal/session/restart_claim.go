@@ -168,6 +168,9 @@ func (m *Manager) refreshContinueEligibility(ctx context.Context, info *Info) er
 		InterruptionClaim{Actor: restartOperator},
 	)
 	s.CanContinue = err == nil && reason == ""
+	if s.CanContinue {
+		s.Reason, s.MissingPath = "", ""
+	}
 	return err
 }
 

@@ -1293,7 +1293,8 @@ func continueRestartLabTurn(t *testing.T, d *Daemon, root, phase string) {
 			t.Fatal(err)
 		}
 		restored, err := d.sessions.Status(ctx, id)
-		if err != nil || restored.Restart == nil || !restored.Restart.CanContinue {
+		if err != nil || restored.Restart == nil || !restored.Restart.CanContinue ||
+			restored.Restart.Reason != "" || restored.Restart.MissingPath != "" {
 			t.Fatalf("restored directory = %+v, %v", restored, err)
 		}
 	}
