@@ -29,7 +29,7 @@ func terminalCatalogOperation(transports []Transport, workspace ParameterSpec) O
 			workspace,
 			optionalLastEventIDHeaderParam("Resume after the last terminal catalog event"),
 			lastEventIDQueryParam(),
-			terminalContextQueryParam(),
+			terminalContextQueryParam(), terminalRunProjection(),
 			terminalCleanupQueryParam(),
 		),
 		Responses: terminalResponseMatrix([]ResponseSpec{
@@ -53,7 +53,7 @@ func terminalListOperation(transports []Transport, workspace ParameterSpec) Oper
 		"listTerminals",
 		"List workspace terminals",
 		transports,
-		withProfileScope(workspace, terminalContextQueryParam(), terminalCleanupQueryParam()),
+		withProfileScope(workspace, terminalContextQueryParam(), terminalRunProjection(), terminalCleanupQueryParam()),
 		nil,
 		[]ResponseSpec{
 			{Status: 200, Description: "OK", Body: contract.TerminalListResponse{}},
@@ -75,7 +75,7 @@ func terminalCreateOperation(transports []Transport, workspace ParameterSpec) Op
 			terminalClientIdentityHeaderParam(),
 			clientWorkspaceHeaderParam(),
 			queryParam("session_id", "Session in this workspace and profile that owns the terminal", false),
-			terminalContextQueryParam(),
+			terminalContextQueryParam(), terminalRunProjection(),
 			terminalCleanupQueryParam(),
 		),
 		contract.TerminalCreateRequest{},
@@ -96,7 +96,13 @@ func terminalGetOperation(transports []Transport, workspace, id ParameterSpec) O
 		"getTerminal",
 		"Read one terminal",
 		transports,
-		withProfileScope(workspace, id, terminalContextQueryParam(), terminalCleanupQueryParam()),
+		withProfileScope(
+			workspace,
+			id,
+			terminalContextQueryParam(),
+			terminalRunProjection(),
+			terminalCleanupQueryParam(),
+		),
 		nil,
 		[]ResponseSpec{
 			{Status: 200, Description: "OK", Body: contract.TerminalResponse{}},

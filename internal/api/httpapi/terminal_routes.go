@@ -21,6 +21,8 @@ func registerTerminalRoutes(api gin.IRouter, handlers *Handlers) {
 	terminals.POST("/:id/attach-ticket", handlers.MintTerminalAttachTicket)
 	terminals.GET("/:id/stream", handlers.StreamTerminal)
 	terminals.GET("/:id/read", handlers.ReadTerminal)
+	terminals.POST("/:id/run-again", handlers.RunTerminalAgain)
+	terminals.DELETE("/:id/record", handlers.DismissTerminalRecord)
 	terminals.POST("/:id/signal", handlers.SignalTerminal)
 	terminals.POST("/:id/wait", handlers.WaitTerminal)
 	terminals.POST("/:id/input-requests/:request_id/answer", handlers.AnswerTerminalInputRequest)

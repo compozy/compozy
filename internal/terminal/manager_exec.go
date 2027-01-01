@@ -314,6 +314,7 @@ func (m *Service) startExec(
 		delivery.filter.close()
 		return nil, delivery.request.Err()
 	}
+	markTerminalRun(&spec, id, 1)
 	proc, err := m.startTerminalProcess(ctx, request.Actor, spec)
 	if err != nil {
 		if delivery != nil {

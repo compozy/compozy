@@ -10559,6 +10559,7 @@ export type Redaction = {
     | "reserved_namespace"
     | "result_budget_exceeded"
     | "result_persistence_failed"
+    | "run_again_unavailable"
     | "runtime_descriptor_mismatch"
     | "runtime_descriptor_missing"
     | "schema_invalid"
@@ -10579,6 +10580,8 @@ export type Redaction = {
     | "terminal_not_found"
     | "terminal_not_interactive"
     | "terminal_requires_workspace"
+    | "terminal_run_changed"
+    | "terminal_running"
     | "ticket_expired"
     | "ticket_invalid"
     | "timeout_out_of_range"
@@ -11054,6 +11057,33 @@ export type RestartActionStatus = {
   updated_at: string;
 };
 
+export type RestartHidden = {
+  items: number;
+};
+
+export type RestartImpact = {
+  counts: RestartImpactCounts;
+  hidden: RestartHidden;
+  items: Array<RestartImpactItem>;
+  truncated: boolean;
+  waits_for: Array<RestartWait>;
+};
+
+export type RestartImpactCounts = {
+  comes_back: number;
+  continues: number;
+  ends: number;
+  reopens: number;
+};
+
+export type RestartImpactItem = {
+  effect: "continues" | "reopens" | "comes_back" | "ends";
+  id: string;
+  kind: string;
+  label: string;
+  session_id?: string;
+};
+
 export type RestartProgress = {
   completed: number;
   phase: "migrating";
@@ -11069,6 +11099,20 @@ export type RestartStatus = {
   restart_id?: string;
   state: string;
   turn_id?: string;
+};
+
+export type RestartWait = {
+  label: string;
+  reason:
+    | "running_turn"
+    | "running_subagent"
+    | "loop_claim"
+    | "queued_input"
+    | "automation_run"
+    | "continuation"
+    | "terminal_typing"
+    | "drain_active";
+  session_id?: string;
 };
 
 export type ResultViewContract = {
@@ -11429,6 +11473,11 @@ export type SaveScreenshotResult = {
   url?: string;
 };
 
+export type ScheduleRestartRequest = {
+  action: "restart" | "update";
+  targets?: Array<"runtime" | "app">;
+};
+
 export type ScheduleSpec = {
   catch_up_policy?: "skip_missed" | "coalesce" | "replay" | "run_once_on_catchup";
   expr?: string;
@@ -11437,6 +11486,28 @@ export type ScheduleSpec = {
   mode: "cron" | "every" | "at";
   time?: string;
   timezone?: string;
+};
+
+export type ScheduledRestart = {
+  action: "restart" | "update";
+  ask_at: string;
+  failure?: string;
+  id: string;
+  operation_id?: string;
+  requested_at: string;
+  revision: number;
+  state: "waiting" | "asking" | "applying" | "applied" | "failed" | "canceled" | "superseded";
+  targets?: Array<"runtime" | "app">;
+  waits_for: Array<RestartWait>;
+};
+
+export type ScheduledRestartAnswer = {
+  answer: "restart_now" | "keep_waiting" | "cancel";
+  revision: number;
+};
+
+export type ScheduledRestartResponse = {
+  scheduled_restart: ScheduledRestart | null;
 };
 
 export type SchedulerCountersPayload = {
@@ -12794,6 +12865,7 @@ export type SessionMonitorPayload = {
   monitor_id: string;
   pattern?: string;
   reason?: string;
+  run?: number;
   session_id: string;
   states?: Array<string>;
   status: string;
@@ -16349,6 +16421,7 @@ export type TerminalCapabilitiesPayload = {
 
 export type TerminalCloseRequest = {
   if_idle_revision?: string;
+  run?: number;
   signal: "INT" | "TERM" | "KILL" | "HUP";
 };
 
@@ -16400,6 +16473,16 @@ export type TerminalDeliveredResponse = {
   delivered: boolean;
 };
 
+export type TerminalEndedPayload = {
+  at: string;
+  can_run_again: boolean;
+  clipped?: boolean;
+  command: string;
+  not_runnable_reason?: string;
+  output: string;
+  reason: string;
+};
+
 export type TerminalErrorDetail = {
   code: string;
   details?: TerminalErrorDetails | null;
@@ -16413,6 +16496,8 @@ export type TerminalErrorDetails = {
   mode?: "pty" | "pipe";
   path?: string;
   platform?: string;
+  reason?: string;
+  run?: number;
 };
 
 export type TerminalErrorResponse = {
@@ -16472,6 +16557,7 @@ export type TerminalInfoPayload = {
   capabilities: TerminalCapabilitiesPayload;
   created_at: string;
   cwd: string;
+  ended?: TerminalEndedPayload | null;
   exit?: TerminalExitPayload | null;
   foreground?: TerminalForegroundPayload | null;
   id: string;
@@ -16479,6 +16565,8 @@ export type TerminalInfoPayload = {
   owner?: TerminalOwnerPayload | null;
   profile_id: string;
   profile_name: string;
+  restartable?: boolean | null;
+  run?: number;
   shell: string;
   state: "running" | "exited";
   title: string;
@@ -16554,8 +16642,10 @@ export type TerminalPendingInputRequest = {
 export type TerminalReadResponse = {
   busy: boolean;
   content: string;
+  ended?: boolean;
   input_pending?: boolean;
   mode_preamble?: string;
+  run?: number;
   seq: string;
   spill?: TerminalSpillPayload | null;
   truncated: boolean;
@@ -16614,6 +16704,10 @@ export type TerminalResponse = {
   terminal: TerminalInfoPayload;
 };
 
+export type TerminalRunAgainRequest = {
+  run: number;
+};
+
 export type TerminalRunPayload = {
   generation: number;
   run_id: string;
@@ -16621,6 +16715,7 @@ export type TerminalRunPayload = {
 };
 
 export type TerminalSignalRequest = {
+  run?: number;
   signal: "INT" | "TERM" | "KILL" | "HUP";
 };
 
@@ -16631,6 +16726,7 @@ export type TerminalSpillPayload = {
 
 export type TerminalWaitRequest = {
   pattern?: string;
+  run?: number;
   timeout_ms?: number;
   until: string;
 };
@@ -16913,6 +17009,7 @@ export type ToolAvailabilityPayload = {
     | "reserved_namespace"
     | "result_budget_exceeded"
     | "result_persistence_failed"
+    | "run_again_unavailable"
     | "runtime_descriptor_mismatch"
     | "runtime_descriptor_missing"
     | "schema_invalid"
@@ -16933,6 +17030,8 @@ export type ToolAvailabilityPayload = {
     | "terminal_not_found"
     | "terminal_not_interactive"
     | "terminal_requires_workspace"
+    | "terminal_run_changed"
+    | "terminal_running"
     | "ticket_expired"
     | "ticket_invalid"
     | "timeout_out_of_range"
@@ -17000,6 +17099,7 @@ export type ToolCallEventPayload = {
     | "recording_not_active"
     | "recording_unavailable"
     | "remote_scope_denied"
+    | "run_again_unavailable"
     | "secret_answer_operator_only"
     | "session_archive_stop_failed"
     | "session_busy"
@@ -17017,6 +17117,8 @@ export type ToolCallEventPayload = {
     | "terminal_not_found"
     | "terminal_not_interactive"
     | "terminal_requires_workspace"
+    | "terminal_run_changed"
+    | "terminal_running"
     | "ticket_expired"
     | "ticket_invalid"
     | "timeout_out_of_range"
@@ -17106,6 +17208,7 @@ export type ToolCallEventPayload = {
     | "reserved_namespace"
     | "result_budget_exceeded"
     | "result_persistence_failed"
+    | "run_again_unavailable"
     | "runtime_descriptor_mismatch"
     | "runtime_descriptor_missing"
     | "schema_invalid"
@@ -17126,6 +17229,8 @@ export type ToolCallEventPayload = {
     | "terminal_not_found"
     | "terminal_not_interactive"
     | "terminal_requires_workspace"
+    | "terminal_run_changed"
+    | "terminal_running"
     | "ticket_expired"
     | "ticket_invalid"
     | "timeout_out_of_range"
@@ -17270,6 +17375,7 @@ export type ToolErrorPayload = {
     | "recording_not_active"
     | "recording_unavailable"
     | "remote_scope_denied"
+    | "run_again_unavailable"
     | "secret_answer_operator_only"
     | "session_archive_stop_failed"
     | "session_busy"
@@ -17287,6 +17393,8 @@ export type ToolErrorPayload = {
     | "terminal_not_found"
     | "terminal_not_interactive"
     | "terminal_requires_workspace"
+    | "terminal_run_changed"
+    | "terminal_running"
     | "ticket_expired"
     | "ticket_invalid"
     | "timeout_out_of_range"
@@ -17374,6 +17482,7 @@ export type ToolErrorPayload = {
     | "reserved_namespace"
     | "result_budget_exceeded"
     | "result_persistence_failed"
+    | "run_again_unavailable"
     | "runtime_descriptor_mismatch"
     | "runtime_descriptor_missing"
     | "schema_invalid"
@@ -17394,6 +17503,8 @@ export type ToolErrorPayload = {
     | "terminal_not_found"
     | "terminal_not_interactive"
     | "terminal_requires_workspace"
+    | "terminal_run_changed"
+    | "terminal_running"
     | "ticket_expired"
     | "ticket_invalid"
     | "timeout_out_of_range"
@@ -17516,6 +17627,7 @@ export type ToolPolicyDecisionPayload = {
     | "reserved_namespace"
     | "result_budget_exceeded"
     | "result_persistence_failed"
+    | "run_again_unavailable"
     | "runtime_descriptor_mismatch"
     | "runtime_descriptor_missing"
     | "schema_invalid"
@@ -17536,6 +17648,8 @@ export type ToolPolicyDecisionPayload = {
     | "terminal_not_found"
     | "terminal_not_interactive"
     | "terminal_requires_workspace"
+    | "terminal_run_changed"
+    | "terminal_running"
     | "ticket_expired"
     | "ticket_invalid"
     | "timeout_out_of_range"
@@ -17672,6 +17786,7 @@ export type ToolSummaryDecision = {
     | "reserved_namespace"
     | "result_budget_exceeded"
     | "result_persistence_failed"
+    | "run_again_unavailable"
     | "runtime_descriptor_mismatch"
     | "runtime_descriptor_missing"
     | "schema_invalid"
@@ -17692,6 +17807,8 @@ export type ToolSummaryDecision = {
     | "terminal_not_found"
     | "terminal_not_interactive"
     | "terminal_requires_workspace"
+    | "terminal_run_changed"
+    | "terminal_running"
     | "ticket_expired"
     | "ticket_invalid"
     | "timeout_out_of_range"
@@ -17783,6 +17900,7 @@ export type ToolsetPayload = {
     | "reserved_namespace"
     | "result_budget_exceeded"
     | "result_persistence_failed"
+    | "run_again_unavailable"
     | "runtime_descriptor_mismatch"
     | "runtime_descriptor_missing"
     | "schema_invalid"
@@ -17803,6 +17921,8 @@ export type ToolsetPayload = {
     | "terminal_not_found"
     | "terminal_not_interactive"
     | "terminal_requires_workspace"
+    | "terminal_run_changed"
+    | "terminal_running"
     | "ticket_expired"
     | "ticket_invalid"
     | "timeout_out_of_range"
@@ -32152,6 +32272,252 @@ export type CaptureDaemonProfileResponses = {
 
 export type CaptureDaemonProfileResponse =
   CaptureDaemonProfileResponses[keyof CaptureDaemonProfileResponses];
+
+export type GetRestartImpactData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/daemon/restart-impact";
+};
+
+export type GetRestartImpactErrors = {
+  /**
+   * Invalid request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * No scheduled restart
+   */
+  404: ErrorPayload;
+  /**
+   * Schedule changed or already open
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Restart service unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetRestartImpactError = GetRestartImpactErrors[keyof GetRestartImpactErrors];
+
+export type GetRestartImpactResponses = {
+  /**
+   * OK
+   */
+  200: RestartImpact;
+};
+
+export type GetRestartImpactResponse = GetRestartImpactResponses[keyof GetRestartImpactResponses];
+
+export type GetOpenScheduledRestartData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/daemon/scheduled-restarts";
+};
+
+export type GetOpenScheduledRestartErrors = {
+  /**
+   * Invalid request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * No scheduled restart
+   */
+  404: ErrorPayload;
+  /**
+   * Schedule changed or already open
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Restart service unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetOpenScheduledRestartError =
+  GetOpenScheduledRestartErrors[keyof GetOpenScheduledRestartErrors];
+
+export type GetOpenScheduledRestartResponses = {
+  /**
+   * OK
+   */
+  200: ScheduledRestartResponse;
+};
+
+export type GetOpenScheduledRestartResponse =
+  GetOpenScheduledRestartResponses[keyof GetOpenScheduledRestartResponses];
+
+export type ScheduleRestartData = {
+  /**
+   * JSON request body
+   */
+  body: ScheduleRestartRequest;
+  path?: never;
+  query?: never;
+  url: "/api/daemon/scheduled-restarts";
+};
+
+export type ScheduleRestartErrors = {
+  /**
+   * Invalid request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * No scheduled restart
+   */
+  404: ErrorPayload;
+  /**
+   * Schedule changed or already open
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Restart service unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ScheduleRestartError = ScheduleRestartErrors[keyof ScheduleRestartErrors];
+
+export type ScheduleRestartResponses = {
+  /**
+   * Scheduled
+   */
+  202: ScheduledRestartResponse;
+};
+
+export type ScheduleRestartResponse = ScheduleRestartResponses[keyof ScheduleRestartResponses];
+
+export type GetScheduledRestartData = {
+  body?: never;
+  path: {
+    /**
+     * Scheduled restart ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/daemon/scheduled-restarts/{id}";
+};
+
+export type GetScheduledRestartErrors = {
+  /**
+   * Invalid request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * No scheduled restart
+   */
+  404: ErrorPayload;
+  /**
+   * Schedule changed or already open
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Restart service unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetScheduledRestartError = GetScheduledRestartErrors[keyof GetScheduledRestartErrors];
+
+export type GetScheduledRestartResponses = {
+  /**
+   * OK
+   */
+  200: ScheduledRestartResponse;
+};
+
+export type GetScheduledRestartResponse =
+  GetScheduledRestartResponses[keyof GetScheduledRestartResponses];
+
+export type AnswerScheduledRestartData = {
+  /**
+   * JSON request body
+   */
+  body: ScheduledRestartAnswer;
+  path: {
+    /**
+     * Scheduled restart ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/daemon/scheduled-restarts/{id}/answer";
+};
+
+export type AnswerScheduledRestartErrors = {
+  /**
+   * Invalid request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * No scheduled restart
+   */
+  404: ErrorPayload;
+  /**
+   * Schedule changed or already open
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Restart service unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type AnswerScheduledRestartError =
+  AnswerScheduledRestartErrors[keyof AnswerScheduledRestartErrors];
+
+export type AnswerScheduledRestartResponses = {
+  /**
+   * OK
+   */
+  200: ScheduledRestartResponse;
+};
+
+export type AnswerScheduledRestartResponse =
+  AnswerScheduledRestartResponses[keyof AnswerScheduledRestartResponses];
 
 export type GetDoctorData = {
   body?: never;
@@ -47036,6 +47402,10 @@ export type ListTerminalsAggregateData = {
      * Include the owner session, the foreground program and the input request source
      */
     include_context?: boolean;
+    /**
+     * Include run numbers and terminals that a restart ended
+     */
+    include_run?: boolean;
     /**
      * Include background process cleanup results on exit
      */
@@ -63842,6 +64212,10 @@ export type ListTerminalsData = {
      */
     include_context?: boolean;
     /**
+     * Include run numbers and terminals that a restart ended
+     */
+    include_run?: boolean;
+    /**
      * Include background process cleanup results on exit
      */
     include_cleanup?: boolean;
@@ -63929,6 +64303,10 @@ export type CreateTerminalData = {
      * Include the owner session, the foreground program and the input request source
      */
     include_context?: boolean;
+    /**
+     * Include run numbers and terminals that a restart ended
+     */
+    include_run?: boolean;
     /**
      * Include background process cleanup results on exit
      */
@@ -64514,6 +64892,10 @@ export type GetTerminalData = {
      */
     include_context?: boolean;
     /**
+     * Include run numbers and terminals that a restart ended
+     */
+    include_run?: boolean;
+    /**
      * Include background process cleanup results on exit
      */
     include_cleanup?: boolean;
@@ -64883,6 +65265,14 @@ export type ReadTerminalData = {
   };
   query?: {
     /**
+     * Include run numbers and terminals that a restart ended
+     */
+    include_run?: boolean;
+    /**
+     * Read the saved output of this run
+     */
+    run?: number;
+    /**
      * Terminal read view
      */
     view?: "screen" | "tail" | "lines";
@@ -64972,6 +65362,75 @@ export type ReadTerminalResponses = {
 
 export type ReadTerminalResponse = ReadTerminalResponses[keyof ReadTerminalResponses];
 
+export type DismissTerminalRecordData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Terminal or retained artifact id
+     */
+    id: string;
+  };
+  query: {
+    /**
+     * Run number of the ended terminal
+     */
+    run: number;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/terminals/{id}/record";
+};
+
+export type DismissTerminalRecordErrors = {
+  /**
+   * Malformed terminal request
+   */
+  400: TerminalErrorResponse;
+  /**
+   * Terminal authentication required
+   */
+  401: TerminalErrorResponse;
+  /**
+   * Terminal operation forbidden
+   */
+  403: TerminalErrorResponse;
+  /**
+   * Terminal not found
+   */
+  404: TerminalErrorResponse;
+  /**
+   * Terminal state or profile conflict
+   */
+  409: TerminalErrorResponse;
+  /**
+   * Terminal transport failed
+   */
+  500: TerminalErrorResponse;
+  /**
+   * Terminal service unavailable
+   */
+  503: TerminalErrorResponse;
+};
+
+export type DismissTerminalRecordError =
+  DismissTerminalRecordErrors[keyof DismissTerminalRecordErrors];
+
+export type DismissTerminalRecordResponses = {
+  /**
+   * Deleted terminal record
+   */
+  204: void;
+};
+
+export type DismissTerminalRecordResponse =
+  DismissTerminalRecordResponses[keyof DismissTerminalRecordResponses];
+
 export type ControlTerminalRecordingData = {
   /**
    * JSON request body
@@ -65043,6 +65502,76 @@ export type ControlTerminalRecordingResponses = {
 
 export type ControlTerminalRecordingResponse =
   ControlTerminalRecordingResponses[keyof ControlTerminalRecordingResponses];
+
+export type RunTerminalAgainData = {
+  /**
+   * JSON request body
+   */
+  body: TerminalRunAgainRequest;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Terminal or retained artifact id
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/terminals/{id}/run-again";
+};
+
+export type RunTerminalAgainErrors = {
+  /**
+   * Malformed terminal request
+   */
+  400: TerminalErrorResponse;
+  /**
+   * Terminal authentication required
+   */
+  401: TerminalErrorResponse;
+  /**
+   * Terminal operation forbidden
+   */
+  403: TerminalErrorResponse;
+  /**
+   * Terminal not found
+   */
+  404: TerminalErrorResponse;
+  /**
+   * Terminal state or profile conflict
+   */
+  409: TerminalErrorResponse;
+  /**
+   * Invalid launch request
+   */
+  422: TerminalErrorResponse;
+  /**
+   * Terminal transport failed
+   */
+  500: TerminalErrorResponse;
+  /**
+   * Terminal service unavailable
+   */
+  503: TerminalErrorResponse;
+};
+
+export type RunTerminalAgainError = RunTerminalAgainErrors[keyof RunTerminalAgainErrors];
+
+export type RunTerminalAgainResponses = {
+  /**
+   * Started terminal
+   */
+  200: TerminalResponse;
+};
+
+export type RunTerminalAgainResponse = RunTerminalAgainResponses[keyof RunTerminalAgainResponses];
 
 export type SignalTerminalData = {
   /**

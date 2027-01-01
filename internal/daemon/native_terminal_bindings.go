@@ -6,6 +6,7 @@ func (n *daemonNativeTools) terminalToolBindings(
 	availability *toolspkg.NativeAvailabilityGroup,
 ) map[toolspkg.ToolID]nativeToolBinding {
 	return map[toolspkg.ToolID]nativeToolBinding{
+		toolspkg.ToolIDTerminalRunAgain:     {call: n.terminalRunAgain, availability: availability},
 		toolspkg.ToolIDTerminalExec:         {call: n.terminalExec, availability: availability},
 		toolspkg.ToolIDTerminalOpen:         {call: n.terminalOpen, availability: availability},
 		toolspkg.ToolIDTerminalWrite:        {call: n.terminalWrite, availability: availability},

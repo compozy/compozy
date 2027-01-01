@@ -435,6 +435,7 @@ type CreateTerminalParams struct {
 	XCompozyClientWorkspace *string `url:"X-Compozy-Client-Workspace"`
 	SessionID               *string `url:"session_id"`
 	IncludeContext          *bool   `url:"include_context"`
+	IncludeRun              *bool   `url:"include_run"`
 	IncludeCleanup          *bool   `url:"include_cleanup"`
 	Profile                 *string `url:"profile"`
 }

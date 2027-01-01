@@ -45,7 +45,7 @@ func (g *SessionProcessRepo) LoadProcessObservations(ctx context.Context) ([]ses
 			FirstSeen:       first,
 			GroupObservedAt: group,
 			Attribution:     row.Attribution,
-			KernelToken:     row.KernelToken,
+			KernelToken:     row.KernelToken, TerminalID: row.TerminalID, TerminalRun: int(row.TerminalRun),
 		})
 	}
 	return result, nil
@@ -91,12 +91,19 @@ func processObservationParams(o sessionprocess.Observation) (sqlcgen.UpsertSessi
 		return sqlcgen.UpsertSessionProcessObservationParams{}, errors.New("store: incomplete process observation")
 	}
 	return sqlcgen.UpsertSessionProcessObservationParams{
-		Pid: int64(o.PID), StartedAt: o.StartedAt.UTC().Format(time.RFC3339Nano),
-		SessionID: o.Owner.SessionID, WorkspaceID: o.Owner.WorkspaceID,
-		ProfileID: o.Owner.ProfileID, SessionName: o.Owner.Name, Pgid: int64(o.PGID),
+		Pid:             int64(o.PID),
+		StartedAt:       o.StartedAt.UTC().Format(time.RFC3339Nano),
+		SessionID:       o.Owner.SessionID,
+		WorkspaceID:     o.Owner.WorkspaceID,
+		ProfileID:       o.Owner.ProfileID,
+		SessionName:     o.Owner.Name,
+		Pgid:            int64(o.PGID),
 		FirstSeen:       o.FirstSeen.UTC().Format(time.RFC3339Nano),
 		GroupObservedAt: o.GroupObservedAt.UTC().Format(time.RFC3339Nano),
-		Attribution:     o.Attribution, KernelToken: o.KernelToken,
+		Attribution:     o.Attribution,
+		KernelToken:     o.KernelToken,
+		TerminalID:      o.TerminalID,
+		TerminalRun:     int64(o.TerminalRun),
 	}, nil
 }
 

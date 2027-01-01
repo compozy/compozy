@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/sessionpanel"
 
 	"github.com/compozy/compozy/internal/agentmemory"
@@ -64,6 +65,7 @@ type nativeProfileReader interface {
 }
 
 type daemonNativeToolsDeps struct {
+	RestartImpact    func(context.Context, toolspkg.Scope) (contract.RestartImpact, error)
 	actionAuthors    *actionAuthors
 	SchemaMaxBytes   func() int
 	ComponentActions *components.Service

@@ -87,11 +87,11 @@ func (s *Service) Recover(ctx context.Context) error {
 func (s *Service) entryFromRecord(record Record) (*entry, error) {
 	mon := record.Monitor
 	key := terminalKey(Spec{
-		ComputerID:   mon.ComputerID,
-		Kind:         mon.Kind,
-		WorkspaceID:  record.WorkspaceID,
-		ProfileID:    record.ProfileID,
-		TerminalID:   mon.TerminalID,
+		ComputerID:  mon.ComputerID,
+		Kind:        mon.Kind,
+		WorkspaceID: record.WorkspaceID,
+		ProfileID:   record.ProfileID,
+		Run:         mon.Run, TerminalID: mon.TerminalID,
 		TargetScopes: mon.TargetScopes,
 	})
 	item := &entry{
@@ -385,13 +385,13 @@ func (s *Service) runRecovered(ctx context.Context, mon Monitor, item *entry) {
 	}
 	remaining := max(mon.DeadlineAt.Sub(s.now()), 0)
 	spec := Spec{
-		ComputerID:   mon.ComputerID,
-		WorkspaceID:  item.workspaceID,
-		ProfileID:    item.profileID,
-		SessionID:    mon.SessionID,
-		Kind:         mon.Kind,
-		Description:  mon.Description,
-		TerminalID:   mon.TerminalID,
+		ComputerID:  mon.ComputerID,
+		WorkspaceID: item.workspaceID,
+		ProfileID:   item.profileID,
+		SessionID:   mon.SessionID,
+		Kind:        mon.Kind,
+		Description: mon.Description,
+		Run:         mon.Run, TerminalID: mon.TerminalID,
 		Until:        mon.Until,
 		Pattern:      mon.Pattern,
 		Targets:      mon.TargetSessionIDs,

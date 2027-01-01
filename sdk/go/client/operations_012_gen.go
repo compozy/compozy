@@ -10,6 +10,12 @@ import (
 	"strings"
 )
 
+// DeleteResourceParams carries the path, query, and header parameters.
+type DeleteResourceParams struct {
+	Kind string `url:"kind"`
+	ID   string `url:"id"`
+}
+
 // DeleteResource Delete one desired-state resource on the local operator control plane
 func (c *Client) DeleteResource(ctx context.Context, params DeleteResourceParams, body DeleteResourceRequest) error {
 	path := "/api/resources/{kind}/{id}"

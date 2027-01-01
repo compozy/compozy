@@ -90,6 +90,7 @@ func registerSignedOutRoutes(api gin.IRouter, handlers *Handlers) {
 
 func registerDiagnosticRoutes(api gin.IRouter, handlers *Handlers) {
 	api.GET("/host/resources", handlers.GetHostResources)
+	core.RegisterScheduledRestartRoutes(api, handlers.BaseHandlers)
 	api.GET("/doctor", handlers.GetDoctor)
 	api.GET("/drain", handlers.GetDrainStatus)
 	api.POST("/drain", handlers.DrainDaemon)

@@ -1,4 +1,7 @@
 {
+    "daemon_errors_schedule_changed": "A reinicialização agendada mudou. Consulte o agendamento e tente novamente.",
+    "daemon_errors_restart_already_scheduled": "Já há uma reinicialização agendada. Cancele o agendamento ou escolha Reiniciar agora.",
+    "daemon_errors_no_scheduled_restart": "Não há reinicialização agendada.",
     "daemon_errors_provider_proxy_status": "Verifique o estado do proxy dos provedores.",
     "daemon_errors_provider_proxy_checking": "Verificando o proxy dos provedores.",
     "daemon_errors_provider_proxy_management_key_missing": "O proxy dos provedores não tem chave de gerenciamento. Adicione a chave de gerenciamento para testar contas e ver os limites.",
@@ -329,6 +332,9 @@
     "daemon_errors_terminal_requires_workspace": "Um terminal precisa de um projeto.",
     "daemon_errors_terminal_limit_reached": "Este projeto atingiu o limite de terminais.",
     "daemon_errors_terminal_exited": "O comando deste terminal já terminou.",
+    "daemon_errors_terminal_run_changed": "Este terminal foi iniciado novamente. Verifique e tente novamente.",
+    "daemon_errors_terminal_running": "Este terminal ainda está em execução.",
+    "daemon_errors_run_again_unavailable": "Este comando não pode ser executado novamente.",
     "daemon_errors_terminal_expired": "Este terminal não está mais disponível.",
     "daemon_errors_terminal_activity_changed": "O terminal mudou. Verifique e tente novamente.",
     "daemon_errors_terminal_interactive_unavailable": "Terminais interativos não estão disponíveis aqui.",

@@ -23,6 +23,7 @@ func terminalOperations() []OperationSpec {
 		terminalListOperation(transports, workspace),
 		terminalCreateOperation(transports, workspace),
 		terminalGetOperation(transports, workspace, id),
+		terminalRunAgainOperation(transports, workspace, id), terminalDismissOperation(transports, workspace, id),
 		terminalActivityOperation(transports, workspace, id),
 		terminalDeleteOperation(transports, workspace, id),
 		terminalTicketOperation(transports, workspace, id),

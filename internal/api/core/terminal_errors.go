@@ -222,7 +222,8 @@ func TerminalDomainStatus(code terminalpkg.ErrorCode) (int, bool) {
 		return http.StatusUnprocessableEntity, true
 	case terminalpkg.ErrorCodeJournalUnavailable:
 		return http.StatusServiceUnavailable, true
-	case terminalpkg.ErrorCodeProfileSessionConflict, terminalpkg.ErrorCodeProfileArchived,
+	case terminalpkg.ErrorCodeRunChanged, terminalpkg.ErrorCodeRunning, terminalpkg.ErrorCodeRunAgainUnavailable,
+		terminalpkg.ErrorCodeProfileSessionConflict, terminalpkg.ErrorCodeProfileArchived,
 		terminalpkg.ErrorCodeProfileUnavailable, terminalpkg.ErrorCodeLimitReached,
 		terminalpkg.ErrorCodeSubscriberLimitReached, terminalpkg.ErrorCodeExited, terminalpkg.ErrorCodeActivityChanged,
 		terminalpkg.ErrorCodeGenerationFenced, terminalpkg.ErrorCodeInputRequestAnswered,

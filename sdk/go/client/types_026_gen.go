@@ -436,14 +436,10 @@ type RestartActionStatus struct {
 	Progress           *RestartProgress       `json:"progress,omitempty"`
 }
 
-// RestartOperationStatus is a daemon API value.
-type RestartOperationStatus string
+// RestartAnswer is a daemon API value.
+type RestartAnswer string
 
-// RestartProgress is a daemon API value.
-type RestartProgress struct {
-	Phase     RestartProgressPhase `json:"phase"`
-	Stage     string               `json:"stage"`
-	Completed int64                `json:"completed"`
-	Total     int64                `json:"total"`
-	UpdatedAt time.Time            `json:"updated_at"`
+// RestartHidden is a daemon API value.
+type RestartHidden struct {
+	Items int `json:"items"`
 }

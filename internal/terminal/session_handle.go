@@ -61,6 +61,7 @@ func (s *session) Screen(ctx context.Context, options ReadOptions) (*ReadResult,
 	if err != nil {
 		return nil, err
 	}
+	result.Run = s.info.Run
 	result.InputPending = s.manager.inputs.hasPending(s)
 	return result, nil
 }
@@ -223,7 +224,7 @@ func (s *session) runtimeRecovered(previous, current Actor) bool {
 		s.mu.Unlock()
 		return false
 	}
-	s.info.BoundRun = &RunRef{
+	s.info.BoundRun = &PromptRunRef{
 		SessionID: current.SessionID, RunID: current.RunID, Generation: current.Generation,
 	}
 	s.mu.Unlock()
@@ -245,8 +246,8 @@ func (s *session) bindRun(actor Actor) {
 	}
 }
 
-func actorRun(actor Actor) RunRef {
-	return RunRef{SessionID: actor.SessionID, RunID: actor.RunID, Generation: actor.Generation}
+func actorRun(actor Actor) PromptRunRef {
+	return PromptRunRef{SessionID: actor.SessionID, RunID: actor.RunID, Generation: actor.Generation}
 }
 
 func (s *session) runEnded(actor Actor) bool {

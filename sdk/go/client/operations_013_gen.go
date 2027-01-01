@@ -224,6 +224,30 @@ func (c *Client) DismissPeerComputerMove(ctx context.Context, params DismissPeer
 	return &out, nil
 }
 
+// DismissTerminalRecordParams carries the path, query, and header parameters.
+type DismissTerminalRecordParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	ID          string  `url:"id"`
+	Run         int     `url:"run"`
+	Profile     *string `url:"profile"`
+}
+
+// DismissTerminalRecord Delete the ended terminal and its saved output
+func (c *Client) DismissTerminalRecord(ctx context.Context, params DismissTerminalRecordParams) error {
+	path := "/api/workspaces/{workspace_id}/terminals/{id}/record"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	query.Set("run", strconv.Itoa(params.Run))
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
+}
+
 // DismissWorktreeParams carries the path, query, and header parameters.
 type DismissWorktreeParams struct {
 	WorkspaceID  string  `url:"workspace_id"`
@@ -416,31 +440,4 @@ type EditAgentMemoryEntryParams struct {
 	EntryDigest string  `url:"entry_digest"`
 	Workspace   *string `url:"workspace"`
 	Profile     *string `url:"profile"`
-}
-
-// EditAgentMemoryEntry Edit a memory note by digest (operator only) (experimental) Experimental: pin the exact SDK version.
-func (c *Client) EditAgentMemoryEntry(ctx context.Context, params EditAgentMemoryEntryParams, body AgentMemoryEditRequest) (*AgentMemoryDocument, error) {
-	path := "/api/agents/{name}/memory/entries/{entry_digest}"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	path = strings.ReplaceAll(path, "{entry_digest}", url.PathEscape(params.EntryDigest))
-	query := url.Values{}
-	if params.Workspace != nil {
-		query.Set("workspace", *params.Workspace)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentMemoryDocument
-	if err := c.doContent(ctx, "PATCH", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// EditSessionLabelsParams carries the path, query, and header parameters.
-type EditSessionLabelsParams struct {
-	Profile *string `url:"profile"`
 }

@@ -566,7 +566,7 @@ func (reachTerminalStub) TerminalDestination(id terminal.ID) (terminal.Destinati
 }
 
 func (reachTerminalStub) PollMonitor(
-	_ context.Context, owner terminal.Destination, id terminal.ID, _ string,
+	_ context.Context, owner terminal.Destination, id terminal.ID, _ int, _ string,
 ) (*terminal.WaitResult, error) {
 	if owner.ProfileID != "profile-b" || owner.WorkspaceID != "owner" || id != "term" {
 		return nil, terminal.ErrNotFound

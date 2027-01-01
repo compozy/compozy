@@ -3298,6 +3298,7 @@ type SessionMonitor struct {
 	TerminalCommand    string        `json:"terminal_command"`
 	TerminalCwd        string        `json:"terminal_cwd"`
 	AwaitingTurn       int64         `json:"awaiting_turn"`
+	TerminalRun        int64         `json:"terminal_run"`
 }
 
 type SessionMove struct {
@@ -3421,6 +3422,8 @@ type SessionProcessObservation struct {
 	FirstSeen       string `json:"first_seen"`
 	GroupObservedAt string `json:"group_observed_at"`
 	Attribution     string `json:"attribution"`
+	TerminalID      string `json:"terminal_id"`
+	TerminalRun     int64  `json:"terminal_run"`
 }
 
 type SessionProfileMove struct {
@@ -3723,6 +3726,8 @@ type TerminalRecord struct {
 	RelaunchAttempts  int64  `json:"relaunch_attempts"`
 	RelaunchFirstAt   string `json:"relaunch_first_at"`
 	LostAt            string `json:"lost_at"`
+	KernelToken       string `json:"kernel_token"`
+	OutputClipped     int64  `json:"output_clipped"`
 }
 
 type TokenStat struct {

@@ -50,8 +50,9 @@ func (n *daemonNativeTools) terminalExec(
 	}
 	return untrustedTerminalResult(struct {
 		*terminalpkg.ExecResult
+		Run         int    `json:"run"`
 		WorkspaceID string `json:"workspace_id"`
-	}{result, workspaceID}, terminalExecPreview(result))
+	}{result, 1, workspaceID}, terminalExecPreview(result))
 }
 
 func (n *daemonNativeTools) terminalOpen(
@@ -82,7 +83,10 @@ func (n *daemonNativeTools) terminalOpen(
 	if err != nil {
 		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
 	}
-	return untrustedTerminalResult(map[string]any{"terminal_id": handle.Info().ID}, "interactive terminal opened")
+	return untrustedTerminalResult(
+		map[string]any{"terminal_id": handle.Info().ID, "run": max(1, handle.Info().Run)},
+		"interactive terminal opened",
+	)
 }
 
 func terminalExecPreview(result *terminalpkg.ExecResult) string {

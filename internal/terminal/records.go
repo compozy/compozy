@@ -1,0 +1,117 @@
+package terminal
+
+import (
+	"context"
+	"time"
+)
+
+const (
+	SequenceBlock uint64 = 1 << 40
+	SequenceLimit        = 8192 * SequenceBlock
+)
+
+func processToken(proc Proc) string {
+	if p, ok := proc.(interface{ KernelToken() string }); ok {
+		return p.KernelToken()
+	}
+	return ""
+}
+
+type Ended struct {
+	Reason            string    `json:"reason"`
+	At                time.Time `json:"at"`
+	Command           string    `json:"command"`
+	Output            string    `json:"output"`
+	CanRunAgain       bool      `json:"can_run_again"`
+	NotRunnableReason string    `json:"not_runnable_reason,omitempty"`
+	Clipped           bool      `json:"clipped,omitzero"`
+}
+
+type RunRef struct {
+	ID                     ID
+	WorkspaceID, ProfileID string
+	Run                    int
+}
+
+type RunState string
+type EndReason string
+
+const (
+	Launching       RunState  = "launching"
+	Live            RunState  = "live"
+	EndedState      RunState  = "ended"
+	DaemonRestarted EndReason = "daemon_restarted"
+	SystemStopped   EndReason = "system_stopped"
+	DaemonCrashed   EndReason = "daemon_crashed"
+	DidNotStart     EndReason = "did_not_start"
+)
+
+type Record struct {
+	RunRef
+	SessionID, HomeSessionID, WorktreeID string
+	Mode                                 Mode
+	Title, Shell, Cwd, Command           string
+	Cols, Rows                           uint16
+	LaunchJSON, NotRunnableReason        string
+	OwnerKind, OwnerRef                  string
+	InstanceID                           string
+	State                                RunState
+	EndReason                            EndReason
+	PID                                  int
+	ProcessStartedAt, StartedAt, EndedAt time.Time
+	KernelToken                          string
+	SeqBase, SeqLimit, LastSeq           uint64
+	OutputState                          string
+	OutputRun                            int
+	OutputClipped, Restartable           bool
+}
+
+type RunChange struct {
+	PID              int
+	ProcessStartedAt time.Time
+	KernelToken      string
+	SeqLimit         uint64
+	Reason           EndReason
+	At               time.Time
+}
+
+type OutputTail struct {
+	Bytes   []byte
+	Clipped bool
+	Seq     uint64
+	Cwd     string
+}
+
+type RecordScope struct {
+	WorkspaceID, ProfileID     string
+	AllWorkspaces, AllProfiles bool
+}
+
+type RecordStore interface {
+	ReserveTerminalRun(context.Context, Record) error
+	AdvanceTerminalRun(context.Context, RunRef, RunState, RunState, RunChange) (bool, error)
+	EndTerminalRuns(context.Context, string, EndReason, time.Time) ([]RunRef, error)
+	SaveTerminalOutputTail(context.Context, RunRef, OutputTail) error
+	ListEndedTerminalRecords(context.Context, RecordScope) ([]Record, error)
+	DeleteTerminalRecord(context.Context, RunRef) error
+}
+
+type RunManager interface {
+	Relaunch(context.Context, RunRef, Actor) (Info, error)
+	Dismiss(context.Context, RunRef, Actor) error
+}
+
+// A client that omits the run can only know the original process.
+func (i Info) CheckRun(run int) error {
+	if run == 0 {
+		run = 1
+	}
+	if run != max(1, i.Run) {
+		return &Error{
+			Code:    ErrorCodeRunChanged,
+			Run:     max(1, i.Run),
+			Message: "This terminal started again. Read it, then try again.",
+		}
+	}
+	return nil
+}

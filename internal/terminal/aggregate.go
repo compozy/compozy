@@ -8,6 +8,25 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
+// LiveTerminals returns an unscoped snapshot. Callers apply their own access rules.
+func (m *Service) LiveTerminals() []Info {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	items := make([]Info, 0, len(m.terminals)+len(m.unpublishedExecs))
+	for _, group := range []map[terminalKey]*session{m.terminals, m.unpublishedExecs} {
+		for key, item := range group {
+			if m.terminals[key] != nil && m.terminals[key] != item {
+				continue
+			}
+			if info := item.Info(); info.State == terminalStateRunning {
+				items = append(items, info)
+			}
+		}
+	}
+	slices.SortFunc(items, func(a, b Info) int { return cmp.Compare(a.ID, b.ID) })
+	return slices.CompactFunc(items, func(a, b Info) bool { return a.ID == b.ID })
+}
+
 // ListAggregate snapshots live terminals across workspaces within the requested profile scope.
 func (m *Service) ListAggregate(ctx context.Context, scope store.ReadScope) ([]Info, error) {
 	if err := requestContextError(ctx, "list aggregate"); err != nil {

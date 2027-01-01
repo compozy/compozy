@@ -62,16 +62,17 @@ type RemoteOwner struct {
 }
 
 type Actor struct {
-	Source     *ActorSource `json:"-"`
-	SenderKey  string       `json:"-"`
-	TurnID     string       `json:"-"`
-	Remote     *RemoteOwner `json:"-"`
-	Kind       ActorKind    `json:"kind"`
-	ID         string       `json:"id"`
-	ProfileID  string       `json:"profile_id"`
-	SessionID  string       `json:"session_id,omitempty"`
-	RunID      string       `json:"run_id,omitempty"`
-	Generation int64        `json:"generation,omitzero"`
+	TerminalRun int          `json:"-"`
+	Source      *ActorSource `json:"-"`
+	SenderKey   string       `json:"-"`
+	TurnID      string       `json:"-"`
+	Remote      *RemoteOwner `json:"-"`
+	Kind        ActorKind    `json:"kind"`
+	ID          string       `json:"id"`
+	ProfileID   string       `json:"profile_id"`
+	SessionID   string       `json:"session_id,omitempty"`
+	RunID       string       `json:"run_id,omitempty"`
+	Generation  int64        `json:"generation,omitzero"`
 }
 
 type Capabilities struct {
@@ -137,7 +138,7 @@ type SpillRef struct {
 	Bytes      int64  `json:"bytes"`
 }
 
-type RunRef struct {
+type PromptRunRef struct {
 	SessionID  string `json:"session_id"`
 	RunID      string `json:"run_id"`
 	Generation int64  `json:"generation"`
@@ -169,21 +170,25 @@ type Exit struct {
 }
 
 type Info struct {
-	ID           ID           `json:"id"`
-	WS           string       `json:"workspace_id"`
-	ProfileID    string       `json:"profile_id"`
-	Title        string       `json:"title"`
-	Shell        string       `json:"shell"`
-	Cwd          string       `json:"cwd"`
-	Mode         Mode         `json:"mode"`
-	State        string       `json:"state"`
-	Viewers      int          `json:"viewers"`
-	BoundRun     *RunRef      `json:"bound_run,omitzero"`
-	Owner        *Owner       `json:"owner,omitzero"`
-	Foreground   *Foreground  `json:"foreground,omitzero"`
-	Capabilities Capabilities `json:"capabilities"`
-	CreatedAt    time.Time    `json:"created_at"`
-	Exit         *Exit        `json:"exit,omitzero"`
+	LastOperatorInputAt time.Time     `json:"-"`
+	Run                 int           `json:"run"`
+	Restartable         bool          `json:"restartable"`
+	Ended               *Ended        `json:"ended,omitzero"`
+	ID                  ID            `json:"id"`
+	WS                  string        `json:"workspace_id"`
+	ProfileID           string        `json:"profile_id"`
+	Title               string        `json:"title"`
+	Shell               string        `json:"shell"`
+	Cwd                 string        `json:"cwd"`
+	Mode                Mode          `json:"mode"`
+	State               string        `json:"state"`
+	Viewers             int           `json:"viewers"`
+	BoundRun            *PromptRunRef `json:"bound_run,omitzero"`
+	Owner               *Owner        `json:"owner,omitzero"`
+	Foreground          *Foreground   `json:"foreground,omitzero"`
+	Capabilities        Capabilities  `json:"capabilities"`
+	CreatedAt           time.Time     `json:"created_at"`
+	Exit                *Exit         `json:"exit,omitzero"`
 }
 
 type AttachOptions struct {
@@ -212,6 +217,7 @@ type AttachTicket struct {
 }
 
 type ReadOptions struct {
+	Run          int
 	IncludeModes bool
 	View         string
 	MaxBytes     int
@@ -222,6 +228,8 @@ type ReadOptions struct {
 }
 
 type ReadResult struct {
+	Run          int             `json:"run"`
+	Ended        bool            `json:"ended,omitzero"`
 	ModePreamble string          `json:"mode_preamble,omitempty"`
 	Content      string          `json:"content"`
 	Segments     []OutputSegment `json:"segments,omitempty"`

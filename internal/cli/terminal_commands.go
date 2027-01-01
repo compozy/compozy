@@ -69,10 +69,13 @@ func newTerminalOpenCommand(deps commandDeps) *cobra.Command {
 }
 
 func newTerminalListCommand(deps commandDeps) *cobra.Command {
-	var workspace string
+	var workspace, state string
 	command := &cobra.Command{
 		Use: terminalListCommandKey, Short: "List workspace terminals", Args: terminalArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if state != "" && state != "all" && state != "running" && state != "exited" {
+				return terminalInvalidRequest("Use running, exited or all for --state.", nil)
+			}
 			if wantsAllWorkspaces(cmd) {
 				return writeAggregateCatalog(cmd, deps, aggregateTerminals)
 			}
@@ -84,11 +87,12 @@ func newTerminalListCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return writeCommandOutput(cmd, terminalListBundle(cmd, items, deps.now))
+			return writeCommandOutput(cmd, terminalListBundle(cmd, filterTerminalState(items, state), deps.now))
 		},
 	}
 	addTerminalWorkspaceFlag(command, &workspace)
 	configureProfileReadCommand(command, deps)
+	command.Flags().StringVar(&state, "state", "all", "Filter by state (running, exited or all)")
 	addAllWorkspacesFlag(command)
 	return command
 }

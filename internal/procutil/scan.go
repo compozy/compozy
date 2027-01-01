@@ -14,6 +14,7 @@ type ScannedProcess struct {
 	KernelToken                         string
 	KernelName                          string
 	SessionID, Home, Profile, Workspace string
+	TerminalRun                         string
 	Argv0, Command, CWD                 string
 	ConnectorExecutable                 string
 	RemoteConnector                     bool
@@ -87,6 +88,8 @@ func processMarkers(p *ScannedProcess, env []byte) {
 			continue
 		}
 		switch string(key) {
+		case "COMPOZY_TERMINAL_RUN":
+			p.TerminalRun = string(value)
 		case "COMPOZY_SESSION_ID":
 			p.SessionID = string(value)
 		case "COMPOZY_REMOTE_CONNECTOR":

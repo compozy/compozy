@@ -301,8 +301,13 @@ func (h *BaseHandlers) agentDestination(
 		return workspaceaccess.ScopeTarget(workspace, profile), true
 	}
 	switch id {
-	case toolspkg.ToolIDTerminalRead, toolspkg.ToolIDTerminalWrite, toolspkg.ToolIDTerminalWait,
-		toolspkg.ToolIDTerminalSignal, toolspkg.ToolIDTerminalClose, toolspkg.ToolIDTerminalRequestInput:
+	case toolspkg.ToolIDTerminalRunAgain,
+		toolspkg.ToolIDTerminalRead,
+		toolspkg.ToolIDTerminalWrite,
+		toolspkg.ToolIDTerminalWait,
+		toolspkg.ToolIDTerminalSignal,
+		toolspkg.ToolIDTerminalClose,
+		toolspkg.ToolIDTerminalRequestInput:
 		resolver, ok := h.Terminal.(terminalDestinationResolver)
 		if !ok || input.TerminalID == "" {
 			return workspaceaccess.TargetRef{}, false

@@ -198,6 +198,7 @@ type StreamTerminalCatalogParams struct {
 	LastEventID      *string `url:"Last-Event-ID"`
 	LastEventIDQuery *string `url:"last_event_id"`
 	IncludeContext   *bool   `url:"include_context"`
+	IncludeRun       *bool   `url:"include_run"`
 	IncludeCleanup   *bool   `url:"include_cleanup"`
 	Profile          *string `url:"profile"`
 	AllProfiles      *bool   `url:"all_profiles"`
@@ -217,6 +218,9 @@ func (c *Client) StreamTerminalCatalog(ctx context.Context, params StreamTermina
 	}
 	if params.IncludeContext != nil {
 		query.Set("include_context", strconv.FormatBool(*params.IncludeContext))
+	}
+	if params.IncludeRun != nil {
+		query.Set("include_run", strconv.FormatBool(*params.IncludeRun))
 	}
 	if params.IncludeCleanup != nil {
 		query.Set("include_cleanup", strconv.FormatBool(*params.IncludeCleanup))
@@ -240,6 +244,7 @@ type StreamTerminalsAggregateParams struct {
 	LastEventID      *string   `url:"Last-Event-ID"`
 	LastEventIDQuery *string   `url:"last_event_id"`
 	IncludeContext   *bool     `url:"include_context"`
+	IncludeRun       *bool     `url:"include_run"`
 	IncludeCleanup   *bool     `url:"include_cleanup"`
 	Profile          *string   `url:"profile"`
 	AllProfiles      *bool     `url:"all_profiles"`
@@ -266,6 +271,9 @@ func (c *Client) StreamTerminalsAggregate(ctx context.Context, params StreamTerm
 	}
 	if params.IncludeContext != nil {
 		query.Set("include_context", strconv.FormatBool(*params.IncludeContext))
+	}
+	if params.IncludeRun != nil {
+		query.Set("include_run", strconv.FormatBool(*params.IncludeRun))
 	}
 	if params.IncludeCleanup != nil {
 		query.Set("include_cleanup", strconv.FormatBool(*params.IncludeCleanup))
@@ -435,11 +443,4 @@ func (c *Client) TerminateProcesses(ctx context.Context, params TerminateProcess
 		return nil, err
 	}
 	return &out, nil
-}
-
-// TerminateSessionProcessesParams carries the path, query, and header parameters.
-type TerminateSessionProcessesParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
 }

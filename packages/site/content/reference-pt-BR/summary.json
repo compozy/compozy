@@ -796,5 +796,12 @@
     "Change the provider proxy settings (experimental)": "Alterar as configurações do proxy dos provedores (experimental)",
     "Delete the provider proxy connection (experimental)": "Excluir a conexão com o proxy dos provedores (experimental)",
     "Check the provider proxy (experimental)": "Verificar o proxy dos provedores (experimental)",
-    "Recheck one provider proxy account (experimental)": "Reverificar uma conta do proxy dos provedores (experimental)"
+    "Recheck one provider proxy account (experimental)": "Reverificar uma conta do proxy dos provedores (experimental)",
+    "Delete the ended terminal and its saved output": "Excluir o terminal encerrado e sua saída salva",
+    "Start the recorded command in the same terminal": "Iniciar o comando registrado no mesmo terminal",
+    "Answer a scheduled restart": "Responder a uma reinicialização agendada",
+    "Get one restart schedule": "Obter um agendamento de reinicialização",
+    "Get the open restart schedule": "Obter o agendamento de reinicialização aberto",
+    "Schedule a restart or update when idle": "Agendar uma reinicialização ou uma atualização para quando não houver atividade",
+    "Show what a daemon restart affects": "Mostrar o que uma reinicialização do daemon afeta"
 }
