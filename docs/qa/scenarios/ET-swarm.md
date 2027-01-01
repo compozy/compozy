@@ -692,3 +692,10 @@ Existing behavior outside this change:
 5. Initialize a submodule in a failed member checkout. Retry creation, then request removal. Verify both operations preserve the checkout.
 6. Commit locally in that submodule. Restore the recorded submodule commit and deinitialize the submodule. Repeat both operations.
 7. Verify recovery preserves the unpublished commit, the member branch and the original reservation.
+
+## Daemon restart and quiet members
+
+- Restart with an idle lead and member. Verify one stall notice after the first quiet interval.
+- Verify one silent member notice for a completed assignment turn without a report.
+- Stop the member as the operator. Verify that the quiet interval resets.
+- Refuse the restart of an interrupted member. Verify one provider error with the refusal reason.

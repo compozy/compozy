@@ -258,3 +258,55 @@ func (m *Manager) restartTurnCanceled(ctx context.Context, id, turnID string) (b
 		before = rows[len(rows)-1].Sequence
 	}
 }
+
+// ShutdownOutcome associates a continuation decision with the latest daemon stop.
+type ShutdownOutcome struct {
+	StopID    string
+	Pending   bool
+	Continued bool
+	Refusal   string
+}
+
+// ReadShutdownOutcome reads bounded receipts. Interruption precedes the stop, but the decision follows it.
+func ReadShutdownOutcome(ctx context.Context, reader extensionSessionEventReader, id string) (ShutdownOutcome, error) {
+	var result ShutdownOutcome
+	stops, err := reader.Events(ctx, id, store.EventQuery{
+		Type: EventTypeSessionStopped, Limit: 1, Archive: store.EventArchiveUnarchived,
+	})
+	if err != nil {
+		return result, err
+	}
+	var sequence int64
+	if len(stops) != 0 {
+		event, err := transcript.UnmarshalAgentEvent(stops[0].Content)
+		if err != nil {
+			return result, err
+		}
+		if event.StopReason == string(store.StopShutdown) {
+			result.StopID, sequence = stops[0].ID, stops[0].Sequence
+		}
+	}
+	rows, err := reader.Events(ctx, id, store.EventQuery{
+		Types: []string{restartInterruptedEvent, restartSkippedEvent, restartResumedEvent},
+		Limit: 1, Archive: store.EventArchiveUnarchived,
+	})
+	if err != nil || len(rows) == 0 {
+		return result, err
+	}
+	latest := rows[0]
+	switch {
+	case latest.Type == restartInterruptedEvent:
+		result.Pending = true
+	case latest.Sequence <= sequence:
+		return result, nil
+	case latest.Type == restartResumedEvent:
+		result.Continued = true
+	case latest.Type == restartSkippedEvent:
+		checkpoint, err := decodeRestartCheckpoint(latest)
+		if err != nil {
+			return result, err
+		}
+		result.Refusal = checkpoint.Reason
+	}
+	return result, nil
+}

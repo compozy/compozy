@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
-	"github.com/compozy/compozy/internal/transcript"
 )
 
 func spawnWakeCanRetry(err error, shutdown bool) bool {
@@ -29,38 +28,24 @@ func (m *Manager) spawnShutdownWakeState(info *Info, badge Badge) (shutdown, def
 	return shutdown, deferred
 }
 
-func (m *Manager) prepareSpawnWakeEvent(
-	ctx context.Context, info *Info, badge Badge, reason SpawnWakeReason, shutdown bool,
+func (outcome ShutdownOutcome) wakeDetail() string {
+	if outcome.Refusal != "" {
+		return "Daemon shutdown stopped this child. Continuation refused: " + outcome.Refusal + "."
+	}
+	return "Daemon shutdown stopped this child. No turn required continuation."
+}
+
+func prepareSpawnWakeEvent(
+	info *Info, badge Badge, reason SpawnWakeReason, shutdownID string,
 ) (SpawnWakeEvent, error) {
 	event := SpawnWakeEvent{
 		ChildSessionID: strings.TrimSpace(info.ID), ChildAgentName: strings.TrimSpace(info.AgentName),
 		Reason: reason, Badge: badge, Detail: spawnWakeDetail(info, badge), WakeEventID: spawnWakeEventID(info, reason),
 	}.Normalize()
-	if shutdown {
-		id, err := m.spawnShutdownWakeID(ctx, info.ID)
-		if err != nil {
-			return event, err
-		}
-		if id == "" {
-			return event, errChildStopReceiptMissing
-		}
-		event.WakeEventID = id
-		event.Detail = "Daemon shutdown stopped this child. Inspect its current status before intervening."
+	if shutdownID != "" {
+		event.WakeEventID = shutdownID
 	}
 	return event, event.Validate()
-}
-
-func (m *Manager) spawnShutdownWakeID(ctx context.Context, id string) (string, error) {
-	rows, err := m.Events(ctx, id, store.EventQuery{Type: EventTypeSessionStopped, Limit: 1,
-		Archive: store.EventArchiveUnarchived})
-	if err != nil || len(rows) == 0 {
-		return "", err
-	}
-	event, err := transcript.UnmarshalAgentEvent(rows[0].Content)
-	if err != nil || event.StopReason != string(store.StopShutdown) {
-		return "", err
-	}
-	return fmt.Sprintf("session-wake:%s:shutdown:%s", id, rows[0].ID), nil
 }
 
 func (m *Manager) recoverSpawnShutdownWakes(ctx context.Context, infos []*Info) error {
@@ -86,8 +71,6 @@ func (m *Manager) recoverSpawnShutdownWakes(ctx context.Context, infos []*Info) 
 			}
 			continue
 		}
-		// The stop event owns this notification even if the worker has resumed.
-		// Its durable admission ID prevents duplicate delivery across restarts.
 		count++
 		if err := m.recoverSpawnShutdownWake(ctx, info, parents); err != nil && ctx.Err() == nil {
 			m.logger.WarnContext(ctx, "session: shutdown wake recovery unavailable", "session_id", info.ID,
@@ -102,10 +85,16 @@ func (m *Manager) recoverSpawnShutdownWakes(ctx context.Context, infos []*Info) 
 }
 
 func (m *Manager) recoverSpawnShutdownWake(ctx context.Context, info *Info, parents map[string]bool) error {
-	wakeID, err := m.spawnShutdownWakeID(ctx, info.ID)
-	if err != nil || wakeID == "" {
+	current, err := m.StoredStatus(ctx, info.ID)
+	if err != nil || current.State != StateStopped || current.StopReason != store.StopShutdown ||
+		current.ArchivedAt != nil || current.StopSeq != info.StopSeq {
 		return err
 	}
+	outcome, err := ReadShutdownOutcome(ctx, m, info.ID)
+	if err != nil || outcome.StopID == "" || outcome.Pending || outcome.Continued {
+		return err
+	}
+	wakeID := shutdownWakePrefix(info.ID) + outcome.StopID
 	parentID := info.Lineage.ParentSessionID
 	admitted, err := m.SyntheticWakeAdmitted(ctx, parentID, wakeID)
 	if err != nil {
@@ -123,9 +112,9 @@ func (m *Manager) recoverSpawnShutdownWake(ctx context.Context, info *Info, pare
 		parents[parentID] = ready
 	}
 	if ready {
-		stopped := *info
-		stopped.State, stopped.StopReason = StateStopped, store.StopShutdown
-		m.dispatchSpawnWake(ctx, &stopped, BadgeStopped)
+		stopped := *current
+		stopped.StopDetail = outcome.wakeDetail()
+		m.dispatchChildWake(ctx, &stopped, BadgeStopped, settledTurn{}, childWakeEnrollment{shutdownID: wakeID})
 	}
 	return nil
 }
@@ -147,4 +136,29 @@ func (m *Manager) prepareShutdownWakeParent(ctx context.Context, parentID string
 		}
 	}
 	return true, nil
+}
+
+func shutdownWakePrefix(id string) string {
+	return "session-wake:" + id + ":shutdown:"
+}
+
+func (m *Manager) validateShutdownWake(ctx context.Context, id, wakeID string) error {
+	current, err := m.StoredStatus(ctx, id)
+	if errors.Is(err, ErrSessionNotFound) {
+		return fmt.Errorf("%w: child no longer exists", errSpawnWakeStale)
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", errSpawnWakeLookup, err)
+	}
+	if current.State != StateStopped || current.StopReason != store.StopShutdown || current.ArchivedAt != nil {
+		return fmt.Errorf("%w: child advanced", errSpawnWakeStale)
+	}
+	outcome, err := ReadShutdownOutcome(ctx, m, id)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errSpawnWakeLookup, err)
+	}
+	if outcome.StopID == "" || outcome.Pending || outcome.Continued || shutdownWakePrefix(id)+outcome.StopID != wakeID {
+		return fmt.Errorf("%w: shutdown receipt changed", errSpawnWakeStale)
+	}
+	return nil
 }

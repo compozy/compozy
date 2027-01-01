@@ -79,6 +79,18 @@ func (h *HostAPIHandler) listAnnotatedSessions(
 		if err := h.populateSessionSummaryFacts(ctx, info, &summary.SessionSummary); err != nil {
 			return extensioncontract.SessionsAnnotatedListResult{}, err
 		}
+		if info.State == session.StateStopped && info.StopReason == store.StopShutdown && info.StopActor == "daemon" {
+			outcome, err := session.ReadShutdownOutcome(ctx, h.sessions, info.ID)
+			if err != nil {
+				return extensioncontract.SessionsAnnotatedListResult{}, err
+			}
+			switch {
+			case outcome.Refusal != "":
+				summary.Activity, summary.LastProviderError = "failed", "restart_refused:"+outcome.Refusal
+			case !outcome.Pending && !outcome.Continued && summary.Activity == sessionActivityStopped:
+				summary.Activity = "idle"
+			}
+		}
 		if summary.Workspace == "" {
 			summary.Workspace = workspaceRoot
 		}

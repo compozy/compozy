@@ -51,8 +51,9 @@ func (m *Manager) readChildWakeRecoveryParent(
 }
 
 type childWakeEnrollment struct {
-	eligible bool
-	covered  map[string]struct{}
+	shutdownID string
+	eligible   bool
+	covered    map[string]struct{}
 }
 
 func (m *Manager) recoveryChildWake(

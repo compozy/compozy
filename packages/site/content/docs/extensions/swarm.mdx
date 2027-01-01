@@ -410,6 +410,9 @@ Post a new mention only if the target still needs to act. Disabling Swarm leaves
 sessions and saved state available. Swarm wakes and notices resume after
 you enable the extension.
 
+A member that the daemon stopped with no interrupted turn counts as idle for stall and silent member notices.
+An operator stop does not count as idle. If the daemon refuses to resume a member, the lead receives the reason.
+
 When an open swarm stands by without queued wakes or operator questions for
 the configured stall interval, the lead receives one notice that names the open
 assignments. If it remains quiet for another interval, status shows

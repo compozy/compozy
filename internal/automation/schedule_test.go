@@ -631,7 +631,10 @@ func TestSchedulerReconcilesMissedRunsWithSkipPolicy(t *testing.T) {
 		clock.Advance(schedulerRestartSpacing)
 		dispatcher.waitForCompletionCount(t, 1, 2*time.Second)
 		for _, job := range jobs {
-			if runs := store.runsForJob(job.ID); len(runs) != 1 || runs[0].ScheduledAt == nil || !runs[0].ScheduledAt.Equal(missed) {
+			if runs := store.runsForJob(
+				job.ID,
+			); len(runs) != 1 || runs[0].ScheduledAt == nil ||
+				!runs[0].ScheduledAt.Equal(missed) {
 				t.Fatalf("expected one recovered run for %s, got %+v", job.ID, runs)
 			}
 		}
