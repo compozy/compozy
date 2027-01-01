@@ -29,7 +29,8 @@ func settleFollowUps(ctx context.Context, q *sqlcgen.Queries, req *heartbeat.Fin
 	}
 	open := make([]followups.Item, 0, len(rows))
 	current := make(map[string]int, len(rows))
-	for index, row := range rows {
+	for index := range rows {
+		row := &rows[index]
 		current[row.ID] = index
 		open = append(open, followItem(row))
 	}
