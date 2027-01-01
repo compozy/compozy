@@ -70,6 +70,8 @@ type ImportPlan struct {
 }
 
 type Result struct {
+	CatalogPending    bool     `json:"catalog_pending,omitzero"`
+	ProvenancePending bool     `json:"provenance_pending,omitzero"`
 	Agent             string   `json:"agent"`
 	PausedRoutines    int      `json:"paused_routines"`
 	FailedRoutines    []string `json:"failed_routines"`
@@ -77,6 +79,7 @@ type Result struct {
 }
 
 type entry struct {
+	omitted                        int
 	kind, title, body, key, reason string
 	date                           time.Time
 	schedule                       *model.ScheduleSpec
@@ -89,6 +92,9 @@ type Bundle struct {
 }
 
 type Target struct {
+	Heartbeat    bool
+	Skills       map[string]bool
+	generation   string
 	Name, Memory string
 	Imported     map[string]string
 	Date         time.Time

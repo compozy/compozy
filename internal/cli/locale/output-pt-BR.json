@@ -1,4 +1,6 @@
 {
+    "The catalog update failed. The agent is on disk.": "A atualização do catálogo falhou. O agente está no disco.",
+    "CompozyOS could not record all imported routines.": "O CompozyOS não conseguiu registrar todas as rotinas importadas.",
     "Only a person can import agents.": "Só uma pessoa pode importar agentes.",
     "Agent import is unavailable.": "A importação de agentes está indisponível.",
     "No matching agents found.": "Nenhum agente corresponde à seleção.",

@@ -8,8 +8,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/compozy/compozy/internal/redact"
 )
 
 type openClaw struct{ home, override string }
@@ -91,7 +89,7 @@ func (openClaw) Read(ctx context.Context, c Candidate) (Bundle, error) {
 		b.notes(name, r.text(filepath.Join(c.folder, name)))
 	}
 	for _, name := range r.names(filepath.Join(c.folder, "memory")) {
-		if validID(name) && strings.HasSuffix(name, ".md") && !redact.IsSecretName(name) {
+		if validID(name) && strings.HasSuffix(name, ".md") && safeFolder(strings.TrimSuffix(name, ".md")) {
 			b.notes(name, r.text(filepath.Join(c.folder, "memory", name)))
 		}
 	}
@@ -107,7 +105,14 @@ func (openClaw) Read(ctx context.Context, c Candidate) (Bundle, error) {
 
 func (b *Bundle) notes(name, body string) {
 	when, _ := time.Parse(time.DateOnly, strings.TrimSuffix(name, ".md"))
-	for line := range strings.SplitSeq(body, "\n") {
+	text, dropped := clean(body)
+	if dropped > 0 {
+		b.entries = append(
+			b.entries,
+			entry{kind: "note", title: name, key: fingerprint(name, "omitted"), omitted: dropped},
+		)
+	}
+	for line := range strings.SplitSeq(text, "\n") {
 		line = strings.TrimSpace(line)
 		if line != "" {
 			b.entries = append(

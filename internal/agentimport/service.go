@@ -159,6 +159,30 @@ func (s *Service) target(t *ticket) (Target, error) {
 			return Target{}, ErrConflict
 		}
 		target.Imported = meta.Items
+		target.generation = meta.Generation
+		names, err := dir.ReadDir()
+		if err != nil {
+			return Target{}, ErrUnavailable
+		}
+		for _, name := range names {
+			if strings.EqualFold(name, "HEARTBEAT.md") {
+				target.Heartbeat = true
+			}
+		}
+		skills, err := dir.OpenDirectory("skills")
+		if err == nil {
+			defer skills.Close()
+			installed, err := skills.ReadDir()
+			if err != nil {
+				return Target{}, ErrUnavailable
+			}
+			target.Skills = map[string]bool{}
+			for _, name := range installed {
+				target.Skills[strings.ToLower(name)] = true
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return Target{}, ErrConflict
+		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return Target{}, ErrConflict
 	}
@@ -182,7 +206,11 @@ func (s *Service) project(ctx context.Context, t *ticket) (ImportPlan, Target, e
 	if err != nil {
 		return ImportPlan{}, Target{}, err
 	}
-	return Plan(b, target), target, nil
+	plan := Plan(b, target)
+	if plan.Digest == "" {
+		return ImportPlan{}, Target{}, ErrInvalid
+	}
+	return plan, target, nil
 }
 
 func (s *Service) Apply(
@@ -228,10 +256,11 @@ func (s *Service) Apply(
 		return Result{}, nil, err
 	}
 	delete(s.plans, id)
-	if catalog != nil {
-		if err := catalog.Sync(ctx); err != nil {
-			return Result{}, nil, ErrUnavailable
-		}
+	pending := catalog != nil && catalog.Sync(ctx) != nil
+	if pending {
+		jobs = nil
 	}
-	return s.createJobs(ctx, &t, items, jobs), nil, nil
+	result := s.createJobs(ctx, &t, items, jobs)
+	result.CatalogPending = pending
+	return result, nil, nil
 }

@@ -43,8 +43,13 @@ func (s *Service) publish(ctx context.Context, t *ticket, target *Target, items 
 			return ErrConflict
 		}
 		defer old.Close()
-		if err := stage.CopyContentsFrom(old, receipt); err != nil {
+		if !matchesReceipt(old, target.generation) {
 			return ErrConflict
+		}
+		if changesFiles(items) {
+			if err := stage.CopyContentsFrom(old, receipt); err != nil {
+				return ErrConflict
+			}
 		}
 	}
 	meta := origin{Product: t.candidate.Product, SourceAgent: t.candidate.Name, SourceID: t.candidate.ID,
@@ -65,6 +70,17 @@ func (s *Service) publish(ctx context.Context, t *ticket, target *Target, items 
 			return ErrInvalid
 		}
 		if existing {
+			current, err := agents.OpenDirectoryForMutation(t.name)
+			if err != nil {
+				return ErrConflict
+			}
+			defer current.Close()
+			if !matchesReceipt(current, target.generation) {
+				return ErrConflict
+			}
+			if !changesFiles(items) {
+				return writeReceipt(current, &meta, true)
+			}
 			return exchange(filepath.Join(filepath.Dir(s.agents), temp), filepath.Join(s.agents, t.name))
 		}
 		bound, err := home.OpenDirectoryForMove(temp)
@@ -88,6 +104,21 @@ func (s *Service) publish(ctx context.Context, t *ticket, target *Target, items 
 		return ErrUnavailable
 	}
 	return nil
+}
+
+func changesFiles(items []AgentImportItem) bool {
+	for i := range items {
+		if items[i].Kind != "note" && items[i].Kind != "routine" {
+			return true
+		}
+	}
+	return false
+}
+
+func matchesReceipt(dir *fileutil.Directory, generation string) bool {
+	data, _, err := dir.ReadRegularFile(receipt)
+	var meta origin
+	return err == nil && generation != "" && json.Unmarshal(data, &meta) == nil && meta.Generation == generation
 }
 
 func stageItems(stage *fileutil.Directory, meta *origin, target *Target, items []AgentImportItem) (string, error) {
@@ -117,8 +148,10 @@ func stageItems(stage *fileutil.Directory, meta *origin, target *Target, items [
 		}
 		meta.Items[item.ID] = fingerprint(item.Text)
 	}
-	if err := definition(stage, target, body); err != nil {
-		return "", ErrInvalid
+	if target.Imported == nil || changesFiles(items) {
+		if err := definition(stage, target, body); err != nil {
+			return "", ErrInvalid
+		}
 	}
 	if len(heartbeat) > 0 {
 		text := strings.Join(heartbeat, "\n\n")
@@ -213,22 +246,24 @@ func (s *Service) createJobs(ctx context.Context, t *ticket, items []AgentImport
 			continue
 		}
 		result.PausedRoutines++
-		s.recordJob(t, item)
+		if err := s.recordJob(t, item); err != nil {
+			result.ProvenancePending = true
+		}
 	}
 	return result
 }
 
-func (s *Service) recordJob(t *ticket, item *AgentImportItem) {
+func (s *Service) recordJob(t *ticket, item *AgentImportItem) error {
 	dir, err := fileutil.OpenDirectoryForMutation(filepath.Join(s.agents, t.name))
 	if err != nil {
-		return
+		return ErrUnavailable
 	}
 	defer dir.Close()
 	data, _, err := dir.ReadRegularFile(receipt)
 	var meta origin
 	if err != nil || json.Unmarshal(data, &meta) != nil || meta.SourceID != t.candidate.ID || meta.Items == nil {
-		return
+		return ErrUnavailable
 	}
 	meta.Items[item.ID] = fingerprint(item.Text)
-	_ = writeReceipt(dir, &meta, true)
+	return writeReceipt(dir, &meta, true)
 }

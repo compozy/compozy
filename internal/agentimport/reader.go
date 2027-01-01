@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/compozy/compozy/internal/fileutil"
@@ -106,7 +107,7 @@ func (r *reader) folder(path string) bool {
 	return true
 }
 
-func (r *reader) bytes(path string, limit int) []byte {
+func (r *reader) open(path string) *os.File {
 	if r.err != nil || r.ctx.Err() != nil {
 		return nil
 	}
@@ -121,12 +122,21 @@ func (r *reader) bytes(path string, limit int) []byte {
 	if err != nil {
 		return nil
 	}
-	defer f.Close()
 	r.files++
 	if r.files > maxFiles {
+		f.Close()
 		r.err = ErrInvalid
 		return nil
 	}
+	return f
+}
+
+func (r *reader) bytes(path string, limit int) []byte {
+	f := r.open(path)
+	if f == nil {
+		return nil
+	}
+	defer f.Close()
 	limit = min(limit, r.remaining)
 	data, err := io.ReadAll(io.LimitReader(f, int64(limit+1)))
 	if err != nil || len(data) > limit {
@@ -161,8 +171,22 @@ func validID(id string) bool {
 	return safeID.MatchString(id) && redact.String(id) == id
 }
 
+func safeFolder(name string) bool {
+	if !validID(name) || redact.IsSecretName(name) {
+		return false
+	}
+	switch strings.ToLower(name) {
+	case "sessions", "session", "credentials", "auth", "signins", "sign-in", "login", "logins", "history":
+		return false
+	}
+	return true
+}
+
 func candidate(product, root, folder, key, name string) Candidate {
-	if name == "" || len(name) > 120 || strings.ContainsAny(name, "/\\\r\n") || redact.String(name) != name {
+	if name == "" || len(name) > 120 || strings.IndexFunc(name, unicode.IsControl) >= 0 ||
+		assignment.MatchString(name) ||
+		strings.ContainsAny(name, "/\\\r\n") ||
+		redact.String(name) != name {
 		name = product
 	}
 	return Candidate{
@@ -192,8 +216,7 @@ func (b *Bundle) skills(r *reader, path string, depth int, bundled map[string]bo
 		return
 	}
 	for _, name := range r.names(path) {
-		if !validID(name) || redact.IsSecretName(name) ||
-			slices.Contains([]string{"sessions", "credentials", "auth", "signins"}, strings.ToLower(name)) {
+		if !safeFolder(name) {
 			continue
 		}
 		child := filepath.Join(path, name)

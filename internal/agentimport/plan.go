@@ -10,8 +10,10 @@ import (
 
 	"github.com/compozy/compozy/internal/agentmemory"
 	"github.com/compozy/compozy/internal/contentscan"
+	"github.com/compozy/compozy/internal/frontmatter"
 	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/skills"
+	yaml "gopkg.in/yaml.v3"
 )
 
 var rulePrefix = regexp.MustCompile(`(?i)^\s*(?:[-*]\s*)?(?:\[rule\]\s*)+`)
@@ -54,7 +56,7 @@ func preview(e *entry, now time.Time) AgentImportItem {
 		item.Title = e.kind
 	}
 	text, count := clean(e.body)
-	item.SecretLines += count
+	item.SecretLines += count + e.omitted
 	if e.kind == "note" {
 		text = rulePrefix.ReplaceAllString(text, "")
 		text = strings.Join(strings.Fields(text), " ")
@@ -67,7 +69,7 @@ func preview(e *entry, now time.Time) AgentImportItem {
 			}
 		}
 	}
-	if count > 0 && text == "" {
+	if item.SecretLines > 0 && text == "" {
 		item.Reason = "secret"
 	}
 	if e.kind == "skill" && len(text) > 1<<20 || e.kind == "heartbeat" && len(text) > 32768 {
@@ -83,10 +85,45 @@ func preview(e *entry, now time.Time) AgentImportItem {
 	item.Text = text
 	item.Schedule = e.schedule
 	scan(&item)
+	if item.Kind == "skill" && item.Reason != "critical" {
+		if !skillDocument(&item) {
+			item.Reason = "unsupported"
+			item.Text = ""
+			return item
+		}
+		scan(&item)
+	}
 	item.Selectable = item.Reason != "critical"
 	item.Selected = item.Selectable && item.Reason == "included"
 	item.Entered = item.Selected
 	return item
+}
+
+// Author only inert metadata. Never install producer hooks, permissions or
+// MCP server declarations, even when a person selects a flagged skill.
+func skillDocument(item *AgentImportItem) bool {
+	body := item.Text
+	meta := struct {
+		Name        string `yaml:"name"`
+		Description string `yaml:"description"`
+	}{Name: item.Title, Description: item.Title}
+	if strings.HasPrefix(body, "---\n") {
+		parts, err := frontmatter.Split([]byte(body))
+		if err != nil || yaml.Unmarshal(parts.Metadata, &meta) != nil {
+			return false
+		}
+		body = parts.Body
+	}
+	meta.Name = item.Title
+	if strings.TrimSpace(meta.Description) == "" {
+		meta.Description = item.Title
+	}
+	data, err := yaml.Marshal(meta)
+	if err != nil {
+		return false
+	}
+	item.Text = "---\n" + string(data) + "---\n" + strings.TrimSpace(body)
+	return len(item.Text) <= 1<<20 && redact.String(item.Text) == item.Text
 }
 
 func scan(item *AgentImportItem) {
@@ -98,7 +135,8 @@ func scan(item *AgentImportItem) {
 			}
 			item.Reason, item.Rule = "suspicious", warning.Pattern
 		}
-		if strings.Contains(item.Text, "hooks:") || strings.Contains(item.Text, "mcpServers:") {
+		if strings.Contains(item.Text, "hooks:") || strings.Contains(item.Text, "mcpServers:") ||
+			strings.Contains(item.Text, "mcp_servers:") {
 			item.Reason = "suspicious"
 		}
 	}
@@ -138,6 +176,13 @@ func Plan(b Bundle, target Target) ImportPlan {
 			continue
 		}
 		seen[item.ID] = true
+		if target.Imported != nil && !item.Selectable {
+			continue
+		}
+		if item.Kind == "heartbeat" && target.Heartbeat ||
+			item.Kind == "skill" && target.Skills[strings.ToLower(item.Title)] {
+			item.Selectable, item.Selected, item.Entered, item.Reason = false, false, false, "existing"
+		}
 		if item.Kind == "note" && item.Selected {
 			if next, ok := appendNote(memory, item.Text); ok {
 				memory = next

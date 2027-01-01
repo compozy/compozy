@@ -2,8 +2,11 @@ package agentimport
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
+	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -17,18 +20,6 @@ import (
 // Give it only a private snapshot of the database and committed WAL frames.
 // Never copy the live shared memory index. SQLite reconstructs it privately.
 func (r *reader) database(path string, read func(*projection)) {
-	const maxDB = 512 << 20
-	before := r.remaining
-	r.remaining = maxDB
-	defer func() { r.remaining = before }()
-	main := r.bytes(path, maxDB)
-	if main == nil {
-		return
-	}
-	wal := r.bytes(path+"-wal", maxDB)
-	if r.err != nil {
-		return
-	}
 	dir, err := os.MkdirTemp("", "compozy-import-")
 	if err != nil {
 		r.err = ErrUnavailable
@@ -36,8 +27,11 @@ func (r *reader) database(path string, read func(*projection)) {
 	}
 	defer os.RemoveAll(dir)
 	name := filepath.Join(dir, "snapshot.db")
-	if os.WriteFile(name, main, 0600) != nil || (len(wal) > 0 && os.WriteFile(name+"-wal", wal, 0600) != nil) {
-		r.err = ErrUnavailable
+	if !r.copyDatabaseFile(path, name) {
+		return
+	}
+	r.copyDatabaseFile(path+"-wal", name+"-wal")
+	if r.err != nil {
 		return
 	}
 	uri := url.URL{
@@ -54,12 +48,43 @@ func (r *reader) database(path string, read func(*projection)) {
 	db.SetMaxOpenConns(1)
 	ctx, cancel := context.WithTimeout(r.ctx, 5*time.Second)
 	defer cancel()
-	p := projection{db: db, ctx: ctx, remaining: before}
+	p := projection{db: db, ctx: ctx, remaining: r.remaining}
 	read(&p)
-	before = p.remaining
+	r.remaining = p.remaining
 	if p.err != nil {
 		r.err = ErrInvalid
 	}
+}
+
+// Stream the snapshot through the already verified descriptor. A checkpoint
+// or WAL rotation during a copy invalidates this pass instead of mixing pages.
+func (r *reader) copyDatabaseFile(path, destination string) bool {
+	f := r.open(path)
+	if f == nil {
+		return false
+	}
+	defer f.Close()
+	before, err := f.Stat()
+	if err != nil || before.Size() > 512<<20 {
+		r.err = ErrInvalid
+		return false
+	}
+	out, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		r.err = ErrUnavailable
+		return false
+	}
+	digest := sha256.New()
+	n, copyErr := io.Copy(io.MultiWriter(out, digest), io.LimitReader(f, before.Size()))
+	closeErr := out.Close()
+	current, err := f.Stat()
+	if err != nil || copyErr != nil || closeErr != nil || n != before.Size() || current.Size() != n ||
+		!current.ModTime().Equal(before.ModTime()) {
+		r.err = ErrInvalid
+		return false
+	}
+	fmt.Fprintf(r.sum, "%d:%s:%x", len(path), path, digest.Sum(nil))
+	return true
 }
 
 type projection struct {

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -57,13 +58,16 @@ func (f *importFlags) execute(cmd *cobra.Command, deps commandDeps) error {
 		return err
 	}
 	var ids, lines []string
+	filtered := sources.Sources[:0]
 	for _, source := range sources.Sources {
 		if f.from != "" && source.Product != f.from || f.source != "" && source.ID != f.source {
 			continue
 		}
+		filtered = append(filtered, source)
 		ids = append(ids, source.ID)
 		lines = append(lines, source.Product+"  "+source.Name+"  "+source.ID)
 	}
+	sources.Sources = filtered
 	if len(ids) == 0 {
 		return cliErrorf("No matching agents found.")
 	}
@@ -102,9 +106,29 @@ func (f *importFlags) execute(cmd *cobra.Command, deps commandDeps) error {
 	var result contract.AgentImportResult
 	path := agentImportPath + "/plans/" + url.PathEscape(plan.ID) + "/apply"
 	if err := transport.doJSONWithWait(ctx, 0, http.MethodPost, path, nil, apply, &result); err != nil {
+		if apiErr, ok := errors.AsType[*daemonAPIError](err); ok && apiErr.payload.Code == "import_changed" {
+			var updated contract.AgentImportPlan
+			if refreshErr := transport.doJSONWithWait(
+				ctx,
+				0,
+				http.MethodPost,
+				agentImportPath+"/plans",
+				nil,
+				request,
+				&updated,
+			); refreshErr == nil {
+				cmd.PrintErrln(importPreview(cmd, sources.Computer, &updated))
+			}
+		}
 		return err
 	}
 	summary = fmt.Sprintf(commandLabel(cmd, "Imported %s. Paused routines: %d."), result.Agent, result.PausedRoutines)
+	if result.CatalogPending {
+		summary += "\n" + commandLabel(cmd, "The catalog update failed. The agent is on disk.")
+	}
+	if result.ProvenancePending {
+		summary += "\n" + commandLabel(cmd, "CompozyOS could not record all imported routines.")
+	}
 	if len(result.FailedRoutines) > 0 {
 		summary += "\n" + commandLabel(cmd, "Failed routines") + "  " + strings.Join(result.FailedRoutines, ", ")
 	}
