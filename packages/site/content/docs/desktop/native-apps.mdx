@@ -23,7 +23,15 @@ The permission applies to one profile, project, agent, platform and app. Full ac
 CompozyOS refuses terminals, browsers, password managers, System Settings and CompozyOS itself.
 
 If status reports `permission_missing`, open **System Settings → Privacy & Security**.
-Check the named permission for Accessibility, Screen Recording or Input Monitoring.
+Each item in `status.permissions` has a `name` and a Boolean `granted` value.
+Check each permission that has `granted: false`.
+
+| `name`             | macOS setting    |
+| ------------------ | ---------------- |
+| `accessibility`    | Accessibility    |
+| `screen_recording` | Screen Recording |
+| `input_monitoring` | Input Monitoring |
+
 If the desktop app is closed or out of date, start or update it before you continue.
 
 ## Stop input or remove access

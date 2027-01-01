@@ -23,7 +23,15 @@ A permissão vale para um perfil, projeto, agente, sistema e app. Acesso total e
 O CompozyOS bloqueia terminais, navegadores, gerenciadores de senhas, Ajustes do Sistema e o próprio CompozyOS.
 
 Se o estado indicar `permission_missing`, abra **Ajustes do Sistema → Privacidade e Segurança**.
-Confira a permissão indicada para Acessibilidade, Gravação de Tela ou Monitoramento de Entrada.
+Cada item de `status.permissions` tem um campo `name` e um valor booleano `granted`.
+Confira cada permissão com `granted: false`.
+
+| `name`             | Ajuste do macOS          |
+| ------------------ | ------------------------ |
+| `accessibility`    | Acessibilidade           |
+| `screen_recording` | Gravação de Tela         |
+| `input_monitoring` | Monitoramento de Entrada |
+
 Se o aplicativo estiver fechado ou desatualizado, abra ou atualize o aplicativo antes de continuar.
 
 ## Interrompa uma ação ou remova o acesso

@@ -254,14 +254,11 @@ func (b *toolApprovalBridge) requestSessionToolApproval(
 ) (acp.RequestPermissionResponse, error) {
 	toolID := toolApprovalID(call, view)
 	inputDigest, err := toolspkg.ApprovalInputDigest(toolspkg.ApprovalOperationInput(descriptor, call.Input), "")
+	if err == nil && toolID == toolspkg.ToolIDNativeAppAct {
+		call.Input, err = call.ReviewInput()
+	}
 	if err != nil {
 		return acp.RequestPermissionResponse{}, err
-	}
-	if toolID == toolspkg.ToolIDNativeAppAct {
-		call.Input, err = call.ReviewInput()
-		if err != nil {
-			return acp.RequestPermissionResponse{}, err
-		}
 	}
 	timeout := b.sessionRequestTimeout(sessionID, toolID)
 	clock := b.clock

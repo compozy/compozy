@@ -1,0 +1,13 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["2TRP2P2Q2A.com.compozy.app", "2TRP2P2Q2A.com.compozy.app.preview"],
+        "components": [{ "/": "/auth/*" }]
+      }
+    ]
+  },
+  "webcredentials": {
+    "apps": ["2TRP2P2Q2A.com.compozy.app", "2TRP2P2Q2A.com.compozy.app.preview"]
+  }
+}

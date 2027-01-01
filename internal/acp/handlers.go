@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -196,6 +197,18 @@ func (p *AgentProcess) handleReadTextFile(
 	ctx context.Context,
 	request acpsdk.ReadTextFileRequest,
 ) (acpsdk.ReadTextFileResponse, error) {
+	if p.firstTask != nil {
+		path := request.Path
+		if filepath.IsAbs(path) {
+			rel, err := filepath.Rel(p.firstTask.Root, path)
+			if err != nil {
+				return acpsdk.ReadTextFileResponse{}, ErrPermissionDenied
+			}
+			path = rel
+		}
+		text, err := p.firstTask.Read(filepath.ToSlash(path))
+		return acpsdk.ReadTextFileResponse{Content: text}, err
+	}
 	request, err := p.interceptReadTextFileRequest(ctx, request)
 	if err != nil {
 		return acpsdk.ReadTextFileResponse{}, err

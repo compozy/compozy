@@ -58,6 +58,7 @@ func TestLoopRespondPayloadShouldMatchDecisionContract(t *testing.T) {
 }
 
 type stubClient struct {
+	automationCheckClient
 	removeWorktreesFn             func(context.Context, string, contract.RemoveWorktreesRequest) (contract.RemoveWorktreesResponse, error)
 	heartbeatAuthorityFn          func(context.Context, string, AgentQuery) (contract.HeartbeatAuthorityPayload, error)
 	permissionRollupFn            func(context.Context, PermissionRollupQuery) (contract.PermissionRollupResponse, error)

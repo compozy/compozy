@@ -89,6 +89,7 @@ func DefaultWithHome(homePaths HomePaths) Config {
 		Tools:      DefaultToolsConfig(),
 		Automation: AutomationConfig{
 			Enabled:           true,
+			Prechecks:         DefaultAutomationPrechecks(),
 			MaxConcurrentJobs: automationpkg.DefaultMaxConcurrentJobs,
 			DefaultFireLimit:  automationpkg.DefaultFireLimitConfig(),
 			Suggestions: AutomationSuggestionsConfig{

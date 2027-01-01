@@ -18,7 +18,8 @@ overlaps: ET-mobile-purchase-and-guide; ET-mobile-push-notifications; ET-mobile-
 
 Preconditions:
 
-- Release candidate builds in TestFlight and Play internal testing with the production
+- Release candidate builds in TestFlight and Play internal testing, made by the
+  [Mobile release workflow](../../runbooks/mobile-release.md) from one commit, with the production
   configuration (production cloud, production APNs environment, RevenueCat production keys).
 - The always-on demo computer online, with the demo-seed live driver running. It has sample
   sessions, one pending permission request, and one agent question.
@@ -49,7 +50,13 @@ Walk (E2E-010, US-025):
 8. Repeat steps 1–7 on Android from Play internal testing with a Play license tester and FCM.
 9. Record the DNS queries or the proxy log of each phone while the store build starts two times. No
    request goes to `u.expo.dev`.
-10. Submit for review. Record the submission IDs and the review outcome in the report.
+10. Compare the `PrivacyInfo.xcprivacy` that the **Mobile native** workflow prints for this commit with
+    the App Privacy answers in App Store Connect. Both have the same seven data types and no
+    tracking. App Store Connect sent no email about a missing required reason for this build.
+11. Submit for review. Record the submission IDs and the review outcome in the report.
+
+QA impact 2027-01-01: step 10 added for the privacy manifest, and the release workflow makes the
+builds. Not walked.
 
 QA impact 2026-12-22: step 9 added, because remote updates are off. Not walked.
 

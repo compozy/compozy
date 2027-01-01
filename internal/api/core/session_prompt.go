@@ -142,7 +142,8 @@ func GoalCommandHTTPStatus(result contract.GoalCommandResult) int {
 			return 404
 		case contract.GoalReasonReplaceRequired, contract.GoalReasonReplaceStale,
 			contract.GoalReasonDraftRequiresIdle, contract.GoalReasonControlStale,
-			contract.GoalReasonPromptFenced:
+			contract.GoalReasonPromptFenced, contract.GoalReasonRequestConflict,
+			contract.GoalReasonInstancePaused, contract.GoalReasonInstanceBudgetExhausted:
 			return 409
 		default:
 			return 422

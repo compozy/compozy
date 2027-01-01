@@ -7,6 +7,7 @@ import (
 	"github.com/compozy/compozy/internal/nativeapps"
 
 	"github.com/compozy/compozy/internal/credential"
+	"github.com/compozy/compozy/internal/firsttask"
 
 	"github.com/compozy/compozy/internal/sessionpanel"
 
@@ -36,6 +37,7 @@ import (
 
 // RuntimeDeps captures the composition-root dependencies available to server factories.
 type RuntimeDeps struct {
+	FirstTasks          *firsttask.Service
 	AgentInstances      *core.AgentInstanceAPI
 	Subagents           session.SubagentService
 	SessionMonitors     core.SessionMonitorService

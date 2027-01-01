@@ -12,6 +12,7 @@ import (
 	"github.com/compozy/compozy/internal/nativeapps"
 
 	"github.com/compozy/compozy/internal/credential"
+	"github.com/compozy/compozy/internal/firsttask"
 
 	"github.com/compozy/compozy/internal/sessionpanel"
 
@@ -35,6 +36,7 @@ import (
 
 // BaseHandlerConfig configures a shared handler set for one transport.
 type BaseHandlerConfig struct {
+	FirstTasks                   *firsttask.Service
 	AgentInstances               *AgentInstanceAPI
 	TransportName                string
 	MaskInternalErrors           bool
@@ -151,6 +153,7 @@ type BaseHandlerConfig struct {
 // BaseHandlers contains the shared transport-independent API handler logic.
 type BaseHandlers struct {
 	NativeApps                   *nativeapps.Service
+	FirstTasks                   *firsttask.Service
 	Browser                      BrowserService
 	BrowserLogins                BrowserLoginService
 	AgentInstances               *AgentInstanceAPI
@@ -352,6 +355,7 @@ func baseHandlersFromConfig(cfg *BaseHandlerConfig, defaults baseHandlerDefaults
 		WindowManager:                cfg.WindowManager,
 		Terminal:                     cfg.Terminal,
 		Onboarding:                   cfg.Onboarding,
+		FirstTasks:                   cfg.FirstTasks,
 		AgentCatalog:                 cfg.AgentCatalog,
 		AgentDefinitionSync:          cfg.AgentDefinitionSync,
 		AgentMCPRecoveryTimeout:      cfg.AgentMCPRecoveryTimeout,

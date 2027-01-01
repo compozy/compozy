@@ -5264,18 +5264,8 @@ func TestInstanceNativeCreateJourney(t *testing.T) {
 	t.Run(
 		"Should retain a narrower childs ceiling through native creation and context replacement",
 		func(t *testing.T) {
-			d, manager, workspace := newSubagentDaemonWithSetup(t, nil, "", func(d *Daemon) {
-				path := filepath.Join(d.homePaths.AgentsDir, "subagent-test", "AGENT.md")
-				body, err := os.ReadFile(path)
-				if err != nil {
-					t.Fatal(err)
-				}
-				body = []byte(
-					strings.Replace(string(body), "name: subagent-test\n", "name: subagent-test\nkind: always_on\n", 1),
-				)
-				if err := os.WriteFile(path, body, 0600); err != nil {
-					t.Fatal(err)
-				}
+			d, manager, workspace := newSubagentDaemonWithSetup(t, linkedGoalDefaults, "", func(d *Daemon) {
+				configureLinkedGoalFixture(t, d)
 			})
 			ws, err := d.registry.GetWorkspace(t.Context(), workspace)
 			if err != nil {
@@ -5406,19 +5396,37 @@ func TestInstanceNativeCreateJourney(t *testing.T) {
 				)
 			}
 
-			for _, command := range []string{"/goal set Work elsewhere", "/goal replace prior-run Work elsewhere"} {
-				result, err := manager.SendPrompt(t.Context(), id, session.SendPromptOpts{
-					Message:       command,
-					AllowCommands: true,
-					Caller:        session.PromptCaller{Kind: "human", ID: "operator", Source: "http"},
-				})
-				if err != nil {
-					t.Fatal(err)
-				}
-				if result.Goal == nil || result.Goal.ReasonCode == nil ||
-					*result.Goal.ReasonCode != session.GoalReasonOnInstanceMain {
-					t.Fatalf("main Goal command = %+v", result)
-				}
+			db := d.registry.(*globaldb.GlobalDB)
+			if _, err := db.SetSchedulerPaused(t.Context(), "operator", "inspect linked Goal"); err != nil {
+				t.Fatal(err)
+			}
+			chatResult, err := manager.SendPrompt(t.Context(), id, session.SendPromptOpts{
+				Message:        "/goal Work elsewhere",
+				AllowCommands:  true,
+				MessageID:      "chat-goal",
+				IdempotencyKey: "chat-goal",
+				Caller:         session.PromptCaller{Kind: "human", ID: "operator", Source: "http"},
+			})
+			if err != nil || chatResult.Goal == nil || chatResult.Goal.Outcome != session.GoalOutcomeStarted ||
+				chatResult.Goal.Snapshot == nil {
+				t.Fatalf("main chat Goal = %+v, %v", chatResult.Goal, err)
+			}
+			snapshot := chatResult.Goal.Snapshot
+			if snapshot.OriginSessionID == id || snapshot.GoalSessionID != snapshot.OriginSessionID ||
+				!snapshot.SharedFolder {
+				t.Fatalf("linked snapshot = %+v", snapshot)
+			}
+			goalInfo, err := manager.Status(t.Context(), snapshot.GoalSessionID)
+			if err != nil || goalInfo.InstanceID != "" || goalInfo.SpendInstanceID != info.InstanceID ||
+				goalInfo.Lineage == nil || goalInfo.Lineage.ParentSessionID != id ||
+				goalInfo.Lineage.Kind != store.LineageKindProvenance {
+				t.Fatalf("linked session = %+v, %v", goalInfo, err)
+			}
+			if err := session.ValidatePermissionSubset(
+				info.Lineage.PermissionPolicy.Thaw(),
+				goalInfo.Lineage.PermissionPolicy.Thaw(),
+			); err != nil {
+				t.Fatal(err)
 			}
 			initialEvents, err := manager.Prompt(t.Context(), id, "child work")
 			if err != nil {
@@ -5429,8 +5437,8 @@ func TestInstanceNativeCreateJourney(t *testing.T) {
 					t.Fatalf("initial prompt failed: %#v", event)
 				}
 			}
-			// Exercise the live main before the goal request and its approval wake.
-			assertInstanceMainGoalTransports(t, d, workspace, info)
+			// Exercise the live main before the replacement and its approval wake.
+			assertInstanceMainGoalTransports(t, d, workspace, info, snapshot)
 			cleared, err := manager.ClearConversation(t.Context(), id)
 			if err != nil {
 				t.Fatal(err)
@@ -6170,21 +6178,29 @@ func mustWorkLogCeiling(t *testing.T, path string) []byte {
 	return value
 }
 
-// Invariant: all public Goal inputs refuse the current main with the same reason.
-// Owner: daemon command composition; canonical instance native journey (B3 IT-022).
-func assertInstanceMainGoalTransports(t *testing.T, d *Daemon, workspace string, info *session.Info) {
+// IT-013: all three ingress paths use the same request key and the same replacement fence.
+func assertInstanceMainGoalTransports(
+	t *testing.T,
+	d *Daemon,
+	workspace string,
+	info *session.Info,
+	original *session.GoalSnapshot,
+) {
 	t.Helper()
-	for _, operation := range []string{"set", "replace"} {
-		input := map[string]string{"operation": operation, "objective": "Use another session"}
-		if operation == "replace" {
-			input["expected_run_id"] = "prior-run"
-		}
+	ctx := t.Context()
+	db := d.registry.(*globaldb.GlobalDB)
+	link, err := db.Instances().GoalForSession(ctx, original.GoalSessionID)
+	if err != nil || link.RequestKey != "chat-goal" || link.StartJSON != "" {
+		t.Fatalf("chat link = %+v, %v", link, err)
+	}
+	post := func(input map[string]string, want int) compozycontract.GoalCommandResult {
+		t.Helper()
 		body, err := json.Marshal(input)
 		if err != nil {
 			t.Fatal(err)
 		}
 		target := fmt.Sprintf("http://127.0.0.1:%d/api/workspaces/%s/sessions/%s/goal", d.info.Port, workspace, info.ID)
-		request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, target, bytes.NewReader(body))
+		request, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(body))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -6195,29 +6211,86 @@ func assertInstanceMainGoalTransports(t *testing.T, d *Daemon, workspace string,
 		}
 		body, readErr := io.ReadAll(response.Body)
 		closeErr := response.Body.Close()
-		var outcome compozycontract.GoalCommandResult
-		if readErr != nil || closeErr != nil || response.StatusCode != http.StatusUnprocessableEntity {
+		if readErr != nil || closeErr != nil || response.StatusCode != want {
 			t.Fatal(response.StatusCode, string(body), readErr, closeErr)
 		}
-		if err := json.Unmarshal(body, &outcome); err != nil {
+		var result compozycontract.GoalCommandResult
+		if err := json.Unmarshal(body, &result); err != nil {
 			t.Fatal(err)
 		}
-		if outcome.ReasonCode == nil || *outcome.ReasonCode != compozycontract.GoalReasonOnInstanceMain {
-			t.Fatalf("HTTP %s = %+v", operation, outcome)
+		return result
+	}
+	input := map[string]string{"operation": "set", "objective": "Work elsewhere", "request_id": link.RequestKey}
+	if got := post(input, http.StatusAccepted); got.Snapshot == nil || got.Snapshot.RunID != original.RunID {
+		t.Fatalf("replay = %+v", got)
+	}
+	input["objective"] = "Another objective"
+	if got := post(input, http.StatusConflict); got.ReasonCode == nil || *got.ReasonCode != "goal_request_conflict" {
+		t.Fatalf("conflict = %+v", got)
+	}
+	input["request_id"] = "second-goal"
+	if got := post(
+		input,
+		http.StatusConflict,
+	); got.ReasonCode == nil || *got.ReasonCode != compozycontract.GoalReasonReplaceRequired ||
+		got.Snapshot == nil ||
+		got.Snapshot.GoalSessionID != original.GoalSessionID {
+		t.Fatalf("second Goal = %+v", got)
+	}
+	input["operation"], input["expected_run_id"] = "replace", original.RunID
+	replacement := post(input, http.StatusAccepted)
+	if replacement.Outcome != compozycontract.GoalOutcomeReplaced || replacement.Snapshot == nil ||
+		replacement.Snapshot.RunID == original.RunID {
+		t.Fatalf("replacement = %+v", replacement)
+	}
+	stale := map[string]string{
+		"operation": "replace", "objective": "Stale", "request_id": "stale", "expected_run_id": original.RunID,
+	}
+	if got := post(stale, http.StatusConflict); got.ReasonCode == nil ||
+		*got.ReasonCode != compozycontract.GoalReasonReplaceStale || got.Snapshot == nil ||
+		got.Snapshot.RunID != replacement.Snapshot.RunID {
+		t.Fatalf("stale replacement = %+v", got)
+	}
+	if err := db.Instances().FinishGoal(ctx, link, globaldb.GoalResult{Status: "done"}); err != nil {
+		t.Fatal(err)
+	}
+	input["session_id"] = info.ID
+	data, err := json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := callGoalControlWithApproval(t, d, workspace, info, "replace", data)
+	var replay compozycontract.GoalCommandResult
+	if err := json.Unmarshal(result.Structured, &replay); err != nil || replay.Snapshot == nil ||
+		replay.Outcome != compozycontract.GoalOutcomeReplaced || replay.ReplacedRunID == nil ||
+		*replay.ReplacedRunID != original.RunID || replay.Snapshot.RunID != replacement.Snapshot.RunID {
+		t.Fatalf("native replay = %+v, %v", replay, err)
+	}
+	if got := post(
+		map[string]string{"operation": "stop"},
+		http.StatusOK,
+	); got.Outcome != compozycontract.GoalOutcomeStopped {
+		t.Fatalf("stop = %+v", got)
+	}
+	if got := post(map[string]string{"operation": "stop"}, http.StatusOK); got.Snapshot == nil || got.Snapshot.Live {
+		t.Fatalf("repeat stop = %+v", got)
+	}
+	reports, err := db.InstanceReports().
+		ListReports(ctx, agentinstance.ReportQuery{InstanceID: info.InstanceID, Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, report := range reports {
+		if report.SourceKey == "goal:"+original.RunID {
+			t.Fatal("the replaced run published a report")
 		}
-		input["session_id"] = info.ID
-		body, err = json.Marshal(input)
-		if err != nil {
-			t.Fatal(err)
+		if report.SourceKey == "goal:"+replacement.Snapshot.RunID {
+			count++
 		}
-		result := callGoalControlWithApproval(t, d, workspace, info, operation, body)
-		var native compozycontract.GoalCommandResult
-		if err := json.Unmarshal(result.Structured, &native); err != nil {
-			t.Fatal(err)
-		}
-		if native.ReasonCode == nil || *native.ReasonCode != compozycontract.GoalReasonOnInstanceMain {
-			t.Fatalf("native %s = %+v", operation, native)
-		}
+	}
+	if count != 1 {
+		t.Fatalf("result reports = %d", count)
 	}
 }
 
@@ -6876,4 +6949,556 @@ func TestInstanceContextExhaustionIntegration(t *testing.T) {
 			t.Fatalf("published state = %+v, %v", state, err)
 		}
 	})
+}
+
+// IT-013: each ingress must leave enough durable data for a restart without a second request.
+func TestLinkedGoalRestartIntegration(t *testing.T) {
+	for _, ingress := range []string{"chat", "api", "tool"} {
+		for _, step := range []string{"reservation", "worktree", "session", "run", "terminal"} {
+			t.Run("Should recover "+ingress+" after "+step, func(t *testing.T) {
+				t.Parallel()
+				fixture := newLinkedGoalDaemon(t, true)
+				ctx := t.Context()
+				db := fixture.db
+				// Reject the next write and its compensation to preserve the exact durable prefix at a crash.
+				table := map[string]string{"reservation": "worktrees", "worktree": "sessions", "session": "loop_runs"}[step]
+				if table != "" {
+					if _, err := db.DB().ExecContext(ctx, `CREATE TRIGGER goal_crash BEFORE INSERT ON `+table+`
+ BEGIN SELECT RAISE(ABORT,'goal crash'); END;
+ CREATE TRIGGER goal_crash_cleanup BEFORE UPDATE OF state ON agent_instance_goals WHEN NEW.state='failed'
+ BEGIN SELECT RAISE(ABORT,'goal crash'); END;`); err != nil {
+						t.Fatal(err)
+					}
+				}
+				key := "request-" + ingress
+				err := fixture.start(t, ingress, key)
+				if (err != nil) != (table != "") {
+					t.Fatalf("start after %s = %v", step, err)
+				}
+				link, err := db.Instances().GoalForRequest(ctx, fixture.instance.ID, key)
+				if err != nil || link.ID == "" {
+					t.Fatalf("reservation = %+v, %v", link, err)
+				}
+				if table != "" && (link.StartJSON == "" || link.State != "reserved") {
+					t.Fatalf("pending start = %+v", link)
+				}
+				if step != "reservation" && (link.WorktreeID == "" || link.Branch == "") {
+					t.Fatalf("missing worktree = %+v", link)
+				}
+				if step == "terminal" {
+					if result := fixture.command(
+						t,
+						session.GoalCommand{Verb: "stop"},
+					); result.Outcome != session.GoalOutcomeStopped {
+						t.Fatal(result)
+					}
+				}
+				restarted := fixture.restart(t, func(db *globaldb.GlobalDB) {
+					if table != "" {
+						if _, err := db.DB().
+							ExecContext(ctx, "DROP TRIGGER goal_crash; DROP TRIGGER goal_crash_cleanup"); err != nil {
+							t.Fatal(err)
+						}
+					} else {
+						// An older writer could commit the run before activation. The request key is the recovery fence.
+						if _, err := db.DB().
+							ExecContext(ctx, `DELETE FROM agent_instance_reports WHERE source_key=?`, "goal:"+link.RunID); err != nil {
+							t.Fatal(err)
+						}
+						if _, err := db.DB().
+							ExecContext(ctx, `UPDATE agent_instance_goals SET run_id='',state='reserved',
+ result_report_id='',settled_at='' WHERE id=?`, link.ID); err != nil {
+							t.Fatal(err)
+						}
+					}
+				})
+				fresh := restarted.registry.(*globaldb.GlobalDB)
+				waitForRuntimeCondition(t, "linked run recovered", 20*time.Second, func() bool {
+					got, readErr := fresh.Instances().GoalForRequest(ctx, fixture.instance.ID, key)
+					return readErr == nil && got.RunID != "" && got.StartJSON == "" && got.State != "reserved"
+				})
+				got, err := fresh.Instances().GoalForRequest(ctx, fixture.instance.ID, key)
+				if err != nil || got.SessionID != link.SessionID || got.Branch == "" || got.WorktreeID == "" ||
+					(link.RunID != "" && got.RunID != link.RunID) || (link.WorktreeID != "" && got.WorktreeID != link.WorktreeID) {
+					t.Fatalf("recovered link = %+v, %v", got, err)
+				}
+				var total, mainOrigins int
+				const origins = `SELECT count(*),count(*) FILTER(WHERE origin_session_id=?)
+ FROM loop_runs WHERE goal_link_id=? AND goal_request_key=?`
+				err = fresh.DB().QueryRowContext(ctx, origins, fixture.instance.MainSessionID, link.ID, key).
+					Scan(&total, &mainOrigins)
+				if err != nil || total != 1 || mainOrigins != 0 {
+					t.Fatalf("runs = %d, main origins = %d, %v", total, mainOrigins, err)
+				}
+				if step == "terminal" && (got.ResultReportID == "" || got.State != "settled") {
+					t.Fatalf("lost terminal result = %+v", got)
+				}
+			})
+		}
+	}
+	t.Run("Should release a reservation and report once if the project disappears", func(t *testing.T) {
+		t.Parallel()
+		f := newLinkedGoalDaemon(t, false)
+		data := instanceGoalStart{Objective: "Audit", ParentID: f.instance.MainSessionID,
+			Caller: session.PromptCaller{Kind: "human", ID: "operator", Source: "http"}}
+		link, err := newGoalReservation(f.instance.ID, "removed-project", "digest", data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		restarted := f.restart(t, func(db *globaldb.GlobalDB) {
+			if err := db.Instances().ReserveGoal(t.Context(), f.instance.MainSessionID, link); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(f.root, f.root+"-missing"); err != nil {
+				t.Fatal(err)
+			}
+		})
+		db := restarted.registry.(*globaldb.GlobalDB)
+		waitForRuntimeCondition(t, "missing workspace failure report", 15*time.Second, func() bool {
+			got, err := db.Instances().GoalForRequest(t.Context(), f.instance.ID, link.RequestKey)
+			return err == nil && got.State == "failed" && got.ResultReportID != "" && got.StartJSON == ""
+		})
+		var count int
+		const reportCount = "SELECT count(*) FROM agent_instance_reports WHERE source_key=?"
+		err = db.DB().QueryRowContext(t.Context(), reportCount, "goal-start:"+link.ID).Scan(&count)
+		if err != nil || count != 1 {
+			t.Fatalf("failure reports = %d, %v", count, err)
+		}
+	})
+}
+
+type linkedGoalDaemon struct {
+	d         *Daemon
+	db        *globaldb.GlobalDB
+	manager   *session.Manager
+	api       *daemonLoopAPIService
+	instances *core.AgentInstanceAPI
+	instance  agentinstance.Instance
+	root      string
+}
+
+func newLinkedGoalDaemon(t *testing.T, git bool) *linkedGoalDaemon {
+	t.Helper()
+	ctx := t.Context()
+	f := &linkedGoalDaemon{}
+	var ws string
+	f.d, f.manager, ws = newSubagentDaemonWithSetup(t, linkedGoalDefaults, "", func(d *Daemon) {
+		configureLinkedGoalFixture(t, d)
+		factory := d.httpFactory
+		d.httpFactory = func(ctx context.Context, deps RuntimeDeps) (Server, error) {
+			f.api = deps.Loops.(*daemonLoopAPIService)
+			f.instances = deps.AgentInstances
+			return factory(ctx, deps)
+		}
+	})
+	f.db = f.d.registry.(*globaldb.GlobalDB)
+	if _, err := f.db.SetSchedulerPaused(ctx, "operator", "observe Goal transitions"); err != nil {
+		t.Fatal(err)
+	}
+	project, err := f.d.registry.GetWorkspace(ctx, ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.root = project.RootDir
+	if git {
+		runWorktreeE2EGit(t, ctx, f.root, "init", "-b", "main")
+		runWorktreeE2EGit(
+			t,
+			ctx,
+			f.root,
+			"-c",
+			"user.name=Test",
+			"-c",
+			"user.email=test@example.org",
+			"commit",
+			"--allow-empty",
+			"-m",
+			"base",
+		)
+	}
+	main, err := f.manager.Create(ctx, &session.CreateOpts{AgentName: "subagent-test", Workspace: ws})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.instance, err = f.db.Instances().Adopt(ctx, agentinstance.Instance{
+		ProfileID:         main.ProfileID,
+		WorkspaceID:       ws,
+		AgentName:         "subagent-test",
+		PermissionCeiling: string(mustWorkLogCeiling(t, main.Info().Workspace)),
+		CreatedByKind:     "human",
+	}, main.ID, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func (f *linkedGoalDaemon) restart(t *testing.T, prepare func(*globaldb.GlobalDB)) *Daemon {
+	t.Helper()
+	home, cfg := f.d.homePaths, f.d.config
+	requestDaemonIntegrationRestart(t, f.d)
+	if err := f.d.Shutdown(testutil.Context(t)); err != nil {
+		t.Fatal(err)
+	}
+	db, err := globaldb.OpenGlobalDB(t.Context(), home.DatabaseFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if db != nil {
+			if err := db.Close(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+		}
+	}()
+	prepare(db)
+	if err := db.Close(testutil.Context(t)); err != nil {
+		t.Fatal(err)
+	}
+	db = nil
+	return reopenSubagentIntegrationDaemon(t, home, &cfg)
+}
+
+func (f *linkedGoalDaemon) command(t *testing.T, cmd session.GoalCommand) *session.GoalCommandResult {
+	t.Helper()
+	decision, err := f.api.Handle(t.Context(), f.instance.WorkspaceID, f.instance.MainSessionID,
+		session.PromptCaller{Kind: "human", ID: "operator", Source: "http"}, cmd)
+	if err != nil || decision.Result == nil {
+		t.Fatalf("Goal %s = %+v, %v", cmd.Verb, decision.Result, err)
+	}
+	return decision.Result
+}
+
+func (f *linkedGoalDaemon) start(t *testing.T, ingress, key string) error {
+	t.Helper()
+	id, ws := f.instance.MainSessionID, f.instance.WorkspaceID
+	ctx := t.Context()
+	if ingress == "chat" {
+		result, err := f.manager.SendPrompt(ctx, id, session.SendPromptOpts{
+			Message: "/goal Audit", AllowCommands: true, MessageID: key, IdempotencyKey: key,
+			Caller: session.PromptCaller{Kind: "human", ID: "operator", Source: "http"},
+		})
+		if err != nil {
+			return err
+		}
+		if result.Goal == nil || result.Goal.Outcome != session.GoalOutcomeStarted {
+			return fmt.Errorf("chat result = %+v", result.Goal)
+		}
+		return nil
+	}
+	input := map[string]string{"request_id": key, "operation": "set", "objective": "Audit"}
+	if ingress == "tool" {
+		input["session_id"] = id
+	}
+	data, err := json.Marshal(input)
+	if err != nil {
+		return err
+	}
+	if ingress == "tool" {
+		result, err := f.d.toolRegistry.Call(
+			ctx,
+			toolspkg.Scope{
+				WorkspaceID: ws,
+				SessionID:   id,
+				ProfileID:   f.instance.ProfileID,
+				AgentName:   f.instance.AgentName,
+			},
+			toolspkg.CallRequest{ToolID: toolspkg.ToolIDGoalControl, Input: data, ToolCallID: key},
+		)
+		if err != nil {
+			return err
+		}
+		var reply contract.GoalCommandResult
+		if err := json.Unmarshal(result.Structured, &reply); err != nil {
+			return err
+		}
+		if reply.Outcome != contract.GoalOutcomeStarted {
+			return fmt.Errorf("tool result = %+v", reply)
+		}
+		return nil
+	}
+	target := fmt.Sprintf("http://127.0.0.1:%d/api/workspaces/%s/sessions/%s/goal", f.d.info.Port, ws, id)
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	request.Header.Set("Content-Type", "application/json")
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		return err
+	}
+	body, err := io.ReadAll(response.Body)
+	if err = errors.Join(err, response.Body.Close()); err != nil {
+		return err
+	}
+	if response.StatusCode != http.StatusAccepted {
+		return fmt.Errorf("HTTP %d: %s", response.StatusCode, body)
+	}
+	var reply contract.GoalCommandResult
+	if err := json.Unmarshal(body, &reply); err != nil {
+		return err
+	}
+	if reply.Outcome != contract.GoalOutcomeStarted {
+		return fmt.Errorf("API result = %+v", reply)
+	}
+	return nil
+}
+
+// IT-013: the instance owns control after rotation. The old main no longer owns delivery.
+func TestLinkedGoalLifecycleIntegration(t *testing.T) {
+	// IT-013: fail after session creation, before the run. The reservation must remain controllable.
+	for _, verb := range []string{"stop", "clear"} {
+		t.Run("Should "+verb+" the reservation before activation", func(t *testing.T) {
+			t.Parallel()
+			f := newLinkedGoalDaemon(t, false)
+			ctx := t.Context()
+			link := f.interruptGoalStart(t)
+			got := f.command(t, session.GoalCommand{Verb: verb})
+			if verb == "clear" {
+				if got.Outcome != session.GoalOutcomeCleared || got.Snapshot != nil {
+					t.Fatalf("clear reservation = %+v", got)
+				}
+				if status := f.command(t, session.GoalCommand{Verb: "status"}); status.Snapshot != nil {
+					t.Fatalf("cleared reservation visible = %+v", status)
+				}
+			} else {
+				assertStoppedReservation(t, got)
+				assertStoppedReservation(t, f.command(t, session.GoalCommand{Verb: "stop"}))
+			}
+			if _, err := f.db.DB().ExecContext(ctx, "DROP TRIGGER delay_goal_start"); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.api.recoverInstanceGoals(ctx); err != nil {
+				t.Fatal(err)
+			}
+			assertStoppedReservation(t, f.command(t, session.GoalCommand{
+				Verb: "set", RequestKey: link.RequestKey, Objective: "Audit",
+			}))
+			child, err := f.manager.StoredStatus(ctx, link.SessionID)
+			if err != nil || child.State != session.StateStopped {
+				t.Fatalf("linked session = %+v, %v", child, err)
+			}
+			var runs, reports int
+			err = f.db.DB().QueryRowContext(ctx, `SELECT
+ (SELECT count(*) FROM loop_runs WHERE goal_link_id=?),
+ (SELECT count(*) FROM agent_instance_reports WHERE source_key=? AND json_extract(payload,'$.status')='canceled'
+ AND json_extract(payload,'$.objective')='Audit')`, link.ID, "goal-start:"+link.ID).Scan(&runs, &reports)
+			if err != nil || runs != 0 || reports != 1 {
+				t.Fatalf("runs = %d, cancellation reports = %d, %v", runs, reports, err)
+			}
+			if err := f.start(t, "api", "after-stop"); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	t.Run("Should release a reservation after the third infrastructure failure", func(t *testing.T) {
+		t.Parallel()
+		f := newLinkedGoalDaemon(t, false)
+		ctx := t.Context()
+		link := f.interruptGoalStart(t)
+		for range maxGoalStartAttempts - 1 {
+			if err := f.api.recoverInstanceGoals(ctx); err == nil {
+				t.Fatal("the simulated database failure was lost")
+			}
+		}
+		final, err := f.db.Instances().GoalForSession(ctx, link.SessionID)
+		if err != nil || final.RunID != "" || final.State != "failed" || final.ResultReportID == "" {
+			t.Fatalf("failed reservation = %+v, %v", final, err)
+		}
+		if err := f.api.recoverInstanceGoals(ctx); err != nil {
+			t.Fatal(err)
+		}
+		var payload string
+		err = f.db.DB().QueryRowContext(ctx, "SELECT payload FROM agent_instance_reports WHERE id=?",
+			final.ResultReportID).Scan(&payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var report map[string]string
+		if err := json.Unmarshal([]byte(payload), &report); err != nil || report["status"] != "failed" ||
+			!strings.Contains(report["failure"], "temporary fault") || report["objective"] != "Audit" ||
+			!strings.Contains(report["detail"], report["failure"]) {
+			t.Fatalf("last failure report = %q, %v", payload, err)
+		}
+	})
+
+	for _, reason := range []string{"manual", "daily_budget"} {
+		t.Run("Should refuse a linked Goal during "+reason+" pause", func(t *testing.T) {
+			t.Parallel()
+			f := newLinkedGoalDaemon(t, false)
+			if _, err := f.db.Instances().Pause(t.Context(), f.instance.ID, reason); err != nil {
+				t.Fatal(err)
+			}
+			got := f.command(t, session.GoalCommand{Verb: "set", Objective: "Review", RequestKey: "held"})
+			want := goalInstancePaused
+			if reason == "daily_budget" {
+				want = goalInstanceLimited
+			}
+			if got.ReasonCode == nil || *got.ReasonCode != want {
+				t.Fatalf("pause reason = %+v", got)
+			}
+			links, err := f.db.Instances().Goals(t.Context(), f.instance.ID, 1, 0)
+			if err != nil || len(links) != 0 {
+				t.Fatalf("reservations = %+v, %v", links, err)
+			}
+		})
+	}
+	t.Run("Should control the same Goal from the successor and stop the next Goal on archive", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		f := newLinkedGoalDaemon(t, true)
+		if err := f.start(t, "api", "first"); err != nil {
+			t.Fatal(err)
+		}
+		original := f.command(t, session.GoalCommand{Verb: "status"}).Snapshot
+		if original == nil || original.WorktreeID == "" || original.SharedFolder || original.Branch == "" {
+			t.Fatalf("Git Goal = %+v", original)
+		}
+		repo := f.db.Instances()
+		old := f.instance.MainSessionID
+		watches, err := f.manager.Events(
+			ctx,
+			old,
+			store.EventQuery{ID: "child-watch:" + original.GoalSessionID, Limit: 1},
+		)
+		if err != nil || len(watches) != 0 {
+			t.Fatalf("linked Goal registered a parent wake: %+v, %v", watches, err)
+		}
+		history, err := f.api.ListInstanceGoals(ctx, f.instance.ID, 101, 0)
+		if err != nil || len(history) != 1 || history[0].InstanceID != f.instance.ID ||
+			history[0].RunID != original.RunID || history[0].GoalSessionID != original.GoalSessionID {
+			t.Fatalf("linked history = %+v, %v", history, err)
+		}
+		denied, err := f.api.Handle(ctx, f.instance.WorkspaceID, old, session.PromptCaller{
+			Kind: "agent_session", ID: original.GoalSessionID, Source: "uds",
+		}, session.GoalCommand{Verb: "stop"})
+		if err != nil || denied.Result == nil || denied.Result.ReasonCode == nil ||
+			*denied.Result.ReasonCode != session.GoalReasonCallerUnauthorized {
+			t.Fatalf("unauthorized Goal control = %+v, %v", denied, err)
+		}
+		starter := instanceMainSessions{sessions: f.manager, attempts: repo}
+		next, err := starter.StartSuccessor(ctx, f.instance, "Continue.")
+		if err != nil {
+			t.Fatal(err)
+		}
+		count, err := repo.RotationAdmissionCount(ctx, old)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.PublishRotation(ctx, agentinstance.RotationPublication{
+			InstanceID: f.instance.ID, PredecessorID: old, SuccessorID: next, AdmissionCount: count,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		f.instance.MainSessionID = next
+		rotator := instanceMainRotator{sessions: f.manager, store: repo}
+		if err := rotator.Cleanup(ctx, f.instance); err != nil {
+			t.Fatal(err)
+		}
+		linked, err := f.manager.Status(ctx, original.GoalSessionID)
+		if err != nil || linked.State != session.StateActive || linked.Lineage.ParentSessionID != old {
+			t.Fatalf("after cleanup = %+v, %v", linked, err)
+		}
+		for _, step := range []struct {
+			verb string
+			want session.GoalCommandOutcome
+		}{
+			{"status", session.GoalOutcomeStatus}, {"pause", session.GoalOutcomePaused},
+			{"resume", session.GoalOutcomeResumed}, {"stop", session.GoalOutcomeStopped},
+		} {
+			decision, err := f.api.Handle(ctx, f.instance.WorkspaceID, next, session.PromptCaller{
+				Kind: "agent_session", ID: next, Source: "uds",
+			}, session.GoalCommand{Verb: step.verb})
+			if err != nil || decision.Result == nil || decision.Result.Outcome != step.want ||
+				decision.Result.Snapshot == nil ||
+				decision.Result.Snapshot.RunID != original.RunID {
+				t.Fatalf("after rotation %s = %+v, %v", step.verb, decision.Result, err)
+			}
+		}
+		reports, err := f.db.InstanceReports().
+			ListReports(ctx, agentinstance.ReportQuery{InstanceID: f.instance.ID, Limit: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(reports, func(r agentinstance.Report) bool {
+			return r.SourceKey == "goal:"+original.RunID && bytes.Contains(r.Payload, []byte(original.Branch)) &&
+				bytes.Contains(r.Payload, []byte(`"objective":"Audit"`))
+		}) {
+			t.Fatalf("missing branch in reports = %+v", reports)
+		}
+		wt, err := f.api.goalWorktrees.Resolve(ctx, f.instance.WorkspaceID, original.WorktreeID)
+		if err != nil || wt.State != worktree.StateReady || wt.Branch != original.Branch {
+			t.Fatalf("retained tree = %+v, %v", wt, err)
+		}
+		if got := f.command(t, session.GoalCommand{Verb: "clear"}); got.Outcome != session.GoalOutcomeCleared {
+			t.Fatal(got)
+		}
+		if err := f.start(t, "api", "second"); err != nil {
+			t.Fatal(err)
+		}
+		second := f.command(t, session.GoalCommand{Verb: "status"}).Snapshot
+		if second == nil || !second.Live || second.RunID == original.RunID {
+			t.Fatalf("second = %+v", second)
+		}
+		if err := f.instances.Service.Archive(ctx, f.instance.ID); err != nil {
+			t.Fatal(err)
+		}
+		run, err := f.db.GetLoopRun(ctx, looppkg.WorkspaceID(f.instance.WorkspaceID), looppkg.RunID(second.RunID))
+		if err != nil || run.Status != looppkg.StatusCanceled {
+			t.Fatalf("archived Goal = %+v, %v", run, err)
+		}
+	})
+}
+
+func linkedGoalDefaults(cfg *compozyconfig.Config) {
+	cfg.Loops.Defaults.Delivery.RuntimeDefaults.Judge.Model = "goal-test-judge"
+}
+func configureLinkedGoalFixture(t *testing.T, d *Daemon) {
+	t.Helper()
+	config, err := os.ReadFile(d.homePaths.ConfigFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config = append(
+		config,
+		[]byte("\n[loops.defaults.delivery.runtime_defaults.judge]\nmodel = \"goal-test-judge\"\n")...)
+	if err := os.WriteFile(d.homePaths.ConfigFile, config, 0600); err != nil {
+		t.Fatal(err)
+	}
+	configureInstancePermissionFixture(t, d, "approve-all", "", func(agent *acpmock.AgentFixture) {
+		for _, text := range []string{"Work elsewhere", "Another objective", "Audit"} {
+			agent.Turns = append([]acpmock.TurnFixture{{
+				Name: "linked-goal-" + text, Match: acpmock.TurnMatch{RawUserTextContains: text},
+				Steps: []acpmock.Step{{Kind: acpmock.StepKindDriverControl, DriverControl: &acpmock.DriverControlStep{
+					Action: acpmock.DriverControlBlockUntilCancel,
+				}}},
+			}}, agent.Turns...)
+		}
+	})
+}
+
+func (f *linkedGoalDaemon) interruptGoalStart(t *testing.T) globaldb.InstanceGoal {
+	t.Helper()
+	ctx := t.Context()
+	_, err := f.db.DB().ExecContext(ctx, `CREATE TRIGGER delay_goal_start BEFORE INSERT ON loop_runs
+ BEGIN SELECT RAISE(ABORT,'temporary fault'); END;`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.start(t, "api", "delayed"); err == nil {
+		t.Fatal("the run started despite the database fault")
+	}
+	link, err := f.db.Instances().GoalForRequest(ctx, f.instance.ID, "delayed")
+	if err != nil || link.State != goalReserved || link.StartAttempts != 1 || link.RunID != "" {
+		t.Fatalf("pending reservation = %+v, %v", link, err)
+	}
+	return link
+}
+
+func assertStoppedReservation(t *testing.T, got *session.GoalCommandResult) {
+	t.Helper()
+	if got.Outcome != session.GoalOutcomeStopped || got.Snapshot == nil || got.Snapshot.RunID != "" ||
+		got.Snapshot.Live || got.Snapshot.RunStatus != string(looppkg.StatusCanceled) || got.Snapshot.LinkState != "settled" {
+		t.Fatalf("canceled reservation = %+v", got)
+	}
 }

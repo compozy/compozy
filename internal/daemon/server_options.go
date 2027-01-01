@@ -23,6 +23,7 @@ func httpServerOptions(deps *RuntimeDeps) []httpapi.Option {
 		httpapi.WithFinishedSessionSummarizer(deps.FinishedSessions),
 		httpapi.WithSkillExposureStore(deps.Registry, deps.Registry),
 		httpapi.WithOnboardingStore(deps.Registry),
+		httpapi.WithFirstTasks(deps.FirstTasks),
 		httpapi.WithObserver(deps.Observer),
 		httpapi.WithSchemaStreamStatusReader(deps.SchemaStreams),
 		httpapi.WithAutomation(deps.Automation),
@@ -52,9 +53,6 @@ func httpServerOptions(deps *RuntimeDeps) []httpapi.Option {
 		httpapi.WithWorkspaceAccessPolicy(deps.WorkspaceAccess),
 		httpapi.WithWindowManagerProvider(deps.WindowManagers),
 		httpapi.WithTerminalProvider(deps.Terminals),
-		httpapi.WithNativeApps(deps.NativeApps),
-		httpapi.WithBrowser(deps.Browser),
-		httpapi.WithBrowserLogins(deps.BrowserLogins),
 		httpapi.WithAgentCatalog(deps.AgentCatalog),
 		httpapi.WithAgentDefinitionSync(deps.AgentDefinitionSync),
 		httpapi.WithAgentHistoryPurgers(deps.SoulHistoryPurger, deps.HeartbeatPurger),
@@ -91,6 +89,9 @@ func httpServerOptions(deps *RuntimeDeps) []httpapi.Option {
 
 func httpRuntimeOptions(deps *RuntimeDeps) []httpapi.Option {
 	return []httpapi.Option{
+		httpapi.WithNativeApps(deps.NativeApps),
+		httpapi.WithBrowser(deps.Browser),
+		httpapi.WithBrowserLogins(deps.BrowserLogins),
 		httpapi.WithRuntimeMemorySnapshotSource(deps.RuntimeMemory),
 		httpapi.WithHostLoadSnapshotSource(deps.HostLoad),
 		httpapi.WithCredentials(deps.Credentials),
@@ -125,6 +126,7 @@ func udsServerOptions(deps *RuntimeDeps) []udsapi.Option {
 		udsapi.WithFinishedSessionSummarizer(deps.FinishedSessions),
 		udsapi.WithSkillExposureStore(deps.Registry, deps.Registry),
 		udsapi.WithOnboardingStore(deps.Registry),
+		udsapi.WithFirstTasks(deps.FirstTasks),
 		udsapi.WithObserver(deps.Observer),
 		udsapi.WithSchemaStreamStatusReader(deps.SchemaStreams),
 		udsapi.WithAutomation(deps.Automation),

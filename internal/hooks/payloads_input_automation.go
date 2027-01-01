@@ -148,6 +148,22 @@ type AutomationJobPreFirePayload struct {
 // HookProfileID returns the durable owner used to isolate profile-scoped declarations.
 func (p AutomationJobPreFirePayload) HookProfileID() string { return strings.TrimSpace(p.ProfileID) }
 
+// AutomationJobPrecheckedPayload reports counts without source content.
+type AutomationJobPrecheckedPayload struct {
+	ProfileID     string `json:"profile_id,omitempty"`
+	JobID         string `json:"job_id"`
+	JobName       string `json:"job_name,omitempty"`
+	AgentName     string `json:"agent_name,omitempty"`
+	WorkspaceID   string `json:"workspace_id,omitempty"`
+	RunID         string `json:"run_id,omitempty"`
+	Result        string `json:"result"`
+	ChangeCount   int    `json:"change_count"`
+	FilteredCount int    `json:"filtered_count"`
+}
+
+// HookProfileID returns the durable owner used to isolate profile-scoped declarations.
+func (p AutomationJobPrecheckedPayload) HookProfileID() string { return strings.TrimSpace(p.ProfileID) }
+
 // AutomationJobPostFirePayload is delivered after a job fire hands off to a session.
 type AutomationJobPostFirePayload struct {
 	ProfileID   string `json:"profile_id,omitempty"`

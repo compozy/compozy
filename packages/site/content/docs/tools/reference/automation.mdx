@@ -9,6 +9,17 @@ Inspect the toolset with `compozy toolsets info compozy__automation`.
 
 Bold inputs are required. Approval assumes `approve-reads` with no additional grants or restrictions. The actual request can change the decision.
 
+## `compozy__automation_discarded_events`
+
+**Automation Discarded Events**
+
+List discarded events and failed rules. Specify either job_id or trigger_id. Only the operator can run an event.
+
+- Risk · `read`
+- Approval · automatic
+- Inputs · `all_profiles`, `job_id`, `profile`, `trigger_id`, `workspace`
+- CLI · `compozy tool info compozy__automation_discarded_events`
+
 ## `compozy__automation_jobs_create`
 
 **Automation Jobs Create**
@@ -17,7 +28,7 @@ Create one schedule. For an agent_instance in chat, set delivery_mode to act unl
 
 - Risk · `mutating`
 - Approval · required
-- Inputs · **`agent_name`**, `delivery_mode`, `enabled`, `expires_at`, `failure_limit`, `fire_limit`, **`name`**, `profile`, `prompt`, `required_reads`, `respect_quiet_window`, `result_view`, `retry`, **`schedule`**, **`scope`**, `target_instance_scope`, `target_kind`, `task`, `workspace`
+- Inputs · **`agent_name`**, `delivery_mode`, `enabled`, `expires_at`, `failure_limit`, `fire_limit`, **`name`**, `precheck`, `profile`, `prompt`, `required_reads`, `respect_quiet_window`, `result_view`, `retry`, **`schedule`**, **`scope`**, `target_instance_scope`, `target_kind`, `task`, `workspace`
 - CLI · `compozy tool info compozy__automation_jobs_create`
 
 ## `compozy__automation_jobs_delete`
@@ -105,8 +116,19 @@ Update one automation job through the validated automation manager writer. Retur
 
 - Risk · `mutating`
 - Approval · required
-- Inputs · `clear_expires_at`, `delivery_mode`, `enabled`, `expires_at`, `failure_limit`, `fire_limit`, **`job_id`**, `name`, `profile`, `prompt`, `required_reads`, `respect_quiet_window`, `result_view`, `retry`, `schedule`, `target_instance_scope`, `task`, `workspace`
+- Inputs · `clear_expires_at`, `clear_precheck`, `delivery_mode`, `enabled`, `expires_at`, `failure_limit`, `fire_limit`, **`job_id`**, `name`, `precheck`, `profile`, `prompt`, `required_reads`, `respect_quiet_window`, `result_view`, `retry`, `schedule`, `target_instance_scope`, `task`, `workspace`
 - CLI · `compozy tool info compozy__automation_jobs_update`
+
+## `compozy__automation_precheck_test`
+
+**Automation Precheck Test**
+
+Test a saved precheck. The test reads the source without advancing its position or starting the job.
+
+- Risk · `read`
+- Approval · automatic
+- Inputs · `all_profiles`, **`job_id`**, `profile`, `workspace`
+- CLI · `compozy tool info compozy__automation_precheck_test`
 
 ## `compozy__automation_runs_cancel`
 
@@ -174,6 +196,17 @@ List consent-first automation suggestions for one workspace. Returns the compact
 - Inputs · `all_profiles`, `profile`, `result_view`, `status`, `workspace`
 - CLI · `compozy tool info compozy__automation_suggestions_list`
 
+## `compozy__automation_trigger_templates`
+
+**Automation Trigger Templates**
+
+List trigger templates with requirements, filter fields, operators and samples.
+
+- Risk · `read`
+- Approval · automatic
+- Inputs · `all_profiles`, `profile`, `workspace`
+- CLI · `compozy tool info compozy__automation_trigger_templates`
+
 ## `compozy__automation_triggers_create`
 
 **Automation Triggers Create**
@@ -182,7 +215,7 @@ Create one dynamic automation trigger through the validated automation manager w
 
 - Risk · `mutating`
 - Approval · required
-- Inputs · **`agent_name`**, `enabled`, `endpoint_slug`, **`event`**, `filter`, `fire_limit`, **`name`**, `profile`, `prompt`, `result_view`, `retry`, **`scope`**, `target_instance_scope`, `target_kind`, `webhook_id`, `webhook_secret_value`, `workspace`
+- Inputs · **`agent_name`**, `enabled`, `endpoint_slug`, `event`, `filter`, `filter_rules`, `fire_limit`, **`name`**, `profile`, `prompt`, `result_view`, `retry`, **`scope`**, `target_instance_scope`, `target_kind`, `template_config`, `template_id`, `webhook_id`, `webhook_secret_value`, `workspace`
 - CLI · `compozy tool info compozy__automation_triggers_create`
 
 ## `compozy__automation_triggers_delete`
@@ -259,5 +292,5 @@ Update one automation trigger through the validated automation manager writer. R
 
 - Risk · `mutating`
 - Approval · required
-- Inputs · `enabled`, `endpoint_slug`, `event`, `filter`, `fire_limit`, `name`, `profile`, `prompt`, `result_view`, `retry`, `target_instance_scope`, **`trigger_id`**, `webhook_id`, `webhook_secret_value`, `workspace`
+- Inputs · `enabled`, `endpoint_slug`, `event`, `filter`, `filter_rules`, `fire_limit`, `name`, `profile`, `prompt`, `result_view`, `retry`, `target_instance_scope`, `template_config`, `template_id`, **`trigger_id`**, `webhook_id`, `webhook_secret_value`, `workspace`
 - CLI · `compozy tool info compozy__automation_triggers_update`

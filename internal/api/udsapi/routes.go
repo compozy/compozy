@@ -98,6 +98,7 @@ func registerDiagnosticRoutes(api gin.IRouter, handlers *Handlers) {
 }
 
 func registerOnboardingRoutes(api gin.IRouter, handlers *Handlers) {
+	core.RegisterFirstTaskRoutes(api, handlers.BaseHandlers)
 	onboarding := api.Group("/onboarding")
 	{
 		onboarding.GET("", handlers.GetOnboardingStatus)

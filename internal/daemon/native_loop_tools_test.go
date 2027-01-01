@@ -53,6 +53,7 @@ func TestDaemonNativeLoopTools(t *testing.T) {
 						Outcome: session.GoalOutcomeReplaced, ReplacedRunID: &previous,
 						Snapshot: &session.GoalSnapshot{
 							RunID: "run-new", NodeID: "goal", Objective: "Ship the child",
+							GoalSessionID: "linked", InstanceID: "agent", SharedFolder: true, LinkState: "active",
 							OriginSessionID: targetID, BoundSessionID: targetID,
 							Status: "active", RunStatus: "running", TurnLimit: 5, Live: true,
 							ContractSummary: "Ship it",
@@ -73,7 +74,10 @@ func TestDaemonNativeLoopTools(t *testing.T) {
 			toolspkg.CallRequest{
 				ToolID: toolspkg.ToolIDGoalControl,
 				Input: json.RawMessage(
-					`{"session_id":"sess-child","operation":"replace","objective":"Ship the child","expected_run_id":"run-current","runtime":{"provider":"cursor","model":"grok-4.5","reasoning_effort":"high","speed":"fast"}}`,
+					`{"session_id":"sess-child","request_id":"req-42","operation":"replace",` +
+						`"objective":"Ship the child","expected_run_id":"run-current",` +
+						`"runtime":{"provider":"cursor","model":"grok-4.5","reasoning_effort":"high",` +
+						`"speed":"fast"}}`,
 				),
 			},
 		)
@@ -88,11 +92,14 @@ func TestDaemonNativeLoopTools(t *testing.T) {
 			t.Fatalf("Goal caller = %#v", capturedCaller)
 		}
 		if capturedCommand.Verb != session.GoalCommandVerbReplace || capturedCommand.ExpectedRunID != "run-current" ||
-			capturedCommand.Runtime == nil || capturedCommand.Runtime.Provider != "cursor" ||
+			capturedCommand.RequestKey != "req-42" || capturedCommand.Runtime == nil ||
+			capturedCommand.Runtime.Provider != "cursor" ||
 			capturedCommand.Runtime.Model != "grok-4.5" || capturedCommand.Runtime.ReasoningEffort != "high" ||
 			capturedCommand.Runtime.Speed != "fast" {
 			t.Fatalf("Goal command = %#v", capturedCommand)
 		}
+		requireNativeStructuredContains(t, result, []byte(`"goal_session_id":"linked"`))
+		requireNativeStructuredContains(t, result, []byte(`"shared_folder":true`))
 		requireNativeStructuredContains(t, result, []byte(`"outcome":"replaced"`))
 		requireNativeStructuredContains(t, result, []byte(`"replaced_run_id":"run-old"`))
 	})

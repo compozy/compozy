@@ -198,7 +198,11 @@ func (s *Scheduler) executeScheduleAttempt(ctx context.Context, jobID string, at
 	s.logScheduledFire(job, claimed.claim.FireID, claimed.claim.ScheduledAt)
 
 	run, err := s.dispatcher.Dispatch(ctx, DispatchRequest{
-		Kind:          DispatchKindSchedule,
+		Kind: DispatchKindSchedule,
+		jobCurrent: func() bool {
+			current, ok := s.registrationSnapshot(job.ID)
+			return ok && sameJobDefinition(current.definition, job)
+		},
 		Job:           &job,
 		ReservedRun:   claimed.reservedRun,
 		ScheduledAt:   new(claimed.claim.ScheduledAt),

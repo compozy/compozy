@@ -89,6 +89,7 @@ Hooks de registro de eventos permitem apenas observação. O payload inclui `rec
 | Evento                         | Síncrono      | Payload                            | Patch                        | Quando dispara                                                |
 | ------------------------------ | ------------- | ---------------------------------- | ---------------------------- | ------------------------------------------------------------- |
 | `automation.job.pre_fire`      | Sim           | `AutomationJobPreFirePayload`      | `AutomationFirePatch`        | Antes do despacho de um job agendado ou iniciado manualmente. |
+| `automation.job.prechecked`    | Só assíncrono | `AutomationJobPrecheckedPayload`   | `AutomationObservationPatch` | Após uma verificação, com o resultado e a contagem de itens.  |
 | `automation.job.post_fire`     | Só assíncrono | `AutomationJobPostFirePayload`     | `AutomationObservationPatch` | Após um job entregar o trabalho a uma sessão ou execução.     |
 | `automation.trigger.pre_fire`  | Sim           | `AutomationTriggerPreFirePayload`  | `AutomationFirePatch`        | Antes de um gatilho despachar uma execução de automação.      |
 | `automation.trigger.post_fire` | Só assíncrono | `AutomationTriggerPostFirePayload` | `AutomationObservationPatch` | Após um gatilho entregar o trabalho a uma sessão ou execução. |

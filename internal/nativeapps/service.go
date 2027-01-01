@@ -188,27 +188,50 @@ func (s *Service) authorizeLocked(ctx context.Context, a Scope, op string, in In
 	if op == "status" {
 		return nil, nil
 	}
+	if err := s.validateLocked(a, op, in); err != nil {
+		return nil, err
+	}
+	apps, err := s.permittedApps(ctx, a, op, in)
+	if err != nil {
+		return nil, err
+	}
+	if op != "list" {
+		if state := s.stateLocked(a); state != "ready" {
+			return nil, Disabled(state)
+		}
+	}
+	if run, used := s.runs[a.SessionID]; op != "list" && !a.Operator && (!used || run.id != a.RunID) {
+		s.runs[a.SessionID] = desktopRun{id: a.RunID}
+	}
+	return apps, nil
+}
+
+func (s *Service) validateLocked(a Scope, op string, in Input) error {
 	if !s.config().Enabled {
-		return nil, Disabled("off")
+		return Disabled("off")
 	}
 	if s.platform != "darwin" {
-		return nil, Disabled("unsupported_platform")
+		return Disabled("unsupported_platform")
 	}
 	if op != "list" && Refusal(in.AppID) != "" {
-		return nil, Denied()
+		return Denied()
 	}
 	if op != "list" && op != "windows" && op != "snapshot" && !isWrite(op) {
-		return nil, Denied()
+		return Denied()
 	}
 	if a.Operator && op != "windows" && op != "list" {
-		return nil, Denied()
+		return Denied()
 	}
 	if op == "act" && !validText(in) {
-		return nil, Denied()
+		return Denied()
 	}
 	if isWrite(op) && s.stoppedLocked(a) {
-		return nil, stopped(nil)
+		return stopped(nil)
 	}
+	return nil
+}
+
+func (s *Service) permittedApps(ctx context.Context, a Scope, op string, in Input) ([]App, error) {
 	rows, err := s.Grants(ctx, a)
 	if err != nil {
 		return nil, err
@@ -226,14 +249,6 @@ func (s *Service) authorizeLocked(ctx context.Context, a Scope, op string, in In
 	}
 	if !allowed {
 		return nil, Denied()
-	}
-	if op != "list" {
-		if state := s.stateLocked(a); state != "ready" {
-			return nil, Disabled(state)
-		}
-	}
-	if run, used := s.runs[a.SessionID]; op != "list" && !a.Operator && (!used || run.id != a.RunID) {
-		s.runs[a.SessionID] = desktopRun{id: a.RunID}
 	}
 	return apps, nil
 }
@@ -273,6 +288,12 @@ func (s *Service) Execute(ctx context.Context, a Scope, op string, in Input) (Re
 		s.refusals.Add(1)
 		return Result{}, failure
 	}
+	if !a.Operator && !s.currentRunLocked(a) {
+		if isWrite(op) {
+			return Result{}, unknown()
+		}
+		return Result{}, stale()
+	}
 	if err := s.acceptSnapshot(a, cmd, &result); err != nil {
 		return Result{}, err
 	}
@@ -288,6 +309,9 @@ func (s *Service) prepare(
 ) (Command, Driver, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !a.Operator && !s.currentRunLocked(a) {
+		return Command{}, nil, Denied()
+	}
 	apps, err := s.authorizeLocked(ctx, a, op, in)
 	if err != nil {
 		return Command{}, nil, err

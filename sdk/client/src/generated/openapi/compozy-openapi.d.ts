@@ -488,8 +488,25 @@ export interface paths {
     delete?: never;
     options?: never;
     head?: never;
-    /** Reschedule, snooze, complete or dismiss a follow-up */
+    /** Change the expected answer, reschedule, snooze, complete or dismiss a follow-up */
     patch: operations["updateAgentInstanceFollowUp"];
+    trace?: never;
+  };
+  "/api/agent-instances/{id}/goals": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Goals from the main chat of an always-on agent */
+    get: operations["listAgentInstanceGoals"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   "/api/agent-instances/{id}/occurrences/{occurrence}": {
@@ -1527,6 +1544,23 @@ export interface paths {
     patch: operations["updateAppToken"];
     trace?: never;
   };
+  "/api/automation/discarded/{event_id}/run": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Run a saved event once or return its previous run. Only the operator can use this operation. */
+    post: operations["replayAutomationDiscardedEvent"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/automation/jobs": {
     parameters: {
       query?: never;
@@ -1562,6 +1596,40 @@ export interface paths {
     head?: never;
     /** Update one automation job */
     patch: operations["updateAutomationJob"];
+    trace?: never;
+  };
+  "/api/automation/jobs/{id}/discarded": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List discarded events for a job */
+    get: operations["listAutomationJobDiscardedEvents"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/automation/jobs/{id}/precheck/test": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Test a saved precheck without changing its position */
+    post: operations["testAutomationPrecheck"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   "/api/automation/jobs/{id}/runs": {
@@ -1666,6 +1734,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/automation/trigger-templates": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List trigger templates and their filter fields */
+    get: operations["listAutomationTriggerTemplates"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/automation/triggers": {
     parameters: {
       query?: never;
@@ -1701,6 +1786,23 @@ export interface paths {
     head?: never;
     /** Update one automation trigger */
     patch: operations["updateAutomationTrigger"];
+    trace?: never;
+  };
+  "/api/automation/triggers/{id}/discarded": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List discarded events for a trigger */
+    get: operations["listAutomationTriggerDiscardedEvents"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   "/api/automation/triggers/{id}/runs": {
@@ -3351,6 +3453,91 @@ export interface paths {
     get: operations["readFilePreview"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/first-tasks": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Preview tasks, reads, provider and model */
+    get: operations["listFirstTasks"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/first-tasks/runs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Run a confirmed first task */
+    post: operations["startFirstTask"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/first-tasks/runs/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read a first task result */
+    get: operations["getFirstTaskRun"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/first-tasks/runs/{id}/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Cancel a first task */
+    post: operations["cancelFirstTaskRun"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/first-tasks/runs/{id}/routine": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Create a pending routine from a completed task */
+    post: operations["suggestFirstTaskRoutine"];
     delete?: never;
     options?: never;
     head?: never;
@@ -12063,6 +12250,7 @@ export interface components {
       /** Format: date-time */
       due_at?: string | null;
       due_date_only?: boolean;
+      expects?: string;
       kind?: string;
       owner?: string;
       person?: string;
@@ -12325,6 +12513,10 @@ export interface components {
     };
     AgentInstanceDispositionResponse: {
       disposition: components["schemas"]["AgentInstanceProposalDisposition"];
+    };
+    AgentInstanceGoalsResponse: {
+      goals: components["schemas"]["GoalSnapshot"][];
+      next_offset: number | null;
     };
     AgentInstanceListResponse: {
       /** Format: int64 */
@@ -13387,26 +13579,55 @@ export interface components {
       /** Format: int64 */
       max_bytes?: number;
     };
+    AutomationDiscardedEvent: {
+      /** Format: date-time */
+      at: string;
+      failed_rule: string;
+      id: string;
+      job_id?: string;
+      replay_run_id?: string;
+      rule_index: number;
+      summary: string;
+      title: string;
+      trigger_id?: string;
+    };
+    AutomationDiscardedEventsResponse: {
+      events: components["schemas"]["AutomationDiscardedEvent"][];
+    };
     AutomationHealthPayload: {
       enabled: boolean;
+      failing_prechecks?: number;
       jobs: components["schemas"]["AutomationResourceStatusPayload"];
       /** Format: date-time */
       next_fire?: string | null;
+      precheck_results?: {
+        [key: string]: number;
+      };
       scheduled_jobs?: components["schemas"]["AutomationSchedulerStatePayload"][];
       scheduler_running: boolean;
       triggers: components["schemas"]["AutomationResourceStatusPayload"];
     };
     AutomationLastRunPayload: {
+      change_count?: number;
       /** Format: date-time */
       ended_at?: string | null;
       failure_streak?: number;
       id: string;
       paused_job?: boolean;
+      precheck_result?: string;
+      quiet_count?: number;
+      /** Format: date-time */
+      quiet_since?: string;
       skip_reason?: string;
       /** Format: date-time */
       started_at?: string | null;
       /** @enum {string} */
       status: "scheduled" | "running" | "delegated" | "completed" | "failed" | "canceled";
+    };
+    AutomationPrecheckResponse: {
+      change_count: number;
+      checked: string;
+      result: string;
     };
     AutomationResourceStatusPayload: {
       enabled: number;
@@ -13446,6 +13667,7 @@ export interface components {
       evidence?: components["schemas"]["SuggestionEvidence"][];
       id: string;
       payload: components["schemas"]["JobPayload"];
+      person_only?: boolean;
       profile_id: string;
       /** Format: date-time */
       resolved_at?: string | null;
@@ -13458,6 +13680,17 @@ export interface components {
     };
     AutomationSuggestionsResponse: {
       suggestions: components["schemas"]["AutomationSuggestionPayload"][];
+    };
+    AutomationTriggerTemplate: {
+      fields: string[];
+      id: string;
+      needs: string;
+      operators: string[];
+      sample: unknown;
+      source: string;
+    };
+    AutomationTriggerTemplatesResponse: {
+      templates: components["schemas"]["AutomationTriggerTemplate"][];
     };
     AutonomyMatcher: {
       child_session_id?: string;
@@ -15398,6 +15631,7 @@ export interface components {
       fire_limit?: components["schemas"]["FireLimitConfig"] | null;
       loop_target?: components["schemas"]["LoopTarget"] | null;
       name: string;
+      precheck?: components["schemas"]["Precheck"] | null;
       prompt?: string;
       required_reads?: components["schemas"]["RequiredReadSpec"][];
       respect_quiet_window?: boolean | null;
@@ -15441,10 +15675,11 @@ export interface components {
       delivery_mode?: string;
       enabled?: boolean | null;
       endpoint_slug?: string;
-      event: string;
+      event?: string;
       filter?: {
         [key: string]: string;
       };
+      filter_rules?: components["schemas"]["FilterRule"][];
       fire_limit?: components["schemas"]["FireLimitConfig"] | null;
       loop_target?: components["schemas"]["LoopTarget"] | null;
       name: string;
@@ -15454,6 +15689,8 @@ export interface components {
       scope: "global" | "workspace" | "user" | "@user";
       target_instance_scope?: string;
       target_kind?: string;
+      template_config?: unknown;
+      template_id?: string;
       webhook_id?: string;
       webhook_secret_value?: string;
       workspace_id?: string;
@@ -16670,6 +16907,11 @@ export interface components {
       files: number;
       matches: number;
     };
+    FilterRule: {
+      field: string;
+      op: string;
+      value?: string[];
+    };
     FindHighlight: {
       /** Format: double */
       height: number;
@@ -16701,6 +16943,37 @@ export interface components {
     FireLimitConfig: {
       max: number;
       window: string;
+    };
+    FirstTaskCatalog: {
+      alternate_providers: string[];
+      credit_notice: string;
+      file_bytes: number;
+      model: string;
+      provider: string;
+      read_only_supported: boolean;
+      tasks: components["schemas"]["FirstTaskOption"][];
+      workspace: string;
+    };
+    FirstTaskOption: {
+      goal: string;
+      goal_title: string;
+      id: string;
+      input: string;
+      preview_id: string;
+      reads: string[];
+      title: string;
+    };
+    FirstTaskRun: {
+      failure_code?: string;
+      id: string;
+      model: string;
+      profile_id: string;
+      provider: string;
+      reads: string[];
+      result?: string;
+      state: string;
+      task_id: string;
+      workspace_id: string;
     };
     FollowUpResponse: {
       follow_up: components["schemas"]["Item"];
@@ -16866,6 +17139,9 @@ export interface components {
         | "goal_runtime_invalid"
         | "goal_caller_unauthorized"
         | "goal_on_instance_main"
+        | "goal_request_conflict"
+        | "instance_paused"
+        | "instance_budget_exhausted"
         | "goal_wait_deferred"
         | "goal_wait_timeout"
         | "goal_wait_unavailable"
@@ -16930,6 +17206,7 @@ export interface components {
     };
     GoalSnapshot: {
       bound_session_id: string;
+      branch?: string;
       /** @enum {string|null} */
       cause:
         | "goal_not_active"
@@ -16967,13 +17244,19 @@ export interface components {
         | "goal_runtime_invalid"
         | "goal_caller_unauthorized"
         | "goal_on_instance_main"
+        | "goal_request_conflict"
+        | "instance_paused"
+        | "instance_budget_exhausted"
         | "goal_wait_deferred"
         | "goal_wait_timeout"
         | "goal_wait_unavailable"
         | null;
       context: components["schemas"]["GoalContextSnapshot"];
       contract_summary: string;
+      goal_session_id?: string;
+      instance_id?: string;
       last_verdict: components["schemas"]["GoalVerdictSummary"] | null;
+      link_state?: string;
       live: boolean;
       node_id: string;
       objective: string;
@@ -16994,6 +17277,7 @@ export interface components {
         | "exhausted"
         | "stalled"
         | "canceled";
+      shared_folder?: boolean;
       /** @enum {string} */
       status:
         | "active"
@@ -17005,6 +17289,7 @@ export interface components {
         | "waiting";
       turn_limit: number;
       turns_used: number;
+      worktree_id?: string;
     };
     GoalSnapshotChangedPayload: {
       bound_session_id: string | null;
@@ -17070,6 +17355,9 @@ export interface components {
         | "goal_runtime_invalid"
         | "goal_caller_unauthorized"
         | "goal_on_instance_main"
+        | "goal_request_conflict"
+        | "instance_paused"
+        | "instance_budget_exhausted"
         | "goal_wait_deferred"
         | "goal_wait_timeout"
         | "goal_wait_unavailable"
@@ -18078,6 +18366,11 @@ export interface components {
     IssueSeverity: "error" | "warning" | "warn" | "info";
     Item: {
       /** Format: date-time */
+      answer_at?: string | null;
+      answer_message_id?: string;
+      answer_text?: string;
+      answer_verdict?: string;
+      /** Format: date-time */
       closed_at?: string | null;
       closed_reason?: string;
       /** Format: int64 */
@@ -18085,6 +18378,7 @@ export interface components {
       /** Format: date-time */
       due_at?: string | null;
       due_date_only: boolean;
+      expects: string;
       id: string;
       instance_id: string;
       kind: string;
@@ -18128,6 +18422,7 @@ export interface components {
       name: string;
       /** Format: date-time */
       next_run?: string | null;
+      precheck?: components["schemas"]["Precheck"] | null;
       profile_color?: string;
       profile_icon?: string;
       profile_id: string;
@@ -21433,6 +21728,12 @@ export interface components {
     PickFilesEffect: {
       directories?: boolean;
     };
+    Precheck: {
+      filter?: components["schemas"]["FilterRule"][];
+      kind: string;
+      run_on_first?: boolean;
+      with?: unknown;
+    };
     Predicate: {
       key: string;
       operator?: string;
@@ -22974,6 +23275,7 @@ export interface components {
     RunPayload: {
       attempt: number;
       attribution: string;
+      change_count?: number;
       delivery_error?: string;
       /** Format: date-time */
       delivery_error_at?: string | null;
@@ -22987,10 +23289,14 @@ export interface components {
       metadata?: {
         [key: string]: unknown;
       };
+      precheck_result?: string;
       profile_color?: string;
       profile_icon?: string;
       profile_id: string;
       profile_name: string;
+      quiet_count?: number;
+      /** Format: date-time */
+      quiet_since?: string;
       /** Format: date-time */
       scheduled_at?: string | null;
       session_id?: string;
@@ -24150,6 +24456,7 @@ export interface components {
       objective?: string;
       /** @enum {string} */
       operation: "set" | "replace" | "status" | "pause" | "resume" | "stop" | "clear";
+      request_id?: string;
       runtime?: components["schemas"]["PromptRuntimeSelectionPayload"] | null;
     };
     SessionGoalResponse: {
@@ -25954,6 +26261,7 @@ export interface components {
         | "event.pre_record"
         | "event.post_record"
         | "automation.job.pre_fire"
+        | "automation.job.prechecked"
         | "automation.job.post_fire"
         | "automation.trigger.pre_fire"
         | "automation.trigger.post_fire"
@@ -27679,6 +27987,16 @@ export interface components {
       phase: string;
       status_url: string;
     };
+    StartFirstTaskRequest: {
+      idempotency_key: string;
+      input?: string;
+      locale?: string;
+      model: string;
+      preview_id: string;
+      provider: string;
+      task_id: string;
+      workspace: string;
+    };
     StatusPayload: {
       automation: components["schemas"]["AutomationHealthPayload"];
       config: components["schemas"]["ConfigRuntimeStatusPayload"];
@@ -28810,6 +29128,8 @@ export interface components {
         | "model_not_found"
         | "operation_proof_required"
         | "operation_uncertain"
+        | "precheck_not_approved"
+        | "precheck_private_address"
         | "profile_archived"
         | "profile_selection_conflict"
         | "profile_session_conflict"
@@ -29087,6 +29407,8 @@ export interface components {
         | "model_not_found"
         | "operation_proof_required"
         | "operation_uncertain"
+        | "precheck_not_approved"
+        | "precheck_private_address"
         | "profile_archived"
         | "profile_selection_conflict"
         | "profile_session_conflict"
@@ -29737,12 +30059,14 @@ export interface components {
       agent_name: string;
       /** Format: date-time */
       created_at: string;
+      disabled_reason?: string;
       enabled: boolean;
       endpoint_slug?: string;
       event: string;
       filter?: {
         [key: string]: string;
       };
+      filter_rules?: components["schemas"]["FilterRule"][];
       fire_limit: components["schemas"]["FireLimitConfig"];
       id: string;
       ingress?: components["schemas"]["IngressPayload"] | null;
@@ -29761,6 +30085,8 @@ export interface components {
       source: "config" | "package" | "dynamic";
       target_instance_scope?: string;
       target_kind: string;
+      template_config?: unknown;
+      template_id?: string;
       /** Format: date-time */
       updated_at: string;
       webhook_id?: string;
@@ -29884,6 +30210,7 @@ export interface components {
       due_at?: string | null;
       due_date_only?: boolean;
       evidence?: string;
+      expects?: string;
       /** Format: date-time */
       snoozed_until?: string | null;
       state?: string;
@@ -29891,6 +30218,7 @@ export interface components {
     };
     UpdateJobRequest: {
       clear_expires_at?: boolean;
+      clear_precheck?: boolean;
       delivery_mode?: string | null;
       enabled?: boolean | null;
       /** Format: date-time */
@@ -29900,6 +30228,7 @@ export interface components {
       loop_input_command?: string | null;
       loop_target?: components["schemas"]["LoopTarget"] | null;
       name?: string | null;
+      precheck?: components["schemas"]["Precheck"] | null;
       prompt?: string | null;
       required_reads?: components["schemas"]["RequiredReadSpec"][] | null;
       respect_quiet_window?: boolean | null;
@@ -30003,12 +30332,15 @@ export interface components {
       filter?: {
         [key: string]: string;
       };
+      filter_rules?: components["schemas"]["FilterRule"][] | null;
       fire_limit?: components["schemas"]["FireLimitConfig"] | null;
       loop_target?: components["schemas"]["LoopTarget"] | null;
       name?: string | null;
       prompt?: string | null;
       retry?: components["schemas"]["RetryConfig"] | null;
       target_instance_scope?: string | null;
+      template_config?: unknown;
+      template_id?: string | null;
       webhook_id?: string | null;
       webhook_secret_value?: string | null;
     };
@@ -34903,6 +35235,110 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["FollowUpResponse"];
+        };
+      };
+      /** @description Invalid profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listAgentInstanceGoals: {
+    parameters: {
+      query?: {
+        /** @description Page size from 1 to 100. The default is 50. */
+        limit?: number;
+        /** @description Number of Goals to skip. The default is 0. */
+        offset?: number;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Instance ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentInstanceGoalsResponse"];
         };
       };
       /** @description Invalid profile selection */
@@ -41600,6 +42036,95 @@ export interface operations {
       };
     };
   };
+  replayAutomationDiscardedEvent: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Discarded event ID */
+        event_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RunResponse"];
+        };
+      };
+      /** @description Invalid automation request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Access denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Automation or event not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Automation conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Invalid precheck */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Automation manager is not configured */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   listAutomationJobs: {
     parameters: {
       query?: {
@@ -41704,6 +42229,15 @@ export interface operations {
       };
       /** @description Invalid automation job request */
       400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Precheck needs operator approval */
+      403: {
         headers: {
           [name: string]: unknown;
         };
@@ -41902,6 +42436,15 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
+      /** @description Precheck needs operator approval */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
       /** @description Automation job not found */
       404: {
         headers: {
@@ -41921,6 +42464,186 @@ export interface operations {
         };
       };
       /** @description Automation Loop target validation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Automation manager is not configured */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listAutomationJobDiscardedEvents: {
+    parameters: {
+      query?: {
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Job ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AutomationDiscardedEventsResponse"];
+        };
+      };
+      /** @description Invalid automation request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Access denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Automation or event not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Automation conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Invalid precheck */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Automation manager is not configured */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  testAutomationPrecheck: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Job ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AutomationPrecheckResponse"];
+        };
+      };
+      /** @description Invalid automation request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Access denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Automation or event not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Automation conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Invalid precheck */
       422: {
         headers: {
           [name: string]: unknown;
@@ -42350,6 +43073,94 @@ export interface operations {
       };
     };
   };
+  listAutomationTriggerTemplates: {
+    parameters: {
+      query?: {
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AutomationTriggerTemplatesResponse"];
+        };
+      };
+      /** @description Invalid automation request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Access denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Automation or event not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Automation conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Invalid precheck */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Automation manager is not configured */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   listAutomationTriggers: {
     parameters: {
       query?: {
@@ -42673,6 +43484,97 @@ export interface operations {
         };
       };
       /** @description Automation Loop target validation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Automation manager is not configured */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listAutomationTriggerDiscardedEvents: {
+    parameters: {
+      query?: {
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Trigger ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AutomationDiscardedEventsResponse"];
+        };
+      };
+      /** @description Invalid automation request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Access denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Automation or event not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Automation conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Invalid precheck */
       422: {
         headers: {
           [name: string]: unknown;
@@ -52397,6 +53299,419 @@ export interface operations {
       };
     };
   };
+  listFirstTasks: {
+    parameters: {
+      query: {
+        /** @description Project ID or name */
+        workspace: string;
+        /** @description Catalog language (en or pt-BR) */
+        locale?: string;
+        /** @description Configured provider */
+        provider?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FirstTaskCatalog"];
+        };
+      };
+      /** @description Invalid task or input */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Only a person can use first tasks */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Unknown project or run */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Active run, changed preview or pending limit */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The provider cannot enforce read-only access */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description First tasks are unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  startFirstTask: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["StartFirstTaskRequest"];
+      };
+    };
+    responses: {
+      /** @description Accepted */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FirstTaskRun"];
+        };
+      };
+      /** @description Invalid task or input */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Only a person can use first tasks */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Unknown project or run */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Active run, changed preview or pending limit */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The provider cannot enforce read-only access */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description First tasks are unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getFirstTaskRun: {
+    parameters: {
+      query: {
+        /** @description Project ID or name */
+        workspace: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description First task run ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FirstTaskRun"];
+        };
+      };
+      /** @description Invalid task or input */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Only a person can use first tasks */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Unknown project or run */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Active run, changed preview or pending limit */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The provider cannot enforce read-only access */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description First tasks are unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  cancelFirstTaskRun: {
+    parameters: {
+      query: {
+        /** @description Project ID or name */
+        workspace: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description First task run ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FirstTaskRun"];
+        };
+      };
+      /** @description Invalid task or input */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Only a person can use first tasks */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Unknown project or run */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Active run, changed preview or pending limit */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The provider cannot enforce read-only access */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description First tasks are unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  suggestFirstTaskRoutine: {
+    parameters: {
+      query: {
+        /** @description Project ID or name */
+        workspace: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+        /** @description Catalog language (en or pt-BR) */
+        locale?: string;
+      };
+      header?: never;
+      path: {
+        /** @description First task run ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AutomationSuggestionResponse"];
+        };
+      };
+      /** @description Invalid task or input */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Only a person can use first tasks */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Unknown project or run */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Active run, changed preview or pending limit */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The provider cannot enforce read-only access */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description First tasks are unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   browseDirectory: {
     parameters: {
       query?: {
@@ -52490,6 +53805,7 @@ export interface operations {
           | "event.pre_record"
           | "event.post_record"
           | "automation.job.pre_fire"
+          | "automation.job.prechecked"
           | "automation.job.post_fire"
           | "automation.trigger.pre_fire"
           | "automation.trigger.post_fire"
@@ -79322,6 +80638,7 @@ export interface operations {
           | "event.pre_record"
           | "event.post_record"
           | "automation.job.pre_fire"
+          | "automation.job.prechecked"
           | "automation.job.post_fire"
           | "automation.trigger.pre_fire"
           | "automation.trigger.post_fire"

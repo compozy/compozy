@@ -12,6 +12,20 @@ type desktopRun struct {
 	stopped bool
 }
 
+func (s *Service) EndSession(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.runs, id)
+	if s.latest != nil && s.latest.scope.SessionID == id {
+		s.latest = nil
+	}
+}
+
+func (s *Service) currentRunLocked(a Scope) bool {
+	run, ok := s.runs[a.SessionID]
+	return ok && run.id == a.RunID
+}
+
 func (s *Service) stoppedLocked(a Scope) bool {
 	run := s.runs[a.SessionID]
 	return run.stopped && run.id == a.RunID

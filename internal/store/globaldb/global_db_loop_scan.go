@@ -19,35 +19,38 @@ type loopRunScanner interface {
 }
 
 type loopRunScanValues struct {
-	run               looppkg.Run
-	grantCeiling      string
-	runID             string
-	workspaceID       string
-	status            string
-	reattempt         string
-	budgetOnExceeded  string
-	createdAtRaw      string
-	startedAtRaw      string
-	lastProgressAtRaw string
-	completedAtRaw    sql.NullString
-	activeHumanRaw    string
-	startMetadataRaw  string
-	parentID          sql.NullString
-	pauseRequested    int
-	pauseReason       sql.NullString
-	controlActorKind  sql.NullString
-	controlActorID    sql.NullString
-	controlRequested  sql.NullString
-	inputsRaw         string
-	startedByKind     string
-	startedByRef      string
-	startedOriginKind string
-	startedOriginRef  string
-	originKind        string
-	originSessionID   sql.NullString
-	originProfileRef  sql.NullString
-	originPolicy      sql.NullString
-	originCreation    sql.NullString
+	run                 looppkg.Run
+	goalLinkID          string
+	goalRequestKey      string
+	goalObjectiveDigest string
+	grantCeiling        string
+	runID               string
+	workspaceID         string
+	status              string
+	reattempt           string
+	budgetOnExceeded    string
+	createdAtRaw        string
+	startedAtRaw        string
+	lastProgressAtRaw   string
+	completedAtRaw      sql.NullString
+	activeHumanRaw      string
+	startMetadataRaw    string
+	parentID            sql.NullString
+	pauseRequested      int
+	pauseReason         sql.NullString
+	controlActorKind    sql.NullString
+	controlActorID      sql.NullString
+	controlRequested    sql.NullString
+	inputsRaw           string
+	startedByKind       string
+	startedByRef        string
+	startedOriginKind   string
+	startedOriginRef    string
+	originKind          string
+	originSessionID     sql.NullString
+	originProfileRef    sql.NullString
+	originPolicy        sql.NullString
+	originCreation      sql.NullString
 
 	bestGeneration  sql.NullInt64
 	bestScore       sql.NullFloat64
@@ -69,6 +72,9 @@ func scanLoopRun(row loopRunScanner) (looppkg.Run, error) {
 
 func (v *loopRunScanValues) scan(row loopRunScanner) error {
 	return row.Scan(
+		&v.goalLinkID,
+		&v.goalRequestKey,
+		&v.goalObjectiveDigest,
 		&v.grantCeiling,
 		&v.runID,
 		&v.run.ProfileID,
@@ -173,11 +179,14 @@ func applyLoopRunPayloadScan(run *looppkg.Run, v *loopRunScanValues) error {
 		Ref:  strings.TrimSpace(v.startedOriginRef),
 	}
 	origin := looppkg.RunOrigin{
-		Kind:               looppkg.RunOriginKind(strings.TrimSpace(v.originKind)),
-		SessionID:          strings.TrimSpace(v.originSessionID.String),
-		CreationProfileRef: strings.TrimSpace(v.originProfileRef.String),
-		PolicySpecDigest:   strings.TrimSpace(v.originPolicy.String),
-		CreationDigest:     strings.TrimSpace(v.originCreation.String),
+		GoalLinkID:          v.goalLinkID,
+		GoalRequestKey:      v.goalRequestKey,
+		GoalObjectiveDigest: v.goalObjectiveDigest,
+		Kind:                looppkg.RunOriginKind(strings.TrimSpace(v.originKind)),
+		SessionID:           strings.TrimSpace(v.originSessionID.String),
+		CreationProfileRef:  strings.TrimSpace(v.originProfileRef.String),
+		PolicySpecDigest:    strings.TrimSpace(v.originPolicy.String),
+		CreationDigest:      strings.TrimSpace(v.originCreation.String),
 	}.Normalize()
 	if err := origin.Validate(); err != nil {
 		return err

@@ -283,6 +283,12 @@ func instanceStateEffects(
 	repo *globaldb.InstanceRepo,
 ) func(context.Context, agentinstance.Instance) error {
 	return func(ctx context.Context, instance agentinstance.Instance) error {
+		if instance.ArchivedAt != nil {
+			if svc, ok := state.deps.Loops.(*daemonLoopAPIService); ok {
+				return svc.stopArchivedGoal(ctx, instance)
+			}
+			return nil
+		}
 		err := reconcileInstanceState(ctx, state, repo, instance)
 		if instance.State == instanceStatePaused {
 			return errors.Join(err, publishInstanceReports(ctx, state, "daemon: publish instance reports after pause"))

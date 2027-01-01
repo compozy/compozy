@@ -27,7 +27,22 @@ Para criar um item sem trecho ou prazo, selecione **Adicionar** no menu **Acompa
 
 Durante a [verificação periódica](/docs/agents/heartbeat), o agente consulta a fonte conectada antes de enviar um lembrete.
 Ele confere a conta, a pessoa, o sentido da mensagem e a conversa ou o assunto exclusivo.
-Uma resposta correspondente pode encerrar o item mesmo após um adiamento.
+Defina `expects` ao criar ou alterar um acompanhamento.
+
+| Valor            | O que encerra o item                             |
+| ---------------- | ------------------------------------------------ |
+| `reply` (padrão) | Uma mensagem correspondente, inclusive “Recebi”. |
+| `approval`       | Uma aprovação explícita em português ou inglês.  |
+| `item`           | Um anexo cujo `filename` corresponde ao assunto. |
+
+A última aprovação ou recusa da verificação determina o resultado. Uma revogação posterior mantém o item aberto.
+Perguntas, condições e aprovações citadas não contam.
+Se duas aprovações usam a mesma conversa, cite o assunto na mensagem.
+Uma resposta anterior sem o assunto continua ambígua após a dispensa da outra aprovação.
+
+Consulte `answer_message_id`, `answer_at`, `answer_text` e `answer_verdict` na lista em JSON.
+O daemon armazena até 500 bytes de texto após ocultar dados sensíveis. O resultado pode ser `accepted`, `refused` ou `unclear`.
+Para aprovações, forneça o texto completo em `text` ou `body`. Apenas `snippet` gera `answer_unreadable`. O lembrete continua ativo.
 
 - Se a conexão falhar, o item fica aberto. O painel mostra o erro para uma nova tentativa.
 - Se a ferramenta não fornecer evidência verificável, o item fica aberto. Você recebe um lembrete no vencimento.
@@ -35,7 +50,8 @@ Uma resposta correspondente pode encerrar o item mesmo após um adiamento.
 - O daemon envia no máximo um lembrete por prazo. Uma nova data ou um adiamento permite outro lembrete.
 
 Selecione **Alterar data** para mudar o prazo. Selecione **Dispensar** para encerrar um item indesejado.
-Só você pode dispensar um item. O agente precisa de evidência para marcar um item como concluído.
+Só você pode dispensar um item, concluir uma aprovação manualmente ou mudar o tipo dela.
+Nas demais conclusões, o agente precisa de evidência.
 A lista permanece disponível após o reinício do daemon. Reprocessar o mesmo trecho do mesmo turno não recria um item dispensado.
 
 ### Configure uma fonte de mensagens
@@ -59,6 +75,7 @@ Este exemplo mostra uma resposta de Ana.
       "person": "Ana",
       "thread_id": "thread-18",
       "timestamp": "2027-01-06T13:30:00Z",
+      "text": "Aprovado",
       "received": true
     }
   ]
@@ -75,6 +92,10 @@ Os exemplos usam `assistant` no workspace `site`. Para a instância global, use 
 ```bash
 compozy agent instance follow-ups add assistant --workspace site \
   --title "Enviar a proposta para Ana" --due 2027-01-05T09:00
+compozy agent instance follow-ups add assistant --workspace site \
+  --title "Orçamento de Ana" --kind reply --owner third_party --expects approval \
+  --person Ana --subject "Orçamento" --source-tool mcp__mail__get_thread \
+  --source-account work --source-ref thread-18
 compozy agent instance follow-ups list assistant --workspace site -o json
 ```
 

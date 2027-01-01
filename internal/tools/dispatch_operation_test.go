@@ -284,6 +284,18 @@ func TestDesktopAppReceipts(t *testing.T) {
 		effect: true,
 	}
 	answer := ToolResult{Preview: "Desktop app act", Structured: json.RawMessage(`{"snapshot":{"value":"private"}}`)}
+	var saved []byte
+	confirm := func(_ context.Context, receipt []byte) error {
+		saved = receipt
+		return nil
+	}
+	if err := confirmAutomationEffect(t.Context(), ToolIDNativeAppAct, confirm, answer); err != nil {
+		t.Fatal(err)
+	}
+	cached, err := operationResult(operations.Operation{Receipt: saved})
+	if err != nil || bytes.Contains(saved, []byte("private")) || string(cached.Structured) != `{"effect":"confirmed"}` {
+		t.Fatalf("unexpected automation receipt: %v", err)
+	}
 	operation.observeBackend(answer, nil)
 	result, err := operation.finish(t.Context(), answer, nil)
 	if err != nil || !bytes.Equal(result.Structured, answer.Structured) ||

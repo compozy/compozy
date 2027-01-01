@@ -310,6 +310,7 @@ export type AddCredentialApproverRequest = {
 export type AddFollowUpRequest = {
   due_at?: string | null;
   due_date_only?: boolean;
+  expects?: string;
   kind?: string;
   owner?: string;
   person?: string;
@@ -600,6 +601,11 @@ export type AgentInstanceDecisionsResponse = {
 
 export type AgentInstanceDispositionResponse = {
   disposition: AgentInstanceProposalDisposition;
+};
+
+export type AgentInstanceGoalsResponse = {
+  goals: Array<GoalSnapshot>;
+  next_offset: number | null;
 };
 
 export type AgentInstanceListResponse = {
@@ -1653,23 +1659,53 @@ export type AuthoredContextLimitsPayload = {
   max_bytes?: number;
 };
 
+export type AutomationDiscardedEvent = {
+  at: string;
+  failed_rule: string;
+  id: string;
+  job_id?: string;
+  replay_run_id?: string;
+  rule_index: number;
+  summary: string;
+  title: string;
+  trigger_id?: string;
+};
+
+export type AutomationDiscardedEventsResponse = {
+  events: Array<AutomationDiscardedEvent>;
+};
+
 export type AutomationHealthPayload = {
   enabled: boolean;
+  failing_prechecks?: number;
   jobs: AutomationResourceStatusPayload;
   next_fire?: string | null;
+  precheck_results?: {
+    [key: string]: number;
+  };
   scheduled_jobs?: Array<AutomationSchedulerStatePayload>;
   scheduler_running: boolean;
   triggers: AutomationResourceStatusPayload;
 };
 
 export type AutomationLastRunPayload = {
+  change_count?: number;
   ended_at?: string | null;
   failure_streak?: number;
   id: string;
   paused_job?: boolean;
+  precheck_result?: string;
+  quiet_count?: number;
+  quiet_since?: string;
   skip_reason?: string;
   started_at?: string | null;
   status: "scheduled" | "running" | "delegated" | "completed" | "failed" | "canceled";
+};
+
+export type AutomationPrecheckResponse = {
+  change_count: number;
+  checked: string;
+  result: string;
 };
 
 export type AutomationResourceStatusPayload = {
@@ -1707,6 +1743,7 @@ export type AutomationSuggestionPayload = {
   evidence?: Array<SuggestionEvidence>;
   id: string;
   payload: JobPayload;
+  person_only?: boolean;
   profile_id: string;
   resolved_at?: string | null;
   source: string;
@@ -1720,6 +1757,19 @@ export type AutomationSuggestionResponse = {
 
 export type AutomationSuggestionsResponse = {
   suggestions: Array<AutomationSuggestionPayload>;
+};
+
+export type AutomationTriggerTemplate = {
+  fields: Array<string>;
+  id: string;
+  needs: string;
+  operators: Array<string>;
+  sample: unknown;
+  source: string;
+};
+
+export type AutomationTriggerTemplatesResponse = {
+  templates: Array<AutomationTriggerTemplate>;
 };
 
 export type AutonomyMatcher = {
@@ -3665,6 +3715,7 @@ export type CreateJobRequest = {
   fire_limit?: FireLimitConfig | null;
   loop_target?: LoopTarget | null;
   name: string;
+  precheck?: Precheck | null;
   prompt?: string;
   required_reads?: Array<RequiredReadSpec>;
   respect_quiet_window?: boolean | null;
@@ -3712,10 +3763,11 @@ export type CreateTriggerRequest = {
   delivery_mode?: string;
   enabled?: boolean | null;
   endpoint_slug?: string;
-  event: string;
+  event?: string;
   filter?: {
     [key: string]: string;
   };
+  filter_rules?: Array<FilterRule>;
   fire_limit?: FireLimitConfig | null;
   loop_target?: LoopTarget | null;
   name: string;
@@ -3724,6 +3776,8 @@ export type CreateTriggerRequest = {
   scope: "global" | "workspace" | "user" | "@user";
   target_instance_scope?: string;
   target_kind?: string;
+  template_config?: unknown;
+  template_id?: string;
   webhook_id?: string;
   webhook_secret_value?: string;
   workspace_id?: string;
@@ -4978,6 +5032,12 @@ export type FileSearchTotals = {
   matches: number;
 };
 
+export type FilterRule = {
+  field: string;
+  op: string;
+  value?: Array<string>;
+};
+
 export type FindHighlight = {
   height: number;
   id: string;
@@ -5010,6 +5070,40 @@ export type FinishedSessionsSummaryResponse = {
 export type FireLimitConfig = {
   max: number;
   window: string;
+};
+
+export type FirstTaskCatalog = {
+  alternate_providers: Array<string>;
+  credit_notice: string;
+  file_bytes: number;
+  model: string;
+  provider: string;
+  read_only_supported: boolean;
+  tasks: Array<FirstTaskOption>;
+  workspace: string;
+};
+
+export type FirstTaskOption = {
+  goal: string;
+  goal_title: string;
+  id: string;
+  input: string;
+  preview_id: string;
+  reads: Array<string>;
+  title: string;
+};
+
+export type FirstTaskRun = {
+  failure_code?: string;
+  id: string;
+  model: string;
+  profile_id: string;
+  provider: string;
+  reads: Array<string>;
+  result?: string;
+  state: string;
+  task_id: string;
+  workspace_id: string;
 };
 
 export type FollowUpResponse = {
@@ -5179,6 +5273,9 @@ export type GoalCommandResult = {
     | "goal_runtime_invalid"
     | "goal_caller_unauthorized"
     | "goal_on_instance_main"
+    | "goal_request_conflict"
+    | "instance_paused"
+    | "instance_budget_exhausted"
     | "goal_wait_deferred"
     | "goal_wait_timeout"
     | "goal_wait_unavailable";
@@ -5237,6 +5334,7 @@ export type GoalPromptMeta = {
 
 export type GoalSnapshot = {
   bound_session_id: string;
+  branch?: string;
   cause:
     | "goal_not_active"
     | "goal_replace_required"
@@ -5273,12 +5371,18 @@ export type GoalSnapshot = {
     | "goal_runtime_invalid"
     | "goal_caller_unauthorized"
     | "goal_on_instance_main"
+    | "goal_request_conflict"
+    | "instance_paused"
+    | "instance_budget_exhausted"
     | "goal_wait_deferred"
     | "goal_wait_timeout"
     | "goal_wait_unavailable";
   context: GoalContextSnapshot;
   contract_summary: string;
+  goal_session_id?: string;
+  instance_id?: string;
   last_verdict: GoalVerdictSummary | null;
+  link_state?: string;
   live: boolean;
   node_id: string;
   objective: string;
@@ -5298,6 +5402,7 @@ export type GoalSnapshot = {
     | "exhausted"
     | "stalled"
     | "canceled";
+  shared_folder?: boolean;
   status:
     | "active"
     | "paused"
@@ -5308,6 +5413,7 @@ export type GoalSnapshot = {
     | "waiting";
   turn_limit: number;
   turns_used: number;
+  worktree_id?: string;
 };
 
 export type GoalTurn = {
@@ -5361,6 +5467,9 @@ export type GoalTurn = {
     | "goal_runtime_invalid"
     | "goal_caller_unauthorized"
     | "goal_on_instance_main"
+    | "goal_request_conflict"
+    | "instance_paused"
+    | "instance_budget_exhausted"
     | "goal_wait_deferred"
     | "goal_wait_timeout"
     | "goal_wait_unavailable";
@@ -6369,11 +6478,16 @@ export type Inventory = {
 };
 
 export type Item = {
+  answer_at?: string | null;
+  answer_message_id?: string;
+  answer_text?: string;
+  answer_verdict?: string;
   closed_at?: string | null;
   closed_reason?: string;
   deadline_generation: number;
   due_at?: string | null;
   due_date_only: boolean;
+  expects: string;
   id: string;
   instance_id: string;
   kind: string;
@@ -6412,6 +6526,7 @@ export type JobPayload = {
   loop_target?: LoopTarget | null;
   name: string;
   next_run?: string | null;
+  precheck?: Precheck | null;
   profile_color?: string;
   profile_icon?: string;
   profile_id: string;
@@ -9658,6 +9773,13 @@ export type PickFilesEffect = {
   directories?: boolean;
 };
 
+export type Precheck = {
+  filter?: Array<FilterRule>;
+  kind: string;
+  run_on_first?: boolean;
+  with?: unknown;
+};
+
 export type Predicate = {
   key: string;
   operator?: string;
@@ -11235,6 +11357,7 @@ export type RunOutcome = {
 export type RunPayload = {
   attempt: number;
   attribution: string;
+  change_count?: number;
   delivery_error?: string;
   delivery_error_at?: string | null;
   ended_at?: string | null;
@@ -11246,10 +11369,13 @@ export type RunPayload = {
   metadata?: {
     [key: string]: unknown;
   };
+  precheck_result?: string;
   profile_color?: string;
   profile_icon?: string;
   profile_id: string;
   profile_name: string;
+  quiet_count?: number;
+  quiet_since?: string;
   scheduled_at?: string | null;
   session_id?: string;
   started_at?: string | null;
@@ -12344,6 +12470,7 @@ export type SessionGoalCommandRequest = {
   expected_run_id?: string;
   objective?: string;
   operation: "set" | "replace" | "status" | "pause" | "resume" | "stop" | "clear";
+  request_id?: string;
   runtime?: PromptRuntimeSelectionPayload | null;
 };
 
@@ -14122,6 +14249,7 @@ export type SettingsHookDeclarationPayload = {
     | "event.pre_record"
     | "event.post_record"
     | "automation.job.pre_fire"
+    | "automation.job.prechecked"
     | "automation.job.post_fire"
     | "automation.trigger.pre_fire"
     | "automation.trigger.post_fire"
@@ -15869,6 +15997,17 @@ export type StartComputerMoveResponse = {
   status_url: string;
 };
 
+export type StartFirstTaskRequest = {
+  idempotency_key: string;
+  input?: string;
+  locale?: string;
+  model: string;
+  preview_id: string;
+  provider: string;
+  task_id: string;
+  workspace: string;
+};
+
 export type StatusPayload = {
   automation: AutomationHealthPayload;
   config: ConfigRuntimeStatusPayload;
@@ -16964,6 +17103,8 @@ export type ToolCallEventPayload = {
     | "model_not_found"
     | "operation_proof_required"
     | "operation_uncertain"
+    | "precheck_not_approved"
+    | "precheck_private_address"
     | "profile_archived"
     | "profile_selection_conflict"
     | "profile_session_conflict"
@@ -17234,6 +17375,8 @@ export type ToolErrorPayload = {
     | "model_not_found"
     | "operation_proof_required"
     | "operation_uncertain"
+    | "precheck_not_approved"
+    | "precheck_private_address"
     | "profile_archived"
     | "profile_selection_conflict"
     | "profile_session_conflict"
@@ -17862,12 +18005,14 @@ export type TriageRemediation = {
 export type TriggerPayload = {
   agent_name: string;
   created_at: string;
+  disabled_reason?: string;
   enabled: boolean;
   endpoint_slug?: string;
   event: string;
   filter?: {
     [key: string]: string;
   };
+  filter_rules?: Array<FilterRule>;
   fire_limit: FireLimitConfig;
   id: string;
   ingress?: IngressPayload | null;
@@ -17884,6 +18029,8 @@ export type TriggerPayload = {
   source: "config" | "package" | "dynamic";
   target_instance_scope?: string;
   target_kind: string;
+  template_config?: unknown;
+  template_id?: string;
   updated_at: string;
   webhook_id?: string;
   webhook_secret_hash?: string;
@@ -18021,6 +18168,7 @@ export type UpdateFollowUpRequest = {
   due_at?: string | null;
   due_date_only?: boolean;
   evidence?: string;
+  expects?: string;
   snoozed_until?: string | null;
   state?: string;
   timezone?: string;
@@ -18028,6 +18176,7 @@ export type UpdateFollowUpRequest = {
 
 export type UpdateJobRequest = {
   clear_expires_at?: boolean;
+  clear_precheck?: boolean;
   delivery_mode?: string | null;
   enabled?: boolean | null;
   expires_at?: string | null;
@@ -18036,6 +18185,7 @@ export type UpdateJobRequest = {
   loop_input_command?: string | null;
   loop_target?: LoopTarget | null;
   name?: string | null;
+  precheck?: Precheck | null;
   prompt?: string | null;
   required_reads?: Array<RequiredReadSpec> | null;
   respect_quiet_window?: boolean | null;
@@ -18157,12 +18307,15 @@ export type UpdateTriggerRequest = {
   filter?: {
     [key: string]: string;
   };
+  filter_rules?: Array<FilterRule> | null;
   fire_limit?: FireLimitConfig | null;
   loop_target?: LoopTarget | null;
   name?: string | null;
   prompt?: string | null;
   retry?: RetryConfig | null;
   target_instance_scope?: string | null;
+  template_config?: unknown;
+  template_id?: string | null;
   webhook_id?: string | null;
   webhook_secret_value?: string | null;
 };
@@ -21401,6 +21554,83 @@ export type UpdateAgentInstanceFollowUpResponses = {
 
 export type UpdateAgentInstanceFollowUpResponse =
   UpdateAgentInstanceFollowUpResponses[keyof UpdateAgentInstanceFollowUpResponses];
+
+export type ListAgentInstanceGoalsData = {
+  body?: never;
+  path: {
+    /**
+     * Instance ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Page size from 1 to 100. The default is 50.
+     */
+    limit?: number;
+    /**
+     * Number of Goals to skip. The default is 0.
+     */
+    offset?: number;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/agent-instances/{id}/goals";
+};
+
+export type ListAgentInstanceGoalsErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type ListAgentInstanceGoalsError =
+  ListAgentInstanceGoalsErrors[keyof ListAgentInstanceGoalsErrors];
+
+export type ListAgentInstanceGoalsResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceGoalsResponse;
+};
+
+export type ListAgentInstanceGoalsResponse =
+  ListAgentInstanceGoalsResponses[keyof ListAgentInstanceGoalsResponses];
 
 export type GetAgentInstanceOccurrenceData = {
   body?: never;
@@ -26135,6 +26365,67 @@ export type UpdateAppTokenResponses = {
 
 export type UpdateAppTokenResponse = UpdateAppTokenResponses[keyof UpdateAppTokenResponses];
 
+export type ReplayAutomationDiscardedEventData = {
+  body?: never;
+  path: {
+    /**
+     * Discarded event ID
+     */
+    event_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/automation/discarded/{event_id}/run";
+};
+
+export type ReplayAutomationDiscardedEventErrors = {
+  /**
+   * Invalid automation request
+   */
+  400: ErrorPayload;
+  /**
+   * Access denied
+   */
+  403: ErrorPayload;
+  /**
+   * Automation or event not found
+   */
+  404: ErrorPayload;
+  /**
+   * Automation conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Invalid precheck
+   */
+  422: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Automation manager is not configured
+   */
+  503: ErrorPayload;
+};
+
+export type ReplayAutomationDiscardedEventError =
+  ReplayAutomationDiscardedEventErrors[keyof ReplayAutomationDiscardedEventErrors];
+
+export type ReplayAutomationDiscardedEventResponses = {
+  /**
+   * OK
+   */
+  200: RunResponse;
+};
+
+export type ReplayAutomationDiscardedEventResponse =
+  ReplayAutomationDiscardedEventResponses[keyof ReplayAutomationDiscardedEventResponses];
+
 export type ListAutomationJobsData = {
   body?: never;
   path?: never;
@@ -26246,6 +26537,10 @@ export type CreateAutomationJobErrors = {
    * Invalid automation job request
    */
   400: ErrorPayload;
+  /**
+   * Precheck needs operator approval
+   */
+  403: ErrorPayload;
   /**
    * Automation job conflict
    */
@@ -26397,6 +26692,10 @@ export type UpdateAutomationJobErrors = {
    */
   400: ErrorPayload;
   /**
+   * Precheck needs operator approval
+   */
+  403: ErrorPayload;
+  /**
    * Automation job not found
    */
   404: ErrorPayload;
@@ -26429,6 +26728,132 @@ export type UpdateAutomationJobResponses = {
 
 export type UpdateAutomationJobResponse =
   UpdateAutomationJobResponses[keyof UpdateAutomationJobResponses];
+
+export type ListAutomationJobDiscardedEventsData = {
+  body?: never;
+  path: {
+    /**
+     * Job ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/automation/jobs/{id}/discarded";
+};
+
+export type ListAutomationJobDiscardedEventsErrors = {
+  /**
+   * Invalid automation request
+   */
+  400: ErrorPayload;
+  /**
+   * Access denied
+   */
+  403: ErrorPayload;
+  /**
+   * Automation or event not found
+   */
+  404: ErrorPayload;
+  /**
+   * Automation conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Invalid precheck
+   */
+  422: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Automation manager is not configured
+   */
+  503: ErrorPayload;
+};
+
+export type ListAutomationJobDiscardedEventsError =
+  ListAutomationJobDiscardedEventsErrors[keyof ListAutomationJobDiscardedEventsErrors];
+
+export type ListAutomationJobDiscardedEventsResponses = {
+  /**
+   * OK
+   */
+  200: AutomationDiscardedEventsResponse;
+};
+
+export type ListAutomationJobDiscardedEventsResponse =
+  ListAutomationJobDiscardedEventsResponses[keyof ListAutomationJobDiscardedEventsResponses];
+
+export type TestAutomationPrecheckData = {
+  body?: never;
+  path: {
+    /**
+     * Job ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/automation/jobs/{id}/precheck/test";
+};
+
+export type TestAutomationPrecheckErrors = {
+  /**
+   * Invalid automation request
+   */
+  400: ErrorPayload;
+  /**
+   * Access denied
+   */
+  403: ErrorPayload;
+  /**
+   * Automation or event not found
+   */
+  404: ErrorPayload;
+  /**
+   * Automation conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Invalid precheck
+   */
+  422: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Automation manager is not configured
+   */
+  503: ErrorPayload;
+};
+
+export type TestAutomationPrecheckError =
+  TestAutomationPrecheckErrors[keyof TestAutomationPrecheckErrors];
+
+export type TestAutomationPrecheckResponses = {
+  /**
+   * OK
+   */
+  200: AutomationPrecheckResponse;
+};
+
+export type TestAutomationPrecheckResponse =
+  TestAutomationPrecheckResponses[keyof TestAutomationPrecheckResponses];
 
 export type ListAutomationJobRunsData = {
   body?: never;
@@ -26794,6 +27219,66 @@ export type ListAutomationSuggestionsAggregateResponses = {
 export type ListAutomationSuggestionsAggregateResponse =
   ListAutomationSuggestionsAggregateResponses[keyof ListAutomationSuggestionsAggregateResponses];
 
+export type ListAutomationTriggerTemplatesData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/automation/trigger-templates";
+};
+
+export type ListAutomationTriggerTemplatesErrors = {
+  /**
+   * Invalid automation request
+   */
+  400: ErrorPayload;
+  /**
+   * Access denied
+   */
+  403: ErrorPayload;
+  /**
+   * Automation or event not found
+   */
+  404: ErrorPayload;
+  /**
+   * Automation conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Invalid precheck
+   */
+  422: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Automation manager is not configured
+   */
+  503: ErrorPayload;
+};
+
+export type ListAutomationTriggerTemplatesError =
+  ListAutomationTriggerTemplatesErrors[keyof ListAutomationTriggerTemplatesErrors];
+
+export type ListAutomationTriggerTemplatesResponses = {
+  /**
+   * OK
+   */
+  200: AutomationTriggerTemplatesResponse;
+};
+
+export type ListAutomationTriggerTemplatesResponse =
+  ListAutomationTriggerTemplatesResponses[keyof ListAutomationTriggerTemplatesResponses];
+
 export type ListAutomationTriggersData = {
   body?: never;
   path?: never;
@@ -27098,6 +27583,71 @@ export type UpdateAutomationTriggerResponses = {
 
 export type UpdateAutomationTriggerResponse =
   UpdateAutomationTriggerResponses[keyof UpdateAutomationTriggerResponses];
+
+export type ListAutomationTriggerDiscardedEventsData = {
+  body?: never;
+  path: {
+    /**
+     * Trigger ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/automation/triggers/{id}/discarded";
+};
+
+export type ListAutomationTriggerDiscardedEventsErrors = {
+  /**
+   * Invalid automation request
+   */
+  400: ErrorPayload;
+  /**
+   * Access denied
+   */
+  403: ErrorPayload;
+  /**
+   * Automation or event not found
+   */
+  404: ErrorPayload;
+  /**
+   * Automation conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Invalid precheck
+   */
+  422: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Automation manager is not configured
+   */
+  503: ErrorPayload;
+};
+
+export type ListAutomationTriggerDiscardedEventsError =
+  ListAutomationTriggerDiscardedEventsErrors[keyof ListAutomationTriggerDiscardedEventsErrors];
+
+export type ListAutomationTriggerDiscardedEventsResponses = {
+  /**
+   * OK
+   */
+  200: AutomationDiscardedEventsResponse;
+};
+
+export type ListAutomationTriggerDiscardedEventsResponse =
+  ListAutomationTriggerDiscardedEventsResponses[keyof ListAutomationTriggerDiscardedEventsResponses];
 
 export type ListAutomationTriggerRunsData = {
   body?: never;
@@ -33571,6 +34121,305 @@ export type ReadFilePreviewResponses = {
 
 export type ReadFilePreviewResponse = ReadFilePreviewResponses[keyof ReadFilePreviewResponses];
 
+export type ListFirstTasksData = {
+  body?: never;
+  path?: never;
+  query: {
+    /**
+     * Project ID or name
+     */
+    workspace: string;
+    /**
+     * Catalog language (en or pt-BR)
+     */
+    locale?: string;
+    /**
+     * Configured provider
+     */
+    provider?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/first-tasks";
+};
+
+export type ListFirstTasksErrors = {
+  /**
+   * Invalid task or input
+   */
+  400: ErrorPayload;
+  /**
+   * Only a person can use first tasks
+   */
+  403: ErrorPayload;
+  /**
+   * Unknown project or run
+   */
+  404: ErrorPayload;
+  /**
+   * Active run, changed preview or pending limit
+   */
+  409: ErrorPayload;
+  /**
+   * The provider cannot enforce read-only access
+   */
+  422: ErrorPayload;
+  /**
+   * First tasks are unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListFirstTasksError = ListFirstTasksErrors[keyof ListFirstTasksErrors];
+
+export type ListFirstTasksResponses = {
+  /**
+   * OK
+   */
+  200: FirstTaskCatalog;
+};
+
+export type ListFirstTasksResponse = ListFirstTasksResponses[keyof ListFirstTasksResponses];
+
+export type StartFirstTaskData = {
+  /**
+   * JSON request body
+   */
+  body: StartFirstTaskRequest;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/first-tasks/runs";
+};
+
+export type StartFirstTaskErrors = {
+  /**
+   * Invalid task or input
+   */
+  400: ErrorPayload;
+  /**
+   * Only a person can use first tasks
+   */
+  403: ErrorPayload;
+  /**
+   * Unknown project or run
+   */
+  404: ErrorPayload;
+  /**
+   * Active run, changed preview or pending limit
+   */
+  409: ErrorPayload;
+  /**
+   * The provider cannot enforce read-only access
+   */
+  422: ErrorPayload;
+  /**
+   * First tasks are unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type StartFirstTaskError = StartFirstTaskErrors[keyof StartFirstTaskErrors];
+
+export type StartFirstTaskResponses = {
+  /**
+   * Accepted
+   */
+  202: FirstTaskRun;
+};
+
+export type StartFirstTaskResponse = StartFirstTaskResponses[keyof StartFirstTaskResponses];
+
+export type GetFirstTaskRunData = {
+  body?: never;
+  path: {
+    /**
+     * First task run ID
+     */
+    id: string;
+  };
+  query: {
+    /**
+     * Project ID or name
+     */
+    workspace: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/first-tasks/runs/{id}";
+};
+
+export type GetFirstTaskRunErrors = {
+  /**
+   * Invalid task or input
+   */
+  400: ErrorPayload;
+  /**
+   * Only a person can use first tasks
+   */
+  403: ErrorPayload;
+  /**
+   * Unknown project or run
+   */
+  404: ErrorPayload;
+  /**
+   * Active run, changed preview or pending limit
+   */
+  409: ErrorPayload;
+  /**
+   * The provider cannot enforce read-only access
+   */
+  422: ErrorPayload;
+  /**
+   * First tasks are unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetFirstTaskRunError = GetFirstTaskRunErrors[keyof GetFirstTaskRunErrors];
+
+export type GetFirstTaskRunResponses = {
+  /**
+   * OK
+   */
+  200: FirstTaskRun;
+};
+
+export type GetFirstTaskRunResponse = GetFirstTaskRunResponses[keyof GetFirstTaskRunResponses];
+
+export type CancelFirstTaskRunData = {
+  body?: never;
+  path: {
+    /**
+     * First task run ID
+     */
+    id: string;
+  };
+  query: {
+    /**
+     * Project ID or name
+     */
+    workspace: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/first-tasks/runs/{id}/cancel";
+};
+
+export type CancelFirstTaskRunErrors = {
+  /**
+   * Invalid task or input
+   */
+  400: ErrorPayload;
+  /**
+   * Only a person can use first tasks
+   */
+  403: ErrorPayload;
+  /**
+   * Unknown project or run
+   */
+  404: ErrorPayload;
+  /**
+   * Active run, changed preview or pending limit
+   */
+  409: ErrorPayload;
+  /**
+   * The provider cannot enforce read-only access
+   */
+  422: ErrorPayload;
+  /**
+   * First tasks are unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type CancelFirstTaskRunError = CancelFirstTaskRunErrors[keyof CancelFirstTaskRunErrors];
+
+export type CancelFirstTaskRunResponses = {
+  /**
+   * OK
+   */
+  200: FirstTaskRun;
+};
+
+export type CancelFirstTaskRunResponse =
+  CancelFirstTaskRunResponses[keyof CancelFirstTaskRunResponses];
+
+export type SuggestFirstTaskRoutineData = {
+  body?: never;
+  path: {
+    /**
+     * First task run ID
+     */
+    id: string;
+  };
+  query: {
+    /**
+     * Project ID or name
+     */
+    workspace: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+    /**
+     * Catalog language (en or pt-BR)
+     */
+    locale?: string;
+  };
+  url: "/api/first-tasks/runs/{id}/routine";
+};
+
+export type SuggestFirstTaskRoutineErrors = {
+  /**
+   * Invalid task or input
+   */
+  400: ErrorPayload;
+  /**
+   * Only a person can use first tasks
+   */
+  403: ErrorPayload;
+  /**
+   * Unknown project or run
+   */
+  404: ErrorPayload;
+  /**
+   * Active run, changed preview or pending limit
+   */
+  409: ErrorPayload;
+  /**
+   * The provider cannot enforce read-only access
+   */
+  422: ErrorPayload;
+  /**
+   * First tasks are unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type SuggestFirstTaskRoutineError =
+  SuggestFirstTaskRoutineErrors[keyof SuggestFirstTaskRoutineErrors];
+
+export type SuggestFirstTaskRoutineResponses = {
+  /**
+   * OK
+   */
+  200: AutomationSuggestionResponse;
+};
+
+export type SuggestFirstTaskRoutineResponse =
+  SuggestFirstTaskRoutineResponses[keyof SuggestFirstTaskRoutineResponses];
+
 export type BrowseDirectoryData = {
   body?: never;
   path?: never;
@@ -33658,6 +34507,7 @@ export type GetHookCatalogData = {
       | "event.pre_record"
       | "event.post_record"
       | "automation.job.pre_fire"
+      | "automation.job.prechecked"
       | "automation.job.post_fire"
       | "automation.trigger.pre_fire"
       | "automation.trigger.post_fire"
@@ -53118,6 +53968,7 @@ export type GetHookRunsData = {
       | "event.pre_record"
       | "event.post_record"
       | "automation.job.pre_fire"
+      | "automation.job.prechecked"
       | "automation.job.post_fire"
       | "automation.trigger.pre_fire"
       | "automation.trigger.post_fire"

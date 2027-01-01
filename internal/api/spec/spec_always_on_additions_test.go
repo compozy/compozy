@@ -19,6 +19,10 @@ var alwaysOnHardeningAdditions = []struct {
 	keys       []string
 }{
 	{"#/components/schemas/SettingsRolesConfigPayload", []string{"action_review", "background"}},
+	{"#/components/schemas/SessionGoalCommandRequest", []string{"request_id"}},
+	{"#/components/schemas/GoalSnapshot", []string{
+		"goal_session_id", "instance_id", "worktree_id", "branch", "link_state", "shared_folder",
+	}},
 	{"#/components/schemas/AgentInstanceProposal", []string{
 		"action_text", "confidence", "fact", "group_key", "held_until", "kind", "next_step",
 	}},
@@ -65,7 +69,22 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/SettingsMCPServerItemPayload", []string{"cwd", "home_policy", "launch", "tool_timeout"}},
 	{"#/components/schemas/SettingsMCPServerPayload", []string{"cwd", "home_policy", "tool_timeout"}},
 	{"#/components/schemas/WorktreePayload", []string{"empty_submodules"}},
-	{"#/components/schemas/AutomationSuggestionPayload", []string{"evidence"}},
+	{"#/components/schemas/AutomationSuggestionPayload", []string{"evidence", "person_only"}},
+	{"#/components/schemas/AutomationHealthPayload", []string{"failing_prechecks", "precheck_results"}},
+	{"#/components/schemas/JobPayload", []string{"precheck"}},
+	{"#/components/schemas/CreateJobRequest", []string{"precheck"}},
+	{"#/components/schemas/UpdateJobRequest", []string{"precheck", "clear_precheck"}},
+	{
+		"#/components/schemas/TriggerPayload",
+		[]string{"disabled_reason", "filter_rules", "template_id", "template_config"},
+	},
+	{"#/components/schemas/CreateTriggerRequest", []string{"filter_rules", "template_id", "template_config"}},
+	{"#/components/schemas/UpdateTriggerRequest", []string{"filter_rules", "template_id", "template_config"}},
+	{"#/components/schemas/RunPayload", []string{"quiet_count", "quiet_since", "precheck_result", "change_count"}},
+	{
+		"#/components/schemas/AutomationLastRunPayload",
+		[]string{"quiet_count", "quiet_since", "precheck_result", "change_count"},
+	},
 	// Scheduled jobs, read audits, and heartbeat preferences.
 	{"#/components/schemas/AgentInstancePayload", []string{"triage_remediation"}},
 	{"#/components/schemas/AgentInstanceCheckInPayload", []string{
@@ -179,6 +198,12 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/AgentInstancePayload", []string{"skill_auto_approve"}},
 	{"#/components/schemas/AgentInstancePayload", []string{"follow_ups_enabled", "auto_memory_enabled"}},
 	{"#/components/schemas/AgentInstanceUpdateRequest", []string{"follow_ups_enabled", "auto_memory_enabled"}},
+	// Follow-up requests select an answer. Only responses expose the message and verdict.
+	{"#/components/schemas/AddFollowUpRequest", []string{"expects"}},
+	{"#/components/schemas/UpdateFollowUpRequest", []string{"expects"}},
+	{"#/components/schemas/Item", []string{
+		"expects", "answer_message_id", "answer_at", "answer_text", "answer_verdict",
+	}},
 	{"#/components/schemas/JobPayload", []string{"warning", "authored_by", "author_level"}},
 	{"#/components/schemas/CreateTriggerRequest", []string{"delivery_mode"}},
 	{"#/components/schemas/UpdateTriggerRequest", []string{"delivery_mode"}},
@@ -256,6 +281,8 @@ func addAlwaysOnHardeningSchemas(t *testing.T, baseline map[string]any) {
 		tools.ErrorCodeOperationUncertain,
 		nativeapps.Unavailable, nativeapps.NotAllowed, nativeapps.Active, nativeapps.Stale,
 		tools.ErrorCodeOperationProofRequired,
+		tools.ErrorCodePrecheckPrivateAddress,
+		tools.ErrorCodePrecheckNotApproved,
 	} {
 		if addToolErrorCode(baseline, string(code)) == 0 {
 			t.Fatal("approved agent instance tool errors: no historical tool error enums found")
@@ -325,9 +352,15 @@ var alwaysOnHardeningEnumValues = map[string][]string{
 	"#/components/schemas/CreateAgentPayload/properties/permissions":      {"approve-edits", "auto"},
 	"#/components/schemas/DuplicateAgentOverrides/properties/permissions": {"approve-edits", "auto"},
 	"#/components/schemas/SettingsPermissionsPayload/properties/mode":     {"approve-edits", "auto"},
-	"#/components/schemas/GoalCommandResult/properties/reason_code":       {"goal_on_instance_main"},
-	"#/components/schemas/GoalSnapshot/properties/cause":                  {"goal_on_instance_main"},
-	"#/components/schemas/GoalTurn/properties/reason_code":                {"goal_on_instance_main"},
+	"#/components/schemas/GoalCommandResult/properties/reason_code": {
+		"goal_on_instance_main", "goal_request_conflict", "instance_paused", "instance_budget_exhausted",
+	},
+	"#/components/schemas/GoalSnapshot/properties/cause": {
+		"goal_on_instance_main", "goal_request_conflict", "instance_paused", "instance_budget_exhausted",
+	},
+	"#/components/schemas/GoalTurn/properties/reason_code": {
+		"goal_on_instance_main", "goal_request_conflict", "instance_paused", "instance_budget_exhausted",
+	},
 	"#/components/schemas/HeartbeatWakeDecisionPayload/properties/reason": {
 		"source_poll_in_flight",
 		"quiet",
@@ -651,7 +684,9 @@ func relaxAutomationCreatePrompt(t *testing.T, baseline map[string]any, path str
 	if !ok || !slices.Contains(required, any("prompt")) {
 		t.Fatal("approved automation prompt relaxation: historical create request does not require prompt")
 	}
-	node["required"] = slices.DeleteFunc(slices.Clone(required), func(value any) bool { return value == "prompt" })
+	node["required"] = slices.DeleteFunc(slices.Clone(required), func(value any) bool {
+		return value == "prompt" || (path == "/api/automation/triggers" && value == "event")
+	})
 }
 
 // The compatibility walker copies approved fields, including required membership.

@@ -26,13 +26,16 @@ func agentInstanceFollowUpOperations() []OperationSpec {
 			Method:      httpMethodPatch,
 			Path:        path + "/{follow_up_id}",
 			OperationID: "updateAgentInstanceFollowUp",
-			Summary:     "Reschedule, snooze, complete or dismiss a follow-up",
+			Summary:     "Change the expected answer, reschedule, snooze, complete or dismiss a follow-up",
 			Parameters: []ParameterSpec{
 				pathParam("id", "Instance ID or @owner to resolve the instance from the follow-up"),
 				pathParam("follow_up_id", "Follow-up ID"),
 			},
 			RequestBody: contract.UpdateFollowUpRequest{},
-			Responses:   []ResponseSpec{{Status: 200, Description: "Updated", Body: contract.FollowUpResponse{}}},
+			Responses: []ResponseSpec{
+				{Status: 200, Description: "Updated", Body: contract.FollowUpResponse{}},
+				{Status: 403, Description: "This change requires the operator", Body: contract.ErrorPayload{}},
+			},
 		},
 	}
 }

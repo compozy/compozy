@@ -8,6 +8,9 @@ import (
 )
 
 type compactTriggerRecord struct {
+	DisabledReason       string                             `json:"disabled_reason,omitempty"`
+	TemplateID           string                             `json:"template_id,omitempty"`
+	FilterRules          []automationpkg.FilterRule         `json:"filter_rules,omitempty"`
 	ID                   string                             `json:"id"`
 	ProfileID            string                             `json:"profile_id"`
 	ProfileName          string                             `json:"profile_name"`
@@ -30,6 +33,7 @@ type compactTriggerRecord struct {
 
 func compactTrigger(p contract.TriggerPayload) compactTriggerRecord {
 	result := compactTriggerRecord{
+		TemplateID: p.TemplateID, FilterRules: p.FilterRules, DisabledReason: p.DisabledReason,
 		ID:                   p.ID,
 		ProfileID:            p.ProfileID,
 		ProfileName:          p.ProfileName,

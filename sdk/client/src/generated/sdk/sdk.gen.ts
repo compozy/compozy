@@ -367,6 +367,9 @@ import type {
   CancelCredentialRequestData,
   CancelCredentialRequestErrors,
   CancelCredentialRequestResponses,
+  CancelFirstTaskRunData,
+  CancelFirstTaskRunErrors,
+  CancelFirstTaskRunResponses,
   CancelLoopNodeData,
   CancelLoopNodeErrors,
   CancelLoopNodeResponses,
@@ -871,6 +874,9 @@ import type {
   GetExtensionProvenanceErrors,
   GetExtensionProvenanceResponses,
   GetExtensionResponses,
+  GetFirstTaskRunData,
+  GetFirstTaskRunErrors,
+  GetFirstTaskRunResponses,
   GetGlobalSessionHistoryData,
   GetGlobalSessionHistoryErrors,
   GetGlobalSessionHistoryResponses,
@@ -1258,6 +1264,9 @@ import type {
   ListAgentInstanceFollowUpsData,
   ListAgentInstanceFollowUpsErrors,
   ListAgentInstanceFollowUpsResponses,
+  ListAgentInstanceGoalsData,
+  ListAgentInstanceGoalsErrors,
+  ListAgentInstanceGoalsResponses,
   ListAgentInstanceOperationsData,
   ListAgentInstanceOperationsErrors,
   ListAgentInstanceOperationsResponses,
@@ -1300,6 +1309,9 @@ import type {
   ListAttentionNotificationsData,
   ListAttentionNotificationsErrors,
   ListAttentionNotificationsResponses,
+  ListAutomationJobDiscardedEventsData,
+  ListAutomationJobDiscardedEventsErrors,
+  ListAutomationJobDiscardedEventsResponses,
   ListAutomationJobRunsData,
   ListAutomationJobRunsErrors,
   ListAutomationJobRunsResponses,
@@ -1315,12 +1327,18 @@ import type {
   ListAutomationSuggestionsData,
   ListAutomationSuggestionsErrors,
   ListAutomationSuggestionsResponses,
+  ListAutomationTriggerDiscardedEventsData,
+  ListAutomationTriggerDiscardedEventsErrors,
+  ListAutomationTriggerDiscardedEventsResponses,
   ListAutomationTriggerRunsData,
   ListAutomationTriggerRunsErrors,
   ListAutomationTriggerRunsResponses,
   ListAutomationTriggersData,
   ListAutomationTriggersErrors,
   ListAutomationTriggersResponses,
+  ListAutomationTriggerTemplatesData,
+  ListAutomationTriggerTemplatesErrors,
+  ListAutomationTriggerTemplatesResponses,
   ListAvailableComputersData,
   ListAvailableComputersErrors,
   ListAvailableComputersResponses,
@@ -1381,6 +1399,9 @@ import type {
   ListFileEntriesData,
   ListFileEntriesErrors,
   ListFileEntriesResponses,
+  ListFirstTasksData,
+  ListFirstTasksErrors,
+  ListFirstTasksResponses,
   ListGlobalSessionEventsData,
   ListGlobalSessionEventsErrors,
   ListGlobalSessionEventsResponses,
@@ -2011,6 +2032,9 @@ import type {
   ReplaceWindowManagerLayoutData,
   ReplaceWindowManagerLayoutErrors,
   ReplaceWindowManagerLayoutResponses,
+  ReplayAutomationDiscardedEventData,
+  ReplayAutomationDiscardedEventErrors,
+  ReplayAutomationDiscardedEventResponses,
   ReportPeerComputerMoveProgressData,
   ReportPeerComputerMoveProgressErrors,
   ReportPeerComputerMoveProgressResponses,
@@ -2203,6 +2227,9 @@ import type {
   StartComputerUpdateData,
   StartComputerUpdateErrors,
   StartComputerUpdateResponses,
+  StartFirstTaskData,
+  StartFirstTaskErrors,
+  StartFirstTaskResponses,
   StateCaseOutcomeData,
   StateCaseOutcomeErrors,
   StateCaseOutcomeResponses,
@@ -2215,6 +2242,9 @@ import type {
   StopSessionHistoryCleanupErrors,
   StopSessionHistoryCleanupResponses,
   StopSessionResponses,
+  SuggestFirstTaskRoutineData,
+  SuggestFirstTaskRoutineErrors,
+  SuggestFirstTaskRoutineResponses,
   SummarizeFinishedSessionsData,
   SummarizeFinishedSessionsErrors,
   SummarizeFinishedSessionsResponses,
@@ -2227,6 +2257,9 @@ import type {
   TerminateSessionProcessesData,
   TerminateSessionProcessesErrors,
   TerminateSessionProcessesResponses,
+  TestAutomationPrecheckData,
+  TestAutomationPrecheckErrors,
+  TestAutomationPrecheckResponses,
   TestRemotePushData,
   TestRemotePushErrors,
   TestRemotePushResponses,
@@ -3272,7 +3305,7 @@ export class agents extends HeyApiClient {
   }
 
   /**
-   * Reschedule, snooze, complete or dismiss a follow-up
+   * Change the expected answer, reschedule, snooze, complete or dismiss a follow-up
    */
   public updateAgentInstanceFollowUp<ThrowOnError extends boolean = true>(
     options: Options<UpdateAgentInstanceFollowUpData, ThrowOnError>
@@ -3295,6 +3328,29 @@ export class agents extends HeyApiClient {
         "Content-Type": "application/json",
         ...options.headers,
       },
+    });
+  }
+
+  /**
+   * List Goals from the main chat of an always-on agent
+   */
+  public listAgentInstanceGoals<ThrowOnError extends boolean = true>(
+    options: Options<ListAgentInstanceGoalsData, ThrowOnError>
+  ): RequestResult<
+    ListAgentInstanceGoalsResponses,
+    ListAgentInstanceGoalsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListAgentInstanceGoalsResponses,
+      ListAgentInstanceGoalsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/goals",
+      ...options,
     });
   }
 
@@ -5033,6 +5089,29 @@ export class appTokens extends HeyApiClient {
 
 export class automation extends HeyApiClient {
   /**
+   * Run a saved event once or return its previous run. Only the operator can use this operation.
+   */
+  public replayAutomationDiscardedEvent<ThrowOnError extends boolean = true>(
+    options: Options<ReplayAutomationDiscardedEventData, ThrowOnError>
+  ): RequestResult<
+    ReplayAutomationDiscardedEventResponses,
+    ReplayAutomationDiscardedEventErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ReplayAutomationDiscardedEventResponses,
+      ReplayAutomationDiscardedEventErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/automation/discarded/{event_id}/run",
+      ...options,
+    });
+  }
+
+  /**
    * List automation jobs
    */
   public listAutomationJobs<ThrowOnError extends boolean = true>(
@@ -5127,6 +5206,52 @@ export class automation extends HeyApiClient {
         "Content-Type": "application/json",
         ...options.headers,
       },
+    });
+  }
+
+  /**
+   * List discarded events for a job
+   */
+  public listAutomationJobDiscardedEvents<ThrowOnError extends boolean = true>(
+    options: Options<ListAutomationJobDiscardedEventsData, ThrowOnError>
+  ): RequestResult<
+    ListAutomationJobDiscardedEventsResponses,
+    ListAutomationJobDiscardedEventsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListAutomationJobDiscardedEventsResponses,
+      ListAutomationJobDiscardedEventsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/automation/jobs/{id}/discarded",
+      ...options,
+    });
+  }
+
+  /**
+   * Test a saved precheck without changing its position
+   */
+  public testAutomationPrecheck<ThrowOnError extends boolean = true>(
+    options: Options<TestAutomationPrecheckData, ThrowOnError>
+  ): RequestResult<
+    TestAutomationPrecheckResponses,
+    TestAutomationPrecheckErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      TestAutomationPrecheckResponses,
+      TestAutomationPrecheckErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/automation/jobs/{id}/precheck/test",
+      ...options,
     });
   }
 
@@ -5254,6 +5379,29 @@ export class automation extends HeyApiClient {
   }
 
   /**
+   * List trigger templates and their filter fields
+   */
+  public listAutomationTriggerTemplates<ThrowOnError extends boolean = true>(
+    options?: Options<ListAutomationTriggerTemplatesData, ThrowOnError>
+  ): RequestResult<
+    ListAutomationTriggerTemplatesResponses,
+    ListAutomationTriggerTemplatesErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListAutomationTriggerTemplatesResponses,
+      ListAutomationTriggerTemplatesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/automation/trigger-templates",
+      ...options,
+    });
+  }
+
+  /**
    * List automation triggers
    */
   public listAutomationTriggers<ThrowOnError extends boolean = true>(
@@ -5373,6 +5521,29 @@ export class automation extends HeyApiClient {
         "Content-Type": "application/json",
         ...options.headers,
       },
+    });
+  }
+
+  /**
+   * List discarded events for a trigger
+   */
+  public listAutomationTriggerDiscardedEvents<ThrowOnError extends boolean = true>(
+    options: Options<ListAutomationTriggerDiscardedEventsData, ThrowOnError>
+  ): RequestResult<
+    ListAutomationTriggerDiscardedEventsResponses,
+    ListAutomationTriggerDiscardedEventsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListAutomationTriggerDiscardedEventsResponses,
+      ListAutomationTriggerDiscardedEventsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/automation/triggers/{id}/discarded",
+      ...options,
     });
   }
 
@@ -10454,6 +10625,161 @@ export class extensions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/extensions/{name}/secrets/{env_name}",
+      ...options,
+    });
+  }
+}
+
+export class onboarding extends HeyApiClient {
+  /**
+   * Preview tasks, reads, provider and model
+   */
+  public listFirstTasks<ThrowOnError extends boolean = true>(
+    options: Options<ListFirstTasksData, ThrowOnError>
+  ): RequestResult<ListFirstTasksResponses, ListFirstTasksErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      ListFirstTasksResponses,
+      ListFirstTasksErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/first-tasks",
+      ...options,
+    });
+  }
+
+  /**
+   * Run a confirmed first task
+   */
+  public startFirstTask<ThrowOnError extends boolean = true>(
+    options: Options<StartFirstTaskData, ThrowOnError>
+  ): RequestResult<StartFirstTaskResponses, StartFirstTaskErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      StartFirstTaskResponses,
+      StartFirstTaskErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/first-tasks/runs",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Read a first task result
+   */
+  public getFirstTaskRun<ThrowOnError extends boolean = true>(
+    options: Options<GetFirstTaskRunData, ThrowOnError>
+  ): RequestResult<GetFirstTaskRunResponses, GetFirstTaskRunErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetFirstTaskRunResponses,
+      GetFirstTaskRunErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/first-tasks/runs/{id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Cancel a first task
+   */
+  public cancelFirstTaskRun<ThrowOnError extends boolean = true>(
+    options: Options<CancelFirstTaskRunData, ThrowOnError>
+  ): RequestResult<CancelFirstTaskRunResponses, CancelFirstTaskRunErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      CancelFirstTaskRunResponses,
+      CancelFirstTaskRunErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/first-tasks/runs/{id}/cancel",
+      ...options,
+    });
+  }
+
+  /**
+   * Create a pending routine from a completed task
+   */
+  public suggestFirstTaskRoutine<ThrowOnError extends boolean = true>(
+    options: Options<SuggestFirstTaskRoutineData, ThrowOnError>
+  ): RequestResult<
+    SuggestFirstTaskRoutineResponses,
+    SuggestFirstTaskRoutineErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      SuggestFirstTaskRoutineResponses,
+      SuggestFirstTaskRoutineErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/first-tasks/runs/{id}/routine",
+      ...options,
+    });
+  }
+
+  /**
+   * Clear the onboarding completion flag
+   */
+  public resetOnboarding<ThrowOnError extends boolean = true>(
+    options?: Options<ResetOnboardingData, ThrowOnError>
+  ): RequestResult<ResetOnboardingResponses, ResetOnboardingErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).delete<
+      ResetOnboardingResponses,
+      ResetOnboardingErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/onboarding",
+      ...options,
+    });
+  }
+
+  /**
+   * Get the first-run onboarding completion status
+   */
+  public getOnboardingStatus<ThrowOnError extends boolean = true>(
+    options?: Options<GetOnboardingStatusData, ThrowOnError>
+  ): RequestResult<GetOnboardingStatusResponses, GetOnboardingStatusErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetOnboardingStatusResponses,
+      GetOnboardingStatusErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/onboarding",
+      ...options,
+    });
+  }
+
+  /**
+   * Mark first-run onboarding as completed
+   */
+  public completeOnboarding<ThrowOnError extends boolean = true>(
+    options?: Options<CompleteOnboardingData, ThrowOnError>
+  ): RequestResult<CompleteOnboardingResponses, CompleteOnboardingErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).post<
+      CompleteOnboardingResponses,
+      CompleteOnboardingErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/onboarding/complete",
       ...options,
     });
   }
@@ -18278,62 +18604,6 @@ export class observe extends HeyApiClient {
   }
 }
 
-export class onboarding extends HeyApiClient {
-  /**
-   * Clear the onboarding completion flag
-   */
-  public resetOnboarding<ThrowOnError extends boolean = true>(
-    options?: Options<ResetOnboardingData, ThrowOnError>
-  ): RequestResult<ResetOnboardingResponses, ResetOnboardingErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).delete<
-      ResetOnboardingResponses,
-      ResetOnboardingErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/onboarding",
-      ...options,
-    });
-  }
-
-  /**
-   * Get the first-run onboarding completion status
-   */
-  public getOnboardingStatus<ThrowOnError extends boolean = true>(
-    options?: Options<GetOnboardingStatusData, ThrowOnError>
-  ): RequestResult<GetOnboardingStatusResponses, GetOnboardingStatusErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      GetOnboardingStatusResponses,
-      GetOnboardingStatusErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/onboarding",
-      ...options,
-    });
-  }
-
-  /**
-   * Mark first-run onboarding as completed
-   */
-  public completeOnboarding<ThrowOnError extends boolean = true>(
-    options?: Options<CompleteOnboardingData, ThrowOnError>
-  ): RequestResult<CompleteOnboardingResponses, CompleteOnboardingErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).post<
-      CompleteOnboardingResponses,
-      CompleteOnboardingErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/onboarding/complete",
-      ...options,
-    });
-  }
-}
-
 export class openai extends HeyApiClient {
   /**
    * List provider models using the OpenAI-compatible model shape
@@ -20296,6 +20566,11 @@ export class Compozy extends HeyApiClient {
     return (this._extensions ??= new extensions({ client: this.client }));
   }
 
+  private _onboarding?: onboarding;
+  get onboarding(): onboarding {
+    return (this._onboarding ??= new onboarding({ client: this.client }));
+  }
+
   private _filesystem?: filesystem;
   get filesystem(): filesystem {
     return (this._filesystem ??= new filesystem({ client: this.client }));
@@ -20354,11 +20629,6 @@ export class Compozy extends HeyApiClient {
   private _observe?: observe;
   get observe(): observe {
     return (this._observe ??= new observe({ client: this.client }));
-  }
-
-  private _onboarding?: onboarding;
-  get onboarding(): onboarding {
-    return (this._onboarding ??= new onboarding({ client: this.client }));
   }
 
   private _openai?: openai;

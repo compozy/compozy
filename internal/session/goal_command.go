@@ -75,6 +75,7 @@ func (c PromptCaller) Validate() error {
 
 // GoalCommand is one closed `/goal` command parsed at authenticated operator ingress.
 type GoalCommand struct {
+	RequestKey    string
 	Verb          string
 	Objective     string
 	ExpectedRunID string

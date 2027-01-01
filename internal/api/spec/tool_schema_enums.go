@@ -83,6 +83,8 @@ func toolErrorCodeValues() []string {
 		string(tools.ErrorCodeOperationUncertain),
 		nativeapps.Unavailable, nativeapps.NotAllowed, nativeapps.Active, nativeapps.Stale,
 		string(tools.ErrorCodeOperationProofRequired),
+		string(tools.ErrorCodePrecheckPrivateAddress),
+		string(tools.ErrorCodePrecheckNotApproved),
 		string(tools.ErrorCodeSessionBusy),
 		string(tools.ErrorCodeWorkspaceBusy),
 		string(tools.ErrorCodeWorkspaceArchived),

@@ -58,6 +58,27 @@ func inputFixture(t *testing.T, dispatch func(context.Context, Command) (Result,
 // UT-025. Electron owns the live OS checks. These cases verify the daemon's fence and the relay refusals.
 func TestDesktopInput(t *testing.T) {
 	t.Parallel()
+	t.Run("Should release only the ended session and reject its queued input", func(t *testing.T) {
+		t.Parallel()
+		svc, a, in := inputFixture(t, nil)
+		other := a
+		other.SessionID = "other"
+		if err := svc.Authorize(t.Context(), other, "open", in); err != nil {
+			t.Fatal(err)
+		}
+		generation, err := svc.acquire(t.Context(), a, "act", in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { <-svc.queue }()
+		svc.EndSession(a.SessionID)
+		if _, _, err := svc.prepare(t.Context(), a, "act", in, generation); err == nil {
+			t.Fatal("ended session retained access")
+		}
+		if _, ok := svc.runs[other.SessionID]; !ok || len(svc.runs) != 1 || svc.latest != nil {
+			t.Fatal("unexpected session or snapshot after cleanup")
+		}
+	})
 	for _, reason := range []string{"pid", "process_started_at", "window", "snapshot", "security_window", "locked"} {
 		t.Run("Should reject a changed target for "+reason, func(t *testing.T) {
 			t.Parallel()

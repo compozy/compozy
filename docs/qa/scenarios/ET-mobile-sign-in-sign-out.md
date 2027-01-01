@@ -79,6 +79,9 @@ Walk (E2E-001, US-001, US-002, US-007):
     longer has the phone. Sign in at once after such a start: the new session stays after a restart,
     and the sessions list and the drafts of the former session do not show.
 
+QA impact 2027-01-01: the edge Worker serves the link files of `app.compozy.com` after the next
+production deploy of the cloud. Repeat step 4 on both platforms after that deploy. Not walked.
+
 QA impact 2026-12-24: step 17 added for a sign-out that waits for the cloud or stops halfway. Before,
 the app stayed signed in when it closed during a sign-out, and the wait had no total limit. The
 native code has no unit suite, so only this walk proves the step. Not walked.

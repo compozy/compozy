@@ -43,7 +43,7 @@ func (q *Queries) DeleteLoopUIAnnotations(ctx context.Context, arg DeleteLoopUIA
 }
 
 const findActiveLoopRun = `-- name: FindActiveLoopRun :one
-SELECT grant_ceiling, id, profile_id, workspace_id, loop_name, status, historical, completion_state, forked_from_run_id, forked_from_generation, generation, reattempt_strategy, last_progress_at, completed_at, budget_tokens, budget_wall_sec, budget_on_exceeded, tokens_used, parent_loop_run_id, pause_requested, inputs_json, created_at, iteration_cap, started_by_kind, started_by_ref, started_origin_kind, started_origin_ref, started_at, definition_version, definition_digest, active_gate_id, active_human_criteria_json, budget_approval_seq, start_metadata_json, origin_kind, origin_session_id, goal_cleared_at, budget_version, goal_context_nudge_ratio, control_actor_kind, control_actor_id, control_requested_at, origin_creation_profile_ref, origin_policy_spec_digest, origin_creation_digest, best_generation, best_score, quarantined_tokens, pause_reason FROM loop_runs
+SELECT goal_link_id, goal_request_key, goal_objective_digest, grant_ceiling, id, profile_id, workspace_id, loop_name, status, historical, completion_state, forked_from_run_id, forked_from_generation, generation, reattempt_strategy, last_progress_at, completed_at, budget_tokens, budget_wall_sec, budget_on_exceeded, tokens_used, parent_loop_run_id, pause_requested, inputs_json, created_at, iteration_cap, started_by_kind, started_by_ref, started_origin_kind, started_origin_ref, started_at, definition_version, definition_digest, active_gate_id, active_human_criteria_json, budget_approval_seq, start_metadata_json, origin_kind, origin_session_id, goal_cleared_at, budget_version, goal_context_nudge_ratio, control_actor_kind, control_actor_id, control_requested_at, origin_creation_profile_ref, origin_policy_spec_digest, origin_creation_digest, best_generation, best_score, quarantined_tokens, pause_reason FROM loop_runs
 WHERE workspace_id = ?1
   AND profile_id = ?2
   AND loop_name = ?3
@@ -63,6 +63,9 @@ func (q *Queries) FindActiveLoopRun(ctx context.Context, arg FindActiveLoopRunPa
 	row := q.db.QueryRowContext(ctx, findActiveLoopRun, arg.WorkspaceID, arg.ProfileID, arg.LoopName)
 	var i LoopRun
 	err := row.Scan(
+		&i.GoalLinkID,
+		&i.GoalRequestKey,
+		&i.GoalObjectiveDigest,
 		&i.GrantCeiling,
 		&i.ID,
 		&i.ProfileID,
@@ -117,7 +120,7 @@ func (q *Queries) FindActiveLoopRun(ctx context.Context, arg FindActiveLoopRunPa
 }
 
 const findLiveSessionGoal = `-- name: FindLiveSessionGoal :one
-SELECT grant_ceiling, id, profile_id, workspace_id, loop_name, status, historical, completion_state, forked_from_run_id, forked_from_generation, generation, reattempt_strategy, last_progress_at, completed_at, budget_tokens, budget_wall_sec, budget_on_exceeded, tokens_used, parent_loop_run_id, pause_requested, inputs_json, created_at, iteration_cap, started_by_kind, started_by_ref, started_origin_kind, started_origin_ref, started_at, definition_version, definition_digest, active_gate_id, active_human_criteria_json, budget_approval_seq, start_metadata_json, origin_kind, origin_session_id, goal_cleared_at, budget_version, goal_context_nudge_ratio, control_actor_kind, control_actor_id, control_requested_at, origin_creation_profile_ref, origin_policy_spec_digest, origin_creation_digest, best_generation, best_score, quarantined_tokens, pause_reason FROM loop_runs
+SELECT goal_link_id, goal_request_key, goal_objective_digest, grant_ceiling, id, profile_id, workspace_id, loop_name, status, historical, completion_state, forked_from_run_id, forked_from_generation, generation, reattempt_strategy, last_progress_at, completed_at, budget_tokens, budget_wall_sec, budget_on_exceeded, tokens_used, parent_loop_run_id, pause_requested, inputs_json, created_at, iteration_cap, started_by_kind, started_by_ref, started_origin_kind, started_origin_ref, started_at, definition_version, definition_digest, active_gate_id, active_human_criteria_json, budget_approval_seq, start_metadata_json, origin_kind, origin_session_id, goal_cleared_at, budget_version, goal_context_nudge_ratio, control_actor_kind, control_actor_id, control_requested_at, origin_creation_profile_ref, origin_policy_spec_digest, origin_creation_digest, best_generation, best_score, quarantined_tokens, pause_reason FROM loop_runs
 WHERE workspace_id = ?1
   AND origin_kind = 'session'
   AND historical = 0
@@ -136,6 +139,9 @@ func (q *Queries) FindLiveSessionGoal(ctx context.Context, arg FindLiveSessionGo
 	row := q.db.QueryRowContext(ctx, findLiveSessionGoal, arg.WorkspaceID, arg.OriginSessionID)
 	var i LoopRun
 	err := row.Scan(
+		&i.GoalLinkID,
+		&i.GoalRequestKey,
+		&i.GoalObjectiveDigest,
 		&i.GrantCeiling,
 		&i.ID,
 		&i.ProfileID,
@@ -295,7 +301,7 @@ func (q *Queries) GetLoopConfig(ctx context.Context, arg GetLoopConfigParams) (G
 }
 
 const getLoopRun = `-- name: GetLoopRun :one
-SELECT grant_ceiling, id, profile_id, workspace_id, loop_name, status, historical, completion_state, forked_from_run_id, forked_from_generation, generation, reattempt_strategy, last_progress_at, completed_at, budget_tokens, budget_wall_sec, budget_on_exceeded, tokens_used, parent_loop_run_id, pause_requested, inputs_json, created_at, iteration_cap, started_by_kind, started_by_ref, started_origin_kind, started_origin_ref, started_at, definition_version, definition_digest, active_gate_id, active_human_criteria_json, budget_approval_seq, start_metadata_json, origin_kind, origin_session_id, goal_cleared_at, budget_version, goal_context_nudge_ratio, control_actor_kind, control_actor_id, control_requested_at, origin_creation_profile_ref, origin_policy_spec_digest, origin_creation_digest, best_generation, best_score, quarantined_tokens, pause_reason FROM loop_runs WHERE workspace_id = ?1 AND id = ?2
+SELECT goal_link_id, goal_request_key, goal_objective_digest, grant_ceiling, id, profile_id, workspace_id, loop_name, status, historical, completion_state, forked_from_run_id, forked_from_generation, generation, reattempt_strategy, last_progress_at, completed_at, budget_tokens, budget_wall_sec, budget_on_exceeded, tokens_used, parent_loop_run_id, pause_requested, inputs_json, created_at, iteration_cap, started_by_kind, started_by_ref, started_origin_kind, started_origin_ref, started_at, definition_version, definition_digest, active_gate_id, active_human_criteria_json, budget_approval_seq, start_metadata_json, origin_kind, origin_session_id, goal_cleared_at, budget_version, goal_context_nudge_ratio, control_actor_kind, control_actor_id, control_requested_at, origin_creation_profile_ref, origin_policy_spec_digest, origin_creation_digest, best_generation, best_score, quarantined_tokens, pause_reason FROM loop_runs WHERE workspace_id = ?1 AND id = ?2
 `
 
 type GetLoopRunParams struct {
@@ -307,6 +313,9 @@ func (q *Queries) GetLoopRun(ctx context.Context, arg GetLoopRunParams) (LoopRun
 	row := q.db.QueryRowContext(ctx, getLoopRun, arg.WorkspaceID, arg.ID)
 	var i LoopRun
 	err := row.Scan(
+		&i.GoalLinkID,
+		&i.GoalRequestKey,
+		&i.GoalObjectiveDigest,
 		&i.GrantCeiling,
 		&i.ID,
 		&i.ProfileID,
@@ -361,13 +370,16 @@ func (q *Queries) GetLoopRun(ctx context.Context, arg GetLoopRunParams) (LoopRun
 }
 
 const getLoopRunByID = `-- name: GetLoopRunByID :one
-SELECT grant_ceiling, id, profile_id, workspace_id, loop_name, status, historical, completion_state, forked_from_run_id, forked_from_generation, generation, reattempt_strategy, last_progress_at, completed_at, budget_tokens, budget_wall_sec, budget_on_exceeded, tokens_used, parent_loop_run_id, pause_requested, inputs_json, created_at, iteration_cap, started_by_kind, started_by_ref, started_origin_kind, started_origin_ref, started_at, definition_version, definition_digest, active_gate_id, active_human_criteria_json, budget_approval_seq, start_metadata_json, origin_kind, origin_session_id, goal_cleared_at, budget_version, goal_context_nudge_ratio, control_actor_kind, control_actor_id, control_requested_at, origin_creation_profile_ref, origin_policy_spec_digest, origin_creation_digest, best_generation, best_score, quarantined_tokens, pause_reason FROM loop_runs WHERE id = ?1
+SELECT goal_link_id, goal_request_key, goal_objective_digest, grant_ceiling, id, profile_id, workspace_id, loop_name, status, historical, completion_state, forked_from_run_id, forked_from_generation, generation, reattempt_strategy, last_progress_at, completed_at, budget_tokens, budget_wall_sec, budget_on_exceeded, tokens_used, parent_loop_run_id, pause_requested, inputs_json, created_at, iteration_cap, started_by_kind, started_by_ref, started_origin_kind, started_origin_ref, started_at, definition_version, definition_digest, active_gate_id, active_human_criteria_json, budget_approval_seq, start_metadata_json, origin_kind, origin_session_id, goal_cleared_at, budget_version, goal_context_nudge_ratio, control_actor_kind, control_actor_id, control_requested_at, origin_creation_profile_ref, origin_policy_spec_digest, origin_creation_digest, best_generation, best_score, quarantined_tokens, pause_reason FROM loop_runs WHERE id = ?1
 `
 
 func (q *Queries) GetLoopRunByID(ctx context.Context, id string) (LoopRun, error) {
 	row := q.db.QueryRowContext(ctx, getLoopRunByID, id)
 	var i LoopRun
 	err := row.Scan(
+		&i.GoalLinkID,
+		&i.GoalRequestKey,
+		&i.GoalObjectiveDigest,
 		&i.GrantCeiling,
 		&i.ID,
 		&i.ProfileID,
@@ -498,7 +510,7 @@ func (q *Queries) InsertLoopConfigIfMissing(ctx context.Context, arg InsertLoopC
 
 const insertLoopRun = `-- name: InsertLoopRun :exec
 INSERT INTO loop_runs (
- grant_ceiling,
+ goal_link_id, goal_request_key, goal_objective_digest, grant_ceiling,
   profile_id,
   id, workspace_id, loop_name, status, historical, generation, reattempt_strategy, created_at, started_at,
   last_progress_at, definition_version, definition_digest, active_gate_id,
@@ -509,23 +521,26 @@ INSERT INTO loop_runs (
   goal_context_nudge_ratio, origin_kind, origin_session_id,
   origin_creation_profile_ref, origin_policy_spec_digest, origin_creation_digest
 ) VALUES (
- ?1,
-  ?2,
-  ?3, ?4, ?5, ?6, ?7,
-  ?8, ?9, ?10, ?11,
-  ?12, ?13, ?14,
+ ?1, ?2, ?3, ?4,
+  ?5,
+  ?6, ?7, ?8, ?9, ?10,
+  ?11, ?12, ?13, ?14,
   ?15, ?16, ?17,
-  ?18, ?19,
-  ?20, ?21, ?22,
+  ?18, ?19, ?20,
+  ?21, ?22,
   ?23, ?24, ?25,
   ?26, ?27, ?28,
   ?29, ?30, ?31,
   ?32, ?33, ?34,
-  ?35, ?36
+  ?35, ?36, ?37,
+  ?38, ?39
 )
 `
 
 type InsertLoopRunParams struct {
+	GoalLinkID               string         `json:"goal_link_id"`
+	GoalRequestKey           string         `json:"goal_request_key"`
+	GoalObjectiveDigest      string         `json:"goal_objective_digest"`
 	GrantCeiling             string         `json:"grant_ceiling"`
 	ProfileID                string         `json:"profile_id"`
 	ID                       string         `json:"id"`
@@ -566,6 +581,9 @@ type InsertLoopRunParams struct {
 
 func (q *Queries) InsertLoopRun(ctx context.Context, arg InsertLoopRunParams) error {
 	_, err := q.db.ExecContext(ctx, insertLoopRun,
+		arg.GoalLinkID,
+		arg.GoalRequestKey,
+		arg.GoalObjectiveDigest,
 		arg.GrantCeiling,
 		arg.ProfileID,
 		arg.ID,

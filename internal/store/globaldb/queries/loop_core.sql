@@ -1,6 +1,6 @@
 -- name: InsertLoopRun :exec
 INSERT INTO loop_runs (
- grant_ceiling,
+ goal_link_id, goal_request_key, goal_objective_digest, grant_ceiling,
   profile_id,
   id, workspace_id, loop_name, status, historical, generation, reattempt_strategy, created_at, started_at,
   last_progress_at, definition_version, definition_digest, active_gate_id,
@@ -11,7 +11,7 @@ INSERT INTO loop_runs (
   goal_context_nudge_ratio, origin_kind, origin_session_id,
   origin_creation_profile_ref, origin_policy_spec_digest, origin_creation_digest
 ) VALUES (
- sqlc.arg(grant_ceiling),
+ sqlc.arg(goal_link_id), sqlc.arg(goal_request_key), sqlc.arg(goal_objective_digest), sqlc.arg(grant_ceiling),
   sqlc.arg(profile_id),
   sqlc.arg(id), sqlc.arg(workspace_id), sqlc.arg(loop_name), sqlc.arg(status), sqlc.arg(historical),
   sqlc.arg(generation), sqlc.arg(reattempt_strategy), sqlc.arg(created_at), sqlc.arg(started_at),

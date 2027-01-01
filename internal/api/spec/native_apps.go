@@ -37,6 +37,11 @@ func nativeAppOperations() []OperationSpec {
 			params = append(params, headers...)
 		}
 		params = withProfileSelector(params...)
+		description := "Desktop app result"
+		if r.path == "status" {
+			description = "Each status.permissions item has a name and a granted flag. " +
+				"macOS reports accessibility, screen_recording and input_monitoring."
+		}
 		ops = append(ops, OperationSpec{
 			AppAccess:   AppAccessDenied,
 			Method:      r.method,
@@ -47,7 +52,7 @@ func nativeAppOperations() []OperationSpec {
 			Tags:        []string{"Desktop apps"},
 			Parameters:  params,
 			Transports:  []Transport{TransportHTTP, TransportUDS},
-			Responses: []ResponseSpec{{Status: 200, Description: "Desktop app result", Body: nativeapps.Result{}},
+			Responses: []ResponseSpec{{Status: 200, Description: description, Body: nativeapps.Result{}},
 				{Status: 403, Description: "Permission required", Body: nativeapps.Result{}},
 				{Status: 409, Description: "Input interrupted", Body: nativeapps.Result{}},
 				{Status: 503, Description: "Desktop app unavailable", Body: nativeapps.Result{}}},

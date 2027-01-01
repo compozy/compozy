@@ -104,6 +104,30 @@ func TestFollowUpReads(t *testing.T) {
 			got.ClosedReason != "message:sent" {
 			t.Fatal(got)
 		}
+		t.Run("Should preserve malformed text and still send the nudge [UT-002]", func(t *testing.T) {
+			t.Parallel()
+			approval := item
+			approval.Expects = followups.Approval
+			const base = `{"id":"reply","timestamp":"2026-12-29T15:30:00Z","account":"work",` +
+				`"thread_id":"thread","person":"Bruno","received":true,"snippet":"Approved"`
+			local := newFollowUpReads([]followups.Item{approval})
+			verified := []agentinstance.CheckInToolCall{{
+				Seq: 1, ToolID: approval.SourceTool, MatchedReadIDs: []string{approval.Key()},
+				Access: "read", Decision: "allowed", Outcome: "ok",
+			}}
+			for _, extra := range []string{`,"text":42`, `,"text":{"value":"Approved"}`, `,"body":false`, ""} {
+				local.Observe(1, tools.ToolResult{Structured: []byte(`{"messages":[` + base + extra + `}]}`)})
+				got, nudge := local.check(approval, verified, evidence).Settle(now, nil)
+				if !nudge || got.SourceFailed() || got.State != "open" || got.AnswerMessageID != "reply" ||
+					got.LastCheckError != followups.AnswerUnreadable || got.AnswerText != "" {
+					t.Fatal(got)
+				}
+			}
+			local.Observe(1, tools.ToolResult{Structured: []byte(base + `,"text":123,"body":"Aprovado"}`)})
+			if got, nudge := local.check(approval, verified, evidence).Settle(now, nil); nudge || got.State != "done" {
+				t.Fatal(got)
+			}
+		})
 		calls[0].Outcome = "error"
 		if c := reads.check(item, calls, evidence); c.Error != "tool_error" {
 			t.Fatal(c)

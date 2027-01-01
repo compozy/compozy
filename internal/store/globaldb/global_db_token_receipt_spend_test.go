@@ -28,7 +28,11 @@ func checkMemberSpendTelemetry(t *testing.T, db *GlobalDB, project string, at ti
 		t.Fatalf("member project cost = %+v", cost)
 	}
 	agents, err := db.ListTokenUsageByAgent(ctx, store.OverviewDayQuery{
-		ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID}, SinceDay: store.LocalDay(at), WorkspaceID: project,
+		ReadScope: store.ReadScope{
+			ProfileID: store.DefaultProfileID,
+		},
+		SinceDay:    store.LocalDay(at),
+		WorkspaceID: project,
 	})
 	if err != nil || len(agents) != 1 || agents[0].AgentName != "reviewer" || agents[0].TotalTokens != 20 {
 		t.Fatalf("project usage by agent = %+v, %v", agents, err)

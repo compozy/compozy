@@ -9,8 +9,19 @@ import (
 
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/nativeapps"
+	"github.com/compozy/compozy/internal/session"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
+
+type nativeAppSessionObserver struct{ apps *nativeapps.Service }
+
+func (nativeAppSessionObserver) OnSessionCreated(context.Context, *session.Session) {}
+
+func (o nativeAppSessionObserver) OnSessionStopped(_ context.Context, stopped *session.Session) {
+	if stopped != nil && sessionStopEndsTerminals(stopped.Info()) {
+		o.apps.EndSession(stopped.ID)
+	}
+}
 
 func newNativeApps(state *bootState, db nativeapps.Store, desktop *browserDesktop) *nativeapps.Service {
 	return nativeapps.New(db, runtime.GOOS, func() nativeapps.Config {
@@ -53,28 +64,36 @@ func nativeAppRequest(ctx context.Context, svc *nativeapps.Service, sessions cor
 		req.SessionID != actor.SessionID || req.ForwardComputer != "" {
 		return fail(nativeapps.Denied())
 	}
+	if !bindNativeAppRun(ctx, sessions, &actor, &req) {
+		return fail(nativeapps.Denied())
+	}
+	if err := json.Unmarshal(req.Input, &in); err != nil {
+		return fail(nativeapps.Denied())
+	}
+	in.PersonApproved = req.PersonApproved
+	if err := svc.Authorize(ctx, actor, op, in); err != nil {
+		return fail(err)
+	}
+	return actor, op, in, nil
+}
+
+func bindNativeAppRun(ctx context.Context, sessions core.SessionManager, actor *nativeapps.Scope,
+	req *toolspkg.CallRequest) bool {
 	info, err := sessions.Status(ctx, actor.SessionID)
 	if err != nil || info == nil || info.ProfileID == "" || info.AgentName == "" || info.ID != actor.SessionID ||
 		actor.ProfileID != "" && actor.ProfileID != info.ProfileID ||
 		actor.AgentName != "" && actor.AgentName != info.AgentName || actor.WorkspaceID != info.WorkspaceID {
-		return fail(nativeapps.Denied())
+		return false
 	}
 	actor.ProfileID, actor.AgentName = info.ProfileID, info.AgentName
 	run, err := sessions.ActivePromptRun(ctx, info.ID)
 	if err != nil || run.SessionID != info.ID || run.RunID == "" || run.RunID != req.RunID ||
 		run.Generation <= 0 || run.Generation != req.Generation || run.ProfileID != actor.ProfileID ||
 		run.WorkspaceID != actor.WorkspaceID {
-		return fail(nativeapps.Denied())
-	}
-	if err := json.Unmarshal(req.Input, &in); err != nil {
-		return fail(nativeapps.Denied())
+		return false
 	}
 	actor.RunID = run.RunID
-	in.PersonApproved = req.PersonApproved
-	if err := svc.Authorize(ctx, actor, op, in); err != nil {
-		return fail(err)
-	}
-	return actor, op, in, nil
+	return true
 }
 
 func (n *daemonNativeTools) nativeAppCall(

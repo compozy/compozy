@@ -30,15 +30,7 @@ func automationRunBundle(item RunRecord) outputBundle {
 				{Label: automationStartedValue, Value: stringOrDash(humanTimePtr(item.StartedAt))},
 				{Label: automationEndedValue, Value: stringOrDash(humanTimePtr(item.EndedAt))},
 				{Label: automationErrorValue, Value: stringOrDash(item.Error)},
-				{
-					Label: cliReasonValue,
-					Value: stringOrDash(
-						OutputHuman.domainLabel(
-							"run_reason.",
-							automationRunMetadataString(item.Metadata, cliReasonKey),
-						),
-					),
-				},
+				{Label: cliReasonValue, Value: stringOrDash(automationRunReason(item))},
 				{Label: "Delivery Error", Value: stringOrDash(item.DeliveryError)},
 			}), nil
 		},
@@ -122,7 +114,7 @@ func automationRunListBundle(page AutomationRunListRecord) outputBundle {
 			automationStartedValue,
 			automationEndedValue,
 			automationErrorValue,
-			"Delivery Error",
+			"Delivery Error", cliReasonValue,
 		},
 		"automation_runs",
 		[]string{
@@ -150,7 +142,7 @@ func automationRunListBundle(page AutomationRunListRecord) outputBundle {
 				stringOrDash(humanTimePtr(item.StartedAt)),
 				stringOrDash(humanTimePtr(item.EndedAt)),
 				stringOrDash(item.Error),
-				stringOrDash(item.DeliveryError),
+				stringOrDash(item.DeliveryError), stringOrDash(automationRunReason(item)),
 			}
 		},
 		func(item RunRecord) []string {

@@ -69,7 +69,12 @@ func runAutomationJobsCreate(
 	if err != nil {
 		return withCommandExitCode(2, err)
 	}
+	check, err := input.precheck(cmd)
+	if err != nil {
+		return err
+	}
 	request := AutomationJobCreateRequest{
+		Precheck:            check,
 		RequiredReads:       reads,
 		TargetInstanceScope: target.InstanceScope, DeliveryMode: input.DeliveryMode, ExpiresAt: expiry,
 		Scope:       scope,

@@ -149,6 +149,9 @@ func (h *BaseHandlers) CreateAutomationJob(c *gin.Context) {
 		return
 	}
 
+	if !allowAutomationPrecheck(c, req.Precheck) {
+		return
+	}
 	job := contract.AutomationJobFromCreateRequest(req)
 	job.ProfileID = mutationScope.ProfileID
 	if err := job.Validate("job"); err != nil {
@@ -259,6 +262,9 @@ func (h *BaseHandlers) UpdateAutomationJob(c *gin.Context) {
 				fmt.Errorf("%s: decode automation job update request: %w", h.transportName(), err),
 			),
 		)
+		return
+	}
+	if !allowAutomationPrecheck(c, req.Precheck) {
 		return
 	}
 	if !req.HasChanges() {

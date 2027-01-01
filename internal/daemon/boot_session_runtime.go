@@ -76,6 +76,9 @@ func (d *Daemon) bootSessionRuntime(
 		return err
 	}
 	state.deps = d.runtimeDeps(ctx, state, sessions)
+	if err := bootFirstTasks(ctx, state, cleanup); err != nil {
+		return err
+	}
 	resourceService, err := d.buildResourceService(state)
 	if err != nil {
 		return err

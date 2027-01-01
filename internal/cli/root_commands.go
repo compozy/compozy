@@ -16,6 +16,7 @@ func registerRootCommands(cmd *cobra.Command, deps commandDeps) {
 		newDrainCommand(deps),
 		newUndrainCommand(deps),
 		newOnboardingCommand(deps),
+		newFirstTaskCommand(deps),
 		newDaemonCommand(deps),
 		newMeCommand(deps),
 		newSpawnCommand(deps),

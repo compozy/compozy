@@ -80,10 +80,7 @@ func (n *daemonNativeTools) bindings() map[toolspkg.ToolID]nativeToolBinding {
 	addNativeToolBindings(bindings, n.extensionBuiltinToolBindings(availability.extensions))
 	addNativeToolBindings(bindings, n.extensionSetupToolBindings(availability.extensions))
 	addNativeToolBindings(bindings, n.resourceToolBindings(availability.resources))
-	addNativeToolBindings(bindings, n.terminalToolBindings(availability.terminal))
-	addNativeToolBindings(bindings, n.nativeAppBindings())
-	addNativeToolBindings(bindings, n.browserToolBindings())
-	addNativeToolBindings(bindings, n.windowManagerToolBindings(availability.windowManager))
+	n.addDesktopBindings(bindings, &availability)
 	addNativeToolBindings(bindings, n.mcpListToolBindings())
 	addNativeToolBindings(bindings, n.mcpAuthToolBindings(availability.mcpStatus, availability.mcpAuth))
 	return bindings
@@ -102,4 +99,12 @@ func (n *daemonNativeTools) mcpListToolBindings() map[toolspkg.ToolID]nativeTool
 		),
 	}
 	return bindings
+}
+
+func (n *daemonNativeTools) addDesktopBindings(bindings map[toolspkg.ToolID]nativeToolBinding,
+	availability *nativeToolAvailabilitySet) {
+	addNativeToolBindings(bindings, n.terminalToolBindings(availability.terminal))
+	addNativeToolBindings(bindings, n.nativeAppBindings())
+	addNativeToolBindings(bindings, n.browserToolBindings())
+	addNativeToolBindings(bindings, n.windowManagerToolBindings(availability.windowManager))
 }

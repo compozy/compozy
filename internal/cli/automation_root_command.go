@@ -12,5 +12,6 @@ func newAutomationCommand(deps commandDeps) *cobra.Command {
 	cmd.AddCommand(newAutomationTriggersCommand(deps))
 	cmd.AddCommand(newAutomationSuggestionsCommand(deps))
 	cmd.AddCommand(newAutomationRunsCommand(deps))
+	cmd.AddCommand(newDiscardedRunCommand(deps))
 	return cmd
 }

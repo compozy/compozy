@@ -1,4 +1,4 @@
 {
     "title": "Gatilhos",
-    "pages": ["index", "create", "delete", "get", "history", "update"]
+    "pages": ["index", "create", "delete", "get", "history", "templates", "update", "discarded"]
 }

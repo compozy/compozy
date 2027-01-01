@@ -58,6 +58,7 @@ CREATE TABLE automation_jobs (
 		author_level TEXT NOT NULL DEFAULT '' CHECK (author_level IN ('', 'deny-all', 'approve-reads', 'approve-edits', 'auto', 'approve-all')),
 		author_words_json TEXT NOT NULL DEFAULT '' CHECK (author_words_json = '' OR json_valid(author_words_json)),
 		author_instance_id TEXT NOT NULL DEFAULT '',
+        precheck_json TEXT NOT NULL DEFAULT 'null' CHECK (json_valid(precheck_json)),
 		CHECK (delivery_mode <> 'act' OR (
 			authored_by <> '' AND author_words_json <> '' AND (authored_by <> 'agent' OR author_level <> '')
 		)),
@@ -78,6 +79,7 @@ CREATE TABLE automation_suggestions (
 		created_at   TEXT NOT NULL,
 		resolved_at  TEXT,
 		evidence_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(evidence_json) AND json_type(evidence_json) = 'array'),
+		person_only INTEGER NOT NULL DEFAULT 0 CHECK (person_only IN (0, 1)),
 		CHECK (
 			(status = 'pending' AND resolved_at IS NULL) OR
 			(status IN ('accepted', 'dismissed') AND resolved_at IS NOT NULL)
@@ -171,6 +173,9 @@ CREATE TABLE automation_triggers (
 		prompt        TEXT NOT NULL,
 		event         TEXT NOT NULL,
 		filter        TEXT,
+        filter_rules_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(filter_rules_json)),
+        template_id TEXT NOT NULL DEFAULT '',
+        template_config_json TEXT NOT NULL DEFAULT '',
 		enabled       BOOLEAN NOT NULL DEFAULT 1,
 		retry         TEXT NOT NULL,
 		fire_limit    TEXT NOT NULL,
@@ -359,3 +364,55 @@ END;
 CREATE INDEX idx_automation_runs_job_latest ON automation_runs(job_id, started_at DESC, id DESC) WHERE job_id IS NOT NULL;
 
 CREATE INDEX idx_automation_runs_trigger_latest ON automation_runs(trigger_id, started_at DESC, id DESC) WHERE trigger_id IS NOT NULL;
+
+CREATE TABLE automation_prechecks (
+    owner_kind TEXT NOT NULL CHECK (owner_kind IN ('job','trigger')),
+    owner_id TEXT NOT NULL,
+    change_key TEXT NOT NULL DEFAULT '',
+    ref_digest TEXT NOT NULL,
+    generation INTEGER NOT NULL DEFAULT 0,
+    state TEXT NOT NULL DEFAULT '',
+    pending_state TEXT NOT NULL DEFAULT '',
+    pending_items_json TEXT NOT NULL DEFAULT '',
+    pending_run_id TEXT NOT NULL DEFAULT '',
+    pending_receipt TEXT NOT NULL DEFAULT '',
+    last_checked_at TEXT NOT NULL DEFAULT '',
+    last_changed_at TEXT NOT NULL DEFAULT '',
+    failure_streak INTEGER NOT NULL DEFAULT 0,
+    last_error_code TEXT NOT NULL DEFAULT '',
+    next_check_at TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (owner_kind, owner_id)
+);
+CREATE INDEX automation_precheck_run ON automation_prechecks(pending_run_id) WHERE pending_run_id <> '';
+
+CREATE TABLE automation_change_effects (
+    job_id TEXT NOT NULL,
+    change_key TEXT NOT NULL,
+    effect_digest TEXT NOT NULL,
+    run_id TEXT NOT NULL,
+    tool_id TEXT NOT NULL,
+    target TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('sent','confirmed')),
+    result_json TEXT NOT NULL DEFAULT '',
+    at TEXT NOT NULL,
+    PRIMARY KEY (job_id, change_key, effect_digest)
+);
+
+CREATE TABLE automation_discarded_events (
+    id TEXT PRIMARY KEY,
+    trigger_id TEXT NOT NULL DEFAULT '',
+    job_id TEXT NOT NULL DEFAULT '',
+    delivery_id TEXT NOT NULL,
+    rule_index INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    content_digest TEXT NOT NULL,
+    routing_json TEXT NOT NULL,
+    payload BLOB NOT NULL,
+    replay_run_id TEXT NOT NULL DEFAULT '',
+    at TEXT NOT NULL,
+    CHECK ((job_id = '') <> (trigger_id = '')),
+    UNIQUE (job_id, trigger_id, delivery_id)
+);
+CREATE INDEX automation_discarded_owner ON automation_discarded_events(job_id, trigger_id, at DESC, id DESC);
+CREATE INDEX automation_discarded_expiry ON automation_discarded_events(at);

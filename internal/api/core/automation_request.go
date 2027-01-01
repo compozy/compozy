@@ -1,7 +1,6 @@
 package core
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -170,17 +169,5 @@ func parseWebhookTimestampHeader(raw string) (time.Time, error) {
 }
 
 func decodeWebhookPayloadData(payload []byte) map[string]any {
-	trimmed := strings.TrimSpace(string(payload))
-	if trimmed == "" {
-		return nil
-	}
-
-	var data map[string]any
-	if err := json.Unmarshal(payload, &data); err != nil {
-		return nil
-	}
-	if len(data) == 0 {
-		return nil
-	}
-	return data
+	return automationpkg.DecodeWebhookPayloadData(payload)
 }
