@@ -82,6 +82,7 @@ func newUpdateCommand(deps commandDeps) *cobra.Command {
 		},
 	}
 	configureMachineProfileFlag(cmd, false)
+	addIdleFlags(cmd, &options.whenIdle, &options.wait)
 	cmd.Flags().BoolVar(&options.checkOnly, "check", false, "Check without applying updates")
 	cmd.Flags().BoolVar(&options.cancel, "cancel", false, "Cancel a dormant update operation")
 	cmd.Flags().
@@ -127,6 +128,9 @@ func runUpdateCommand(cmd *cobra.Command, deps commandDeps, options updateComman
 		return writeCommandOutput(cmd, updateBundle(record, nil))
 	}
 
+	if options.whenIdle {
+		return scheduleUpdate(cmd, deps, homePaths, targets, options.wait)
+	}
 	var drainControl drainClient
 	if options.ifIdle || options.drain {
 		drainControl, err = localUpdateDrainClient(deps, homePaths)

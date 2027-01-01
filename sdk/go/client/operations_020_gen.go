@@ -10,6 +10,10 @@ import (
 	"strings"
 )
 
+func (f *GetProfileSelectionsFrame) setResponseStatus(status int) {
+	f.StatusCode = status
+}
+
 // AsVariant1 decodes this payload as Variant1.
 func (f GetProfileSelectionsFrame) AsVariant1() (*[]ProfileSelection, error) {
 	var out []ProfileSelection
@@ -165,6 +169,16 @@ func (c *Client) GetResource(ctx context.Context, params GetResourceParams) (*Re
 	return &out, nil
 }
 
+// GetRestartImpact Show what a daemon restart affects
+func (c *Client) GetRestartImpact(ctx context.Context) (*RestartImpact, error) {
+	path := "/api/daemon/restart-impact"
+	var out RestartImpact
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetRoleParams carries the path, query, and header parameters.
 type GetRoleParams struct {
 	Role      string  `url:"role"`
@@ -193,6 +207,22 @@ func (c *Client) GetRole(ctx context.Context, params GetRoleParams) (*RoleStatus
 func (c *Client) GetRuntimeIdentity(ctx context.Context) (*RuntimeIdentityPayload, error) {
 	path := "/api/status/identity"
 	var out RuntimeIdentityPayload
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetScheduledRestartParams carries the path, query, and header parameters.
+type GetScheduledRestartParams struct {
+	ID string `url:"id"`
+}
+
+// GetScheduledRestart Get one restart schedule
+func (c *Client) GetScheduledRestart(ctx context.Context, params GetScheduledRestartParams) (*ScheduledRestartResponse, error) {
+	path := "/api/daemon/scheduled-restarts/{id}"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	var out ScheduledRestartResponse
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
@@ -399,42 +429,6 @@ type GetSessionChangesParams struct {
 	SessionID   string  `url:"session_id"`
 	Scope       *string `url:"scope"`
 	Base        *string `url:"base"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
-}
-
-// GetSessionChanges Read session changes
-func (c *Client) GetSessionChanges(ctx context.Context, params GetSessionChangesParams) (*SessionChangesResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/changes"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Scope != nil {
-		query.Set("scope", *params.Scope)
-	}
-	if params.Base != nil {
-		query.Set("base", *params.Base)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionChangesResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetSessionCommandsParams carries the path, query, and header parameters.
-type GetSessionCommandsParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
 	Profile     *string `url:"profile"`
 	AllProfiles *bool   `url:"all_profiles"`
 }

@@ -1654,6 +1654,21 @@
     "single_result_reason": "content"
   },
   {
+    "tool_id": "compozy__daemon_restart_impact",
+    "native_name": "daemon_restart_impact",
+    "toolsets": [
+      "compozy__observe"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "cd1a463c46d6264134447db17a8c3c7abe5b9a2488c6d759fea66da1f96b133e",
+    "output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+    "result_contract": "single",
+    "single_result_reason": "content"
+  },
+  {
     "tool_id": "compozy__desktop_clients",
     "native_name": "desktop_clients",
     "toolsets": [

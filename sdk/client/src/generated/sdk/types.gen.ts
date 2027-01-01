@@ -11039,12 +11039,53 @@ export type RestartActionStatus = {
   updated_at: string;
 };
 
+export type RestartHidden = {
+  items: number;
+};
+
+export type RestartImpact = {
+  counts: RestartImpactCounts;
+  hidden: RestartHidden;
+  items: Array<RestartImpactItem>;
+  truncated: boolean;
+  waits_for: Array<RestartWait>;
+};
+
+export type RestartImpactCounts = {
+  comes_back: number;
+  continues: number;
+  ends: number;
+  reopens: number;
+};
+
+export type RestartImpactItem = {
+  effect: "continues" | "reopens" | "comes_back" | "ends";
+  id: string;
+  kind: string;
+  label: string;
+  session_id?: string;
+};
+
 export type RestartProgress = {
   completed: number;
   phase: "migrating";
   stage: string;
   total: number;
   updated_at: string;
+};
+
+export type RestartWait = {
+  label: string;
+  reason:
+    | "running_turn"
+    | "running_subagent"
+    | "loop_claim"
+    | "queued_input"
+    | "automation_run"
+    | "continuation"
+    | "terminal_typing"
+    | "drain_active";
+  session_id?: string;
 };
 
 export type ResultViewContract = {
@@ -11405,6 +11446,11 @@ export type SaveScreenshotResult = {
   url?: string;
 };
 
+export type ScheduleRestartRequest = {
+  action: "restart" | "update";
+  targets?: Array<"runtime" | "app">;
+};
+
 export type ScheduleSpec = {
   catch_up_policy?: "skip_missed" | "coalesce" | "replay" | "run_once_on_catchup";
   expr?: string;
@@ -11413,6 +11459,28 @@ export type ScheduleSpec = {
   mode: "cron" | "every" | "at";
   time?: string;
   timezone?: string;
+};
+
+export type ScheduledRestart = {
+  action: "restart" | "update";
+  ask_at: string;
+  failure?: string;
+  id: string;
+  operation_id?: string;
+  requested_at: string;
+  revision: number;
+  state: "waiting" | "asking" | "applying" | "applied" | "failed" | "canceled" | "superseded";
+  targets?: Array<"runtime" | "app">;
+  waits_for: Array<RestartWait>;
+};
+
+export type ScheduledRestartAnswer = {
+  answer: "restart_now" | "keep_waiting" | "cancel";
+  revision: number;
+};
+
+export type ScheduledRestartResponse = {
+  scheduled_restart: ScheduledRestart | null;
 };
 
 export type SchedulerCountersPayload = {
@@ -32126,6 +32194,252 @@ export type CaptureDaemonProfileResponses = {
 
 export type CaptureDaemonProfileResponse =
   CaptureDaemonProfileResponses[keyof CaptureDaemonProfileResponses];
+
+export type GetRestartImpactData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/daemon/restart-impact";
+};
+
+export type GetRestartImpactErrors = {
+  /**
+   * Invalid request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * No scheduled restart
+   */
+  404: ErrorPayload;
+  /**
+   * Schedule changed or already open
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Restart service unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetRestartImpactError = GetRestartImpactErrors[keyof GetRestartImpactErrors];
+
+export type GetRestartImpactResponses = {
+  /**
+   * OK
+   */
+  200: RestartImpact;
+};
+
+export type GetRestartImpactResponse = GetRestartImpactResponses[keyof GetRestartImpactResponses];
+
+export type GetOpenScheduledRestartData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/daemon/scheduled-restarts";
+};
+
+export type GetOpenScheduledRestartErrors = {
+  /**
+   * Invalid request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * No scheduled restart
+   */
+  404: ErrorPayload;
+  /**
+   * Schedule changed or already open
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Restart service unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetOpenScheduledRestartError =
+  GetOpenScheduledRestartErrors[keyof GetOpenScheduledRestartErrors];
+
+export type GetOpenScheduledRestartResponses = {
+  /**
+   * OK
+   */
+  200: ScheduledRestartResponse;
+};
+
+export type GetOpenScheduledRestartResponse =
+  GetOpenScheduledRestartResponses[keyof GetOpenScheduledRestartResponses];
+
+export type ScheduleRestartData = {
+  /**
+   * JSON request body
+   */
+  body: ScheduleRestartRequest;
+  path?: never;
+  query?: never;
+  url: "/api/daemon/scheduled-restarts";
+};
+
+export type ScheduleRestartErrors = {
+  /**
+   * Invalid request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * No scheduled restart
+   */
+  404: ErrorPayload;
+  /**
+   * Schedule changed or already open
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Restart service unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ScheduleRestartError = ScheduleRestartErrors[keyof ScheduleRestartErrors];
+
+export type ScheduleRestartResponses = {
+  /**
+   * Scheduled
+   */
+  202: ScheduledRestartResponse;
+};
+
+export type ScheduleRestartResponse = ScheduleRestartResponses[keyof ScheduleRestartResponses];
+
+export type GetScheduledRestartData = {
+  body?: never;
+  path: {
+    /**
+     * Scheduled restart ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/daemon/scheduled-restarts/{id}";
+};
+
+export type GetScheduledRestartErrors = {
+  /**
+   * Invalid request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * No scheduled restart
+   */
+  404: ErrorPayload;
+  /**
+   * Schedule changed or already open
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Restart service unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetScheduledRestartError = GetScheduledRestartErrors[keyof GetScheduledRestartErrors];
+
+export type GetScheduledRestartResponses = {
+  /**
+   * OK
+   */
+  200: ScheduledRestartResponse;
+};
+
+export type GetScheduledRestartResponse =
+  GetScheduledRestartResponses[keyof GetScheduledRestartResponses];
+
+export type AnswerScheduledRestartData = {
+  /**
+   * JSON request body
+   */
+  body: ScheduledRestartAnswer;
+  path: {
+    /**
+     * Scheduled restart ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/daemon/scheduled-restarts/{id}/answer";
+};
+
+export type AnswerScheduledRestartErrors = {
+  /**
+   * Invalid request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * No scheduled restart
+   */
+  404: ErrorPayload;
+  /**
+   * Schedule changed or already open
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Restart service unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type AnswerScheduledRestartError =
+  AnswerScheduledRestartErrors[keyof AnswerScheduledRestartErrors];
+
+export type AnswerScheduledRestartResponses = {
+  /**
+   * OK
+   */
+  200: ScheduledRestartResponse;
+};
+
+export type AnswerScheduledRestartResponse =
+  AnswerScheduledRestartResponses[keyof AnswerScheduledRestartResponses];
 
 export type GetDoctorData = {
   body?: never;

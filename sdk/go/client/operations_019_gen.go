@@ -276,6 +276,16 @@ func (c *Client) GetOpenAPIDocument(ctx context.Context, params GetOpenAPIDocume
 	return &out, nil
 }
 
+// GetOpenScheduledRestart Get the open restart schedule
+func (c *Client) GetOpenScheduledRestart(ctx context.Context) (*ScheduledRestartResponse, error) {
+	path := "/api/daemon/scheduled-restarts"
+	var out ScheduledRestartResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetPeerComputerMoveParams carries the path, query, and header parameters.
 type GetPeerComputerMoveParams struct {
 	MoveID string `url:"move_id"`
@@ -435,8 +445,4 @@ func (f *GetProfileSelectionsFrame) UnmarshalJSON(data []byte) error {
 // MarshalJSON returns the original event payload.
 func (f GetProfileSelectionsFrame) MarshalJSON() ([]byte, error) {
 	return json.Marshal(f.Raw)
-}
-
-func (f *GetProfileSelectionsFrame) setResponseStatus(status int) {
-	f.StatusCode = status
 }

@@ -40240,6 +40240,105 @@
         ],
         "type": "object"
       },
+      "RestartHidden": {
+        "properties": {
+          "items": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "RestartImpact": {
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/RestartImpactCounts"
+          },
+          "hidden": {
+            "$ref": "#/components/schemas/RestartHidden"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RestartImpactItem"
+            },
+            "type": "array"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "waits_for": {
+            "items": {
+              "$ref": "#/components/schemas/RestartWait"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "counts",
+          "hidden",
+          "items",
+          "truncated",
+          "waits_for"
+        ],
+        "type": "object"
+      },
+      "RestartImpactCounts": {
+        "properties": {
+          "comes_back": {
+            "type": "integer"
+          },
+          "continues": {
+            "type": "integer"
+          },
+          "ends": {
+            "type": "integer"
+          },
+          "reopens": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "comes_back",
+          "continues",
+          "ends",
+          "reopens"
+        ],
+        "type": "object"
+      },
+      "RestartImpactItem": {
+        "properties": {
+          "effect": {
+            "enum": [
+              "continues",
+              "reopens",
+              "comes_back",
+              "ends"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "effect",
+          "id",
+          "kind",
+          "label"
+        ],
+        "type": "object"
+      },
       "RestartProgress": {
         "properties": {
           "completed": {
@@ -40270,6 +40369,34 @@
           "stage",
           "total",
           "updated_at"
+        ],
+        "type": "object"
+      },
+      "RestartWait": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "running_turn",
+              "running_subagent",
+              "loop_claim",
+              "queued_input",
+              "automation_run",
+              "continuation",
+              "terminal_typing",
+              "drain_active"
+            ],
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "reason"
         ],
         "type": "object"
       },
@@ -41559,6 +41686,31 @@
         ],
         "type": "object"
       },
+      "ScheduleRestartRequest": {
+        "properties": {
+          "action": {
+            "enum": [
+              "restart",
+              "update"
+            ],
+            "type": "string"
+          },
+          "targets": {
+            "items": {
+              "enum": [
+                "runtime",
+                "app"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
       "ScheduleSpec": {
         "properties": {
           "catch_up_policy": {
@@ -41596,6 +41748,118 @@
         },
         "required": [
           "mode"
+        ],
+        "type": "object"
+      },
+      "ScheduledRestart": {
+        "properties": {
+          "action": {
+            "enum": [
+              "restart",
+              "update"
+            ],
+            "type": "string"
+          },
+          "ask_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "failure": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "operation_id": {
+            "type": "string"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "waiting",
+              "asking",
+              "applying",
+              "applied",
+              "failed",
+              "canceled",
+              "superseded"
+            ],
+            "type": "string"
+          },
+          "targets": {
+            "items": {
+              "enum": [
+                "runtime",
+                "app"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "waits_for": {
+            "items": {
+              "$ref": "#/components/schemas/RestartWait"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "action",
+          "ask_at",
+          "id",
+          "requested_at",
+          "revision",
+          "state",
+          "waits_for"
+        ],
+        "type": "object"
+      },
+      "ScheduledRestartAnswer": {
+        "properties": {
+          "answer": {
+            "enum": [
+              "restart_now",
+              "keep_waiting",
+              "cancel"
+            ],
+            "type": "string"
+          },
+          "revision": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "answer",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "ScheduledRestartResponse": {
+        "properties": {
+          "scheduled_restart": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScheduledRestart"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          }
+        },
+        "required": [
+          "scheduled_restart"
         ],
         "type": "object"
       },
@@ -95586,6 +95850,478 @@
           "uds"
         ],
         "x-stability": "experimental"
+      }
+    },
+    "/api/daemon/restart-impact": {
+      "get": {
+        "operationId": "getRestartImpact",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestartImpact"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "No scheduled restart"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Schedule changed or already open"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Restart service unavailable"
+          }
+        },
+        "summary": "Show what a daemon restart affects",
+        "tags": [
+          "settings"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/daemon/scheduled-restarts": {
+      "get": {
+        "operationId": "getOpenScheduledRestart",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduledRestartResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "No scheduled restart"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Schedule changed or already open"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Restart service unavailable"
+          }
+        },
+        "summary": "Get the open restart schedule",
+        "tags": [
+          "settings"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      },
+      "post": {
+        "operationId": "scheduleRestart",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleRestartRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduledRestartResponse"
+                }
+              }
+            },
+            "description": "Scheduled"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "No scheduled restart"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Schedule changed or already open"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Restart service unavailable"
+          }
+        },
+        "summary": "Schedule a restart or update when idle",
+        "tags": [
+          "settings"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/daemon/scheduled-restarts/{id}": {
+      "get": {
+        "operationId": "getScheduledRestart",
+        "parameters": [
+          {
+            "description": "Scheduled restart ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduledRestartResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "No scheduled restart"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Schedule changed or already open"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Restart service unavailable"
+          }
+        },
+        "summary": "Get one restart schedule",
+        "tags": [
+          "settings"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/daemon/scheduled-restarts/{id}/answer": {
+      "post": {
+        "operationId": "answerScheduledRestart",
+        "parameters": [
+          {
+            "description": "Scheduled restart ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduledRestartAnswer"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduledRestartResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "No scheduled restart"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Schedule changed or already open"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Restart service unavailable"
+          }
+        },
+        "summary": "Answer a scheduled restart",
+        "tags": [
+          "settings"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
       }
     },
     "/api/doctor": {

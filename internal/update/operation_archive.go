@@ -159,5 +159,9 @@ func (s *OperationStore) correlatedUnlocked(current *Operation, id string) (*Ope
 	if current != nil && current.CorrelationID == id {
 		return cloneOperation(current), nil
 	}
-	return scanArchivedOperations(s.historyPath, true, func(record *Operation) bool { return record.CorrelationID == id })
+	return scanArchivedOperations(
+		s.historyPath,
+		true,
+		func(record *Operation) bool { return record.CorrelationID == id },
+	)
 }
