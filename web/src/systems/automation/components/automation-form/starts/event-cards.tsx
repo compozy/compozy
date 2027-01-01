@@ -48,7 +48,7 @@ export function EventCards({ form, className }: { form: AutomationFormModel; cla
             data-testid="automation-hook-name"
             id="automation-hook-name"
             onChange={event => form.onHookName(event.target.value)}
-            placeholder="transform"
+            placeholder={m.automation_hook_name_example({}, { locale })}
             value={selection.hookName}
           />
           <FieldDescription>
@@ -69,7 +69,7 @@ export function EventCards({ form, className }: { form: AutomationFormModel; cla
               data-testid="automation-ext-name"
               id="automation-ext-name"
               onChange={event => form.onExtension(event.target.value, selection.extEvent)}
-              placeholder="release"
+              placeholder={m.automation_extension_example({}, { locale })}
               value={selection.extExt}
             />
           </Field>
@@ -82,7 +82,7 @@ export function EventCards({ form, className }: { form: AutomationFormModel; cla
               data-testid="automation-ext-event"
               id="automation-ext-event"
               onChange={event => form.onExtension(selection.extExt, event.target.value)}
-              placeholder="deploy-started"
+              placeholder={m.automation_extension_event_example({}, { locale })}
               value={selection.extEvent}
             />
           </Field>

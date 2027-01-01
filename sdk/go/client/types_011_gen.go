@@ -2,10 +2,75 @@
 
 package client
 
-import (
-	"encoding/json"
-	"time"
-)
+import "time"
+
+// DaemonStatusPayload is a daemon API value.
+type DaemonStatusPayload struct {
+	KeepAwakeActive *bool                   `json:"keep_awake_active,omitempty"`
+	Status          string                  `json:"status"`
+	PID             int                     `json:"pid"`
+	StartedAt       time.Time               `json:"started_at"`
+	Socket          string                  `json:"socket"`
+	HTTPHost        string                  `json:"http_host"`
+	HTTPPort        int                     `json:"http_port"`
+	UserHomeDir     string                  `json:"user_home_dir"`
+	OS              string                  `json:"os,omitempty"`
+	ActiveSessions  int                     `json:"active_sessions"`
+	TotalSessions   int                     `json:"total_sessions"`
+	Version         string                  `json:"version,omitempty"`
+	MinAppVersion   string                  `json:"min_app_version"`
+	SchemaStreams   []SchemaStreamStatus    `json:"schema_streams"`
+	Readiness       *DaemonReadinessPayload `json:"readiness,omitzero"`
+	RuntimeRestart  *RuntimeRestartPayload  `json:"runtime_restart,omitzero"`
+}
+
+// Day is a daemon API value.
+type Day struct {
+	Date     string `json:"date"`
+	Finished int64  `json:"finished"`
+	Failed   int64  `json:"failed"`
+	Canceled int64  `json:"canceled"`
+	Replaced int64  `json:"replaced"`
+}
+
+// DecideRequest is a daemon API value.
+type DecideRequest struct {
+	Protocol        string              `json:"protocol"`
+	ControllerID    string              `json:"controller_computer_id"`
+	Decision        string              `json:"decision"`
+	PreparedReceipt MovePreparedReceipt `json:"prepared_receipt,omitzero"`
+	ErrorCode       string              `json:"error_code,omitempty"`
+	ErrorMessage    string              `json:"error_message,omitempty"`
+}
+
+// DecisionDelivery is a daemon API value.
+type DecisionDelivery struct {
+	Protocol     string `json:"protocol"`
+	ControllerID string `json:"controller_computer_id"`
+	Token        string `json:"token"`
+}
+
+// DecisionResponse is a daemon API value.
+type DecisionResponse struct {
+	Decision string `json:"decision"`
+	KID      string `json:"kid"`
+	Token    string `json:"token"`
+}
+
+// DeleteAgentResponse is a daemon API value.
+type DeleteAgentResponse struct {
+	Name             string      `json:"name"`
+	Origin           AgentOrigin `json:"origin"`
+	UnshadowedOrigin AgentOrigin `json:"unshadowed_origin,omitempty"`
+}
+
+// DeleteLoopInputDefaultResponse is a daemon API value.
+type DeleteLoopInputDefaultResponse struct {
+	LoopName string                 `json:"loop_name"`
+	Key      string                 `json:"key"`
+	Scope    LoopInputDefaultsScope `json:"scope"`
+	Deleted  bool                   `json:"deleted"`
+}
 
 // DeleteProfilePlan is a daemon API value.
 type DeleteProfilePlan struct {
@@ -376,73 +441,4 @@ type DuplicateAgentOverrides struct {
 	CategoryPath      []string                            `json:"category_path,omitempty"`
 	Skills            *CreateAgentSkillsConfig            `json:"skills,omitzero"`
 	Prompt            string                              `json:"prompt,omitempty"`
-}
-
-// DuplicateAgentRequest is a daemon API value.
-type DuplicateAgentRequest struct {
-	Kind      string                   `json:"kind,omitempty"`
-	Name      string                   `json:"name"`
-	Scope     AgentCreateScope         `json:"scope,omitempty"`
-	Workspace string                   `json:"workspace,omitempty"`
-	Overrides *DuplicateAgentOverrides `json:"overrides,omitzero"`
-}
-
-// Edge is a daemon API value.
-type Edge struct {
-	From NodeID `json:"from"`
-	To   NodeID `json:"to"`
-}
-
-// EditableField is a daemon API value.
-type EditableField struct {
-	Path  string `json:"path"`
-	Label string `json:"label"`
-	Kind  string `json:"kind"`
-}
-
-// Effect is a daemon API value.
-type Effect struct {
-	ID        string           `json:"id"`
-	Toast     *ToastEffect     `json:"toast,omitempty"`
-	Copy      *CopyEffect      `json:"copy,omitempty"`
-	OpenURL   *OpenURLEffect   `json:"open_url,omitempty"`
-	OpenApp   *OpenAppEffect   `json:"open_app,omitempty"`
-	PickFiles *PickFilesEffect `json:"pick_files,omitempty"`
-}
-
-// EffectResult is a daemon API value.
-type EffectResult struct {
-	EffectID string          `json:"effect_id"`
-	Payload  json.RawMessage `json:"payload,omitempty"`
-}
-
-// EffectSpec is a daemon API value.
-type EffectSpec struct {
-	Emit *EmitSpec      `json:"emit,omitzero"`
-	Tool string         `json:"tool,omitempty"`
-	With map[string]any `json:"with,omitempty"`
-}
-
-// Effort is a daemon API value.
-type Effort string
-
-// Element is a daemon API value.
-type Element struct {
-	ElementID string `json:"element_id"`
-	Role      string `json:"role"`
-	Label     string `json:"label,omitempty"`
-	Value     string `json:"value,omitempty"`
-}
-
-// EmitSpec is a daemon API value.
-type EmitSpec struct {
-	Kind    string         `json:"kind"`
-	Payload map[string]any `json:"payload,omitempty"`
-}
-
-// EmptyState is a daemon API value.
-type EmptyState struct {
-	Title string `json:"title"`
-	Hint  string `json:"hint,omitempty"`
-	Icon  string `json:"icon,omitempty"`
 }

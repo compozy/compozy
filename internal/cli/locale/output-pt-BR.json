@@ -2869,6 +2869,7 @@
     "resolving": "em resolução",
     "memory arguments cannot be blank": "os argumentos da memória não podem ficar em branco",
     "--expected-digest is required; inspect memory before writing": "informe --expected-digest. Consulte a memória antes de gravar",
+    "Invalid memory change ID.": "O ID da alteração da memória é inválido.",
     "invalid memory entry digest": "digest da nota de memória inválido",
     "(learned from session %s, turn %s)": "(origem na sessão %s, turno %s)",
     "Saved agent memory.": "Memória do agente salva.",

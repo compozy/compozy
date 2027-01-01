@@ -410,6 +410,7 @@ repeat_limit = 4
 monthly_usd_limit = 0
 monthly_token_limit = 0
 routine_suggestions = true
+memory_tidy = true
 
 [agents.always_on.swarm]
 enabled = true
@@ -2757,7 +2758,7 @@ O diretório de execução não fornece configurações de workspace nem de perf
 
 ## Verificações proativas
 
-A seção `[agents.always_on]` limita o ciclo de vida da instância e a execução da triagem. Alterações em `rotation_threshold`, `check_in_max_tool_calls`, `check_in_max_write_calls`, `check_in_audit_retention`, `hold_timeout`, `monthly_token_limit`, `monthly_usd_limit`, `routine_suggestions`, `delivery_check` e `repeat_limit` entram em vigor imediatamente. As outras opções entram em vigor após reiniciar o daemon.
+A seção `[agents.always_on]` limita o ciclo de vida da instância e a execução da triagem. Alterações em `rotation_threshold`, `check_in_max_tool_calls`, `check_in_max_write_calls`, `check_in_audit_retention`, `hold_timeout`, `monthly_token_limit`, `monthly_usd_limit`, `routine_suggestions`, `memory_tidy`, `delivery_check` e `repeat_limit` entram em vigor imediatamente. As outras opções entram em vigor após reiniciar o daemon.
 
 A v0.5.1 mudou o nome desta seção. Quando um `config.toml` ainda contém a tabela antiga, o CompozyOS move os valores para `[agents.always_on]` e mantém a original como comentário inativo. A CLI e as ferramentas nativas recusam os caminhos de configuração antigos, e o erro indica o substituto em `agents.always_on`. Consulte [o guia de migração](/docs/migration#always-on-vocabulary). As mensagens de validação identificam `agents.always_on.*`.
 
@@ -2768,6 +2769,7 @@ A v0.5.1 mudou o nome desta seção. Quando um `config.toml` ainda contém a tab
 | `unattended_turn_limit`    | `300`       | Não negativo. `0` desativa                                                                                                  |
 | `monthly_token_limit`      | `0`         | Inteiro não negativo. Todos os agentes do perfil compartilham esse limite de tokens. Zero desativa o limite.                |
 | `monthly_usd_limit`        | `0`         | Valor finito e não negativo em USD para todos os agentes do perfil. Zero desativa o limite.                                 |
+| `memory_tidy`              | `true`      | Permite que o modelo em segundo plano sugira notas semelhantes. O daemon sempre junta notas iguais.                         |
 | `routine_suggestions`      | `true`      | Sugere agendamentos para pedidos repetidos. O operador decide se cria cada agendamento.                                     |
 | `delivery_check`           | `true`      | Verifica se o turno principal entregou o resultado solicitado.                                                              |
 | `repeat_limit`             | `4`         | Recusa esta chamada consecutiva idêntica se os resultados anteriores forem iguais. Use de 2 a 20 ou `0` para desativar.     |

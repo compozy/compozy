@@ -18522,6 +18522,7 @@ func TestAgentMemoryNativeTools(t *testing.T) {
 		}{
 			{toolspkg.ToolIDAgentMemoryAdd, `{"text":"remember previews"}`},
 			{toolspkg.ToolIDAgentMemoryReplace, `{"match":"previews","text":"deployments"}`},
+			{toolspkg.ToolIDAgentMemoryChanges, `{}`},
 			{toolspkg.ToolIDAgentMemorySearch, `{"query":"deployments"}`},
 			{toolspkg.ToolIDAgentMemorySearch, `{"document":"current"}`},
 			{toolspkg.ToolIDAgentMemoryRemove, `{"match":"deployments"}`},

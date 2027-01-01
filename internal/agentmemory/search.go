@@ -188,7 +188,7 @@ func (s *Store) replace(key Key, match, text string, guardRules bool) (Document,
 			}
 		}
 		return join(all), nil
-	}, true, guardRules)
+	}, true, guardRules, "")
 }
 
 // Remove deletes every matching line.
@@ -211,7 +211,7 @@ func (s *Store) remove(key Key, match string, guardRules bool) (Document, int, e
 			kept = append(kept, line)
 		}
 		return join(kept), nil
-	}, true, guardRules)
+	}, true, guardRules, "")
 	if err != nil {
 		return Document{}, 0, err
 	}
@@ -226,7 +226,7 @@ type AgentWriter struct{ store *Store }
 func (s *Store) AsAgent() AgentWriter { return AgentWriter{store: s} }
 
 func (w AgentWriter) Add(key Key, now time.Time, scope, text, until string) (Document, error) {
-	return w.store.Add(key, now, scope, text, until)
+	return w.store.add(key, now, scope, text, until, true)
 }
 
 func (w AgentWriter) Replace(key Key, match, text string) (Document, error) {

@@ -125,6 +125,7 @@ func expectedNativeEntries() map[string]toolmeta.Entry {
 		"compozy__agent_memory_add":                  expectedNativeEntry("Saving", " ", false, "🤖", "auto"),
 		"compozy__agent_memory_remove":               expectedNativeEntry("Removing", " ", false, "🤖", "auto"),
 		"compozy__agent_memory_replace":              expectedNativeEntry("Updating", " ", false, "🤖", "auto"),
+		"compozy__agent_memory_changes":              expectedNativeEntry("Reading", " ", false, "🤖", "auto"),
 		"compozy__agent_memory_search":               expectedNativeEntry("Searching", " ", false, "🤖", "auto"),
 		"compozy__agent_skill_propose":               expectedNativeEntry("Proposing", " ", false, "🧰", "auto"),
 		"compozy__agent_skill_reviews":               expectedNativeEntry("Reading", " ", false, "🧰", "auto"),

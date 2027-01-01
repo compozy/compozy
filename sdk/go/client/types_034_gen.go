@@ -4,6 +4,74 @@ package client
 
 import "time"
 
+// SessionSearchTargetResult is a daemon API value.
+type SessionSearchTargetResult struct {
+	Session    SessionPayload           `json:"session"`
+	Match      SessionSearchTargetMatch `json:"match"`
+	MatchCount int                      `json:"match_count"`
+	Score      float64                  `json:"score"`
+}
+
+// SessionSearchTerm is a daemon API value.
+type SessionSearchTerm struct {
+	Text string `json:"text"`
+}
+
+// SessionSearchTruncated is a daemon API value.
+type SessionSearchTruncated struct {
+	Sessions bool `json:"sessions"`
+	Messages bool `json:"messages"`
+	Targets  bool `json:"targets"`
+}
+
+// SessionSideCommandResult is a daemon API value.
+type SessionSideCommandResult struct {
+	SessionID            string `json:"session_id"`
+	Seed                 string `json:"seed"`
+	SourceTurnInProgress bool   `json:"source_turn_in_progress"`
+}
+
+// SessionSideItemPayload is a daemon API value.
+type SessionSideItemPayload struct {
+	OwnedSubagentCount     int                     `json:"owned_subagent_count"`
+	DeleteFamilyRevision   string                  `json:"delete_family_revision"`
+	SubagentSummary        *SubagentSummaryPayload `json:"subagent_summary,omitempty"`
+	AgentName              string                  `json:"agent_name"`
+	Badge                  string                  `json:"badge"`
+	HasFailure             bool                    `json:"has_failure"`
+	LastReplyRevision      int64                   `json:"last_reply_revision"`
+	ID                     string                  `json:"id"`
+	Name                   string                  `json:"name"`
+	State                  string                  `json:"state"`
+	Prompting              bool                    `json:"prompting"`
+	PendingPermissionCount int                     `json:"pending_permission_count"`
+	PendingClarifyCount    int                     `json:"pending_clarify_count"`
+	ArchivedAt             *time.Time              `json:"archived_at"`
+	CreatedAt              time.Time               `json:"created_at"`
+	UpdatedAt              time.Time               `json:"updated_at"`
+}
+
+// SessionSidesResponse is a daemon API value.
+type SessionSidesResponse struct {
+	Sides []SessionSideItemPayload `json:"sides"`
+}
+
+// SessionSkillInvocationPayload is a daemon API value.
+type SessionSkillInvocationPayload struct {
+	CommandID string               `json:"command_id"`
+	Token     string               `json:"token"`
+	Name      string               `json:"name"`
+	Source    SessionCommandSource `json:"source"`
+	Start     int                  `json:"start"`
+	End       int                  `json:"end"`
+}
+
+// SessionSoulRefreshRequest is a daemon API value.
+type SessionSoulRefreshRequest struct {
+	ExpectedDigest string `json:"expected_digest"`
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
+}
+
 // SessionSpec is a daemon API value.
 type SessionSpec struct {
 	Handle   string `json:"handle,omitempty"`
@@ -271,6 +339,7 @@ type SettingsAlwaysOnConfigPayload struct {
 	MonthlyTokenLimit     int64                       `json:"monthly_token_limit"`
 	DeliveryCheck         bool                        `json:"delivery_check"`
 	RoutineSuggestions    bool                        `json:"routine_suggestions"`
+	MemoryTidy            bool                        `json:"memory_tidy"`
 	AutoAcceptPerDay      int                         `json:"auto_accept_per_day"`
 	CheckInTools          string                      `json:"check_in_tools"`
 	CheckInMaxToolCalls   int                         `json:"check_in_max_tool_calls"`
@@ -297,6 +366,7 @@ type SettingsAlwaysOnPatch struct {
 	MonthlyTokenLimit     *int64                       `json:"monthly_token_limit,omitempty"`
 	DeliveryCheck         *bool                        `json:"delivery_check,omitempty"`
 	RoutineSuggestions    *bool                        `json:"routine_suggestions,omitempty"`
+	MemoryTidy            *bool                        `json:"memory_tidy,omitempty"`
 	AutoAcceptPerDay      *int                         `json:"auto_accept_per_day,omitempty"`
 	CheckInTools          *string                      `json:"check_in_tools,omitempty"`
 	CheckInMaxToolCalls   *int                         `json:"check_in_max_tool_calls,omitempty"`
@@ -367,84 +437,4 @@ type SettingsAttentionPayload struct {
 	Sound           bool     `json:"sound"`
 	System          bool     `json:"system"`
 	MutedWorkspaces []string `json:"muted_workspaces"`
-}
-
-// SettingsAttentionResponse is a daemon API value.
-type SettingsAttentionResponse struct {
-	Section         SettingsSectionName        `json:"section"`
-	Scope           SettingsLayeredScopeKind   `json:"scope"`
-	Revision        string                     `json:"revision,omitempty"`
-	WorkspaceID     string                     `json:"workspace_id,omitempty"`
-	Profile         string                     `json:"profile,omitempty"`
-	AvailableScopes []SettingsLayeredScopeKind `json:"available_scopes"`
-	Config          SettingsAttentionPayload   `json:"config"`
-}
-
-// SettingsAutomationConfigPayload is a daemon API value.
-type SettingsAutomationConfigPayload struct {
-	Enabled           bool            `json:"enabled"`
-	Timezone          string          `json:"timezone"`
-	TimezoneInherited bool            `json:"timezone_inherited,omitempty"`
-	MaxConcurrentJobs int             `json:"max_concurrent_jobs"`
-	DefaultFireLimit  FireLimitConfig `json:"default_fire_limit"`
-}
-
-// SettingsAutomationResponse is a daemon API value.
-type SettingsAutomationResponse struct {
-	Section         SettingsSectionName              `json:"section"`
-	Scope           SettingsUserScopeKind            `json:"scope"`
-	Revision        string                           `json:"revision,omitempty"`
-	AvailableScopes []SettingsUserScopeKind          `json:"available_scopes"`
-	Config          SettingsAutomationConfigPayload  `json:"config"`
-	Runtime         SettingsAutomationRuntimePayload `json:"runtime"`
-	Links           []SettingsOperationalLinkPayload `json:"links,omitempty"`
-}
-
-// SettingsAutomationRuntimePayload is a daemon API value.
-type SettingsAutomationRuntimePayload struct {
-	HostTimezone      string     `json:"host_timezone,omitempty"`
-	InheritedTimezone string     `json:"inherited_timezone,omitempty"`
-	Available         bool       `json:"available"`
-	Running           bool       `json:"running"`
-	SchedulerRunning  bool       `json:"scheduler_running"`
-	JobTotal          int        `json:"job_total"`
-	JobEnabled        int        `json:"job_enabled"`
-	TriggerTotal      int        `json:"trigger_total"`
-	TriggerEnabled    int        `json:"trigger_enabled"`
-	NextFire          *time.Time `json:"next_fire,omitempty"`
-	LastSyncedAt      *time.Time `json:"last_synced_at,omitempty"`
-}
-
-// SettingsBackgroundRolePayload is a daemon API value.
-type SettingsBackgroundRolePayload struct {
-	Enabled         bool   `json:"enabled"`
-	Provider        string `json:"provider"`
-	Model           string `json:"model"`
-	ReasoningEffort string `json:"reasoning_effort"`
-}
-
-// SettingsBrowserPayload is a daemon API value.
-type SettingsBrowserPayload struct {
-	IdleTabTimeout       *string                      `json:"idle_tab_timeout,omitempty"`
-	FinishedTabTimeout   *string                      `json:"finished_tab_timeout,omitempty"`
-	HumanControlTimeout  *string                      `json:"human_control_timeout,omitempty"`
-	DefaultRuntime       string                       `json:"default_runtime"`
-	LinkTarget           string                       `json:"link_target"`
-	TerminalOpen         bool                         `json:"terminal_open"`
-	SearchEngine         string                       `json:"search_engine"`
-	CustomSearchURL      string                       `json:"custom_search_url"`
-	DefaultViewport      string                       `json:"default_viewport"`
-	DefaultZoom          float64                      `json:"default_zoom"`
-	DefaultAppearance    string                       `json:"default_appearance"`
-	JournalRetentionDays int                          `json:"journal_retention_days"`
-	CookieImportEnabled  bool                         `json:"cookie_import_enabled"`
-	Remote               SettingsBrowserRemotePayload `json:"remote"`
-}
-
-// SettingsBrowserRemotePayload is a daemon API value.
-type SettingsBrowserRemotePayload struct {
-	Enabled    bool `json:"enabled"`
-	MaxFPS     int  `json:"max_fps"`
-	MaxQuality int  `json:"max_quality"`
-	MaxWidth   int  `json:"max_width"`
 }

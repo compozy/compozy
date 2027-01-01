@@ -33,6 +33,7 @@ func (n *daemonNativeTools) agentMemoryToolBindings() map[toolspkg.ToolID]native
 		toolspkg.ToolIDAgentMemoryAdd:     {call: n.agentMemoryCall, availability: available},
 		toolspkg.ToolIDAgentMemoryReplace: {call: n.agentMemoryCall, availability: available},
 		toolspkg.ToolIDAgentMemoryRemove:  {call: n.agentMemoryCall, availability: available},
+		toolspkg.ToolIDAgentMemoryChanges: {call: n.agentMemoryCall, availability: available},
 		toolspkg.ToolIDAgentMemorySearch:  {call: n.agentMemoryCall, availability: available},
 	}
 }
@@ -118,7 +119,7 @@ func (n *daemonNativeTools) agentMemoryCall(
 	switch req.ToolID {
 	case toolspkg.ToolIDAgentMemoryAdd:
 		var doc agentmemory.Document
-		doc, err = n.deps.AgentMemory.Add(key, time.Now(), source, input.Text, input.Until)
+		doc, err = n.deps.AgentMemory.AsAgent().Add(key, time.Now(), source, input.Text, input.Until)
 		result = map[string]any{agentMemoryDigestKey: doc.Digest, "budget": doc.Budget}
 	case toolspkg.ToolIDAgentMemoryReplace:
 		var doc agentmemory.Document
@@ -129,6 +130,10 @@ func (n *daemonNativeTools) agentMemoryCall(
 		var removed int
 		doc, removed, err = n.deps.AgentMemory.AsAgent().Remove(key, input.Match)
 		result = map[string]any{agentMemoryDigestKey: doc.Digest, "removed": removed}
+	case toolspkg.ToolIDAgentMemoryChanges:
+		var changes []agentmemory.Change
+		changes, err = n.deps.AgentMemory.AsAgent().Changes(key)
+		result = map[string]any{"changes": changes}
 	case toolspkg.ToolIDAgentMemorySearch:
 		if input.Document != "" {
 			if input.Query != "" || input.IncludeSessions {

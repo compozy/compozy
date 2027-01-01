@@ -215,3 +215,11 @@ repair needs a new app build, and the second needs a new CompozyOS release on th
 9. Disable and enable **Quiet hours**. Check that the custom range returns.
 10. Interrupt a save. Reconnect and tap **Try again**. Check that the draft remains available.
 11. Repeat the steps in Brazilian Portuguese. Check the labels and the alert text.
+
+## Agent notices on staging
+
+1. Enable agent notices on one phone. Keep the other phone on a version without that setting.
+2. Send a question and two revisions of one day card in the same session.
+3. Check that both phones show the question. Only the first phone shows the latest card.
+4. Mute the computer on that phone. Send another notice. Neither phone receives it.
+5. Read the event outcome again. Check that no alert repeats and terminal rows contain no payload.

@@ -4,6 +4,43 @@ package client
 
 import "time"
 
+// BrowserClearedProfile is a daemon API value.
+type BrowserClearedProfile struct {
+	ID           string   `json:"id"`
+	Deleted      bool     `json:"deleted"`
+	Cleared      bool     `json:"cleared"`
+	AffectedTabs *int     `json:"affected_tabs,omitempty"`
+	ClosedTabs   *int     `json:"closed_tabs,omitempty"`
+	Blockers     []string `json:"blockers,omitempty"`
+	Partial      *bool    `json:"partial,omitempty"`
+}
+
+// BrowserImportRequest is a daemon API value.
+type BrowserImportRequest struct {
+	Source          string `json:"source"`
+	SourceProfile   string `json:"source_profile"`
+	HostFilter      string `json:"host_filter,omitempty"`
+	Confirm         bool   `json:"confirm,omitempty"`
+	ImportConsentID string `json:"import_consent_id,omitempty"`
+}
+
+// BrowserImportResult is a daemon API value.
+type BrowserImportResult struct {
+	ImportConsentID string     `json:"import_consent_id,omitempty"`
+	ExpiresAt       *time.Time `json:"expires_at,omitempty"`
+	ImportedCount   *int       `json:"imported_count,omitempty"`
+	SkippedCount    *int       `json:"skipped_count,omitempty"`
+	SkippedHosts    []string   `json:"skipped_hosts,omitempty"`
+}
+
+// BrowserImportSource is a daemon API value.
+type BrowserImportSource struct {
+	ID       string                       `json:"id"`
+	Name     string                       `json:"name"`
+	Status   string                       `json:"status"`
+	Profiles []BrowserImportSourceProfile `json:"profiles"`
+}
+
 // BrowserImportSourceProfile is a daemon API value.
 type BrowserImportSourceProfile struct {
 	ID          string `json:"id"`
@@ -409,39 +446,4 @@ type CaseOutcomeRequest struct {
 	Kind           string `json:"kind"`
 	Note           string `json:"note,omitempty"`
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
-}
-
-// CasePage is a daemon API value.
-type CasePage struct {
-	Cases           []CaseSummary `json:"cases"`
-	Stage           string        `json:"stage"`
-	Total           int           `json:"total"`
-	NoWorkTotal     int           `json:"no_work_total"`
-	ChangedSince    int           `json:"changed_since"`
-	NextCursor      string        `json:"next_cursor"`
-	BackfillPending bool          `json:"backfill_pending,omitempty"`
-}
-
-// CasePeriod is a daemon API value.
-type CasePeriod struct {
-	Index             int    `json:"index"`
-	StartedAt         string `json:"started_at"`
-	EndedAt           string `json:"ended_at,omitempty"`
-	OutcomeKind       string `json:"outcome_kind,omitempty"`
-	ResolvedAt        string `json:"resolved_at,omitempty"`
-	ResolvedAttemptID string `json:"resolved_attempt_id,omitempty"`
-}
-
-// CaseRelation is a daemon API value.
-type CaseRelation struct {
-	Kind     string `json:"kind"`
-	To       string `json:"to"`
-	Evidence string `json:"evidence"`
-	Rule     string `json:"rule,omitempty"`
-}
-
-// CaseSeenAgain is a daemon API value.
-type CaseSeenAgain struct {
-	Count  int    `json:"count"`
-	LastAt string `json:"last_at"`
 }

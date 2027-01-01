@@ -419,5 +419,6 @@ const (
 	ToolIDAgentMemoryAdd     ToolID = "compozy__agent_memory_add"
 	ToolIDAgentMemoryReplace ToolID = "compozy__agent_memory_replace"
 	ToolIDAgentMemoryRemove  ToolID = "compozy__agent_memory_remove"
+	ToolIDAgentMemoryChanges ToolID = "compozy__agent_memory_changes"
 	ToolIDAgentMemorySearch  ToolID = "compozy__agent_memory_search"
 )
