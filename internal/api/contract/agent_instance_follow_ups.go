@@ -14,6 +14,7 @@ type FollowUpResponse struct {
 }
 
 type AddFollowUpRequest struct {
+	Expects       string     `json:"expects,omitempty"`
 	Title         string     `json:"title"`
 	Kind          string     `json:"kind,omitempty"`
 	Owner         string     `json:"owner,omitempty"`
@@ -28,12 +29,13 @@ type AddFollowUpRequest struct {
 }
 
 func (r AddFollowUpRequest) Input(instance string) followups.CreateInput {
-	return followups.CreateInput{InstanceID: instance, Title: r.Title, Kind: r.Kind, Owner: r.Owner,
+	return followups.CreateInput{Expects: r.Expects, InstanceID: instance, Title: r.Title, Kind: r.Kind, Owner: r.Owner,
 		DueAt: r.DueAt, DueDateOnly: r.DueDateOnly, Timezone: r.Timezone, Person: r.Person, Subject: r.Subject,
 		SourceTool: r.SourceTool, SourceAccount: r.SourceAccount, SourceRef: r.SourceRef}
 }
 
 type UpdateFollowUpRequest struct {
+	Expects      string     `json:"expects,omitempty"`
 	State        string     `json:"state,omitempty"`
 	DueAt        *time.Time `json:"due_at,omitempty"`
 	DueDateOnly  bool       `json:"due_date_only,omitempty"`
@@ -45,6 +47,7 @@ type UpdateFollowUpRequest struct {
 
 func (r UpdateFollowUpRequest) Input(instance, id string, agent bool) followups.UpdateInput {
 	return followups.UpdateInput{
+		Expects:      r.Expects,
 		InstanceID:   instance,
 		ID:           id,
 		Agent:        agent,

@@ -114,7 +114,12 @@ Use `instance_id` or the `agent` and `workspace` pair in one profile.
 }
 ```
 
-Call `compozy__follow_up_update` with evidence to mark an item complete.
+Use `expects` on add or update. Select `reply` (default), `approval` or `item`.
+For an approval, supply the subject. For an item, use the expected file name as the subject.
+Only the operator can manually close an approval or change its type.
+If the tool returns `follow_up_needs_person`, leave the decision to the operator.
+
+Call `compozy__follow_up_update` with evidence to complete a reply or file request.
 
 ```json
 {

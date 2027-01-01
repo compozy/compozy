@@ -13,11 +13,11 @@ Bold inputs are required. Approval assumes `approve-reads` with no additional gr
 
 **Goal Control**
 
-Apply one authenticated structured Goal operation to a caller session or its child session. Returns the compact result; pass result_view &#34;full&#34; for the complete record.
+Control a Goal for the caller or its child. A main session controls its linked Goal. Returns the compact result; pass result_view &#34;full&#34; for the complete record.
 
 - Risk · `mutating`
 - Approval · required
-- Inputs · `expected_run_id`, `objective`, **`operation`**, `profile`, `result_view`, `runtime`, **`session_id`**, `workspace`
+- Inputs · `expected_run_id`, `objective`, **`operation`**, `profile`, `request_id`, `result_view`, `runtime`, **`session_id`**, `workspace`
 - CLI · `compozy tool info compozy__goal_control`
 
 ## `compozy__goal_get`

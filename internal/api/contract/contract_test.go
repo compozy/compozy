@@ -1843,6 +1843,20 @@ func TestSessionGoalCommandRequestValidationShouldKeepOperationsClosed(t *testin
 			},
 		},
 		{
+			name: "Should reject a blank request ID",
+			request: contract.SessionGoalCommandRequest{
+				Operation: contract.SessionGoalOperationSet, Objective: "Ship it", RequestID: " ",
+			},
+			wantErr: true,
+		},
+		{
+			name: "Should reject request IDs on status",
+			request: contract.SessionGoalCommandRequest{
+				Operation: contract.SessionGoalOperationStatus, RequestID: "req-1",
+			},
+			wantErr: true,
+		},
+		{
 			name:    "Should accept status without mutation fields",
 			request: contract.SessionGoalCommandRequest{Operation: contract.SessionGoalOperationStatus},
 		},

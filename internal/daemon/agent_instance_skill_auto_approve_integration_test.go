@@ -205,6 +205,17 @@ func TestInstanceSkillAutoApproveIntegration(t *testing.T) {
 				t.Fatalf("complete follow-up = %d %s", status, raw)
 			}
 			assertUpdateError(created.FollowUp.ID, `"state":"open"`, toolspkg.ErrorCodeConflict, http.StatusConflict)
+			status, raw = call(uds, "http://unix", http.MethodPost, followPath,
+				`{"title":"Review budget","kind":"reply","expects":"approval"}`)
+			var approval contract.FollowUpResponse
+			if status != http.StatusCreated || json.Unmarshal(raw, &approval) != nil ||
+				approval.FollowUp.Expects != "approval" {
+				t.Fatalf("approval = %d %s", status, raw)
+			}
+			assertUpdateError(approval.FollowUp.ID, `"expects":"reply","clear_due":true`,
+				"follow_up_needs_person", http.StatusForbidden)
+			assertUpdateError(approval.FollowUp.ID, `"state":"done","evidence":"yes"`,
+				"follow_up_needs_person", http.StatusForbidden)
 		})
 		// IT-007: off by default; the proposal stays pending and nothing is installed or logged.
 		off := propose("off-checklist", "Off checklist")

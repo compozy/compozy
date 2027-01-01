@@ -5,7 +5,7 @@ title: Let an agent control an authorized child Goal through typed surfaces
 persona: Ada
 journey: J-29
 expected: An authenticated agent sets, replaces, reads, pauses, resumes, stops, and clears a target session Goal through native, HTTP, UDS, and CLI surfaces with matching structured results, while an unrelated session is rejected and the Goal keeps its immutable origin and workspace scope.
-entry_points: compozy__goal_control; POST /api/workspaces/{workspace_id}/sessions/{session_id}/goal; UDS equivalent; compozy session goal
+entry_points: compozy__goal_control; POST /api/workspaces/{workspace_id}/sessions/{session_id}/goal; UDS equivalent; compozy session goal; GET /api/agent-instances/{id}/goals; compozy agent instance goals
 qa_status: skipped
 bug_ids:
 fix_status:
@@ -52,3 +52,18 @@ While a session Goal is still pausing, an early Resume must return `goal_control
 A client disconnect after Stop selects its target must not abort the bounded cancellation commit. If Clear wins during Pause, Resume, or Stop, return `cleared` without restoring a snapshot; confirm the retained terminal Run through an independent read.
 
 Targeted verification and limits are recorded in [the issue #1015 report](../reports/2026-10-29-goal-control.md).
+
+## Linked Goals from the main chat
+
+1. Start a Goal from a Git project with `compozy session goal set <main> "Review billing" --request-id billing-1`.
+2. Send another message to the main chat. Confirm that the agent answers while the Goal runs.
+3. Read status through HTTP, UDS, the CLI and `compozy__goal_control`. Compare `goal_session_id`, `instance_id`, `worktree_id`, `branch` and `link_state`.
+4. Restart the daemon. Retry the same objective with `request_id: "billing-1"`. Verify the same run and session IDs.
+5. Change only the objective. Expect `goal_request_conflict`. Change only the request ID instead. Expect `goal_replace_required` and the current snapshot.
+6. Replace the Goal with its expected run ID. Confirm that a late result from the first run produces no report.
+7. Pause, resume and stop from the current main after rotation. Verify one result report and an unmerged branch.
+8. Clear the Goal. Read the history with `limit=1` and each returned `next_offset`. Compare the CLI and both transports.
+9. Repeat the read from an unauthorized workspace. Verify that the response contains no Goal details.
+10. Repeat the start outside Git. Verify `shared_folder: true`. Archive the instance and verify that the Goal stops.
+11. Try separate starts with a paused agent and an exhausted budget. Expect `instance_paused` and `instance_budget_exhausted`, respectively.
+12. Verify that a check-in cannot start a Goal.

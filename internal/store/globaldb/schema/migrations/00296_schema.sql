@@ -1,58 +1,19 @@
 -- +goose Up
--- apply declarative trigger "automation_precheck_commit" on table "automation_prechecks"
--- +goose StatementBegin
-CREATE TRIGGER automation_precheck_commit
-AFTER UPDATE OF pending_receipt ON automation_prechecks
-WHEN NEW.owner_kind = 'job' AND NEW.pending_receipt <> '' AND NEW.pending_receipt = NEW.pending_run_id
-BEGIN
-    DELETE FROM automation_change_effects WHERE job_id = NEW.owner_id AND change_key = NEW.change_key;
-    UPDATE automation_prechecks SET state = pending_state, pending_state = '', pending_items_json = '',
-        pending_run_id = '', pending_receipt = '', change_key = ''
-    WHERE owner_kind = 'job' AND owner_id = NEW.owner_id;
-END;
--- +goose StatementEnd
--- apply declarative trigger "automation_precheck_delete_job" on table "automation_jobs"
--- +goose StatementBegin
-CREATE TRIGGER automation_precheck_delete_job
-AFTER DELETE ON automation_jobs
-BEGIN
-    DELETE FROM automation_change_effects WHERE job_id = OLD.id;
-    DELETE FROM automation_prechecks WHERE owner_kind = 'job' AND owner_id = OLD.id;
-    DELETE FROM automation_discarded_events WHERE job_id = OLD.id;
-END;
--- +goose StatementEnd
--- apply declarative trigger "automation_precheck_delete_trigger" on table "automation_triggers"
--- +goose StatementBegin
-CREATE TRIGGER automation_precheck_delete_trigger
-AFTER DELETE ON automation_triggers
-BEGIN
-    DELETE FROM automation_prechecks WHERE owner_kind = 'trigger' AND owner_id = OLD.id;
-    DELETE FROM automation_discarded_events WHERE trigger_id = OLD.id;
-END;
--- +goose StatementEnd
--- apply declarative trigger "automation_precheck_loop_receipt" on table "loop_runs"
--- +goose StatementBegin
-CREATE TRIGGER automation_precheck_loop_receipt
-AFTER INSERT ON loop_runs
-WHEN json_extract(NEW.start_metadata_json,'$.automation_run_id') IS NOT NULL
-BEGIN
-    UPDATE automation_runs SET loop_run_id = NEW.id
-    WHERE id = json_extract(NEW.start_metadata_json,'$.automation_run_id')
-      AND profile_id = NEW.profile_id AND status IN ('scheduled','running')
-      AND loop_run_id IS NULL AND EXISTS (
-          SELECT 1 FROM automation_prechecks p WHERE p.pending_run_id = automation_runs.id
-          AND p.owner_kind = 'job' AND p.owner_id = automation_runs.job_id
-      );
-END;
--- +goose StatementEnd
--- apply declarative trigger "automation_precheck_run_receipt" on table "automation_runs"
--- +goose StatementBegin
-CREATE TRIGGER automation_precheck_run_receipt
-AFTER UPDATE OF status, metadata_json, loop_run_id ON automation_runs
-WHEN NEW.job_id IS NOT NULL AND (NEW.status = 'completed' OR NEW.loop_run_id IS NOT NULL
-    OR json_extract(NEW.metadata_json,'$.instance_event_id') <> '')
-BEGIN
-    UPDATE automation_prechecks SET pending_receipt = NEW.id
-    WHERE owner_kind = 'job' AND owner_id = NEW.job_id AND pending_run_id = NEW.id;
-END;
--- +goose StatementEnd
+-- add column "goal_link_id" to table: "loop_runs"
+ALTER TABLE `loop_runs` ADD COLUMN `goal_link_id` text NOT NULL DEFAULT '';
+-- add column "goal_request_key" to table: "loop_runs"
+ALTER TABLE `loop_runs` ADD COLUMN `goal_request_key` text NOT NULL DEFAULT '';
+-- add column "goal_objective_digest" to table: "loop_runs"
+ALTER TABLE `loop_runs` ADD COLUMN `goal_objective_digest` text NOT NULL DEFAULT '';
+-- create index "uq_loop_runs_goal_request" to table: "loop_runs"
+CREATE UNIQUE INDEX `uq_loop_runs_goal_request` ON `loop_runs` (`goal_link_id`, `goal_request_key`) WHERE goal_link_id <> '' AND goal_request_key <> '';
+-- create "agent_instance_goals" table
+CREATE TABLE `agent_instance_goals` (`id` text NULL, `instance_id` text NOT NULL, `request_key` text NOT NULL, `session_id` text NOT NULL, `run_id` text NOT NULL DEFAULT '', `objective_digest` text NOT NULL, `start_json` text NOT NULL DEFAULT '', `start_attempts` integer NOT NULL DEFAULT 0, `cleared` integer NOT NULL DEFAULT 0, `worktree_id` text NOT NULL DEFAULT '', `branch` text NOT NULL DEFAULT '', `state` text NOT NULL, `result_report_id` text NOT NULL DEFAULT '', `created_at` text NOT NULL, `settled_at` text NOT NULL DEFAULT '', PRIMARY KEY (`id`), CONSTRAINT `0` FOREIGN KEY (`instance_id`) REFERENCES `agent_instances` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CHECK (length(request_key) > 0), CHECK (start_json = '' OR json_valid(start_json)), CHECK (start_attempts >= 0), CHECK (cleared IN (0,1)), CHECK (state IN ('reserved', 'active', 'settled', 'failed')));
+-- create index "agent_instance_goals_session_id" to table: "agent_instance_goals"
+CREATE UNIQUE INDEX `agent_instance_goals_session_id` ON `agent_instance_goals` (`session_id`);
+-- create index "agent_instance_goals_instance_id_request_key" to table: "agent_instance_goals"
+CREATE UNIQUE INDEX `agent_instance_goals_instance_id_request_key` ON `agent_instance_goals` (`instance_id`, `request_key`);
+-- create index "uq_instance_open_goal" to table: "agent_instance_goals"
+CREATE UNIQUE INDEX `uq_instance_open_goal` ON `agent_instance_goals` (`instance_id`) WHERE state IN ('reserved', 'active');
+-- create index "idx_instance_goal_history" to table: "agent_instance_goals"
+CREATE INDEX `idx_instance_goal_history` ON `agent_instance_goals` (`instance_id`, `created_at`, `id`);

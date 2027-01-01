@@ -4,6 +4,7 @@ package globaldb
 
 import (
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -279,4 +280,63 @@ func automationSuggestionMigrationPrefix(t *testing.T, tail ...string) store.Mig
 	}
 	files = append(files, tail...)
 	return globalMigrationPrefix(t, files...)
+}
+
+// IT-011. Existing jobs and triggers must keep their behavior when source checks become available.
+func TestAutomationPrecheckMigration(t *testing.T) {
+	t.Parallel()
+	ctx := globalMigrationTestContext(t)
+	path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+	prefix := globalMigrationPrefixBefore(t, "00297_schema.sql")
+	prior, err := openGlobalMigrationPrefixDatabase(t, path, prefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const schedule = `{"mode":"every","interval":"5m"}`
+	const filter = `{"data.label":"Release"}`
+	const at = "2026-12-31T23:59:00Z"
+	_, seedErr := prior.ExecContext(ctx, `INSERT INTO automation_jobs
+		(id,profile_id,scope,name,agent_name,prompt,schedule,retry,fire_limit,created_at,updated_at)
+		VALUES ('job-old',?,'global','digest','writer','Review changes',?,'{}','{}',?,?)`,
+		store.DefaultProfileID, schedule, at, at)
+	if seedErr == nil {
+		_, seedErr = prior.ExecContext(ctx, `INSERT INTO automation_triggers
+			(id,profile_id,scope,name,agent_name,prompt,event,filter,retry,fire_limit,enabled,created_at,updated_at)
+			VALUES ('trigger-old',?,'global','release','writer','Read event','ext.repo.release',?,'{}','{}',0,?,?)`,
+			store.DefaultProfileID, filter, at, at)
+	}
+	if err := errors.Join(seedErr, prior.Close()); err != nil {
+		t.Fatal(err)
+	}
+	upgraded, err := openGlobalMigrationUpgrade(t, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := upgraded.Close(testutil.Context(t)); err != nil {
+			t.Error(err)
+		}
+	})
+	var gotSchedule, precheck, gotFilter, rules, template, params string
+	var enabled bool
+	err = upgraded.DB().QueryRowContext(ctx, `SELECT schedule,precheck_json FROM automation_jobs
+		WHERE id='job-old' AND profile_id=? AND prompt='Review changes'`, store.DefaultProfileID).
+		Scan(&gotSchedule, &precheck)
+	if err != nil || gotSchedule != schedule || precheck != "null" {
+		t.Fatalf("schedule=%q precheck=%q error=%v", gotSchedule, precheck, err)
+	}
+	err = upgraded.DB().QueryRowContext(ctx, `SELECT filter,enabled,filter_rules_json,template_id,template_config_json
+		FROM automation_triggers WHERE id='trigger-old' AND profile_id=? AND event='ext.repo.release'`, store.DefaultProfileID).
+		Scan(&gotFilter, &enabled, &rules, &template, &params)
+	if err != nil || gotFilter != filter || enabled || rules != "[]" || template != "" || params != "" {
+		t.Fatalf(
+			"filter=%q enabled=%t rules=%q template=%q params=%q error=%v",
+			gotFilter,
+			enabled,
+			rules,
+			template,
+			params,
+			err,
+		)
+	}
 }

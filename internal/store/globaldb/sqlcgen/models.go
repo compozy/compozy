@@ -83,6 +83,12 @@ type AgentFollowUp struct {
 	LastCheckError     string         `json:"last_check_error"`
 	ClosedReason       string         `json:"closed_reason"`
 	ClosedAt           sql.NullInt64  `json:"closed_at"`
+	Expects            string         `json:"expects"`
+	AnswerMessageID    string         `json:"answer_message_id"`
+	AnswerText         string         `json:"answer_text"`
+	AnswerAt           sql.NullInt64  `json:"answer_at"`
+	AnswerVerdict      string         `json:"answer_verdict"`
+	NameRequiredUntil  sql.NullInt64  `json:"name_required_until"`
 }
 
 type AgentHeartbeatRevision struct {
@@ -285,6 +291,24 @@ type AgentInstanceEvent struct {
 	RespectQuietWindow int64          `json:"respect_quiet_window"`
 	RequiredReads      string         `json:"required_reads"`
 	AttemptCount       int64          `json:"attempt_count"`
+}
+
+type AgentInstanceGoal struct {
+	ID              string `json:"id"`
+	InstanceID      string `json:"instance_id"`
+	RequestKey      string `json:"request_key"`
+	SessionID       string `json:"session_id"`
+	RunID           string `json:"run_id"`
+	ObjectiveDigest string `json:"objective_digest"`
+	StartJson       string `json:"start_json"`
+	StartAttempts   int64  `json:"start_attempts"`
+	Cleared         int64  `json:"cleared"`
+	WorktreeID      string `json:"worktree_id"`
+	Branch          string `json:"branch"`
+	State           string `json:"state"`
+	ResultReportID  string `json:"result_report_id"`
+	CreatedAt       string `json:"created_at"`
+	SettledAt       string `json:"settled_at"`
 }
 
 type AgentInstanceJobReadStatus struct {
@@ -2281,6 +2305,9 @@ type LoopRequest struct {
 }
 
 type LoopRun struct {
+	GoalLinkID               string          `json:"goal_link_id"`
+	GoalRequestKey           string          `json:"goal_request_key"`
+	GoalObjectiveDigest      string          `json:"goal_objective_digest"`
 	GrantCeiling             string          `json:"grant_ceiling"`
 	ID                       string          `json:"id"`
 	ProfileID                string          `json:"profile_id"`

@@ -23,6 +23,15 @@ const GOAL_COMMAND_FAILURE_GUIDANCE = (locale: Locale) =>
     get goal_wait_unavailable() {
       return m.transcript_status_goal_wait_unavailable({}, { locale });
     },
+    get goal_request_conflict() {
+      return m.transcript_status_goal_request_conflict({}, { locale });
+    },
+    get instance_paused() {
+      return m.transcript_status_instance_paused({}, { locale });
+    },
+    get instance_budget_exhausted() {
+      return m.transcript_status_instance_budget_exhausted({}, { locale });
+    },
     get goal_on_instance_main() {
       return m.transcript_status_goal_on_instance_main({}, { locale });
     },

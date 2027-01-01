@@ -355,8 +355,8 @@ reports its stopped state to the main.
 Always-on mains and their descendants receive daemon-composed doctrine about
 authorization, bounded follow-ups, daemon monitors, refusal handling, delegation,
 and durable context. Session identity and ancestry select it, not the agent name
-or Orchestrator role. Only the main receives the direction to start Goals in
-another session. This guidance does not itself enforce Goal refusal.
+or Orchestrator role. The main can start a [linked Goal](/docs/loops/goals).
+A check-in cannot start a Goal.
 
 The first prompt after a completed provider compaction includes a short notice
 and full situation sections. Subsequent prompts reuse unchanged sections again.
@@ -368,17 +368,14 @@ durable facts and its next step. A usage drop re-arms the reminder and restores
 full situation sections. Unknown usage sends no reminder, and this mechanism
 starts no turn.
 
-Goal `set` and `replace` on the current always-on main return
-`goal_on_instance_main`; start the Goal in another session. Existing Goals keep
-their status and lifecycle controls. An active Goal also blocks main-session
-rotation until it settles.
+A linked Goal and its children do not delay rotation. The agent pays for this work from its own budget.
+The current main receives one report when the Goal ends. Archiving the agent stops its linked Goal.
 
 Instance mains rotate for context only after a real provider context-exhaustion
 refusal. Usage percentage alone sends a reminder. Exhaustion persists the main
 session ID until successful rotation. Rotation retains the existing brief and
 dependency gate; a deferred report lists blocking dependencies, and reconciliation
-retries on later ticks. Active monitors, queued input, and active Goals can keep
-an exhausted main blocked until the operator resolves them.
+retries on later ticks. Active monitors, queued input and a Goal that already ran directly in the main session can delay rotation.
 
 ## Archive and restore an instance
 

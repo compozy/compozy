@@ -109,6 +109,8 @@ func nativeFollowUpError(toolID toolspkg.ToolID, err error) error {
 	var status int
 	var message string
 	switch {
+	case errors.Is(err, followups.ErrNeedsPerson):
+		code, status, message = "follow_up_needs_person", 403, followups.NeedsPersonMessage
 	case errors.Is(err, followups.ErrEvidenceRequired):
 		code, status, message = "follow_up_evidence_required", 400, followups.EvidenceRequiredMessage
 	case errors.Is(err, followups.ErrForbidden):

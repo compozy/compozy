@@ -24,11 +24,14 @@ const (
 
 // RunOrigin pins session creation truth for inline execution and reseed.
 type RunOrigin struct {
-	Kind               RunOriginKind
-	SessionID          string
-	CreationProfileRef string
-	PolicySpecDigest   string
-	CreationDigest     string
+	GoalLinkID          string `json:"-"`
+	GoalRequestKey      string `json:"-"`
+	GoalObjectiveDigest string `json:"-"`
+	Kind                RunOriginKind
+	SessionID           string
+	CreationProfileRef  string
+	PolicySpecDigest    string
+	CreationDigest      string
 }
 
 // Normalize trims one Run origin without changing its meaning.

@@ -1264,6 +1264,9 @@ import type {
   ListAgentInstanceFollowUpsData,
   ListAgentInstanceFollowUpsErrors,
   ListAgentInstanceFollowUpsResponses,
+  ListAgentInstanceGoalsData,
+  ListAgentInstanceGoalsErrors,
+  ListAgentInstanceGoalsResponses,
   ListAgentInstanceOperationsData,
   ListAgentInstanceOperationsErrors,
   ListAgentInstanceOperationsResponses,
@@ -3302,7 +3305,7 @@ export class agents extends HeyApiClient {
   }
 
   /**
-   * Reschedule, snooze, complete or dismiss a follow-up
+   * Change the expected answer, reschedule, snooze, complete or dismiss a follow-up
    */
   public updateAgentInstanceFollowUp<ThrowOnError extends boolean = true>(
     options: Options<UpdateAgentInstanceFollowUpData, ThrowOnError>
@@ -3325,6 +3328,29 @@ export class agents extends HeyApiClient {
         "Content-Type": "application/json",
         ...options.headers,
       },
+    });
+  }
+
+  /**
+   * List Goals from the main chat of an always-on agent
+   */
+  public listAgentInstanceGoals<ThrowOnError extends boolean = true>(
+    options: Options<ListAgentInstanceGoalsData, ThrowOnError>
+  ): RequestResult<
+    ListAgentInstanceGoalsResponses,
+    ListAgentInstanceGoalsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListAgentInstanceGoalsResponses,
+      ListAgentInstanceGoalsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/goals",
+      ...options,
     });
   }
 

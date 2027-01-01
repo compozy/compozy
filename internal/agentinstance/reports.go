@@ -136,11 +136,13 @@ func (r ReportInput) Validate() error {
 
 func (r ReportInput) validSourceKey() bool {
 	prefix, suffix, ok := strings.Cut(r.SourceKey, ":")
+	linkedGoal := (prefix == "goal" || prefix == "goal-start") && (r.Kind == "activity" || r.Kind == "failure")
 	rotation := prefix == "rotation" && (r.Kind == "rotation_failed" || r.Kind == "rotation_deferred")
 	skillReview := prefix == "skill_review" && r.Kind == ReportKindProposal
 	lostMonitor := prefix == "monitor" && (r.Kind == "interrupted" || r.Kind == "failure")
 	if !ok || strings.TrimSpace(suffix) == "" ||
-		(!rotation && !skillReview && !lostMonitor && prefix != "occ" && prefix != "interaction" && prefix != "turn") {
+		(!linkedGoal && !rotation && !skillReview && !lostMonitor &&
+			prefix != "occ" && prefix != "interaction" && prefix != "turn") {
 		return false
 	}
 	return true
