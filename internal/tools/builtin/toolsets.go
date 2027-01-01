@@ -239,6 +239,7 @@ var builtinToolsets = []toolspkg.Toolset{
 	{
 		ID: toolspkg.ToolsetIDObserve,
 		Tools: []string{
+			toolspkg.ToolIDDaemonRestartImpact.String(),
 			toolspkg.ToolIDListLogs.String(),
 			toolspkg.ToolIDObserveMetrics.String(),
 			toolspkg.ToolIDObserveSearch.String(),

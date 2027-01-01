@@ -259,9 +259,13 @@ func newDaemonStopCommand(deps commandDeps) *cobra.Command {
 }
 
 func newDaemonRestartCommand(deps commandDeps) *cobra.Command {
-	return &cobra.Command{
-		Use: "restart", Short: "Restart the local CompozyOS daemon", Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
+	var opts restartOptions
+	cmd := &cobra.Command{
+		Use: "restart", Short: "Restart the local CompozyOS daemon", Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if opts.selected() || len(args) > 0 {
+				return opts.run(cmd, deps, args)
+			}
 			runtime, err := loadRuntimeContext(deps)
 			if err != nil {
 				return err
@@ -277,6 +281,8 @@ func newDaemonRestartCommand(deps commandDeps) *cobra.Command {
 			return writeCommandOutput(cmd, daemonStatusBundle(status, deps.now))
 		},
 	}
+	opts.flags(cmd)
+	return cmd
 }
 
 // stopLocalDaemon also reports a user service that starts the daemon again at the next login.

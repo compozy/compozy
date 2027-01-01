@@ -221,7 +221,8 @@ const (
 	// ToolIDProviderModelsCurate mutates one provider model's global curation metadata.
 	ToolIDProviderModelsCurate ToolID = "compozy__provider_models_curate"
 	// ToolIDVaultList lists global redacted Vault secret metadata.
-	ToolIDVaultList ToolID = "compozy__vault_list"
+	ToolIDVaultList           ToolID = "compozy__vault_list"
+	ToolIDDaemonRestartImpact ToolID = "compozy__daemon_restart_impact"
 	// ToolIDListLogs reads redacted runtime logs.
 	ToolIDListLogs ToolID = "compozy__logs"
 	// ToolIDToolArtifactRead pages one retained oversized tool result.

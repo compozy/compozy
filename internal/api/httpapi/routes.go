@@ -65,6 +65,10 @@ func RegisterRoutes(router gin.IRouter, handlers *Handlers) {
 func registerStatusRoutes(api operatorRouteGroups, handlers *Handlers) {
 	api.group("/host", remoteproto.ScopeSessions).GET("/resources", handlers.GetHostResources)
 	diagnostics := api.group("", remoteproto.ScopeSettings)
+	core.RegisterScheduledRestartRoutes(
+		diagnostics.Group("", handlers.privilegedMutationGuard()),
+		handlers.BaseHandlers,
+	)
 	diagnostics.GET("/doctor", handlers.GetDoctor)
 	privileged := handlers.privilegedMutationGuard()
 	diagnostics.GET("/drain", privileged, handlers.GetDrainStatus)

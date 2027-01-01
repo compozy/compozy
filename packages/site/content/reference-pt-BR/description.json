@@ -1640,7 +1640,7 @@
     "Service unavailable": "Serviço indisponível",
     "Account label visibility: masked (default) or full (local operator only)": "Visibilidade dos rótulos de conta: masked (padrão) ou full (somente operador local)",
     "Deleted terminal record": "Registro do terminal excluído",
-    "Include run numbers and terminals that a restart ended": "Incluir os números de execução e os terminais que um reinício encerrou",
+    "Include run numbers and terminals that a restart ended": "Incluir os números de execução e os terminais que uma reinicialização encerrou",
     "Invalid interruption ID": "ID de interrupção inválido",
     "Invalid launch request": "Solicitação de início inválida",
     "Read the saved output of this run": "Ler a saída salva desta execução",
@@ -1648,9 +1648,9 @@
     "Started terminal": "Terminal iniciado",
     "The continuation is pending or already started": "A continuação está pendente ou já começou",
     "The interruption is absent, stale or ineligible": "A interrupção não existe, está desatualizada ou não pode continuar",
-    "No scheduled restart": "Nenhum reinício agendado",
-    "Restart service unavailable": "Serviço de reinício indisponível",
+    "No scheduled restart": "Nenhuma reinicialização agendada",
+    "Restart service unavailable": "Serviço de reinicialização indisponível",
     "Schedule changed or already open": "O agendamento mudou ou já existe um aberto",
     "Scheduled": "Agendado",
-    "Scheduled restart ID": "ID do reinício agendado"
+    "Scheduled restart ID": "ID da reinicialização agendada"
 }

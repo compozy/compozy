@@ -49,8 +49,10 @@ func (d *Daemon) DrainFor(ctx context.Context, owner string) error {
 	if err := ctx.Err(); err != nil {
 		return fmtDrainContextError("drain", err)
 	}
-	if d.admission.DrainFor(owner) {
+	if _, err := d.admission.Acquire(owner); err == nil {
 		d.runtimeLogger().Info("daemon: new-work admission closed", "state", DrainStateDraining)
+	} else if !errors.Is(err, admission.ErrDraining) {
+		return err
 	}
 	return nil
 }
@@ -71,18 +73,26 @@ func (d *Daemon) UndrainFor(ctx context.Context, owner string) error {
 	if err := ctx.Err(); err != nil {
 		return fmtDrainContextError("undrain", err)
 	}
-	if d.admission.UndrainFor(owner) {
-		d.runtimeLogger().Info("daemon: new-work admission restored", "state", DrainStateActive)
-		d.mu.Lock()
-		sessions := d.sessions
-		loops := d.loops
-		d.mu.Unlock()
-		resumeQueuedInputDispatch(sessions)
-		if _, err := d.reactivateQueuedLoopWorkers(store.WithoutMutationCommitGuard(ctx), loops); err != nil {
-			d.runtimeLogger().Warn("daemon: reactivate queued Loop workers after drain", "error", err)
-		}
+	changed, err := d.admission.UndrainFor(owner)
+	if err != nil {
+		return err
+	}
+	if changed {
+		d.resumeAfterDrain(ctx)
 	}
 	return nil
+}
+
+func (d *Daemon) resumeAfterDrain(ctx context.Context) {
+	d.runtimeLogger().Info("daemon: new-work admission restored", "state", DrainStateActive)
+	d.mu.Lock()
+	sessions := d.sessions
+	loops := d.loops
+	d.mu.Unlock()
+	resumeQueuedInputDispatch(sessions)
+	if _, err := d.reactivateQueuedLoopWorkers(store.WithoutMutationCommitGuard(ctx), loops); err != nil {
+		d.runtimeLogger().Warn("daemon: reactivate queued Loop workers after drain", "error", err)
+	}
 }
 
 // DrainState returns the current in-memory daemon admission state.

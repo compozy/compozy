@@ -4,6 +4,7 @@ package admission
 import (
 	"context"
 	"errors"
+	"sync"
 	"sync/atomic"
 )
 
@@ -34,7 +35,8 @@ type Checker interface {
 
 // Gate is a concurrency-safe, in-memory daemon admission gate.
 type Gate struct {
-	draining atomic.Pointer[string]
+	mu       sync.Mutex
+	draining atomic.Pointer[Lease]
 	booting  atomic.Bool
 	inFlight atomic.Int64
 	load     atomic.Pointer[LoadMonitor]
@@ -46,6 +48,8 @@ type bootOwnerKey struct{}
 // BeginBoot permits only composition-root recovery until FinishBoot publishes readiness.
 // The capability is an in-process context value and cannot be supplied by clients.
 func (g *Gate) BeginBoot(ctx context.Context) context.Context {
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	g.draining.Store(nil)
 	g.booting.Store(true)
 	return context.WithValue(ctx, bootOwnerKey{}, g)
@@ -55,22 +59,71 @@ var _ Checker = (*Gate)(nil)
 
 // Drain closes the gate and makes it independent of any update in progress.
 func (g *Gate) Drain() bool {
-	return g.DrainFor("")
+	lease, err := g.Acquire("")
+	return err == nil && lease.closed
 }
 
-// DrainFor closes an open gate for owner. An empty owner claims the drain for the operator.
-func (g *Gate) DrainFor(owner string) bool {
-	if g == nil {
-		return false
+var (
+	ErrCommitted = errors.New("admission: the restart has committed")
+	ErrLeaseLost = errors.New("admission: the drain lease changed")
+	ErrInFlight  = errors.New("admission: work admission is in progress")
+)
+
+// A lease uses pointer identity so an old owner cannot release a later drain.
+type Lease struct {
+	gate      *Gate
+	owner     string
+	closed    bool
+	committed bool
+}
+
+func (g *Gate) Acquire(owner string) (*Lease, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	current := g.draining.Load()
+	if current != nil {
+		if current.committed {
+			return nil, ErrCommitted
+		}
+		if owner != "" {
+			return nil, ErrDraining
+		}
 	}
-	if owner == "" {
-		return g.draining.Swap(new("")) == nil
+	lease := &Lease{gate: g, owner: owner, closed: current == nil}
+	g.draining.Store(lease)
+	return lease, nil
+}
+
+// Commit serializes the last idle read with cancellation and changes of owner.
+func (l *Lease) Commit(check func() error) error {
+	g := l.gate
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.draining.Load() != l {
+		return ErrLeaseLost
 	}
-	return g.draining.CompareAndSwap(nil, new(owner))
+	if l.committed {
+		return ErrCommitted
+	}
+	if g.HasInFlight() {
+		return ErrInFlight
+	}
+	if err := check(); err != nil {
+		return err
+	}
+	l.committed = true
+	return nil
+}
+
+func (l *Lease) Release() bool {
+	g := l.gate
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.draining.CompareAndSwap(l, nil)
 }
 
 // DrainGeneration identifies one closed admission interval.
-type DrainGeneration struct{ marker *string }
+type DrainGeneration struct{ marker *Lease }
 
 // DrainGeneration returns the current admission closure identity.
 func (g *Gate) DrainGeneration() DrainGeneration {
@@ -80,7 +133,9 @@ func (g *Gate) DrainGeneration() DrainGeneration {
 // Track counts work from before its admission check through its durable or runtime handoff.
 func Track(checker Checker) func() {
 	if gate, ok := checker.(*Gate); ok && gate != nil {
+		gate.mu.Lock()
 		gate.inFlight.Add(1)
+		gate.mu.Unlock()
 		return func() { gate.inFlight.Add(-1) }
 	}
 	return func() {}
@@ -93,19 +148,22 @@ func (g *Gate) HasInFlight() bool {
 
 // Undrain opens the gate and reports whether this call changed the state.
 func (g *Gate) Undrain() bool {
-	return g.UndrainFor("")
+	changed, err := g.UndrainFor("")
+	return err == nil && changed
 }
 
-// UndrainFor reopens the gate when owner still owns it. An empty owner forces it open.
-func (g *Gate) UndrainFor(owner string) bool {
-	if g == nil {
-		return false
-	}
-	if owner == "" {
-		return g.draining.Swap(nil) != nil
-	}
+func (g *Gate) UndrainFor(owner string) (bool, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	drain := g.draining.Load()
-	return drain != nil && *drain == owner && g.draining.CompareAndSwap(drain, nil)
+	if drain == nil || owner != "" && drain.owner != owner {
+		return false, nil
+	}
+	if drain.committed {
+		return false, ErrCommitted
+	}
+	g.draining.Store(nil)
+	return true, nil
 }
 
 // FinishBoot publishes composition-root readiness independently of public drain control.

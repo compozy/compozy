@@ -132,6 +132,9 @@ func validateWorkspaceGlobalOnlySections(path string, overlay *configOverlay) er
 	if key := overlay.Browser.globalKey(); key != "" {
 		return fmt.Errorf("workspace config %q: browser.%s is global-only", path, key)
 	}
+	if overlay.Daemon.Restart.AskAfter != nil {
+		return fmt.Errorf("workspace config %q: daemon.restart.ask_after is global-only", path)
+	}
 	if overlay.Daemon.KeepAwake != nil {
 		return fmt.Errorf("workspace config %q: daemon.keep_awake is global-only", path)
 	}

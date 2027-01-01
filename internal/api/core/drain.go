@@ -50,7 +50,7 @@ func (h *BaseHandlers) setDaemonDrainState(c *gin.Context, draining bool) {
 		err = h.DrainController.UndrainFor(c.Request.Context(), owner)
 	}
 	if err != nil {
-		h.respondError(c, http.StatusInternalServerError, err)
+		h.respondScheduleError(c, err)
 		return
 	}
 	h.GetDrainStatus(c)

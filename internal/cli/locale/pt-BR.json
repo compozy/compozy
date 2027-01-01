@@ -1,4 +1,10 @@
 {
+    "Schedule the operation when the daemon is idle": "Agendar a operação para quando o daemon estiver ocioso",
+    "Wait for the scheduled operation to finish": "Aguardar o fim da operação agendada",
+    "Show what a restart affects": "Mostrar o impacto de uma reinicialização",
+    "Show the open schedule or the specified schedule ID": "Mostrar o agendamento aberto ou o agendamento com o ID informado",
+    "Keep waiting for idle": "Continuar a aguardar a inatividade",
+    "Cancel the scheduled restart or update": "Cancelar a reinicialização ou atualização agendada",
     "Manage the provider proxy (experimental)": "Gerenciar o proxy dos provedores (experimental)",
     "Check and save the provider proxy": "Verificar e salvar o proxy dos provedores",
     "Show the provider proxy state": "Mostrar o estado do proxy dos provedores",

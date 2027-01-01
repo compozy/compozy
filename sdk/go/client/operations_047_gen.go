@@ -21,6 +21,16 @@ func (c *Client) RunWorktreeExitAction(ctx context.Context, params RunWorktreeEx
 	return &out, nil
 }
 
+// ScheduleRestart Schedule a restart or update when idle
+func (c *Client) ScheduleRestart(ctx context.Context, body ScheduleRestartRequest) (*ScheduledRestartResponse, error) {
+	path := "/api/daemon/scheduled-restarts"
+	var out ScheduledRestartResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // SearchAgentMemoryParams carries the path, query, and header parameters.
 type SearchAgentMemoryParams struct {
 	Name      string  `url:"name"`

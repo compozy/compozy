@@ -4,6 +4,141 @@ package client
 
 import "time"
 
+// SetSessionParentRequest is a daemon API value.
+type SetSessionParentRequest struct {
+	ParentSessionID string `json:"parent_session_id"`
+}
+
+// SetSessionRuntimeRequest is a daemon API value.
+type SetSessionRuntimeRequest struct {
+	Runtime          PromptRuntimeSelectionPayload `json:"runtime"`
+	ExpectedRevision *int64                        `json:"expected_revision"`
+}
+
+// SetSettingsProviderEnabledRequest is a daemon API value.
+type SetSettingsProviderEnabledRequest struct {
+	Enabled bool `json:"enabled"`
+}
+
+// SetVaultPolicyRequest is a daemon API value.
+type SetVaultPolicyRequest struct {
+	Ref            string   `json:"ref"`
+	AllowedOrigins []string `json:"allowed_origins"`
+}
+
+// SettingsActionMetadataPayload is a daemon API value.
+type SettingsActionMetadataPayload struct {
+	Name      string                   `json:"name"`
+	Available bool                     `json:"available"`
+	Behavior  SettingsMutationBehavior `json:"behavior"`
+}
+
+// SettingsAlwaysOnConfigPayload is a daemon API value.
+type SettingsAlwaysOnConfigPayload struct {
+	InspectionBuiltins    []string                    `json:"inspection_builtins"`
+	PushEnabled           bool                        `json:"push_enabled"`
+	ReminderDelays        []string                    `json:"reminder_delays"`
+	QuietHours            string                      `json:"quiet_hours"`
+	MonthlyUSDLimit       float64                     `json:"monthly_usd_limit"`
+	MonthlyTokenLimit     int64                       `json:"monthly_token_limit"`
+	DeliveryCheck         bool                        `json:"delivery_check"`
+	RoutineSuggestions    bool                        `json:"routine_suggestions"`
+	AutoAcceptPerDay      int                         `json:"auto_accept_per_day"`
+	CheckInTools          string                      `json:"check_in_tools"`
+	CheckInMaxToolCalls   int                         `json:"check_in_max_tool_calls"`
+	CheckInMaxWriteCalls  int                         `json:"check_in_max_write_calls"`
+	CheckInAuditRetention string                      `json:"check_in_audit_retention"`
+	UnattendedTurnLimit   int64                       `json:"unattended_turn_limit"`
+	RotationThreshold     float64                     `json:"rotation_threshold"`
+	HoldTimeout           string                      `json:"hold_timeout"`
+	ApprovalTimeout       string                      `json:"approval_timeout"`
+	MaxProposals          int                         `json:"max_proposals"`
+	TriageTimeout         string                      `json:"triage_timeout"`
+	MaxActiveInstances    int                         `json:"max_active_instances"`
+	RepeatLimit           int                         `json:"repeat_limit"`
+	Inspection            []SettingsInspectionPattern `json:"inspection"`
+}
+
+// SettingsAlwaysOnPatch is a daemon API value.
+type SettingsAlwaysOnPatch struct {
+	ReminderDelays        *[]string                    `json:"reminder_delays,omitempty"`
+	QuietHours            *string                      `json:"quiet_hours,omitempty"`
+	MonthlyUSDLimit       *float64                     `json:"monthly_usd_limit,omitempty"`
+	MonthlyTokenLimit     *int64                       `json:"monthly_token_limit,omitempty"`
+	DeliveryCheck         *bool                        `json:"delivery_check,omitempty"`
+	RoutineSuggestions    *bool                        `json:"routine_suggestions,omitempty"`
+	AutoAcceptPerDay      *int                         `json:"auto_accept_per_day,omitempty"`
+	CheckInTools          *string                      `json:"check_in_tools,omitempty"`
+	CheckInMaxToolCalls   *int                         `json:"check_in_max_tool_calls,omitempty"`
+	CheckInMaxWriteCalls  *int                         `json:"check_in_max_write_calls,omitempty"`
+	CheckInAuditRetention *string                      `json:"check_in_audit_retention,omitempty"`
+	UnattendedTurnLimit   *int64                       `json:"unattended_turn_limit,omitempty"`
+	RotationThreshold     *float64                     `json:"rotation_threshold,omitempty"`
+	HoldTimeout           *string                      `json:"hold_timeout,omitempty"`
+	ApprovalTimeout       *string                      `json:"approval_timeout,omitempty"`
+	MaxProposals          *int                         `json:"max_proposals,omitempty"`
+	TriageTimeout         *string                      `json:"triage_timeout,omitempty"`
+	MaxActiveInstances    *int                         `json:"max_active_instances,omitempty"`
+	RepeatLimit           *int                         `json:"repeat_limit,omitempty"`
+	Inspection            *[]SettingsInspectionPattern `json:"inspection,omitempty"`
+}
+
+// SettingsAlwaysOnResponse is a daemon API value.
+type SettingsAlwaysOnResponse struct {
+	Section         SettingsSectionName           `json:"section"`
+	Scope           SettingsUserScopeKind         `json:"scope"`
+	Revision        string                        `json:"revision,omitempty"`
+	AvailableScopes []SettingsUserScopeKind       `json:"available_scopes"`
+	Config          SettingsAlwaysOnConfigPayload `json:"config"`
+}
+
+// SettingsApplyFailurePayload is a daemon API value.
+type SettingsApplyFailurePayload struct {
+	Subsystem  string         `json:"subsystem"`
+	Diagnostic DiagnosticItem `json:"diagnostic"`
+}
+
+// SettingsApplyLifecycle is a daemon API value.
+type SettingsApplyLifecycle string
+
+// SettingsApplyNextAction is a daemon API value.
+type SettingsApplyNextAction string
+
+// SettingsApplyResponse is a daemon API value.
+type SettingsApplyResponse struct {
+	Section          SettingsApplyTargetName       `json:"section,omitempty"`
+	Scope            SettingsScopeKind             `json:"scope,omitempty"`
+	Revision         string                        `json:"revision,omitempty"`
+	WriteTarget      SettingsWriteTargetKind       `json:"write_target,omitempty"`
+	WorkspaceID      string                        `json:"workspace_id,omitempty"`
+	Profile          string                        `json:"profile,omitempty"`
+	AgentName        string                        `json:"agent_name,omitempty"`
+	Applied          bool                          `json:"applied"`
+	Lifecycle        SettingsApplyLifecycle        `json:"lifecycle"`
+	ApplyRecordID    string                        `json:"apply_record_id"`
+	ActiveGeneration int64                         `json:"active_generation"`
+	ActiveConfigHash string                        `json:"active_config_hash"`
+	NextAction       SettingsApplyNextAction       `json:"next_action"`
+	RestartRequired  bool                          `json:"restart_required,omitzero"`
+	RestartScope     string                        `json:"restart_scope,omitempty"`
+	WarningCodes     []string                      `json:"warning_codes,omitempty"`
+	Warnings         []string                      `json:"warnings,omitempty"`
+	PartialFailures  []SettingsApplyFailurePayload `json:"partial_failures,omitempty"`
+	Skipped          bool                          `json:"skipped,omitzero"`
+	SkippedReason    string                        `json:"skipped_reason,omitempty"`
+}
+
+// SettingsApplyTargetName is a daemon API value.
+type SettingsApplyTargetName string
+
+// SettingsAttentionPayload is a daemon API value.
+type SettingsAttentionPayload struct {
+	Toasts          bool     `json:"toasts"`
+	Sound           bool     `json:"sound"`
+	System          bool     `json:"system"`
+	MutedWorkspaces []string `json:"muted_workspaces"`
+}
+
 // SettingsAttentionResponse is a daemon API value.
 type SettingsAttentionResponse struct {
 	Section         SettingsSectionName        `json:"section"`
@@ -310,141 +445,4 @@ type SettingsHooksResponse struct {
 	Profile         string                     `json:"profile,omitempty"`
 	AvailableScopes []SettingsLayeredScopeKind `json:"available_scopes"`
 	Hooks           []SettingsHookItemPayload  `json:"hooks"`
-}
-
-// SettingsInspectionPattern is a daemon API value.
-type SettingsInspectionPattern struct {
-	Argv []string `json:"argv"`
-}
-
-// SettingsInstalledExtensionPaletteCommandPayload is a daemon API value.
-type SettingsInstalledExtensionPaletteCommandPayload struct {
-	ID             string   `json:"id"`
-	Title          string   `json:"title"`
-	Bindings       []string `json:"bindings"`
-	DefaultBinding string   `json:"default_binding,omitempty"`
-	DefaultDormant bool     `json:"default_dormant"`
-	ConflictWith   string   `json:"conflict_with,omitempty"`
-	Available      bool     `json:"available"`
-	Reason         string   `json:"reason,omitempty"`
-}
-
-// SettingsInstalledExtensionPalettePayload is a daemon API value.
-type SettingsInstalledExtensionPalettePayload struct {
-	Commands []SettingsInstalledExtensionPaletteCommandPayload `json:"commands"`
-	Views    []SettingsInstalledExtensionPaletteViewPayload    `json:"views"`
-}
-
-// SettingsInstalledExtensionPaletteViewPayload is a daemon API value.
-type SettingsInstalledExtensionPaletteViewPayload struct {
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	Available bool   `json:"available"`
-	Reason    string `json:"reason,omitempty"`
-}
-
-// SettingsInstalledExtensionPayload is a daemon API value.
-type SettingsInstalledExtensionPayload struct {
-	Name          string                                    `json:"name"`
-	Version       string                                    `json:"version,omitempty"`
-	Enabled       bool                                      `json:"enabled"`
-	State         string                                    `json:"state,omitempty"`
-	Health        string                                    `json:"health,omitempty"`
-	HealthMessage string                                    `json:"health_message,omitempty"`
-	LastError     string                                    `json:"last_error,omitempty"`
-	RequiresEnv   []string                                  `json:"requires_env,omitempty"`
-	MissingEnv    []string                                  `json:"missing_env,omitempty"`
-	Palette       *SettingsInstalledExtensionPalettePayload `json:"palette,omitzero"`
-}
-
-// SettingsLayeredScopeKind is a daemon API value.
-type SettingsLayeredScopeKind string
-
-// SettingsLimitsPayload is a daemon API value.
-type SettingsLimitsPayload struct {
-	MaxConcurrentAgents int `json:"max_concurrent_agents"`
-}
-
-// SettingsLogTailCapabilityPayload is a daemon API value.
-type SettingsLogTailCapabilityPayload struct {
-	Available bool                    `json:"available"`
-	StreamURL string                  `json:"stream_url,omitempty"`
-	Transport SettingsStreamTransport `json:"transport,omitempty"`
-}
-
-// SettingsLogTailEventPayload is a daemon API value.
-type SettingsLogTailEventPayload struct {
-	Line string `json:"line"`
-}
-
-// SettingsMCPApprovalPayload is a daemon API value.
-type SettingsMCPApprovalPayload struct {
-	ServerName  string    `json:"server_name"`
-	WorkspaceID string    `json:"workspace_id"`
-	Profile     string    `json:"profile"`
-	State       string    `json:"state"`
-	ApprovedAt  time.Time `json:"approved_at,omitzero"`
-}
-
-// SettingsMCPApprovalRequest is a daemon API value.
-type SettingsMCPApprovalRequest struct {
-	WorkspaceID      string `json:"workspace_id"`
-	Profile          string `json:"profile,omitempty"`
-	DefinitionDigest string `json:"definition_digest"`
-}
-
-// SettingsMCPApprovalResponse is a daemon API value.
-type SettingsMCPApprovalResponse struct {
-	Approval SettingsMCPApprovalPayload `json:"approval"`
-}
-
-// SettingsMCPApprovalStatePayload is a daemon API value.
-type SettingsMCPApprovalStatePayload struct {
-	Reason           string `json:"reason,omitempty"`
-	Required         bool   `json:"required"`
-	State            string `json:"state"`
-	DefinitionDigest string `json:"definition_digest"`
-}
-
-// SettingsMCPAuthBeginMode is a daemon API value.
-type SettingsMCPAuthBeginMode string
-
-// SettingsMCPAuthBeginRequest is a daemon API value.
-type SettingsMCPAuthBeginRequest struct {
-	DefinitionDigest       string                   `json:"definition_digest,omitempty"`
-	Mode                   SettingsMCPAuthBeginMode `json:"mode"`
-	ApprovedScopes         []string                 `json:"approved_scopes,omitempty"`
-	ApproveScopeEscalation bool                     `json:"approve_scope_escalation,omitzero"`
-}
-
-// SettingsMCPAuthBeginResponse is a daemon API value.
-type SettingsMCPAuthBeginResponse struct {
-	AuthorizationURL string    `json:"authorization_url"`
-	State            string    `json:"state"`
-	ExpiresAt        time.Time `json:"expires_at"`
-	CallbackURL      string    `json:"callback_url"`
-	ManualSupported  bool      `json:"manual_supported"`
-}
-
-// SettingsMCPAuthConfigPayload is a daemon API value.
-type SettingsMCPAuthConfigPayload struct {
-	Registration    string   `json:"registration,omitempty"`
-	IssuerURL       string   `json:"issuer_url,omitempty"`
-	ClientID        string   `json:"client_id,omitempty"`
-	ClientSecretRef string   `json:"client_secret_ref,omitempty"`
-	Scopes          []string `json:"scopes,omitempty"`
-}
-
-// SettingsMCPAuthConfigViewPayload is a daemon API value.
-type SettingsMCPAuthConfigViewPayload struct {
-	Registration           string   `json:"registration,omitempty"`
-	IssuerURL              string   `json:"issuer_url,omitempty"`
-	ClientID               string   `json:"client_id,omitempty"`
-	ClientSecretConfigured bool     `json:"client_secret_configured"`
-	Scopes                 []string `json:"scopes,omitempty"`
-}
-
-// SettingsMCPAuthExchangeRequest is a daemon API value.
-type SettingsMCPAuthExchangeRequest struct {
-	RedirectURL string `json:"redirect_url"`
 }
