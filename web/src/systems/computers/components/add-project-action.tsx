@@ -24,8 +24,7 @@ export function AddProjectAction({ state, subject, onAdd }: AddProjectActionProp
         role="status"
       >
         <StateGlyph size="sm" state="running" />
-        {m.computers_adding_project({}, { locale })}{" "}
-        <span className="sr-only">· {subject}</span>
+        {m.computers_adding_project({}, { locale })} <span className="sr-only">· {subject}</span>
       </span>
     );
   }
