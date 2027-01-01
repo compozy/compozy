@@ -10,8 +10,7 @@
 // session and the message id. A session id is unique on its computer and stays when the session
 // moves to another profile, so the profile is not part of the key.
 
-import { shallowEqual } from "@xstate/store";
-
+import { isRecord } from "../internal/records";
 import {
   SESSION_MESSAGE_PART_NAME,
   sessionMessageMetadata,
@@ -24,8 +23,8 @@ import {
   type SessionReplyMeta,
   type SessionSentMessagePart,
 } from "./session-message-payload";
-import { createThreadStableValue, sameEntries } from "./thread-stable-value";
-import { isRecord, partTurnId, stringField } from "./timeline-message-parts";
+import { createThreadStableValue, sameEntries, sameFields } from "./thread-stable-value";
+import { partTurnId, stringField } from "./timeline-message-parts";
 
 interface ReplyIndexMessage {
   id?: string;
@@ -205,10 +204,10 @@ const indexes = new WeakMap<object, SessionMessageReplyIndex>();
 // Each "Sent to" card reads the index, so a delta to another message must keep its identity.
 const stableIndex = createThreadStableValue<SessionMessageReplyIndex>(
   (held, next) =>
-    sameEntries(held.peers, next.peers, shallowEqual) &&
-    sameEntries(held.remoteTargets, next.remoteTargets, shallowEqual) &&
+    sameEntries(held.peers, next.peers, sameFields) &&
+    sameEntries(held.remoteTargets, next.remoteTargets, sameFields) &&
     sameEntries(held.outcomes, next.outcomes) &&
-    sameEntries(held.owners, next.owners, shallowEqual) &&
+    sameEntries(held.owners, next.owners, sameFields) &&
     sameEntries(held.sentByMessageId, next.sentByMessageId) &&
     sameEntries(held.receivedByMessageId, next.receivedByMessageId) &&
     held.answered.size === next.answered.size &&

@@ -1,4 +1,5 @@
 import type { ThreadMessage } from "@assistant-ui/react";
+import { sessionSendKey } from "@compozy/client-core/transcript";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import {
@@ -24,7 +25,6 @@ import {
   sessionWindowDrawerLogic,
   type SessionWindowDrawerStore,
 } from "@/systems/session/contexts/session-window-drawer-store";
-import { sessionSendKey } from "@/systems/session/lib/session-message-payload";
 import { SessionRuntimeRenderContext } from "@/systems/session/lib/session-runtime-render-context-value";
 import { SessionTranscriptThreadProvider } from "@/systems/session/lib/session-transcript-thread-context";
 

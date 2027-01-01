@@ -1,6 +1,5 @@
+import { isOperatorPrompt } from "@compozy/client-core/transcript";
 import { createStoreLogic } from "@xstate/store";
-
-import { isOperatorPrompt } from "@/systems/session/lib/session-message-payload";
 
 import {
   consumeSnapToEnd,

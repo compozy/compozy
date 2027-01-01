@@ -1,14 +1,14 @@
+import {
+  messagePeerKey,
+  sessionMessageReplyIndex,
+  type SessionMessageReplyIndex,
+} from "@compozy/client-core/transcript";
 import { useMemo, type ReactNode } from "react";
 import type { ThreadMessage } from "@assistant-ui/react";
 
 import { useQueries } from "@tanstack/react-query";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
-import {
-  sessionMessageReplyIndex,
-  messagePeerKey,
-  type SessionMessageReplyIndex,
-} from "./session-message-replies";
 import {
   sessionDetailOptions,
   sessionOwnerOptions,

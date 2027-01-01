@@ -1,4 +1,5 @@
-import type { AgentMessageDrawerRow } from "../agent-message-rows";
+import type { AgentMessageDrawerRow } from "@compozy/client-core/transcript";
+
 import {
   activeMomentIndexFor,
   findBubbleByKey,

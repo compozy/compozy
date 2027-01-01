@@ -182,7 +182,9 @@ describe("empty session list", () => {
     expect(
       screen.getByRole("header", { name: "No sessions match these filters" })
     ).toBeOnTheScreen();
-    await list.clearFromStrip("design");
+    expect(screen.getByRole("button", { name: "Remove filter design" })).toBeOnTheScreen();
+    await fireEvent.press(screen.getAllByRole("button", { name: "Clear filters" })[0]!);
+    expect(list.saved()).toEqual(NO_FILTER);
   });
 
   it("Should say that no agent is always on, and lead back to every session", async () => {

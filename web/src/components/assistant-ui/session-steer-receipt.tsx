@@ -1,9 +1,10 @@
-import type { SteerProvenance } from "@/systems/session";
+import type { SessionMessageOrigin, SteerProvenance } from "@compozy/client-core/transcript";
+import { useLocale } from "@compozy/i18n/react";
 
 import { SessionAutomatedCard } from "@/systems/session/components/session-messages/session-automated-card";
 import { SessionMessageCard } from "@/systems/session/components/session-messages/session-message-card";
 import { SessionMessageReplyTo } from "@/systems/session/components/session-messages/session-message-reply-to";
-import type { SessionMessageOrigin } from "@/systems/session/lib/session-message-payload";
+import { extensionSourceLabel } from "@/systems/session/lib/extension-message-source";
 import { useSessionSender } from "./hooks/use-session-agent-message";
 import { SessionUserSteerMeta } from "./session-user-steer-meta";
 import { UserMessageBubble } from "./user-message-bubble";
@@ -15,11 +16,12 @@ import { UserMessageBubble } from "./user-message-bubble";
  * it disappears the moment the real user message is loaded.
  */
 export function SessionSteerReceipt({ provenance }: { provenance: SteerProvenance }) {
+  const locale = useLocale();
   const { sender } = provenance;
   if (sender && "source" in sender) {
     return (
       <SessionAutomatedCard
-        source={sender.source}
+        source={extensionSourceLabel(sender.source, locale)}
         receipt={
           provenance.kind === "superseded"
             ? "Superseded"

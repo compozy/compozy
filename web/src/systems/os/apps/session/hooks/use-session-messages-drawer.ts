@@ -1,6 +1,15 @@
+import {
+  type AgentMessageIndex,
+  type AgentMessageItem,
+  type AgentMessageMark,
+  type AgentMessageSourceMessage,
+  agentMessageSourcesById,
+  sessionMessageReplyIndex,
+  steerProvenanceForMessages,
+  type TranscriptRowKey,
+} from "@compozy/client-core/transcript";
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_messages";
-import { useLocale } from "@compozy/i18n/react";
 import { useOverlayContainer, type ResizableDrawerProps } from "@compozy/ui";
 import { useSelector } from "@xstate/store-react";
 import {
@@ -28,16 +37,6 @@ import type {
   MessagesReturnFocus,
   SessionWindowDrawerStore,
 } from "@/systems/session/contexts/session-window-drawer-store";
-import { agentMessageSourcesById } from "@/systems/session/lib/agent-message-index";
-import type {
-  AgentMessageIndex,
-  AgentMessageItem,
-  AgentMessageMark,
-  AgentMessageSourceMessage,
-  TranscriptRowKey,
-} from "@/systems/session/lib/agent-message-types";
-import { sessionMessageReplyIndex } from "@/systems/session/lib/session-message-replies";
-import { steerProvenanceForMessages } from "@/systems/session/lib/steer-provenance-cache";
 import type { TranscriptDisclosures } from "@/systems/session/lib/transcript-disclosures";
 
 export const MESSAGES_DRAWER_MIN_WIDTH = 420;
@@ -403,7 +402,6 @@ export function useSessionMessagesDrawerBody({
   store,
   openSession,
 }: UseSessionMessagesDrawerBodyOptions) {
-  const locale = useLocale();
   const index = useAgentMessageIndex();
   const { messages, status, hasOlder, isFetchingOlder, error, loadOlder } =
     useSessionTranscriptThreadState();
@@ -443,7 +441,7 @@ export function useSessionMessagesDrawerBody({
   // Complete-thread cached indexes keep split-send arguments and earlier steer provenance intact
   // while preserving object identity across unrelated prose deltas (AM-24, AM-15).
   const replyIndex = sessionMessageReplyIndex(messages);
-  const steerProvenance = steerProvenanceForMessages(messages, locale);
+  const steerProvenance = steerProvenanceForMessages(messages);
 
   const older = useMemo(
     () => ({

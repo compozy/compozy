@@ -1,4 +1,14 @@
 import type { ThreadMessage } from "@assistant-ui/react";
+import {
+  type AgentMessageDerivedText,
+  type AgentMessageIndex,
+  type AgentMessageItem,
+  type AgentMessagePeer,
+  type AgentMessageSection,
+  SESSION_MESSAGE_PART_NAME,
+  transcriptRowKey,
+  type TranscriptRowKey,
+} from "@compozy/client-core/transcript";
 import { QueryClient } from "@tanstack/react-query";
 
 import type { AgentIdentitySource } from "@/systems/agent";
@@ -9,17 +19,7 @@ import {
   STORY_WORKSPACE_ID,
   at,
 } from "@/systems/session/components/session-messages/stories/session-message-story-fixtures";
-import {
-  transcriptRowKey,
-  type AgentMessageDerivedText,
-  type AgentMessageIndex,
-  type AgentMessageItem,
-  type AgentMessagePeer,
-  type AgentMessageSection,
-  type TranscriptRowKey,
-} from "@/systems/session/lib/agent-message-types";
 import { sessionDetailOptions } from "@/systems/session/lib/query-options";
-import { SESSION_MESSAGE_PART_NAME } from "@/systems/session/lib/session-message-payload";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 
 export const STORY_SESSION_ID = "sess-general-lead";

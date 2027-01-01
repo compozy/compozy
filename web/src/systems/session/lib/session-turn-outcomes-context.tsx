@@ -1,9 +1,12 @@
+import {
+  createThreadStableValue,
+  deriveTurnOutcomes,
+  type SessionTurnOutcomes,
+} from "@compozy/client-core/transcript";
 import { shallowEqual } from "@xstate/store";
 import type { ReactNode } from "react";
 
 import { useSessionTranscriptThreadState } from "../hooks/use-session-transcript-thread-messages";
-import { deriveTurnOutcomes, type SessionTurnOutcomes } from "./session-turn-outcomes";
-import { createThreadStableValue } from "./thread-stable-value";
 import {
   SessionActiveTurnContext,
   SessionThreadRunningContext,

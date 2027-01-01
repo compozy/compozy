@@ -30,3 +30,14 @@ export function sameEntries<Key, Value>(
   }
   return true;
 }
+
+/** Two flat records hold the same fields with the same values. */
+export function sameFields<T extends object>(held: T | undefined, next: T): boolean {
+  if (held === next) return true;
+  if (!held) return false;
+  const keys = Object.keys(next) as (keyof T)[];
+  return (
+    Object.keys(held).length === keys.length &&
+    keys.every(key => Object.hasOwn(held, key) && Object.is(held[key], next[key]))
+  );
+}

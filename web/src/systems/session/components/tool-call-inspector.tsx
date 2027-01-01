@@ -1,4 +1,6 @@
 import { isAgentEventPayload } from "@compozy/client-core";
+import type { SessionTimelineDataPart } from "@compozy/client-core/transcript";
+
 import { readTerminalEnvelope } from "../lib/session-terminal-tools";
 import { ResultList } from "./tool-renderers/structured-tool-content";
 import { useId, type ReactNode } from "react";
@@ -9,7 +11,6 @@ import { Eyebrow, TranscriptDisclosure } from "@compozy/ui";
 import { Braces } from "@compozy/ui/icons";
 import { useDisclosureChoice } from "../hooks/use-disclosure-choice";
 import type { UIMessage } from "../types";
-import type { SessionTimelineDataPart } from "../lib/session-timeline-parts";
 import type { SessionToolBodyField } from "../lib/tool-matched-field";
 import type { MessagingToolSummary } from "../lib/messaging-tool";
 import { PermissionDataPart } from "./permission-data-part";

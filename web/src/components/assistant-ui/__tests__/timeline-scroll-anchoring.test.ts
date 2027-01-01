@@ -1,6 +1,6 @@
+import { transcriptRowKey } from "@compozy/client-core/transcript";
 import { describe, expect, it, vi } from "vitest";
 
-import { transcriptRowKey } from "@/systems/session/lib/agent-message-types";
 import {
   landMessageRow,
   locateMarkAnchor,

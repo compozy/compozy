@@ -1,8 +1,6 @@
 // Query helpers over `AgentMessageIndex`: inferred context (`contextOf`), transcript row lookup
 // (`itemOfRow`), and the agent talk that started a turn (`talkOfTurn`).
 
-import { getLocale } from "@compozy/i18n";
-
 import { messageIndexFacts, peerIdentityKey } from "./agent-message-facts";
 import {
   transcriptRowKey,
@@ -167,7 +165,7 @@ export function talkOfTurn(
   if (!normalizedTurnId || index.itemByKey.size === 0) return null;
 
   const allFacts = messages.map(messageIndexFacts);
-  const steerIndex = steerProvenanceForMessages(messages, getLocale());
+  const steerIndex = steerProvenanceForMessages(messages);
 
   const initialAssistantIndex = findFirstAssistantIndex(messages, allFacts, normalizedTurnId);
   const enclosingTurnId =

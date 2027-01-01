@@ -1,3 +1,4 @@
+import { isOperatorPrompt } from "@compozy/client-core/transcript";
 import { useLocale } from "@compozy/i18n/react";
 import { type ComponentPropsWithoutRef, type ReactNode, useRef } from "react";
 
@@ -11,7 +12,6 @@ import { ThreadMessages } from "./session-thread-messages";
 import { SessionFindBar } from "@/systems/session/components/session-find-bar";
 import { SessionMessageTrail } from "@/systems/session/components/session-message-trail";
 import { findMatchSender, TRAIL_MIN_ENTRIES } from "@/systems/session/lib/session-navigation";
-import { isOperatorPrompt } from "@/systems/session/lib/session-message-payload";
 import { useSessionTranscriptOutline } from "@/systems/session/hooks/use-session-navigation";
 import { TranscriptDisclosuresProvider } from "@/systems/session/contexts/transcript-disclosures-provider";
 import type { SessionFailurePayload, SessionState } from "@/systems/session";

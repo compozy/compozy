@@ -1,9 +1,9 @@
-import type { AgentEventPayload } from "@compozy/client-core";
-import { type Locale } from "@compozy/i18n";
-import { isProviderErrorEvent, isQuotaWaitRefusal } from "../lib/provider-error";
+import { isRecord } from "../internal/records";
+import type { AgentEventPayload } from "../messages/event-payloads";
+import type { TranscriptMarkerPayload } from "./payloads";
+import { isProviderErrorEvent, isQuotaWaitRefusal } from "./provider-error";
 import { quotaMarkerView } from "./session-quota-marker";
-import { steerMarkerView } from "./steer-marker";
-import type { TranscriptMarkerPayload } from "../types";
+import { steerMarker } from "./steer-marker";
 
 const RUNTIME_EVENT_TYPES = new Set(["runtime_progress", "runtime_warning"]);
 const OPERATIONAL_STATUS_EVENT_TYPES = new Set([
@@ -22,6 +22,8 @@ export function hasText(value: string | undefined): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
+/** The durable outcome of one MCP reload at a message boundary (`mcp-extension-hot-activation`). */
+export const MCP_RELOADED_EVENT_TYPE = "session.mcp_reloaded";
 export function isRuntimeActivityEvent(event: AgentEventPayload): boolean {
   return RUNTIME_EVENT_TYPES.has(event.type) && event.runtime !== undefined;
 }
@@ -92,10 +94,6 @@ export function isQueueRemovalMarker(marker: TranscriptMarkerPayload | null | un
   );
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 export function markerFromEvent(event: AgentEventPayload): TranscriptMarkerPayload | null {
   if (event.marker) {
     return event.marker;
@@ -139,12 +137,12 @@ function isOperationalPromptKind(kind: string | undefined): boolean {
  * steer, a queued prompt reaching the turn, and a removed queued follow-up
  * keep their line (VC-07). The start of a quota wait is silent too: the session notice shows it.
  */
-export function isSilentTranscriptMarker(event: AgentEventPayload, locale: Locale): boolean {
+export function isSilentTranscriptMarker(event: AgentEventPayload): boolean {
   if (!isTranscriptMarkerEvent(event)) return false;
   const marker = markerFromEvent(event);
   if (
     !marker ||
-    steerMarkerView(marker, locale) ||
+    steerMarker(marker) ||
     isQueueRemovalMarker(marker) ||
     isQueueFailureMarker(marker)
   )

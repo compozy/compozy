@@ -80,18 +80,6 @@ export interface SessionMoveWriter {
   isNew?: boolean;
 }
 
-/** What moves: the same facts the target shows after arrival. */
-export interface SessionMoveCapture {
-  branch: string;
-  unpushedCommits: number;
-  changedFiles: number;
-  /** Line counts, when the source reported them. The preflight reports files only. */
-  additions?: number;
-  deletions?: number;
-  /** Size of the copy, for example "4.2 MB". */
-  sizeLabel: string;
-}
-
 /** A note the dialog shows only when it is true for this move. */
 export type SessionMoveNote =
   | { kind: "ignored-not-copied" }
@@ -338,11 +326,3 @@ export type SessionMoveDialogPhase = "choose" | "writers-changed" | "progress" |
  * the first review, `changed-again` when the review itself went stale.
  */
 export type SessionMoveWritersNotice = "changed" | "changed-again";
-
-/** A notice line that applies only to this arrival (`_uiux.md` S4). */
-export type SessionMoveArrivalLine =
-  | { kind: "derived-branch"; branch: string; derived: string }
-  | { kind: "setup-failed"; error: string }
-  | { kind: "runtime-fallback"; model: string; fallback: string }
-  | { kind: "pull-request"; label: string; watched: boolean }
-  | { kind: "monitors-cancelled"; names: readonly string[] };

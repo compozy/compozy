@@ -4,24 +4,26 @@ import {
   isAgentEventPayload,
   parseClarifyEvent,
 } from "@compozy/client-core";
+import {
+  type AgentMessageItem,
+  type AgentMessageSourceMessage,
+  isRecord,
+  partTurnId,
+  sessionMessageMetadata,
+  stringField,
+  talkOfTurn,
+} from "@compozy/client-core/transcript";
 import { use } from "react";
 
 import {
   AgentMessageIndexContext,
   AgentMessagesDrawerContext,
 } from "@/systems/session/contexts/agent-messages-context-value";
-import { talkOfTurn } from "@/systems/session/lib/agent-message-index";
-import type {
-  AgentMessageItem,
-  AgentMessageSourceMessage,
-} from "@/systems/session/lib/agent-message-types";
-import { sessionMessageMetadata } from "@/systems/session/lib/session-message-payload";
 import { canonicalCompozyToolName } from "@/systems/session/lib/session-terminal-tools";
 import {
   SessionDecisionMessagesContext,
   SessionTranscriptMessagesContext,
 } from "@/systems/session/lib/session-transcript-thread-context-value";
-import { isRecord, partTurnId, stringField } from "@/systems/session/lib/timeline-message-parts";
 
 const EMPTY_MESSAGES: readonly AgentMessageSourceMessage[] = [];
 const CLARIFY_TOOL_NAME = "compozy__clarify";

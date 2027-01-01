@@ -1,9 +1,8 @@
+import type { ComponentMessageOrigin } from "@compozy/client-core/transcript";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { useLocale } from "@compozy/i18n/react";
 import { Pill } from "@compozy/ui";
 import { Layers } from "@compozy/ui/icons";
-
-import type { ComponentMessageOrigin } from "../lib/session-message-payload";
 
 /**
  * The quiet "via {component}" label under an operator message a card sent (US-007.AC-2). It

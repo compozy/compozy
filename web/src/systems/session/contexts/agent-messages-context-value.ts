@@ -1,6 +1,6 @@
+import type { AgentMessageIndex } from "@compozy/client-core/transcript";
 import { createContext } from "react";
 
-import type { AgentMessageIndex } from "../lib/agent-message-types";
 import type { SessionWindowDrawerStore } from "./session-window-drawer-store";
 
 /**

@@ -1,7 +1,8 @@
+import { sessionMoveMarkerView } from "@compozy/client-core/transcript";
+
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 
 import { useSessionMoveComputers } from "../hooks/use-session-move-computers";
-import { sessionMoveMarkerView } from "../lib/session-move-arrival";
 import { SessionMoveDivider } from "./session-move-divider";
 
 export interface SessionMoveMarkerProps {

@@ -1,11 +1,11 @@
 import {
-  parseSessionMoveEvent,
   type AgentEventPayload,
+  parseSessionMoveEvent,
   type SessionMoveEvent,
 } from "@compozy/client-core";
+import { isSessionErrorEvent, MCP_RELOADED_EVENT_TYPE } from "@compozy/client-core/transcript";
 
-import { MCP_CHANGED_EVENT_TYPE, MCP_RELOADED_EVENT_TYPE } from "../lib/session-mcp-reload-event";
-import { isSessionErrorEvent } from "../lib/runtime-activity-notice";
+import { MCP_CHANGED_EVENT_TYPE } from "../lib/session-mcp-reload-event";
 import type { SessionTranscriptData } from "../lib/session-transcript-query";
 import type {
   NormalizedSessionTranscriptEntry,

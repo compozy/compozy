@@ -8,21 +8,21 @@
 // never dispatched as a normal message (pending, superseded). Pure over the
 // loaded thread messages; pagination only widens what is bound.
 
-import { type Locale, getLocale } from "@compozy/i18n";
+import { isRecord } from "../internal/records";
 import {
-  extensionMessageSource,
+  extensionMessageHost,
   isOperatorPrompt,
   sessionMessageOrigin,
   type SessionMessageOrigin,
 } from "./session-message-payload";
-import type { TranscriptMarkerPayload } from "../types";
+import type { TranscriptMarkerPayload } from "./payloads";
 import {
   PROMPT_ACCEPTED_MARKER,
   PROMPT_STEERED_MARKER,
   PROMPT_SUPERSEDED_MARKER,
   type SteerMarkerKind,
-  type SteerMarkerView,
-  steerMarkerView,
+  steerMarker,
+  type SteerMarker,
 } from "./steer-marker";
 
 const PROMPT_QUEUED_MARKER = "transcript_marker.prompt_queued";
@@ -31,7 +31,10 @@ export interface SteerProvenance {
   messageId: string;
   /** Latest truth for this identity (pending → injected/fallback, or superseded). */
   kind: SteerMarkerKind;
-  /** Verified sender on a receipt before the full message arrives. */
+  /**
+   * Verified sender on a receipt before the full message arrives. `source` names an extension as
+   * `extensionMessageHost` does; each app writes its label.
+   */
   sender?: SessionMessageOrigin | { source: string | null };
   /** The daemon's record of what the sender wrote; `null` on legacy markers. */
   authoredText: string | null;
@@ -76,10 +79,6 @@ export interface ThreadMessageLike {
   metadata?: { custom?: unknown } | undefined;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 /**
  * The identity the daemon authored for a message: its durable
  * `metadata.message_id`, which its markers name. The rendered `id` may be a
@@ -116,7 +115,7 @@ interface MarkerVisit {
   key: string;
   /** The content array of the message that holds the marker. */
   content: readonly unknown[];
-  view: SteerMarkerView;
+  steer: SteerMarker;
   marker: TranscriptMarkerPayload;
 }
 
@@ -149,7 +148,6 @@ function eventKey(data: Record<string, unknown>): string | null {
 }
 
 interface ContentMarkers {
-  locale: Locale;
   visits: readonly MarkerVisit[];
   positions: readonly (readonly [entryId: string, position: string])[];
 }
@@ -157,9 +155,9 @@ interface ContentMarkers {
 // Per content array: a stream delta replaces only the growing message, so the rest hit.
 const markersByContent = new WeakMap<readonly unknown[], ContentMarkers>();
 
-function contentMarkers(content: readonly unknown[], locale: Locale): ContentMarkers {
+function contentMarkers(content: readonly unknown[]): ContentMarkers {
   const cached = markersByContent.get(content);
-  if (cached?.locale === locale) return cached;
+  if (cached) return cached;
   const visits: MarkerVisit[] = [];
   const positions: [string, string][] = [];
   for (const part of content) {
@@ -184,17 +182,16 @@ function contentMarkers(content: readonly unknown[], locale: Locale): ContentMar
     ) {
       continue;
     }
-    const view = steerMarkerView(marker, locale);
-    if (view) visits.push({ key: steerMarkerKey(marker), content, view, marker });
+    const steer = steerMarker(marker);
+    if (steer) visits.push({ key: steerMarkerKey(marker), content, steer, marker });
   }
-  const markers = { locale, visits, positions };
+  const markers = { visits, positions };
   markersByContent.set(content, markers);
   return markers;
 }
 
 /** Everything the index is built from: equal facts bind every marker the same way. */
 export interface SteerProvenanceFacts {
-  locale: Locale;
   visits: readonly MarkerVisit[];
   /** Recorded queue position per queue entry. */
   positions: ReadonlyMap<string, string>;
@@ -202,15 +199,12 @@ export interface SteerProvenanceFacts {
   loadedUserIds: ReadonlySet<string>;
 }
 
-export function steerProvenanceFacts(
-  messages: readonly ThreadMessageLike[],
-  locale: Locale = getLocale()
-): SteerProvenanceFacts {
+export function steerProvenanceFacts(messages: readonly ThreadMessageLike[]): SteerProvenanceFacts {
   const visits: MarkerVisit[] = [];
   const positions = new Map<string, string>();
   for (const message of messages) {
     if (message.role !== "assistant" || !Array.isArray(message.content)) continue;
-    const markers = contentMarkers(message.content, locale);
+    const markers = contentMarkers(message.content);
     visits.push(...markers.visits);
     for (const [entryId, position] of markers.positions) positions.set(entryId, position);
   }
@@ -223,7 +217,7 @@ export function steerProvenanceFacts(
       if (authored !== null && named.has(authored)) loadedUserIds.add(authored);
     }
   }
-  return { locale, visits, positions, loadedUserIds };
+  return { visits, positions, loadedUserIds };
 }
 
 export function sameSteerProvenanceFacts(
@@ -231,7 +225,6 @@ export function sameSteerProvenanceFacts(
   next: SteerProvenanceFacts
 ): boolean {
   return (
-    held.locale === next.locale &&
     held.visits.length === next.visits.length &&
     held.positions.size === next.positions.size &&
     held.loadedUserIds.size === next.loadedUserIds.size &&
@@ -272,14 +265,12 @@ export function emptySteerProvenance(): SteerProvenanceIndex {
  * stay legacy rows and attach to nothing.
  */
 export function deriveSteerProvenance(
-  messages: readonly ThreadMessageLike[],
-  locale: Locale = getLocale()
+  messages: readonly ThreadMessageLike[]
 ): SteerProvenanceIndex {
-  return steerProvenanceIndex(steerProvenanceFacts(messages, locale));
+  return steerProvenanceIndex(steerProvenanceFacts(messages));
 }
 
 export function steerProvenanceIndex({
-  locale,
   visits,
   positions,
   loadedUserIds,
@@ -294,16 +285,16 @@ export function steerProvenanceIndex({
     if (messageId === null) continue;
     identityByMarker.set(visit.key, messageId);
     const previous = byMessageId.get(messageId);
-    if (previous?.kind === "superseded" && visit.view.kind !== "superseded") continue;
+    if (previous?.kind === "superseded" && visit.steer.kind !== "superseded") continue;
     const entryId = evidenceString(visit.marker, "queue_entry_id");
     const evidence = visit.marker.evidence;
     const sender = isOperatorPrompt(evidence)
       ? previous?.sender
-      : (sessionMessageOrigin(evidence) ?? { source: extensionMessageSource(evidence, locale) });
+      : (sessionMessageOrigin(evidence) ?? { source: extensionMessageHost(evidence) });
     byMessageId.set(messageId, {
       messageId,
       ...(sender ? { sender } : {}),
-      kind: visit.view.kind,
+      kind: visit.steer.kind,
       authoredText: evidenceString(visit.marker, "authored_text") ?? previous?.authoredText ?? null,
       targetTurnId:
         evidenceString(visit.marker, "target_turn_id") ?? previous?.targetTurnId ?? null,

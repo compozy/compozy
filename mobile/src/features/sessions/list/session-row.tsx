@@ -115,32 +115,9 @@ export function SessionRow({
         {child && (
           <View className="absolute -top-1.5 left-[21px] h-6 w-3.5 rounded-bl-md border-b-[1.5px] border-l-[1.5px] border-line" />
         )}
-        {row.agent ? (
-          <AgentCell row={row} child={child} />
-        ) : (
-          <View className={cn("items-center pt-[5px]", child ? "w-[34px]" : "w-[42px]")}>
-            <StateGlyph state={view.glyph} size={14} halo={view.needsYou} />
-          </View>
-        )}
+        <StateCell row={row} view={view} child={child} />
         <View className="min-w-0 flex-1">
-          <View className="flex-row items-baseline gap-2.5">
-            <Text
-              variant="item"
-              weight={view.needsYou ? "medium" : "normal"}
-              tone={live ? (view.needsYou ? "strong" : "default") : "muted"}
-              numberOfLines={1}
-              className="flex-1"
-            >
-              {view.title}
-            </Text>
-            {view.attentionCount > 0 ? (
-              <AttentionCount count={view.attentionCount} />
-            ) : (
-              <Text variant="caption" tone="muted" tabular>
-                {view.time}
-              </Text>
-            )}
-          </View>
+          <TitleLine view={view} live={live} />
           <View className="mt-0.5 flex-row items-center gap-[7px]">
             {row.agent ? (
               <AgentFacts view={view} />
@@ -153,6 +130,39 @@ export function SessionRow({
         </View>
       </Pressable>
     </SessionRowSwipe>
+  );
+}
+
+function StateCell({ row, view, child }: { row: ListedSession; view: RowView; child: boolean }) {
+  if (row.agent) return <AgentCell row={row} child={child} />;
+  return (
+    <View className={cn("items-center pt-[5px]", child ? "w-[34px]" : "w-[42px]")}>
+      <StateGlyph state={view.glyph} size={14} halo={view.needsYou} />
+    </View>
+  );
+}
+
+/** What the row is, then its time. The count of an agent that waits takes the place of the time. */
+function TitleLine({ view, live }: { view: RowView; live: boolean }) {
+  return (
+    <View className="flex-row items-baseline gap-2.5">
+      <Text
+        variant="item"
+        weight={view.needsYou ? "medium" : "normal"}
+        tone={live ? (view.needsYou ? "strong" : "default") : "muted"}
+        numberOfLines={1}
+        className="flex-1"
+      >
+        {view.title}
+      </Text>
+      {view.attentionCount > 0 ? (
+        <AttentionCount count={view.attentionCount} />
+      ) : (
+        <Text variant="caption" tone="muted" tabular>
+          {view.time}
+        </Text>
+      )}
+    </View>
   );
 }
 

@@ -1,7 +1,8 @@
+import type { SessionReplyMeta, SessionSentMessagePart } from "@compozy/client-core/transcript";
+
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useAgentInstances } from "@/systems/agent";
 
-import type { SessionReplyMeta, SessionSentMessagePart } from "../lib/session-message-payload";
 import { useSessionLabel } from "../components/session-messages/use-session-label";
 
 /**

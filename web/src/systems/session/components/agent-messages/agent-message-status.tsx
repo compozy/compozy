@@ -1,3 +1,8 @@
+import type {
+  AgentMessageContent,
+  AgentMessageItem,
+  SessionReplyOutcome,
+} from "@compozy/client-core/transcript";
 import * as m from "@compozy/i18n/messages/transcript_messages";
 import { useLocale } from "@compozy/i18n/react";
 import { CornerDownRight, Pause, Reply, Scissors } from "@compozy/ui/icons";
@@ -21,9 +26,6 @@ import {
   resolveSessionReplyBody,
   SESSION_REPLY_OUTCOME_WORD,
 } from "@/systems/session/components/session-messages/session-reply-outcome";
-import type { AgentMessageContent } from "@/systems/session/lib/agent-message-content";
-import type { AgentMessageItem } from "@/systems/session/lib/agent-message-types";
-import type { SessionReplyOutcome } from "@/systems/session/lib/session-message-payload";
 
 import type { AgentMessagePeerView } from "./hooks/use-agent-message-peer";
 

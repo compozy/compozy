@@ -2,10 +2,10 @@
 // height the row had the last time a transcript showed it at the same text layout, or an estimate.
 
 import {
-  transcriptRowKey,
   type AgentMessageIndex,
-} from "@/systems/session/lib/agent-message-types";
-import { toTimelineParts } from "@/systems/session/lib/timeline-message-parts";
+  toTimelineParts,
+  transcriptRowKey,
+} from "@compozy/client-core/transcript";
 
 import { assistantDataPartMarkRole } from "./session-agent-message-parts";
 import {

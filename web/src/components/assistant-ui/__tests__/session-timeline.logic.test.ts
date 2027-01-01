@@ -1,20 +1,18 @@
 import { deriveToolRowStatus } from "@compozy/client-core";
+import {
+  type AgentMessageIndex,
+  type AgentMessageMark,
+  deriveSteerProvenance,
+  emptySteerProvenance,
+  PROMPT_STEERED_MARKER,
+  type SessionTurnOutcome,
+  toTimelineParts,
+  transcriptRowKey,
+} from "@compozy/client-core/transcript";
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { describe, expect, it } from "vitest";
 
-import {
-  transcriptRowKey,
-  type AgentMessageIndex,
-  type AgentMessageMark,
-} from "@/systems/session/lib/agent-message-types";
 import { toThreadMessageLikes } from "@/systems/session/lib/session-thread-repository";
-import type { SessionTurnOutcome } from "@/systems/session/lib/session-turn-outcomes";
-import { PROMPT_STEERED_MARKER } from "@/systems/session/lib/steer-marker";
-import {
-  deriveSteerProvenance,
-  emptySteerProvenance,
-} from "@/systems/session/lib/steer-provenance";
-import { toTimelineParts } from "@/systems/session/lib/timeline-message-parts";
 import { toolMessageFromPart } from "@/components/assistant-ui/session-timeline-tool-message";
 import type { SessionMessage } from "@/systems/session/types";
 import claudeGoalLive from "./fixtures/claude-goal-live.json";
@@ -2254,7 +2252,7 @@ describe("session timeline sent messages", () => {
       role: "assistant",
       content: [{ id: inlineSteer.id, type: "data-compozy-event", data: inlineSteer.data }],
     };
-    const inlineProvenance = deriveSteerProvenance([inlineMsg], "en");
+    const inlineProvenance = deriveSteerProvenance([inlineMsg]);
     const inlineRows = deriveSessionRows(
       [tool(1), tool(2), inlineSteer, text("t1", "Done after steer.", "turn-1")],
       { foldSettledTurns: true, steerProvenance: inlineProvenance }
@@ -2290,19 +2288,14 @@ describe("session timeline sent messages", () => {
       "authored-inherited",
       "Inherited peer steer"
     );
-    const inheritedProvenance = deriveSteerProvenance(
-      [
-        { id: "turn-0", role: "assistant", content: [earlierMarker] },
-        {
-          id: "turn-1",
-          role: "assistant",
-          content: [
-            { id: inheritedSteer.id, type: "data-compozy-event", data: inheritedSteer.data },
-          ],
-        },
-      ],
-      "en"
-    );
+    const inheritedProvenance = deriveSteerProvenance([
+      { id: "turn-0", role: "assistant", content: [earlierMarker] },
+      {
+        id: "turn-1",
+        role: "assistant",
+        content: [{ id: inheritedSteer.id, type: "data-compozy-event", data: inheritedSteer.data }],
+      },
+    ]);
     const inheritedRows = deriveSessionRows(
       [tool(1), tool(2), inheritedSteer, text("t1", "Done after inherited steer.", "turn-1")],
       { foldSettledTurns: true, steerProvenance: inheritedProvenance }
@@ -2312,16 +2305,13 @@ describe("session timeline sent messages", () => {
 
     // Negative control 1: Operator steer receipt still folds inside the settled work fold.
     const operatorSteer = steerEventPart("steer-op", "authored-op", "Operator steer");
-    const operatorProvenance = deriveSteerProvenance(
-      [
-        {
-          id: "turn-1",
-          role: "assistant",
-          content: [{ id: operatorSteer.id, type: "data-compozy-event", data: operatorSteer.data }],
-        },
-      ],
-      "en"
-    );
+    const operatorProvenance = deriveSteerProvenance([
+      {
+        id: "turn-1",
+        role: "assistant",
+        content: [{ id: operatorSteer.id, type: "data-compozy-event", data: operatorSteer.data }],
+      },
+    ]);
     const operatorRows = deriveSessionRows(
       [tool(1), tool(2), operatorSteer, text("t1", "Done.", "turn-1")],
       { foldSettledTurns: true, steerProvenance: operatorProvenance }
@@ -2329,18 +2319,15 @@ describe("session timeline sent messages", () => {
     expect(operatorRows.map(row => row.kind)).toEqual(["turn-fold", "text"]);
 
     // Negative control 2: Session steer receipt bound to a loaded user message still folds.
-    const boundProvenance = deriveSteerProvenance(
-      [
-        {
-          id: "msg-loaded-user",
-          role: "user",
-          content: [{ type: "text", text: "Check retry budget" }],
-          metadata: { custom: { message_id: "authored-inline", origin: sessionOrigin } },
-        },
-        inlineMsg,
-      ],
-      "en"
-    );
+    const boundProvenance = deriveSteerProvenance([
+      {
+        id: "msg-loaded-user",
+        role: "user",
+        content: [{ type: "text", text: "Check retry budget" }],
+        metadata: { custom: { message_id: "authored-inline", origin: sessionOrigin } },
+      },
+      inlineMsg,
+    ]);
     const boundRows = deriveSessionRows(
       [tool(1), tool(2), inlineSteer, text("t1", "Done.", "turn-1")],
       { foldSettledTurns: true, steerProvenance: boundProvenance }

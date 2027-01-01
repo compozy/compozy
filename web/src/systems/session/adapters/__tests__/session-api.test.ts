@@ -1,6 +1,7 @@
+import { toTimelineParts } from "@compozy/client-core/transcript";
+
 import { isSessionUnavailable } from "../session-api-errors";
 import { toReadonlyThreadMessages } from "../../lib/session-thread-repository";
-import { toTimelineParts } from "../../lib/timeline-message-parts";
 import { fetchSessionTranscriptOutline, searchSessionTranscript } from "../session-navigation-api";
 import { QueryClient } from "@tanstack/react-query";
 import type { ComputerId } from "@/lib/computer-scope";

@@ -1,14 +1,49 @@
 import type { ThreadMessage } from "@assistant-ui/react";
-import { memo, type ReactNode } from "react";
 import { CLARIFY_EVENT_TYPE } from "@compozy/client-core";
 import {
   AA_TEXT_CONTRAST,
-  IDENTITY_SURFACE_VALUES,
   contrastRatio,
   formatHexColor,
+  IDENTITY_SURFACE_VALUES,
   mixColors,
   parseHexColor,
 } from "@compozy/client-core/identity";
+import {
+  type AgentMessageIndex,
+  agentMessageIndex,
+  type AgentMessageItem,
+  type AgentMessageMark as AgentMessageMarkModel,
+  type AgentMessagePeer,
+  type AgentMessageSection,
+  type AgentMessageSourceMessage,
+  agentMessageSourcesById,
+  buildAgentMessageDrawerRows,
+  contextOf,
+  indexMessagesById,
+  isOperatorPrompt,
+  itemOfRow,
+  parseTranscriptRowKey,
+  PROMPT_STEERED_MARKER,
+  PROMPT_SUPERSEDED_MARKER,
+  resolveAgentMessageContent,
+  resolveAgentMomentContent,
+  sameAgentMessageIndex,
+  sentReplies,
+  sentReplyRecipients,
+  sessionMessageOrigin,
+  sessionMessageOriginFromPayload,
+  sessionMessageReplyIndex,
+  sessionMonitorWakeMeta,
+  sessionReplyKey,
+  sessionReplyMeta,
+  sessionReplyTargetMessageId,
+  sessionSentMessagePart,
+  steerProvenanceForMessages,
+  talkOfTurn,
+  toTimelineParts,
+  transcriptRowKey,
+} from "@compozy/client-core/transcript";
+import { memo, type ReactNode } from "react";
 import { LocaleProvider } from "@compozy/i18n/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
@@ -45,70 +80,26 @@ import {
   sessionWindowDrawerLogic,
   type MessagesDrawerTarget,
 } from "@/systems/session/contexts/session-window-drawer-store";
-import type {
-  AgentMessageIndex,
-  AgentMessageItem,
-  AgentMessageMark as AgentMessageMarkModel,
-  AgentMessagePeer,
-  AgentMessageSection,
-} from "@/systems/session/lib/agent-message-types";
-import * as agentMessageContentModule from "@/systems/session/lib/agent-message-content";
-import {
-  indexMessagesById,
-  resolveAgentMessageContent,
-  resolveAgentMomentContent,
-} from "@/systems/session/lib/agent-message-content";
+import * as transcriptModule from "@compozy/client-core/transcript";
 import type { SessionPeerAddress } from "@/systems/session/lib/session-peer-computer";
 import { SubagentNavigationContext } from "@/systems/session/contexts/session-subagents-context-value";
-import { sameAgentMessageIndex } from "@/systems/session/lib/agent-message-equality";
-import {
-  agentMessageIndex,
-  agentMessageSourcesById,
-  contextOf,
-  itemOfRow,
-  parseTranscriptRowKey,
-  talkOfTurn,
-  transcriptRowKey,
-  type AgentMessageSourceMessage,
-} from "@/systems/session/lib/agent-message-index";
 import { sessionDetailOptions, sessionOwnerKeys } from "@/systems/session/lib/query-options";
 import { SessionRuntimeRenderContext } from "@/systems/session/lib/session-runtime-render-context-value";
-import { sentReplies, sentReplyRecipients } from "@/systems/session/lib/session-sent-replies";
 import { toReadonlyThreadMessages } from "@/systems/session/lib/session-thread-repository";
 import { SessionTranscriptThreadProvider } from "@/systems/session/lib/session-transcript-thread-context";
-import { steerProvenanceForMessages } from "@/systems/session/lib/steer-provenance-cache";
-import {
-  PROMPT_STEERED_MARKER,
-  PROMPT_SUPERSEDED_MARKER,
-} from "@/systems/session/lib/steer-marker";
 import { SteerProvenanceProvider } from "@/systems/session/lib/steer-provenance-context";
-import { toTimelineParts } from "@/systems/session/lib/timeline-message-parts";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 import type { SessionMessage } from "@/systems/session/types";
-import {
-  extensionMessageSource,
-  isOperatorPrompt,
-  sessionMessageOriginFromPayload,
-  sessionMessageOrigin,
-  sessionMonitorWakeMeta,
-  sessionReplyMeta,
-  sessionSentMessagePart,
-} from "@/systems/session/lib/session-message-payload";
+import { extensionMessageSource } from "@/systems/session/lib/extension-message-source";
 import type { QueuedPrompt } from "@/systems/session/lib/queued-prompt";
 import {
   sameInboundGroups,
   sessionInboundGroups,
 } from "@/systems/session/lib/session-message-groups";
-import {
-  sessionMessageReplyIndex,
-  sessionReplyKey,
-  sessionReplyTargetMessageId,
-} from "@/systems/session/lib/session-message-replies";
 
 import { agentMessageWriterInk } from "../../agent-messages/agent-message-ink";
 import { AgentMessageList } from "../../agent-messages/agent-message-list";
 import { AgentMessageMark, AgentMessageMarkView } from "../../agent-messages/agent-message-mark";
-import { buildAgentMessageDrawerRows } from "../../agent-messages/agent-message-rows";
 import { findRangeScrollTop } from "../../agent-messages/hooks/agent-message-list-dom";
 import { SessionQueueEntryRow } from "../../session-queue-strip-row";
 import { SessionMessageCard } from "../session-message-card";
@@ -710,7 +701,7 @@ describe("agent message index", () => {
     messages: readonly AgentMessageSourceMessage[],
     options: { startLoaded?: boolean; running?: boolean } = {}
   ) {
-    const provenance = steerProvenanceForMessages(messages, "en");
+    const provenance = steerProvenanceForMessages(messages);
     const rowsOf = createAgentMessageRows(messages, { locale: "en", provenance });
     return agentMessageIndex(messages, {
       startLoaded: options.startLoaded ?? true,
@@ -2835,7 +2826,7 @@ describe("agent message index", () => {
     let settledRowCalls = 0;
     const runWithSpy = (messages: readonly AgentMessageSourceMessage[]) => {
       const inner = createAgentMessageRows(messages, {
-        provenance: steerProvenanceForMessages(messages, "en"),
+        provenance: steerProvenanceForMessages(messages),
       });
       return agentMessageIndex(messages, {
         startLoaded: true,
@@ -3039,7 +3030,7 @@ describe("agent message index", () => {
       asstSuperseded,
     ];
 
-    const provenance = steerProvenanceForMessages(messages, "en");
+    const provenance = steerProvenanceForMessages(messages);
     const transcriptRows = deriveSessionRows(
       toTimelineParts(asstSuperseded),
       { steerProvenance: provenance },
@@ -3144,7 +3135,7 @@ describe("agent message index", () => {
       ],
     ] as const) {
       const messages = makeSteerTranscript(opts);
-      const provenance = steerProvenanceForMessages(messages, "en");
+      const provenance = steerProvenanceForMessages(messages);
       const rows = deriveSessionRows(
         toTimelineParts(messages[1]!),
         { steerProvenance: provenance },
@@ -3452,7 +3443,7 @@ describe("agent message index", () => {
     let settledRowCalls = 0;
     const runWithSpy = (messages: readonly AgentMessageSourceMessage[]) => {
       const inner = createAgentMessageRows(messages, {
-        provenance: steerProvenanceForMessages(messages, "en"),
+        provenance: steerProvenanceForMessages(messages),
       });
       return agentMessageIndex(messages, {
         startLoaded: true,
@@ -4379,7 +4370,7 @@ describe("agent message marks", () => {
       role: "assistant",
       content: [steerPart],
     };
-    const provenance = steerProvenanceForMessages([assistantMsg], "en");
+    const provenance = steerProvenanceForMessages([assistantMsg]);
     const unsupportedOnlyIndex: AgentMessageIndex = {
       marks: [],
       sections: [],
@@ -4523,7 +4514,7 @@ describe("agent message marks", () => {
       },
     ];
 
-    const provenance = steerProvenanceForMessages(messages, "en");
+    const provenance = steerProvenanceForMessages(messages);
     const rowsOf = createAgentMessageRows(messages, { locale: "en", provenance });
     const index = agentMessageIndex(messages, { startLoaded: true, rowsOf });
     const assistantMsg = messages[2]!;
@@ -4594,7 +4585,7 @@ describe("agent message marks", () => {
         content: sharedContent,
       },
     ];
-    const provenance = steerProvenanceForMessages(messages, "en");
+    const provenance = steerProvenanceForMessages(messages);
     const rowsOf = createAgentMessageRows(messages, { locale: "en", provenance });
     const deriveSpy = vi.spyOn(sessionTimelineLogicModule, "deriveSessionRowsForIndex");
     try {
@@ -5325,7 +5316,7 @@ describe("agent messages list", () => {
   function listIndexes(messages: readonly ThreadMessage[]) {
     return {
       replyIndex: sessionMessageReplyIndex(messages),
-      steerProvenance: steerProvenanceForMessages(messages, "en"),
+      steerProvenance: steerProvenanceForMessages(messages),
     };
   }
 
@@ -6212,7 +6203,7 @@ describe("agent messages list", () => {
     const messages = [clusteredMsg, separateMsg];
     const messagesById = indexMessagesById(messages);
     const replyIndex = sessionMessageReplyIndex(messages);
-    const provenance = steerProvenanceForMessages(messages, "en");
+    const provenance = steerProvenanceForMessages(messages);
 
     const item1 = makeDrawerItem({
       key: "steer-1",
@@ -6326,7 +6317,7 @@ describe("agent messages list", () => {
     const messages = [assistantMsg];
     const messagesById = indexMessagesById(messages);
     const replyIndex = sessionMessageReplyIndex(messages);
-    const provenance = steerProvenanceForMessages(messages, "en");
+    const provenance = steerProvenanceForMessages(messages);
     const textByRow = deriveTextByRow(messages);
 
     const answerItem = makeDrawerItem({
@@ -6835,7 +6826,7 @@ describe("agent messages list", () => {
     const stableTarget: MessagesDrawerTarget = { itemKey: "am15-1", ring: false, seq: 1 };
     const stableOnTarget = vi.fn();
     const stableOnView = vi.fn();
-    const resolveSpy = vi.spyOn(agentMessageContentModule, "resolveAgentMessageContent");
+    const resolveSpy = vi.spyOn(transcriptModule, "resolveAgentMessageContent");
 
     function Host({ proseDelta }: { proseDelta: number }) {
       return (
@@ -6963,7 +6954,7 @@ describe("agent messages list", () => {
     );
     const messages = [assistantMsg];
     const replyIndex = sessionMessageReplyIndex(messages);
-    const provenance = steerProvenanceForMessages(messages, "en");
+    const provenance = steerProvenanceForMessages(messages);
     const derivedIndex = agentMessageIndex(messages, {
       startLoaded: true,
       rowsOf: createAgentMessageRows(messages, { locale: "en", provenance }),
@@ -7160,7 +7151,7 @@ describe("agent messages list", () => {
 
     const fullThread = [recordA, recordB, interveningDocs, replyToSplit, recordC, recordD];
     const replyIndex = sessionMessageReplyIndex(fullThread);
-    const steerProvenance = steerProvenanceForMessages(fullThread, "en");
+    const steerProvenance = steerProvenanceForMessages(fullThread);
     const derivedIndex = agentMessageIndex(fullThread, {
       startLoaded: true,
       rowsOf: createAgentMessageRows(fullThread, { locale: "en", provenance: steerProvenance }),
@@ -7216,7 +7207,7 @@ describe("agent messages list", () => {
     );
     const index = makeDrawerIndex([{ moment: null, items }]);
     const replyIndex = sessionMessageReplyIndex(messages);
-    const steerProvenance = steerProvenanceForMessages(messages, "en");
+    const steerProvenance = steerProvenanceForMessages(messages);
     const onView = vi.fn();
     const scrollToSpy = vi.spyOn(Element.prototype, "scrollTo");
 
@@ -7400,7 +7391,7 @@ describe("agent messages list", () => {
     try {
       const initial = makeBatch(20, 34);
       const replyIndex0 = sessionMessageReplyIndex(initial.messages);
-      const steer0 = steerProvenanceForMessages(initial.messages, "en");
+      const steer0 = steerProvenanceForMessages(initial.messages);
       const stableTarget: MessagesDrawerTarget = { itemKey: "am12v-20", ring: false, seq: 1 };
       const olderAvailable = { available: true, loading: false, error: null, onLoad };
 
@@ -7480,7 +7471,7 @@ describe("agent messages list", () => {
       currentStart = 0;
       const prepended = makeBatch(0, 34, true);
       const replyIndex1 = sessionMessageReplyIndex(prepended.messages);
-      const steer1 = steerProvenanceForMessages(prepended.messages, "en");
+      const steer1 = steerProvenanceForMessages(prepended.messages);
       Object.defineProperty(viewportEl, "scrollHeight", { configurable: true, value: 6500 });
       rerender(
         <AgentMessageList

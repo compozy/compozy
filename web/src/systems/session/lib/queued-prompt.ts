@@ -1,17 +1,17 @@
+import {
+  componentMessageOrigin,
+  isOperatorPrompt,
+  parseSessionMoveArrival,
+  queuedInputOrigin,
+  type SessionMessageOrigin,
+} from "@compozy/client-core/transcript";
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 import type { ComputerId } from "@/lib/computer-scope";
 import type { SessionInputPayload, SessionInputsResponse } from "../types";
 import { attachmentExtensionMark, isImageAttachmentMime } from "./attachment-kinds";
 import { sessionAttachmentBytesURL } from "./attachment-url";
-import {
-  componentMessageOrigin,
-  extensionMessageSource,
-  isOperatorPrompt,
-  queuedInputOrigin,
-  type SessionMessageOrigin,
-} from "./session-message-payload";
-import { parseSessionMoveArrival } from "./session-move-arrival";
+import { extensionMessageSource } from "./extension-message-source";
 
 export type QueuedPromptAttachmentPreview =
   | { kind: "image"; url: string }

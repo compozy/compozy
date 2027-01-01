@@ -1,10 +1,9 @@
+import type { AgentMessageDrawerRow } from "@compozy/client-core/transcript";
 import { defaultRangeExtractor, type Range } from "@tanstack/react-virtual";
 
 import { navigationKeyTarget } from "@/components/assistant-ui/hooks/thread-scroll-landing";
 import { firstFindRange } from "@/components/assistant-ui/session-find-ranges";
 import { navigationKeyDirection } from "@/components/assistant-ui/timeline-scroll-anchoring";
-
-import type { AgentMessageDrawerRow } from "../agent-message-rows";
 
 const FOLLOW_END_BAND_PX = 40;
 /** Window in which a wheel, touch, key, or momentum gesture claims an incoming scroll event. */

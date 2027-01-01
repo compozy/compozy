@@ -1,3 +1,4 @@
+import { isRecord, stringField } from "@compozy/client-core/transcript";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 // Transcript components (`_uiux.md` S1, S2): the one wire → view mapping for the
@@ -8,8 +9,6 @@ import * as m from "@compozy/i18n/messages/transcript_status";
 // the Web never contacts the extension to draw it.
 
 import type { ComponentBlockErrorCode, TranscriptBlock } from "@compozy/ui";
-
-import { isRecord, stringField } from "./timeline-message-parts";
 
 export const SESSION_COMPONENT_PART_NAME = "data-compozy-component";
 

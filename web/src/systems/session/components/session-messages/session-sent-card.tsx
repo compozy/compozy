@@ -1,3 +1,8 @@
+import type {
+  SessionMessageMode,
+  SessionReplyOutcome,
+  SessionSentCallState,
+} from "@compozy/client-core/transcript";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_messages";
 import { useLocale } from "@compozy/i18n/react";
@@ -5,11 +10,6 @@ import { ArrowUpRight, CornerDownRight, Pause, Scissors } from "@compozy/ui/icon
 import { useReducedMotionConfig } from "motion/react";
 import type { ReactNode } from "react";
 
-import type {
-  SessionMessageMode,
-  SessionReplyOutcome,
-  SessionSentCallState,
-} from "@/systems/session/lib/session-message-payload";
 import { Spinner, StatusDot, cn, type StatusDotTone } from "@compozy/ui";
 
 import {

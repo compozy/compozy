@@ -1,3 +1,4 @@
+import type { AgentMessagePeer, AgentMessageQuoteSpec } from "@compozy/client-core/transcript";
 import * as m from "@compozy/i18n/messages/transcript_messages";
 import { useLocale } from "@compozy/i18n/react";
 
@@ -5,9 +6,6 @@ import { getDeletedSessionLabel } from "@/systems/session/components/session-mes
 import { useSessionLabel } from "@/systems/session/components/session-messages/use-session-label";
 import type { MessagesDrawerTarget } from "@/systems/session/contexts/session-window-drawer-store";
 import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-session-runtime-render-context";
-import type { AgentMessagePeer } from "@/systems/session/lib/agent-message-types";
-
-import type { AgentMessageQuoteSpec } from "./agent-message-rows";
 
 export interface AgentMessageQuoteProps {
   quote: AgentMessageQuoteSpec;

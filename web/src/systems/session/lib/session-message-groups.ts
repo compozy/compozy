@@ -4,9 +4,8 @@
 // messages render nothing (`isSilent`) so a silent status message between two
 // cards never splits the run, while any visible row does.
 
+import { sessionMessageOrigin, type SessionMessageOrigin } from "@compozy/client-core/transcript";
 import { shallowEqual } from "@xstate/store";
-
-import { sessionMessageOrigin, type SessionMessageOrigin } from "./session-message-payload";
 
 export interface GroupableMessage {
   id: string;

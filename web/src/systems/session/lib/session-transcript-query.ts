@@ -2,16 +2,15 @@ import {
   flattenTranscriptEntries,
   isAgentEventPayload,
   toolCardDetails,
-  transcriptStreamCursor,
   type ToolEntryRevision,
+  transcriptStreamCursor,
 } from "@compozy/client-core";
-import type { InfiniteData } from "@tanstack/react-query";
-
 import {
   isProviderErrorEvent,
   isProviderFailureMarker,
   isQuotaWaitRefusal,
-} from "./provider-error";
+} from "@compozy/client-core/transcript";
+import type { InfiniteData } from "@tanstack/react-query";
 
 import type {
   NormalizedSessionTranscriptEntry,

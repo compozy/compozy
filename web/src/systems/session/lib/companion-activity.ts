@@ -1,7 +1,8 @@
 import { isAgentEventPayload } from "@compozy/client-core";
+import { sessionMessageMetadata } from "@compozy/client-core/transcript";
+
 import type { OperationResponse } from "@/lib/api-contract";
 import type { AgentInstanceReport } from "@/systems/agent";
-import { sessionMessageMetadata } from "./session-message-payload";
 import type { SessionMessage } from "../types";
 import type { SessionTranscriptData } from "./session-transcript-query";
 

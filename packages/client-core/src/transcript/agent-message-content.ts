@@ -1,6 +1,7 @@
 // Resolves the readable body and wire metadata of each item and moment in the messages drawer from
 // the loaded transcript messages and derived text rows. Pure `lib` module: no React or component imports.
 
+import { isRecord } from "../internal/records";
 import {
   parseTranscriptRowKey,
   type AgentMessageDerivedText,
@@ -24,7 +25,7 @@ import type { SessionMessageReplyIndex } from "./session-message-replies";
 import { sessionMoveArrivalBubbleText } from "./session-move-arrival";
 import { PROMPT_SUPERSEDED_MARKER, type SteerMarkerKind } from "./steer-marker";
 import type { SteerProvenance, SteerProvenanceIndex } from "./steer-provenance";
-import { isRecord, partTurnId, stringField, toTimelineParts } from "./timeline-message-parts";
+import { partTurnId, stringField, toTimelineParts } from "./timeline-message-parts";
 
 export type AgentMessageDelivery = "pending" | "steered" | "interrupted" | "superseded";
 

@@ -45,22 +45,13 @@ export interface SessionsEmptyProps {
 
 /** What the list shows without a row: loading, a failure, no match, or no session yet. */
 export function SessionsEmpty({
-  state,
   blockedComputer,
-  filter,
-  search,
-  searching,
-  shelf = false,
-  now,
   refreshing,
   onRefresh,
-  onClearFilter,
-  onFilterChange,
-  onShelfChange,
-  onNewSession,
-  onShowComputers,
+  ...props
 }: SessionsEmptyProps) {
   const locale = useLocale();
+  const { state, searching, now, onShowComputers } = props;
   if (blockedComputer) {
     return (
       <ComputersEmpty
@@ -99,6 +90,23 @@ export function SessionsEmpty({
       />
     );
   }
+  return <NoRow {...props} />;
+}
+
+/** The computers answered, or none of them is online, and no row matches. */
+function NoRow({
+  state,
+  filter,
+  search,
+  shelf = false,
+  now,
+  onClearFilter,
+  onFilterChange,
+  onShelfChange,
+  onNewSession,
+  onShowComputers,
+}: Omit<SessionsEmptyProps, "blockedComputer" | "searching" | "refreshing" | "onRefresh">) {
+  const locale = useLocale();
   const profile = chosenProfile(filter);
   // Automation runs and "All profiles" only add sessions.
   const count = filterCount(filter) - Number(filter.automation) - Number(profile === null);
@@ -117,16 +125,19 @@ export function SessionsEmpty({
     return <NoMatch filtered={count > 0} onClearFilter={onClearFilter} />;
   }
   if (shelf) return <NoAgent onShowAll={() => onShelfChange?.(false)} />;
-  const hidden = filteredComputers(state.computers, filter).some(({ profiles = [] }) =>
-    profiles.some(name => name !== DEFAULT_PROFILE)
-  );
-  if (profile === DEFAULT_PROFILE && hidden) {
+  if (profile === DEFAULT_PROFILE && hasOtherProfiles(state.computers, filter)) {
     const showAll = () => onFilterChange?.(toggleFilter(filter, "profile", ALL_PROFILES));
     return <OtherProfiles onShowAll={showAll} />;
   }
   const stale = onlyComputer ? staleComputer(state.computers, filter, now, locale) : null;
   if (stale) return <ComputersEmpty {...stale} onShowComputers={onShowComputers} />;
   return <NoSessionYet onlyComputer={onlyComputer} onNewSession={onNewSession} />;
+}
+
+function hasOtherProfiles(computers: readonly ComputerSessions[], filter: SessionListFilter) {
+  return filteredComputers(computers, filter).some(({ profiles = [] }) =>
+    profiles.some(name => name !== DEFAULT_PROFILE)
+  );
 }
 
 /** Only cached rows on the selected computers can explain a filter mismatch while offline. */

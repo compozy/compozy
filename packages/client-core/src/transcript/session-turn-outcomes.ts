@@ -7,12 +7,9 @@
 // in an ended turn is stopped, never "running". Pure over the loaded messages;
 // no timestamps are fabricated — `endedAtMs` is the recording event's own.
 
-import { isAgentEventPayload } from "@compozy/client-core";
-import {
-  pendingToolTurnAtSessionStop,
-  sessionStopCause,
-  turnStopCause,
-} from "./session-thread-status";
+import { isRecord } from "../internal/records";
+import { isAgentEventPayload } from "../messages/message-parts";
+import { pendingToolTurnAtSessionStop, sessionStopCause, turnStopCause } from "./turn-stop";
 
 export type SessionTurnOutcomeKind = "interrupted" | "stopped";
 
@@ -47,10 +44,6 @@ const INTERRUPT_MARKERS = new Set([
   "transcript_marker.prompt_cancel",
   "transcript_marker.prompt_interrupted",
 ]);
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function stringField(record: Record<string, unknown>, key: string): string | undefined {
   const value = record[key];

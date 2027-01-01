@@ -1,14 +1,14 @@
 // Summarizes the hidden agent messages and localized labels for one transcript mark (`_uiux.md` S1).
 
-import type { Locale } from "@compozy/i18n";
-import * as m from "@compozy/i18n/messages/transcript_messages";
-
-import { isSingular } from "@/lib/plural";
 import type {
   AgentMessageIndex,
   AgentMessageMark as AgentMessageMarkData,
   AgentMessagePeer,
-} from "@/systems/session/lib/agent-message-types";
+} from "@compozy/client-core/transcript";
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/transcript_messages";
+
+import { isSingular } from "@/lib/plural";
 
 import {
   getDeletedSessionLabel,

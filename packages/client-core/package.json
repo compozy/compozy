@@ -7,7 +7,8 @@
     "exports": {
         ".": "./src/index.ts",
         "./always-on": "./src/always-on/index.ts",
-        "./identity": "./src/identity/index.ts"
+        "./identity": "./src/identity/index.ts",
+        "./transcript": "./src/transcript/index.ts"
     },
     "scripts": {
         "typecheck": "tsrs --noEmit",

@@ -1,3 +1,8 @@
+import {
+  type AgentMessageIndex,
+  type AgentMessageMark,
+  EMPTY_AGENT_MESSAGE_INDEX,
+} from "@compozy/client-core/transcript";
 import * as m from "@compozy/i18n/messages/transcript_messages";
 import { useLocale } from "@compozy/i18n/react";
 import { Button, ResizableDrawer } from "@compozy/ui";
@@ -31,11 +36,6 @@ import {
   DisclosureOwnerContext,
   TranscriptDisclosuresContext,
 } from "@/systems/session/contexts/transcript-disclosures-context-value";
-import { EMPTY_AGENT_MESSAGE_INDEX } from "@/systems/session/lib/agent-message-index";
-import type {
-  AgentMessageIndex,
-  AgentMessageMark,
-} from "@/systems/session/lib/agent-message-types";
 import { SessionTranscriptStatusContext } from "@/systems/session/lib/session-transcript-thread-context-value";
 
 import {
