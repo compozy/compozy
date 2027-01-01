@@ -176,7 +176,7 @@ func requireOperatorForPermissionMutation(deps commandDeps, path []string) error
 		path[0] == "remote" && path[1] == "push")
 	inspection := len(path) >= 3 && path[0] == "tools" && path[1] == "terminal" && path[2] == "inspection"
 	protected := defaultMode || networkAccess || role || alwaysOn || inspection ||
-		isAgentOverrideMutationPath(path)
+		len(path) > 0 && path[0] == "native_apps" || isAgentOverrideMutationPath(path)
 	if !protected {
 		return nil
 	}

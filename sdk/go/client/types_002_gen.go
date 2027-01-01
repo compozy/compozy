@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// AgentCapabilitySectionPayload is a daemon API value.
+type AgentCapabilitySectionPayload struct {
+	Section      AgentContextSectionMetaPayload `json:"section"`
+	Capabilities []AgentCapabilityPayload       `json:"capabilities"`
+}
+
 // AgentCatalogFacetsPayload is a daemon API value.
 type AgentCatalogFacetsPayload struct {
 	Categories []string `json:"categories"`
@@ -79,6 +85,18 @@ type AgentCreateScope string
 type AgentDefinitionShadowPayload struct {
 	Layer string `json:"layer"`
 	Path  string `json:"path"`
+}
+
+// AgentDeliveriesResponse is a daemon API value.
+type AgentDeliveriesResponse struct {
+	Labels     DeliveryLabels `json:"labels"`
+	Items      []Delivery     `json:"items"`
+	Total      int            `json:"total"`
+	Confirmed  int            `json:"confirmed"`
+	Declared   int            `json:"declared"`
+	FilesSince string         `json:"files_since"`
+	Limit      int            `json:"limit"`
+	NextCursor string         `json:"next_cursor,omitempty"`
 }
 
 // AgentDiagnosticPayload is a daemon API value.

@@ -7,6 +7,59 @@ import (
 	"time"
 )
 
+// GlobalShortcut is a daemon API value.
+type GlobalShortcut struct {
+	IntendedChord string `json:"intended_chord"`
+	ActiveChord   string `json:"active_chord,omitempty"`
+	Status        string `json:"status,omitempty"`
+	Reason        string `json:"reason,omitempty"`
+	SettingsURL   string `json:"settings_url,omitempty"`
+}
+
+// GlobalShortcutRegistration is a daemon API value.
+type GlobalShortcutRegistration struct {
+	CommandID     string               `json:"command_id"`
+	IntendedChord string               `json:"intended_chord"`
+	ActiveChord   string               `json:"active_chord,omitempty"`
+	Status        GlobalShortcutStatus `json:"status"`
+	Reason        string               `json:"reason,omitempty"`
+	SettingsURL   string               `json:"settings_url,omitempty"`
+}
+
+// GlobalShortcutStatus is a daemon API value.
+type GlobalShortcutStatus string
+
+// GoalBlockingIssue is a daemon API value.
+type GoalBlockingIssue struct {
+	ID   string `json:"id"`
+	Note string `json:"note"`
+}
+
+// GoalCommandOutcome is a daemon API value.
+type GoalCommandOutcome string
+
+// GoalCommandResult is a daemon API value.
+type GoalCommandResult struct {
+	Outcome       GoalCommandOutcome `json:"outcome"`
+	ReasonCode    *GoalReasonCode    `json:"reason_code"`
+	Snapshot      *GoalSnapshot      `json:"snapshot"`
+	ReplacedRunID *string            `json:"replaced_run_id"`
+}
+
+// GoalContextSnapshot is a daemon API value.
+type GoalContextSnapshot struct {
+	State      GoalContextState `json:"state"`
+	Diagnostic string           `json:"diagnostic,omitempty"`
+	Used       *int64           `json:"used"`
+	Size       *int64           `json:"size"`
+	Ratio      *float64         `json:"ratio"`
+	NudgeRatio float64          `json:"nudge_ratio"`
+	ReportedAt *time.Time       `json:"reported_at"`
+}
+
+// GoalContextState is a daemon API value.
+type GoalContextState string
+
 // GoalCriterionResult is a daemon API value.
 type GoalCriterionResult struct {
 	ID             string                  `json:"id"`
@@ -134,6 +187,15 @@ type GoalVerdictSummary struct {
 	BlockingIssues []GoalBlockingIssue `json:"blocking_issues"`
 	EvidenceRef    *string             `json:"evidence_ref"`
 	EvaluatedAt    time.Time           `json:"evaluated_at"`
+}
+
+// Grant is a daemon API value.
+type Grant struct {
+	AppID       string `json:"app_id"`
+	DisplayName string `json:"display_name"`
+	Access      string `json:"access,omitempty"`
+	Refusal     string `json:"refusal,omitempty"`
+	CreatedAt   int64  `json:"created_at"`
 }
 
 // Graph is a daemon API value.
@@ -375,69 +437,4 @@ type HeartbeatSourceCatalogPayload struct {
 type HeartbeatSourceLimitsPayload struct {
 	MaxPerAgent int `json:"max_per_agent"`
 	MaxItems    int `json:"max_items"`
-}
-
-// HeartbeatSourceScriptPayload is a daemon API value.
-type HeartbeatSourceScriptPayload struct {
-	LineCount      int        `json:"line_count,omitzero"`
-	LastModified   *time.Time `json:"last_modified,omitempty"`
-	Name           string     `json:"name"`
-	Path           string     `json:"path,omitempty"`
-	Executable     bool       `json:"executable"`
-	SHA256         string     `json:"sha256"`
-	Approved       bool       `json:"approved"`
-	ApprovedSHA256 *string    `json:"approved_sha256"`
-}
-
-// HeartbeatSourceStatus is a daemon API value.
-type HeartbeatSourceStatus struct {
-	Warnings         []string `json:"warnings,omitempty"`
-	ID               string   `json:"id"`
-	Kind             string   `json:"kind,omitempty"`
-	Script           string   `json:"script,omitempty"`
-	Status           string   `json:"status"`
-	LastPolledAt     string   `json:"last_polled_at,omitempty"`
-	LastSuccessAt    string   `json:"last_success_at,omitempty"`
-	LastItemCount    int64    `json:"last_item_count"`
-	FailureStreak    int64    `json:"failure_streak"`
-	Error            *Error   `json:"error,omitempty"`
-	NextPollAt       string   `json:"next_poll_at,omitempty"`
-	ScriptSHA256     string   `json:"script_sha256,omitempty"`
-	ScriptPath       string   `json:"script_path,omitempty"`
-	AwaitingApproval bool     `json:"awaiting_approval,omitempty"`
-}
-
-// HeartbeatStatusResponse is a daemon API value.
-type HeartbeatStatusResponse struct {
-	AgentName        string                             `json:"agent_name"`
-	SourcePath       string                             `json:"source_path,omitempty"`
-	Enabled          bool                               `json:"enabled"`
-	Present          bool                               `json:"present"`
-	Active           bool                               `json:"active"`
-	Valid            bool                               `json:"valid"`
-	ValidationStatus AuthoredValidationStatus           `json:"validation_status"`
-	Digest           string                             `json:"digest,omitempty"`
-	ConfigDigest     string                             `json:"config_digest,omitempty"`
-	SnapshotID       string                             `json:"snapshot_id,omitempty"`
-	Summary          string                             `json:"summary,omitempty"`
-	Preferences      HeartbeatPreferencesPayload        `json:"preferences"`
-	Diagnostics      []AuthoredContextDiagnosticPayload `json:"diagnostics,omitempty"`
-	WakeState        *HeartbeatWakeStatePayload         `json:"wake_state,omitempty"`
-	WakeEvents       []HeartbeatWakeEventPayload        `json:"wake_events,omitempty"`
-	SessionHealth    *SessionHealthPayload              `json:"session_health,omitempty"`
-	RevisionCursor   string                             `json:"revision_cursor,omitempty"`
-}
-
-// HeartbeatTimeWindowPayload is a daemon API value.
-type HeartbeatTimeWindowPayload struct {
-	Days     []Weekday `json:"days,omitempty"`
-	Timezone string    `json:"timezone"`
-	Start    string    `json:"start"`
-	End      string    `json:"end"`
-}
-
-// HeartbeatValidateByPathRequest is a daemon API value.
-type HeartbeatValidateByPathRequest struct {
-	WorkspaceID string `json:"workspace_id,omitempty"`
-	Body        string `json:"body"`
 }

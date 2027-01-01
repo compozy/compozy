@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/nativeapps"
 	settingspkg "github.com/compozy/compozy/internal/settings"
 	compozyupdate "github.com/compozy/compozy/internal/update"
 	"github.com/compozy/compozy/internal/windowmanager"
@@ -41,6 +42,10 @@ func (h *BaseHandlers) UpdateSettingsGeneral(c *gin.Context) {
 	req, err := parseUpdateSettingsGeneralRequest(c)
 	if err != nil {
 		h.respondError(c, StatusForSettingsError(err), err)
+		return
+	}
+	if req.General.NativeAppsEnabled != nil && (!localNativeCaller(c) || !projectOperator(c)) {
+		nativeAppFailure(c, nativeapps.Denied())
 		return
 	}
 	// The deprecated session_timeout field is accepted until its removal in v0.10.0.

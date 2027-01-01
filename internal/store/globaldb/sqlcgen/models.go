@@ -36,27 +36,28 @@ type AgentDelivery struct {
 	Title     string `json:"title"`
 	Ref       string `json:"ref"`
 	Digest    string `json:"digest"`
+	FileSize  int64  `json:"file_size"`
 	FirstAt   string `json:"first_at"`
 	LastAt    string `json:"last_at"`
 }
 
 type AgentDeliverySource struct {
-	DeliveryID   string `json:"delivery_id"`
-	ProfileID    string `json:"profile_id"`
-	WorkspaceID  string `json:"workspace_id"`
-	AgentName    string `json:"agent_name"`
-	SourceAgent  string `json:"source_agent"`
-	SessionID    string `json:"session_id"`
-	SessionTitle string `json:"session_title"`
-	TurnID       string `json:"turn_id"`
-	Title        string `json:"title"`
-	Proof        string `json:"proof"`
-	ForgeAccount string `json:"forge_account"`
-	RepoKey      string `json:"repo_key"`
-	Branch       string `json:"branch"`
-	PrNumber     int64  `json:"pr_number"`
-	CheckoutRoot string `json:"checkout_root"`
-	At           string `json:"at"`
+	DeliveryID   string         `json:"delivery_id"`
+	ProfileID    string         `json:"profile_id"`
+	WorkspaceID  sql.NullString `json:"workspace_id"`
+	AgentName    string         `json:"agent_name"`
+	SourceAgent  string         `json:"source_agent"`
+	SessionID    string         `json:"session_id"`
+	SessionTitle string         `json:"session_title"`
+	TurnID       string         `json:"turn_id"`
+	Title        string         `json:"title"`
+	Proof        string         `json:"proof"`
+	ForgeAccount string         `json:"forge_account"`
+	RepoKey      string         `json:"repo_key"`
+	Branch       string         `json:"branch"`
+	PrNumber     int64          `json:"pr_number"`
+	CheckoutRoot string         `json:"checkout_root"`
+	At           string         `json:"at"`
 }
 
 type AgentExtractionCursor struct {
@@ -2710,6 +2711,17 @@ type MonthlyBudgetState struct {
 	PausedAt        sql.NullInt64 `json:"paused_at"`
 	ResumedAt       sql.NullInt64 `json:"resumed_at"`
 	GlobalResumedAt sql.NullInt64 `json:"global_resumed_at"`
+}
+
+type NativeAppGrant struct {
+	ProfileID   string `json:"profile_id"`
+	WorkspaceID string `json:"workspace_id"`
+	AgentName   string `json:"agent_name"`
+	Platform    string `json:"platform"`
+	AppID       string `json:"app_id"`
+	DisplayName string `json:"display_name"`
+	Access      string `json:"access"`
+	CreatedAt   int64  `json:"created_at"`
 }
 
 type NotificationCursor struct {

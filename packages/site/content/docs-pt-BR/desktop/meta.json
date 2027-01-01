@@ -1,5 +1,5 @@
 {
     "title": "O aplicativo",
     "icon": "AppWindow",
-    "pages": ["index", "appearance-and-language", "notifications", "global-hotkeys"]
+    "pages": ["index", "appearance-and-language", "notifications", "global-hotkeys", "native-apps"]
 }

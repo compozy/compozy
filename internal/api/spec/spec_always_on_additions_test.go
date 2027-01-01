@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/compozy/compozy/internal/nativeapps"
 	"github.com/compozy/compozy/internal/tools"
 )
 
@@ -245,8 +246,8 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/SessionPayload", []string{"replaced_by_session_id", "supports_source_replacement"}},
 	{"#/components/schemas/WorkspaceDetailPayload", []string{"profile_providers", "profile_providers_unavailable"}},
 	// General settings preserve omitted voice and browser blocks.
-	{"#/paths/~1api~1settings~1general", []string{"voice", "browser"}},
-	{"#/components/schemas/SettingsGeneralConfigPayload", []string{"voice", "browser"}},
+	{"#/paths/~1api~1settings~1general", []string{"voice", "browser", "native_apps_enabled"}},
+	{"#/components/schemas/SettingsGeneralConfigPayload", []string{"voice", "browser", "native_apps_enabled"}},
 	// Session catalog stream notifications carry the permission request they announce.
 	{"#/paths/~1api~1sessions~1catalog-stream", []string{"action", "kind", "resource"}},
 	// #2141: the attention bell can carry the repair target of an ended MCP OAuth grant.
@@ -282,6 +283,7 @@ func addAlwaysOnHardeningSchemas(t *testing.T, baseline map[string]any) {
 		tools.ErrorCodeAgentInstanceNotFound,
 		tools.ErrorCodeAgentInstanceStarting,
 		tools.ErrorCodeOperationUncertain,
+		nativeapps.Unavailable, nativeapps.NotAllowed, nativeapps.Active, nativeapps.Stale,
 		tools.ErrorCodeOperationProofRequired,
 		tools.ErrorCodePrecheckPrivateAddress,
 		tools.ErrorCodePrecheckNotApproved,

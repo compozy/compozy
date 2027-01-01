@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/compozy/compozy/internal/nativeapps"
+
 	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/firsttask"
 
@@ -150,6 +152,7 @@ type BaseHandlerConfig struct {
 
 // BaseHandlers contains the shared transport-independent API handler logic.
 type BaseHandlers struct {
+	NativeApps                   *nativeapps.Service
 	FirstTasks                   *firsttask.Service
 	Browser                      BrowserService
 	BrowserLogins                BrowserLoginService

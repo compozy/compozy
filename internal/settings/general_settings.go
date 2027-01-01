@@ -25,6 +25,7 @@ type GeneralSettings struct {
 	PreserveIdleTabTimeout       bool
 	PreserveFinishedTabTimeout   bool
 	PreserveHumanControlTimeout  bool
+	NativeAppsEnabled            *bool
 	Browser                      *compozyconfig.BrowserConfig
 	// Desktop is nil when an update leaves the current [desktop] values unchanged.
 	Desktop *compozyconfig.DesktopConfig
@@ -36,18 +37,19 @@ type GeneralSettings struct {
 
 func generalSettingsFromConfig(cfg *compozyconfig.Config) GeneralSettings {
 	return GeneralSettings{
-		FollowUpMode:     new(cfg.Session.BusyInput.Normalize().DefaultMode),
-		Limits:           cfg.Limits,
-		Permissions:      cfg.Permissions,
-		SessionTimeout:   cfg.Session.Limits.Timeout,
-		IdleReleaseAfter: new(cfg.Session.Supervision.IdleReleaseAfter),
-		HTTP:             cfg.HTTP,
-		Daemon:           cfg.Daemon,
-		Redact:           cfg.Redact,
-		Terminal:         cfg.Terminal,
-		Browser:          new(cfg.Browser),
-		Desktop:          new(cfg.Desktop),
-		Timezone:         new(cfg.Defaults.Timezone),
-		Voice:            new(cfg.Session.Voice),
+		FollowUpMode:      new(cfg.Session.BusyInput.Normalize().DefaultMode),
+		Limits:            cfg.Limits,
+		Permissions:       cfg.Permissions,
+		SessionTimeout:    cfg.Session.Limits.Timeout,
+		IdleReleaseAfter:  new(cfg.Session.Supervision.IdleReleaseAfter),
+		HTTP:              cfg.HTTP,
+		Daemon:            cfg.Daemon,
+		Redact:            cfg.Redact,
+		Terminal:          cfg.Terminal,
+		NativeAppsEnabled: new(cfg.NativeApps.Enabled),
+		Browser:           new(cfg.Browser),
+		Desktop:           new(cfg.Desktop),
+		Timezone:          new(cfg.Defaults.Timezone),
+		Voice:             new(cfg.Session.Voice),
 	}
 }

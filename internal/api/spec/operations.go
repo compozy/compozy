@@ -39,6 +39,7 @@ func Operations() []OperationSpec {
 	ops = append(ops, providerOperations()...)
 	ops = append(ops, providerAdapterOperations()...)
 	ops = append(ops, windowManagerOperations()...)
+	ops = append(ops, nativeAppOperations()...)
 	ops = append(ops, browserOperations()...)
 	ops = append(ops, credentialOperations()...)
 	ops = append(ops, terminalOperations()...)

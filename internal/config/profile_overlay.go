@@ -29,6 +29,7 @@ var profileOverlayDeniedRoots = []string{
 var profileOverlayDeniedPaths = [][]string{
 	{"window_manager", "global_shortcuts"},
 	{"terminal", "max_per_daemon"},
+	{nativeAppsConfigKey},
 	{browserConfigKey, "executable_path"},
 	{browserConfigKey, "sandbox"},
 	{browserConfigKey, "cookie_import_enabled"},
@@ -79,6 +80,9 @@ func loadProfileConfigOverlayBytes(contents []byte, source string) (configOverla
 	overlay, err := loadConfigOverlayBytes(contents, source)
 	if err != nil {
 		return configOverlay{}, err
+	}
+	if overlay.NativeApps != nil {
+		return configOverlay{}, profileOverlayPathError([]string{nativeAppsConfigKey})
 	}
 	if key := overlay.Browser.globalKey(); key != "" {
 		denied := profileOverlayPathError([]string{browserConfigKey, key})

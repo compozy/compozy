@@ -201,13 +201,13 @@ type CheckInProposalSummary struct {
 
 // CheckInSource is a daemon API value.
 type CheckInSource struct {
-	SourceID      string `json:"source_id"`
-	Polled        bool   `json:"polled"`
-	Result        string `json:"result"`
-	Items         int64  `json:"items"`
-	ItemsMissing  int64  `json:"items_missing"`
-	Error         *Error `json:"error,omitempty"`
-	LastSuccessAt string `json:"last_success_at,omitempty"`
+	SourceID      string       `json:"source_id"`
+	Polled        bool         `json:"polled"`
+	Result        string       `json:"result"`
+	Items         int64        `json:"items"`
+	ItemsMissing  int64        `json:"items_missing"`
+	Error         *SourceError `json:"error,omitempty"`
+	LastSuccessAt string       `json:"last_success_at,omitempty"`
 }
 
 // CheckInToolCall is a daemon API value.

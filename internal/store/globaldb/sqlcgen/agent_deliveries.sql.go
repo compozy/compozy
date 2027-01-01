@@ -35,11 +35,11 @@ AND delivery_id=?5
 `
 
 type ConfirmDeliveryLinksParams struct {
-	Title       string `json:"title"`
-	WorkspaceID string `json:"workspace_id"`
-	RepoKey     string `json:"repo_key"`
-	Branch      string `json:"branch"`
-	DeliveryID  string `json:"delivery_id"`
+	Title       string         `json:"title"`
+	WorkspaceID sql.NullString `json:"workspace_id"`
+	RepoKey     string         `json:"repo_key"`
+	Branch      string         `json:"branch"`
+	DeliveryID  string         `json:"delivery_id"`
 }
 
 func (q *Queries) ConfirmDeliveryLinks(ctx context.Context, arg ConfirmDeliveryLinksParams) error {
@@ -56,17 +56,17 @@ func (q *Queries) ConfirmDeliveryLinks(ctx context.Context, arg ConfirmDeliveryL
 const deleteObsoleteDeliveryLinks = `-- name: DeleteObsoleteDeliveryLinks :exec
 DELETE FROM agent_delivery_sources
 WHERE workspace_id=?1 AND repo_key=?2 AND branch=?3
-AND (?4='' OR session_id=?4)
+AND session_id=?4
 AND (pr_number<>?5 OR delivery_id<>?6)
 `
 
 type DeleteObsoleteDeliveryLinksParams struct {
-	WorkspaceID string `json:"workspace_id"`
-	RepoKey     string `json:"repo_key"`
-	Branch      string `json:"branch"`
-	SessionID   any    `json:"session_id"`
-	PrNumber    int64  `json:"pr_number"`
-	DeliveryID  string `json:"delivery_id"`
+	WorkspaceID sql.NullString `json:"workspace_id"`
+	RepoKey     string         `json:"repo_key"`
+	Branch      string         `json:"branch"`
+	SessionID   string         `json:"session_id"`
+	PrNumber    int64          `json:"pr_number"`
+	DeliveryID  string         `json:"delivery_id"`
 }
 
 func (q *Queries) DeleteObsoleteDeliveryLinks(ctx context.Context, arg DeleteObsoleteDeliveryLinksParams) error {
@@ -132,7 +132,7 @@ const deliveryOwner = `-- name: DeliveryOwner :one
 SELECT s.profile_id,s.workspace_id,s.agent_name,CAST(COALESCE(s.name,'') AS TEXT) AS session_title,
  CAST(COALESCE(r.agent_name,s.agent_name) AS TEXT) AS owner_agent
 FROM sessions s LEFT JOIN sessions r ON r.id=s.root_session_id AND r.profile_id=s.profile_id
-WHERE s.id=?1 AND s.workspace_id<>''
+WHERE s.id=?1
 `
 
 type DeliveryOwnerRow struct {
@@ -161,7 +161,7 @@ SELECT s.id, m.value, CAST(COALESCE(p.value,'0') AS INTEGER) AS seq
 FROM sessions s
 JOIN app_metadata m ON m.key='agent_output.start'
 LEFT JOIN app_metadata p ON p.key='agent_output.cursor.'||s.id
-WHERE s.workspace_id<>'' AND s.id>?1
+WHERE s.id>?1
  AND (?2='' OR s.id=?2)
  AND (?2<>'' OR s.updated_at>=COALESCE(p.updated_at,m.value))
 ORDER BY s.id LIMIT 100
@@ -202,8 +202,8 @@ func (q *Queries) DeliveryPositions(ctx context.Context, arg DeliveryPositionsPa
 }
 
 const saveAgentDelivery = `-- name: SaveAgentDelivery :exec
-INSERT INTO agent_deliveries(dedupe_key,kind,title,ref,digest,first_at,last_at)
-VALUES (?,?,?,?,?,?,?)
+INSERT INTO agent_deliveries(dedupe_key,kind,title,ref,digest,file_size,first_at,last_at)
+VALUES (?,?,?,?,?,?,?,?)
 ON CONFLICT(dedupe_key) DO UPDATE SET first_at=min(first_at,excluded.first_at), last_at=max(last_at,excluded.last_at)
 `
 
@@ -213,6 +213,7 @@ type SaveAgentDeliveryParams struct {
 	Title     string `json:"title"`
 	Ref       string `json:"ref"`
 	Digest    string `json:"digest"`
+	FileSize  int64  `json:"file_size"`
 	FirstAt   string `json:"first_at"`
 	LastAt    string `json:"last_at"`
 }
@@ -224,6 +225,7 @@ func (q *Queries) SaveAgentDelivery(ctx context.Context, arg SaveAgentDeliveryPa
 		arg.Title,
 		arg.Ref,
 		arg.Digest,
+		arg.FileSize,
 		arg.FirstAt,
 		arg.LastAt,
 	)
@@ -239,21 +241,21 @@ ON CONFLICT(delivery_id,session_id,turn_id,repo_key,branch) DO UPDATE SET
 `
 
 type SaveDeliverySourceParams struct {
-	DeliveryID   string `json:"delivery_id"`
-	ProfileID    string `json:"profile_id"`
-	WorkspaceID  string `json:"workspace_id"`
-	AgentName    string `json:"agent_name"`
-	SourceAgent  string `json:"source_agent"`
-	SessionID    string `json:"session_id"`
-	SessionTitle string `json:"session_title"`
-	TurnID       string `json:"turn_id"`
-	Title        string `json:"title"`
-	Proof        string `json:"proof"`
-	RepoKey      string `json:"repo_key"`
-	Branch       string `json:"branch"`
-	PrNumber     int64  `json:"pr_number"`
-	CheckoutRoot string `json:"checkout_root"`
-	At           string `json:"at"`
+	DeliveryID   string         `json:"delivery_id"`
+	ProfileID    string         `json:"profile_id"`
+	WorkspaceID  sql.NullString `json:"workspace_id"`
+	AgentName    string         `json:"agent_name"`
+	SourceAgent  string         `json:"source_agent"`
+	SessionID    string         `json:"session_id"`
+	SessionTitle string         `json:"session_title"`
+	TurnID       string         `json:"turn_id"`
+	Title        string         `json:"title"`
+	Proof        string         `json:"proof"`
+	RepoKey      string         `json:"repo_key"`
+	Branch       string         `json:"branch"`
+	PrNumber     int64          `json:"pr_number"`
+	CheckoutRoot string         `json:"checkout_root"`
+	At           string         `json:"at"`
 }
 
 func (q *Queries) SaveDeliverySource(ctx context.Context, arg SaveDeliverySourceParams) error {

@@ -120,6 +120,7 @@ extension reload
 extension validate
 help
 install
+native-apps
 open
 provider auth login
 provider inspect

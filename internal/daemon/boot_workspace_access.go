@@ -61,6 +61,7 @@ func nativeWorkspaceAccessBinderForBoot(state *bootState) *nativeWorkspaceInputB
 		state.accessPolicy,
 		nativeWorkspaceAccessPrompterForBoot(state),
 	)
+	binder.nativeApps = state.nativeApps
 	binder.profiles = state.profiles
 	binder.computers = state.deps.Computers
 	return binder
