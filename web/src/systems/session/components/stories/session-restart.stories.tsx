@@ -211,7 +211,10 @@ export const CrashPause: Story = scene(
 
 /** Continue cannot work without the folder, so the notice has no button. */
 export const FolderMissing: Story = scene(
-  openSession("needs-attention", interruptedBy("directory_missing", false)),
+  openSession("needs-attention", {
+    ...interruptedBy("directory_missing", false),
+    missing_path: "/home/operator/dev/billing",
+  }),
   { atMs: TODAY, events: SKIPPED }
 );
 

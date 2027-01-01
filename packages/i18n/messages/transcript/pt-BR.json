@@ -248,6 +248,7 @@
     "transcript_restart_why_archived": "Esta sessão está arquivada. Desarquive a sessão para prosseguir.",
     "transcript_restart_why_permissions_changed": "As permissões desta sessão mudaram. Revise as permissões antes de prosseguir.",
     "transcript_restart_why_directory_missing": "A pasta do projeto não existe mais. Restaure a pasta para continuar aqui.",
+    "transcript_restart_why_directory_missing_path": "A pasta do projeto {path} não existe mais. Restaure a pasta para continuar aqui.",
     "transcript_restart_why_worktree_missing": "A worktree desta sessão não existe mais. Restaure a worktree para continuar aqui.",
     "transcript_restart_why_provider_unavailable": "O provedor não está disponível. Verifique a conexão nas Configurações.",
     "transcript_restart_why_question_expired": "O agente esperava a sua resposta, e o prazo terminou.",

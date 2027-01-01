@@ -5,7 +5,7 @@ export interface SessionNoticeRowProps {
   icon: ReactNode;
   title: string;
   /** Why the work stopped, or what to do first. */
-  reason: string;
+  reason: ReactNode;
   /** The actions that can work now. An action that cannot work is absent, not disabled. */
   children?: ReactNode;
 }
@@ -23,7 +23,9 @@ export function SessionNoticeRow({ icon, title, reason, children }: SessionNotic
         </span>
         <div className="flex min-w-0 flex-col gap-0.5">
           <p className="text-body font-medium text-fg-strong">{title}</p>
-          <p className="text-small-body text-pretty text-muted-foreground">{reason}</p>
+          <p className="text-small-body text-pretty wrap-anywhere text-muted-foreground">
+            {reason}
+          </p>
         </div>
       </div>
       {children ? <div className="flex flex-wrap items-center gap-2">{children}</div> : null}

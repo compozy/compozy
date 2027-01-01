@@ -8,6 +8,8 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { toast } from "@compozy/ui";
 
+import { runtimeIdentityOptions, type RuntimeIdentityPayload } from "@/systems/status";
+
 import { continueInterruptedSession } from "../../adapters/session-restart-api";
 import type { SessionInteractionRecord, SessionPayload } from "../../types";
 import { CompozyEventDataRenderer, CompozyPermissionDataRenderer } from "../session-data-renderers";
@@ -51,6 +53,7 @@ describe("restart lifecycle events", () => {
     );
     const view = render(tree(restart));
     return {
+      queryClient,
       reread,
       show: (next: SessionPayload["restart"]) => view.rerender(tree(next)),
     };
@@ -84,6 +87,20 @@ describe("restart lifecycle events", () => {
     const notice = screen.getByRole("region", { name: /^Interrupted by a restart on July 7 at / });
     expect(notice).toHaveTextContent("The project folder is missing.");
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("names the missing folder with the home folder as ~", () => {
+    const view = renderRestart(interrupted("directory_missing", false));
+    view.queryClient.setQueryData(runtimeIdentityOptions().queryKey, {
+      daemon: { user_home_dir: "/home/operator" },
+    } as RuntimeIdentityPayload);
+    view.show({
+      ...interrupted("directory_missing", false),
+      missing_path: "/home/operator/dev/billing",
+    });
+    expect(screen.getByTestId("session-restart")).toHaveTextContent(
+      "The project folder ~/dev/billing is missing. Put it back, and you can continue here."
+    );
   });
 
   it("leaves a quiet line for a turn that is not the one that waits", () => {

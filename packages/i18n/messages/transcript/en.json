@@ -248,6 +248,7 @@
     "transcript_restart_why_archived": "This session is archived. Unarchive it to go on from here.",
     "transcript_restart_why_permissions_changed": "The permissions of this session changed. Review them before you go on.",
     "transcript_restart_why_directory_missing": "The project folder is missing. Put it back, and you can continue here.",
+    "transcript_restart_why_directory_missing_path": "The project folder {path} is missing. Put it back, and you can continue here.",
     "transcript_restart_why_worktree_missing": "The worktree of this session is missing. Put it back, and you can continue here.",
     "transcript_restart_why_provider_unavailable": "The provider is not available. Check its connection in Settings.",
     "transcript_restart_why_question_expired": "The agent waited for your answer, and the time ran out.",

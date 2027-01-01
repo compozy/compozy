@@ -7,8 +7,10 @@ import { use, useEffect, useRef } from "react";
 
 import { Button, Marker, Spinner, useRelativeTick } from "@compozy/ui";
 
+import { contractHomePath, useUserHomeDir } from "@/systems/workspace";
+
 import { useContinueInterrupted } from "../hooks/use-continue-interrupted";
-import { restartLineView } from "../lib/session-restart-line";
+import { restartLineView, restartReasonSentence } from "../lib/session-restart-line";
 import {
   SessionRuntimeRenderContext,
   type SessionRuntimeRenderContextValue,
@@ -54,7 +56,7 @@ export function SessionRestartRow({ events }: { events: readonly AgentEventPaylo
       ) : (
         <SessionNoticeRow
           icon={<TriangleAlert className="text-attn" />}
-          reason={view.reason}
+          reason={<RestartReason folder={view.missingFolder} reason={view.reason} />}
           title={view.title}
         >
           {session && interruptionId !== null ? (
@@ -70,6 +72,13 @@ export function SessionRestartRow({ events }: { events: readonly AgentEventPaylo
       )}
     </div>
   );
+}
+
+/** The reason in words, with the path of a missing folder in the form that the operator reads. */
+function RestartReason({ reason, folder }: { reason: string | undefined; folder?: string }) {
+  const locale = useLocale();
+  const homeDir = useUserHomeDir({ enabled: Boolean(folder) });
+  return restartReasonSentence(reason, locale, folder && contractHomePath(folder, homeDir));
 }
 
 function ContinueButton({
