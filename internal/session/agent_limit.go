@@ -34,6 +34,9 @@ type agentLimit struct {
 	mu       sync.Mutex
 	starting int
 	started  map[string]time.Time
+	grants   map[string]SlotGrant
+	queued   map[string]bool
+	waiting  map[string]int
 }
 
 // AgentLimitError reports a spawn that found no agent slot in its bounded wait. It matches
@@ -75,42 +78,56 @@ type agentSlotKey struct{}
 // not positive sets no limit.
 func WithAgentLimit(maxAgents int) Option {
 	return func(manager *Manager) {
-		if maxAgents <= 0 {
-			manager.agentLimit = nil
-			return
-		}
 		manager.agentLimit = newAgentLimit(maxAgents)
 	}
 }
 
 func newAgentLimit(maxAgents int) *agentLimit {
-	return &agentLimit{max: maxAgents, queue: make(chan struct{}, 1), started: make(map[string]time.Time)}
+	return &agentLimit{
+		max: max(0, maxAgents), queue: make(chan struct{}, 1), started: make(map[string]time.Time),
+		grants: make(map[string]SlotGrant), queued: make(map[string]bool), waiting: make(map[string]int),
+	}
 }
 
 // AgentSlotAvailable reports whether the agent limit permits one more background start now.
 func (m *Manager) AgentSlotAvailable() bool {
-	return m == nil || m.agentLimit == nil || m.workingAgents("") < m.agentLimit.max
+	return m == nil || m.agentLimit == nil || m.agentLimit.max == 0 || m.workingAgents("") < m.agentLimit.max
 }
 
 // workingAgents counts the agents that hold a slot, without the session named by exclude.
 func (m *Manager) workingAgents(exclude string) int {
-	return m.countWorkingAgents(m.agentLimit, exclude)
-}
-
-func (m *Manager) countWorkingAgents(limit *agentLimit, exclude string) int {
+	limit := m.agentLimit
 	// The lock comes before the session snapshot, so a start that ends now is counted once at least.
 	limit.mu.Lock()
 	defer limit.mu.Unlock()
+	return m.countAgentsLocked(exclude, false)
+}
+
+func (m *Manager) countAgentsLocked(exclude string, automatic bool) int {
+	limit := m.agentLimit
 	now := m.now()
 	count := limit.starting
+	if automatic {
+		for id, grant := range limit.grants {
+			if now.Before(grant.ExpiresAt) {
+				count++
+			} else if !limit.queued[id] && now.Sub(grant.ExpiresAt) >= 10*time.Minute {
+				// Keep the owner for a late start during the create replay window.
+				delete(limit.grants, id)
+			}
+		}
+	}
 	for _, session := range m.activeSessions() {
-		working, hadTurn := session.agentTurnState()
+		working, hadTurn, starting := session.agentTurnState()
 		startedAt, newSession := limit.started[session.ID]
-		if newSession && (hadTurn || now.Sub(startedAt) >= newAgentSlotGrace) {
+		if newSession && !starting && (hadTurn || now.Sub(startedAt) >= newAgentSlotGrace) {
 			delete(limit.started, session.ID)
 			newSession = false
 		}
-		if (working || newSession) && session.ID != exclude {
+		if session.ID == exclude || (automatic && limit.waiting[session.ID] > 0) {
+			continue
+		}
+		if working || newSession || (automatic && starting) {
 			count++
 		}
 	}
@@ -122,11 +139,11 @@ func (m *Manager) countWorkingAgents(limit *agentLimit, exclude string) int {
 }
 
 // agentTurnState reports a turn in flight, and whether the session had a turn before or has one now.
-func (s *Session) agentTurnState() (working, hadTurn bool) {
+func (s *Session) agentTurnState() (working, hadTurn, starting bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	working = s.isPromptingLocked()
-	return working, working || s.lastReleasedTurnID != ""
+	return working, working || s.lastReleasedTurnID != "", s.State == StateStarting
 }
 
 // holdBackgroundAgentSlot makes a start with background context wait for a slot. The wait ends with
@@ -147,8 +164,10 @@ func (m *Manager) holdSpawnAgentSlot(
 	if opts == nil {
 		return ctx, func(*Session) {}, nil
 	}
-	exempt := IsInternalSpawnRole(opts.SpawnRole) ||
-		(opts.SpawnRole == store.SubagentSpawnRole && opts.subagentSlotReserved)
+	if opts.SpawnRole == store.SubagentSpawnRole && opts.subagentSlot != nil {
+		return context.WithValue(ctx, agentSlotKey{}, opts.subagentSlot), func(*Session) {}, nil
+	}
+	exempt := IsInternalSpawnRole(opts.SpawnRole)
 	if key := strings.TrimSpace(
 		opts.IdempotencyKey,
 	); !exempt && key != "" &&
@@ -180,22 +199,8 @@ func (m *Manager) holdAgentSlot(
 	if err := m.waitForAgentSlot(ctx, maxWait, recheck); err != nil {
 		return nil, nil, err
 	}
-	return context.WithValue(ctx, agentSlotKey{}, struct{}{}), m.agentSlotRelease(limit), nil
-}
-
-func (m *Manager) agentSlotRelease(limit *agentLimit) func(*Session) {
-	var once sync.Once
-	return func(started *Session) {
-		once.Do(func() {
-			now := m.now()
-			limit.mu.Lock()
-			defer limit.mu.Unlock()
-			limit.starting--
-			if started != nil {
-				limit.started[started.ID] = now
-			}
-		})
-	}
+	slot := &agentStartSlot{manager: m}
+	return context.WithValue(ctx, agentSlotKey{}, slot), slot.release, nil
 }
 
 func (m *Manager) waitForAgentSlot(ctx context.Context, maxWait time.Duration, recheck func() error) error {
@@ -227,11 +232,8 @@ func (m *Manager) waitForAgentSlot(ctx context.Context, maxWait time.Duration, r
 				return err
 			}
 		}
-		working := m.workingAgents("")
-		if working < limit.max {
-			limit.mu.Lock()
-			limit.starting++
-			limit.mu.Unlock()
+		working, held := m.tryAgentSlot(limit.max)
+		if held {
 			if ticker != nil {
 				m.logger.Info("session.start.agent_slot_acquired", "waited", m.now().Sub(started).String())
 			}
@@ -257,7 +259,7 @@ func (m *Manager) waitForAgentSlot(ctx context.Context, maxWait time.Duration, r
 // warnStartOverAgentLimit reports a start that did not wait for a slot and goes over the limit.
 func (m *Manager) warnStartOverAgentLimit(ctx context.Context, logger *slog.Logger, sessionID string) {
 	limit := m.agentLimit
-	if limit == nil || ctx.Value(agentSlotKey{}) != nil {
+	if limit == nil || limit.max == 0 || ctx.Value(agentSlotKey{}) != nil {
 		return
 	}
 	if working := m.workingAgents(sessionID); working >= limit.max {
@@ -266,4 +268,18 @@ func (m *Manager) warnStartOverAgentLimit(ctx context.Context, logger *slog.Logg
 			"reason", agentLimitReason, "config_key", agentLimitConfigKey, "limit", limit.max, "working", working,
 		)
 	}
+}
+
+func (m *Manager) tryAgentSlot(maxWorking int) (int, bool) {
+	l := m.agentLimit
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if maxWorking > 0 {
+		working := m.countAgentsLocked("", false)
+		if working >= maxWorking {
+			return working, false
+		}
+	}
+	l.starting++
+	return 0, true
 }

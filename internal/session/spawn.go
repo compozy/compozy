@@ -80,8 +80,8 @@ type SpawnOpts struct {
 	// (such as subagent delegation) so prepareSpawn does not recompute it.
 	resolvedParentAuthority *store.SessionPermissionPolicy
 	// Only a reserved delegation can outlive the turn that requested it.
-	queuedGrant          *subagentStartGrant
-	subagentSlotReserved bool
+	queuedGrant  *subagentStartGrant
+	subagentSlot *agentStartSlot
 }
 
 const workspacePathsPermission = "workspace_paths"
