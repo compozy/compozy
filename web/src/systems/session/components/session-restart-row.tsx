@@ -13,6 +13,7 @@ import {
   SessionRuntimeRenderContext,
   type SessionRuntimeRenderContextValue,
 } from "../lib/session-runtime-render-context-value";
+import { SessionNoticeRow } from "./session-notice-row";
 
 /**
  * What a restart did to one turn (`_uiux.md` U2): a quiet line, or a notice with the reason and
@@ -51,17 +52,11 @@ export function SessionRestartRow({ events }: { events: readonly AgentEventPaylo
           {view.text}
         </Marker>
       ) : (
-        <section
-          aria-label={view.title}
-          className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg bg-surface-2 px-4 py-3"
+        <SessionNoticeRow
+          icon={<TriangleAlert className="text-attn" />}
+          reason={view.reason}
+          title={view.title}
         >
-          <div className="flex min-w-0 flex-1 basis-64 items-start gap-2.5">
-            <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-attn" />
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <p className="text-body font-medium text-fg-strong">{view.title}</p>
-              <p className="text-small-body text-pretty text-muted-foreground">{view.reason}</p>
-            </div>
-          </div>
           {session && interruptionId !== null ? (
             <ContinueButton
               interruptionId={interruptionId}
@@ -71,7 +66,7 @@ export function SessionRestartRow({ events }: { events: readonly AgentEventPaylo
               session={session}
             />
           ) : null}
-        </section>
+        </SessionNoticeRow>
       )}
     </div>
   );
