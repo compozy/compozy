@@ -190,11 +190,6 @@ export {
   type AgentCreateValidationContext,
 } from "./lib/agent-create-draft";
 export {
-  getAgentSessionStatus,
-  type AgentSessionStatus,
-  type AgentSessionStatusKind,
-} from "./lib/session-status";
-export {
   AGENT_CATEGORY_FOLDER_ID_PREFIX,
   AGENT_CATEGORY_LEAF_ID_PREFIX,
   AGENT_CATEGORY_LABEL_SEPARATOR,

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -415,6 +416,74 @@ func TestTailBuffer(t *testing.T) {
 		}
 		if got := tail.String(); got != "partial" {
 			t.Fatalf("tail = %q, want the full output", got)
+		}
+	})
+}
+
+func TestRedactArgs(t *testing.T) {
+	t.Parallel()
+	for name, script := range map[string]string{
+		"escaped quote":      `export PASSWORD="first\"second"open; make test`,
+		"adjacent fragments": `export PASSWORD="first part"open-sesame; make test`,
+	} {
+		t.Run("Should mask a script assignment with "+name, func(t *testing.T) {
+			t.Parallel()
+			got := RedactArgs([]string{"sh", "-c", script})
+			want := []string{"sh", "-c", "export PASSWORD=" + redactedValue + "; make test"}
+			if !slices.Equal(got, want) {
+				t.Fatalf("Args = %q, want %q", got, want)
+			}
+		})
+	}
+	for name, prefix := range map[string]string{"with assignment": "TOKEN=foo; ", "without assignment": ""} {
+		t.Run("Should mask a complete shell flag value "+name, func(t *testing.T) {
+			t.Parallel()
+			script := prefix + `docker login --password "first part"open-sesame registry.example; make test`
+			got := RedactArgs([]string{"sh", "-c", script})
+			want := "docker login --password " + redactedValue + " registry.example; make test"
+			if prefix != "" {
+				want = "TOKEN=" + redactedValue + "; " + want
+			}
+			if !slices.Equal(got, []string{"sh", "-c", want}) {
+				t.Fatalf("Args = %q, want script %q", got, want)
+			}
+		})
+	}
+	t.Run("Should redact flag values without changing argument boundaries", func(t *testing.T) {
+		t.Parallel()
+		args := []string{
+			"--token",
+			"opaque-credential",
+			"--label",
+			" padded ",
+			"",
+			"--password",
+			"two words",
+			"--token=secret-value",
+			"--token=first second",
+			"--password=first,second",
+			"PASSWORD=,open-sesame", "API_TOKEN=first second", "COLOR=green",
+			"visible",
+		}
+		want := []string{
+			"--token",
+			redactedValue,
+			"--label",
+			" padded ",
+			"",
+			"--password",
+			redactedValue,
+			"--token=" + redactedValue,
+			"--token=" + redactedValue,
+			"--password=" + redactedValue,
+			"PASSWORD=" + redactedValue, "API_TOKEN=" + redactedValue, "COLOR=green",
+			"visible",
+		}
+		if got := RedactArgs(args); !slices.Equal(got, want) {
+			t.Fatalf("Args = %q, want %q", got, want)
+		}
+		if args[1] != "opaque-credential" {
+			t.Fatal("input mutated")
 		}
 	})
 }

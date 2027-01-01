@@ -39,6 +39,7 @@ const PAYLOAD_FIELDS = [
   "later",
   "returned_from_later_at",
   "waiting_on",
+  "restart",
   "attention",
   "attention_dismissible",
   "attention_acknowledgeable",

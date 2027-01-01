@@ -40,6 +40,15 @@ export function sessionTerminalState(
   return terminal.foreground || terminal.mode === "pipe" ? "running" : "idle";
 }
 
+/** When the terminal ended. A terminal that still runs gives its start. */
+export function terminalEndTime({
+  ended,
+  exit,
+  created_at,
+}: Pick<TerminalInfo, "ended" | "exit" | "created_at">): string {
+  return ended?.at ?? exit?.at ?? created_at;
+}
+
 /** The last folder of the working directory, on any computer. */
 export function terminalFolderName({ cwd }: Pick<TerminalInfo, "cwd">): string | undefined {
   return cwd

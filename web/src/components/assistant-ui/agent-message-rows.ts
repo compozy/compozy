@@ -16,6 +16,7 @@ import {
   isFileMutationUnverifiedEvent,
   isOperatorPrompt,
   isRecord,
+  isRestartEvent,
   isSessionErrorEvent,
   MCP_RELOADED_EVENT_TYPE,
   sessionMessageOrigin,
@@ -127,6 +128,7 @@ function classifyDataRow(row: SessionDataRow, provenance: SteerProvenanceIndex):
         isClarifyEventData(data) ||
         isSessionErrorEvent(data) ||
         data.type === MCP_RELOADED_EVENT_TYPE ||
+        isRestartEvent(data) ||
         isFileMutationUnverifiedEvent(data)
       );
     });

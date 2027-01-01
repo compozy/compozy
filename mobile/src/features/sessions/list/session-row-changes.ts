@@ -24,7 +24,8 @@ function seenPlace(row: SessionSummary): Pick<SessionSummary, "badge" | "board_c
       ? { badge: "waiting", board_column: "waiting" }
       : { badge: "idle", board_column: "done" };
   }
-  if (state === "stopped") return { badge: "stopped", board_column: "done" };
+  // A session that a restart released keeps its work, so it rests as Idle and not as Stopped.
+  if (state === "stopped" && !row.restart) return { badge: "stopped", board_column: "done" };
   return row.attention_acknowledgeable
     ? { badge: "running", board_column: "working" }
     : { badge: "idle", board_column: "done" };

@@ -226,6 +226,10 @@ async function restartWithTerminalSettings(
       config: { ...general.config, terminal: { ...general.config.terminal, ...patch } },
     }),
   });
+  await restartRuntime(page, runtime);
+}
+
+async function restartRuntime(page: Page, runtime: BrowserRuntime): Promise<void> {
   const restart = await runtime.requestJSON<SettingsRestartAction>(
     "/api/settings/actions/restart",
     { method: "POST", body: "{}" }
@@ -345,6 +349,57 @@ async function closeAllTabsFrom(page: Page, windowId: string): Promise<void> {
   await page.getByRole("menuitem", { name: "Close", exact: true }).click();
   await page.getByRole("menuitem", { name: "All tabs", exact: true }).click();
 }
+
+// Invariant: a command that a restart ended keeps its output, and Run again starts it in the same
+// terminal and the same window. Owner: browser terminal lifecycle, across a real daemon restart.
+test("E2E-002: a restart keeps the output and Run again starts the command in the same window", async ({
+  appPage,
+  runtime,
+  browserArtifacts,
+}) => {
+  assertLaunchRuntime(runtime);
+  test.skip(process.platform === "win32", "This scenario needs a POSIX shell.");
+  const workspace = await runtimeWorkspace(runtime);
+  await ensureProjectWorkspace(appPage, runtime);
+  // Each run prints its own number, so the output of one run cannot pass for the other.
+  const script =
+    "n=$(($(cat .run-count 2>/dev/null || echo 0) + 1)); echo $n > .run-count; " +
+    'echo "output-of-run-$n"; exec cat';
+  const started = await runtime.requestJSON<{ terminal_id: string | null }>(
+    `/api/workspaces/${encodeURIComponent(workspace.id)}/terminals/exec?profile=default`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        command: "/bin/sh",
+        args: ["-c", script],
+        visible: true,
+        yield_ms: 250,
+      }),
+    }
+  );
+  const id = started.terminal_id;
+  if (!id) throw new Error("The command ended before the restart.");
+  const screen = async () => (await terminalScreen(runtime, workspace.id, id)).content;
+  await expect.poll(screen).toContain("output-of-run-1");
+  const terminal = await openAppWindow(appPage, "Terminal", "terminal");
+  await expect(terminal.getByTestId(`terminal-pane-${id}`)).toBeVisible();
+  const openedWindow = await windowID(terminal);
+
+  await restartRuntime(appPage, runtime);
+
+  const ended = terminal.getByTestId(`terminal-ended-${id}`);
+  await expect(ended.getByRole("log")).toContainText("output-of-run-1");
+  expect(await windowID(terminal)).toBe(openedWindow);
+  await browserArtifacts.captureScreenshot("terminal-ended-by-restart", appPage);
+
+  await ended.getByRole("button", { name: "Run again", exact: true }).click();
+  await expect(ended).toHaveCount(0);
+  await expect(terminal.getByTestId(`terminal-pane-${id}`)).toBeVisible();
+  await expect(terminal.getByTestId("terminal-earlier-output")).toContainText("output-of-run-1");
+  await expect.poll(screen).toContain("output-of-run-2");
+  expect(await windowID(terminal)).toBe(openedWindow);
+  await browserArtifacts.captureScreenshot("terminal-run-again", appPage);
+});
 
 test("E2E-020: Hide terminal keeps the command running and restores the same terminal", async ({
   appPage,

@@ -17,6 +17,8 @@ export type TerminalAttachmentSocketFactory = TerminalSocketFactory;
 export interface UseTerminalAttachmentOptions {
   workspaceId: string;
   terminalId: string;
+  /** The run that the connection belongs to. */
+  run?: number;
   computerId?: ComputerId;
   scope: { profile: string };
   mode: TerminalAttachMode;
@@ -60,6 +62,7 @@ export function useTerminalAttachment(options: UseTerminalAttachmentOptions): Te
   const {
     workspaceId,
     terminalId,
+    run = 1,
     computerId,
     mode,
     socketFactory,
@@ -105,7 +108,7 @@ export function useTerminalAttachment(options: UseTerminalAttachmentOptions): Te
     store.trigger.scopeBound({
       scopeKey: terminalScopeKey(workspaceId, profile, normalizedComputerId),
     });
-    store.trigger.paneOpened({ terminalId });
+    store.trigger.paneOpened({ terminalId, run });
     const client = new TerminalProtocolClient({
       workspaceId,
       terminalId,
@@ -176,6 +179,7 @@ export function useTerminalAttachment(options: UseTerminalAttachmentOptions): Te
     normalizedComputerId,
     profile,
     restartKey,
+    run,
     socketFactory,
     store,
     terminalId,

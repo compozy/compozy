@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/credential"
+	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/retry"
@@ -66,7 +67,7 @@ func secretEnvironment(env map[string]string) bool {
 }
 
 func (r *Record) setLaunch(req launchRequest, declared map[string]string) {
-	argv := redact.Args(req.Argv)
+	argv := diagnostics.RedactArgs(req.Argv)
 	r.Command = redact.String(strings.Join(argv, " "))
 	r.LaunchJSON = ""
 	if !slices.Equal(argv, req.Argv) || r.Command != strings.Join(req.Argv, " ") || secretEnvironment(req.Env) ||

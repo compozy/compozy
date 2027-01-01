@@ -14,10 +14,14 @@ import { remoteRejectionMessage } from "@/lib/remote-error-copy";
 import { useOsShell } from "@/systems/os";
 import {
   createTerminal,
+  dismissTerminalRecord,
   TerminalApiError,
   terminalCatalogQuery,
   terminalKeys,
+  terminalRun,
+  terminalRunAgainRefusalNote,
   terminalScope,
+  useTerminalRunAgain,
   type SessionTerminal,
   type TerminalInfo,
   type TerminalViewerIdentity,
@@ -42,12 +46,15 @@ export function useSessionTerminalControls({
   sessionId,
   worktreeId,
   onClosed,
+  onStarted,
 }: {
   scope: SessionTerminalScope;
   sessionId: string;
   /** The managed worktree that the session works in. Without one, the project root. */
   worktreeId?: string | null;
-  /** Idle shells that closed here. Their windows hold nothing more to read. */
+  /** An ended terminal runs again. */
+  onStarted: (terminalId: string) => void;
+  /** Terminals that closed here. Their windows hold nothing more to read. */
   onClosed: (terminalIds: readonly string[]) => void;
 }) {
   const locale = useLocale();
@@ -124,15 +131,15 @@ export function useSessionTerminalControls({
   });
 
   const closeIdle = useMutation({
-    mutationFn: async (terminalIds: readonly string[]) => {
+    mutationFn: async (terminals: readonly TerminalInfo[]) => {
       const results = await Promise.allSettled(
-        terminalIds.map(terminalId => closeIdleTerminal(scope, terminalId))
+        terminals.map(terminal => closeIdleTerminal(scope, terminal))
       );
       // One refusal does not hide the terminals that did close.
       onClosed(
-        terminalIds.filter((_id, index) => {
+        terminals.flatMap(({ id }, index) => {
           const result = results[index];
-          return result?.status === "fulfilled" && result.value;
+          return result?.status === "fulfilled" && result.value ? [id] : [];
         })
       );
       const failure = results.find(result => result.status === "rejected");
@@ -145,8 +152,45 @@ export function useSessionTerminalControls({
     onSettled: refresh,
   });
 
+  const remove = useMutation({
+    mutationFn: async ({ terminal }: SessionTerminal) => {
+      try {
+        await dismissTerminalRecord(
+          workspaceId,
+          terminal.id,
+          terminalRun(terminal),
+          { profile },
+          undefined,
+          computerId
+        );
+      } catch (error) {
+        // Another client removed it first.
+        if (!(error instanceof TerminalApiError) || error.domainCode !== "terminal_not_found") {
+          throw error;
+        }
+      }
+    },
+    onSuccess: (_result, { terminal }) => onClosed([terminal.id]),
+    onError: error => {
+      const fallback = m.session_work_terminal_remove_failed({}, { locale });
+      toast.error(failureMessage(error, fallback, locale));
+    },
+    onSettled: refresh,
+  });
+
+  const again = useTerminalRunAgain({
+    workspaceId,
+    computerId,
+    onStarted: terminal => onStarted(terminal.id),
+    onRefused: (refusal, { ended }) => {
+      if (ended) toast.error(terminalRunAgainRefusalNote(refusal, ended, locale));
+    },
+  });
+
   return {
     create,
+    remove,
+    again,
     /**
      * Terminals that this client created for the session. The catalog can show one a moment later,
      * and a computer on an older release never names its session.

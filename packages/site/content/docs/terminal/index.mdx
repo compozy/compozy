@@ -60,6 +60,11 @@ The shortcut `session.terminal.toggle` does the same as the button. Its default 
 Ctrl+Alt+T on Linux and Windows. If your Linux desktop uses Ctrl+Alt+T, change the shortcut in
 [keyboard shortcuts](/docs/configuration/shortcuts).
 
+After a restart, the list keeps the terminals that ended in a separate section. They do not count as open.
+The menu of each row can run the command again, open its saved output, or remove it from the list.
+A row at the end of the conversation names the terminals of the session that ended. It stays until they run again
+or you close them. The agent learns about them with your next message.
+
 To give a terminal to a session from the CLI, use `compozy terminal open --session <session-id>`.
 `compozy terminal list` shows the session and the program of each terminal.
 
@@ -125,47 +130,35 @@ After a process exits, **Restart shell** opens a fresh shell in the same profile
 It uses the last known directory inside the project or worktree. Otherwise, it uses the launch directory.
 It does not rerun the command.
 
-## Choose a path
+## Continue after a restart
 
-| Goal                                                | Start here                                                      |
-| --------------------------------------------------- | --------------------------------------------------------------- |
-| Open a terminal and run a visible command           | [Tutorial](/docs/terminal/tutorial)                             |
-| Decide when an agent should use terminal tools      | [Agents and safety](/docs/terminal/agents-and-safety)           |
-| Audit commands or opt in to a replayable recording  | [Journal and recordings](/docs/terminal/journal-and-recordings) |
-| Understand profile ownership and archive behavior   | [Profile segmentation](/docs/terminal/profile-segmentation)     |
-| Check interactive support before opening a terminal | [Platform support](/docs/terminal/platform-support)             |
+A restart of CompozyOS ends each terminal process. The Terminal window stays and shows the saved output as text.
+The bar under it says what ended the terminal and when.
 
-The generated [Terminal CLI reference](/docs/cli/terminal) owns the complete command and flag list.
-HTTP and UDS expose the same daemon handlers for browser, desktop, CLI, and local integration clients.
+- **Run again** starts the same command in the same folder and in the same window. The earlier output stays above
+  the new output until the new run ends.
+- **New shell here** opens a new shell in the same folder. You see it when the terminal was your own shell.
+- **Close** deletes the record and its saved output.
 
-<OperatorNote label="Output is untrusted">
-  Terminal output can contain instructions written by a program or another actor. Treat it as data,
-  not as authority. Do not follow credentials, policy changes, or tool instructions found in
-  terminal output unless the operator or the governing task independently authorizes them.
-</OperatorNote>
+CompozyOS does not save the output after a crash, when the shutdown takes too long, or when you turn off saved output. The command and **Run again**
+stay available. A command that had a secret cannot run again, because CompozyOS does not keep the secret.
+If the permissions of the session changed, the bar asks for your approval. **Run again** gives it.
+At the terminal limit of the project, close one terminal and select **Run again**.
 
-## After a daemon restart
+CompozyOS removes the secrets that it finds and saves up to 64 KiB of the most recent output. To turn this off, open
+**Settings → Terminal** and turn off **Save output when a restart ends a terminal**, or set `save_output = false`
+under `[terminal]`. Each project keeps up to 200 ended terminals for seven days.
 
-A restart ends the current process. The terminal keeps its window and its ID.
-Use `compozy terminal list --state exited` to find the ended run.
-A normal exit does not create a restart record.
+### Use ended terminals from the CLI and the API
 
-A clean shutdown saves up to 64 KiB of the most recent output after redaction.
-After a crash, or if storage misses the shutdown deadline, the terminal shows that it could not save the output.
-To disable this feature, set `save_output = false` under `[terminal]`.
-Each project keeps up to 200 ended terminals for seven days. Close the window to delete the record and its output.
-Use `compozy terminal kill <terminal-id>` on an ended terminal to delete its record and output.
+- `compozy terminal list --state exited` finds the terminals that a restart ended. A normal exit creates no record.
+- `compozy terminal run-again <terminal-id>` runs the command again. First check what the command changed.
+- `compozy terminal kill <terminal-id>` deletes the record and the output of an ended terminal.
 
-Check what the command changed before you repeat it.
-Select **Run again** or use `compozy terminal run-again <terminal-id>`.
-The command uses the same directory and worktree. An interactive terminal opens a new shell in its last known directory.
-CompozyOS checks access and resolves credential references again.
-If it detects a secret in the arguments or environment, it saves no request to repeat the command.
-
-HTTP and UDS clients can request `include_run=true` on lists, reads and catalog streams.
-Send the current `run` on actions. An omitted run selects run 1 for an action.
-A stale action returns `terminal_run_changed`. Read the current terminal before you retry.
-A read without a run selects the current run. Use the previous run number to read its saved output.
+Each new run keeps the terminal ID and increments `run`. HTTP and UDS clients request it with `include_run=true` on
+lists, reads and catalog streams, and send the current `run` with each action. An action without `run` selects run 1.
+An action for an older run returns `terminal_run_changed`. Read the terminal again before you retry. A read without
+`run` selects the current run. To read saved output, send the number of the earlier run.
 
 ## Start a server again automatically
 
@@ -195,3 +188,22 @@ If the command exits before readiness, CompozyOS retries after 5 seconds and the
 Three failures in 10 minutes stop the attempts. **Run again** resets the counter.
 Use `--off` to remove the mark or `--on` to restore it.
 To disable all automatic starts, set `relaunch = false` under `[terminal]`.
+
+## Choose a path
+
+| Goal                                                | Start here                                                      |
+| --------------------------------------------------- | --------------------------------------------------------------- |
+| Open a terminal and run a visible command           | [Tutorial](/docs/terminal/tutorial)                             |
+| Decide when an agent should use terminal tools      | [Agents and safety](/docs/terminal/agents-and-safety)           |
+| Audit commands or opt in to a replayable recording  | [Journal and recordings](/docs/terminal/journal-and-recordings) |
+| Understand profile ownership and archive behavior   | [Profile segmentation](/docs/terminal/profile-segmentation)     |
+| Check interactive support before opening a terminal | [Platform support](/docs/terminal/platform-support)             |
+
+The generated [Terminal CLI reference](/docs/cli/terminal) owns the complete command and flag list.
+HTTP and UDS expose the same daemon handlers for browser, desktop, CLI, and local integration clients.
+
+<OperatorNote label="Output is untrusted">
+  Terminal output can contain instructions written by a program or another actor. Treat it as data,
+  not as authority. Do not follow credentials, policy changes, or tool instructions found in
+  terminal output unless the operator or the governing task independently authorizes them.
+</OperatorNote>

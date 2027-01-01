@@ -6,31 +6,9 @@ import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 
 import { SessionRewindContext } from "../contexts/session-rewind-context-value";
 import { formatMessageTimestamp } from "../lib/format-timestamp";
+import { latestPartTimestampMs } from "../lib/message-part-timestamp";
 import { userMessageAttachmentItems } from "../lib/session-attachment-items";
 import { useSessionMessageActionGate } from "./use-session-message-action-gate";
-
-function latestPartTimestampMs(content: unknown): number | null {
-  if (!Array.isArray(content)) return null;
-  let latest: number | null = null;
-  for (const part of content) {
-    if (typeof part !== "object" || part === null) continue;
-    const record = part as Record<string, unknown>;
-    const own = typeof record.timestamp === "string" ? record.timestamp : undefined;
-    const nested =
-      typeof record.data === "object" &&
-      record.data !== null &&
-      typeof (record.data as Record<string, unknown>).timestamp === "string"
-        ? ((record.data as Record<string, unknown>).timestamp as string)
-        : undefined;
-    const raw = own ?? nested;
-    if (!raw) continue;
-    const parsed = Date.parse(raw);
-    if (!Number.isNaN(parsed) && (latest === null || parsed > latest)) {
-      latest = parsed;
-    }
-  }
-  return latest;
-}
 
 /**
  * "Rewind to here" on a durable user message (`_uiux.md` S1):

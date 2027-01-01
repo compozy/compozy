@@ -173,8 +173,9 @@ func sessionPromptDescriptor() toolspkg.Descriptor {
 			"For in_reply_to, use the message ID from the sender header. "+missingReplyIDInstruction+
 			"notify_on_complete "+
 			"and in_reply_to require an agent session; operator-scoped calls are refused with invalid_request. "+
-			"Outside an instance lineage, a stopped session restarts only when mode is omitted; "+
-			"explicit queue, steer, or interrupt returns session_not_promptable. "+
+			"Outside an instance lineage, omit mode to restart a stopped session. "+
+			"An explicit mode returns session_not_promptable for a stopped session. "+
+			"Only an operator can use queue to replace work that a daemon stop interrupted. "+
 			"Check its stop reason before deliberately restarting it. "+
 			"After shutdown, CompozyOS restarts eligible always-on children to dispatch queued agent "+
 			"and extension messages. "+

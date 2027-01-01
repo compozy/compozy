@@ -112,7 +112,7 @@ func (m *Manager) restartWaitingSessions(ctx context.Context, infos []*Info) map
 			continue
 		}
 		if m.inputQueue != nil && !waiting[info.ID] {
-			if _, ready, err := m.inputQueue.PeekNext(ctx, info.ID); err != nil {
+			if entry, ready, err := m.inputQueue.PeekNext(ctx, info.ID); err != nil {
 				m.logger.WarnContext(
 					ctx,
 					"session: cannot read queued input during restart",
@@ -121,7 +121,8 @@ func (m *Manager) restartWaitingSessions(ctx context.Context, infos []*Info) map
 					"error",
 					err,
 				)
-			} else if ready {
+			} else if ready && entry.QuotaWait == nil {
+				// The quota gate alone can release a replay when the provider pool opens.
 				waiting[info.ID] = true
 			}
 		}

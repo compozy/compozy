@@ -1,4 +1,5 @@
 import { SessionBrowserNeedsYouBanner } from "@/systems/session/components/session-browser-needs-you-banner";
+import { SessionEndedTerminals } from "@/systems/session/components/session-ended-terminals";
 import { SessionTerminalInputDock } from "@/systems/session/components/session-terminal-input-dock";
 import type { RefObject } from "react";
 
@@ -188,6 +189,15 @@ export function SessionWindowThreadPane({
             onDiscardUnconfirmedSend={controls.handleDiscardUnconfirmedSend}
             messageTrail={!alwaysOnMain}
             renderEmptyState={renderEmptyState}
+            transcriptEnd={
+              <SessionEndedTerminals
+                key={`${computerId}:${sessionId}`}
+                computerId={computerId}
+                enabled={threadAccess.liveDataEnabled}
+                readOnly={threadAccess.readOnly}
+                session={session}
+              />
+            }
             moveDock={
               <>
                 <SessionTerminalInputDock

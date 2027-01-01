@@ -6,6 +6,7 @@ import {
   encodeTerminalServerOutputFrame,
   TERMINAL_SERVER_OP,
 } from "../../lib/terminal-wire";
+import { handlers } from "../../mocks";
 import type { TerminalMode } from "../../types";
 
 /**
@@ -133,6 +134,8 @@ export function endedScreen(content: string) {
             untrusted: true,
           })
         ),
+        // A run after the ended one attaches, so the other terminal routes stay.
+        ...handlers,
       ],
     },
   };

@@ -6,4 +6,5 @@ export {
   TerminalApiError,
   TerminalProtocolError,
 } from "./adapters/terminal-api";
+export { dismissTerminalRecord } from "./adapters/terminal-runs-api";
 export type { TerminalActivity, TerminalInfo } from "./types";

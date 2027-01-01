@@ -42,15 +42,18 @@ export function terminalScopeKey(
  * Identity of one terminal's buffer.
  *
  * Scoped by computer and profile as well as workspace, so switching computer or
- * profile can never hand a pane the buffer another terminal was using.
+ * profile can never hand a pane the buffer another terminal was using. A later
+ * run keeps the terminal id, so it also needs its own buffer.
  */
 export function terminalInstanceKey(
   workspaceId: string,
   profileKey: string,
   terminalId: string,
-  computerId?: ComputerId
+  computerId?: ComputerId,
+  run = 1
 ): string {
-  return `${PANE_NAMESPACE}${terminalScopeKey(workspaceId, profileKey, computerId)}${segment(terminalId)}`;
+  const key = `${PANE_NAMESPACE}${terminalScopeKey(workspaceId, profileKey, computerId)}${segment(terminalId)}`;
+  return run > 1 ? `${key}${segment(String(run))}` : key;
 }
 
 /**
