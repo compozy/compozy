@@ -172,7 +172,7 @@ func subagentChildFields(row *store.SessionSubagent, info *Info) store.SubagentC
 }
 
 func (m *Manager) publishSubagentChildFields(ctx context.Context, info *Info) {
-	if !isSubagentLineage(info.Lineage) {
+	if !hasSubagentRoster(info) {
 		return
 	}
 	service, ok := m.subagentService().(*subagentService)

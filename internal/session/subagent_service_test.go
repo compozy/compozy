@@ -2159,6 +2159,56 @@ func TestSubagentLifecycle(t *testing.T) {
 		}
 	})
 
+	t.Run("Should rename an active and stopped target without a local roster R11", func(t *testing.T) {
+		t.Parallel()
+		h := newProfileMoveHarness(t)
+		ctx := t.Context()
+		const id = "sess-target"
+		by := store.SessionStartedBy{
+			Kind:       "computer",
+			ComputerID: "source",
+			SessionID:  "sender",
+			Title:      "Source parent",
+		}
+		err := h.manager.CreateRemoteChild(ctx, &CreateOpts{
+			Workspace:        h.workspaceID,
+			AgentName:        "coder",
+			Name:             "Review",
+			DesiredSessionID: id,
+			Type:             SessionTypeSpawned,
+			Creator: Creator{
+				StartedBy: by,
+				Limits:    &store.CreatorLimits{Level: "approve-reads", PathsMode: store.PermissionInherit},
+			},
+			Lineage: &store.SessionLineage{
+				RootSessionID: id,
+				Kind:          store.LineageKindSpawn,
+				SpawnRole:     store.SubagentSpawnRole,
+				SpawnDepth:    1,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"Active review", "Stopped review"} {
+			if name == "Stopped review" {
+				if err := h.manager.Stop(ctx, id); err != nil {
+					t.Fatal(err)
+				}
+			}
+			renamed, err := h.manager.Rename(ctx, h.workspaceID, id, name)
+			if err != nil || renamed.Name != name {
+				t.Fatalf("rename = %#v, %v", renamed, err)
+			}
+			meta, err := h.manager.readMetaWithContext(ctx, id)
+			if err != nil || meta.Name != name || meta.StartedBy != by {
+				t.Fatalf("metadata = %#v, %v", meta, err)
+			}
+			if _, err := h.db.GetSubagentByChild(ctx, id); !errors.Is(err, store.ErrSubagentNotFound) {
+				t.Fatalf("local roster = %v", err)
+			}
+		}
+	})
 	t.Run("Should persist one title through both rename surfaces", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
