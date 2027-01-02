@@ -7,6 +7,22 @@ import (
 	"time"
 )
 
+// ClarifyAnswer is a daemon API value.
+type ClarifyAnswer struct {
+	Choice         *int                `json:"choice"`
+	ChoiceIndices  []int               `json:"choice_indices"`
+	Text           string              `json:"text"`
+	Fallback       bool                `json:"fallback"`
+	Answers        []ClarifyItemAnswer `json:"answers,omitempty"`
+	Canceled       bool                `json:"canceled,omitzero"`
+	Outcome        string              `json:"outcome,omitempty"`
+	InteractionID  string              `json:"interaction_id,omitempty"`
+	RequestID      string              `json:"request_id,omitempty"`
+	ResolvedAnswer string              `json:"resolved_answer,omitempty"`
+	ResolvedBy     string              `json:"resolved_by,omitempty"`
+	ResolvedAt     *time.Time          `json:"resolved_at,omitempty"`
+}
+
 // ClarifyItem is a daemon API value.
 type ClarifyItem struct {
 	Question           string   `json:"question"`
@@ -428,12 +444,4 @@ type ComputerMovePayload struct {
 	RetainedUntil *time.Time                   `json:"retained_until,omitempty"`
 	Error         *ComputerMoveErrorPayload    `json:"error,omitempty"`
 	UpdatedAt     time.Time                    `json:"updated_at"`
-}
-
-// ComputerMovePhaseEntry is a daemon API value.
-type ComputerMovePhaseEntry struct {
-	Phase   string    `json:"phase"`
-	Attempt int64     `json:"attempt"`
-	At      time.Time `json:"at"`
-	Error   string    `json:"error,omitempty"`
 }

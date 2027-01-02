@@ -9,6 +9,39 @@ import (
 	"strings"
 )
 
+// ListAgentInstanceDecisions List redacted action decisions in reverse time order
+func (c *Client) ListAgentInstanceDecisions(ctx context.Context, params ListAgentInstanceDecisionsParams) (*AgentInstanceDecisionsResponse, error) {
+	path := "/api/agent-instances/{id}/decisions"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Since != nil {
+		query.Set("since", *params.Since)
+	}
+	if params.Cursor != nil {
+		query.Set("cursor", *params.Cursor)
+	}
+	if params.WithoutQuestion != nil {
+		query.Set("without_question", strconv.FormatBool(*params.WithoutQuestion))
+	}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentInstanceDecisionsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListAgentInstanceFollowUpsParams carries the path, query, and header parameters.
 type ListAgentInstanceFollowUpsParams struct {
 	ID          string  `url:"id"`
@@ -397,51 +430,4 @@ type ListAgentSkillReviewsParams struct {
 	Cursor     *string `url:"cursor"`
 	Limit      *int    `url:"limit"`
 	Profile    *string `url:"profile"`
-}
-
-// ListAgentSkillReviews List agent skill reviews (experimental)
-func (c *Client) ListAgentSkillReviews(ctx context.Context, params ListAgentSkillReviewsParams) (*AgentSkillReviewsResponse, error) {
-	path := "/api/agent-skill-reviews"
-	query := url.Values{}
-	if params.InstanceID != nil {
-		query.Set("instance_id", *params.InstanceID)
-	}
-	if params.Workspace != nil {
-		query.Set("workspace", *params.Workspace)
-	}
-	if params.State != nil {
-		query.Set("state", *params.State)
-	}
-	if params.Kind != nil {
-		query.Set("kind", *params.Kind)
-	}
-	if params.DecidedVia != nil {
-		query.Set("decided_via", *params.DecidedVia)
-	}
-	if params.Cursor != nil {
-		query.Set("cursor", *params.Cursor)
-	}
-	if params.Limit != nil {
-		query.Set("limit", strconv.Itoa(*params.Limit))
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentSkillReviewsResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListAgentSoulHistoryParams carries the path, query, and header parameters.
-type ListAgentSoulHistoryParams struct {
-	Name        string  `url:"name"`
-	WorkspaceID *string `url:"workspace_id"`
-	Limit       *int    `url:"limit"`
-	Cursor      *string `url:"cursor"`
-	Profile     *string `url:"profile"`
 }

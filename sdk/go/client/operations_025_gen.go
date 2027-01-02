@@ -404,31 +404,19 @@ func (c *Client) ListAgentInstanceCheckIns(ctx context.Context, params ListAgent
 	return &out, nil
 }
 
-// ListAgentInstanceDecisionsParams carries the path, query, and header parameters.
-type ListAgentInstanceDecisionsParams struct {
-	ID              string  `url:"id"`
-	Since           *string `url:"since"`
-	Cursor          *string `url:"cursor"`
-	WithoutQuestion *bool   `url:"without_question"`
-	Limit           *int    `url:"limit"`
-	Profile         *string `url:"profile"`
-	AllProfiles     *bool   `url:"all_profiles"`
+// ListAgentInstanceDayCardsParams carries the path, query, and header parameters.
+type ListAgentInstanceDayCardsParams struct {
+	ID          string  `url:"id"`
+	Limit       *int    `url:"limit"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
 }
 
-// ListAgentInstanceDecisions List redacted action decisions in reverse time order
-func (c *Client) ListAgentInstanceDecisions(ctx context.Context, params ListAgentInstanceDecisionsParams) (*AgentInstanceDecisionsResponse, error) {
-	path := "/api/agent-instances/{id}/decisions"
+// ListAgentInstanceDayCards List daily briefings for an agent instance
+func (c *Client) ListAgentInstanceDayCards(ctx context.Context, params ListAgentInstanceDayCardsParams) (*AgentInstanceDayCardsResponse, error) {
+	path := "/api/agent-instances/{id}/day-cards"
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
 	query := url.Values{}
-	if params.Since != nil {
-		query.Set("since", *params.Since)
-	}
-	if params.Cursor != nil {
-		query.Set("cursor", *params.Cursor)
-	}
-	if params.WithoutQuestion != nil {
-		query.Set("without_question", strconv.FormatBool(*params.WithoutQuestion))
-	}
 	if params.Limit != nil {
 		query.Set("limit", strconv.Itoa(*params.Limit))
 	}
@@ -441,9 +429,20 @@ func (c *Client) ListAgentInstanceDecisions(ctx context.Context, params ListAgen
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out AgentInstanceDecisionsResponse
+	var out AgentInstanceDayCardsResponse
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
+}
+
+// ListAgentInstanceDecisionsParams carries the path, query, and header parameters.
+type ListAgentInstanceDecisionsParams struct {
+	ID              string  `url:"id"`
+	Since           *string `url:"since"`
+	Cursor          *string `url:"cursor"`
+	WithoutQuestion *bool   `url:"without_question"`
+	Limit           *int    `url:"limit"`
+	Profile         *string `url:"profile"`
+	AllProfiles     *bool   `url:"all_profiles"`
 }

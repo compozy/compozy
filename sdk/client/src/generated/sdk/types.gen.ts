@@ -668,6 +668,10 @@ export type AgentInstanceDailyBudgetUsage = {
   tokens: number;
 };
 
+export type AgentInstanceDayCardsResponse = {
+  day_cards: Array<DayCard>;
+};
+
 export type AgentInstanceDecisionsResponse = {
   decisions: Array<ActionDecision>;
   next_cursor: string;
@@ -859,6 +863,8 @@ export type AgentInstanceReportPayload = {
   action?: string;
   cause?: string;
   created_at: string;
+  day_card?: DayCard | null;
+  day_card_ref?: DayCardRef | null;
   delivery_state?: string;
   detail?: string;
   diagnostics?: Array<string>;
@@ -867,6 +873,7 @@ export type AgentInstanceReportPayload = {
   expired_by?: string;
   gap?: string;
   id: string;
+  items?: Array<BriefingItem>;
   kind: string;
   next_action?: string;
   occurrence_id?: string;
@@ -1948,6 +1955,13 @@ export type Briefing = {
   status: string;
   tone: string;
   usage: RunUsage;
+};
+
+export type BriefingItem = {
+  key?: string;
+  resource_ref?: string;
+  state: string;
+  title: string;
 };
 
 export type BrowserAnnotationElementDetail = {
@@ -4154,6 +4168,39 @@ export type DaemonStatusPayload = {
   total_sessions: number;
   user_home_dir: string;
   version?: string;
+};
+
+export type DayCard = {
+  anchor_report_id: string;
+  checked_at: string;
+  day: string;
+  instance_id: string;
+  revision: number;
+  sections: Array<DayCardSection>;
+  time_zone: string;
+  updated_at: string;
+};
+
+export type DayCardItem = {
+  key: string;
+  new_at?: string;
+  resource_ref?: string;
+  state: string;
+  title: string;
+};
+
+export type DayCardRef = {
+  anchor_report_id: string;
+  day: string;
+  revision: number;
+};
+
+export type DayCardSection = {
+  body: string;
+  incomplete: boolean;
+  items: Array<DayCardItem>;
+  job_id: string;
+  title: string;
 };
 
 export type DecideRequest = {
@@ -21674,6 +21721,79 @@ export type ListAgentInstanceCheckInsResponses = {
 
 export type ListAgentInstanceCheckInsResponse =
   ListAgentInstanceCheckInsResponses[keyof ListAgentInstanceCheckInsResponses];
+
+export type ListAgentInstanceDayCardsData = {
+  body?: never;
+  path: {
+    /**
+     * Instance ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Number of day cards from 1 to 90. The default is 14.
+     */
+    limit?: number;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/agent-instances/{id}/day-cards";
+};
+
+export type ListAgentInstanceDayCardsErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type ListAgentInstanceDayCardsError =
+  ListAgentInstanceDayCardsErrors[keyof ListAgentInstanceDayCardsErrors];
+
+export type ListAgentInstanceDayCardsResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceDayCardsResponse;
+};
+
+export type ListAgentInstanceDayCardsResponse =
+  ListAgentInstanceDayCardsResponses[keyof ListAgentInstanceDayCardsResponses];
 
 export type ListAgentInstanceDecisionsData = {
   body?: never;

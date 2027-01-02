@@ -4,6 +4,14 @@ package client
 
 import "time"
 
+// ComputerMovePhaseEntry is a daemon API value.
+type ComputerMovePhaseEntry struct {
+	Phase   string    `json:"phase"`
+	Attempt int64     `json:"attempt"`
+	At      time.Time `json:"at"`
+	Error   string    `json:"error,omitempty"`
+}
+
 // ComputerMovePreflightResponse is a daemon API value.
 type ComputerMovePreflightResponse struct {
 	Eligible   bool                          `json:"eligible"`

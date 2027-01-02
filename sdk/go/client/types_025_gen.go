@@ -4,6 +4,56 @@ package client
 
 import "time"
 
+// PromptOriginMeta is a daemon API value.
+type PromptOriginMeta struct {
+	ComputerID       string `json:"computer_id,omitempty"`
+	ComputerName     string `json:"computer_name,omitempty"`
+	ProfileID        string `json:"profile_id,omitempty"`
+	Provenance       string `json:"provenance,omitempty"`
+	Kind             string `json:"kind"`
+	SessionID        string `json:"session_id"`
+	WorkspaceID      string `json:"workspace_id"`
+	AgentName        string `json:"agent_name,omitempty"`
+	TitleAtSend      string `json:"title_at_send,omitempty"`
+	Hop              int    `json:"hop"`
+	NotifyOnComplete bool   `json:"notify_on_complete,omitempty"`
+	ReplyWatchID     string `json:"reply_watch_id,omitempty"`
+	InReplyTo        string `json:"in_reply_to,omitempty"`
+}
+
+// PromptRuntimeSelectionPayload is a daemon API value.
+type PromptRuntimeSelectionPayload struct {
+	Provider        string                    `json:"provider"`
+	Model           string                    `json:"model,omitempty"`
+	ReasoningEffort Effort                    `json:"reasoning_effort,omitempty"`
+	Speed           Speed                     `json:"speed,omitempty"`
+	ACPOptions      []AgentACPOptionSelection `json:"acp_options,omitempty"`
+}
+
+// ProposalDisposition is a daemon API value.
+type ProposalDisposition struct {
+	InstanceID    string                   `json:"instance_id"`
+	ReportID      string                   `json:"report_id"`
+	ProposalIndex int                      `json:"proposal_index"`
+	State         ProposalDispositionState `json:"state"`
+	SnoozedUntil  *time.Time               `json:"snoozed_until,omitempty"`
+	Actor         string                   `json:"actor"`
+	UpdatedAt     time.Time                `json:"updated_at"`
+}
+
+// ProposalDispositionState is a daemon API value.
+type ProposalDispositionState string
+
+// ProposalKind is a daemon API value.
+type ProposalKind struct {
+	Kind       string     `json:"kind"`
+	Seen       int        `json:"seen"`
+	Picked     int        `json:"picked"`
+	PickRate   float64    `json:"pick_rate"`
+	HeldUntil  *time.Time `json:"held_until,omitempty"`
+	ReleasedAt *time.Time `json:"released_at,omitempty"`
+}
+
 // ProposalRef is a daemon API value.
 type ProposalRef struct {
 	ReportID      string `json:"report_id"`
@@ -397,42 +447,4 @@ type ProviderUsageSpendCap struct {
 	UsedPercent *float64             `json:"used_percent"`
 	ResetsAt    *time.Time           `json:"resets_at"`
 	Enabled     *bool                `json:"enabled"`
-}
-
-// ProviderUsageStreamEvent is a daemon API value.
-type ProviderUsageStreamEvent struct {
-	Revision uint64 `json:"revision"`
-	BootID   string `json:"boot_id"`
-}
-
-// ProviderUsageTarget is a daemon API value.
-type ProviderUsageTarget struct {
-	ProviderID    string                     `json:"provider_id"`
-	CollectorID   string                     `json:"collector_id,omitempty"`
-	ProviderName  string                     `json:"provider_name"`
-	Status        string                     `json:"status"`
-	Source        *ProviderUsageSource       `json:"source"`
-	Account       *ProviderUsageAccount      `json:"account"`
-	Pool          *ProviderUsagePool         `json:"pool,omitzero"`
-	Accounts      []ProviderUsagePoolAccount `json:"accounts,omitzero"`
-	Windows       []ProviderUsageWindow      `json:"windows"`
-	Balances      []ProviderUsageBalance     `json:"balances"`
-	SpendCaps     []ProviderUsageSpendCap    `json:"spend_caps"`
-	Confidence    string                     `json:"confidence"`
-	MeasuredAt    *time.Time                 `json:"measured_at"`
-	CheckedAt     *time.Time                 `json:"checked_at"`
-	NextRefreshAt *time.Time                 `json:"next_refresh_at"`
-	Refreshing    bool                       `json:"refreshing"`
-	Error         *ProviderUsageError        `json:"error"`
-}
-
-// ProviderUsageTraySignal is a daemon API value.
-type ProviderUsageTraySignal struct {
-	ProviderID  string     `json:"provider_id"`
-	WindowID    string     `json:"window_id"`
-	Label       string     `json:"label"`
-	UsedPercent float64    `json:"used_percent"`
-	ResetsAt    *time.Time `json:"resets_at"`
-	Severity    string     `json:"severity"`
-	Stale       bool       `json:"stale"`
 }

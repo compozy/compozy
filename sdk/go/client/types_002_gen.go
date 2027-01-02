@@ -308,6 +308,11 @@ type AgentInstanceDailyBudgetUsage struct {
 	HasUnpricedUsage bool   `json:"has_unpriced_usage"`
 }
 
+// AgentInstanceDayCardsResponse is a daemon API value.
+type AgentInstanceDayCardsResponse struct {
+	DayCards []DayCard `json:"day_cards"`
+}
+
 // AgentInstanceDecisionsResponse is a daemon API value.
 type AgentInstanceDecisionsResponse struct {
 	Decisions  []ActionDecision `json:"decisions"`
@@ -438,9 +443,4 @@ type AgentInstancePeer struct {
 // AgentInstancePickRequest is a daemon API value.
 type AgentInstancePickRequest struct {
 	Proposal *int `json:"proposal"`
-}
-
-// AgentInstancePickResponse is a daemon API value.
-type AgentInstancePickResponse struct {
-	Pick Pick `json:"pick"`
 }
