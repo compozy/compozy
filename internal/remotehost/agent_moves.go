@@ -70,7 +70,7 @@ func (m AgentMoveCloud) Change(
 	case remoteproto.AgentMoveConfirm:
 		d, err = m.Client.ConfirmAgentMove(ctx, id, key, r.AgentMoveRef, r.Proof)
 	case remoteproto.AgentMoveRelease:
-		d, err = m.Client.ReleaseAgentMove(ctx, id, key, r.AgentMoveRef)
+		d, err = m.Client.ReleaseAgentMove(ctx, id, key, r)
 	case remoteproto.AgentMoveActivate:
 		d, err = m.Client.ActivateAgentMove(ctx, id, key, r.AgentMoveRef)
 	case remoteproto.AgentMoveRestore:
