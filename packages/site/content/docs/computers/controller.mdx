@@ -171,17 +171,17 @@ For operator tool calls, inspect `descriptor.remote_scope` in the tool catalog. 
 
 ### Placement endpoints
 
-| Request                                            | Result                                                                                                                                                      |
-| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/host/resources`                          | Read CPU, memory, sample time, slots, battery use, and free disk bytes. Unavailable readings are `null`. The tunnel requires `sessions:operate`.            |
-| `GET`, `PATCH /api/host/limits`                    | Read the limits or set `automatic_limit` from 0 to 100. A remote change requires `settings:write`.                                                          |
-| `POST /api/host/capacity`                          | The local operator or a linked controller with `sessions:operate` can check the requested project and runtime. Phones have no access.                       |
-| `POST /api/host/reservations`                      | A linked controller with `sessions:operate` can reserve one slot for 60 seconds. Reuse the same `request_id` on retry. Phones have no access.               |
-| `DELETE /api/host/reservations/{id}`               | Only the device that made the reservation can release the unused slot.                                                                                      |
-| `PATCH /api/computers/local`                       | Updates `run_agents`, `load_balancing`, `distribute_subagents` or `load_balancing_weight` on the controller. `GET /api/computers` returns these values in `local`.                 |
-| `PATCH /api/computers/{id}`                        | Updates `load_balancing_weight`, `enabled`, or `name` for an added computer. A `name` change renames the computer on your account before it is stored here. |
-| `POST /api/computers/placement`                    | Returns the choice, `reason`, optional `cause`, `message` and `candidates`.                                                                                 |
-| `POST /api/sessions` with `computer` set to `auto` | Returns `computer_id` and the original decision in `session.placement`.                                                                                     |
+| Request                                            | Result                                                                                                                                                             |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /api/host/resources`                          | Read CPU, memory, sample time, slots, battery use, and free disk bytes. Unavailable readings are `null`. The tunnel requires `sessions:operate`.                   |
+| `GET`, `PATCH /api/host/limits`                    | Read the limits or set `automatic_limit` from 0 to 100. A remote change requires `settings:write`.                                                                 |
+| `POST /api/host/capacity`                          | The local operator or a linked controller with `sessions:operate` can check the requested project and runtime. Phones have no access.                              |
+| `POST /api/host/reservations`                      | A linked controller with `sessions:operate` can reserve one slot for 60 seconds. Reuse the same `request_id` on retry. Phones have no access.                      |
+| `DELETE /api/host/reservations/{id}`               | Only the device that made the reservation can release the unused slot.                                                                                             |
+| `PATCH /api/computers/local`                       | Updates `run_agents`, `load_balancing`, `distribute_subagents` or `load_balancing_weight` on the controller. `GET /api/computers` returns these values in `local`. |
+| `PATCH /api/computers/{id}`                        | Updates `load_balancing_weight`, `enabled`, or `name` for an added computer. A `name` change renames the computer on your account before it is stored here.        |
+| `POST /api/computers/placement`                    | Returns the choice, `reason`, optional `cause`, `message` and `candidates`.                                                                                        |
+| `POST /api/sessions` with `computer` set to `auto` | Returns `computer_id` and the original decision in `session.placement`.                                                                                            |
 
 Use the same `profile`, `workspace`, `project_computer_id`, `agent_name` and `placement_runtime` for preview and create.
 The `placement_runtime` field specifies the provider and model for selection. The first prompt sets the session runtime.
