@@ -10,6 +10,16 @@ export interface CompanionToday {
   loading: boolean;
   failed: boolean;
   onRetry: () => void;
+  /** Absent when the computer of the agent does not count its notices. */
+  notices?: DayNotices;
+}
+
+/** How many notices the agent sent today. A limit of 0 is no limit. */
+export interface DayNotices {
+  used: number;
+  limit: number;
+  /** Absent for an agent of another computer, which keeps its own settings. */
+  onChangeLimit?: () => void;
 }
 
 const dayFormats = new Map<string, Intl.DateTimeFormat>();

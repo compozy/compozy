@@ -20,9 +20,10 @@ export function routineFixture(state: string): ProposalKinds {
         kind: "calendar",
         picked: 2,
         seen: 8,
-        ignored: 0,
         pick_rate: 0.25,
-        ...(state === "released" ? {} : { held_until: "2030-12-29T15:00:00Z" }),
+        ...(state === "released"
+          ? { ignored: 0 }
+          : { ignored: 2, hold_reason: "ignored", held_until: "2030-12-29T15:00:00Z" }),
       },
     ],
   };
