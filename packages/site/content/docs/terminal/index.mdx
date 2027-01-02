@@ -184,8 +184,11 @@ When a marked command does not come back, its window says why:
 
 Each new run keeps the terminal ID and increments `run`. HTTP and UDS clients request it with `include_run=true` on
 lists, reads and catalog streams, and send the current `run` with each action. An action without `run` selects run 1.
-An action for an older run returns `terminal_run_changed`. Read the terminal again before you retry. A read without
-`run` selects the current run. To read saved output, send the number of the earlier run.
+An action for an older run returns `terminal_run_changed`. Read the terminal again before you retry.
+
+A read without `run` normally selects the current run. If a start fails before the process starts, the terminal keeps the last saved output.
+Omit `run` to get that output and the number of the run that produced it. A read for the failed attempt returns no text.
+While a new process runs, use the earlier run number to read its saved output.
 
 ## Start a server again automatically
 

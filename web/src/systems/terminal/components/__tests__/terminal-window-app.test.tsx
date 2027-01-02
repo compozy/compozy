@@ -2041,7 +2041,8 @@ describe("TerminalWindowApp — ended by a restart", () => {
     const output = await screen.findByRole("log", { name: ended.title });
     await waitFor(() => expect(output).toHaveTextContent("FAIL storefront/internal/shipping"));
     expect(output).toHaveTextContent("~/dev/storefront $ go test ./...");
-    expect(read.mock.calls[0]?.[2]).toMatchObject({ view: "tail", run: 1 });
+    expect(read.mock.calls[0]?.[2]).toMatchObject({ view: "tail" });
+    expect(read.mock.calls[0]?.[2]).not.toHaveProperty("run");
     const bar = screen.getByTestId("terminal-ended-bar");
     expect(bar).toHaveTextContent("Ended by a restart");
     expect(bar).toHaveTextContent("No exit code");
@@ -2049,6 +2050,20 @@ describe("TerminalWindowApp — ended by a restart", () => {
 
     await userEvent.click(within(bar).getByRole("button", { name: "Close" }));
     expect(actions.onCloseWindow).toHaveBeenCalledOnce();
+  });
+
+  it("Should show the clipped output of run 1 after three failed starts", async () => {
+    const terminal = endedByRestart({ reason: "did_not_start", clipped: true }, { run: 4 });
+    const read = vi.spyOn(terminalAPI, "readTerminal").mockResolvedValue({
+      ...savedOutput("last line of run 1"),
+      truncated: true,
+    });
+    renderWindow({ terminals: [terminal], requestedTerminalId: terminal.id });
+    const output = await screen.findByRole("log", { name: terminal.title });
+    await waitFor(() => expect(output).toHaveTextContent("last line of run 1"));
+    expect(read.mock.calls[0]?.[2]).not.toHaveProperty("run");
+    expect(output).toHaveTextContent("Only the end was kept.");
+    expect(screen.getByRole("button", { name: /Run again/ })).toBeEnabled();
   });
 
   it.each([

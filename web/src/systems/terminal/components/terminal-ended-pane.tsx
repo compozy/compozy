@@ -58,7 +58,8 @@ export function TerminalEndedPane({
     ...terminalSavedOutputQuery(
       terminalScope(workspaceId, profile, false, computerId),
       terminal.id,
-      terminalRun(terminal)
+      terminalRun(terminal),
+      "ended"
     ),
     enabled: saved,
   });

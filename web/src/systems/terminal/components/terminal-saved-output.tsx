@@ -64,7 +64,7 @@ export function TerminalEarlierOutput({
   const run = terminalRun(terminal);
   const shown = run > 1 && terminal.state === "running";
   const { data } = useQuery({
-    ...terminalSavedOutputQuery(scope, terminal.id, run - 1),
+    ...terminalSavedOutputQuery(scope, terminal.id, run - 1, "previous"),
     enabled: shown,
   });
   const startedAgain = useTerminalMoment(

@@ -33,10 +33,18 @@ func RunAgainReason(reason string, seqLimit uint64, relaunch string) string {
 	return reason
 }
 
+// A reservation advances Run before a process can replace the saved output.
+func (r Record) displayRun() int {
+	if r.OutputState == "saved" && r.OutputRun > 0 && r.OutputRun < r.Run && r.PID == 0 {
+		return r.OutputRun
+	}
+	return r.Run
+}
+
 func (r Record) info() Info {
 	output := r.OutputState
 	clipped := r.OutputClipped
-	if r.OutputRun != r.Run {
+	if r.OutputRun != r.displayRun() {
 		clipped = false
 		output = "not_saved"
 	}
@@ -151,20 +159,25 @@ func (m *Service) endedHandle(ctx context.Context, ref RunRef) (Handle, error) {
 func (h *endedHandle) Info() Info          { return h.record.info() }
 func (h *endedHandle) MarkerNonce() string { return "" }
 func (h *endedHandle) Screen(ctx context.Context, o ReadOptions) (*ReadResult, error) {
-	if h.record.OutputRun != h.record.Run && (o.Run == 0 || o.Run == h.record.Run) {
-		return &ReadResult{Run: h.record.Run, Ended: true, Untrusted: true}, nil
+	r := h.record
+	if o.Run == 0 {
+		o.Run = r.displayRun()
 	}
-	return h.manager.savedScreen(ctx, h.Info(), o)
-}
-
-func (m *Service) savedScreen(ctx context.Context, info Info, o ReadOptions) (*ReadResult, error) {
-	ref := info.ref()
-	if o.Run != 0 {
-		ref.Run = o.Run
-	}
-	if m.records == nil || (ref.Run != info.Run && ref.Run != info.Run-1) {
+	if r.PID != 0 && r.OutputRun != r.Run && o.Run != r.Run {
 		return nil, recordMissing()
 	}
+	return h.manager.savedScreen(ctx, r.RunRef, r.OutputRun, o)
+}
+
+func (m *Service) savedScreen(ctx context.Context, ref RunRef, outputRun int, o ReadOptions) (*ReadResult, error) {
+	if m.records == nil || o.Run < 1 || o.Run > ref.Run || o.Run < outputRun || (outputRun == 0 && o.Run != ref.Run) {
+		return nil, recordMissing()
+	}
+	// Each intervening reservation failed before the process started.
+	if o.Run != outputRun {
+		return &ReadResult{Run: o.Run, Ended: true, Untrusted: true}, nil
+	}
+	ref.Run = o.Run
 	tail, err := m.records.ReadTerminalOutput(ctx, ref)
 	if errors.Is(err, ErrNotFound) {
 		return nil, recordMissing()

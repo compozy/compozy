@@ -28,6 +28,7 @@ import (
 	apitest "github.com/compozy/compozy/internal/api/testutil"
 	"github.com/compozy/compozy/internal/credential"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
+	terminalpty "github.com/compozy/compozy/internal/terminal/pty"
 	"github.com/compozy/compozy/internal/windowmanager"
 	"github.com/gin-gonic/gin"
 
@@ -4378,11 +4379,128 @@ func (j restartAttemptJournal) RecordQueued(ctx context.Context, _ terminalpkg.I
 	}
 }
 
+type missingRestartExecutable struct{ failures int }
+
+func (s *missingRestartExecutable) Start(ctx context.Context, spec terminalpkg.ProcSpec) (terminalpkg.Proc, error) {
+	if s.failures > 0 {
+		s.failures--
+		return nil, &terminalpty.StartError{Err: os.ErrNotExist}
+	}
+	return terminalpty.New().Start(ctx, spec)
+}
+
+func restartWithMissingExecutable(
+	t *testing.T,
+	failures int,
+) (*terminalpkg.Service, *globaldb.GlobalDB, terminalpkg.ID) {
+	t.Helper()
+	ctx, db := t.Context(), openDaemonTestGlobalDB(t)
+	ws := restartTerminalWorkspace{root: t.TempDir()}
+	before := ws.manager(t, db)
+	result, err := before.Exec(ctx, terminalpkg.ExecRequest{
+		WS:          bridgeTestWorkspace,
+		YieldMs:     250,
+		Restartable: true,
+		Actor: terminalpkg.Actor{
+			Kind:      terminalpkg.ActorKindHuman,
+			ID:        terminalpkg.OperatorActorID,
+			ProfileID: store.DefaultProfileID,
+		},
+		Command: "sh",
+		Args:    []string{"-c", "echo original; exec sleep 90"},
+		Ready:   &terminalpkg.ReadyCheck{Pattern: "waiting-for-readiness"},
+	})
+	if err != nil || result.TerminalID == nil {
+		t.Fatalf("initial command: %+v, %v", result, err)
+	}
+	id := *result.TerminalID
+	h, err := before.Handle(ctx, bridgeTestWorkspace, store.DefaultProfileID, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitForRestartOutput(t, h, "original")
+	before.CaptureRestart(ctx, terminalpkg.DaemonRestarted)
+	if err := before.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	after := ws.manager(t, db, terminalpkg.WithPTY(&missingRestartExecutable{failures: failures}))
+	ready := make(chan struct{})
+	close(ready)
+	if err := after.StartRelaunch(ctx, ready, terminalpkg.RelaunchBoot{}); err != nil {
+		t.Fatal(err)
+	}
+	return after, db, id
+}
+
 func TestTerminalRelaunchFailures(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("requires Unix shell commands")
 	}
+	t.Run("Should retain the original output after three failures before process creation", func(t *testing.T) {
+		t.Parallel()
+		after, _, id := restartWithMissingExecutable(t, 3)
+		ctx := t.Context()
+		testutil.Eventually(t, "third failed start", 55*time.Second, func() bool {
+			info, err := after.Get(ctx, bridgeTestWorkspace, store.DefaultProfileID, id)
+			return err == nil && info.Run == 4 && info.Relaunch != nil && info.Relaunch.Reason == "attempt_limit"
+		})
+		h, err := after.Handle(ctx, bridgeTestWorkspace, store.DefaultProfileID, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ended := h.Info().Ended; ended == nil || !ended.CanRunAgain || ended.Output != "saved" {
+			t.Fatalf("ended = %+v", ended)
+		}
+		for _, run := range []int{0, 1} {
+			got, err := h.Screen(ctx, terminalpkg.ReadOptions{Run: run})
+			if err != nil || got.Run != 1 || !strings.Contains(got.Content, "original") {
+				t.Fatalf("read %d = %+v, %v", run, got, err)
+			}
+		}
+	})
+	t.Run("Should discard old output when a retry starts but crashes before readiness", func(t *testing.T) {
+		t.Parallel()
+		after, db, id := restartWithMissingExecutable(t, 1)
+		ctx := t.Context()
+		testutil.Eventually(t, "live retry", 20*time.Second, func() bool {
+			info, err := after.Get(ctx, bridgeTestWorkspace, store.DefaultProfileID, id)
+			return err == nil && info.Run == 3 && info.State == "running"
+		})
+		live, err := after.Handle(ctx, bridgeTestWorkspace, store.DefaultProfileID, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved, err := live.Screen(ctx, terminalpkg.ReadOptions{Run: 1})
+		if err != nil || saved.Run != 1 || !strings.Contains(saved.Content, "original") {
+			t.Fatalf("saved output before the crash = %+v, %v", saved, err)
+		}
+		failed, err := live.Screen(ctx, terminalpkg.ReadOptions{Run: 2})
+		if err != nil || failed.Run != 2 || failed.Content != "" {
+			t.Fatalf("failed run before the crash = %+v, %v", failed, err)
+		}
+		if _, err := db.EndTerminalRuns(ctx, "", terminalpkg.DaemonCrashed, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if err := after.Shutdown(ctx); err != nil {
+			t.Fatal(err)
+		}
+		recovered := restartTerminalWorkspace{root: t.TempDir()}.manager(t, db)
+		h, err := recovered.Handle(ctx, bridgeTestWorkspace, store.DefaultProfileID, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ended := h.Info().Ended; ended == nil || ended.Output != "not_saved" || ended.Clipped {
+			t.Fatalf("ended = %+v", ended)
+		}
+		got, err := h.Screen(ctx, terminalpkg.ReadOptions{})
+		if err != nil || got.Run != 3 || got.Content != "" {
+			t.Fatalf("unsaved run = %+v, %v", got, err)
+		}
+		if _, err := h.Screen(ctx, terminalpkg.ReadOptions{Run: 1}); !errors.Is(err, terminalpkg.ErrNotFound) {
+			t.Fatalf("run 1 after the live retry = %v", err)
+		}
+	})
 	t.Run("Should save each failed run and reset attempts on Run again [UT-063]", func(t *testing.T) {
 		t.Parallel()
 		ctx, db := t.Context(), openDaemonTestGlobalDB(t)
