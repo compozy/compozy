@@ -9,6 +9,59 @@ import (
 	"strings"
 )
 
+// ListSessionFacetsParams carries the path, query, and header parameters.
+type ListSessionFacetsParams struct {
+	ExcludeInstanceMain       *bool     `url:"exclude_instance_main"`
+	InstanceThreads           *string   `url:"instance_threads"`
+	ExcludeFinishedAutomation *bool     `url:"exclude_finished_automation"`
+	ExcludeAutomation         *bool     `url:"exclude_automation"`
+	WorkspaceID               *string   `url:"workspace_id"`
+	AllWorkspaces             *bool     `url:"all_workspaces"`
+	WorkspaceIds              *[]string `url:"workspace_ids"`
+	WorkspaceMatch            *string   `url:"workspace_match"`
+	Worktree                  *string   `url:"worktree"`
+	Agent                     *string   `url:"agent"`
+	AnnotationNamespace       *string   `url:"annotation_namespace"`
+	AnnotationKey             *string   `url:"annotation_key"`
+	Subagents                 *string   `url:"subagents"`
+	Children                  *string   `url:"children"`
+	Parent                    *string   `url:"parent"`
+	Root                      *string   `url:"root"`
+	ExcludeRoot               *string   `url:"exclude_root"`
+	Resumable                 *bool     `url:"resumable"`
+	State                     *string   `url:"state"`
+	Type                      *string   `url:"type"`
+	Archive                   *string   `url:"archive"`
+	Later                     *string   `url:"later"`
+	Pinned                    *string   `url:"pinned"`
+	Kind                      *[]string `url:"kind"`
+	KindMatch                 *string   `url:"kind_match"`
+	Agents                    *[]string `url:"agents"`
+	AgentsMatch               *string   `url:"agents_match"`
+	Model                     *[]string `url:"model"`
+	ModelMatch                *string   `url:"model_match"`
+	IncludeLabels             *bool     `url:"include_labels"`
+	Label                     *[]string `url:"label"`
+	ExcludeLabel              *[]string `url:"exclude_label"`
+	Unlabeled                 *bool     `url:"unlabeled"`
+	WithoutLabelGroup         *[]string `url:"without_label_group"`
+	LabelSortGroup            *string   `url:"label_sort_group"`
+	LabelSortOrder            *[]string `url:"label_sort_order"`
+	LabelCatalogRevision      *string   `url:"label_catalog_revision"`
+	LabelView                 *string   `url:"label_view"`
+	LabelGroupBy              *string   `url:"label_group_by"`
+	LabelBucket               *string   `url:"label_bucket"`
+	Folder                    *string   `url:"folder"`
+	Q                         *string   `url:"q"`
+	SearchFields              *string   `url:"search_fields"`
+	Attention                 *bool     `url:"attention"`
+	BoardColumn               *[]string `url:"board_column"`
+	Badge                     *string   `url:"badge"`
+	Sort                      *string   `url:"sort"`
+	Profile                   *string   `url:"profile"`
+	AllProfiles               *bool     `url:"all_profiles"`
+}
+
 // ListSessionFacets Count session catalog facets
 func (c *Client) ListSessionFacets(ctx context.Context, params ListSessionFacetsParams) (*SessionCatalogFacetsResponse, error) {
 	path := "/api/sessions/facets"
@@ -391,47 +444,4 @@ type ListSessionMessagesParams struct {
 	Cursor        *string `url:"cursor"`
 	Profile       *string `url:"profile"`
 	AllProfiles   *bool   `url:"all_profiles"`
-}
-
-// ListSessionMessages List message deliveries without message text
-func (c *Client) ListSessionMessages(ctx context.Context, params ListSessionMessagesParams) (*SessionMessagesResponse, error) {
-	path := "/api/sessions/messages"
-	query := url.Values{}
-	if params.WorkspaceID != nil {
-		query.Set("workspace_id", *params.WorkspaceID)
-	}
-	if params.AllWorkspaces != nil {
-		query.Set("all_workspaces", strconv.FormatBool(*params.AllWorkspaces))
-	}
-	if params.Since != nil {
-		query.Set("since", *params.Since)
-	}
-	if params.Limit != nil {
-		query.Set("limit", strconv.Itoa(*params.Limit))
-	}
-	if params.Cursor != nil {
-		query.Set("cursor", *params.Cursor)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionMessagesResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListSessionMonitorsParams carries the path, query, and header parameters.
-type ListSessionMonitorsParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
 }

@@ -1,0 +1,34 @@
+-- name: InsertNoticePush :exec
+INSERT INTO notice_pushes (notice_id, collapse_id, instance_id, profile_id, workspace_id, session_id,
+    kind, title, body, urgent, recipients_json, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(notice_id) DO NOTHING;
+
+-- name: SupersedeCardPush :exec
+UPDATE notice_pushes SET state = 'canceled', reason = 'superseded', updated_at = ?
+WHERE instance_id = ? AND collapse_id = ? AND notice_id <> ? AND kind = 'card' AND state IN ('waiting', 'sending');
+
+-- name: ListNoticePushes :many
+SELECT p.*, CAST(COALESCE(i.main_session_id, '') AS TEXT) AS current_session
+FROM notice_pushes p JOIN agent_instances i ON p.instance_id = i.id AND p.profile_id = i.profile_id
+WHERE p.profile_id = ? AND p.state IN ('waiting', 'sending') AND i.archived_at IS NULL
+ORDER BY p.created_at, p.notice_id;
+
+-- name: ClaimNoticePush :execrows
+UPDATE notice_pushes SET state = 'sending', event_id = sqlc.arg(event_id),
+    session_id = sqlc.arg(session_id), claimed_at = sqlc.arg(claimed_at), updated_at = sqlc.arg(updated_at)
+WHERE notice_id = sqlc.arg(notice_id) AND state IN ('waiting', 'sending') AND event_id = sqlc.arg(previous_id)
+AND EXISTS (SELECT 1 FROM agent_instances i WHERE i.id = notice_pushes.instance_id AND i.archived_at IS NULL);
+
+-- name: FinishNoticePush :execrows
+UPDATE notice_pushes SET state = ?, reason = ?, updated_at = ?
+WHERE notice_id = ? AND state IN ('waiting', 'sending') AND event_id = ?;
+
+-- name: MarkNoticeSeen :exec
+UPDATE notice_pushes SET state = 'canceled', reason = 'seen', updated_at = sqlc.arg(updated_at)
+WHERE notice_id = sqlc.arg(notice_id) AND state IN ('waiting', 'sending')
+AND (session_id = sqlc.arg(session_id) OR (session_id = '' AND EXISTS (
+    SELECT 1 FROM agent_instances i WHERE i.id = notice_pushes.instance_id AND i.main_session_id = sqlc.arg(session_id)
+)));
+
+-- name: PruneNoticePushes :exec
+DELETE FROM notice_pushes WHERE state IN ('sent', 'canceled') AND updated_at < ?;

@@ -89,13 +89,16 @@ The following are intentionally separated from atomic service extensions. Each r
 
 > **Product decision — 2026-07-20 (binding). Do not implement any row marked `⛔ rejected`.**
 >
-> This list was reviewed and pruned. The accepted direction is: **connectors converge on MCP servers** (authentication handled by the existing MCP OAuth layer) **or subprocess extensions that ship real code and read API keys from the vault.** Under that model there is no need for no-code API import/compilation (a connector author writes code or reuses an MCP server) or for a generic cross-connector OAuth broker (OAuth stays MCP-only, matching every comparable harness). Only **credential/secret liveness health** is worth building as new core work.
+> The owner revised PE-006 on 2027-01-01. See the **Deferred** row.
+>
+> This list was reviewed and pruned. The accepted direction is: **connectors converge on MCP servers** (authentication handled by the existing MCP OAuth layer) **or subprocess extensions that ship real code and read API keys from the vault.** Under that model there is no need for no-code API import/compilation (a connector author writes code or reuses an MCP server) or for an OAuth broker that CompozyOS builds and operates (OAuth stays MCP-only, matching every comparable harness). PE-006 now covers connected apps through a managed broker. Only **credential/secret liveness health** is worth building as new core work.
 >
 > | Decision | Items | Rationale |
 > | --- | --- | --- |
 > | ✅ **Accepted** | **PE-015 — liveness/health only** | Knowing whether a stored credential is alive (ok / expired / revoked / missing) is real value; the `bind a secret to one permission grant` half of PE-015 is **rejected**. |
 > | ☑️ Already implemented | PE-004, PE-007, PE-010 | Hosted MCP enrollment + OAuth, webhook ingress router, and tool risk metadata already ship today. |
-> | ⛔ **Rejected — do not build** | PE-001, PE-002, PE-003, PE-005, PE-006, PE-008, PE-009, PE-011, PE-012, PE-013, PE-014, PE-016, PE-017, PE-018 | No-code API import/compile, generic OAuth broker, third-party authoring kits, sandbox/egress, signing/registry/conformance, and cross-extension composition are out of scope for the core/engine roadmap. |
+> | ⏸️ **Deferred — later spec** | PE-006 | The owner selected connected apps through Composio on 2026-12-31. On 2027-01-01 the owner moved them to a later spec, because CompozyOS serves developers first. Nothing ships now. Do not build it without that spec. |
+> | ⛔ **Rejected — do not build** | PE-001, PE-002, PE-003, PE-005, PE-008, PE-009, PE-011, PE-012, PE-013, PE-014, PE-016, PE-017, PE-018 | No-code API import/compile, generic OAuth broker, third-party authoring kits, sandbox/egress, signing/registry/conformance, and cross-extension composition are out of scope for the core/engine roadmap. |
 
 | Decision | ID | Candidate | P | User and outcome | Compozy surface | Risk / access | Evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -104,7 +107,7 @@ The following are intentionally separated from atomic service extensions. Each r
 | ⛔ rejected | PE-003 | GraphQL schema adapter | P1 | Authors map selected queries and mutations into bounded tools without exposing raw arbitrary GraphQL execution. | CORE+TL+TP | R2/A1 | V:INT · I:Compozy |
 | ☑️ implemented | PE-004 | Hosted MCP enrollment and OAuth | P0 | Operators connect a remote MCP endpoint, complete auth, inspect tools, and approve a stable permission snapshot. | CORE | R3/A1 | V:MCP · V:OAI · V:ANTH · I:Compozy |
 | ⛔ rejected | PE-005 | CLI adapter and packager | P1 | Authors wrap a version-pinned CLI command set with schemas, exit-code handling, sandboxing, and deterministic output limits. | CORE+TP+TL | R3/A1 | V:INT · P:SKILL-A · I:Compozy |
-| ⛔ rejected | PE-006 | OAuth and credential broker | P0 | Operators bind least-privilege accounts, rotate or revoke credentials, and see connection health without exposing secrets to agents. | CORE | R3/A1 | V:INT · V:OAI · V:Compozy · I:Compozy |
+| ⏸️ deferred | PE-006 | Connected apps through a managed OAuth broker (Composio) | P0 | Operators connect Gmail, Calendar, Drive, Outlook, or OneDrive once, permit an account for an agent, see connection health, and revoke access without exposing tokens to agents. | CORE+TP | R3/A1 | V:INT · V:OAI · V:Compozy · I:Compozy |
 | ☑️ implemented | PE-007 | Webhook ingress router | P0 | Services deliver authenticated, deduplicated events that can fire workspace-scoped automation triggers with replay protection. | CORE+TP | R2/A1 | P:N8N · V:Compozy · I:Compozy |
 | ⛔ rejected | PE-008 | Watch-source author kit | P0 | Extension authors implement cursoring, backoff, checkpointing, and bounded polling against the existing loop.watch_source contract. | CORE+WS+SK | R1/A1 | V:Compozy · I:Compozy |
 | ⛔ rejected | PE-009 | Connector sandbox and egress allowlist | P0 | Operators constrain subprocess, CLI, and contributed-code network access to declared service domains and runtime budgets. | CORE+TP | R3/A0 | V:Compozy · P:INT · I:Compozy |
@@ -379,7 +382,7 @@ P0 is a portfolio tier, not a direction to build all 75 P0 rows at once. The fir
 
 ### Recommended sequence
 
-1. **Platform-enabling work (superseded by the 2026-07-20 decision above):** the only accepted new core investment is **PE-015 liveness/health only** (credential/secret liveness). PE-004, PE-007, and PE-010 already ship. All other PE rows are **rejected — do not build**. The original sequencing text below is retained only as historical context and is no longer a directive.
+1. **Platform-enabling work (superseded by the 2026-07-20 decision above):** the only accepted new core investment is **PE-015 liveness/health only** (credential/secret liveness). PE-004, PE-007, and PE-010 already ship. PE-006 is deferred to a later spec. All other PE rows are **rejected — do not build**. The original sequencing text below is retained only as historical context and is no longer a directive.
 
    > ~~Trust and permission foundation: PE-006, PE-009, PE-010, PE-011, PE-013, PE-015. Authoring and event foundation: PE-001, PE-002, PE-004, PE-007, PE-008, PE-017, PE-018.~~ Superseded.
 3. **Personal, household, and team core:** PW-001, PW-002, PW-003, PW-006, PW-007, PW-009, PW-010, PW-011, and PW-017. Together they cover email, calendar, files, enterprise knowledge, lightweight databases, both Google and Microsoft audiences, and a self-hosted home-automation gateway.

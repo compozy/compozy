@@ -109,6 +109,9 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (Instance, bool
 		return Instance{}, false, err
 	}
 	instance, created, err := s.store.AdmitCreate(ctx, input, s.limit)
+	if err == nil && !created {
+		err = MoveError(instance.PauseReason, instance.MovedToComputerID)
+	}
 	if err != nil || !created {
 		return instance, false, err
 	}
@@ -162,6 +165,9 @@ func (s *Service) Resume(ctx context.Context, id string, actor workspaceaccess.A
 	if err != nil {
 		return Instance{}, err
 	}
+	if err := MoveError(instance.PauseReason, instance.MovedToComputerID); err != nil {
+		return Instance{}, err
+	}
 	if err := s.admission.ValidateResume(ctx, instance); err != nil {
 		return Instance{}, err
 	}
@@ -196,6 +202,9 @@ func (s *Service) Unarchive(ctx context.Context, id string, actor workspaceacces
 	s.reconcileMu.Lock()
 	defer s.reconcileMu.Unlock()
 	instance, err := s.store.Get(ctx, id)
+	if err == nil {
+		err = MoveError(instance.PauseReason, instance.MovedToComputerID)
+	}
 	if err != nil || instance.ArchivedAt == nil {
 		return instance, err
 	}
@@ -222,6 +231,9 @@ func (s *Service) Archive(ctx context.Context, id string) error {
 	defer s.reconcileMu.Unlock()
 	before, err := s.store.Get(ctx, id)
 	if err != nil {
+		return err
+	}
+	if err := MoveError(before.PauseReason, before.MovedToComputerID); err != nil {
 		return err
 	}
 	sessionID := before.MainSessionID

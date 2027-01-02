@@ -207,6 +207,9 @@ func movePeerCanWaitForHeaders(req *http.Request) bool {
 	if req.Method != http.MethodPost {
 		return false
 	}
+	if strings.HasPrefix(req.URL.Path, "/api/agent-instance-moves/peer/") {
+		return true
+	}
 	peer, ok := strings.CutPrefix(req.URL.Path, "/api/session-moves/peer/")
 	if !ok {
 		return false

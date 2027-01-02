@@ -72,6 +72,7 @@ func alwaysOnPatch(p contract.SettingsAlwaysOnPatch) (*settingspkg.AlwaysOnPatch
 		MaxProposals:         p.MaxProposals,
 		MaxActiveInstances:   p.MaxActiveInstances,
 		RepeatLimit:          p.RepeatLimit,
+		Move:                 compozyconfig.AlwaysOnMoveOverlay{MaxPayloadBytes: p.MoveMaxPayloadBytes},
 		Swarm: compozyconfig.AlwaysOnSwarmOverlay{
 			Enabled:        p.SwarmEnabled,
 			MaxLiveMembers: p.SwarmMaxLiveMembers,
@@ -83,6 +84,7 @@ func alwaysOnPatch(p contract.SettingsAlwaysOnPatch) (*settingspkg.AlwaysOnPatch
 		dst  **time.Duration
 	}{
 		{p.CheckInAuditRetention, "agents.always_on.check_in_audit_retention", &patch.Config.CheckInAuditRetention},
+		{p.MovePhaseTimeout, "agents.always_on.move.phase_timeout", &patch.Config.Move.PhaseTimeout},
 		{p.HoldTimeout, "agents.always_on.hold_timeout", &patch.Config.HoldTimeout},
 		{p.ApprovalTimeout, "agents.always_on.approval_timeout", &patch.Config.ApprovalTimeout},
 		{p.TriageTimeout, "agents.always_on.triage_timeout", &patch.Config.TriageTimeout},
@@ -141,6 +143,8 @@ func settingsAlwaysOnResponse(envelope settingspkg.SectionEnvelope) (any, error)
 			TriageTimeout:         c.TriageTimeout.String(),
 			MaxActiveInstances:    c.MaxActiveInstances,
 			RepeatLimit:           c.RepeatLimit,
+			MoveMaxPayloadBytes:   c.Move.MaxPayloadBytes,
+			MovePhaseTimeout:      c.Move.PhaseTimeout.String(),
 			SwarmEnabled:          c.Swarm.Enabled, SwarmMaxLiveMembers: c.Swarm.MaxLiveMembers,
 			Inspection: patterns,
 		},

@@ -35,6 +35,7 @@ type nativeInstanceInput struct {
 	State         string                       `json:"state"`
 	Cursor        string                       `json:"cursor"`
 	Limit         int                          `json:"limit"`
+	Offset        int                          `json:"offset,omitzero"`
 }
 
 func (n *daemonNativeTools) agentInstanceBindings() map[toolspkg.ToolID]nativeToolBinding {
@@ -42,6 +43,9 @@ func (n *daemonNativeTools) agentInstanceBindings() map[toolspkg.ToolID]nativeTo
 		func() bool { return n.deps.AgentInstances != nil && n.deps.AgentInstances() != nil },
 	)
 	bindings := make(map[toolspkg.ToolID]nativeToolBinding)
+	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDAgentInstanceMovePropose, toolspkg.ToolIDAgentInstanceMoveStatus} {
+		bindings[id] = nativeToolBinding{call: n.nativeAgentMove, availability: available}
+	}
 	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDOperationList, toolspkg.ToolIDOperationResolve} {
 		bindings[id] = nativeToolBinding{call: n.operationCall, availability: available}
 	}
@@ -71,6 +75,7 @@ func (n *daemonNativeTools) agentInstanceBindings() map[toolspkg.ToolID]nativeTo
 		toolspkg.ToolIDAgentInstanceProposalSnooze,
 		toolspkg.ToolIDAgentInstanceProposalUnsnooze,
 		toolspkg.ToolIDAgentInstanceDayCards,
+		toolspkg.ToolIDAgentInstanceGoals,
 		toolspkg.ToolIDAgentInstanceReports,
 		toolspkg.ToolIDAgentActivity,
 		toolspkg.ToolIDAgentDeliveries,
@@ -150,10 +155,29 @@ func (n *daemonNativeTools) agentInstanceCall(
 		return toolspkg.ToolResult{}, nativeInputError(req.ToolID,
 			errors.New("ensure_main does not support dry_run; use agent_instance_get to inspect the instance"))
 	}
+	if action == nativeInstanceActionGoals {
+		return n.nativeInstanceGoals(ctx, instance.ID, input.Limit, input.Offset)
+	}
 	if action == nativeInstanceActionClearMain {
 		return n.clearNativeInstanceMain(ctx, api, req, instance, input)
 	}
 	return executeNativeInstanceAction(ctx, api, actor, instance, input, action, req.View)
+}
+
+func (n *daemonNativeTools) nativeInstanceGoals(
+	ctx context.Context,
+	id string,
+	limit, offset int,
+) (toolspkg.ToolResult, error) {
+	reader, ok := n.loopService().(core.InstanceGoalReader)
+	if !ok {
+		return toolspkg.ToolResult{}, errors.New("the Goal service is unavailable")
+	}
+	page, err := core.InstanceGoalPage(ctx, reader, id, limit, offset)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	return structuredResult(page, "Instance Goals")
 }
 
 func (input *nativeInstanceInput) applyScope(scope toolspkg.Scope, id toolspkg.ToolID) error {
@@ -386,6 +410,7 @@ const (
 	nativeInstanceActionUnarchive     = "unarchive"
 	nativeInstanceActionCheck         = "check"
 	nativeInstanceActionGet           = "get"
+	nativeInstanceActionGoals         = "goals"
 	nativeInstanceActionDayCards      = "day_cards"
 	nativeInstanceActionCheckIns      = "check_ins"
 	nativeInstanceActionDecisions     = "decisions"
@@ -411,10 +436,14 @@ func (n *daemonNativeTools) listNativeInstances(ctx context.Context, api *core.A
 }
 
 func nativeInstanceError(id toolspkg.ToolID, err error, maxActive int) error {
-	if errors.Is(err, agentinstance.ErrConflict) {
+	for _, domain := range []error{agentinstance.ErrConflict, agentinstance.ErrInstanceMoving, agentinstance.ErrInstanceMoved} {
+		if !errors.Is(err, domain) {
+			continue
+		}
 		message := agentinstance.ErrorMessage(err, maxActive)
-		conflict := toolspkg.NewToolError(toolspkg.ErrorCode(agentinstance.ErrConflict.Error()), id, message, err)
+		conflict := toolspkg.NewToolError(toolspkg.ErrorCode(domain.Error()), id, message, err)
 		conflict.HTTPStatus, conflict.PublicMessage = 409, message
+		conflict.Retryable = errors.Is(err, agentinstance.ErrInstanceMoving)
 		return conflict
 	}
 	if errors.Is(err, agentinstance.ErrNotFound) {

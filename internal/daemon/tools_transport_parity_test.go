@@ -32,6 +32,10 @@ func TestToolRoutesStayHTTPAndUDSBehaviorallyAligned(t *testing.T) {
 	// Each case reads the same immutable registry and artifact fixtures.
 	httpEngine, origin := newToolParityHTTPEngine(t)
 	udsEngine := newToolParityUDSEngine(t)
+	t.Run("Should expose each always-on operation on its permitted surfaces", func(t *testing.T) {
+		t.Parallel()
+		assertAlwaysOnParity(t, httpEngine, udsEngine)
+	})
 	artifactID := fmt.Sprintf("art_%x", sha256.Sum256([]byte(toolParityArtifactContent)))
 	requests := []struct {
 		name        string

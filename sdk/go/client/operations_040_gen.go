@@ -373,6 +373,22 @@ func (c *Client) PauseScheduler(ctx context.Context, body SchedulerPauseRequest)
 	return &out, nil
 }
 
+// PayloadPeerAgentInstanceMoveParams carries the path, query, and header parameters.
+type PayloadPeerAgentInstanceMoveParams struct {
+	ID string `url:"id"`
+}
+
+// PayloadPeerAgentInstanceMove Exchange agent move data between linked computers Experimental: pin the exact SDK version.
+func (c *Client) PayloadPeerAgentInstanceMove(ctx context.Context, params PayloadPeerAgentInstanceMoveParams, body binaryResponse) (*AgentInstanceMoveReply, error) {
+	path := "/api/agent-instance-moves/peer/{id}/payload"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	var out AgentInstanceMoveReply
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "application/octet-stream", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // PickAgentInstanceProposalParams carries the path, query, and header parameters.
 type PickAgentInstanceProposalParams struct {
 	ID       string  `url:"id"`

@@ -21,13 +21,6 @@ func automationDiagnosticItem(status contract.AutomationHealthPayload) contract.
 			DataFreshness: contract.FreshnessLive,
 		})
 	}
-	if status.SchedulerRunning && status.FailingPrechecks > 0 {
-		return diagnostics.NewItem(diagnostics.ItemSpec{
-			ID: automationDiagnosticID, Code: contract.CodeDaemonStateSuspect, Category: contract.CategoryTask,
-			Title: "Automation precheck failed", Message: "Review the source and the last error in automation history.",
-			Severity: contract.SeverityWarn, DataFreshness: contract.FreshnessLive,
-		}, diagnostics.WithEvidence(map[string]any{"failing_prechecks": status.FailingPrechecks}))
-	}
 	if status.SchedulerRunning {
 		return diagnostics.NewItem(diagnostics.ItemSpec{
 			ID:            automationDiagnosticID,

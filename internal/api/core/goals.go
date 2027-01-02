@@ -16,7 +16,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-type instanceGoalReader interface {
+type InstanceGoalReader interface {
 	ListInstanceGoals(ctx context.Context, instanceID string, limit, offset int) ([]sessionpkg.GoalSnapshot, error)
 }
 
@@ -25,7 +25,7 @@ func (h *BaseHandlers) ListAgentInstanceGoals(c *gin.Context) {
 	if !ok {
 		return
 	}
-	reader, ok := h.Loops.(instanceGoalReader)
+	reader, ok := h.Loops.(InstanceGoalReader)
 	if !ok {
 		h.respondError(c, http.StatusServiceUnavailable, errors.New("the Goal service is unavailable"))
 		return
@@ -40,10 +40,24 @@ func (h *BaseHandlers) ListAgentInstanceGoals(c *gin.Context) {
 		h.respondError(c, http.StatusUnprocessableEntity, errors.New("invalid Goal offset"))
 		return
 	}
-	rows, err := reader.ListInstanceGoals(c.Request.Context(), instance.ID, limit+1, offset)
+	page, err := InstanceGoalPage(c.Request.Context(), reader, instance.ID, limit, offset)
 	if err != nil {
 		h.instanceError(c, err)
 		return
+	}
+	c.JSON(http.StatusOK, page)
+}
+
+// InstanceGoalPage projects the same bounded page for authorized API and native callers.
+func InstanceGoalPage(
+	ctx context.Context,
+	reader InstanceGoalReader,
+	id string,
+	limit, offset int,
+) (contract.AgentInstanceGoalsResponse, error) {
+	rows, err := reader.ListInstanceGoals(ctx, id, limit+1, offset)
+	if err != nil {
+		return contract.AgentInstanceGoalsResponse{}, err
 	}
 	page := contract.AgentInstanceGoalsResponse{Goals: make([]contract.GoalSnapshot, 0, min(len(rows), limit))}
 	if len(rows) > limit {
@@ -51,18 +65,16 @@ func (h *BaseHandlers) ListAgentInstanceGoals(c *gin.Context) {
 		rows = rows[:limit]
 	}
 	for i := range rows {
-		if rows[i].InstanceID != instance.ID {
-			h.instanceError(c, agentinstance.ErrForbidden)
-			return
+		if rows[i].InstanceID != id {
+			return contract.AgentInstanceGoalsResponse{}, agentinstance.ErrForbidden
 		}
 		goal, err := GoalSnapshotPayloadFromSession(&rows[i])
 		if err != nil {
-			h.respondLoopError(c, err)
-			return
+			return contract.AgentInstanceGoalsResponse{}, err
 		}
 		page.Goals = append(page.Goals, *goal)
 	}
-	c.JSON(http.StatusOK, page)
+	return page, nil
 }
 
 // GetSessionGoal returns the newest visible session-origin Goal or an explicit null projection.

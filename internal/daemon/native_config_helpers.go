@@ -83,6 +83,13 @@ func nativeConfigPathPolicy(
 	if policy.Denial == compozyconfig.ConfigPathAllowed {
 		return policy, nil
 	}
+	if strings.Join(policy.Segments, ".") == "agents.always_on.notices_per_day" {
+		const message = "Ask the operator to change agents.always_on.notices_per_day in Settings."
+		refusal := toolspkg.NewToolError(toolspkg.ErrorCodeDenied, id, message, toolspkg.ErrToolDenied,
+			nativeConfigDenialReason(policy.Denial))
+		refusal.PublicMessage = message
+		return compozyconfig.PathPolicy{}, refusal
+	}
 	return compozyconfig.PathPolicy{}, toolspkg.NewToolError(
 		toolspkg.ErrorCodeDenied,
 		id,

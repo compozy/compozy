@@ -599,6 +599,8 @@ Spec: `.compozy/tasks/always-on-parity/` (US-014, UT-032).
 8. Reload a conversation where the first report of the day is on an older page. Expect the card at the first loaded report of that day. Load older messages and expect one card only.
 9. Return after an absence with many checks. Expect the away digest to keep the day card visible and not to repeat its checks.
 10. Open a report from before this version. Expect its own briefing card and no day card.
-11. Repeat steps 1 to 7 at 390 px in Portuguese with the keyboard only.
+11. Resolve the last item of a schedule and run it again. Expect its section to say "Nothing is open at the moment." On a day where no check found something, expect "Nothing to report so far."
+12. Exceed the daily limit of notices. Expect the card to list them under **Notices without an alert**.
+13. Repeat steps 1 to 7, 11 and 12 at 390 px in Portuguese with the keyboard only.
 
 Focused automation: `session-report-part.test.tsx` (UT-032) and `session-away.test.ts`. Not walked.

@@ -31,6 +31,7 @@ type typeGenerator struct {
 const (
 	agentImportPackagePath   = "github.com/compozy/compozy/internal/agentimport"
 	firstTaskPackagePath     = "github.com/compozy/compozy/internal/firsttask"
+	agentMovePackagePath     = "github.com/compozy/compozy/internal/instancemove"
 	casePackagePath          = "github.com/compozy/compozy/internal/cases"
 	providerProxyPackagePath = "github.com/compozy/compozy/internal/providerproxy"
 )
@@ -79,6 +80,8 @@ func fixedTypeName(value reflect.Type, name string) string {
 		if name == "PreviewItem" {
 			return "AgentImportItem"
 		}
+	case agentMovePackagePath:
+		return "AgentInstanceMove" + name
 	case casePackagePath:
 		if !strings.HasPrefix(name, "Case") {
 			return "Case" + name

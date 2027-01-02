@@ -122,3 +122,4 @@ var HookLoopExecutionCompletedContract = HookContract[LoopExecutionTerminalPaylo
 var HookLoopExecutionFailedContract = HookContract[LoopExecutionTerminalPayload, LoopObservationPatch]{Event: HookEventLoopExecutionFailed}
 var HookAgentInstanceFollowUpChangedContract = HookContract[AgentInstancePayload, AgentInstanceObservationPatch]{Event: HookEventAgentInstanceFollowUpChanged}
 var HookAgentInstanceContentHeldContract = HookContract[AgentInstancePayload, AgentInstanceObservationPatch]{Event: HookEventAgentInstanceContentHeld}
+var HookAgentInstanceMovedContract = HookContract[AgentInstancePayload, AgentInstanceObservationPatch]{Event: HookEventAgentInstanceMoved}

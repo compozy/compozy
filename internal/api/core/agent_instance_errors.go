@@ -43,6 +43,8 @@ func (h *BaseHandlers) instanceError(c *gin.Context, err error) {
 		{agentinstance.ErrWorkspaceAccessDenied, http.StatusForbidden},
 		{agentinstance.ErrSessionNotRoot, http.StatusUnprocessableEntity},
 		{agentinstance.ErrScopeMismatch, http.StatusUnprocessableEntity},
+		{agentinstance.ErrInstanceMoving, http.StatusConflict},
+		{agentinstance.ErrInstanceMoved, http.StatusConflict},
 		{agentinstance.ErrPaused, http.StatusConflict},
 		{agentinstance.ErrBudgetHistoryUncertain, http.StatusConflict},
 		{agentinstance.ErrDepth, http.StatusForbidden},
@@ -61,7 +63,10 @@ func (h *BaseHandlers) instanceError(c *gin.Context, err error) {
 			}
 			c.JSON(
 				mapping.status,
-				contract.ErrorPayload{Error: agentinstance.ErrorMessage(err, limit), Code: mapping.domain.Error()},
+				contract.ErrorPayload{
+					Error: agentinstance.ErrorMessage(err, limit), Code: mapping.domain.Error(),
+					Retryable: errors.Is(err, agentinstance.ErrInstanceMoving),
+				},
 			)
 			return
 		}

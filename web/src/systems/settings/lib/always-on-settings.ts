@@ -7,6 +7,7 @@ export type AlwaysOnPanel = "inspection" | "notifications" | "agents";
 export type AlwaysOnConfig = SettingsAlwaysOnSection["config"];
 /** The largest team that the daemon accepts for one agent. */
 export const MAX_TEAM_MEMBERS = 16;
+const MIB = 1024 * 1024;
 
 interface DraftRow {
   id: string;
@@ -27,6 +28,8 @@ export interface AlwaysOnDraft {
   swarm: boolean;
   members: string;
   notices: string;
+  moveSize?: string;
+  moveTimeout?: string;
 }
 
 // Quote one argument at a time. An argument with whitespace must survive a round trip.
@@ -68,6 +71,11 @@ export function alwaysOnDraft(c: AlwaysOnConfig, locale: Locale): AlwaysOnDraft 
     swarm: c.swarm_enabled,
     members: String(c.swarm_max_live_members),
     notices: String(c.notices_per_day),
+    moveSize:
+      c.move_max_payload_bytes == null
+        ? undefined
+        : String(c.move_max_payload_bytes / MIB).replace(".", locale === "pt-BR" ? "," : "."),
+    moveTimeout: c.move_phase_timeout,
   };
 }
 
@@ -105,6 +113,29 @@ function validQuietHours(value: string) {
     /^(?:[01]\d|2[0-3]):[0-5]\d-(?:[01]\d|2[0-3]):[0-5]\d$/.test(value) &&
     value.slice(0, 5) !== value.slice(6)
   );
+}
+
+function moveLimits(draft: AlwaysOnDraft, locale: Locale, errors: Record<string, string>) {
+  const limits: SettingsUpdateAlwaysOnRequest["config"] = {};
+  if (draft.moveSize !== undefined) {
+    const size = Number(draft.moveSize.replace(",", ".")) * MIB;
+    const decimal = locale === "pt-BR" ? /^\d+(,\d+)?$/ : /^\d+(\.\d+)?$/;
+    if (
+      !decimal.test(draft.moveSize) ||
+      !Number.isSafeInteger(size) ||
+      size < MIB ||
+      size > 256 * MIB
+    )
+      errors.moveSize = m.settings_forms_ao_move_size_error({}, { locale });
+    else limits.move_max_payload_bytes = size;
+  }
+  if (draft.moveTimeout !== undefined) {
+    const ms = parsePositiveDurationMilliseconds(draft.moveTimeout);
+    if (!ms || ms < 60_000 || ms > 15 * 60_000)
+      errors.moveTimeout = m.settings_forms_ao_move_timeout_error({}, { locale });
+    else limits.move_phase_timeout = draft.moveTimeout;
+  }
+  return limits;
 }
 
 export function alwaysOnPatch(panel: AlwaysOnPanel, draft: AlwaysOnDraft, locale: Locale) {
@@ -152,6 +183,7 @@ export function alwaysOnPatch(panel: AlwaysOnPanel, draft: AlwaysOnDraft, locale
     config.delivery_check = draft.delivery;
     config.routine_suggestions = draft.suggestions;
     config.memory_tidy = draft.tidy;
+    Object.assign(config, moveLimits(draft, locale, errors));
     config.swarm_enabled = draft.swarm;
     config.swarm_max_live_members = members;
   }

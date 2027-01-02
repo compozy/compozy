@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -21,6 +22,7 @@ import (
 	providerpkg "github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/store/globaldb/schema"
 	"github.com/compozy/compozy/internal/store/telemetrydb"
 	"github.com/compozy/compozy/internal/testutil"
 	globalseed "github.com/compozy/compozy/internal/testutil/storeseed/global"
@@ -61,6 +63,85 @@ func reportProfileTestMainError(format string, args ...any) {
 	}
 }
 
+// IT-032. Atlas recreates existing tables with a new_ prefix. Only permanent additions need new fixtures.
+func alwaysOnTables(t *testing.T) []string {
+	t.Helper()
+	create := regexp.MustCompile("^CREATE TABLE `([a-z0-9_]+)`")
+	var tables []string
+	for version := 293; version <= 306; version++ {
+		data, err := schema.Files.ReadFile(fmt.Sprintf("migrations/%05d_schema.sql", version))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for line := range strings.Lines(string(data)) {
+			if m := create.FindStringSubmatch(line); m != nil && !strings.HasPrefix(m[1], "new_") {
+				tables = append(tables, m[1])
+			}
+		}
+	}
+	if len(tables) == 0 {
+		t.Fatal("The migration inventory is empty.")
+	}
+	return tables
+}
+
+func alwaysOnRows(t *testing.T, db *globaldb.GlobalDB, tables []string) map[string][]int64 {
+	t.Helper()
+	result := make(map[string][]int64, len(tables))
+	for _, table := range tables {
+		// Table names come from the embedded migrations and contain only letters, digits and underscores.
+		var encoded string
+		query := "SELECT json_group_array(rowid ORDER BY rowid) FROM " + table
+		if err := db.DB().QueryRowContext(t.Context(), query).Scan(&encoded); err != nil {
+			t.Fatalf("%s: %v", table, err)
+		}
+		var ids []int64
+		if err := json.Unmarshal([]byte(encoded), &ids); err != nil {
+			t.Fatal(err)
+		}
+		result[table] = ids
+	}
+	return result
+}
+
+func seedAlwaysOnOwners(t *testing.T, db *globaldb.GlobalDB, profile string) {
+	t.Helper()
+	for _, query := range []string{
+		`INSERT INTO native_app_grants(profile_id,workspace_id,agent_name,platform,app_id,display_name,access,created_at)
+ VALUES (?1,'ws-first','helper','darwin','com.example.notes','Notes','read',1)`,
+		`INSERT INTO agent_instances(id,profile_id,agent_name,state,created_by_kind,created_by_id,created_at,updated_at)
+ VALUES ('instance-'||?1,?1,'helper','paused','human','operator','2026-11-01','2026-11-01')`,
+		`INSERT INTO agent_instance_goals(id,instance_id,request_key,session_id,objective_digest,state,created_at)
+ VALUES ('goal-'||?1,'instance-'||?1,'request','session-'||?1,'digest','settled','2026-11-01')`,
+		`INSERT INTO agent_notices(notice_id,instance_id,producer,day,decision,counted,at)
+ VALUES ('notice-'||?1,'instance-'||?1,'direct','2026-11-01','sent',1,1)`,
+		`INSERT INTO agent_instance_day_cards
+ (instance_id,day,time_zone,anchor_report_id,revision,sections_json,checked_at,updated_at)
+ VALUES ('instance-'||?1,'2026-11-01','UTC','report',1,'[]','2026-11-01','2026-11-01')`,
+		`INSERT INTO agent_instance_day_card_keys(instance_id,day,key_digest)
+ VALUES ('instance-'||?1,'2026-11-01','digest')`,
+		`UPDATE agent_instances SET archived_at='2026-11-01' WHERE profile_id=?1`,
+		`INSERT INTO automation_jobs(id,profile_id,scope,name,agent_name,prompt,schedule,retry,fire_limit,created_at,updated_at)
+ VALUES ('job-'||?1,?1,'global','job-'||?1,'helper','Check','{"mode":"every","interval":"5m"}',
+ '{}','{}','2026-11-01','2026-11-01')`,
+		`INSERT INTO automation_triggers
+ (id,profile_id,scope,name,agent_name,prompt,event,retry,fire_limit,created_at,updated_at)
+ VALUES ('trigger-'||?1,?1,'global','trigger-'||?1,'helper','Check','ext.repo.release','{}','{}','2026-11-01','2026-11-01')`,
+		`INSERT INTO automation_prechecks(owner_kind,owner_id,ref_digest)
+ VALUES ('job','job-'||?1,'digest'),('trigger','trigger-'||?1,'digest')`,
+		`INSERT INTO automation_change_effects(job_id,change_key,effect_digest,run_id,tool_id,target,state,at)
+ VALUES ('job-'||?1,'change','digest','run','tool','target','sent','2026-11-01')`,
+		`INSERT INTO automation_discarded_events
+ (id,job_id,trigger_id,delivery_id,rule_index,title,summary,content_digest,routing_json,payload,at)
+ VALUES ('d1-'||?1,'job-'||?1,'','d1',0,'a','b','digest','{}',x'00','2026-11-01'),
+ ('d2-'||?1,'','trigger-'||?1,'d2',0,'a','b','digest','{}',x'00','2026-11-01')`,
+	} {
+		if _, err := db.DB().ExecContext(t.Context(), query, profile); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+}
+
 func TestManagerProfileLifecycle(t *testing.T) {
 	t.Parallel()
 
@@ -76,7 +157,10 @@ func TestManagerProfileLifecycle(t *testing.T) {
   VALUES ('ws-first','/first','first','2026-01-01','2026-01-01')`); err != nil {
 			t.Fatal(err)
 		}
-		for _, id := range []string{created.ID, store.DefaultProfileID} {
+		tables := alwaysOnTables(t)
+		var retained map[string][]int64
+		for _, id := range []string{store.DefaultProfileID, created.ID} {
+			seedAlwaysOnOwners(t, db, id)
 			for _, statement := range []string{
 				`INSERT INTO agent_deliveries(dedupe_key,kind,title,ref,first_at,last_at)
  VALUES ('file:'||?1,'file','a','a','2026-01-01','2026-01-01')`,
@@ -103,13 +187,43 @@ func TestManagerProfileLifecycle(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if id == store.DefaultProfileID {
+				retained = alwaysOnRows(t, db, tables)
+			}
+		}
+		before := alwaysOnRows(t, db, tables)
+		for _, table := range tables {
+			if len(retained[table]) == 0 || len(before[table]) != 2*len(retained[table]) {
+				t.Fatalf("Seed both profiles in %s before deletion.", table)
+			}
 		}
 		plan, err := manager.PrepareDelete(ctx, created.Name)
 		if err != nil {
 			t.Fatal(err)
 		}
+		if _, err := manager.Delete(ctx, created.Name, plan.Revision); !errors.Is(err, ErrOwnsWork) {
+			t.Fatalf("delete with live automation = %v", err)
+		}
+		for _, query := range []string{
+			"DELETE FROM automation_jobs WHERE profile_id=?",
+			"DELETE FROM automation_triggers WHERE profile_id=?",
+		} {
+			if _, err := db.DB().ExecContext(ctx, query, created.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		plan, err = manager.PrepareDelete(ctx, created.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if _, err := manager.Delete(ctx, created.Name, plan.Revision); err != nil {
 			t.Fatal(err)
+		}
+		after := alwaysOnRows(t, db, tables)
+		for _, table := range tables {
+			if !slices.Equal(after[table], retained[table]) {
+				t.Errorf("%s row IDs = %v, want %v", table, after[table], retained[table])
+			}
 		}
 		for _, query := range []string{
 			`SELECT COUNT(*), MIN(profile_id) FROM agent_delivery_sources`,
@@ -1441,6 +1555,11 @@ auth = { registration = "pre_registered", issuer_url = "https://example.com", cl
 			ExecContext(ctx, `UPDATE agent_instances SET archived_at = NULL WHERE id = 'profile-instance'`); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := database.DB().ExecContext(ctx, `INSERT INTO notice_pushes
+ (notice_id,collapse_id,instance_id,profile_id,workspace_id,session_id,kind,title,body,urgent,created_at,updated_at)
+ VALUES ('profile-notice','s','profile-instance',?,'','s','direct','','',0,1,1)`, created.ID); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := database.DB().ExecContext(ctx, `INSERT INTO agent_notices
  (notice_id,instance_id,producer,day,decision,counted,at) VALUES
  ('profile-notice','profile-instance','direct','2026-11-01','sent',1,1)`); err != nil {
@@ -1616,6 +1735,7 @@ auth = { registration = "pre_registered", issuer_url = "https://example.com", cl
 		}
 		var remaining int
 		if err := database.DB().QueryRowContext(ctx, `SELECT
+ (SELECT count(*) FROM notice_pushes WHERE instance_id='profile-instance') +
  (SELECT count(*) FROM agent_notices WHERE instance_id='profile-instance') +
  (SELECT count(*) FROM agent_instance_day_cards WHERE instance_id='profile-instance') +
  (SELECT count(*) FROM agent_instance_day_card_keys WHERE instance_id='profile-instance')`).Scan(&remaining); err != nil || remaining != 0 {

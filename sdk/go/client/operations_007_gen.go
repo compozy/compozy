@@ -9,6 +9,79 @@ import (
 	"strings"
 )
 
+// BrowserProfileDeleteForProfile Browser profile delete
+func (c *Client) BrowserProfileDeleteForProfile(ctx context.Context, params BrowserProfileDeleteForProfileParams) (*BrowserClearedProfile, error) {
+	path := "/api/browser-profiles/{id}"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out BrowserClearedProfile
+	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserProfileImportParams carries the path, query, and header parameters.
+type BrowserProfileImportParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	ID          string  `url:"id"`
+	Profile     *string `url:"profile"`
+}
+
+// BrowserProfileImport Browser profile import (deprecated, remove in v0.10.0). Use /api/browser/logins.
+func (c *Client) BrowserProfileImport(ctx context.Context, params BrowserProfileImportParams, body BrowserImportRequest) (*BrowserImportResult, error) {
+	path := "/api/workspaces/{workspace_id}/browser-profiles/{id}/import"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out BrowserImportResult
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserProfileImportForProfileParams carries the path, query, and header parameters.
+type BrowserProfileImportForProfileParams struct {
+	ID      string  `url:"id"`
+	Profile *string `url:"profile"`
+}
+
+// BrowserProfileImportForProfile Browser profile import (deprecated, remove in v0.10.0). Use /api/browser/logins.
+func (c *Client) BrowserProfileImportForProfile(ctx context.Context, params BrowserProfileImportForProfileParams, body BrowserImportRequest) (*BrowserImportResult, error) {
+	path := "/api/browser-profiles/{id}/cookies/import"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out BrowserImportResult
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserProfilesForProfileParams carries the path, query, and header parameters.
+type BrowserProfilesForProfileParams struct {
+	Profile *string `url:"profile"`
+}
+
 // BrowserProfilesForProfile Browser profiles
 func (c *Client) BrowserProfilesForProfile(ctx context.Context, params BrowserProfilesForProfileParams) (*BrowserProfilesResult, error) {
 	path := "/api/browser-profiles"
@@ -369,82 +442,4 @@ type BrowserUpdateParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	TabID       string  `url:"tab_id"`
 	Profile     *string `url:"profile"`
-}
-
-// BrowserUpdate Update a tab
-func (c *Client) BrowserUpdate(ctx context.Context, params BrowserUpdateParams, body UpdateTabRequest) (*TabSnapshot, error) {
-	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TabSnapshot
-	if err := c.doContent(ctx, "PATCH", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserUploadsParams carries the path, query, and header parameters.
-type BrowserUploadsParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	TabID       string  `url:"tab_id"`
-	DocumentGen *string `url:"document_gen"`
-	Profile     *string `url:"profile"`
-}
-
-// BrowserUploads Browser uploads
-func (c *Client) BrowserUploads(ctx context.Context, params BrowserUploadsParams, body *UploadFile) (*ActResult, error) {
-	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/uploads"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
-	query := url.Values{}
-	if params.DocumentGen != nil {
-		query.Set("document_gen", *params.DocumentGen)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out ActResult
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "multipart/form-data", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserVaultDeleteForProfileParams carries the path, query, and header parameters.
-type BrowserVaultDeleteForProfileParams struct {
-	Ref     string  `url:"ref"`
-	Profile *string `url:"profile"`
-}
-
-// BrowserVaultDeleteForProfile Browser vault delete
-func (c *Client) BrowserVaultDeleteForProfile(ctx context.Context, params BrowserVaultDeleteForProfileParams) (*BrowserVaultDeleted, error) {
-	path := "/api/browser-vault-policies"
-	query := url.Values{}
-	query.Set("ref", params.Ref)
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out BrowserVaultDeleted
-	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserVaultPoliciesForProfileParams carries the path, query, and header parameters.
-type BrowserVaultPoliciesForProfileParams struct {
-	Profile *string `url:"profile"`
 }

@@ -6000,10 +6000,20 @@ func TestAlwaysOnSettingsAuthority(t *testing.T) {
 		{"Should deny agent writes before decoding", http.MethodPatch, "X-Compozy-Session-ID", "{", 403, "person_only"},
 		{"Should reject an empty patch", http.MethodPatch, "", "{}", 400, "Specify at least one"},
 		{"Should reject a malformed duration", http.MethodPatch, "", `{"config":{"approval_timeout":"never"}}`, 400, "approval_timeout"},
+		{"Should expose the move size", http.MethodGet, "", "", 200, `"move_max_payload_bytes":16777216`},
+		{"Should expose the phase timeout", http.MethodGet, "", "", 200, `"move_phase_timeout":"10m0s"`},
+		{
+			"Should reject a malformed move timeout", http.MethodPatch, "",
+			`{"config":{"move_phase_timeout":"never"}}`, 400, "move_phase_timeout",
+		},
 		{"Should expose inspection commands", http.MethodGet, "", "", 200, `"git branch --list"`},
 		{"Should reject changes to inspection builtins", http.MethodPatch, "", `{"config":{"inspection_builtins":[]}}`, 400, "inspection_builtins"},
 		{"Should read the user configuration", http.MethodGet, "", "", 200, `"inspection":[]`},
-		{"Should pass explicit zero and an empty list", http.MethodPatch, "", `{"expected_revision":"v1","config":{"auto_accept_per_day":0,"inspection":[],"reminder_delays":[],"quiet_hours":""}}`, 200, `"revision":"v2"`},
+		{
+			"Should pass move limits, explicit zero and an empty list", http.MethodPatch, "",
+			`{"expected_revision":"v1","config":{"move_max_payload_bytes":33554432,"move_phase_timeout":"3m",
+ "auto_accept_per_day":0,"inspection":[],"reminder_delays":[],"quiet_hours":""}}`, 200, `"revision":"v2"`,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -6022,6 +6032,8 @@ func TestAlwaysOnSettingsAuthority(t *testing.T) {
 				ApplySectionFn: func(_ context.Context, req settingspkg.SectionUpdateRequest) (settingspkg.ApplyResult, error) {
 					if req.Section != settingspkg.SectionAlwaysOn || tc.status != 200 || req.ExpectedRevision != "v1" ||
 						req.AlwaysOn == nil ||
+						req.AlwaysOn.Config.Move.MaxPayloadBytes == nil || *req.AlwaysOn.Config.Move.MaxPayloadBytes != 32<<20 ||
+						req.AlwaysOn.Config.Move.PhaseTimeout == nil || *req.AlwaysOn.Config.Move.PhaseTimeout != 3*time.Minute ||
 						req.AlwaysOn.ReminderDelays == nil || len(*req.AlwaysOn.ReminderDelays) != 0 ||
 						req.AlwaysOn.QuietHours == nil || *req.AlwaysOn.QuietHours != "" ||
 						req.AlwaysOn.Config.AutoAcceptPerDay == nil ||

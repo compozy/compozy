@@ -43,6 +43,18 @@ func TestToolConfigPathPolicy(t *testing.T) {
 			path:   "agents.always_on.monthly_token_limit",
 			denial: ConfigPathForbidden,
 		},
+		{
+			name: "Should allow the move size limit",
+			path: "agents.always_on.move.max_payload_bytes",
+			kind: ConfigValueInt64,
+		},
+		{
+			name: "Should allow the move phase timeout",
+			path: "agents.always_on.move.phase_timeout",
+			kind: ConfigValueDuration,
+		},
+		{name: "Should reserve the daily notice limit for the operator", path: "agents.always_on.notices_per_day",
+			denial: ConfigPathForbidden},
 		{name: "Should allow rotation threshold", path: "agents.always_on.rotation_threshold", kind: ConfigValueFloat},
 		{name: "Should allow unattended limit", path: "agents.always_on.unattended_turn_limit", kind: ConfigValueInt},
 		{name: "Should allow instance limit", path: "agents.always_on.max_active_instances", kind: ConfigValueInt},

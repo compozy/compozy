@@ -323,3 +323,32 @@ Spec: `.compozy/tasks/always-on-parity/` (US-014, UT-031).
 14. Repeat steps 2, 4, 10 and 13 at 390 px in Portuguese with the keyboard only.
 
 Focused automation: `always-on-companion-panel.test.tsx` (UT-031) and `use-session-catalog-streams.test.tsx`. Not walked.
+
+## Limits for a new agent move (US-024)
+
+1. Open **Settings → Automation**. Check the default size of 16 MiB and the timeout of 10 minutes per step.
+2. Set 257 MiB and 59 seconds. Check both errors in English and Brazilian Portuguese. Save must stay disabled.
+3. Start a move. Change the limits to 32 MiB and 5 minutes. Save without a restart.
+4. Check that the current move keeps its original limits. The next move must use the new limits.
+5. Read `/api/settings/always-on`. Expect `move_max_payload_bytes` of 33554432 and `move_phase_timeout` of `5m0s`.
+6. Restore both original limits.
+
+## Move an always-on agent between computers (US-024, US-025, SC-009)
+
+Use two linked computers on one Pro account. Use a third linked computer for the ownership conflict.
+Use a test project, a disposable vault entry and a paused schedule. Record the agent ID, budget usage and next check.
+
+1. Keep one approval open. Compare the dialog, CLI `--dry-run` and `compozy__agent_instance_move_propose`. Expect the approval link and no changes.
+2. Resolve the approval. Compare different definitions with the same name. Expect file names and differences without file contents or secrets.
+3. Align the definitions. Start the move. Check `compozy__agent_instance_move_status` with the returned `move_id` after a reload.
+4. During `moving` and `arriving`, try resume, unarchive, a wake, an event and creation with the same name and scope. Expect `instance_moving`.
+5. Disconnect each computer in each phase. Restart both. Before confirmation, cancel and verify the original pause and schedule switches.
+6. After confirmation, retry delivery twice. Expect one writable owner, one due check and no repeated queued work.
+7. Compare memory, open reports, timers, follow-ups and daily and monthly usage. Reconnect the required accounts. Verify the new webhook address.
+8. Verify that the old conversation remains readable. The archived session names the destination. Resume, unarchive and recreation return `instance_moved`.
+9. Check the `agent_instance.moved` hook. Expect the move ID in `action_id` and the destination computer ID in `reason`.
+10. Move again to the third computer. Attempt restoration on the first computer. Expect `move_superseded` and the current owner's name.
+11. In separate runs, remove the lost destination after confirmation or the lost source after preparation. Check the local copy date.
+12. Select **Restore here**. Reconnect the old computer. Verify that its older copy stops and that only one computer runs the agent.
+
+Record the move IDs, phase transitions and redacted results. The integration team runs this scenario after integration.

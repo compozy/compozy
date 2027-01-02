@@ -60,6 +60,7 @@ import {
   dayCardFixture,
   incompleteDayCardFixture,
   noticesDayCardFixture,
+  quietDayCardFixture,
 } from "../../../mocks/companion-day-card";
 import { useCompanionToday } from "../../../hooks/use-companion-today";
 import { presentDayCard } from "../../../lib/day-card";
@@ -1177,6 +1178,16 @@ describe("Companion day card [UT-031]", () => {
     expect(today.queryByText(/ new$/)).toBeNull();
   });
 
+  it("Should say that nothing is open after a day that had items", () => {
+    const card = { ...quietDayCardFixture, revision: 2 };
+    render(<CompanionTodaySection today={{ ...companionTodayFixture, card }} />, {
+      wrapper: Wrapper,
+    });
+    expect(screen.getByText("Nothing is open at the moment.")).toBeVisible();
+    expect(screen.queryByText("No items matched for this briefing.")).toBeNull();
+    expect(screen.queryByText("Nothing to report so far.")).toBeNull();
+  });
+
   it("Should offer another try after a failed read and keep a card that it has", async () => {
     const onRetry = vi.fn();
     const view = render(
@@ -1235,7 +1246,9 @@ describe("Companion day card [UT-031]", () => {
       />,
       { wrapper: Wrapper }
     );
-    expect(screen.getAllByRole("listitem").map(item => item.textContent?.trim())).toEqual([
+    const notices = within(screen.getByRole("region", { name: "Notices without an alert" }));
+    expect(notices.getByRole("heading")).toHaveTextContent("Notices without an alert");
+    expect(notices.getAllByRole("listitem").map(item => item.textContent?.trim())).toEqual([
       "The staging build is ready",
       "Bruno answered the checkout thread",
     ]);

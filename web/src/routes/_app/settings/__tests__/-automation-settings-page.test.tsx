@@ -250,6 +250,29 @@ describe("AutomationSettingsPage", () => {
     expect(screen.getByText("Value must be 1 or greater.")).toBeInTheDocument();
   });
 
+  it("Should offer the whole range of a check and keep a time limit that is not a preset", async () => {
+    const user = userEvent.setup();
+    const { config } = envelope;
+    envelope.config = { ...config, prechecks_timeout: "1m30s" };
+    try {
+      render(<AutomationSettingsPage />);
+      await user.click(screen.getByText("Advanced — limits"));
+      const timeout = screen.getByRole("combobox", { name: "Time limit for a check" });
+      expect(timeout).toHaveDisplayValue("90 seconds");
+      await user.selectOptions(
+        screen.getByRole("combobox", { name: "Shortest time between checks" }),
+        "5 minutes"
+      );
+      expect(timeout).toHaveDisplayValue("90 seconds");
+      for (const limit of ["1 second", "5 minutes"]) {
+        await user.selectOptions(timeout, limit);
+        expect(timeout).toHaveDisplayValue(limit);
+      }
+    } finally {
+      envelope.config = config;
+    }
+  });
+
   it("Should show no row for checks when the daemon sends no value", async () => {
     const user = userEvent.setup();
     const { config } = envelope;
