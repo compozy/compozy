@@ -1402,6 +1402,38 @@ func TestParseTriageReply(t *testing.T) {
 }
 
 func TestTriageReplyOutcome(t *testing.T) {
+	t.Run("Should keep the quiet flag of the last complete reading", func(t *testing.T) {
+		t.Parallel()
+		digest := CheckDigest{DeliveryMode: "report_always"}
+		const evidence = `{"read_id":"thread","tool_id":"mcp__fixture__read","call_seq":1,"resource_ref":"a","summary":"Read","complete":true}`
+		for _, reply := range []string{triageQuietReply, `{"quiet":true,"read_evidence":[` + evidence + `]}`} {
+			out := TriageReplyOutcome(reply, digest, 1)
+			if out.Report == nil {
+				t.Fatal(out)
+			}
+			var b Briefing
+			if err := json.Unmarshal(out.Report.Payload, &b); err != nil {
+				t.Fatal(err)
+			}
+			var card agentinstance.DayCard
+			quiet := b.Section(&card, "job", nil, false)
+			if !quiet.Quiet || quiet.Body != "No items matched for this briefing." {
+				t.Fatal(quiet)
+			}
+			card.Sections = []agentinstance.DayCardSection{quiet}
+			changed := Briefing{Summary: &agentinstance.CheckSummary{Title: "Inbox", Body: "One task"}}
+			if section := changed.Section(&card, "job", nil, true); !section.Quiet || !section.Incomplete {
+				t.Fatal(section)
+			}
+			if section := changed.Section(&card, "job", nil, false); section.Quiet || section.Incomplete {
+				t.Fatal(section)
+			}
+		}
+		var old agentinstance.DayCardSection
+		if err := json.Unmarshal([]byte(`{"job_id":"job"}`), &old); err != nil || old.Quiet {
+			t.Fatal(old, err)
+		}
+	})
 	t.Run("Should require a bounded informational summary for a scheduled briefing", func(t *testing.T) {
 		t.Parallel()
 		digest := CheckDigest{DeliveryMode: "report_always", Items: []DigestItem{{Key: "calendar"}}}

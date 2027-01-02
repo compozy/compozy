@@ -201,6 +201,7 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/AgentInstancePayload", []string{"monthly_budget", "global_monthly_budget"}},
 	{"#/components/schemas/AgentInstanceUpdateRequest", []string{"monthly_budget"}},
 	{"#/components/schemas/AgentInstanceProposalKindsResponse", []string{"notices_today", "notices_per_day"}},
+	{"#/components/schemas/DayCardSection", []string{"quiet"}},
 	{"#/components/schemas/ProposalKind", []string{"ignored", "hold_reason"}},
 	{"#/components/schemas/SettingsAlwaysOnConfigPayload", []string{"notices_per_day"}},
 	{"#/components/schemas/SettingsAlwaysOnPatch", []string{"notices_per_day"}},

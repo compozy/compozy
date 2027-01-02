@@ -22,6 +22,84 @@ import (
 func TestPublishOperatorNotification(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should charge a forwarded Goal notice to its stored owner only [IT-009]", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newDeriveHarness(t)
+		main := createSession(t, h.harness)
+		repo := h.db.Instances()
+		parent, err := repo.Adopt(ctx, agentinstance.Instance{
+			ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID, AgentName: main.AgentName,
+			PermissionCeiling: "{}", CreatedByKind: "human",
+		}, main.ID, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		owner, _, err := repo.AdmitCreate(ctx, agentinstance.Instance{
+			ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID, AgentName: "reviewer",
+			PermissionCeiling: "{}", CreatedByKind: "human",
+		}, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lineage := &store.SessionLineage{
+			Kind:            store.LineageKindProvenance,
+			ParentSessionID: main.ID,
+			RootSessionID:   main.ID,
+			SpawnDepth:      1,
+		}
+		goal := &Info{ID: "sess-goal", ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID,
+			Type: SessionTypeUser, Lineage: lineage, SpendInstanceID: owner.ID}
+		if err := h.db.RegisterSession(ctx, &store.SessionInfo{
+			ID:              goal.ID,
+			ProfileID:       goal.ProfileID,
+			WorkspaceID:     h.workspaceID,
+			AgentName:       owner.AgentName,
+			State:           "active",
+			SessionType:     "user",
+			RuntimeStatus:   store.SessionRuntimeUnbound,
+			SpendInstanceID: owner.ID,
+			Lineage:         lineage,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		lookup := func(context.Context, string) (*Info, error) { return goal, nil }
+		if _, err := ResolveOperatorNotificationTarget(ctx, lookup, goal, ""); !errors.Is(err, ErrInvalidNotification) {
+			t.Fatal(err)
+		}
+		var total int
+		if err := h.db.DB().
+			QueryRowContext(ctx, "SELECT count(*) FROM agent_notices").
+			Scan(&total); err != nil ||
+			total != 0 {
+			t.Fatal(total, err)
+		}
+		target, err := ResolveOperatorNotificationTarget(ctx, lookup, main.Info(), goal.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sender, _ := newNotifyTestManager()
+		WithSessionPromptAdmissionStore(h.db)(sender)
+		WithOperatorNoticeOutbox(h.db)(sender)
+		result, err := sender.PublishOperatorNotification(ctx, NotifyRequest{
+			SessionID:          target.ID,
+			RateLimitSessionID: main.ID,
+			ProfileID:          target.ProfileID,
+			WorkspaceID:        target.WorkspaceID,
+			Title:              "Review",
+		})
+		if err != nil || result.Outcome != NotifyOutcomeNoClient {
+			t.Fatal(result, err)
+		}
+		notice, err := repo.Notice(ctx, owner.ID, "ntf_test")
+		if err != nil || !notice.Counted || notice.InstanceID != owner.ID {
+			t.Fatal(notice, err)
+		}
+		if err := h.db.DB().QueryRowContext(ctx, "SELECT count(*) FROM agent_notices WHERE instance_id=?", parent.ID).
+			Scan(&total); err != nil || total != 0 {
+			t.Fatal(total, err)
+		}
+	})
 	t.Run("Should count a direct notice offline and keep the excess out of the bell [IT-009]", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

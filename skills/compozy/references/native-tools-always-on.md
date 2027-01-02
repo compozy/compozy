@@ -350,6 +350,7 @@ Use instance get (CLI `agent instance show`) to inspect without starting a sessi
 Use `compozy__agent_instance_day_cards` with `id` or with `agent` and `workspace`.
 The tool returns `day_cards` in descending day order. The default limit is 14. Specify 1 to 90.
 Use `limit: 1` for the latest card. The local start date determines the day.
+A section with `quiet: true` had no matches at its last complete reading. An incomplete reading preserves this value.
 Each section identifies its schedule by `job_id`. If `incomplete` is true, the section retains the previous items.
 Do not infer completion from a failed read.
 

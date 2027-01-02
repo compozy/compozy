@@ -119,10 +119,11 @@ func (g *SessionRepo) ReserveDirectNotice(
 	ctx context.Context,
 	notice notifications.OperatorNotice,
 ) (string, string, error) {
-	id, err := g.readQueries.GetOriginatingInstanceID(ctx, notice.SessionID)
+	target, err := g.readQueries.GetTokenUsageReceiptSessionOwner(ctx, notice.SessionID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", nil
 	}
+	id := target.InstanceID
 	if err != nil || id == "" {
 		return "", "", err
 	}
@@ -132,11 +133,11 @@ func (g *SessionRepo) ReserveDirectNotice(
 	}
 	decision, err := executeWriteQueryResult(ctx, g.repoBase, "reserve direct notice",
 		func(ctx context.Context, q *sqlcgen.Queries) (string, error) {
-			owner, err := q.GetOriginatingInstanceID(ctx, notice.SessionID)
+			owner, err := q.GetTokenUsageReceiptSessionOwner(ctx, notice.SessionID)
 			if err != nil {
 				return "", err
 			}
-			if owner != id {
+			if owner.InstanceID != id || owner.ProfileID != target.ProfileID {
 				return "", agentinstance.ErrNotFound
 			}
 			return ReserveNotice(ctx, q, &noticeRequest{id: notice.NotificationID, instance: id, producer: "direct",
@@ -147,7 +148,11 @@ func (g *SessionRepo) ReserveDirectNotice(
 }
 
 func reserveInteractionNotice(ctx context.Context, q *sqlcgen.Queries, sessionID, key string, at time.Time) error {
-	id, err := q.GetOriginatingInstanceID(ctx, sessionID)
+	owner, err := q.GetTokenUsageReceiptSessionOwner(ctx, sessionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	id := owner.InstanceID
 	if err != nil || id == "" {
 		return err
 	}

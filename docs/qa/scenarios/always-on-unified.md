@@ -286,6 +286,7 @@ The resource IDs below are stable for the entire day. Confirm only the IDs that 
 5. Confirm that the late read updates day six. Compare the main prompt with the report history.
 6. Read the cards on a paired phone and after a cold open. Compare revisions with the CLI.
 
+Check that `quiet` is true after a complete reading without matches. An incomplete read preserves its previous value.
 Expect seven cards per agent and one section per job on each completed day.
 Record false positives, missing items and failed reads separately for each agent.
 The weekly limit is one false new item per agent. Do not average across agents.

@@ -28,6 +28,7 @@ type BriefingItem struct {
 }
 
 type Briefing struct {
+	Quiet   bool                        `json:"quiet,omitzero"`
 	Summary *agentinstance.CheckSummary `json:"summary"`
 	Items   []BriefingItem              `json:"items,omitzero"`
 }
@@ -89,6 +90,7 @@ func (b Briefing) Section(card *agentinstance.DayCard, job string, confirmed map
 	if incomplete || b.Summary == nil {
 		return section
 	}
+	section.Quiet = b.Quiet
 	section.Title, section.Body = b.Summary.Title, b.Summary.Body
 	previous := section.Items
 	section.Items = nil
@@ -170,7 +172,7 @@ func MergeDayCard(card agentinstance.DayCard, next agentinstance.DayCardSection,
 	}
 	card.CheckedAt = now
 	if prior.Title != next.Title || prior.Body != next.Body || prior.Incomplete != next.Incomplete ||
-		prior.JobID != next.JobID || !slices.Equal(prior.Items, next.Items) {
+		prior.Quiet != next.Quiet || prior.JobID != next.JobID || !slices.Equal(prior.Items, next.Items) {
 		card.UpdatedAt = now
 	}
 	if len(keys) > 0 ||
