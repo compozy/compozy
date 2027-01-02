@@ -97,3 +97,10 @@ const STEP_OF_PHASE: Readonly<Record<string, number>> = {
 export function agentMoveStep(move: Pick<AgentMove, "phase">): number {
   return STEP_OF_PHASE[move.phase] ?? 0;
 }
+
+/** The archived agent of this session works on another computer, so nobody can restore it here. */
+export function sessionAgentMovedAway(session: {
+  instance_summary?: { moved_to_computer_id?: string } | null;
+}): boolean {
+  return Boolean(session.instance_summary?.moved_to_computer_id);
+}

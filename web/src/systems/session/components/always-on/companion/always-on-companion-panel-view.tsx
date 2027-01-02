@@ -20,6 +20,8 @@ import {
 import type { AutomationJob } from "@/systems/automation/schedule-view";
 
 import type { useCompanionSections } from "../../../hooks/use-companion-sections";
+import type { AgentMoveNotice } from "../../../lib/agent-move-copy";
+import { CompanionMoveAlert } from "./companion-move-alert";
 import { CompanionPanelHeader } from "./always-on-companion-header";
 import { CompanionFollowUpsSection } from "./always-on-companion-follow-ups";
 import { CompanionBudgetSection } from "./always-on-companion-budget";
@@ -54,6 +56,8 @@ export interface AlwaysOnCompanionPanelViewProps extends Partial<
   instance: AgentInstancePayload;
   archived?: boolean;
   readOnly?: boolean;
+  /** A move holds the agent, or the agent works on another computer now. Pair it with `readOnly`. */
+  moveNotice?: AgentMoveNotice | null;
   canOpenSettings?: boolean;
   proposals: readonly CompanionProposalItem[];
   skillReviews?: readonly CompanionSkillReviewSummary[];
@@ -185,6 +189,7 @@ function CompanionPauseAlert({
 function CompanionStatusAlerts({
   instance,
   archived,
+  moveNotice,
   readOnly,
   budget,
   canOpenSettings,
@@ -193,6 +198,7 @@ function CompanionStatusAlerts({
 }: {
   instance: AgentInstancePayload;
   archived: boolean;
+  moveNotice: AgentMoveNotice | null;
   readOnly: boolean;
   budget: CompanionBudgetSnapshot;
   canOpenSettings: boolean;
@@ -201,6 +207,13 @@ function CompanionStatusAlerts({
 }) {
   const locale = useLocale();
 
+  if (moveNotice) {
+    return (
+      <section className="p-4">
+        <CompanionMoveAlert notice={moveNotice} />
+      </section>
+    );
+  }
   if (archived) {
     return (
       <section className="p-4">
@@ -259,6 +272,7 @@ export function AlwaysOnCompanionPanelView({
   instance,
   archived = false,
   readOnly = false,
+  moveNotice = null,
   canOpenSettings = true,
   proposals,
   skillReviews = EMPTY_SKILL_REVIEWS,
@@ -298,7 +312,7 @@ export function AlwaysOnCompanionPanelView({
     uncertain,
     followUps,
   });
-  const badge = companionStateBadge(instance, pendingCount, archived, locale);
+  const badge = companionStateBadge(instance, pendingCount, archived, locale, moveNotice);
   const nonManualPause =
     !archived && instance.state === "paused" && instance.pause_reason !== "manual";
 
@@ -327,6 +341,7 @@ export function AlwaysOnCompanionPanelView({
           budget={budget}
           canOpenSettings={canOpenSettings}
           instance={instance}
+          moveNotice={moveNotice}
           onOpenSettings={onOpenSettings}
           onTogglePause={onTogglePause}
           readOnly={effectiveReadOnly}

@@ -52,7 +52,8 @@ function countChanges(a: MemoryFile, b: MemoryFile) {
 export function useMemoryEditor(
   agent: AgentPayload,
   workspace: string | null,
-  payload: AgentMemoryDocument
+  payload: AgentMemoryDocument,
+  locked = false
 ) {
   const locale = useLocale();
 
@@ -104,6 +105,8 @@ export function useMemoryEditor(
   const newestFirst = [...(history.data?.revisions ?? [])].reverse();
 
   return {
+    /** The notes stay readable, and no control changes them. */
+    locked,
     document,
     controls,
     changes,

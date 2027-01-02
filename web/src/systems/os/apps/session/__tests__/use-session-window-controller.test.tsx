@@ -117,6 +117,7 @@ vi.mock("@/systems/session", () => ({
   }),
   useSessionInspectorState: () => ({ open: mocks.inspectorOpen, toggle: vi.fn() }),
   useSessionReviewPanelState: () => ({ open: false, toggle: vi.fn() }),
+  useAgentMoveState: () => ({ instance: null, held: false, move: null, row: null, notice: null }),
   useSessionCompanionState: () => ({
     open: false,
     size: "22rem",

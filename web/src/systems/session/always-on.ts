@@ -28,3 +28,12 @@ export {
   ProposalSnoozeMenu,
   type ProposalSnoozeMenuProps,
 } from "./components/always-on/proposal-snooze-menu";
+// The move of an always-on agent to another computer.
+export { AgentMoveHost, type AgentMoveHostProps } from "./components/agent-move/agent-move-host";
+export { AgentMoveRow, type AgentMoveRowProps } from "./components/agent-move/agent-move-row";
+export {
+  useAgentMoveState,
+  type AgentMoveState,
+  type AgentMoveStateInput,
+} from "./hooks/use-agent-move-state";
+export { sessionAgentMovedAway } from "./lib/agent-move-place";

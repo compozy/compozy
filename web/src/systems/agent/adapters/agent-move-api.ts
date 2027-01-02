@@ -3,8 +3,12 @@ import * as m from "@compozy/i18n/messages/agent_moves";
 
 import type { ComputerId } from "@/lib/computer-scope";
 
-import type { AgentMove, AgentMoveRequest } from "../agent-move-types";
-import type { AgentInstanceWirePayload } from "../types";
+import type {
+  AgentInstancesResponse,
+  AgentInstanceWirePayload,
+  AgentMove,
+  AgentMoveRequest,
+} from "../types";
 import { instancePath, request, type AgentInstanceRef } from "./agent-instance-api";
 
 /** Each route answers on the computer that the caller names: a move has one record on each side. */
@@ -78,4 +82,17 @@ export async function fetchAgentInstance(
     { signal, fallback: m.agent_moves_api_agent({}, { locale: getLocale() }), computerId }
   );
   return instance;
+}
+
+/** The archived instances of one agent in one project. A moved one names its new computer. */
+export async function fetchArchivedAgentInstances(
+  { agent, profile, workspace }: { agent: string; profile: string; workspace: string },
+  signal?: AbortSignal
+): Promise<AgentInstanceWirePayload[]> {
+  const query = new URLSearchParams({ state: "archived", agent, profile, workspace, limit: "100" });
+  const { instances } = await request<AgentInstancesResponse>(`/api/agent-instances?${query}`, {
+    signal,
+    fallback: m.agent_moves_api_agent({}, { locale: getLocale() }),
+  });
+  return instances;
 }

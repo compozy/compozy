@@ -20,7 +20,9 @@ import {
 import { openSwarmPanel } from "@/systems/session-panels/right-region";
 
 import { useCompanionSections } from "../../../hooks/use-companion-sections";
+import type { AgentMoveNotice } from "../../../lib/agent-move-copy";
 import { CompanionHeldDecision } from "./companion-held-decision";
+import { CompanionMoveAlert } from "./companion-move-alert";
 import type { CompanionScope } from "./always-on-companion-types";
 import { AlwaysOnCompanionPanelView } from "./always-on-companion-panel-view";
 import { useAlwaysOnCompanionPanel } from "./use-always-on-companion-panel";
@@ -104,9 +106,11 @@ function CompanionSkillReviewRow({
 
 function ArchivedCompanionFallback({
   fallbackLabel,
+  moveNotice,
   onClose,
 }: {
   fallbackLabel?: string;
+  moveNotice: AgentMoveNotice | null;
   onClose: () => void;
 }) {
   const locale = useLocale();
@@ -135,15 +139,22 @@ function ArchivedCompanionFallback({
         </Button>
       </header>
       <div className="p-4">
-        <Alert data-testid="companion-archived-alert" variant="neutral">
-          <Archive aria-hidden="true" className="size-4" />
-          <AlertTitle>
-            {m.session_background_this_always_on_agent_is_archived({}, { locale })}
-          </AlertTitle>
-          <AlertDescription>
-            {m.session_background_companion_controls_are_read_only_while_the_agent({}, { locale })}
-          </AlertDescription>
-        </Alert>
+        {moveNotice ? (
+          <CompanionMoveAlert notice={moveNotice} />
+        ) : (
+          <Alert data-testid="companion-archived-alert" variant="neutral">
+            <Archive aria-hidden="true" className="size-4" />
+            <AlertTitle>
+              {m.session_background_this_always_on_agent_is_archived({}, { locale })}
+            </AlertTitle>
+            <AlertDescription>
+              {m.session_background_companion_controls_are_read_only_while_the_agent(
+                {},
+                { locale }
+              )}
+            </AlertDescription>
+          </Alert>
+        )}
       </div>
     </aside>
   );
@@ -158,6 +169,8 @@ export interface AlwaysOnCompanionPanelProps {
   archived?: boolean;
   /** True when mutations are unavailable (e.g., remote offline/read-only session). */
   readOnly?: boolean;
+  /** A move holds the agent, or the agent works on another computer now. */
+  moveNotice?: AgentMoveNotice | null;
   computerId: ComputerId;
   onClose: () => void;
 }
@@ -168,10 +181,11 @@ export function AlwaysOnCompanionPanel({
   fallbackLabel,
   archived = false,
   readOnly = false,
+  moveNotice = null,
   computerId,
   onClose,
 }: AlwaysOnCompanionPanelProps) {
-  const effectiveReadOnly = readOnly || archived;
+  const effectiveReadOnly = readOnly || archived || moveNotice !== null;
   const model = useAlwaysOnCompanionPanel({ instance, archived, computerId });
   const sections = useCompanionSections({
     session,
@@ -183,7 +197,13 @@ export function AlwaysOnCompanionPanel({
 
   if (!instance || !model.proposalHandlers) {
     if (!archived) return null;
-    return <ArchivedCompanionFallback fallbackLabel={fallbackLabel} onClose={onClose} />;
+    return (
+      <ArchivedCompanionFallback
+        fallbackLabel={fallbackLabel}
+        moveNotice={moveNotice}
+        onClose={onClose}
+      />
+    );
   }
 
   const skillReviewSlots = model.pendingSkillReviewItems.length
@@ -234,7 +254,8 @@ export function AlwaysOnCompanionPanel({
       preview={model.preview}
       proposalHandlers={model.proposalHandlers}
       proposals={model.proposals}
-      readOnly={readOnly}
+      moveNotice={moveNotice}
+      readOnly={effectiveReadOnly}
       skillReviewSlots={skillReviewSlots}
       skillReviews={model.skillReviewSummaries}
       timeZone={model.timeZone}

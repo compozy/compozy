@@ -114,7 +114,7 @@ function tokens(value: number, locale: Locale): string {
 
 /** What the agent used in a period, in the unit of its limit. */
 function periodValue(period: AgentMovePeriodUsage, locale: Locale): string {
-  const inTokens = period.token_limit !== undefined && period.usd_limit === undefined;
+  const inTokens = period.token_limit != null && period.usd_limit == null;
   if (inTokens) {
     return m.agent_moves_used_of_limit(
       {
@@ -126,7 +126,7 @@ function periodValue(period: AgentMovePeriodUsage, locale: Locale): string {
   }
   const spent = money(period.usd, locale);
   const used = period.unpriced ? m.agent_moves_used_at_least({ value: spent }, { locale }) : spent;
-  return period.usd_limit === undefined
+  return period.usd_limit == null
     ? used
     : m.agent_moves_used_of_limit({ used, limit: money(period.usd_limit, locale) }, { locale });
 }
@@ -134,7 +134,7 @@ function periodValue(period: AgentMovePeriodUsage, locale: Locale): string {
 function usageRows(move: AgentMove, locale: Locale): AgentMovePlanRow[] {
   if (!move.usage) return [];
   const { day, month } = move.usage;
-  const limited = month.usd_limit !== undefined || month.token_limit !== undefined;
+  const limited = month.usd_limit != null || month.token_limit != null;
   return [
     {
       id: "usage-day",

@@ -15,18 +15,30 @@ import {
   GLOBAL_SCOPE,
   agentInstanceBinding,
   agentInstanceDefinitionGone,
+  agentInstanceMoving,
   agentInstanceResumeBlocked,
   useAgentInstanceActions,
   useAgentInstances,
 } from "@/systems/agent";
 
 import type { SessionMenuAlwaysOn } from "../lib/session-menu-always-on";
+import { sessionAgentMovedAway } from "../lib/agent-move-place";
 import { invalidateSessionMutationQueries } from "../lib/session-query-invalidation";
 import { sessionComputerOf } from "../lib/session-row-ref";
 import { requestSessionNewSideChat } from "../lib/session-side-toggle-request";
 import type { SessionListTarget, SessionPayload } from "../types";
 import { requestAlwaysOnArchiveDialog } from "./use-always-on-archive-dialog";
 import { useSessionDisplayTitle } from "./use-session-display-title";
+
+function withoutWork(menu: SessionMenuAlwaysOn): SessionMenuAlwaysOn {
+  return {
+    ...menu,
+    onCheckNow: undefined,
+    onPreviewRead: undefined,
+    onNewSideChat: undefined,
+    onArchiveAgent: undefined,
+  };
+}
 
 /**
  * Instance-safe handlers for an always-on main session's context/`…` menu and Archive Restore.
@@ -54,6 +66,7 @@ export function useAlwaysOnSessionMenu(
   const liveInstance = ref ? instances.find(item => item.id === ref.id) : undefined;
   const archived = isArchivedAlwaysOnSession(session);
   const paused = (liveInstance?.state ?? session.instance_summary.state) === "paused";
+  const moving = liveInstance ? agentInstanceMoving(liveInstance) : false;
   const resumeBlocked = liveInstance ? agentInstanceResumeBlocked(liveInstance) : false;
   const definitionGone = liveInstance ? agentInstanceDefinitionGone(liveInstance) : false;
   const binding = liveInstance
@@ -87,7 +100,7 @@ export function useAlwaysOnSessionMenu(
     });
   };
 
-  return {
+  const menu: SessionMenuAlwaysOn = {
     paused,
     archived,
     resumeBlocked,
@@ -143,4 +156,8 @@ export function useAlwaysOnSessionMenu(
         }
       : {}),
   };
+  // A move holds the agent, so nothing starts work here or archives it.
+  if (moving) return withoutWork(menu);
+  // The agent works on another computer, so only the row in its window can restore it here.
+  return sessionAgentMovedAway(session) ? { ...menu, onRestoreAgent: undefined } : menu;
 }

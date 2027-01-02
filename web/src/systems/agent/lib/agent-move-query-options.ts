@@ -2,9 +2,14 @@ import { queryOptions, type QueryClient } from "@tanstack/react-query";
 
 import type { ComputerId } from "@/lib/computer-scope";
 
-import { fetchAgentInstance, fetchAgentMove, preflightAgentMove } from "../adapters/agent-move-api";
+import {
+  fetchAgentInstance,
+  fetchAgentMove,
+  fetchArchivedAgentInstances,
+  preflightAgentMove,
+} from "../adapters/agent-move-api";
 import type { AgentInstanceRef } from "../adapters/agent-instance-api";
-import type { AgentMove } from "../agent-move-types";
+import type { AgentMove } from "../types";
 import { agentKeys } from "./query-keys";
 
 /** A move that no longer changes by itself. */
@@ -71,6 +76,26 @@ export function agentInstanceOptions(id: string, computerId?: ComputerId, enable
     queryKey: [...agentKeys.forComputer(computerId).instances(), id, "detail"] as const,
     queryFn: ({ signal }) => fetchAgentInstance(id, computerId, signal),
     enabled: enabled && id !== "",
+    retry: false,
+    staleTime: 30_000,
+  });
+}
+
+/** The archived instances of an agent in one project, for the editors of an agent that moved. */
+export function archivedAgentInstancesOptions(
+  place: { agent: string; profile: string; workspace: string },
+  enabled = true
+) {
+  return queryOptions({
+    queryKey: [
+      ...agentKeys.instances(),
+      "archived",
+      place.profile,
+      place.workspace,
+      place.agent,
+    ] as const,
+    queryFn: ({ signal }) => fetchArchivedAgentInstances(place, signal),
+    enabled,
     retry: false,
     staleTime: 30_000,
   });

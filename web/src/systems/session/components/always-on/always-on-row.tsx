@@ -29,6 +29,7 @@ import {
   agentAvatarAppearance,
   agentInstanceAvatarState,
   agentInstanceDefinitionGone,
+  agentInstanceMoving,
   agentInstanceResumeBlocked,
   agentInstancesByUrgency,
   agentScopeLabel,
@@ -67,6 +68,7 @@ function SeatMenu({
   const locale = useLocale();
   const markSeen = useMarkAgentInstanceSeen(computerId);
   const paused = instance.state === "paused";
+  const moving = agentInstanceMoving(instance);
   const reason = agentPauseCopy(instance, locale);
   const authority = agentAuthorityCopy(instance, locale);
   return (
@@ -85,7 +87,7 @@ function SeatMenu({
         </ContextMenuItem>
       ) : null}
       {actions.canManage ? (
-        <ContextMenuItem onClick={() => actions.checkNow(instance)}>
+        <ContextMenuItem disabled={moving} onClick={() => actions.checkNow(instance)}>
           <RefreshCw aria-hidden="true" />
           {list.session_list_check_now({}, { locale })}
         </ContextMenuItem>
@@ -114,7 +116,7 @@ function SeatMenu({
         </>
       ) : null}
       {actions.canManage ? (
-        <ContextMenuItem onClick={() => actions.archive(instance)}>
+        <ContextMenuItem disabled={moving} onClick={() => actions.archive(instance)}>
           <Archive aria-hidden="true" />
           {background.session_background_archive({}, { locale })}
         </ContextMenuItem>

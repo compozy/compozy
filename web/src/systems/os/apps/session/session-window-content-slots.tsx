@@ -1,5 +1,7 @@
 import type { ComputerId } from "@/lib/computer-scope";
 import {
+  AgentMoveHost,
+  AgentMoveRow,
   AlwaysOnCompanionPanel,
   SessionLinkDialogHost,
   SessionMoveComposerSlot,
@@ -22,6 +24,7 @@ export function SessionWindowCompanionSlot({
   computerId,
   alwaysOnInstance,
   alwaysOnInstanceKnown,
+  agentMove,
   readOnly,
   onClose,
 }: {
@@ -30,6 +33,7 @@ export function SessionWindowCompanionSlot({
   computerId: ComputerId;
   alwaysOnInstance: PageState["alwaysOnInstance"];
   alwaysOnInstanceKnown: boolean;
+  agentMove: PageState["agentMove"];
   readOnly: boolean;
   onClose?: () => void;
 }) {
@@ -42,6 +46,7 @@ export function SessionWindowCompanionSlot({
       computerId={computerId}
       fallbackLabel={agentName}
       instance={alwaysOnInstance}
+      moveNotice={agentMove.notice}
       onClose={() => onClose?.()}
       readOnly={readOnly || archived}
     />
@@ -54,6 +59,7 @@ export function SessionWindowTrailingBanners({
   sidebar,
   derive,
   successorId,
+  agentMove,
   remoteEntitlementPausedComputerName,
   remoteOfflineComputerName,
 }: {
@@ -62,9 +68,13 @@ export function SessionWindowTrailingBanners({
   sidebar: PageState["sidebar"];
   derive: DeriveState;
   successorId: string | null;
+  agentMove: PageState["agentMove"];
   remoteEntitlementPausedComputerName: string | null;
   remoteOfflineComputerName: string | null;
 }) {
+  // No action of the row works until the other computer answers this client again.
+  const reachable =
+    remoteOfflineComputerName === null && remoteEntitlementPausedComputerName === null;
   return (
     <>
       <SessionMoveComposerSlot
@@ -76,6 +86,13 @@ export function SessionWindowTrailingBanners({
         entitlementPausedComputerName={remoteEntitlementPausedComputerName}
         offlineComputerName={remoteOfflineComputerName}
       />
+      {reachable ? (
+        <AgentMoveRow
+          computerId={computerId}
+          openInThisWindow={sidebar.onSelectSession}
+          state={agentMove}
+        />
+      ) : null}
       {successorId ? (
         <SupersededNotice
           onOpenCurrent={() => {
@@ -94,6 +111,8 @@ export function SessionWindowDialogs({
   sessionId,
   workspaceId,
   workspaceName,
+  computerId,
+  openSession,
   page,
 }: {
   focused: boolean;
@@ -101,6 +120,8 @@ export function SessionWindowDialogs({
   sessionId: string;
   workspaceId: string;
   workspaceName: string;
+  computerId: ComputerId;
+  openSession: (sessionId: string) => void;
   page: PageState;
 }) {
   return (
@@ -114,6 +135,13 @@ export function SessionWindowDialogs({
         workspaceName={workspaceName}
       />
       <SessionWindowRowDialogs sidebar={page.sidebar} />
+      <AgentMoveHost
+        computerId={computerId}
+        focused={focused}
+        openInThisWindow={page.sidebar.onSelectSession}
+        openSession={openSession}
+        state={page.agentMove}
+      />
       <SessionWindowClearDialog clearDialog={page.clearDialog} controls={page.controls} />
     </>
   );

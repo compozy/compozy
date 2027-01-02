@@ -18,6 +18,7 @@ import {
   useRelativeTick,
 } from "@compozy/ui";
 
+import { agentInstanceMoving } from "../../lib/agent-instance";
 import { agentCanResume, agentPlaceStatus, agentPlaceTimes } from "../../lib/agent-profile";
 import { AGENT_STATE_DOT, type AgentTeamPlace } from "../../lib/agent-team";
 import { AgentProjectMark } from "../agent-add-pickers";
@@ -96,6 +97,7 @@ export function AgentPlaceCard({
   const [archiving, setArchiving] = useState(false);
   const now = useRelativeTick(place.instance.last_wake_at);
   const paused = place.instance.state === "paused";
+  const moving = agentInstanceMoving(place.instance);
   const resumable = agentCanResume(place.pauseReason);
   const live = !paused && (place.state === "working" || place.state === "needs-you");
   const { label } = place;
@@ -123,7 +125,7 @@ export function AgentPlaceCard({
         >
           <MessagesSquare aria-hidden="true" />
         </Button>
-        <AgentPlaceMenu label={label} onRemove={() => setArchiving(true)} />
+        {moving ? null : <AgentPlaceMenu label={label} onRemove={() => setArchiving(true)} />}
       </div>
       <div className="flex flex-col gap-1">
         <p
@@ -140,7 +142,7 @@ export function AgentPlaceCard({
       <AgentPlaceSkillAutoApprove
         onChange={enabled => onSkillAutoApprove(place, enabled)}
         place={place}
-        saving={savingSkillAutoApprove?.includes(place.instance.id) ?? false}
+        saving={moving || (savingSkillAutoApprove?.includes(place.instance.id) ?? false)}
       />
       <div className="mt-auto flex min-h-7 items-end justify-end gap-3">
         {paused ? (

@@ -271,6 +271,7 @@ export function SessionWindowThreadPane({
         </SessionReportJumpContext>
       </SessionReportSendContext>
       <SessionWindowTrailingBanners
+        agentMove={page.agentMove}
         computerId={computerId}
         derive={derive}
         remoteEntitlementPausedComputerName={remoteEntitlementPausedComputerName}

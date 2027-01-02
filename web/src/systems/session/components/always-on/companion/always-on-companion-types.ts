@@ -13,6 +13,7 @@ import {
 } from "@/systems/agent/companion-view";
 import { describeSchedule, type AutomationJob } from "@/systems/automation/schedule-view";
 
+import type { AgentMoveNotice } from "../../../lib/agent-move-copy";
 import { monthlyHolds } from "../../../lib/companion-budget";
 import type { SessionPayload } from "../../../types";
 import { activeProposalDisposition } from "../../../lib/session-report";
@@ -317,8 +318,12 @@ export function companionStateBadge(
   instance: AgentInstancePayload,
   needsYouCount: number,
   archived: boolean,
-  locale: Locale
+  locale: Locale,
+  moveNotice: AgentMoveNotice | null = null
 ): { label: string; tone: PillTone; avatarState: AgentAvatarState } {
+  if (moveNotice) {
+    return { label: moveNotice.badge, tone: moveNotice.tone, avatarState: "paused" };
+  }
   if (archived) {
     return {
       label: m.session_background_archived({}, { locale }),

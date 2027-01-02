@@ -17,6 +17,7 @@ import {
 } from "@/systems/agent";
 
 import {
+  agentHeldRow,
   agentMovedAwayRow,
   agentMoveFailure,
   agentMoveNotice,
@@ -24,11 +25,14 @@ import {
   type AgentMoveNotice,
   type AgentMoveRowView,
 } from "../lib/agent-move-copy";
+import type { SessionPayload } from "../types";
 import { agentMoveDialogStore } from "./use-agent-move-dialog-store";
 
 export interface AgentMoveState {
   /** The agent of the session, also when it is archived here because it moved away. */
   instance: AgentInstancePayload | null;
+  /** This copy starts no work, also while its record still loads. */
+  held: boolean;
   /** The move that holds the agent, or the last one that this window followed. */
   move: AgentMove | null;
   /** The row that takes the place of the composer, or null when the agent works here. */
@@ -38,12 +42,10 @@ export interface AgentMoveState {
 }
 
 export interface AgentMoveStateInput {
+  /** The session names its agent and its profile, also when the agent is archived. */
+  session: Pick<SessionPayload, "instance_id" | "profile_name">;
   /** The live agent of the session; null when the list has none. */
   instance: AgentInstancePayload | null;
-  /** The agent that the session names, for a main session whose agent is archived. */
-  instanceId: string;
-  /** The profile of the session. A read by ID does not name it. */
-  profile: string;
   /** The list of live agents answered, so a null `instance` means an archived agent. */
   listKnown: boolean;
   computerId: ComputerId;
@@ -58,24 +60,26 @@ function rowOf(
 ): AgentMoveRowView | null {
   const agent = instance.label || instance.agent_name;
   if (move) return agentMoveRow(move, agent, locale);
-  return instance.moved_to_computer_id
-    ? agentMovedAwayRow(agent, instance.moved_to_computer_name ?? "", locale)
-    : null;
+  if (instance.moved_to_computer_id) {
+    return agentMovedAwayRow(agent, instance.moved_to_computer_name ?? "", locale);
+  }
+  return agentHeldRow(instance, locale);
 }
 
 /** Where the agent of a session is, from the daemon. Every window of the session reads the same. */
 export function useAgentMoveState({
+  session,
   instance,
-  instanceId,
-  profile,
   listKnown,
   computerId,
   superseded,
 }: AgentMoveStateInput): AgentMoveState {
   const locale = useLocale();
+  const instanceId = session.instance_id ?? "";
   const archived = !superseded && instance === null && listKnown && instanceId !== "";
   const detail = useQuery(agentInstanceOptions(instanceId, computerId, archived));
-  const gone = archived && detail.data ? { ...detail.data, profile_name: profile } : null;
+  const gone =
+    archived && detail.data ? { ...detail.data, profile_name: session.profile_name } : null;
   const known = instance ?? gone;
   const held = known !== null && !superseded && agentInstanceMoving(known);
   // A move that fails gives the agent back at once. This window keeps the record that it followed,
@@ -85,11 +89,12 @@ export function useAgentMoveState({
   if (current !== "" && current !== followed) setFollowed(current);
   const record = useQuery(agentMoveOptions(current || followed, computerId));
   const move = record.data ?? null;
-  const row = held ? rowOf(known, move, locale) : null;
+  const row = held && !record.isLoading ? rowOf(known, move, locale) : null;
   const agent = known ? known.label || known.agent_name : "";
   useAgentMoveEnd(move, computerId, known?.id ?? "");
   return {
     instance: known,
+    held,
     move,
     row,
     notice: row ? agentMoveNotice(row, agent, locale) : null,

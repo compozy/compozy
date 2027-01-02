@@ -3,8 +3,11 @@
 // the operator reviewed: an unselectable row never submits, the divider names both computers, the
 // moved banner keeps only actions that can work, the card's list selects through its radio group,
 // the release dialog confirms the digest on screen and re-arms after a stale refresh, and the
-// writers review marks what is new.
-// Owning layer: the pure views in `components/session-move-*`; data wiring is out of scope.
+// writers review marks what is new. The move of an always-on agent shows its plan, links each
+// blocker to the place that ends it, cancels only before the confirmation, and restores a copy only
+// when the other computer left the account.
+// Owning layer: the pure views in `components/session-move-*` and `components/agent-move/`; data
+// wiring is out of scope.
 // Canonical suite: this file. Read models live in lib/__tests__/session-move.test.ts.
 import { LocaleProvider } from "@compozy/i18n/react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -30,7 +33,34 @@ import {
   MOVE_TARGETS_FLEET,
   MOVE_WRITERS_CHANGED,
 } from "../../mocks/session-move-fixtures";
+import {
+  AGENT_MOVE_BLOCKED,
+  AGENT_MOVE_CANCELED,
+  AGENT_MOVE_COPYING,
+  AGENT_MOVE_DEFINITION,
+  AGENT_MOVE_DONE,
+  AGENT_MOVE_ELSEWHERE,
+  AGENT_MOVE_FAILED,
+  AGENT_MOVE_LOST,
+  AGENT_MOVE_MAIN,
+  AGENT_MOVE_NAME,
+  AGENT_MOVE_NO_ANSWER,
+  AGENT_MOVE_PLAN,
+  AGENT_MOVE_PREPARED,
+  agentMoveFixture,
+} from "../../mocks/agent-move-fixtures";
+import { agentMoveNotice, agentMoveRow } from "../../lib/agent-move-copy";
 import type { SessionMoveNote, SessionMoveRequestStatus } from "../../lib/session-move-view";
+import {
+  AgentMoveDialogView,
+  type AgentMoveDialogViewProps,
+} from "../agent-move/agent-move-dialog-view";
+import {
+  AgentMoveElsewhereView,
+  AgentMoveRestoreView,
+  AgentMoveUnfinishedView,
+} from "../agent-move/agent-move-restore-view";
+import { AgentMoveRowView } from "../agent-move/agent-move-row-view";
 import { SessionMoveWritersReview } from "../session-move-dialog-parts";
 import { SessionMoveDivider } from "../session-move-divider";
 import { SessionMoveReleaseBlock } from "../session-move-release-block";
@@ -417,5 +447,230 @@ describe("UT-068: writers review and card receipts", () => {
     const receipt = screen.getByTestId("session-move-request-receipt");
     expect(receipt).toHaveAttribute("data-status", status);
     expect(receipt).toHaveTextContent(text);
+  });
+});
+
+describe("UT-043: move of an always-on agent", () => {
+  function renderMove(overrides: Partial<AgentMoveDialogViewProps> = {}) {
+    const calls = {
+      onSelect: vi.fn(),
+      onMove: vi.fn(),
+      onCheckAgain: vi.fn(),
+      onCancelMove: vi.fn(),
+      onOpenThere: vi.fn(),
+      onOpenBlocker: vi.fn(),
+      onClose: vi.fn(),
+    };
+    withUI(
+      <AgentMoveDialogView
+        agent={AGENT_MOVE_NAME}
+        mainSessionId={AGENT_MOVE_MAIN}
+        move={null}
+        plan={AGENT_MOVE_PLAN}
+        source={MOVE_MACBOOK}
+        target={MOVE_TARGET_DEVBOX}
+        targets={[MOVE_TARGET_DEVBOX, MOVE_TARGET_OFFLINE]}
+        {...calls}
+        {...overrides}
+      />
+    );
+    return calls;
+  }
+
+  function renderRow(move: Parameters<typeof agentMoveRow>[0]) {
+    const onAction = vi.fn();
+    const row = agentMoveRow(move, AGENT_MOVE_NAME, "en");
+    if (!row) throw new Error("This move holds no agent.");
+    withUI(<AgentMoveRowView onAction={onAction} row={row} />);
+    return { onAction, row, view: screen.getByTestId("agent-move-row") };
+  }
+
+  it("Should show the four groups of the plan and start the move", () => {
+    const { onMove } = renderMove();
+    const plan = screen.getByTestId("agent-move-plan");
+    expect(within(plan).getByTestId("agent-move-clear")).toHaveTextContent(
+      "Must finish firstNothing"
+    );
+    expect(plan).toHaveTextContent("Follow-ups (3) and timers (1)");
+    expect(plan).toHaveTextContent("Used today: $1.20 of $5.00. It counts there too.");
+    expect(plan).toHaveTextContent("SENTRY_TOKENSave it there");
+    expect(plan).toHaveTextContent("GmailSign in there");
+    expect(plan).toHaveTextContent("Past conversations. You can still read them here.");
+    fireEvent.click(screen.getByRole("button", { name: "Move to devbox" }));
+    expect(onMove).toHaveBeenCalledOnce();
+  });
+
+  it("Should link each blocker to the place that ends it and only check again", () => {
+    const { onCheckAgain, onMove, onOpenBlocker } = renderMove({ plan: AGENT_MOVE_BLOCKED });
+    const blockers = screen.getByTestId("agent-move-blockers");
+    const places = [
+      ["Open approval", { kind: "session", sessionId: AGENT_MOVE_MAIN }],
+      ["Open session", { kind: "session", sessionId: "sess-child" }],
+      ["Open action", { kind: "session", sessionId: AGENT_MOVE_MAIN, panel: "companion" }],
+      ["Open Loop", { kind: "loop", runId: "run-nightly" }],
+      ["Open changes", { kind: "session", sessionId: "sess-child", panel: "review" }],
+      ["Open schedules", { kind: "schedules" }],
+    ] as const;
+    for (const [name, place] of places) {
+      fireEvent.click(within(blockers).getByRole("button", { name }));
+      expect(onOpenBlocker).toHaveBeenLastCalledWith(place);
+    }
+    expect(blockers).toHaveTextContent("2 sessions of Assistant are open");
+    expect(screen.queryByRole("button", { name: "Move to devbox" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(onCheckAgain).toHaveBeenCalledOnce();
+    expect(onMove).not.toHaveBeenCalled();
+  });
+
+  it("Should name the files of a different agent with the same name", () => {
+    const { onOpenBlocker } = renderMove({ plan: AGENT_MOVE_DEFINITION });
+    const conflict = screen.getByTestId("agent-move-definition");
+    expect(conflict).toHaveTextContent("devbox has a different Assistant");
+    expect(conflict).toHaveTextContent("AGENT.mdDifferent on the two computers");
+    expect(conflict).toHaveTextContent("HEARTBEAT.mdOnly on MacBook");
+    fireEvent.click(within(conflict).getByRole("button", { name: "Open instructions" }));
+    expect(onOpenBlocker).toHaveBeenCalledExactlyOnceWith({ kind: "instructions" });
+  });
+
+  it("Should keep only the session links for an agent of another computer", () => {
+    renderMove({ plan: AGENT_MOVE_BLOCKED, remote: true });
+    const blockers = screen.getByTestId("agent-move-blockers");
+    expect(within(blockers).getByRole("button", { name: "Open approval" })).toBeInTheDocument();
+    expect(within(blockers).queryByRole("button", { name: "Open Loop" })).toBeNull();
+    expect(within(blockers).queryByRole("button", { name: "Open schedules" })).toBeNull();
+  });
+
+  it("Should cancel a move only before its confirmation", () => {
+    const { onCancelMove } = renderMove({ move: AGENT_MOVE_COPYING });
+    expect(screen.getByTestId("agent-move-steps")).toHaveTextContent("Starting on devbox");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel move" }));
+    expect(onCancelMove).toHaveBeenCalledOnce();
+  });
+
+  it("Should ask a computer that did not answer again, and not offer the cancel", () => {
+    const { onMove } = renderMove({ move: AGENT_MOVE_NO_ANSWER });
+    const dialog = screen.getByTestId("agent-move-dialog");
+    expect(dialog).toHaveTextContent("devbox did not answer yet.");
+    expect(within(dialog).queryByRole("button", { name: "Cancel move" })).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
+    expect(onMove).toHaveBeenCalledOnce();
+  });
+
+  it("Should say why a move failed and that the agent works here again", () => {
+    renderMove({ move: AGENT_MOVE_FAILED, lastStep: 1 });
+    const dialog = screen.getByTestId("agent-move-dialog");
+    expect(dialog).toHaveAttribute("data-stage", "failed");
+    expect(dialog).toHaveTextContent("devbox did not answer in time.");
+    expect(dialog).toHaveTextContent("Assistant is active here again");
+  });
+
+  it("Should return to the plan after a cancel", () => {
+    renderMove({ move: AGENT_MOVE_CANCELED });
+    expect(screen.getByTestId("agent-move-plan")).toBeInTheDocument();
+    expect(agentMoveRow(AGENT_MOVE_CANCELED, AGENT_MOVE_NAME, "en")).toBeNull();
+  });
+
+  it("Should open the agent on the computer that it moved to", () => {
+    const { onOpenThere } = renderMove({ move: AGENT_MOVE_DONE });
+    const dialog = screen.getByTestId("agent-move-dialog");
+    expect(dialog).toHaveTextContent("Assistant moved to devbox");
+    expect(dialog).toHaveTextContent("Connect SENTRY_TOKEN and Gmail again there.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Open there" }));
+    expect(onOpenThere).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["a move that runs", AGENT_MOVE_COPYING, "moving", "Show the move", "show"],
+    ["no answer", AGENT_MOVE_NO_ANSWER, "no-answer", "Try again", "retry"],
+    ["a moved agent", AGENT_MOVE_DONE, "moved", "Open there", "open"],
+    ["a source without its target", AGENT_MOVE_LOST, "lost", "Restore here", "restore"],
+    ["a first move without its source", AGENT_MOVE_PREPARED, "prepared", "Restore here", "restore"],
+    ["an agent that moved again", AGENT_MOVE_ELSEWHERE, "elsewhere", "Open there", "open"],
+  ] as const)("Should offer one action for %s", (_case, move, place, label, action) => {
+    const { onAction, view } = renderRow(move);
+    expect(view).toHaveAttribute("data-place", place);
+    expect(within(view).getAllByRole("button")).toHaveLength(1);
+    fireEvent.click(within(view).getByRole("button", { name: label }));
+    expect(onAction).toHaveBeenCalledExactlyOnceWith(action);
+  });
+
+  it("Should give the copy no action while its source can still confirm", () => {
+    const { row, view } = renderRow(agentMoveFixture({ role: "target", phase: "prepared" }));
+    expect(row.place).toBe("arriving");
+    expect(within(view).queryByRole("button")).toBeNull();
+  });
+
+  it("Should hold no agent after a restore gave it back to this computer", () => {
+    const restored = { ...AGENT_MOVE_LOST, can_restore: false, owner_computer_id: "cmp_macbook" };
+    expect(agentMoveRow(restored, AGENT_MOVE_NAME, "en")).toBeNull();
+  });
+
+  it("Should explain the stop in the panel only while nobody confirmed the other copy", () => {
+    const noticeOf = (move: typeof AGENT_MOVE_DONE) => {
+      const row = agentMoveRow(move, AGENT_MOVE_NAME, "en");
+      return row && agentMoveNotice(row, AGENT_MOVE_NAME, "en");
+    };
+    expect(noticeOf(AGENT_MOVE_NO_ANSWER)).toMatchObject({
+      badge: "Stopped",
+      help: expect.stringContaining("Only one computer runs Assistant at a time."),
+    });
+    expect(noticeOf(AGENT_MOVE_DONE)).toMatchObject({ badge: "Moved", help: null });
+  });
+
+  it.each([
+    ["source", AGENT_MOVE_LOST, "devbox", true],
+    ["prepared target", AGENT_MOVE_PREPARED, "MacBook", false],
+  ] as const)("Should confirm the restore on the %s", (_role, move, other, warnsAboutWork) => {
+    const onRestore = vi.fn();
+    withUI(
+      <AgentMoveRestoreView
+        agent={AGENT_MOVE_NAME}
+        move={move}
+        onClose={vi.fn()}
+        onRestore={onRestore}
+      />
+    );
+    const dialog = screen.getByTestId("agent-move-restore");
+    expect(dialog).toHaveTextContent(`Use this only if ${other} will not return.`);
+    expect(dialog.querySelector("time")).toHaveAttribute("datetime", move.copy_at);
+    expect(dialog.textContent?.includes("Not in this copy")).toBe(warnsAboutWork);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Restore here" }));
+    expect(onRestore).toHaveBeenCalledOnce();
+  });
+
+  it("Should name the present computer and refuse the restore when the agent moved again", () => {
+    const onOpen = vi.fn();
+    withUI(
+      <AgentMoveElsewhereView
+        agent={AGENT_MOVE_NAME}
+        onClose={vi.fn()}
+        onOpen={onOpen}
+        place="studio"
+      />
+    );
+    const dialog = screen.getByTestId("agent-move-reason");
+    expect(dialog).toHaveTextContent("Assistant is on studio now");
+    expect(within(dialog).queryByRole("button", { name: "Restore here" })).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Open there" }));
+    expect(onOpen).toHaveBeenCalledOnce();
+  });
+
+  it("Should refuse the restore while another move is open", () => {
+    withUI(<AgentMoveUnfinishedView agent={AGENT_MOVE_NAME} onClose={vi.fn()} />);
+    const dialog = screen.getByTestId("agent-move-reason");
+    expect(dialog).toHaveTextContent("Another move of Assistant is not finished");
+    expect(within(dialog).getAllByRole("button")).toHaveLength(1);
+  });
+
+  it("Should say the move in Portuguese", () => {
+    withUI(
+      <LocaleProvider locale="pt-BR">
+        <AgentMoveRowView
+          onAction={vi.fn()}
+          row={agentMoveRow(AGENT_MOVE_LOST, AGENT_MOVE_NAME, "pt-BR")!}
+        />
+      </LocaleProvider>
+    );
+    expect(screen.getByRole("button", { name: "Restaurar aqui" })).toBeInTheDocument();
   });
 });

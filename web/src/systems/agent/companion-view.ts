@@ -25,12 +25,7 @@ export {
 } from "./lib/agent-instance";
 export { formatRelativeClock } from "./lib/agent-time";
 export { formatSnoozedUntilLabel } from "./lib/proposal-snooze";
-export type {
-  AgentMove,
-  AgentMoveEndpoint,
-  AgentMoveItem,
-  AgentMovePeriodUsage,
-} from "./agent-move-types";
+export type { AgentMove, AgentMoveEndpoint, AgentMoveItem, AgentMovePeriodUsage } from "./types";
 export type {
   AgentDayCard,
   AgentInstanceCheckIn,

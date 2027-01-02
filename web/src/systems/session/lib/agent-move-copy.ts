@@ -1,7 +1,11 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_moves";
 
-import type { AgentMove } from "@/systems/agent/companion-view";
+import {
+  agentPauseCopy,
+  type AgentInstancePayload,
+  type AgentMove,
+} from "@/systems/agent/companion-view";
 
 import {
   agentMoveOwnerName,
@@ -37,6 +41,16 @@ export function agentMovedAwayRow(agent: string, target: string, locale: Locale)
       : m.agent_moves_elsewhere_unknown({ agent }, { locale }),
     action: target ? "open" : null,
     tone: "neutral",
+  };
+}
+
+/** A held agent whose move record cannot be read: its pause reason still says what happens. */
+export function agentHeldRow(instance: AgentInstancePayload, locale: Locale): AgentMoveRowView {
+  return {
+    place: instance.pause_reason === "arriving" ? "arriving" : "moving",
+    title: agentPauseCopy(instance, locale),
+    action: null,
+    tone: "busy",
   };
 }
 

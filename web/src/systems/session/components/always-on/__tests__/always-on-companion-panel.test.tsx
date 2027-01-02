@@ -32,6 +32,12 @@ import type { AutomationJob } from "@/systems/automation";
 import { sessionRightRegion, sessionRightRegionStore } from "@/systems/session-panels/right-region";
 import { settingsAutomationSectionFixture } from "@/systems/settings/mocks";
 
+import { agentMoveNotice, agentMoveRow } from "../../../lib/agent-move-copy";
+import {
+  AGENT_MOVE_DONE,
+  AGENT_MOVE_NAME,
+  AGENT_MOVE_NO_ANSWER,
+} from "../../../mocks/agent-move-fixtures";
 import { companionPanelFixture, companionPanelState } from "../../../mocks/companion-panel";
 import * as budgetApi from "../../../adapters/companion-budget-api";
 import { useCompanionBudget } from "../../../hooks/use-companion-budget";
@@ -591,6 +597,42 @@ describe("AlwaysOnCompanionPanelView [IT-007]", () => {
     );
     expect(screen.queryByRole("button", { name: "Pause" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Pick Draft follow-up to Ana" })).toBeNull();
+  });
+});
+
+describe("Companion of an agent that a move holds [UT-043]", () => {
+  it.each([
+    { move: AGENT_MOVE_DONE, badge: "Moved", title: "Assistant moved to devbox", help: false },
+    { move: AGENT_MOVE_NO_ANSWER, badge: "Stopped", title: "Assistant is stopped", help: true },
+  ])("Should read $badge, say where the agent is and start no work", ({ move, ...expected }) => {
+    const row = agentMoveRow(move, AGENT_MOVE_NAME, "en");
+    render(
+      <AlwaysOnCompanionPanelView
+        checkIns={[]}
+        instance={agentInstanceFixture({ state: "paused", pause_reason: "moving" })}
+        jobs={[]}
+        mcpServers={[]}
+        memoryNotesCount={0}
+        memoryRulesCount={0}
+        moveNotice={row && agentMoveNotice(row, AGENT_MOVE_NAME, "en")}
+        onCheckNow={vi.fn()}
+        onClose={vi.fn()}
+        onDismissPreview={vi.fn()}
+        onPreviewRead={vi.fn()}
+        onTogglePause={vi.fn()}
+        preview={{ phase: "idle" }}
+        proposalHandlers={BASE_HANDLERS}
+        proposals={[TRACKED_PROPOSAL]}
+        readOnly
+      />,
+      { wrapper: Wrapper }
+    );
+    expect(screen.getByText(expected.badge)).toBeInTheDocument();
+    expect(screen.getByTestId("companion-move-alert")).toHaveTextContent(expected.title);
+    expect(screen.queryByRole("button", { name: "About the stop" }) !== null).toBe(expected.help);
+    for (const name of ["Check now", "Resume", "Pick Draft follow-up to Ana"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
   });
 });
 

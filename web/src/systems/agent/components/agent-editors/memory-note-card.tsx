@@ -297,7 +297,8 @@ function noteActionState(note: MemoryNote, model: MemoryEditorModel) {
   const { controls, document } = model;
   const direct = Boolean(note.entry?.learned || controls.archived);
   const disabled =
-    direct && (!note.entry || controls.savingEntry || document.changes > 0 || document.saving);
+    model.locked ||
+    (direct && (!note.entry || controls.savingEntry || document.changes > 0 || document.saving));
   return { direct, disabled };
 }
 
