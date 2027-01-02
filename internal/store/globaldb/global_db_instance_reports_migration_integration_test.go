@@ -126,21 +126,39 @@ func TestInstanceMoveRecovery(t *testing.T) {
 		t.Parallel()
 		f := newMoveFixture(t)
 		f.seedPending(t)
-		const secret = "later-registered-discard-value"
-		const body = `{"note":"` + secret + `"}`
+		const secret = "later-registered&discard-value"
+		const escaped = `later-registered\u0026discard-value`
+		const original = `{"note":"` + secret + `"}`
 		f.exec(t, f.a, `INSERT INTO automation_discarded_events(id,trigger_id,delivery_id,rule_index,
  title,summary,content_digest,routing_json,payload,at) VALUES ('event','webhook','delivery',0,'','',
- 'original','{}',?,?)`, []byte(body), store.FormatTimestamp(f.now))
+ 'original','{}',?,?)`, []byte(original), store.FormatTimestamp(f.now))
 		snap := f.freeze(t)
 		f.export(t, snap)
 		t.Cleanup(redact.RegisterDynamicSecret(secret))
-		payload, err := f.a.Instances().ExportMove(t.Context(), &f.x, snap, jsontext.Value(`{}`),
-			func(context.Context, string, string, string) (bool, error) { return false, nil })
-		if instancemove.Code(err) != "move_discarded_event_secret" || len(payload.Data) != 0 ||
-			strings.Contains(err.Error(), secret) {
-			t.Fatalf("unexpected export result: code %q, bytes %d", instancemove.Code(err), len(payload.Data))
+		refused := func(code string) {
+			t.Helper()
+			payload, err := f.a.Instances().ExportMove(t.Context(), &f.x, snap, jsontext.Value(`{}`),
+				func(context.Context, string, string, string) (bool, error) { return false, nil })
+			if instancemove.Code(err) != code || len(payload.Data) != 0 || payload.Digest != "" ||
+				strings.Contains(err.Error(), secret) || strings.Contains(err.Error(), escaped) {
+				t.Fatalf("unexpected export result: code %q, bytes %d", instancemove.Code(err), len(payload.Data))
+			}
 		}
-		f.want(t, f.a, `SELECT content_digest||payload FROM automation_discarded_events`, "original"+body)
+		for _, body := range []string{
+			original, "opaque " + secret,
+			`{"note":"` + escaped + `","note":"public"}`,
+			`{"` + escaped + `":false}`,
+		} {
+			f.exec(t, f.a, `UPDATE automation_discarded_events SET payload=?`, []byte(body))
+			refused("move_discarded_event_secret")
+			f.want(t, f.a, `SELECT content_digest||payload FROM automation_discarded_events`, "original"+body)
+		}
+		f.exec(t, f.a, `UPDATE automation_discarded_events SET payload=?`, []byte("opaque data"))
+		f.export(t, snap)
+		const report = `{"proposals":[{"title":"` + escaped + `"}]}`
+		f.exec(t, f.a, `UPDATE agent_instance_reports SET payload=? WHERE id='report'`, report)
+		refused(instancemove.Blocked)
+		f.want(t, f.a, `SELECT payload FROM agent_instance_reports WHERE id='report'`, report)
 	})
 	t.Run("Should report one open Swarm before and after a member joins", func(t *testing.T) {
 		t.Parallel()

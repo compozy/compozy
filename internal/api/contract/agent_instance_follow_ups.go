@@ -6,6 +6,8 @@ import (
 	"github.com/compozy/compozy/internal/followups"
 )
 
+const CapabilityFollowUpRequestID = "follow_up_request_id.v1"
+
 type FollowUpsResponse struct {
 	FollowUps []followups.Item `json:"follow_ups"`
 }

@@ -26,12 +26,20 @@ export class DesktopInput {
   private running = false;
   private cached: State | undefined;
   private current: Promise<State> | undefined;
+  private missing: State | undefined;
   constructor(
     private readonly physical: () => void,
-    private readonly directory = join(process.resourcesPath, "native-apps")
+    private readonly directory = join(process.resourcesPath, "native-apps"),
+    private readonly platform = process.platform
   ) {}
 
   stop() {
+    this.retire();
+  }
+
+  private retire(failed = false) {
+    const pending = failed && this.platform === "darwin" ? this.current : undefined;
+    this.missing = failed && this.cached?.state === "permission_missing" ? this.cached : undefined;
     this.generation++;
     this.observer?.();
     this.observer = undefined;
@@ -41,15 +49,27 @@ export class DesktopInput {
     this.current = undefined;
     this.cached = undefined;
     this.driver = undefined;
-    if (old)
-      this.closing = old.close().catch(() => {
-        this.closeFailed = true;
-      });
+    if (!old) return;
+    // Revoke input immediately. Let the read-only macOS probe finish before closing its socket.
+    const generation = this.generation;
+    const close = pending
+      ? pending
+          .then(status => {
+            if (this.generation === generation && status.state === "permission_missing") {
+              this.missing = status;
+            }
+          })
+          .finally(() => old.close())
+      : old.close();
+    this.closing = close.catch(() => {
+      this.closeFailed = true;
+    });
   }
 
   private start() {
     if (this.driver) return this.driver;
-    const driver = new DesktopDriver(this.directory);
+    this.missing = undefined;
+    const driver = new DesktopDriver(this.directory, this.platform);
     this.driver = driver;
     this.observer = watchInput(this.directory, {
       ready: () => {
@@ -67,7 +87,7 @@ export class DesktopInput {
       unavailable: () => {
         if (driver !== this.driver) return;
         this.retryAt = performance.now() + observerRetryMs;
-        this.stop();
+        this.retire(true);
         this.physical();
       },
     });
@@ -78,7 +98,7 @@ export class DesktopInput {
     const generation = this.generation;
     await this.closing;
     if (generation !== this.generation) return { error: { code: "operator_active" } };
-    if (process.platform === "linux") {
+    if (this.platform === "linux") {
       const state = environmentRefusal(process.env);
       if (state)
         return command.op === "status"
@@ -87,10 +107,10 @@ export class DesktopInput {
     }
     if (this.closeFailed || performance.now() < this.retryAt) {
       const state =
-        process.platform === "darwin" && !this.closeFailed
-          ? "permission_missing"
-          : "driver_stopped";
-      return command.op === "status" ? { status: { state, apps: [] } } : { error: { code: state } };
+        this.platform === "darwin" && !this.closeFailed ? "permission_missing" : "driver_stopped";
+      return command.op === "status"
+        ? { status: this.missing ?? { state, apps: [] } }
+        : { error: { code: state } };
     }
     const driver = this.start();
     const busy = () => performance.now() - this.lastInput < command.quiet_ms;
@@ -102,7 +122,10 @@ export class DesktopInput {
           if (driver === this.driver) this.current = undefined;
         });
       const status = await this.current;
-      if (driver !== this.driver) return { status: { state: "driver_stopped", apps: [] } };
+      if (driver !== this.driver) {
+        await this.closing;
+        return { status: this.missing ?? { state: "driver_stopped", apps: [] } };
+      }
       this.cached = status;
       if (status.state !== "ready") return { status };
       return { status: { ...status, state: busy() ? "operator_active" : "ready" } };

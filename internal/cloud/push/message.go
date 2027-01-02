@@ -29,6 +29,8 @@ type Message struct {
 	// Computer names the computer in the generic title. It is empty when the title must not show a name.
 	// The phone selects the words of the title in its own language and then decrypts the preview.
 	Computer string
+	// BeginDispatch records the notice attempt after preparation and before the HTTP request.
+	BeginDispatch func(context.Context) error
 }
 
 // Old clients omit the delivery deadline. Keep their ten-minute delivery window.
@@ -74,7 +76,9 @@ func (m Message) Data() map[string]string {
 
 // Result is the provider answer for one message.
 type Result struct {
-	Accepted bool
+	// DispatchError prevents a worker from sending or finishing a notice after it loses the claim.
+	DispatchError error
+	Accepted      bool
 	// Retry marks a temporary failure (429, 5xx, network) that the outbox retries with backoff.
 	Retry bool
 	// Unregistered marks a token the provider no longer knows; the registration is deleted.

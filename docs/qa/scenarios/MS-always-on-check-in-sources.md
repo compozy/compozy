@@ -534,6 +534,10 @@ Capture the item ID, deadline, source read and nudge count for each step.
 24. Set `FOLLOW_UP_ID` to the ID of an open reply with a source and a deadline.
 25. Run `compozy agent instance follow-ups reschedule "$FOLLOW_UP_ID" --expects approval`.
 26. List open items again. Expect `approval` with the same ID, source and deadline.
+27. Use a daemon without `follow_up_request_id.v1`. Run `follow-ups add` with a title and `--request-id retry-1`.
+28. Expect a nonzero exit and no POST. Create a different follow-up without a request ID. Expect one POST.
+29. On a daemon that ignores `expects`, repeat steps 24 and 25 with `--due 2027-01-06`.
+30. Expect a nonzero exit and the saved deadline. Confirm that the item still expects a reply.
 
 ```sh
 compozy agent instance follow-ups list issue-watch --workspace . --state open -o json
@@ -561,6 +565,8 @@ Require zero false approvals and at least 85 correct approvals from the 100 posi
 9. Change a reply to an approval during a read. An old “Recebi” must not close the approval.
 10. Request a file with `expects: item`. Supply a different attachment, then the expected file. Only the second closes the request.
 11. Check the answer counter by verdict. A repeated read must not increment the counter.
+12. Use the subject “Go/No-Go”. Send “Go/No-Go: not approved.” and then “Go/No-Go: approved.” in separate reads.
+    Only the second reply closes the wait. Repeat with “Sim/Não: não aprovado.” and “Sim/Não: aprovado.”
 
 ## Proposal evidence and visibility
 

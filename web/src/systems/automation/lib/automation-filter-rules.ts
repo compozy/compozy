@@ -89,7 +89,7 @@ export function ruleFieldLabel(field: string, locale = getLocale()): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** Fields with a closed list of values. */
+/** Fields of a changed file with a closed list of values. */
 const LISTED_VALUES: Readonly<Record<string, readonly string[]>> = {
   change: ["created", "modified", "deleted"],
 };

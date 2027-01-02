@@ -104,12 +104,18 @@ compozy agent instance follow-ups list assistant --workspace site -o json
 ```
 
 Para repetir um pedido de criação, use `--request-id` desde a primeira tentativa.
+A CLI consulta `GET /api/status/identity` antes de enviar um pedido com esse ID.
+Se o daemon não informar `follow_up_request_id.v1`, a CLI interrompe a operação antes da criação.
+Atualize o daemon antes de tentar novamente. Mantenha o mesmo ID.
+Você ainda pode criar um novo acompanhamento sem um ID de solicitação.
 Em HTTP, UDS e `compozy__follow_up_add`, use `request_id`.
 Repita os dados originais com o mesmo ID para obter o acompanhamento atual, mesmo após uma reinicialização.
 Com dados diferentes, a mesma instância retorna um conflito (HTTP 409).
 
 Atribua o ID da lista à variável `FOLLOW_UP_ID`. Escolha o comando para a alteração desejada.
 Use `reschedule` com `--due`, `--expects` ou ambos. Com apenas `--expects`, o acompanhamento mantém o ID, a origem e o prazo.
+Se o daemon não confirmar a resposta esperada, a CLI retorna um erro.
+O erro mostra o prazo salvo se o daemon informar esse prazo.
 Uma data sem horário usa `YYYY-MM-DD`. A CLI também aceita horário local ou data e hora no formato RFC 3339.
 
 ```bash

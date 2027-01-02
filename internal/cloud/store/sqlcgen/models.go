@@ -405,25 +405,26 @@ type ProviderCredential struct {
 }
 
 type PushOutbox struct {
-	ID            string
-	EventID       string
-	DeviceID      string
-	AccountID     string
-	ComputerID    string
-	SessionID     string
-	RequestID     pgtype.Text
-	GroupKey      string
-	Seq           int64
-	Kind          string
-	Fallback      pgtype.Text
-	Payload       []byte
-	State         string
-	Reason        pgtype.Text
-	Attempts      int32
-	NextAttemptAt pgtype.Timestamptz
-	ProviderCode  pgtype.Text
-	CreatedAt     pgtype.Timestamptz
-	TerminalAt    pgtype.Timestamptz
+	ID               string
+	EventID          string
+	DeviceID         string
+	AccountID        string
+	ComputerID       string
+	SessionID        string
+	RequestID        pgtype.Text
+	GroupKey         string
+	Seq              int64
+	Kind             string
+	Fallback         pgtype.Text
+	Payload          []byte
+	State            string
+	Reason           pgtype.Text
+	Attempts         int32
+	NextAttemptAt    pgtype.Timestamptz
+	ProviderCode     pgtype.Text
+	CreatedAt        pgtype.Timestamptz
+	TerminalAt       pgtype.Timestamptz
+	DispatchPossible bool
 }
 
 type PushRegistration struct {

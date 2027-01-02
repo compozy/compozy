@@ -1556,7 +1556,7 @@ describe("markSessionNoticeSeen", () => {
     { status: 405, body: {}, result: "unsupported" },
     { status: 403, body: { code: "person_only", error: "Refused" }, result: "refused" },
     { status: 404, body: { code: "session_not_found", error: "Gone" }, result: "refused" },
-    { status: 503, body: { error: "Unavailable" }, result: "refused" },
+    { status: 503, body: { error: "Unavailable" }, result: "failed" },
   ])("Should read $status $body.code as $result", async ({ status, body, result }) => {
     mockJsonResponse(body, { status });
     await expect(markSessionNoticeSeen(notice)).resolves.toBe(result);

@@ -1214,6 +1214,48 @@ describe("AutomationEditorDialog", () => {
         expect(screen.queryByTestId("automation-rule-field-0")).not.toBeInTheDocument();
       });
 
+      it.each([
+        ["a day", "2026-05-30", "Would start"],
+        ["a time in UTC", "2026-05-30T00:00:00Z", "Would start"],
+        ["a time with a fraction and an offset", "2026-06-01T00:11:07.5-03:00", "Would start"],
+        ["a later time with an offset", "2026-06-01T00:11:09-03:00", "Would not start"],
+        ["a time without a zone", "2026-05-30T00:00:00", "Would not start"],
+        ["a time without seconds", "2026-05-30T00:00Z", "Would not start"],
+        ["a day that the month does not have", "2026-02-30", "Would not start"],
+      ])("Should compare %s as the daemon does", (_name, value, expected) => {
+        render(<EditorHarness draft={readyDraft({ start: "event" })} />);
+        fireEvent.click(screen.getByTestId("automation-rule-add"));
+        change("automation-rule-field-0", "data.created_at");
+        change("automation-rule-operator-0", "gt");
+        change("automation-rule-value-0", value);
+
+        // The sample has 2026-06-01T03:11:08Z.
+        expect(result()).toHaveTextContent(expected);
+      });
+
+      it("Should take any value for a field of a link that has the name of a file field", () => {
+        const onSubmit = vi.fn();
+        const draft = readyDraft({
+          start: "webhook",
+          endpoint_slug: "deploys",
+          webhook_id: "wbh_deploys",
+          webhook_secret_value: "test-secret",
+        });
+        render(<EditorHarness draft={draft} onSubmit={onSubmit} />);
+
+        fireEvent.click(screen.getByTestId("automation-rule-add"));
+        for (const field of ["change", "data.change"]) {
+          change("automation-rule-field-0", field);
+          expect(screen.getByTestId("automation-rule-value-0")).toHaveRole("textbox");
+        }
+        change("automation-rule-value-0", "approved");
+
+        expect(screen.getByTestId("automation-rule-value-0")).toHaveValue("approved");
+        expect(requestOf(onSubmit).create).toMatchObject({
+          filter_rules: [{ field: "data.change", op: "equals", value: ["approved"] }],
+        });
+      });
+
       it("Should compare the fields of the payload of a link", () => {
         render(<EditorHarness draft={readyDraft({ start: "webhook" })} />);
 

@@ -51,7 +51,7 @@ type PushOutboxEntry struct {
 	Payload    []byte
 	State      string
 	Reason     string
-	Attempts   int
+	Attempts   int32
 	CreatedAt  time.Time
 	TerminalAt time.Time
 }
@@ -248,7 +248,8 @@ func (q *Queries) InsertPushOutbox(
 		stored, err := q.generated.PushOutboxState(ctx, sqlcgen.PushOutboxStateParams{
 			EventID: entry.EventID, DeviceID: string(entry.DeviceID),
 		})
-		return publicPushState(stored.State), stored.Reason.String, false, err
+		reason = publicPushReason(stored.State, stored.Reason.String, stored.DispatchPossible)
+		return publicPushState(stored.State), reason, false, err
 	}
 	return row.State, row.Reason.String, err == nil, err
 }
@@ -308,7 +309,7 @@ func (q *Queries) ClaimPushOutbox(
 			ComputerID: remoteproto.ComputerID(row.ComputerID), SessionID: row.SessionID,
 			RequestID: row.RequestID.String, GroupKey: row.GroupKey, Seq: row.Seq, Kind: row.Kind,
 			Fallback: row.Fallback.String, Payload: row.Payload, State: remoteproto.PushStateSending,
-			Attempts: int(row.Attempts), CreatedAt: row.CreatedAt.Time,
+			Attempts: row.Attempts, CreatedAt: row.CreatedAt.Time,
 		})
 	}
 	return claimed, nil
@@ -323,6 +324,19 @@ func (q *Queries) PushDeliveryTarget(
 	return PushDeliveryTarget{
 		Platform: row.Platform, Token: row.Token, Environment: row.Environment, ComputerName: row.ComputerName,
 	}, err
+}
+
+// BeginNoticeDispatch records the possibility of delivery before the provider request.
+// Only the worker that still owns this attempt can send the notification.
+func (q *Queries) BeginNoticeDispatch(ctx context.Context, id string, attempt int32) error {
+	n, err := q.generated.BeginNoticeDispatch(ctx, sqlcgen.BeginNoticeDispatchParams{ID: id, Attempts: attempt})
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // FinishPushOutbox records a terminal state and clears the payload.
@@ -363,18 +377,20 @@ func (q *Queries) PushOutcome(
 	}
 	outcomes := make([]remoteproto.PushDeviceOutcome, 0, len(rows))
 	for _, row := range rows {
-		reason := row.Reason.String
-		// A later drop cannot prove that an earlier provider attempt failed.
-		if row.Kind == remoteproto.PushKindNotice && row.State == remoteproto.PushStateDropped &&
-			(row.Attempts > 1 || row.ProviderCode.Valid) {
-			reason = remoteproto.PushReasonDeliveryUnknown
-		}
+		reason := publicPushReason(row.State, row.Reason.String, row.DispatchPossible)
 		outcomes = append(outcomes, remoteproto.PushDeviceOutcome{
 			DeviceID: remoteproto.DeviceID(row.DeviceID), State: publicPushState(row.State),
 			Reason: reason, ProviderCode: row.ProviderCode.String, Platform: row.Platform,
 		})
 	}
 	return outcomes, nil
+}
+
+func publicPushReason(state, reason string, dispatchPossible bool) string {
+	if state == remoteproto.PushStateDropped && dispatchPossible {
+		return remoteproto.PushReasonDeliveryUnknown
+	}
+	return reason
 }
 
 func (q *Queries) PushOutboxDepth(ctx context.Context) (int64, error) {

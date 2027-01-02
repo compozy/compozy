@@ -64,8 +64,17 @@ export function exactMatches(field: string, want: string, event: SampleEvent): b
   return sampleText(sampleValue(event, field.trim())) === want.trim();
 }
 
+/** The dates of the daemon: a day, or RFC 3339 with its zone. */
+const INSTANT =
+  /^(\d{4}-\d{2}-\d{2})(?:T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$/;
+
 function instant(value: string): number {
-  return /^\d{4}-\d{2}-\d{2}(T.+)?$/.test(value) ? Date.parse(value) : Number.NaN;
+  const day = INSTANT.exec(value)?.[1];
+  const midnight = day === undefined ? Number.NaN : Date.parse(day);
+  // A day that the month does not have can go to the next month here. The daemon refuses it.
+  if (Number.isNaN(midnight) || !new Date(midnight).toISOString().startsWith(`${day}T`))
+    return Number.NaN;
+  return Date.parse(value);
 }
 
 function compareOperands(a: string, b: string): number {

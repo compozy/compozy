@@ -158,12 +158,18 @@ func (d *moveDefinition) readFiles(dir string, remaining int64) error {
 			return err
 		}
 		remaining -= int64(len(raw))
-		if remaining < 0 || redact.String(string(raw)) != string(raw) {
+		if remaining < 0 || unsafeMoveFile(raw) {
 			return moveBlocked()
 		}
 		d.files[path] = raw
 		return nil
 	})
+}
+
+// The envelope stores file bytes as base64. Inspect JSON skill files before that conversion.
+func unsafeMoveFile(raw []byte) bool {
+	text := string(raw)
+	return redact.String(text) != text || redact.RegisteredSecretSnapshot().NeedsPayloadRedaction(text)
 }
 
 func moveHash(data []byte) string {
@@ -233,7 +239,7 @@ func (d *moveDefinition) validate(files map[string][]byte) error {
 		return moveBlocked()
 	}
 	for name, raw := range files {
-		if !portableFile(name) || redact.String(string(raw)) != string(raw) {
+		if !portableFile(name) || unsafeMoveFile(raw) {
 			return moveBlocked()
 		}
 	}

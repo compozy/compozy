@@ -6,6 +6,7 @@ package api_test
 
 import (
 	"bytes"
+	"context"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/rand"
@@ -13,6 +14,7 @@ import (
 	"crypto/x509"
 	"encoding/json/v2"
 	"encoding/pem"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -387,6 +389,56 @@ func runPushCLI(t *testing.T, home string, args ...string) (int, string, string)
 }
 
 func TestDaemonPhonePush(t *testing.T) {
+	// IT-025. Token traffic is not a notification. The store must authorize the notification first.
+	t.Run("Should record a notice after token acquisition and before either provider request", func(t *testing.T) {
+		t.Parallel()
+		services := &pushServices{t: t}
+		var tokens int
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if req.URL.Path == "/token" {
+				services.mu.Lock()
+				tokens++
+				first := tokens == 1
+				services.mu.Unlock()
+				if first {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				}
+			}
+			services.ServeHTTP(w, req)
+		}))
+		t.Cleanup(server.Close)
+		providers := pushSenders(t, server, time.Now)
+		var marks int
+		message := push.Message{
+			Kind: remoteproto.PushKindNotice, Token: "fixture", EventID: "notice-1",
+			BeginDispatch: func(context.Context) error {
+				marks++
+				return context.Canceled
+			},
+		}
+		sent := providers.FCM.Send(t.Context(), message)
+		if !sent.Retry || sent.Code != "access_token_failed" || marks != 0 {
+			t.Fatalf("token failure = %+v, dispatch marks = %d", sent, marks)
+		}
+		for _, sender := range []push.Sender{providers.FCM, providers.APNs} {
+			if sent := sender.Send(t.Context(), message); !errors.Is(sent.DispatchError, context.Canceled) {
+				t.Fatalf("send without a dispatch mark = %+v", sent)
+			}
+		}
+		services.mu.Lock()
+		defer services.mu.Unlock()
+		if marks != 2 || tokens != 2 || len(services.google)+len(services.apple) != 0 {
+			t.Fatalf(
+				"marks = %d, tokens = %d, FCM = %d, APNs = %d",
+				marks,
+				tokens,
+				len(services.google),
+				len(services.apple),
+			)
+		}
+	})
+
 	t.Run("Should send a localized reminder to Apple and a data message to Google", func(t *testing.T) {
 		t.Parallel()
 		now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)

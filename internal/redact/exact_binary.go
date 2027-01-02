@@ -196,6 +196,27 @@ func (s *SecretSnapshot) NeedsBinaryJSONRedaction(raw json.RawMessage) (bool, er
 	})
 }
 
+// NeedsPayloadRedaction checks opaque text and the decoded keys and values of a JSON body.
+func (s *SecretSnapshot) NeedsPayloadRedaction(value string) bool {
+	if s.ExactBinaryString(value) != value {
+		return true
+	}
+	if !strings.Contains(value, `"`) {
+		return false
+	}
+	body := []byte(value)
+	if !jsontext.Value(body).IsValid(jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true)) {
+		return false
+	}
+	unsafe, err := s.NeedsBinaryJSONRedaction(body)
+	return err != nil || unsafe
+}
+
+// NeedsNestedJSONRedaction also checks JSON documents stored as strings in the envelope.
+func (s *SecretSnapshot) NeedsNestedJSONRedaction(raw json.RawMessage) (bool, error) {
+	return scanBinaryJSON(raw, s.NeedsPayloadRedaction)
+}
+
 // Inspect every member, including shadowed names, with the original UTF-8 replacement rules.
 func scanBinaryJSON(raw json.RawMessage, match func(string) bool) (bool, error) {
 	pooled := acquirePermissiveJSONTextDecoder(raw)

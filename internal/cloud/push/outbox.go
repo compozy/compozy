@@ -121,6 +121,9 @@ func (s *Service) deliver(ctx context.Context, entry store.PushOutboxEntry) erro
 	sender := s.senders[target.Platform]
 	if sender == nil {
 		s.countSend(target.Platform, "not_configured")
+		if entry.Kind == remoteproto.PushKindNotice {
+			return s.drop(ctx, entry, remoteproto.PushReasonNotEligible)
+		}
 		return s.db.FinishPushOutbox(
 			ctx, entry.ID, remoteproto.PushStateProviderRejected, "", "not_configured", now,
 		)
@@ -144,6 +147,20 @@ func (s *Service) deliver(ctx context.Context, entry store.PushOutboxEntry) erro
 	if entry.Fallback != remoteproto.PushFallbackAnonymous {
 		message.Computer = target.ComputerName
 	}
+	return s.send(ctx, entry, target, sender, message)
+}
+
+func (s *Service) send(
+	ctx context.Context, entry store.PushOutboxEntry, target store.PushDeliveryTarget, sender Sender, message Message,
+) error {
+	var dispatched bool
+	if entry.Kind == remoteproto.PushKindNotice {
+		message.BeginDispatch = func(ctx context.Context) error {
+			err := s.db.BeginNoticeDispatch(ctx, entry.ID, entry.Attempts)
+			dispatched = err == nil
+			return err
+		}
+	}
 	sendCtx, cancel := context.WithTimeout(ctx, sendTimeout)
 	started := time.Now()
 	result := sender.Send(sendCtx, message)
@@ -152,6 +169,13 @@ func (s *Service) deliver(ctx context.Context, entry store.PushOutboxEntry) erro
 	// Shutdown must not lose an answer the provider already gave, or the row would be sent twice.
 	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
 	defer cancel()
+	if result.DispatchError != nil {
+		return result.DispatchError
+	}
+	if entry.Kind == remoteproto.PushKindNotice && !dispatched && !result.Retry {
+		return s.db.FinishPushOutbox(recordCtx, entry.ID, remoteproto.PushStateDropped,
+			remoteproto.PushReasonNotEligible, result.Code, s.config.Now())
+	}
 	return s.record(recordCtx, entry, target, result)
 }
 
@@ -226,9 +250,6 @@ func (s *Service) record(
 		next := now.Add(retryBase << min(max(entry.Attempts-1, 0), 8))
 		if next.Sub(entry.CreatedAt) > OutboxLifetime {
 			s.countSend(target.Platform, "expired")
-			if entry.Kind == remoteproto.PushKindNotice {
-				return s.drop(ctx, entry, remoteproto.PushReasonDeliveryUnknown)
-			}
 			return s.drop(ctx, entry, remoteproto.PushReasonExpired)
 		}
 		s.countSend(target.Platform, "retry")

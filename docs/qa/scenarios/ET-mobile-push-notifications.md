@@ -234,6 +234,8 @@ repair needs a new app build, and the second needs a new CompozyOS release on th
 4. Send another notice. Stop Cloud after provider acceptance and before Cloud records the result.
 5. Restart Cloud after 11 minutes. Check for `delivery_unknown` in the receipt.
 6. Reconnect the computer after 25 hours. Check that the summary excludes that notice for this phone.
+7. On Android, fail the Firebase token request before the first send. Let the notice expire. Check that the summary includes it.
+8. Repeat after a send with no response. Check for `delivery_unknown` and no second alert for that notice.
 
 ## Agent notice recovery
 

@@ -12,7 +12,6 @@ import {
   ruleOperatorLabel,
 } from "../../../lib/automation-filter-operators";
 import {
-  listedRuleValues,
   ruleFieldLabel,
   ruleValueLabel,
   type FilterRuleRow,
@@ -24,6 +23,8 @@ export interface FilterFieldChoices {
   /** The event can have any field, so the person can write one. */
   open: boolean;
   datalistId: string;
+  /** The closed list of values of a field. Only an event that defines such a list has it. */
+  listedValues?: (field: string) => readonly string[] | undefined;
 }
 
 interface FilterRuleFieldsProps {
@@ -86,6 +87,7 @@ export function FilterRuleFields({
         <div className="min-w-0 @max-md/condition:col-span-2 @max-md/condition:row-start-2">
           <FilterRuleValue
             errorId={problem ? errorId : undefined}
+            listedValues={fields.listedValues}
             onText={text => onPatch({ text })}
             row={row}
             testId={testId("value")}
@@ -161,8 +163,9 @@ function FilterRuleValue({
   row,
   testId,
   errorId,
+  listedValues,
   onText,
-}: {
+}: Pick<FilterFieldChoices, "listedValues"> & {
   row: FilterRuleRow;
   testId: string;
   /** The error of this row, while the person must repair it. */
@@ -194,7 +197,7 @@ function FilterRuleValue({
   }
   // An exact condition shows its own text, because the case of each letter counts.
   const listed =
-    row.op === "in" || row.op === EXACT_OPERATOR ? undefined : listedRuleValues(row.field);
+    row.op === "in" || row.op === EXACT_OPERATOR ? undefined : listedValues?.(row.field);
   if (listed) {
     return (
       <NativeSelect

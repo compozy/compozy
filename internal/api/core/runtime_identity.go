@@ -20,6 +20,7 @@ func (h *BaseHandlers) GetRuntimeIdentity(c *gin.Context) {
 	}
 	capabilities := []string{
 		contract.CapabilityCredentials,
+		contract.CapabilityFollowUpRequestID,
 		contract.CapabilitySessionRows,
 		contract.CapabilityToolDetails,
 	}
