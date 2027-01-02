@@ -615,6 +615,7 @@ describe("AgentProfileHome", () => {
     expect(within(row).getByTestId("agent-setup-model-select")).toHaveTextContent("Opus");
     expect(within(row).queryByRole("button", { name: "Use default" })).not.toBeInTheDocument();
     const reserve = screen.getByTestId("agent-setup-reserve");
+    expect(reserve).toHaveTextContent("This agent comes from an extension");
     expect(within(reserve).queryByRole("button", { name: "Add a reserve model" })).toBeNull();
   });
 
@@ -654,6 +655,18 @@ describe("AgentProfileHome", () => {
       .click(within(section).getByRole("button", { name: "Remove reserve model 1" }));
     expect(onChange).toHaveBeenCalledWith([sonnet]);
     expect(within(section).getByRole("button", { name: "Add a reserve model" })).toHaveFocus();
+  });
+
+  it("Should move a reserve model and keep the focus on it", async () => {
+    const onChange = vi.fn();
+    const opus = { provider: "claude", model: "opus" };
+    const sonnet = { provider: "claude", model: "sonnet" };
+    renderHome(reserveOf([opus, sonnet], onChange));
+    const section = screen.getByTestId("agent-setup-reserve");
+    const user = userEvent.setup();
+    await user.click(within(section).getByRole("button", { name: "Move reserve model 2 up" }));
+    expect(onChange).toHaveBeenLastCalledWith([sonnet, opus]);
+    expect(within(section).getByRole("button", { name: "Move reserve model 1 up" })).toHaveFocus();
   });
 
   it("Should only show reserve models that the configuration file sets", () => {

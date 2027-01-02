@@ -699,5 +699,8 @@
     "agent_reserve_model_position": "Reserve model {position}",
     "agent_reserve_model_remove": "Remove reserve model {position}",
     "agent_reserve_model_add": "Add a reserve model",
-    "agent_reserve_models_updated": "Reserve models updated"
+    "agent_reserve_models_updated": "Reserve models updated",
+    "agent_reserve_models_read_only": "This agent comes from an extension, so its list can't change here.",
+    "agent_reserve_model_move_up": "Move reserve model {position} up",
+    "agent_reserve_model_move_down": "Move reserve model {position} down"
 }

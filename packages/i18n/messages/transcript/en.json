@@ -249,5 +249,6 @@
     "transcript_limit_all_off_date": "A model returns on {time}. Send a message after that to continue.",
     "transcript_limit_all_off_soon": "A model is back. Send a message to continue.",
     "transcript_limit_all_off_unknown": "No return time yet. Send a message when a model returns.",
-    "transcript_limit_add_reserve": "Add a reserve model"
+    "transcript_limit_add_reserve": "Add a reserve model",
+    "transcript_limit_reserve_docs": "How to add a reserve model"
 }

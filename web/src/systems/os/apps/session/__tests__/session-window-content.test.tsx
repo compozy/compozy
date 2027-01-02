@@ -842,6 +842,16 @@ describe("SessionWindowContent", () => {
       });
       first.unmount();
 
+      // The app cannot edit the file of an extension, so the docs show the other place.
+      answerAgent({ ...withoutList, package_owned: true });
+      const owned = render(shown(waitingSession));
+      expect(await screen.findByTestId("session-quota-wait-reserve-docs")).toHaveAttribute(
+        "href",
+        "https://compozy.com/docs/agents/definitions#fallback-chain"
+      );
+      expect(screen.queryByTestId("session-quota-wait-add-reserve")).toBeNull();
+      owned.unmount();
+
       // The daemon keeps a model that the person selected, so a list has no effect there.
       const chosen = render(
         shown({

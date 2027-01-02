@@ -2,7 +2,15 @@ import * as m from "@compozy/i18n/messages/transcript";
 import { useLocale } from "@compozy/i18n/react";
 import { ArrowRightLeft, Hourglass, Plus } from "@compozy/ui/icons";
 
-import { Alert, AlertActions, AlertDescription, AlertTitle, Button, Spinner } from "@compozy/ui";
+import {
+  Alert,
+  AlertActions,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  buttonVariants,
+  Spinner,
+} from "@compozy/ui";
 
 import { useQuotaWaitClock } from "../hooks/use-quota-wait-clock";
 import { sessionQuotaNotice, type SessionQuotaAccounts } from "../lib/session-quota-notice";
@@ -15,6 +23,8 @@ export interface SessionQuotaWaitNoticeProps {
   onContinueWithAgent?: () => void;
   /** Opens the list of reserve models; omitted when a model there would have no effect. */
   onAddReserveModel?: () => void;
+  /** Explains how to add a reserve model where the app cannot edit the list. */
+  reserveDocsUrl?: string;
   /** Stops the wait; omitted when the reader cannot act on the session. */
   onCancel?: () => void;
   /** The request to stop the wait is on the wire. */
@@ -31,6 +41,7 @@ export function SessionQuotaWaitNotice({
   accounts,
   onContinueWithAgent,
   onAddReserveModel,
+  reserveDocsUrl,
   onCancel,
   isCanceling = false,
 }: SessionQuotaWaitNoticeProps) {
@@ -39,7 +50,9 @@ export function SessionQuotaWaitNotice({
   const now = useQuotaWaitClock(wait.state !== "continuing" && Boolean(back));
   const { title, text, busy, cancelable } = sessionQuotaNotice(wait, accounts, now, locale);
   const canContinue = !busy && onContinueWithAgent !== undefined;
-  const canAddReserve = !busy && !wait.all_limited && onAddReserveModel !== undefined;
+  const needsReserve = !busy && !wait.all_limited;
+  const canAddReserve = needsReserve && onAddReserveModel !== undefined;
+  const canReadReserve = needsReserve && !canAddReserve && reserveDocsUrl !== undefined;
   const canCancel = cancelable && onCancel !== undefined;
 
   return (
@@ -61,7 +74,7 @@ export function SessionQuotaWaitNotice({
         {title}
       </AlertTitle>
       <AlertDescription data-testid="session-quota-wait-text">{text}</AlertDescription>
-      {canContinue || canAddReserve || canCancel ? (
+      {canContinue || canAddReserve || canReadReserve || canCancel ? (
         <AlertActions>
           {canContinue ? (
             <Button
@@ -86,6 +99,17 @@ export function SessionQuotaWaitNotice({
               <Plus aria-hidden="true" className="size-3" />
               {m.transcript_limit_add_reserve({}, { locale })}
             </Button>
+          ) : null}
+          {canReadReserve ? (
+            <a
+              className={buttonVariants({ size: "sm", variant: "neutral" })}
+              data-testid="session-quota-wait-reserve-docs"
+              href={reserveDocsUrl}
+              rel="noreferrer"
+              target="_blank"
+            >
+              {m.transcript_limit_reserve_docs({}, { locale })}
+            </a>
           ) : null}
           {canCancel ? (
             <Button

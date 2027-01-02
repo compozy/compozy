@@ -110,6 +110,21 @@ export const SaveFailed: Story = {
   },
 };
 
+export const ReserveModels: Story = {
+  args: {
+    model: modelView({
+      reserve: {
+        routes: [
+          { provider: "claude", model: "claude-sonnet-5-5", reasoning_effort: "medium" },
+          { provider: "claude", model: "claude-opus-5-5" },
+        ],
+        fixedByConfig: false,
+        onChange: fn(),
+      },
+    }),
+  },
+};
+
 export const ReadOnly: Story = {
   args: { readOnly: true, owner: "Acme kit", model: modelView({ overridden: true }) },
 };

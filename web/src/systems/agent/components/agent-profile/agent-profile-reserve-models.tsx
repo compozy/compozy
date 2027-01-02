@@ -1,7 +1,7 @@
 import * as m from "@compozy/i18n/messages/agent";
 import { useLocale } from "@compozy/i18n/react";
 import { Button } from "@compozy/ui";
-import { ArrowRightLeft, Plus, Trash2 } from "@compozy/ui/icons";
+import { ArrowDown, ArrowRightLeft, ArrowUp, Plus, Trash2 } from "@compozy/ui/icons";
 import { useId, useRef, useState } from "react";
 
 import { useLocalRowKeys } from "@/hooks/use-local-row-keys";
@@ -19,13 +19,16 @@ import type { AgentSettingsFallbackRoute } from "../../lib/agent-settings-draft"
 export function AgentSetupReserveModels({
   model,
   readOnly,
+  fromExtension,
 }: {
   model: UseAgentRuntimeEditorResult;
   readOnly: boolean;
+  fromExtension: boolean;
 }) {
   const locale = useLocale();
   const labelId = useId();
   const addRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLOListElement>(null);
   // A new row has no model yet, and the daemon refuses a route without one, so it stays here.
   const [adding, setAdding] = useState(false);
   const { routes, fixedByConfig, onChange } = model.reserve;
@@ -42,6 +45,20 @@ export function AgentSetupReserveModels({
   const add = () => {
     rowKeys.append();
     setAdding(true);
+  };
+  const move = (index: number, step: -1 | 1) => {
+    const target = index + step;
+    const moved = routes[index];
+    const other = routes[target];
+    if (!moved || !other) return;
+    const next = [...routes];
+    next[index] = other;
+    next[target] = moved;
+    onChange(next);
+    // The rows keep their place and exchange their models, so the focus follows the moved model.
+    listRef.current
+      ?.querySelector<HTMLButtonElement>(`[data-reserve-move="${target}:${step}"]`)
+      ?.focus();
   };
   const remove = (index: number) => {
     rowKeys.remove(index);
@@ -63,7 +80,9 @@ export function AgentSetupReserveModels({
         <span className="wrap-anywhere ps-6">
           {fixedByConfig
             ? m.agent_reserve_models_from_config({}, { locale })
-            : m.agent_reserve_models_meaning({}, { locale })}
+            : fromExtension
+              ? m.agent_reserve_models_read_only({}, { locale })
+              : m.agent_reserve_models_meaning({}, { locale })}
         </span>
       </span>
       <div className="mt-2 flex flex-col items-start gap-2 ps-6">
@@ -72,7 +91,7 @@ export function AgentSetupReserveModels({
             {m.agent_reserve_models_empty({}, { locale })}
           </p>
         ) : (
-          <ol aria-labelledby={labelId} className="flex max-w-full flex-col gap-2">
+          <ol aria-labelledby={labelId} className="flex max-w-full flex-col gap-2" ref={listRef}>
             {rows.map((route, index) => {
               const position = String(index + 1);
               const nameId = `${labelId}-${position}`;
@@ -114,6 +133,34 @@ export function AgentSetupReserveModels({
                     variant="small"
                     {...(model.modelCatalogError ? { catalogStatus: model.modelCatalogError } : {})}
                   />
+                  {locked || routes.length < 2 || !route ? null : (
+                    <span className="flex shrink-0 items-center gap-0.5">
+                      <Button
+                        aria-label={m.agent_reserve_model_move_up({ position }, { locale })}
+                        data-reserve-move={`${index}:-1`}
+                        disabled={model.isPending || index === 0}
+                        focusableWhenDisabled
+                        onClick={() => move(index, -1)}
+                        size="icon-sm"
+                        type="button"
+                        variant="ghost"
+                      >
+                        <ArrowUp aria-hidden="true" />
+                      </Button>
+                      <Button
+                        aria-label={m.agent_reserve_model_move_down({ position }, { locale })}
+                        data-reserve-move={`${index}:1`}
+                        disabled={model.isPending || index === routes.length - 1}
+                        focusableWhenDisabled
+                        onClick={() => move(index, 1)}
+                        size="icon-sm"
+                        type="button"
+                        variant="ghost"
+                      >
+                        <ArrowDown aria-hidden="true" />
+                      </Button>
+                    </span>
+                  )}
                   {locked ? null : (
                     <Button
                       aria-label={m.agent_reserve_model_remove({ position }, { locale })}

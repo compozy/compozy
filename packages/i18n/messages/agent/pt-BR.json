@@ -699,5 +699,8 @@
     "agent_reserve_model_position": "Modelo reserva {position}",
     "agent_reserve_model_remove": "Remover modelo reserva {position}",
     "agent_reserve_model_add": "Adicionar um modelo reserva",
-    "agent_reserve_models_updated": "Modelos reserva atualizados"
+    "agent_reserve_models_updated": "Modelos reserva atualizados",
+    "agent_reserve_models_read_only": "Este agente vem de uma extensão, então a lista não pode mudar aqui.",
+    "agent_reserve_model_move_up": "Mover modelo reserva {position} para cima",
+    "agent_reserve_model_move_down": "Mover modelo reserva {position} para baixo"
 }

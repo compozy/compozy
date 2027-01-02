@@ -249,5 +249,6 @@
     "transcript_limit_all_off_date": "Um modelo volta em {time}. Envie uma mensagem depois disso para continuar.",
     "transcript_limit_all_off_soon": "Um modelo voltou. Envie uma mensagem para continuar.",
     "transcript_limit_all_off_unknown": "Ainda sem previsão de retorno. Envie uma mensagem quando um modelo voltar.",
-    "transcript_limit_add_reserve": "Adicionar um modelo reserva"
+    "transcript_limit_add_reserve": "Adicionar um modelo reserva",
+    "transcript_limit_reserve_docs": "Como adicionar um modelo reserva"
 }

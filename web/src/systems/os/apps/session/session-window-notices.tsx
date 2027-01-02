@@ -122,16 +122,16 @@ function SessionWindowQuotaWait({
 }) {
   const accounts = useSessionQuotaAccounts(session, wait.provider, sessionComputerOf(session));
   const requestContinue = use(SessionDeriveContext);
-  const addReserveModel = useAddReserveModel(session, wait, readOnly);
+  const reserveModel = useAddReserveModel(session, wait, readOnly);
   const { cancel, isCanceling } = useCancelQuotaWait(session);
   return (
     <SessionQuotaWaitNotice
       accounts={accounts}
       isCanceling={isCanceling}
-      onAddReserveModel={addReserveModel}
       onCancel={readOnly ? undefined : cancel}
       onContinueWithAgent={readOnly || !requestContinue ? undefined : () => requestContinue()}
       wait={wait}
+      {...reserveModel}
     />
   );
 }
