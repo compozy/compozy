@@ -100,13 +100,7 @@ func (m *Manager) cancelRefusedInputs(id string, claim *restartInputHold) {
 		}
 		released = true
 		batch.entries = slices.DeleteFunc(batch.entries, cancel)
-		if len(batch.entries) != 0 {
-			return false
-		}
-		if _, live := m.Get(id); live && !m.daemonShuttingDown() {
-			m.startNextQueuedInputPrompt(id)
-		}
-		return true
+		return len(batch.entries) == 0
 	}
 	if settled() {
 		return

@@ -33,7 +33,7 @@ func (s *subagentService) Recover(ctx context.Context) error {
 		if row.ChildSessionID != nil {
 			child = *row.ChildSessionID
 		}
-		s.recoveryResult(ctx, row.ID, "stale_reservation", s.failRecovered(ctx, row, child))
+		s.recoveryResult(ctx, row.ID, "stale_reservation", s.failRecovered(ctx, row, child, nil))
 	}
 	if err := s.recoverRunning(ctx); err != nil {
 		return err
@@ -84,7 +84,7 @@ func (s *subagentService) recoverRunning(ctx context.Context) error {
 				}
 				continue
 			}
-			s.recoveryResult(ctx, row.ID, "orphaned_delegation", s.failRecovered(ctx, row, ""))
+			s.recoveryResult(ctx, row.ID, "orphaned_delegation", s.failRecovered(ctx, row, "", nil))
 			continue
 		}
 		if row.Isolation == SubagentIsolationWorktree {
@@ -141,10 +141,12 @@ func (s *subagentService) recoverChild(ctx context.Context, row *store.SessionSu
 	if snap.Delivering || (interrupted && row.PendingTask == nil) {
 		return s.scheduleChildRestart(ctx, row, snap)
 	}
-	return s.recoverChildAdmission(ctx, row)
+	return s.recoverChildAdmission(ctx, row, nil)
 }
 
-func (s *subagentService) recoverChildAdmission(ctx context.Context, row *store.SessionSubagent) error {
+func (s *subagentService) recoverChildAdmission(
+	ctx context.Context, row *store.SessionSubagent, recovery *childRestart,
+) error {
 	admitted, err := s.runtime.HasAdmission(ctx, row)
 	if row.Isolation == SubagentIsolationWorktree {
 		admitted, err = s.hasIsolatedAdmission(ctx, row)
@@ -154,10 +156,10 @@ func (s *subagentService) recoverChildAdmission(ctx context.Context, row *store.
 	}
 	if !admitted {
 		if row.PendingTask == nil {
-			return s.failRecovered(ctx, row, *row.ChildSessionID)
+			return s.failRecovered(ctx, row, *row.ChildSessionID, recovery)
 		}
 		if err := s.runtime.Admit(ctx, row, s.firstPrompt(ctx, row, *row.PendingTask), true); err != nil {
-			return errors.Join(err, s.failRecovered(ctx, row, *row.ChildSessionID))
+			return errors.Join(err, s.failRecovered(ctx, row, *row.ChildSessionID, recovery))
 		}
 	}
 	if row.PendingTask != nil {
@@ -171,23 +173,36 @@ func (s *subagentService) recoverChildAdmission(ctx context.Context, row *store.
 // failRecovered settles a delegation the previous daemon run abandoned. Unlike a
 // live delegate call, no caller is left to receive the failure, so the parent
 // is told through an ordinary wake (always, whatever the original wait policy).
-func (s *subagentService) failRecovered(ctx context.Context, row *store.SessionSubagent, child string) error {
-	failed, err := s.failDelegation(ctx, row, child, errors.New(subagentRecoveredInterrupted))
-	if err != nil {
+func (s *subagentService) failRecovered(
+	ctx context.Context, row *store.SessionSubagent, child string, recovery *childRestart,
+) error {
+	failed, changed, err := s.settleDelegationFailure(ctx, row, child, errors.New(subagentRecoveredInterrupted))
+	if changed && recovery != nil {
+		recovery.failedAdmissionID = row.ID
+	}
+	if err != nil || !changed {
 		return err
 	}
 	wakeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 	defer cancel()
-	if failed.WakePolicy != store.SubagentWakePolicyAlways {
-		upgraded, err := s.store.UpgradeWakePolicy(wakeCtx, failed.ID)
-		if err != nil {
-			return err
-		}
-		failed.SessionSubagent = upgraded
-	}
 	unlock := s.lock(row.ParentSessionID)
 	defer unlock()
+	if err := s.ensureRecoveryWake(wakeCtx, &failed.SessionSubagent); err != nil {
+		return err
+	}
 	return s.planDelivery(wakeCtx, &failed.SessionSubagent)
+}
+
+func (s *subagentService) ensureRecoveryWake(ctx context.Context, row *store.SessionSubagent) error {
+	if row.WakePolicy == store.SubagentWakePolicyAlways {
+		return nil
+	}
+	upgraded, err := s.store.UpgradeWakePolicy(ctx, row.ID)
+	if err != nil {
+		return err
+	}
+	*row = upgraded
+	return nil
 }
 
 func (s *subagentService) inFlight(id string) bool {

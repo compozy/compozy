@@ -2575,6 +2575,71 @@ func TestSubagentRecovery(t *testing.T) {
 			t.Fatalf("recovered admission = %+v, %v", db.rows[row.ID], err)
 		}
 	})
+	// Only a failed admission committed by this job needs an unconditional wake.
+	for _, tc := range []struct {
+		name                        string
+		failStop, completedByCaller bool
+	}{
+		{"Should retry the wake policy after a failed admission commits", false, false},
+		{"Should retain the parent wake across child stop and policy failures", true, false},
+		{"Should leave an already returned wait result alone", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			s, db, r := newSubagentTestService(t)
+			row := requireSubagent(t, s, subagentTestRequest())
+			child := *row.ChildSessionID
+			stored := db.rows[row.ID]
+			stored.WakePolicy = store.SubagentWakePolicySettledOnly
+			db.rows[row.ID] = stored
+			delete(r.admitted, row.ID)
+			snap := r.snapshots[child]
+			snap.Active, snap.Delivering = false, true
+			r.snapshots[child] = snap
+			var jobs restartJobs
+			recoveryCtx := CheckpointResumeFilter{delegated: &jobs}.WithContext(ctx)
+			if err := s.Recover(recoveryCtx); err != nil || len(jobs) != 1 {
+				t.Fatalf("pending jobs = %d, error = %v", len(jobs), err)
+			}
+			snap.Delivering = false
+			r.snapshots[child] = snap
+			if tc.completedByCaller {
+				_, _, err := db.FinalizeSubagent(ctx, store.SubagentFinalize{
+					ID: row.ID, Status: store.SubagentStatusCompleted, Result: new("returned to caller"),
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := jobs.run(ctx); err != nil || len(jobs) != 0 || len(db.wakes) != 0 ||
+					db.rows[row.ID].WakePolicy != store.SubagentWakePolicySettledOnly {
+					t.Fatalf("wait result = %+v, wakes = %+v, error = %v", db.rows[row.ID], db.wakes, err)
+				}
+				return
+			}
+			s.store = &failWakePolicyOnce{SubagentStore: db}
+			if tc.failStop {
+				r.errorStop = errors.New("child stop unavailable")
+				if err := jobs.run(ctx); err != nil || len(jobs) != 1 || len(db.wakes) != 0 {
+					t.Fatalf("after failed stop, jobs = %d, wakes = %+v, error = %v", len(jobs), db.wakes, err)
+				}
+				r.errorStop = nil
+			}
+			err := jobs.run(ctx)
+			got := db.rows[row.ID]
+			if err != nil || len(jobs) != 1 || got.Status != store.SubagentStatusFailed ||
+				got.Delivery != store.SubagentDeliveryNone || len(db.wakes) != 0 {
+				t.Fatalf("failed policy upgrade = %+v, jobs = %d, error = %v", got, len(jobs), err)
+			}
+			err = jobs.run(ctx)
+			got = db.rows[row.ID]
+			if err != nil || len(jobs) != 0 || db.finalizeCalls != 1 || len(r.resumeAttempts) != 0 ||
+				got.WakePolicy != store.SubagentWakePolicyAlways || got.Delivery != store.SubagentDeliveryClaimed ||
+				len(db.wakes) != 1 || len(r.queues) != 1 {
+				t.Fatalf("recovered failure = %+v, wakes = %v, error = %v", got, r.queues, err)
+			}
+		})
+	}
 	for _, tc := range []struct {
 		name                 string
 		claimed, failPending bool
@@ -7007,7 +7072,7 @@ func TestRecoverWakesParentAfterCallerCancellation(t *testing.T) {
 			defer cancel()
 			r.publishParent = func(context.Context, string) { cancel() }
 
-			if err := s.failRecovered(ctx, &row, ""); err != nil {
+			if err := s.failRecovered(ctx, &row, "", nil); err != nil {
 				t.Fatalf("failRecovered() error = %v", err)
 			}
 			settled := db.rows[row.ID]

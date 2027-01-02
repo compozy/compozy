@@ -56,9 +56,9 @@ WITH RECURSIVE budget_ancestry(id, instance_id, parent_session_id, lineage_kind,
 )
 SELECT queued.goal_input_batch_max_rowid, queued.id, queued.session_id, queued.prompt_admission_id, queued.message_id, queued.idempotency_key, queued.turn_id, queued.target_turn_id, queued.event_id, queued.status, queued.mode, queued.delivery, queued.superseded_by, queued.steer_delivery, queued.text, queued.synthetic_prompt_json, queued.skill_invocations_json, queued.attachments_json, queued.origin_json, queued.runtime_provider, queued.runtime_model, queued.runtime_reasoning_effort, queued.runtime_speed, queued.runtime_acp_options_json, queued.session_generation, queued.execution_id, queued.run_generation, queued.attempt_count, queued.enqueued_at, queued.dispatch_started_at, queued.sent_at, queued.failed_at, queued.failure_summary, queued.canceled_at, queued.updated_at, queued.loop_run_id, queued.owner_kind, queued.owner_epoch, queued.binding_epoch, queued.prompt_id, queued.prompt_kind, queued.operation_usage_base_tokens, queued.prompt_attempt, queued.dispatchable, queued.activated_at, queued.dispatch_token_hash, queued.fence_kind, queued.fence_disposition, queued.fence_reason_code, queued.fenced_at, queued.terminal_event_start_seq, queued.terminal_event_end_seq, queued.terminal_kind, queued.terminal_stop_reason, queued.terminal_disposition, queued.terminal_reason_code, queued.terminal_tokens_reported, queued.terminal_tokens_used, queued.terminal_at, queued.priority, queued.origin_class, queued.origin_session_id, queued.mentions_json, queued.human_ingress, queued.app_ingress, queued.unattended_counted, queued.browser_annotations_json, queued.origin_sender_key, queued.quota_wait_json, queued.quota_restored_turn_id FROM session_input_queue AS queued
 WHERE queued.session_id = ?1
-  AND ((queued.owner_kind IS NOT 'synthetic' AND queued.quota_wait_json IS NULL) OR queued.id NOT IN (
+  AND queued.id NOT IN (
     SELECT value FROM json_each(CAST(?2 AS TEXT))
-  ))
+  )
   AND (queued.origin_class = 'human' OR NOT EXISTS (
     SELECT 1 FROM sessions AS target
     JOIN sessions AS root ON root.id = COALESCE(NULLIF(target.root_session_id, ''), target.id)
@@ -102,16 +102,16 @@ LIMIT 1
 `
 
 type GetNextDispatchableSessionInputParams struct {
-	SessionID       string `json:"session_id"`
-	DeferredWakeIds string `json:"deferred_wake_ids"`
-	QueuedStatus    string `json:"queued_status"`
-	Month           string `json:"month"`
+	SessionID        string `json:"session_id"`
+	DeferredInputIds string `json:"deferred_input_ids"`
+	QueuedStatus     string `json:"queued_status"`
+	Month            string `json:"month"`
 }
 
 func (q *Queries) GetNextDispatchableSessionInput(ctx context.Context, arg GetNextDispatchableSessionInputParams) (SessionInputQueue, error) {
 	row := q.db.QueryRowContext(ctx, getNextDispatchableSessionInput,
 		arg.SessionID,
-		arg.DeferredWakeIds,
+		arg.DeferredInputIds,
 		arg.QueuedStatus,
 		arg.Month,
 	)
@@ -426,9 +426,9 @@ WITH RECURSIVE budget_ancestry(id, instance_id, parent_session_id, lineage_kind,
 )
 SELECT queued.goal_input_batch_max_rowid, queued.id, queued.session_id, queued.prompt_admission_id, queued.message_id, queued.idempotency_key, queued.turn_id, queued.target_turn_id, queued.event_id, queued.status, queued.mode, queued.delivery, queued.superseded_by, queued.steer_delivery, queued.text, queued.synthetic_prompt_json, queued.skill_invocations_json, queued.attachments_json, queued.origin_json, queued.runtime_provider, queued.runtime_model, queued.runtime_reasoning_effort, queued.runtime_speed, queued.runtime_acp_options_json, queued.session_generation, queued.execution_id, queued.run_generation, queued.attempt_count, queued.enqueued_at, queued.dispatch_started_at, queued.sent_at, queued.failed_at, queued.failure_summary, queued.canceled_at, queued.updated_at, queued.loop_run_id, queued.owner_kind, queued.owner_epoch, queued.binding_epoch, queued.prompt_id, queued.prompt_kind, queued.operation_usage_base_tokens, queued.prompt_attempt, queued.dispatchable, queued.activated_at, queued.dispatch_token_hash, queued.fence_kind, queued.fence_disposition, queued.fence_reason_code, queued.fenced_at, queued.terminal_event_start_seq, queued.terminal_event_end_seq, queued.terminal_kind, queued.terminal_stop_reason, queued.terminal_disposition, queued.terminal_reason_code, queued.terminal_tokens_reported, queued.terminal_tokens_used, queued.terminal_at, queued.priority, queued.origin_class, queued.origin_session_id, queued.mentions_json, queued.human_ingress, queued.app_ingress, queued.unattended_counted, queued.browser_annotations_json, queued.origin_sender_key, queued.quota_wait_json, queued.quota_restored_turn_id FROM session_input_queue AS queued
 WHERE queued.session_id = ?1
-  AND ((queued.owner_kind IS NOT 'synthetic' AND queued.quota_wait_json IS NULL) OR queued.id NOT IN (
+  AND queued.id NOT IN (
     SELECT value FROM json_each(CAST(?2 AS TEXT))
-  ))
+  )
   AND (queued.origin_class = 'human' OR NOT EXISTS (
     SELECT 1 FROM sessions AS target
     JOIN sessions AS root ON root.id = COALESCE(NULLIF(target.root_session_id, ''), target.id)
@@ -461,16 +461,16 @@ LIMIT 1
 `
 
 type PeekNextSessionInputParams struct {
-	SessionID       string `json:"session_id"`
-	DeferredWakeIds string `json:"deferred_wake_ids"`
-	QueuedStatus    string `json:"queued_status"`
-	Month           string `json:"month"`
+	SessionID        string `json:"session_id"`
+	DeferredInputIds string `json:"deferred_input_ids"`
+	QueuedStatus     string `json:"queued_status"`
+	Month            string `json:"month"`
 }
 
 func (q *Queries) PeekNextSessionInput(ctx context.Context, arg PeekNextSessionInputParams) (SessionInputQueue, error) {
 	row := q.db.QueryRowContext(ctx, peekNextSessionInput,
 		arg.SessionID,
-		arg.DeferredWakeIds,
+		arg.DeferredInputIds,
 		arg.QueuedStatus,
 		arg.Month,
 	)

@@ -35,17 +35,14 @@ func (m *Manager) selectUnblockedInput(
 ) (deferred []string, ready, retry bool) {
 	_, limited := m.sessionProviderLimit(session)
 	for {
-		// The cancellation retry restarts selection after the refused queue head is gone.
-		if _, refused := m.refusedRestartInputs.Load(selected.ID); refused {
-			return deferred, false, false
-		}
+		_, refused := m.refusedRestartInputs.Load(selected.ID)
 		_, waiting := m.deferredActInputs.Load(selected.ID)
 		dropped, dropFailed := m.dropEndedQuotaReplay(ctx, session, selected)
 		if dropFailed {
 			// The followers of that message are also in the queue, so no later entry starts before the retry.
 			return deferred, false, true
 		}
-		if !waiting && !dropped {
+		if !refused && !waiting && !dropped {
 			gateDecision := m.evaluateQuotaGateForEntry(session, selected)
 			blocked := gateDecision != quotaGateRun ||
 				(limited && waitsForProviderReset(selected)) ||
@@ -65,7 +62,7 @@ func (m *Manager) selectUnblockedInput(
 		deferred = append(deferred, selected.ID)
 		next, found, err := m.inputQueue.PeekNext(ctx, session.ID, deferred...)
 		if err != nil {
-			m.sessionLogger(session).Warn("session: peek past deferred wake failed", "error", err)
+			m.sessionLogger(session).Warn("session: peek past deferred input failed", "error", err)
 			return deferred, false, true
 		}
 		if !found {

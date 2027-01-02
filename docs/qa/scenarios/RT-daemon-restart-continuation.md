@@ -103,8 +103,9 @@ overlaps: RT-daemon-drain-admission; RT-subagent-restart
     Check one `session.restart_skipped` with the last cause and one session warning. Send a message to continue.
     Block the final refusal write. Send a prompt after the capture timeout. Verify that the prompt stays queued.
     Restore storage. Expect one refusal, one warning and no extra automatic start.
-    Block the queue cancellation write. Resume the session and send a new manual prompt. Verify that only the new prompt runs.
-    Restore queue writes. Check that the held prompt is canceled. Repeat with immediate cancellation and compare the provider calls.
+    Block the queue cancellation write. Resume the session and send a new manual prompt. Queue another prompt during that turn.
+    Verify that both new prompts run in order while the refused prompt stays queued.
+    Restore queue writes. Check that the refused prompt is canceled. Repeat with immediate cancellation and compare the provider calls.
     Block the failed-start event write. Verify that recovery saves the event before another provider start.
     Set the limit to five. Block workspace resolution for three attempts. Restore access and verify one continuation.
     Repeat with a limit of two. Verify one refusal after the second failure.

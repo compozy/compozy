@@ -25,9 +25,9 @@ func (g *SessionRepo) ClaimNextSessionInput(
 // ClaimSelectedSessionInput leases a row only if the queue head still matches the prior selection.
 func (g *SessionRepo) ClaimSelectedSessionInput(
 	ctx context.Context, sessionID, expectedID string, now time.Time,
-	deferredWakeIDs ...string,
+	deferredInputIDs ...string,
 ) (store.SessionInputQueueEntry, bool, error) {
-	deferred, err := deferredWakeIDsJSON(deferredWakeIDs)
+	deferred, err := deferredInputIDsJSON(deferredInputIDs)
 	if err != nil {
 		return store.SessionInputQueueEntry{}, false, err
 	}
@@ -56,9 +56,9 @@ func (g *SessionRepo) claimNextSessionInput(
 		row, scanErr := queries.GetNextDispatchableSessionInput(
 			ctx,
 			sqlcgen.GetNextDispatchableSessionInputParams{
-				Month:           agentinstance.BudgetMonth(now),
-				DeferredWakeIds: deferred,
-				SessionID:       target, QueuedStatus: store.SessionInputQueueStatusQueued,
+				Month:            agentinstance.BudgetMonth(now),
+				DeferredInputIds: deferred,
+				SessionID:        target, QueuedStatus: store.SessionInputQueueStatusQueued,
 			},
 		)
 		if errors.Is(scanErr, sql.ErrNoRows) {

@@ -26,6 +26,8 @@ Repeat with an unreadable child snapshot at boot. Restore access and verify that
 Start worktree delivery before the last child retry. Verify that the child resumes after delivery ends.
 Interrupt the first admission read after delivery. Restore access. Verify that the child receives its task once.
 Make the workspace unavailable when the child result is ready. Restore access and verify one completed result.
+After a failed admission commits, interrupt child stop and the wake policy update. Restore access.
+Verify one parent wake. Repeat with a result already returned to the waiting caller. Expect no wake.
 After the result commits, block both parent delivery and the pending write. Restore access.
 Repeat after the wake claim commits. Block the wake read and claim release, with and without a failed pending write.
 Restore access. Verify one parent wake with the original ID, one result and no additional child start.

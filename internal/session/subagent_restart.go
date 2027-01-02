@@ -9,9 +9,10 @@ import (
 
 // The pool retries unfinished admission and settlement independently of provider starts.
 type childRestart struct {
-	id               string
-	admissionPending bool
-	settling         store.StopReason
+	id                string
+	admissionPending  bool
+	failedAdmissionID string
+	settling          store.StopReason
 }
 
 func (s *subagentService) scheduleChildRestart(
@@ -64,12 +65,7 @@ func (s *subagentService) restartChild(ctx context.Context, recovery *childResta
 		return errors.Join(errRestartDeferred, err)
 	}
 	if store.IsSubagentStatusTerminal(row.Status) {
-		if recovery.settling != "" {
-			if err := s.finishRestartDelivery(ctx, &row); err != nil {
-				return errors.Join(errRestartDeferred, err)
-			}
-		}
-		return nil
+		return s.retryRestartDelivery(ctx, &row, recovery)
 	}
 	snap, err := s.runtime.Snapshot(ctx, child)
 	if errors.Is(err, ErrSessionNotFound) {
@@ -88,7 +84,7 @@ func (s *subagentService) restartChild(ctx context.Context, recovery *childResta
 		if !recovery.admissionPending || (snap.Active && row.PendingTask == nil) {
 			return nil
 		}
-		if err := s.recoverChildAdmission(ctx, &row); err != nil {
+		if err := s.recoverChildAdmission(ctx, &row, recovery); err != nil {
 			return errors.Join(errRestartDeferred, err)
 		}
 		return nil
@@ -97,9 +93,26 @@ func (s *subagentService) restartChild(ctx context.Context, recovery *childResta
 	return s.resumeStoppedChild(ctx, &row, snap, recovery, attempt)
 }
 
+// A terminal wait result may already have reached its caller. Only the job
+// that committed a failed admission owns the unconditional parent wake.
+func (s *subagentService) retryRestartDelivery(
+	ctx context.Context, row *store.SessionSubagent, recovery *childRestart,
+) error {
+	failedAdmission := recovery.failedAdmissionID == row.ID
+	if !failedAdmission && recovery.settling == "" {
+		return nil
+	}
+	if err := s.finishRestartDelivery(ctx, row, failedAdmission); err != nil {
+		return errors.Join(errRestartDeferred, err)
+	}
+	return nil
+}
+
 // A terminal write can succeed before both routing and parking the result fail.
 // Recheck ownership under the parent lock before repairing an incomplete claim.
-func (s *subagentService) finishRestartDelivery(ctx context.Context, row *store.SessionSubagent) error {
+func (s *subagentService) finishRestartDelivery(
+	ctx context.Context, row *store.SessionSubagent, failedAdmission bool,
+) error {
 	unlock := s.lock(row.ParentSessionID)
 	defer unlock()
 	current, err := s.store.GetSubagent(ctx, row.WorkspaceID, row.ID)
@@ -112,6 +125,11 @@ func (s *subagentService) finishRestartDelivery(ctx context.Context, row *store.
 	if !store.IsSubagentStatusTerminal(current.Status) || current.ChildSessionID == nil ||
 		*current.ChildSessionID != *row.ChildSessionID || s.deletingDelivery(current.ID) {
 		return nil
+	}
+	if failedAdmission && !store.IsSubagentDeliveryFinal(current.Delivery) {
+		if err := s.ensureRecoveryWake(ctx, &current); err != nil {
+			return err
+		}
 	}
 	switch current.Delivery {
 	case store.SubagentDeliveryNone:

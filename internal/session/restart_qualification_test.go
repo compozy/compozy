@@ -825,15 +825,25 @@ func TestRestartContinuationRetry(t *testing.T) {
 			if _, err := m.Resume(ctx, target.ID); err != nil {
 				t.Fatal(err)
 			}
-			result, err := m.SendPrompt(
-				ctx,
-				target.ID,
-				SendPromptOpts{Message: "new manual work", Caller: PromptCaller{Kind: "human"}},
-			)
+			h.driver.mu.Lock()
+			release := holdMentionActiveTurn(t, h)
+			h.driver.mu.Unlock()
+			caller := PromptCaller{Kind: "human"}
+			result, err := m.SendPrompt(ctx, target.ID, SendPromptOpts{Message: "active", Caller: caller})
 			if err != nil || result.Events == nil {
 				t.Fatalf("new prompt status = %q, error = %v", result.Status, err)
 			}
+			queued, err := m.SendPrompt(ctx, target.ID, SendPromptOpts{
+				Message: "new manual work", Mode: BusyInputModeQueue, Caller: caller,
+			})
+			if err != nil || queued.Status != store.SessionPromptResultStatusQueued {
+				t.Fatalf("queued prompt = %+v, error = %v", queued, err)
+			}
+			release()
 			collectEvents(t, result.Events)
+			waitForCondition(t, "queued prompt before cancellation retry", func() bool {
+				return len(managerPromptCalls(h)) >= 3
+			})
 			if tc.blockCancel {
 				entry, err := m.inputQueue.Get(ctx, target.ID, manual.QueueEntryID)
 				if err != nil || entry.Status != store.SessionInputQueueStatusQueued {
@@ -858,7 +868,8 @@ func TestRestartContinuationRetry(t *testing.T) {
 				t.Fatalf("held prompt = %q, error = %v", entry.Status, err)
 			}
 			calls := managerPromptCalls(h)
-			if len(calls) != 2 || !strings.Contains(calls[1].Message, "new manual work") {
+			if len(calls) != 3 || !promptRequestEndsWith(calls[1].Message, "active") ||
+				!promptRequestEndsWith(calls[2].Message, "new manual work") {
 				t.Fatalf("provider calls after refusal = %+v", calls)
 			}
 		})
