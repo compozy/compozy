@@ -135,6 +135,23 @@ func prepareSessionMove(f *fixture, db *remotetest.Database) scenarioManifest {
 	startDaemon(f, host, cloudURL, moveLoopbackEnv+"=1")
 	signIn(f, host)
 	grantMovePro(f, db)
+	// The host signed in before the account received Pro. Admission reads its cached plan.
+	client := httpClientFor(host)
+	defer client.CloseIdleConnections()
+	var account contract.AccountStatusResponse
+	if err := requestJSON(
+		f.Context(),
+		client,
+		http.MethodGet,
+		contract.AccountPath+"?refresh=true",
+		nil,
+		&account,
+	); err != nil {
+		f.Fatal(err)
+	}
+	if account.Plan != "pro" {
+		f.Fatal("The target account needs Pro for the agent move.")
+	}
 	hostLink := cliJSON[contract.RemoteLinkResponse](f, host, cloudURL, "remote", "link")
 	awaitDirectLease(f, host)
 
