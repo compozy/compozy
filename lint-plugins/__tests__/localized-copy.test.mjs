@@ -453,7 +453,10 @@ describe("Message callers", () => {
       { path: "extensions/swarm/messages/swarm/en.json", current: labels(["swarm_title"]) },
       {
         path: "packages/i18n/messages/mobile_notifications/en.json",
-        current: labels(["mobile_notifications_channel_notice", "mobile_notifications_alert_notice"]),
+        current: labels([
+          "mobile_notifications_channel_notice",
+          "mobile_notifications_alert_notice",
+        ]),
       },
       stable(
         "mobile/modules/compozy-bridge/android/src/main/java/com/compozy/bridge/AlertText.kt",
