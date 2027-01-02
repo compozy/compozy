@@ -19,14 +19,15 @@ const nativeAppIDKey = "app_id"
 func RegisterNativeAppRoutes(api gin.IRouter, h *BaseHandlers, localSocket bool) {
 	group := api.Group("/native-apps")
 	group.GET("/status", h.nativeAppOperation(nativeapps.OpStatus))
-	group.GET("/"+nativeapps.GrantsPath, h.nativeAppOperation(nativeapps.OpList))
+	grants := group.Group("/grants")
+	grants.GET("", h.nativeAppOperation(nativeapps.OpList))
 	group.GET("/windows", h.nativeAppOperation(nativeapps.OpWindows))
-	group.PUT("/"+nativeapps.GrantsPath, h.nativeAppOperation(nativeapps.OpAllow))
-	group.DELETE("/"+nativeapps.GrantsPath, h.nativeAppOperation(nativeapps.OpRevoke))
+	grants.PUT("", h.nativeAppOperation(nativeapps.OpAllow))
+	grants.DELETE("", h.nativeAppOperation(nativeapps.OpRevoke))
 	group.POST("/stop", h.nativeAppOperation(nativeapps.OpStop))
-	for _, op := range []string{nativeapps.OpOpen, nativeapps.OpSnapshot, nativeapps.OpAct} {
-		group.POST("/"+op, h.nativeAppOperation(op))
-	}
+	group.POST("/open", h.nativeAppOperation(nativeapps.OpOpen))
+	group.POST("/snapshot", h.nativeAppOperation(nativeapps.OpSnapshot))
+	group.POST("/act", h.nativeAppOperation(nativeapps.OpAct))
 	if localSocket {
 		group.POST("/desktop-relay/ticket", h.nativeAppTicket)
 		group.GET("/desktop-relay", h.nativeAppRelay)
