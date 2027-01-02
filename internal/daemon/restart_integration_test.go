@@ -1077,8 +1077,12 @@ func TestRestartSessionDaemonProcess(t *testing.T) {
 		if _, err := d.RequestRestart(t.Context()); err != nil {
 			t.Fatal(err)
 		}
+		// The signal stub cannot trigger Run. Shut down before the test context cancels the open question.
+		if err := d.Shutdown(t.Context()); err != nil {
+			t.Fatal(err)
+		}
 	case "stop", cancelBeforeStop:
-		release, err := HoldStopIntent(d.homePaths.DaemonInfo, d.info)
+		release, err := HoldStopIntent(t.Context(), d.homePaths.DaemonInfo, d.info)
 		if err != nil {
 			t.Fatal(err)
 		}

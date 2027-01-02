@@ -1,6 +1,7 @@
 package session
 
 import (
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -158,6 +159,68 @@ func TestRestartContinuationRetainedFailure(t *testing.T) {
 // Owner: session manager; restart capture and qualification. The ACP boundary is fake; checkpoints and
 // admissions use SQLite.
 func TestRestartContinuationBoundaryDelivery(t *testing.T) {
+	for _, tc := range []struct {
+		name, reason, state, checkpointReason string
+		stopped                               bool
+	}{
+		{name: "Should repair a delegated turn without dispatch", state: store.InterruptionHeld},
+		{name: "Should report a child after a crash loop", state: store.InterruptionNeedsYou, reason: restartCrashLoopReason},
+		{name: "Should report an operator pause after capture", state: store.InterruptionNeedsYou, reason: store.RestartOperatorStop},
+		{name: "Should ignore a session stopped by a person", stopped: true},
+		{name: "Should ignore a checkpoint marked as a user stop", checkpointReason: restartUserStopReason},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			h := newDeriveHarness(t)
+			child := interruptedChildBeforeProjection(t, h, tc.checkpointReason, tc.stopped)
+			if row, err := h.db.SessionInterruption(ctx, child.ID, ""); err != nil || row != nil {
+				t.Fatalf("interruption before boot = %+v, %v", row, err)
+			}
+			h.restartManager(t)
+			const restart = "rst-child"
+			var cutoff time.Time
+			if tc.reason == store.RestartOperatorStop {
+				cutoff = h.manager.now()
+			}
+			h.manager.SetRestartPolicy(h.manager.now(), cutoff, tc.reason == restartCrashLoopReason)
+			h.manager.SetRestartLedger(restart, time.Time{})
+			if err := h.db.OpenRestart(ctx, store.DaemonRestart{ID: restart, Kind: "crash"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.db.AttachRestartInterruptions(ctx, restart, tc.reason); err != nil {
+				t.Fatal(err)
+			}
+			for range 2 {
+				if err := h.manager.captureStoppedSession(ctx, child.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, held := h.manager.restartInputsHeld.Load(child.ID); held {
+				t.Fatal("ordinary recovery reserved the child input")
+			}
+			row, err := h.db.SessionInterruption(ctx, child.ID, "")
+			if tc.state == "" {
+				if err != nil || row != nil {
+					t.Fatalf("stopped session interruption = %+v, %v", row, err)
+				}
+				return
+			}
+			if err != nil || row == nil || row.ID != interruptionID(child.ID, "turn-child-before-crash") ||
+				row.State != tc.state || row.Reason != tc.reason || row.RestartID != restart {
+				t.Fatalf("child interruption = %+v, %v", row, err)
+			}
+			counts, err := h.db.RestartCounts(ctx, restart)
+			if err != nil || counts.Pending+counts.NeedsYou != 1 || (counts.NeedsYou == 1) != (tc.reason != "") {
+				t.Fatalf("child report = %+v, %v", counts, err)
+			}
+			if err := h.manager.ResumeInterruptedSessions(ctx, CheckpointResumeFilter{}); err != nil {
+				t.Fatal(err)
+			}
+			if _, live := h.manager.Get(child.ID); live || len(managerPromptCalls(h.harness)) != 0 {
+				t.Fatal("ordinary recovery resumed the child")
+			}
+		})
+	}
 	// A missing checkpoint must not turn a shutdown cancellation into a completed turn.
 	for _, tc := range []struct {
 		name, reason            string
@@ -972,4 +1035,50 @@ func raceRestartAnswers(t *testing.T, manager *Manager, scope toolspkg.Scope) st
 		t.Fatalf("concurrent answers = %+v, %+v", a, b)
 	}
 	return "You asked: Which currency?\nThe operator answered: " + a.ResolvedAnswer
+}
+
+// Persist only the event, as if the process exited before the catalog transaction.
+func interruptedChildBeforeProjection(t *testing.T, h *deriveHarness, reason string, stopped bool) *Session {
+	t.Helper()
+	ctx := t.Context()
+	parent := createSession(t, h.harness)
+	child, err := h.manager.Create(ctx, &CreateOpts{
+		AgentName: "coder", Name: "Child", Workspace: h.workspaceID, Type: SessionTypeSpawned,
+		Lineage: &store.SessionLineage{
+			Kind: store.LineageKindSpawn, SpawnRole: store.SubagentSpawnRole, SpawnDepth: 1,
+			ParentSessionID: parent.ID, RootSessionID: parent.ID,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const turn = "turn-child-before-crash"
+	if err := h.manager.recordRestartBoundary(child, promptRequest{turnID: turn}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.manager.recordEvent(ctx, child, acp.AgentEvent{
+		Type: acp.EventTypeUserMessage, TurnID: turn, Text: "unfinished work", Timestamp: h.manager.now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	checkpoint := *child.Meta().RestartBoundary
+	checkpoint.Reason, checkpoint.InterruptedAt = reason, h.manager.now()
+	raw, err := json.Marshal(checkpoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.manager.recordEvent(ctx, child, acp.AgentEvent{
+		Type: restartInterruptedEvent, TurnID: turn, Raw: raw, Timestamp: checkpoint.InterruptedAt,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if stopped {
+		err = h.manager.Stop(ctx, child.ID)
+	} else {
+		err = h.manager.StopWithCause(WithDaemonStopActor(ctx), child.ID, CauseShutdown, daemonRestartStopDetail)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return child
 }
