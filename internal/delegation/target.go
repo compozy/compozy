@@ -71,7 +71,7 @@ type Target struct {
 	retryRestore  sync.Map
 }
 type progress struct {
-	PinRoot                                        string
+	PinRoot, PinRepository                         string
 	PinsReleased                                   bool
 	ComputerName, ProfileID, MessageID, Path       string
 	Slot                                           session.SlotGrant
@@ -313,12 +313,17 @@ func (t *Target) prepare(ctx context.Context, e *entry) (Answer, error) {
 		if err != nil {
 			return Answer{}, err
 		}
+		identity, err := t.Trees.PinRepositoryIdentity(ctx, ws.Root)
+		if err != nil {
+			return Answer{}, errInvalid
+		}
 		if e.progress.PinRoot == "" {
 			e.progress.PinRoot = ws.Root
+			e.progress.PinRepository = identity
 			if err := t.save(ctx, e, e.row.Phase, false); err != nil {
 				return Answer{}, err
 			}
-		} else if e.progress.PinRoot != ws.Root {
+		} else if e.progress.PinRoot != ws.Root || e.progress.PinRepository != identity {
 			return Answer{}, errInvalid
 		}
 		req := &e.admission.Request

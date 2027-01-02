@@ -557,7 +557,7 @@ func TestTargetRetention(t *testing.T) {
 		target.Trees = trees
 		server := httptest.NewServer(http.NotFoundHandler())
 		t.Cleanup(server.Close)
-		git("remote", "add", "origin", server.URL)
+		git("remote", "add", "origin", server.URL+"/org/repo")
 		ctx := t.Context()
 		head := git("rev-parse", "HEAD")
 		call.Admission.Request.Head, call.Admission.Request.Pack.Commit = head, head
@@ -578,6 +578,51 @@ func TestTargetRetention(t *testing.T) {
 			t.Fatal(err)
 		}
 		if refs := git("for-each-ref", "refs/compozy/"); refs != "" {
+			t.Fatal(refs)
+		}
+	})
+	t.Run("Should preserve a replacement repository at the recorded path", func(t *testing.T) {
+		t.Parallel()
+		target, owner, call := testTarget(t)
+		trees, ws, git := pinRepository(t)
+		target.Trees = trees
+		ctx := t.Context()
+		e := preparedEntry(t, target, owner, call)
+		git("remote", "add", "origin", "https://example.org/org/old")
+		identity, err := trees.PinRepositoryIdentity(ctx, ws.root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.progress.PinRoot, e.progress.PinRepository = ws.root, identity
+		if err := target.save(ctx, e, reserved, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(filepath.Join(ws.root, ".git"), filepath.Join(ws.root, "old")); err != nil {
+			t.Fatal(err)
+		}
+		git("init")
+		git("remote", "add", "origin", "https://example.org/org/new")
+		git(
+			"-c",
+			"user.name=Test",
+			"-c",
+			"user.email=test@example.org",
+			"-c",
+			"commit.gpgsign=false",
+			"commit",
+			"--allow-empty",
+			"-m",
+			"new",
+		)
+		head := git("rev-parse", "HEAD")
+		if err := trees.PinSubagentCommit(ctx, ws.root, e.progress.MessageID, head); err != nil {
+			t.Fatal(err)
+		}
+		ws.err = workspace.ErrWorkspaceNotFound
+		if _, err := target.Handle(ctx, owner, cancelOp, call, nil); err != nil {
+			t.Fatal(err)
+		}
+		if refs := git("for-each-ref", "--format=%(objectname)", "refs/compozy/"); refs != head {
 			t.Fatal(refs)
 		}
 	})

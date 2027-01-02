@@ -9,6 +9,7 @@ import (
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/workspace"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 func (t *Target) follow(ctx context.Context, source string, cursors map[string]int64) (Answer, error) {
@@ -176,8 +177,20 @@ func (t *Target) dropPins(ctx context.Context, e *entry) error {
 		}
 		root = ws.Root
 	}
+	if want := e.progress.PinRepository; want != "" {
+		actual, err := t.Trees.PinRepositoryIdentity(ctx, root)
+		switch {
+		case errors.Is(err, os.ErrNotExist),
+			errors.Is(err, worktree.ErrWorkspaceNotGitBacked),
+			err == nil && actual != want:
+			e.progress.PinsReleased = true
+			return nil
+		case err != nil:
+			return errMissing
+		}
+	}
 	if err := dropProjectPins(ctx, t.Trees, root, e.progress.MessageID); err != nil {
-		return err
+		return errMissing
 	}
 	e.progress.PinsReleased = true
 	return nil
