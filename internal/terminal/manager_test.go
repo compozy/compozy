@@ -8060,6 +8060,36 @@ func pendingTerminal(now time.Time) Record {
 
 func TestTerminalAutomaticRestart(t *testing.T) {
 	t.Parallel()
+	t.Run("Should reserve Run again for commands outside automatic recovery [UT-063]", func(t *testing.T) {
+		t.Parallel()
+		now := time.Now()
+		db := &relaunchTestStore{row: pendingTerminal(now)}
+		m, starter, _ := newTestManager(t, DefaultSettings(), WithRecordStore(db))
+		actor := Actor{Kind: ActorKindHuman, ProfileID: db.row.ProfileID}
+		for _, state := range []string{RelaunchPending, RelaunchStarting} {
+			db.row.Relaunch = &RelaunchInfo{State: state}
+			info := db.row.info()
+			if info.Ended.CanRunAgain || info.Ended.NotRunnableReason != "relaunch_active" {
+				t.Fatalf("%s: %+v", state, info.Ended)
+			}
+			_, err := m.Relaunch(t.Context(), db.row.RunRef, actor)
+			failure, ok := errors.AsType[*Error](err)
+			if !ok || failure.Code != ErrorCodeRunAgainUnavailable || failure.Reason != info.Ended.NotRunnableReason {
+				t.Fatalf("manual start during %s: %v", state, err)
+			}
+		}
+		if starter.starts.Load() != 0 {
+			t.Fatal("manual request started a second process")
+		}
+		db.row.Relaunch = &RelaunchInfo{State: RelaunchStopped, Reason: "attempt_limit"}
+		if !db.row.info().Ended.CanRunAgain {
+			t.Fatal("attempt limit prevented a manual start")
+		}
+		db.row.Relaunch = nil
+		if !db.row.info().Ended.CanRunAgain {
+			t.Fatal("a command without a restart decision lost Run again")
+		}
+	})
 	t.Run("Should refuse an unsafe switch and stale or agent requests [UT-060, UT-062]", func(t *testing.T) {
 		t.Parallel()
 		db := &relaunchTestStore{row: pendingTerminal(time.Now())}

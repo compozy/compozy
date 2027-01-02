@@ -2993,6 +2993,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/daemon/restarts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List daemon restarts, newest first */
+    get: operations["listDaemonRestarts"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/daemon/restarts/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read one restart report */
+    get: operations["getDaemonRestart"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/daemon/restarts/{id}/continue": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Continue interrupted turns in the newest report */
+    post: operations["continueDaemonRestart"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/daemon/scheduled-restarts": {
     parameters: {
       query?: never;
@@ -16074,6 +16125,10 @@ export interface components {
       scope?: "workspace" | "global";
       workspace?: string;
     };
+    EarlierInterruptions: {
+      /** Format: int64 */
+      needs_you: number;
+    };
     EditableField: {
       kind: string;
       label: string;
@@ -22926,8 +22981,35 @@ export interface components {
       /** Format: date-time */
       updated_at: string;
     };
+    RestartContinueResponse: {
+      results: components["schemas"]["RestartContinueResult"][];
+    };
+    RestartContinueResult: {
+      interruption_id: string;
+      reason?: string;
+      session_id: string;
+      /** @enum {string} */
+      status: "continuing" | "refused" | "stale";
+    };
+    RestartCounts: {
+      /** Format: int64 */
+      continued: number;
+      /** Format: int64 */
+      ended: number;
+      /** Format: int64 */
+      needs_you: number;
+      /** Format: int64 */
+      pending: number;
+      /** Format: int64 */
+      relaunched: number;
+      /** Format: int64 */
+      reopened: number;
+    };
     RestartHidden: {
       items: number;
+    };
+    RestartHistory: {
+      restarts: components["schemas"]["RestartSummary"][];
     };
     RestartImpact: {
       counts: components["schemas"]["RestartImpactCounts"];
@@ -22964,6 +23046,45 @@ export interface components {
       /** Format: date-time */
       updated_at: string;
     };
+    RestartReport: {
+      cause: string;
+      counts: components["schemas"]["RestartCounts"];
+      earlier: components["schemas"]["EarlierInterruptions"];
+      from_version?: string;
+      hidden: components["schemas"]["RestartHidden"];
+      id: string;
+      items: components["schemas"]["RestartReportItem"][];
+      /** @enum {string} */
+      kind: "planned" | "system" | "crash" | "operator_stop";
+      next_cursor?: string;
+      /** Format: date-time */
+      ready_at: string | null;
+      /** Format: date-time */
+      settled_at: string | null;
+      /** Format: date-time */
+      stopped_at: string | null;
+      to_version?: string;
+    };
+    RestartReportItem: {
+      can_continue: boolean;
+      can_run_again?: boolean | null;
+      id: string;
+      interrupted_at?: string;
+      interruption_id?: string;
+      /** @enum {string} */
+      kind: "turn" | "terminal" | "question" | "permission" | "monitor" | "process";
+      label: string;
+      /** @enum {string} */
+      outcome: "continued" | "relaunched" | "reopened" | "ended" | "needs_you" | "pending";
+      profile_id: string;
+      reason?: string;
+      restart_id: string;
+      run?: number;
+      session_id?: string;
+      session_name?: string;
+      workspace_id?: string;
+      workspace_name?: string;
+    };
     RestartStatus: {
       can_continue: boolean;
       interruption_id?: string;
@@ -22972,6 +23093,22 @@ export interface components {
       restart_id?: string;
       state: string;
       turn_id?: string;
+    };
+    RestartSummary: {
+      cause: string;
+      counts: components["schemas"]["RestartCounts"];
+      from_version?: string;
+      hidden: components["schemas"]["RestartHidden"];
+      id: string;
+      /** @enum {string} */
+      kind: "planned" | "system" | "crash" | "operator_stop";
+      /** Format: date-time */
+      ready_at: string | null;
+      /** Format: date-time */
+      settled_at: string | null;
+      /** Format: date-time */
+      stopped_at: string | null;
+      to_version?: string;
     };
     RestartWait: {
       label: string;
@@ -50918,6 +51055,232 @@ export interface operations {
       };
       /** @description Schedule changed or already open */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Restart service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listDaemonRestarts: {
+    parameters: {
+      query?: {
+        /** @description Limit the selection to one workspace */
+        workspace_id?: string;
+        /** @description Return 1 to 50 entries. The default is 20. */
+        limit?: number;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RestartHistory"];
+        };
+      };
+      /** @description Invalid request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Restart not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Restart service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getDaemonRestart: {
+    parameters: {
+      query?: {
+        /** @description Limit the selection to one workspace */
+        workspace_id?: string;
+        /** @description Return 1 to 50 entries. The default is 20. */
+        limit?: number;
+        /** @description Use next_cursor from the preceding report page */
+        cursor?: string;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Restart ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RestartReport"];
+        };
+      };
+      /** @description Invalid request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Restart not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Restart service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  continueDaemonRestart: {
+    parameters: {
+      query?: {
+        /** @description Limit the selection to one workspace */
+        workspace_id?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Restart ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RestartContinueResponse"];
+        };
+      };
+      /** @description Invalid request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Restart not found */
+      404: {
         headers: {
           [name: string]: unknown;
         };

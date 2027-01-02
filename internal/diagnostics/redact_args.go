@@ -142,13 +142,31 @@ func maskShellSecrets(script string, review bool) string {
 			if !review {
 				return redactedValue
 			}
-			// A shell can run earlier statements before a syntax error. Mask their
-			// complete words and leave the unparsed suffix to the preview's text redactors.
-			break
+			// A shell can run complete statements before a syntax error.
+			end := int(file.End().Offset())
+			return maskShellNode(script, &file, 0, end, true) + reviewShellSuffix(script[end:])
 		}
 		file.Stmts = append(file.Stmts, stmt)
 	}
 	return maskShellNode(script, &file, 0, len(script), review)
+}
+
+// Fish blocks omit Bash keywords such as then and fi. Recover missing grammar
+// tokens only when the parser can still locate every word and substitution.
+func reviewShellSuffix(source string) string {
+	file, err := syntax.NewParser(syntax.RecoverErrors(12)).Parse(strings.NewReader(source), "")
+	if err != nil {
+		return redactedValue
+	}
+	for node := range syntax.Preorder(file) {
+		switch node.(type) {
+		case *syntax.Word, *syntax.Assign, *syntax.CmdSubst, *syntax.ProcSubst:
+			if !node.Pos().IsValid() || !node.End().IsValid() {
+				return redactedValue
+			}
+		}
+	}
+	return maskShellNode(source, file, 0, len(source), true)
 }
 
 func maskShellNode(script string, root syntax.Node, from, to int, review bool) string {

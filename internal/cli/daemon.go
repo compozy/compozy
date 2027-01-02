@@ -51,6 +51,9 @@ func newDaemonCommand(deps commandDeps) *cobra.Command {
 			if err := validateComputerFlag(cmd); err != nil {
 				return err
 			}
+			if cmd.Name() == "restarts" {
+				return nil
+			}
 			return rejectMachineProfileFlag(cmd)
 		},
 	}
@@ -65,7 +68,7 @@ func newDaemonCommand(deps commandDeps) *cobra.Command {
 	cmd.AddCommand(newDaemonUpdateCoordinatorCommand(deps))
 	cmd.AddCommand(newDaemonAppTransitionCommand(deps))
 	cmd.AddCommand(newDaemonAppDiagnosticBundleCommand(deps))
-	cmd.AddCommand(newDaemonStopCommand(deps), newDaemonRestartCommand(deps))
+	cmd.AddCommand(newDaemonStopCommand(deps), newDaemonRestartCommand(deps), newDaemonRestartsCommand(deps))
 	return cmd
 }
 

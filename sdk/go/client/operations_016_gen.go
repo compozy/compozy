@@ -10,6 +10,34 @@ import (
 	"strings"
 )
 
+// GetAgentMemory Inspect agent memory (experimental) Experimental: pin the exact SDK version.
+func (c *Client) GetAgentMemory(ctx context.Context, params GetAgentMemoryParams) (*AgentMemoryDocument, error) {
+	path := "/api/agents/{name}/memory"
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	query := url.Values{}
+	if params.Workspace != nil {
+		query.Set("workspace", *params.Workspace)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentMemoryDocument
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetAgentMemoryArchiveParams carries the path, query, and header parameters.
+type GetAgentMemoryArchiveParams struct {
+	Name      string  `url:"name"`
+	Workspace *string `url:"workspace"`
+	Profile   *string `url:"profile"`
+}
+
 // GetAgentMemoryArchive Read archived agent memory (experimental) Experimental: pin the exact SDK version.
 func (c *Client) GetAgentMemoryArchive(ctx context.Context, params GetAgentMemoryArchiveParams) (*AgentMemoryDocument, error) {
 	path := "/api/agents/{name}/memory/archive"
@@ -410,39 +438,4 @@ func (c *Client) GetComputer(ctx context.Context, params GetComputerParams) (*Co
 // GetComputerMoveParams carries the path, query, and header parameters.
 type GetComputerMoveParams struct {
 	MoveID string `url:"move_id"`
-}
-
-// GetComputerMove Read a computer move without driving it
-func (c *Client) GetComputerMove(ctx context.Context, params GetComputerMoveParams) (*ComputerMoveStatusResponse, error) {
-	path := "/api/session-moves/{move_id}"
-	path = strings.ReplaceAll(path, "{move_id}", url.PathEscape(params.MoveID))
-	var out ComputerMoveStatusResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetComputerSetupParams carries the path, query, and header parameters.
-type GetComputerSetupParams struct {
-	SetupID string `url:"setup_id"`
-	WaitMs  *int   `url:"wait_ms"`
-}
-
-// GetComputerSetup Read or wait for SSH setup progress
-func (c *Client) GetComputerSetup(ctx context.Context, params GetComputerSetupParams) (*ComputerSetupStatus, error) {
-	path := "/api/computers/setups/{setup_id}"
-	path = strings.ReplaceAll(path, "{setup_id}", url.PathEscape(params.SetupID))
-	query := url.Values{}
-	if params.WaitMs != nil {
-		query.Set("wait_ms", strconv.Itoa(*params.WaitMs))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out ComputerSetupStatus
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

@@ -65,6 +65,7 @@ type nativeProfileReader interface {
 }
 
 type daemonNativeToolsDeps struct {
+	RestartReports   core.RestartReports
 	RestartImpact    func(context.Context, toolspkg.Scope) (contract.RestartImpact, error)
 	actionAuthors    *actionAuthors
 	SchemaMaxBytes   func() int

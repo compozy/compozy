@@ -837,6 +837,78 @@ func TestUserEventSummarySelection(t *testing.T) {
 // Invariant: core contention cannot stall telemetry; committed lifecycle events
 // survive failed delivery and replay once. Owner: global observation store.
 func TestGlobalDBTelemetryDelivery(t *testing.T) {
+	t.Run("Should close the core database while telemetry waits for its only connection", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		ctx := testutil.Context(t)
+		if err := db.SetAppMetadata(ctx, "close.receipt", "saved"); err != nil {
+			t.Fatal(err)
+		}
+		telemetry := db.telemetry.DB()
+		held, err := telemetry.Conn(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = held.Close() })
+		waits := telemetry.Stats().WaitCount
+		done := make(chan error, 1)
+		go func() { done <- db.Close(ctx) }()
+		testutil.Eventually(t, "core close during the telemetry checkpoint", 5*time.Second, func() bool {
+			return telemetry.Stats().WaitCount > waits && db.DB().Stats().OpenConnections == 0
+		})
+		select {
+		case err := <-done:
+			t.Fatalf("Close returned before telemetry finished: %v", err)
+		default:
+		}
+		if err := held.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := testutil.Receive(t, "telemetry close", 5*time.Second, done); err != nil {
+			t.Fatal(err)
+		}
+		reopened := openGlobalDBForTest(t, db.Path())
+		value, found, err := reopened.GetAppMetadata(ctx, "close.receipt")
+		if err != nil || !found || value != "saved" {
+			t.Fatalf("receipt after reopen = %q, found = %t, error = %v", value, found, err)
+		}
+	})
+
+	t.Run("Should report both checkpoint failures when cancellation interrupts both waits", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		core, telemetry := db.DB(), db.telemetry.DB()
+		core.SetMaxOpenConns(1)
+		for _, pool := range []*sql.DB{core, telemetry} {
+			conn, err := pool.Conn(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := conn.Close(); err != nil {
+					t.Error(err)
+				}
+				testutil.Eventually(t, "release of the canceled database", 5*time.Second, func() bool {
+					return pool.Stats().OpenConnections == 0
+				})
+			})
+		}
+		coreWaits, telemetryWaits := core.Stats().WaitCount, telemetry.Stats().WaitCount
+		done := make(chan error, 1)
+		go func() { done <- db.Close(ctx) }()
+		testutil.Eventually(t, "both checkpoint requests", 5*time.Second, func() bool {
+			return core.Stats().WaitCount > coreWaits && telemetry.Stats().WaitCount > telemetryWaits
+		})
+		cancel()
+		err := testutil.Receive(t, "canceled database close", 5*time.Second, done)
+		if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "core database") ||
+			!strings.Contains(err.Error(), "telemetry database") {
+			t.Fatalf("Close lost a checkpoint error: %v", err)
+		}
+	})
+
 	t.Run("Should purge the entire deleted side chain even when the owner needs a retry", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

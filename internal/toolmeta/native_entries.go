@@ -2,6 +2,7 @@ package toolmeta
 
 var nativeEntries = map[string]Entry{
 	"compozy__daemon_restart_impact":             nativeEntry("Reading", " ", false, "🖥️", "auto"),
+	"compozy__daemon_restarts":                   nativeEntry("Reading", " ", false, "🖥️", "auto"),
 	"compozy__account_device_list":               nativeEntry("Reading", " ", false, "🖥️", "auto"),
 	"compozy__account_device_rename":             nativeEntry("Renaming", " ", false, "🖥️", "auto"),
 	"compozy__account_status":                    nativeEntry("Reading", " ", false, "🖥️", "auto"),

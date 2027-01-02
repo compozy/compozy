@@ -9,6 +9,41 @@ import (
 	"strings"
 )
 
+// GetComputerMove Read a computer move without driving it
+func (c *Client) GetComputerMove(ctx context.Context, params GetComputerMoveParams) (*ComputerMoveStatusResponse, error) {
+	path := "/api/session-moves/{move_id}"
+	path = strings.ReplaceAll(path, "{move_id}", url.PathEscape(params.MoveID))
+	var out ComputerMoveStatusResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetComputerSetupParams carries the path, query, and header parameters.
+type GetComputerSetupParams struct {
+	SetupID string `url:"setup_id"`
+	WaitMs  *int   `url:"wait_ms"`
+}
+
+// GetComputerSetup Read or wait for SSH setup progress
+func (c *Client) GetComputerSetup(ctx context.Context, params GetComputerSetupParams) (*ComputerSetupStatus, error) {
+	path := "/api/computers/setups/{setup_id}"
+	path = strings.ReplaceAll(path, "{setup_id}", url.PathEscape(params.SetupID))
+	query := url.Values{}
+	if params.WaitMs != nil {
+		query.Set("wait_ms", strconv.Itoa(*params.WaitMs))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ComputerSetupStatus
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetCredentialRequestParams carries the path, query, and header parameters.
 type GetCredentialRequestParams struct {
 	ID string `url:"id"`
@@ -51,6 +86,46 @@ func (c *Client) GetCredentialSource(ctx context.Context, params GetCredentialSo
 		path += "?" + query.Encode()
 	}
 	var out CredentialSourceResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetDaemonRestartParams carries the path, query, and header parameters.
+type GetDaemonRestartParams struct {
+	ID          string  `url:"id"`
+	WorkspaceID *string `url:"workspace_id"`
+	Limit       *int    `url:"limit"`
+	Cursor      *string `url:"cursor"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
+// GetDaemonRestart Read one restart report
+func (c *Client) GetDaemonRestart(ctx context.Context, params GetDaemonRestartParams) (*RestartReport, error) {
+	path := "/api/daemon/restarts/{id}"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.WorkspaceID != nil {
+		query.Set("workspace_id", *params.WorkspaceID)
+	}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.Cursor != nil {
+		query.Set("cursor", *params.Cursor)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out RestartReport
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
@@ -358,84 +433,4 @@ type GetGlobalSessionStatusParams struct {
 	SessionID   string  `url:"session_id"`
 	Profile     *string `url:"profile"`
 	AllProfiles *bool   `url:"all_profiles"`
-}
-
-// GetGlobalSessionStatus Read compact session status and wake eligibility for a Global session
-func (c *Client) GetGlobalSessionStatus(ctx context.Context, params GetGlobalSessionStatusParams) (*SessionStatusResponse, error) {
-	path := "/api/sessions/{session_id}/status"
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionStatusResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetGlobalSessionTraceParams carries the path, query, and header parameters.
-type GetGlobalSessionTraceParams struct {
-	SessionID   string  `url:"session_id"`
-	Limit       *int    `url:"limit"`
-	Before      *string `url:"before"`
-	After       *string `url:"after"`
-	Since       *string `url:"since"`
-	Until       *string `url:"until"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
-}
-
-// GetGlobalSessionTrace Read the turns and tool calls of a session without their input and output for a Global session
-func (c *Client) GetGlobalSessionTrace(ctx context.Context, params GetGlobalSessionTraceParams) (*TracePage, error) {
-	path := "/api/sessions/{session_id}/trace"
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Limit != nil {
-		query.Set("limit", strconv.Itoa(*params.Limit))
-	}
-	if params.Before != nil {
-		query.Set("before", *params.Before)
-	}
-	if params.After != nil {
-		query.Set("after", *params.After)
-	}
-	if params.Since != nil {
-		query.Set("since", *params.Since)
-	}
-	if params.Until != nil {
-		query.Set("until", *params.Until)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TracePage
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetGlobalSessionTranscriptParams carries the path, query, and header parameters.
-type GetGlobalSessionTranscriptParams struct {
-	SessionID      string  `url:"session_id"`
-	Limit          *int    `url:"limit"`
-	BeforeSequence *int64  `url:"before_sequence"`
-	ToolImages     *string `url:"tool_images"`
-	ToolDetails    *string `url:"tool_details"`
-	Profile        *string `url:"profile"`
-	AllProfiles    *bool   `url:"all_profiles"`
 }

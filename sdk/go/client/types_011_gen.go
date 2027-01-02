@@ -171,6 +171,11 @@ type DuplicateAgentRequest struct {
 	Overrides *DuplicateAgentOverrides `json:"overrides,omitzero"`
 }
 
+// EarlierInterruptions is a daemon API value.
+type EarlierInterruptions struct {
+	NeedsYou int64 `json:"needs_you"`
+}
+
 // Edge is a daemon API value.
 type Edge struct {
 	From NodeID `json:"from"`
@@ -435,13 +440,4 @@ type ExtensionContentsPayload struct {
 	Hooks      int `json:"hooks"`
 	Loops      int `json:"loops"`
 	Agents     int `json:"agents"`
-}
-
-// ExtensionDeclaredProfilePayload is a daemon API value.
-type ExtensionDeclaredProfilePayload struct {
-	Name                   string                         `json:"name"`
-	Exists                 bool                           `json:"exists"`
-	CreatedByExtension     bool                           `json:"created_by_extension"`
-	NeedsSetup             bool                           `json:"needs_setup"`
-	CredentialRequirements []ProfileCredentialRequirement `json:"credential_requirements,omitempty"`
 }

@@ -230,6 +230,10 @@ func (n *daemonNativeTools) observeToolBindings(
 	availability *toolspkg.NativeAvailabilityGroup,
 ) map[toolspkg.ToolID]nativeToolBinding {
 	return map[toolspkg.ToolID]nativeToolBinding{
+		toolspkg.ToolIDDaemonRestarts: {
+			call:         n.daemonRestarts,
+			availability: n.dependencyAvailability(func() bool { return n.deps.RestartReports != nil }),
+		},
 		toolspkg.ToolIDDaemonRestartImpact: {
 			call:         n.restartImpact,
 			availability: n.dependencyAvailability(func() bool { return n.deps.RestartImpact != nil }),
