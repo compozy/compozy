@@ -149,5 +149,6 @@
     "session_subagents_failure_update_required": "Atualize o CompozyOS em {computer} para executar subagentes nesse computador.",
     "session_subagents_failure_not_accepted": "{computer} não aceitou a solicitação deste subagente.",
     "session_subagents_failure_not_found": "{computer} não tem mais este subagente.",
-    "session_subagents_failure_failed": "O subagente falhou em {computer}."
+    "session_subagents_failure_failed": "O subagente falhou em {computer}.",
+    "session_subagents_failure_canceled": "A solicitação do subagente em {computer} foi cancelada."
 }
