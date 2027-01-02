@@ -2,6 +2,7 @@ import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_subagents";
 // Facts a roster row shows beyond its status: who runs it and what it is doing now.
 
+import { subagentErrorText } from "../../lib/subagent-error-text";
 import {
   firstLine,
   isSubagentLive,
@@ -87,7 +88,8 @@ export function subagentLiveLine(
 ): SubagentLiveLine | null {
   const display = subagentDisplay(subagent, options, locale);
   if (display.tone === "destructive") {
-    const text = firstLine(subagent.error) || firstLine(subagent.result_preview);
+    const text =
+      firstLine(subagentErrorText(subagent, locale)) || firstLine(subagent.result_preview);
     return text ? { verb: "", text, tone: "destructive" } : null;
   }
   if (display.tone === "unconfirmed") return { verb: "", text: display.word, tone: "default" };

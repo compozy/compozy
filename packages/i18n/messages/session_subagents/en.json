@@ -142,5 +142,13 @@
     "session_subagents_skipped_committed": "In the commits",
     "session_subagents_skipped_not_requested": "Not requested",
     "session_subagents_and_count_more": "and {count} more",
-    "session_subagents_return_expired": "{computer} no longer keeps them."
+    "session_subagents_return_expired": "{computer} no longer keeps them.",
+    "session_subagents_failure_cannot_run": "{computer} cannot run this subagent.",
+    "session_subagents_failure_cannot_run_state": "{computer} cannot run this subagent: {state}.",
+    "session_subagents_failure_cannot_run_name": "{computer} cannot run this subagent: {state} ({name}).",
+    "session_subagents_failure_update_required": "Update CompozyOS on {computer} to run subagents there.",
+    "session_subagents_failure_not_accepted": "{computer} did not accept the request for this subagent.",
+    "session_subagents_failure_not_found": "{computer} no longer has this subagent.",
+    "session_subagents_failure_failed": "The subagent failed on {computer}.",
+    "session_subagents_failure_canceled": "The subagent request on {computer} was canceled."
 }

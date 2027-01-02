@@ -78,6 +78,14 @@ export type SubagentRemoteStart = "pending" | "unknown" | "confirmed";
 
 export type SubagentRemoteWait = "slot" | "quota" | "subagents" | "approval" | "question";
 
+/** Why the work did not run on the other computer. */
+export interface SubagentFailureView {
+  /** The stable code of the daemon. A later daemon can send one that this app does not know. */
+  code: string;
+  /** The skill, agent, model or server that the computer does not have. */
+  name: string | null;
+}
+
 /** The other computer that runs the subagent. */
 export interface SubagentComputerView {
   id: string;
@@ -97,6 +105,8 @@ export interface SubagentComputerView {
   last_contact_at: string | null;
   /** What the call requested and that computer does not have. */
   absent: SubagentAbsentView | null;
+  /** Absent when the failure has no code. */
+  failure?: SubagentFailureView | null;
 }
 
 /** Each list has the first names only; the total counts all of them. */

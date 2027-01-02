@@ -4,16 +4,19 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { getLocalePreference, setLocalePreference, type Locale } from "@compozy/i18n";
 import { toast, UIProvider } from "@compozy/ui";
 
 import { agentKeys } from "@/systems/agent";
 import { AgentIdentityProvider } from "@/systems/agent/components/agent-identity-provider";
 
+import { subagentRemoteFields } from "../../../lib/subagent-remote-payload";
 import { SessionInspectorSubagentsSection } from "../session-inspector-subagents-section";
 import { SubagentCard } from "../subagent-card";
 import { SubagentSeenAction } from "../subagent-seen-action";
 import { SubagentComposerControl } from "../subagent-composer-control";
 import { SubagentDeleteDialog } from "../subagent-delete-dialog";
+import { SubagentHoverContent } from "../subagent-hover-content";
 import { SubagentOriginDivider } from "../subagent-origin-divider";
 import { SubagentRowTrail } from "../subagent-row-trail";
 import { SubagentWaitingBanner } from "../subagent-waiting-banner";
@@ -1105,6 +1108,70 @@ describe("Subagent on another computer (UT-028)", () => {
     const { container } = renderUI(<SubagentRowTrail subagent={subagent()} />);
     const trail = container.querySelector('[data-slot="subagent-status"]');
     expect(trail?.textContent).toMatch(/^Working/);
+  });
+});
+
+// Invariant: a failure with a known code has one sentence in the language of the app, and each other
+// failure keeps the text of the daemon, in the card, its preview, the roster and the detail.
+describe("Failure of a subagent on another computer", () => {
+  const DAEMON_TEXT = "Text of the daemon.";
+  const previous = getLocalePreference();
+
+  afterEach(() => {
+    act(() => setLocalePreference(previous));
+  });
+
+  it.each<[string, { code: string; name?: string } | undefined, Locale, string]>([
+    ["a known code", { code: "computer_not_ready" }, "en", "studio cannot run this subagent."],
+    [
+      "a known code with a name",
+      { code: "skill_unavailable", name: "qa-report" },
+      "en",
+      "studio cannot run this subagent: Skill not found (qa-report).",
+    ],
+    [
+      "a known code with a name in Portuguese",
+      { code: "skill_unavailable", name: "qa-report" },
+      "pt-BR",
+      "studio não pode executar este subagente: Skill não encontrada (qa-report).",
+    ],
+    ["an unknown code", { code: "later_code", name: "qa-report" }, "en", DAEMON_TEXT],
+    ["no code", undefined, "en", DAEMON_TEXT],
+  ])("Should show the same text in the four places for %s", (_, failure, locale, text) => {
+    setLocalePreference(locale);
+    const wire = { id: "cmp_studio", name: "studio", connection: "connected", failure };
+    const { computer } = subagentRemoteFields({ computer: wire } as never);
+    const row = subagent({
+      child_session_id: null,
+      status: "failed",
+      error: DAEMON_TEXT,
+      settled_at: at(30),
+      computer,
+    });
+    renderUI(
+      <>
+        <section data-testid="card">
+          <SubagentCard subagent={row} />
+        </section>
+        <section data-testid="preview">
+          <SubagentHoverContent subagent={row} />
+        </section>
+        <section data-testid="roster">
+          <SessionInspectorSubagentsSection subagents={[row]} />
+        </section>
+        <SubagentComposerControl
+          counts={{ live: 0, total: 1, failed: 1, attention: 0 }}
+          defaultOpen
+          defaultSelectedId={row.id}
+          subagents={[row]}
+        />
+      </>
+    );
+    for (const place of ["card", "preview", "roster"]) {
+      expect(within(screen.getByTestId(place)).getByText(text)).toBeInTheDocument();
+    }
+    const detail = document.querySelector<HTMLElement>('[data-slot="subagent-detail"]')!;
+    expect(within(detail).getByText(text)).toBeInTheDocument();
   });
 });
 

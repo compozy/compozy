@@ -3,6 +3,7 @@ import * as statusCopy from "@compozy/i18n/messages/session_status";
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_subagents";
 import type { StateGlyphState } from "@compozy/ui";
+import { subagentErrorText } from "../../lib/subagent-error-text";
 import { quotaWaitWord } from "../../lib/session-quota-wait";
 import {
   subagentCountLabel,
@@ -58,7 +59,10 @@ export interface SubagentCardLines {
  * failed → the error's first line in danger; canceled or interrupted → the
  * result (or last progress). The status word lives in the trail, never here.
  */
-export function subagentCardLines(subagent: SubagentView): SubagentCardLines {
+export function subagentCardLines(
+  subagent: SubagentView,
+  locale: Locale = getLocale()
+): SubagentCardLines {
   // The last progress is from before the refusal. The trail says that the subagent waits.
   if (subagentWaitsForQuota(subagent)) return { lineTwo: "", lineTwoTone: "default" };
   // A resumed child is working on a later message. The delegation's frozen
@@ -71,7 +75,7 @@ export function subagentCardLines(subagent: SubagentView): SubagentCardLines {
   if (isSubagentLive(subagent.status)) {
     text = firstLine(subagent.progress);
   } else if (failed) {
-    text = firstLine(subagent.error) || firstLine(subagent.result_preview);
+    text = firstLine(subagentErrorText(subagent, locale)) || firstLine(subagent.result_preview);
   } else if (subagent.status === "completed") {
     text = firstLine(subagent.result_preview);
   } else {

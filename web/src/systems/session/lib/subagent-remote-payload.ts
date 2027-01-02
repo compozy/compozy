@@ -5,6 +5,7 @@ import type {
   SubagentCodeReturnView,
   SubagentComputerView,
   SubagentConnection,
+  SubagentFailureView,
   SubagentFileReturnState,
   SubagentFileReturnView,
   SubagentRemoteStart,
@@ -42,6 +43,13 @@ function absentView(absent: NonNullable<SubagentPayload["computer"]>["absent"]) 
   return absent satisfies SubagentAbsentView;
 }
 
+function failureView(
+  failure: NonNullable<SubagentPayload["computer"]>["failure"]
+): SubagentFailureView | null {
+  const code = text(failure?.code);
+  return code === null ? null : { code, name: text(failure?.name) };
+}
+
 /**
  * A value from a newer daemon never reads as more certain than it is: an unknown connection is
  * offline, and an unknown start is not confirmed.
@@ -60,6 +68,7 @@ function computerView(computer: SubagentPayload["computer"]): SubagentComputerVi
     account_label: text(computer.account_label),
     last_contact_at: text(computer.last_contact_at),
     absent: absentView(computer.absent),
+    failure: failureView(computer.failure),
   };
 }
 
