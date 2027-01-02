@@ -9,7 +9,7 @@ func providerUsageDescriptors() []toolspkg.Descriptor {
 			"provider_proxy_status",
 			"Provider Proxy Status",
 			"Read the provider proxy state, routes and account counts (experimental).",
-			`{"type":"object","properties":{},"additionalProperties":false}`,
+			emptyObjectInputSchema,
 			toolspkg.RiskRead,
 			true,
 			false,
