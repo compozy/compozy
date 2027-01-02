@@ -20,14 +20,39 @@ func (c *Child) startedBy() store.SessionStartedBy {
 		SessionID: g.SessionID, WorkspaceID: g.WorkspaceID, ProfileID: g.ProfileID, Title: cmp.Or(g.Title, g.Agent)}
 }
 
-func (m ManagerChildren) Create(ctx context.Context, c *Child) error {
-	a := c.Admission
-	g, r := &a.Grant, &a.Request.Runtime
-	policy := store.SessionPermissionPolicy{
+func (g *Grant) childPolicy() store.SessionPermissionPolicy {
+	return store.SessionPermissionPolicy{
 		ToolsMode: store.PermissionList, Tools: g.Tools.Names, Skills: g.Skills.Names,
 		MCPServersMode: store.PermissionList, MCPServers: g.MCPServers.Names, AncestorMCPCeiling: &g.MCPServers.Names,
 		WorkspacePathsMode: store.PermissionInherit, DelegationApprovals: g.Approvals,
 	}
+}
+
+// The verified grant identifies the parent. Hook declarations belong to the target project and profile.
+func (m ManagerChildren) preCreate(ctx context.Context, c *Child, root string) error {
+	g, req := &c.Admission.Grant, &c.Admission.Request
+	parent := &session.Info{
+		ID:          g.SessionID,
+		Workspace:   root,
+		WorkspaceID: c.WorkspaceID,
+		ProfileID:   c.ProfileID,
+		AgentName:   g.Agent,
+		Lineage:     &store.SessionLineage{RootSessionID: c.SessionID, SpawnDepth: g.Depth - 1},
+	}
+	row := &store.SessionSubagent{ParentSessionID: g.SessionID, RuntimeAgent: req.Runtime.Agent,
+		Title: req.Title, Role: req.Role, TaskChars: req.TaskChars, Isolation: session.SubagentIsolationWorktree}
+	policy := g.childPolicy()
+	limits, err := m.Manager.RemoteSpawnPolicy(ctx, parent, row, c.WorktreeID, policy, policy)
+	if err != nil {
+		return err
+	}
+	return g.restrict(&session.SubagentRequest{Narrowing: limits})
+}
+
+func (m ManagerChildren) Create(ctx context.Context, c *Child) error {
+	a := c.Admission
+	g, r := &a.Grant, &a.Request.Runtime
+	policy := g.childPolicy()
 	origin := workspaceaccess.Origin{Kind: workspaceaccess.ActorRemoteAgent}
 	return m.Manager.CreateRemoteChild(ctx, &session.CreateOpts{
 		Type:             session.SessionTypeSpawned,

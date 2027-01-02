@@ -119,6 +119,8 @@ func (g *Grant) narrow(current *Grant) error {
 }
 
 type Request struct {
+	Role                           string `json:",omitzero"`
+	TaskChars                      int32  `json:",omitzero"`
 	RepositoryKey, Profile, Choice string
 	Runtime                        session.SubagentTarget
 	Title, Task, Branch, Head      string

@@ -105,6 +105,7 @@ func (s *subagentService) ScheduleLocal(
 	if err != nil {
 		return err
 	}
+	resolution.remoteSpawnChecked = true
 	if err := detach(); err != nil {
 		return err
 	}
@@ -308,6 +309,9 @@ func (s *subagentService) planDelegation(ctx context.Context, req *SubagentReque
 	}
 	if s.remote == nil {
 		return DelegationPlan{}, ErrSubagentTargetUnavailable
+	}
+	if err := s.checkRemoteSpawn(ctx, req, row, resolution); err != nil {
+		return DelegationPlan{}, err
 	}
 	to.Request = *req
 	to.Request.PermissionMode = cmp.Or(resolution.mode, resolution.limit)

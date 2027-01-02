@@ -28,8 +28,10 @@ import (
 	"github.com/compozy/compozy/internal/computers"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/delegation"
+	"github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/workspace"
@@ -280,7 +282,124 @@ func peerCallerFailures(t *testing.T) {
 	}
 }
 
+type peerSpawnPolicy struct {
+	session.SpawnHooks
+	calls   int
+	deny    bool
+	payload hooks.SpawnPreCreatePayload
+}
+
+func (h *peerSpawnPolicy) DispatchSpawnPreCreate(
+	_ context.Context,
+	p hooks.SpawnPreCreatePayload,
+) (hooks.SpawnPreCreatePayload, error) {
+	h.calls++
+	h.payload = p
+	p.Denied, p.DenyReason = h.deny, "private diagnostic"
+	p.ChildPermissions = &hooks.PermissionSet{Tools: []string{"compozy__session_status"}}
+	return p, nil
+}
+
+func peerSpawnDecision(t *testing.T) {
+	for _, deny := range []bool{true, false} {
+		t.Run(fmt.Sprintf("Should retain the decision when deny is %t", deny), func(t *testing.T) {
+			ctx := t.Context()
+			link, client := newPeerLink(t)
+			policy := &peerSpawnPolicy{deny: deny}
+			manager := slotHost(t, 2, session.WithHookSet(session.HookSet{Spawn: policy}))
+			link.target.Children = delegation.ManagerChildren{Manager: manager}
+			grant := delegation.Grant{
+				SessionID:   "parent",
+				WorkspaceID: "source-project",
+				ProfileID:   "source-profile",
+				Agent:       "owner",
+				Depth:       3,
+				Level:       config.PermissionModeDenyAll,
+				Approvals:   "none",
+				Tools: delegation.Bound{
+					Mode:  store.PermissionInherit,
+					Names: []string{"compozy__session_status", "compozy__session_list"},
+				},
+				Skills:     delegation.Bound{Mode: store.PermissionInherit, Names: []string{"review"}},
+				MCPServers: delegation.Bound{Mode: store.PermissionInherit, Names: []string{"server"}},
+			}
+			admission := delegation.Admission{
+				Grant: grant,
+				Request: delegation.Request{
+					Choice:        delegation.Named,
+					RepositoryKey: "repo",
+					Head:          "head",
+					Pack:          worktree.FilePack{Commit: "head"},
+					Runtime: session.SubagentTarget{
+						Agent: "worker",
+					},
+					Role:      "review",
+					Title:     "Inspect",
+					Task:      "Inspect",
+					TaskChars: 7,
+				},
+			}
+			call := &delegation.Call{ID: "policy", Admission: &admission}
+			if answer, err := client.Send(ctx, "target", "admit", call, ""); err != nil || answer.State == nil {
+				t.Fatal(answer, err)
+			}
+			row, err := link.db.TargetDelegation(ctx, "source", call.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			prepared := row
+			prepared.PreparedJSON = "{}"
+			if err := link.db.SaveTargetDelegation(ctx, &row, &prepared); err != nil {
+				t.Fatal(err)
+			}
+			call.Admission, call.Grant = nil, &grant
+			link.lost = true
+			if _, err := client.Send(ctx, "target", "start", call, ""); err == nil {
+				t.Fatal("expected a lost reply")
+			}
+			policy.deny = !deny
+			answer, err := client.Send(ctx, "target", "start", call, "")
+			if err != nil || policy.calls != 1 {
+				t.Fatal(answer, err, policy.calls)
+			}
+			hook := policy.payload
+			if hook.ParentSessionID != "parent" || hook.SpawnDepth != 3 || hook.WorkspaceID != "project" || hook.ProfileID != "profile" ||
+				hook.AgentName != "worker" || hook.Subagent == nil ||
+				hook.Subagent.WorktreeID != row.WorktreeID ||
+				hook.Subagent.Role != "review" ||
+				hook.Subagent.TaskChars != 7 {
+				t.Fatal(hook)
+			}
+			saved, err := link.db.TargetDelegation(ctx, "source", call.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if deny {
+				if answer.Refusal != "spawn_hook_denied" || answer.Name != "" || saved.RequestJSON != "" ||
+					strings.Contains(saved.StateJSON, "private diagnostic") {
+					t.Fatal(answer, saved)
+				}
+				return
+			}
+			var accepted delegation.Admission
+			if err := json.Unmarshal([]byte(saved.RequestJSON), &accepted); err != nil {
+				t.Fatal(err)
+			}
+			g := accepted.Grant
+			if answer.State == nil || answer.State.Phase != "starting" || g.Tools.Mode != store.PermissionList || len(g.Tools.Names) != 1 ||
+				g.Tools.Names[0] != "compozy__session_status" ||
+				g.MCPServers.Mode != store.PermissionList ||
+				len(g.MCPServers.Names) != 0 ||
+				g.Skills.Mode != store.PermissionList ||
+				len(g.Skills.Names) != 0 {
+				t.Fatal(answer, g)
+			}
+		})
+	}
+}
+
 func TestPrivateDelegationRoute(t *testing.T) {
+	t.Run("Should apply the target spawn policy once before creation", peerSpawnDecision)
 	t.Run("Should distinguish invalid callers from an unavailable directory", peerCallerFailures)
 	t.Run("Should distribute six isolated requests and arbitrate the last local slot (IT-010)", peerDistribution)
 	t.Run("Should return the report and commit from automatic placement (IT-017)", peerAutomaticReturn)

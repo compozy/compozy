@@ -321,6 +321,8 @@ func (s *Source) snapshot(
 		Profile:       to.Profile,
 		Runtime:       to.Request.Target,
 		Title:         row.Title,
+		Role:          row.Role,
+		TaskChars:     row.TaskChars,
 		Task:          to.Prompt,
 		Branch: cmp.Or(
 			to.Branch,

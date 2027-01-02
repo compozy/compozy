@@ -76,13 +76,14 @@ type autoPeers struct {
 	head          string
 }
 
-func slotHost(t *testing.T, limit int) *session.Manager {
+func slotHost(t *testing.T, limit int, options ...session.Option) *session.Manager {
 	t.Helper()
 	home, err := config.ResolveHomePathsFrom(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := session.NewManager(session.WithHomePaths(home), session.WithAgentLimit(limit))
+	options = append(options, session.WithHomePaths(home), session.WithAgentLimit(limit))
+	m, err := session.NewManager(options...)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -146,6 +146,7 @@ func (session *Session) clearPromptStateLocked(turnID string) bool {
 	session.creatorSteerInputs = nil
 	session.currentPromptRecovery = nil
 	session.openToolCalls = nil
+	session.remoteSpawnDecisions = nil
 	session.routedCalls = routedCallIdentities{}
 	session.hasBoundarySteer = false
 	session.currentTurnSource = ""
