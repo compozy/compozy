@@ -431,7 +431,7 @@ type ToolResult struct {
 	DurationMS int64                      `json:"duration_ms"`
 }
 
-func (d ExtensionDefinition) validate() error {
+func (d *ExtensionDefinition) validate() error {
 	if strings.TrimSpace(d.Name) == "" {
 		return NewInvalidParamsError("extension name is required", nil)
 	}

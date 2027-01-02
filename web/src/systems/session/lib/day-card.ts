@@ -1,10 +1,9 @@
 import type { DaySectionWords } from "@compozy/client-core/always-on";
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_background";
+import type { RefCallback } from "react";
 
 import type { AgentDayCard } from "@/systems/agent/companion-view";
-
-import type { SessionNotice } from "./session-notice";
 
 /** What the panel needs for its block "Today". */
 export interface CompanionToday {
@@ -14,8 +13,8 @@ export interface CompanionToday {
   onRetry: () => void;
   /** Absent when the computer of the agent does not count its notices. */
   notices?: DayNotices;
-  /** The phone alert of the card. Absent for a card that alerts no phone. */
-  alert?: SessionNotice;
+  /** Receives what shows the card, to stop its phone alert when the person sees it here. */
+  onCardNode?: RefCallback<HTMLDivElement>;
 }
 
 /** How many notices the agent sent today. A limit of 0 is no limit. */

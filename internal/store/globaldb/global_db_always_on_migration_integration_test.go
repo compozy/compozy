@@ -627,6 +627,7 @@ func TestNoticeMigration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			ctx = globalMigrationTestContext(t) // Each upgrade can use most of one deadline.
 			after, err := upgraded.Instances().IgnoreAfter(ctx, "agent")
 			if err != nil || after.Before(start) || after.After(time.Now()) {
 				t.Fatal(after, err)
@@ -642,6 +643,7 @@ func TestNoticeMigration(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				ctx = globalMigrationTestContext(t)
 				repo := current.Instances()
 				repo.now = func() time.Time { return after.Add(25 * time.Hour) }
 				got, err := repo.IgnoreAfter(ctx, "agent")
@@ -694,6 +696,7 @@ func TestAgentInstanceMoveMigration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		ctx = globalMigrationTestContext(t)
 		a, err := next.Instances().Get(ctx, "existing")
 		if err != nil || a.OwnerGeneration != 1 || a.MovedToComputerID != "" || a.MovedToComputerName != "" ||
 			a.State != "paused" || a.PauseReason != "manual" {

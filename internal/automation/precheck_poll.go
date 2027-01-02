@@ -1,6 +1,7 @@
 package automation
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json/jsontext"
@@ -261,21 +262,23 @@ func evaluateReading(
 	if o.Precheck.Kind == "http" && reading.Checked != "" {
 		result.Checked = reading.Checked
 	}
-	first := p.State == ""
-	next := string(reading.State)
-	if next == "" {
-		next = p.State
+	baseline := p.State == "" && !o.Precheck.RunOnFirst
+	if baseline && reading.More && o.Precheck.Kind == "file" {
+		state, err := source.FileBaseline(reading.State)
+		if err != nil {
+			return result, err
+		}
+		reading.State = state
 	}
-	if next == "" {
-		next = nullJSON
-	}
+	next := cmp.Or(string(reading.State), p.State, nullJSON)
 	p.Generation++
 	result.Generation = p.Generation
 	result.Result = "no_change"
 	switch {
-	case first && !o.Precheck.RunOnFirst:
+	case baseline:
 		result.Result = "baseline"
 	case len(reading.Items) > 0:
+		result.More = reading.More
 		result.Result = "filtered"
 		for _, item := range reading.Items {
 			data, err := itemData(item)

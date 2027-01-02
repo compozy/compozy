@@ -227,7 +227,7 @@ func writeMoveItems(out *strings.Builder, title string, items []instancemove.Ite
 			fmt.Fprint(out, "  ", humanNumber(it.Count))
 		}
 		detail := it.Detail
-		if it.Code == "checks" {
+		if it.Code == agentInstanceChecksAction {
 			detail = moveLocalTime(detail)
 		} else if it.Code == "definition_conflict" || detail == "check_on_target" {
 			detail = humanLabel(strings.ReplaceAll(detail, "_", " "))

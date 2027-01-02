@@ -94,7 +94,7 @@ func (h *moveHost) restart(t *testing.T) {
 			return remoteproto.AccountComputer{}, ErrMissing
 		},
 	})
-	t.Cleanup(h.Coordinator.Close)
+	t.Cleanup(h.Close)
 }
 
 func (h *moveHost) recoverAtBoot(t *testing.T) {

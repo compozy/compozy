@@ -52,7 +52,7 @@ func (b *loopActionSessionBinder) resolvePinnedCreationProfile(
 	ctx context.Context,
 	req looppkg.ActionSessionBindRequest,
 	pinnedProfileRef string,
-	applyManagedDenials bool,
+	recreate bool,
 	allowRuntimeOverride bool,
 ) (store.SessionCreationProfile, session.CreateOpts, *worktree.Worktree, error) {
 	profile, err := b.creationStore.GetSessionCreationProfile(ctx, pinnedProfileRef)
@@ -69,9 +69,10 @@ func (b *loopActionSessionBinder) resolvePinnedCreationProfile(
 	if len(req.AllowedTools) > 0 {
 		opts.AllowedToolsOverride = slices.Clone(req.AllowedTools)
 	}
-	if !applyManagedDenials {
+	if !recreate {
 		opts.DeniedToolsOverride = append([]string(nil), profile.DeniedTools...)
 	}
+	pinnedOptions := opts.ACPOptions
 	pinnedCWD := opts.CWD
 	pinnedWorktree := opts.Worktree
 	opts.CWD = ""
@@ -87,6 +88,20 @@ func (b *loopActionSessionBinder) resolvePinnedCreationProfile(
 	}
 	opts.CWD = pinnedCWD
 	opts.Worktree = pinnedWorktree
+	if origin := strings.TrimSpace(req.OriginSessionID); !recreate && origin != "" {
+		// A borrowed origin already exists. It is not a new child of the run's provenance parent.
+		opts.ProvenanceParentSessionID = ""
+		manager, ok := b.sessions.(loopManagedSessionManager)
+		if !ok {
+			return store.SessionCreationProfile{}, session.CreateOpts{}, nil,
+				bindingMismatch("origin session policy is unavailable")
+		}
+		if err := manager.ApplyOriginLimits(
+			ctx, origin, &opts, &resolution.workspace, &resolution.agent, pinnedOptions,
+		); err != nil {
+			return store.SessionCreationProfile{}, session.CreateOpts{}, nil, err
+		}
+	}
 	return b.validateLoopCreationProfile(ctx, req, pinnedProfileRef, &(opts), &resolution, nil)
 }
 

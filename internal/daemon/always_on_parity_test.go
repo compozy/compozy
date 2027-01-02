@@ -142,9 +142,8 @@ func sdkMethods(t *testing.T, glob, signature, end string) map[string]string {
 	return methods
 }
 
-func assertAlwaysOnParity(t *testing.T, httpEngine, udsEngine *gin.Engine) {
+func assertAlwaysOnParity(t *testing.T, httpRoutes, udsRoutes map[string]bool) {
 	t.Helper()
-	httpRoutes, udsRoutes := alwaysOnRouter(httpEngine), alwaysOnRouter(udsEngine)
 	root := cli.NewRootCommand()
 	tools := map[string]bool{}
 	descriptors := builtin.NativeDescriptors()

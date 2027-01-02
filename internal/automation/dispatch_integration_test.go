@@ -790,9 +790,9 @@ func TestPrecheckedActSeparatesData(t *testing.T) {
 	req := DispatchRequest{
 		Job: &Job{TargetKind: TargetKindAgentInstance, DeliveryMode: DeliveryModeAct},
 		reading: &PrecheckResult{
-			PrecheckTestResult: PrecheckTestResult{ChangeCount: 1},
-			Items:              []source.Item{{Title: "external"}},
-			Continuation:       "confirmed-write",
+			ChangeCount:  1,
+			Items:        []source.Item{{Title: "external"}},
+			Continuation: "confirmed-write",
 		},
 	}
 	prompt, err := req.withReading("approved")

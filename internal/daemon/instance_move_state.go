@@ -327,11 +327,12 @@ func (s *instanceMoveState) moveMain(ctx context.Context, x *instancemove.Transf
 	hash := sha256.Sum256(fmt.Appendf(nil, "%s/%d", x.MoveID, x.Generation))
 	id := fmt.Sprintf("sess-%x", hash[:8])
 	existing, err := m.StoredStatus(ctx, id)
-	if err == nil {
+	switch {
+	case err == nil:
 		if existing.InstanceID != instance.ID || existing.ProfileID != x.Target.ProfileID {
 			return "", "", moveBlocked()
 		}
-	} else if errors.Is(err, session.ErrSessionNotFound) {
+	case errors.Is(err, session.ErrSessionNotFound):
 		opts := session.CreateOpts{
 			DesiredSessionID: id,
 			InstanceID:       x.InstanceID,
@@ -350,10 +351,10 @@ func (s *instanceMoveState) moveMain(ctx context.Context, x *instancemove.Transf
 		if x.Target.WorkspaceID == "" {
 			opts.Scope = workspace.ScopeUser
 		}
-		if _, err = m.CreateAccepted(ctx, &session.CreateAcceptedOpts{Session: opts}); err != nil {
+		if _, err := m.CreateAccepted(ctx, &session.CreateAcceptedOpts{Session: opts}); err != nil {
 			return "", "", err
 		}
-	} else {
+	default:
 		return "", "", err
 	}
 	binding, err := m.MonitorOwnerBinding(ctx, id)

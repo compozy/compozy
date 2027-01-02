@@ -9,11 +9,13 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/admission"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	goalpkg "github.com/compozy/compozy/internal/loop/goal"
 	"github.com/compozy/compozy/internal/session"
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/store"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
 type loopActionSessionBinder struct {
@@ -44,6 +46,10 @@ func (b *loopActionSessionBinder) notifyGoalToolsChanged() {
 
 type loopManagedSessionManager interface {
 	session.IdempotentSessionCreator
+	ApplyOriginLimits(
+		context.Context, string, *session.CreateOpts, *workspacepkg.ResolvedWorkspace, *compozyconfig.ResolvedAgent,
+		[]acp.SessionConfigOptionSelection,
+	) error
 	ResolveCreationProfile(context.Context, *session.CreateOpts) (store.SessionCreationProfile, error)
 }
 
@@ -174,9 +180,7 @@ func (b *loopActionSessionBinder) adoptOriginBinding(
 	if pinned := strings.TrimSpace(req.PinnedCreationDigest); pinned != "" && pinned != identity.CreationDigest {
 		return looppkg.ActionSessionBinding{}, bindingMismatch("origin creation digest differs from pinned identity")
 	}
-	profileRequest := req
-	profileRequest.ProvenanceParentSessionID = ""
-	appliedRuntime, err := b.revalidatePersistedProfile(ctx, profileRequest, identity, true)
+	appliedRuntime, err := b.revalidatePersistedProfile(ctx, req, identity, true)
 	if err != nil {
 		return looppkg.ActionSessionBinding{}, err
 	}

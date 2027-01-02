@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 import { useCurrentWindowLiveDataEnabled } from "@/hooks/use-window-live-data";
 
@@ -10,9 +10,10 @@ import {
 } from "../lib/session-notice";
 import { watchNoticeSeen } from "../lib/watch-notice-seen";
 
-/** Tells the computer when the person saw this notice. Attach the ref to what shows the notice. */
+/** Tells the computer when the person saw this notice. The result is the ref of what shows it. */
 export function useNoticeSeen(notice: SessionNotice | undefined) {
-  const ref = useRef<HTMLDivElement>(null);
+  // State, because what shows the notice can mount after the component that watches it.
+  const [node, setNode] = useState<HTMLDivElement | null>(null);
   const live = useCurrentWindowLiveDataEnabled();
   const key = notice ? sessionNoticeKey(notice) : "";
   const awaits = useEffectEvent(() => Boolean(notice && awaitsReceipt(notice, Date.now())));
@@ -20,9 +21,8 @@ export function useNoticeSeen(notice: SessionNotice | undefined) {
     if (notice) void sendNoticeReceipt(notice, Date.now());
   });
   useEffect(() => {
-    const node = ref.current;
     if (!live || !key || !node || !awaits()) return;
     return watchNoticeSeen(node, () => send());
-  }, [live, key]);
-  return ref;
+  }, [live, key, node]);
+  return setNode;
 }

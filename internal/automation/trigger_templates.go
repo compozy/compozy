@@ -121,27 +121,11 @@ func (m *Manager) templateOwner(ctx context.Context, t *Trigger) (PrecheckOwner,
 	return o, source.ValidatePrecheck(o.Precheck.Kind, raw)
 }
 
-// Process a snapshot without holding the registration lock across reads or dispatch.
 func (m *Manager) runTemplates(ctx context.Context, e *TriggerEngine) {
 	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
 	for {
-		e.mu.RLock()
-		var pending []TriggerRegistration
-		for _, reg := range e.registrations {
-			if reg.Trigger.Enabled && reg.Trigger.TemplateID != "" {
-				pending = append(pending, cloneTriggerRegistration(reg))
-			}
-		}
-		e.mu.RUnlock()
-		for i := range pending {
-			if ctx.Err() != nil {
-				return
-			}
-			if err := m.pollTemplate(ctx, e, &pending[i]); err != nil && ctx.Err() == nil {
-				m.logger.WarnContext(ctx, "automation.template.poll_failed", "trigger_id", pending[i].Trigger.ID)
-			}
-		}
+		m.pollTemplates(ctx, e)
 		select {
 		case <-ctx.Done():
 			return
@@ -150,10 +134,53 @@ func (m *Manager) runTemplates(ctx context.Context, e *TriggerEngine) {
 	}
 }
 
+// Process a snapshot without holding the registration lock across reads or dispatch.
+func (m *Manager) pollTemplates(ctx context.Context, e *TriggerEngine) {
+	e.mu.RLock()
+	var pending []TriggerRegistration
+	for _, reg := range e.registrations {
+		if reg.Trigger.Enabled && reg.Trigger.TemplateID != "" {
+			pending = append(pending, cloneTriggerRegistration(reg))
+		}
+	}
+	e.mu.RUnlock()
+	for i := range pending {
+		if ctx.Err() != nil {
+			return
+		}
+		if err := m.pollTemplate(ctx, e, &pending[i]); err != nil && ctx.Err() == nil {
+			m.logger.WarnContext(ctx, "automation.template.poll_failed",
+				"trigger_id", pending[i].Trigger.ID, "error", err.Error())
+		}
+	}
+}
+
+type templatePollError struct {
+	step  string
+	cause error
+}
+
+func (e *templatePollError) Unwrap() error { return e.cause }
+
+// Report only the operation and diagnostic code. The underlying detail can contain secrets or file contents.
+func (e *templatePollError) Error() string {
+	if failure, ok := errors.AsType[*source.Error](e.cause); ok {
+		return e.step + ": " + source.SanitizeText(failure.DiagnosticCode(), 100)
+	}
+	switch {
+	case errors.Is(e.cause, context.DeadlineExceeded):
+		return e.step + ": " + context.DeadlineExceeded.Error()
+	case errors.Is(e.cause, model.ErrPositionChanged):
+		return e.step + ": " + model.ErrPositionChanged.Error()
+	default:
+		return fmt.Sprintf("%s failed (%T)", e.step, e.cause)
+	}
+}
+
 func (m *Manager) pollTemplate(ctx context.Context, e *TriggerEngine, reg *TriggerRegistration) error {
 	t := &reg.Trigger
 	if err := m.dispatcher.checkInstanceMove(ctx, &DispatchRequest{Trigger: t}); err != nil {
-		return err
+		return &templatePollError{step: "check target availability", cause: err}
 	}
 	owner, err := m.templateOwner(ctx, t)
 	owner.Current = func() bool { return e.eventCurrent(t) }
@@ -167,21 +194,45 @@ func (m *Manager) pollTemplate(ctx context.Context, e *TriggerEngine, reg *Trigg
 		); ok && failure.DiagnosticCode() == "source_kind_unavailable" &&
 			t.TemplateID != fileChangedTemplate &&
 			owner.Current() {
-			return m.disableUnavailableTemplate(ctx, t)
+			if disableErr := m.disableUnavailableTemplate(ctx, t); disableErr != nil {
+				return &templatePollError{step: "disable unavailable trigger", cause: disableErr}
+			}
+			return nil
 		}
-		return err
+		return &templatePollError{step: "read trigger source", cause: err}
 	}
 	if result.Result != precheckChanged {
 		return nil
 	}
+	if result.More && t.TemplateID == fileChangedTemplate {
+		m.logger.InfoContext(ctx, "automation.template.changes_deferred", "trigger_id", t.ID,
+			"reason", "File changes exceed the item limit. The next check continues this batch.",
+			"item_limit", len(result.Items))
+	}
+	if err := m.processTemplateItems(ctx, e, reg, &result); err != nil {
+		return err
+	}
+	if !owner.Current() {
+		return model.ErrPositionChanged
+	}
+	if err := m.dispatcher.checks.Commit(ctx, owner, t.ID); err != nil {
+		return &templatePollError{step: "commit trigger position", cause: err}
+	}
+	return nil
+}
+
+func (m *Manager) processTemplateItems(
+	ctx context.Context, e *TriggerEngine, reg *TriggerRegistration, result *PrecheckResult,
+) error {
+	t := &reg.Trigger
 	for index, item := range result.Items {
-		if !owner.Current() {
+		if !e.eventCurrent(t) {
 			return model.ErrPositionChanged
 		}
 		delivery := fmt.Sprintf("source:%s:%d:%s", t.ID, result.Generation, item.Key)
 		data, err := itemData(item)
 		if err != nil {
-			return err
+			return &templatePollError{step: "decode source item", cause: err}
 		}
 		data[triggerDeliveryIDKey], data["event_key"] = delivery, delivery
 		env := ActivationEnvelope{Kind: model.SourceChanged, Scope: t.Scope, WorkspaceID: t.WorkspaceID,
@@ -190,14 +241,14 @@ func (m *Manager) pollTemplate(ctx context.Context, e *TriggerEngine, reg *Trigg
 		if !registrationPassesFilter(*reg, env) {
 			event, err := e.filteredEvent(t, env, nil)
 			if err != nil {
-				return err
+				return &templatePollError{step: "prepare discarded event", cause: err}
 			}
 			if event.ID == "" {
 				return errors.New("automation: no rule explains the discarded item")
 			}
 			discarded = append(discarded, event)
 		} else if err := m.deliverTemplateItem(ctx, e, t, &env, delivery); err != nil {
-			return err
+			return &templatePollError{step: "deliver source item", cause: err}
 		}
 		if err := m.recordTemplateProgress(
 			ctx,
@@ -206,13 +257,10 @@ func (m *Manager) pollTemplate(ctx context.Context, e *TriggerEngine, reg *Trigg
 			result.Items[index+1:],
 			discarded,
 		); err != nil {
-			return err
+			return &templatePollError{step: "save trigger progress", cause: err}
 		}
 	}
-	if !owner.Current() {
-		return model.ErrPositionChanged
-	}
-	return m.dispatcher.checks.Commit(ctx, owner, t.ID)
+	return nil
 }
 
 func (m *Manager) disableUnavailableTemplate(ctx context.Context, t *Trigger) error {

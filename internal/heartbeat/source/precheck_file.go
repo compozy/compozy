@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"io"
@@ -19,6 +20,8 @@ import (
 )
 
 type filePosition struct {
+	// Existing positions omit Pending and already represent a committed file.
+	Pending  string `json:"pending,omitempty"`
 	Digest   string `json:"digest"`
 	Size     int64  `json:"size"`
 	Modified int64  `json:"modified"`
@@ -49,6 +52,9 @@ func readFiles(ctx context.Context, req Request, pattern string) (Result, error)
 	if err := readState(req.State, &last); err != nil {
 		return Result{}, err
 	}
+	if pending := last.pendingChanges(); len(pending) > 0 {
+		return last.page(pending, req.Limits.MaxItems)
+	}
 	base, err := filepath.EvalSymlinks(req.Workspace.RootDir)
 	if err != nil {
 		return Result{}, fileReadError()
@@ -62,11 +68,6 @@ func readFiles(ctx context.Context, req Request, pattern string) (Result, error)
 	if err := errors.Join(err, root.Close()); err != nil {
 		return Result{}, err
 	}
-	state, err := json.Marshal(next, json.Deterministic(true))
-	if err != nil {
-		return Result{}, err
-	}
-	result := Result{Items: []Item{}, State: state}
 	changes := map[string]string{}
 	for name, now := range next {
 		if old, ok := last[name]; !ok {
@@ -80,8 +81,50 @@ func readFiles(ctx context.Context, req Request, pattern string) (Result, error)
 			changes[name] = "deleted"
 		}
 	}
+	return next.page(changes, req.Limits.MaxItems)
+}
+
+func (s fileSnapshot) pendingChanges() map[string]string {
+	pending := map[string]string{}
+	for name, pos := range s {
+		if pos.Pending != "" {
+			pending[name] = pos.Pending
+		}
+	}
+	return pending
+}
+
+// FileBaseline commits every initial path when the owner skips the first batch.
+func FileBaseline(state jsontext.Value) (jsontext.Value, error) {
+	var snapshot fileSnapshot
+	if err := readState(state, &snapshot); err != nil {
+		return nil, err
+	}
+	for name, pos := range snapshot {
+		pos.Pending = ""
+		snapshot[name] = pos
+	}
+	return json.Marshal(snapshot, json.Deterministic(true))
+}
+
+func (s fileSnapshot) page(changes map[string]string, limit int) (Result, error) {
+	result := Result{Items: []Item{}}
 	for _, name := range slices.Sorted(maps.Keys(changes)) {
 		change := changes[name]
+		pos := s[name]
+		if len(result.Items) == limit {
+			// Keep the observed change even if the file changes again before the next poll.
+			result.More = true
+			pos.Pending = change
+			s[name] = pos
+			continue
+		}
+		if change == "deleted" {
+			delete(s, name)
+		} else {
+			pos.Pending = ""
+			s[name] = pos
+		}
 		attrs, err := json.Marshal(map[string]string{"path": name, "change": change}, json.Deterministic(true))
 		if err != nil {
 			return Result{}, err
@@ -90,6 +133,11 @@ func readFiles(ctx context.Context, req Request, pattern string) (Result, error)
 			Key: precheckDigest([]byte(name)), Title: boundUTF8(name, 200), Summary: change, Attributes: attrs,
 		})
 	}
+	state, err := json.Marshal(s, json.Deterministic(true))
+	if err != nil {
+		return Result{}, err
+	}
+	result.State = state
 	return result, nil
 }
 
@@ -190,8 +238,9 @@ func (s fileSnapshot) visit(ctx context.Context, root *os.Root, name, rest strin
 	if !info.Mode().IsRegular() {
 		return fileReadError()
 	}
-	if len(s) >= limits.MaxItems {
-		return Failure("source_output_too_large", "too many files match the path")
+	// Each position includes at least its digest. ValidateResult checks the full encoded state.
+	if len(s) >= limits.MaxStateBytes/hex.EncodedLen(sha256.Size) {
+		return stateLimit()
 	}
 	return s.record(ctx, root, relative, name, info, limits.MaxOutputBytes)
 }

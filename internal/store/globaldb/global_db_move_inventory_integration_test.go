@@ -1,3 +1,5 @@
+//go:build integration
+
 package globaldb
 
 type moveDisposition string
@@ -54,7 +56,7 @@ var moveInventory = map[string]moveDisposition{
 	"agent_extraction_turns":                     moveStay,
 	"agent_extraction_cursors":                   moveRebuild,
 	"agent_deliveries":                           moveCopy,
-	"agent_delivery_sources":                     moveCopy,
+	moveDeliverySources:                          moveCopy,
 	"first_task_runs":                            moveStay,
 	"action_decisions":                           moveStay,
 	"agent_follow_ups":                           moveCopy,
@@ -63,7 +65,7 @@ var moveInventory = map[string]moveDisposition{
 	"agent_always_ask":                           moveCopy,
 	"suspicious_content":                         moveCopy,
 	"external_operations":                        moveCopy,
-	"cases":                                      moveCopy,
+	moveCasesTable:                               moveCopy,
 	"case_attempts":                              moveCopy,
 	"case_attempt_turns":                         moveCopy,
 	"case_attempt_signals":                       moveCopy,

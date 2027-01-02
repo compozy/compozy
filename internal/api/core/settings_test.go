@@ -6004,7 +6004,7 @@ func TestAlwaysOnSettingsAuthority(t *testing.T) {
 		{"Should expose the phase timeout", http.MethodGet, "", "", 200, `"move_phase_timeout":"10m0s"`},
 		{
 			"Should reject a malformed move timeout", http.MethodPatch, "",
-			`{"config":{"move_phase_timeout":"never"}}`, 400, "move_phase_timeout",
+			`{"config":{"move_phase_timeout":"never"}}`, 400, "agents.always_on.move.phase_timeout",
 		},
 		{"Should expose inspection commands", http.MethodGet, "", "", 200, `"git branch --list"`},
 		{"Should reject changes to inspection builtins", http.MethodPatch, "", `{"config":{"inspection_builtins":[]}}`, 400, "inspection_builtins"},

@@ -1015,7 +1015,8 @@ func TestAgentInstanceDailyBudgetSettings(t *testing.T) {
 			if err != nil || len(page.Instances) != 2 {
 				t.Fatalf("instance page=%+v err=%v", page, err)
 			}
-			for _, item := range page.Instances {
+			for i := range page.Instances {
+				item := &page.Instances[i]
 				if item.ID == peer.ID && item.DailyBudget != nil {
 					t.Fatalf("peer unexpectedly acquired a budget: %+v", item)
 				}
@@ -2383,7 +2384,7 @@ func TestAgentInstanceCheckProjection(t *testing.T) {
 		fixture.Engine.GET("/instances", fixture.Handlers.ListAgentInstances)
 		fixture.Engine.GET("/instances/:id", fixture.Handlers.GetAgentInstance)
 		fixture.Engine.PATCH("/instances/:id", fixture.Handlers.UpdateAgentInstance)
-		assertPayload := func(payload contract.AgentInstancePayload, enabled bool) {
+		assertPayload := func(payload *contract.AgentInstancePayload, enabled bool) {
 			t.Helper()
 			if payload.ID != instance.ID || payload.ChecksEnabled != enabled || payload.LastWakeAt != last ||
 				payload.NextWakeAt != next ||
@@ -2402,7 +2403,7 @@ func TestAgentInstanceCheckProjection(t *testing.T) {
 		if len(list.Instances) != 1 || list.ActiveCount != 2 || list.MaxActiveInstances != 7 {
 			t.Fatalf("filtered capacity: %+v", list)
 		}
-		assertPayload(list.Instances[0], true)
+		assertPayload(&list.Instances[0], true)
 		for _, method := range []string{"GET", "PATCH", "GET"} {
 			response := httptest.NewRecorder()
 			fixture.Engine.ServeHTTP(
@@ -2423,7 +2424,7 @@ func TestAgentInstanceCheckProjection(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			assertPayload(body.Instance, current.ChecksEnabled)
+			assertPayload(&body.Instance, current.ChecksEnabled)
 		}
 		current, err := repo.Get(t.Context(), instance.ID)
 		if err != nil {
@@ -3666,7 +3667,8 @@ func TestAgentInstanceAllProfilesReads(t *testing.T) {
 		var body contract.AgentInstanceListResponse
 		decodeJSON(t, response.Body.Bytes(), &body)
 		owners := map[string]string{}
-		for _, instance := range body.Instances {
+		for i := range body.Instances {
+			instance := &body.Instances[i]
 			owners[instance.AgentName] = instance.ProfileName
 		}
 		// The cap applies per profile, so the aggregate counts every owner's active slots.

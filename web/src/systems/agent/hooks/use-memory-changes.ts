@@ -9,7 +9,8 @@ import {
   undoAgentMemoryChange,
   type AgentMemoryScope,
 } from "../adapters/agent-memory-changes-api";
-import { agentMemoryChangesOptions, memoryUndoReason } from "../lib/agent-memory-changes";
+import { memoryUndoReason } from "../lib/agent-memory-changes";
+import { agentMemoryChangesOptions } from "../lib/agent-memory-changes-query-options";
 import { agentKeys } from "../lib/query-keys";
 
 /** The recorded changes of one memory, and the undo of one of them. */

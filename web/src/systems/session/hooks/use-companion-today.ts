@@ -9,6 +9,7 @@ import type { CompanionScope } from "../components/always-on/companion/always-on
 import { companionNeedsOptions } from "../lib/companion-needs-query-options";
 import { presentDayCard, type CompanionToday, type DayNotices } from "../lib/day-card";
 import { dayCardNotice } from "../lib/session-notice";
+import { useNoticeSeen } from "./use-notice-seen";
 
 const NO_INSTANCE = { id: "", profile_name: "" };
 
@@ -44,11 +45,12 @@ export function useCompanionToday(scope: CompanionScope): CompanionToday | undef
   const notices = useDayNotices(scope);
   // The tick moves the panel to the next day at midnight without a new read.
   const now = useRelativeTick(query.data?.[0]?.updated_at ?? "");
+  const card = archived ? null : presentDayCard(query.data, now);
+  const onCardNode = useNoticeSeen(dayCardNotice(instance, computerId, card));
   if (!instance || archived || query.data === null) return undefined;
-  const card = presentDayCard(query.data, now);
   return {
     card,
-    alert: dayCardNotice(instance, computerId, card),
+    onCardNode,
     loading: query.isLoading,
     failed: query.isError,
     onRetry: () => void query.refetch(),

@@ -34,6 +34,7 @@ type PrecheckTestResult struct {
 
 type PrecheckResult struct {
 	PrecheckTestResult
+	More          bool
 	Items         []source.Item
 	Continuation  string
 	Generation    int64

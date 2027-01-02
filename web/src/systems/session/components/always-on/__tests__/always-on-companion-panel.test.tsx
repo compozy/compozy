@@ -31,6 +31,7 @@ import { agentInstanceFixture } from "@/systems/agent/mocks";
 import type { AutomationJob } from "@/systems/automation";
 import { sessionRightRegion, sessionRightRegionStore } from "@/systems/session-panels/right-region";
 import { settingsAutomationSectionFixture } from "@/systems/settings/mocks";
+import { personAtScreen } from "@/test/person-at-screen";
 
 import { agentMoveNotice, agentMoveRow } from "../../../lib/agent-move-copy";
 import {
@@ -110,6 +111,7 @@ const containerMocks = vi.hoisted(() => ({
   updateJob: vi.fn(),
   automationSettings: vi.fn(),
   dayCards: vi.fn(),
+  noticeSeen: vi.fn(async () => "sent" as const),
   proposalKinds: vi.fn(),
   memory: vi.fn(async () => ({ content: "- [rule] Never email external clients automatically\n" })),
   tools: vi.fn(async () => []),
@@ -166,6 +168,9 @@ vi.mock("@/systems/agent/adapters/agent-day-card-api", () => ({
   fetchAgentDayCards: containerMocks.dayCards,
 }));
 
+vi.mock("@/systems/session/adapters/session-notice-seen-api", () => ({
+  markSessionNoticeSeen: containerMocks.noticeSeen,
+}));
 vi.mock("@/systems/agent/adapters/agent-check-in-controls", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/agent/adapters/agent-check-in-controls")>()),
   fetchProposalKinds: containerMocks.proposalKinds,
@@ -1255,28 +1260,31 @@ describe("Companion day card [UT-031]", () => {
     expect(presentDayCard([local], noon)).toBe(local);
   });
 
-  it("Should name the phone alert of the card that it shows", async () => {
+  it("Should stop the phone alert of the card when the person sees it in the panel", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date(dayCardFixture.updated_at) });
+    const person = personAtScreen();
     try {
       containerMocks.dayCards.mockResolvedValue([dayCardFixture]);
       containerMocks.proposalKinds.mockResolvedValue({ kinds: [] });
       const instance = agentInstanceFixture();
-      const { result } = renderHook(
-        () =>
-          useCompanionToday({
-            instance,
-            computerId: LOCAL_COMPUTER_ID,
-            readOnly: false,
-            archived: false,
-          }),
-        { wrapper: Wrapper }
-      );
-      await waitFor(() => expect(result.current?.card).toEqual(dayCardFixture));
-      expect(result.current?.alert).toMatchObject({
-        id: "card:arpt-day-1:2",
+      const scope = { instance, computerId: LOCAL_COMPUTER_ID, readOnly: false, archived: false };
+      function Today() {
+        const today = useCompanionToday(scope);
+        return today ? <CompanionTodaySection today={today} /> : null;
+      }
+      render(<Today />, { wrapper: Wrapper });
+      const shown = await screen.findByRole("region", { name: "Inbox and calendar" });
+      person.show(shown);
+      expect(containerMocks.noticeSeen).not.toHaveBeenCalled();
+      person.input(shown, new MouseEvent("pointerdown", { bubbles: true }));
+      expect(containerMocks.noticeSeen).toHaveBeenCalledExactlyOnceWith({
+        workspaceId: instance.workspace_id,
         sessionId: instance.main_session_id,
+        noticeId: "card:arpt-day-1:2",
+        computerId: LOCAL_COMPUTER_ID,
       });
     } finally {
+      person.leave();
       vi.useRealTimers();
     }
   });

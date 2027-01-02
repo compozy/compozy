@@ -19,8 +19,9 @@ func heartbeatSourceStateText(cmd *cobra.Command, base DaemonClient, agent, work
 		return fmt.Sprintf(humanLabel("Source status is unavailable: %s\n"), humanCLIErrorText(err))
 	}
 	var out strings.Builder
-	for _, instance := range instances {
-		if text := instanceSourcesText(instance); text != "" {
+	for i := range instances {
+		instance := &instances[i]
+		if text := instanceSourcesText(instance.Sources); text != "" {
 			// A strings.Builder never fails.
 			fmt.Fprintf(&out, "\n%s %s\n%s", humanLabel("Instance"), instance.ID, text)
 		}

@@ -1382,7 +1382,7 @@ func TestAgentInstanceLanguage(t *testing.T) {
 					Day: "2026-04-03", Tokens: 1, KnownUSD: "0.0000130", HasUnpricedUsage: true,
 				},
 			}
-			text := instanceText(instance)
+			text := instanceText(&instance)
 			for _, want := range []string{
 				"running\tactive\tpausada", "Motivo da pausa: limite diário atingido", "Verificações: ativadas",
 				"Orçamento diário: 2.500 tokens / US$ 1,25 estimados", "Hoje (03/04/2026): 1 token / US$ 0,0000130 estimados",
@@ -1392,12 +1392,12 @@ func TestAgentInstanceLanguage(t *testing.T) {
 					t.Fatalf("missing %q in %q", want, text)
 				}
 			}
-			if got := instanceActionText(instance, "pause"); got != "Instância active pausada em queued\n" {
+			if got := instanceActionText(&instance, "pause"); got != "Instância active pausada em queued\n" {
 				t.Fatalf("pause result = %q", got)
 			}
 			t.Setenv("COMPOZY_LANG", "en")
 			if got := instanceText(
-				instance,
+				&instance,
 			); !strings.Contains(
 				got,
 				"Today (2026-04-03): 1 tokens / $0.0000130 estimated USD",
