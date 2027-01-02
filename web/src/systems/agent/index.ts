@@ -83,6 +83,7 @@ export {
   type AgentSkillReviewRef,
 } from "./adapters/agent-skill-review-api";
 export { AgentInstanceApiError } from "./adapters/agent-instance-error";
+export * from "./agent-move";
 export {
   AgentResumeError,
   agentResumeFailureCopy,
@@ -429,6 +430,7 @@ export {
   agentInstanceCapacity,
   type AgentInstanceCapacity,
   agentInstanceDefinitionGone,
+  agentInstanceMoving,
   agentInstanceResumeBlocked,
   agentInstancesByUrgency,
   agentScopeLabel,

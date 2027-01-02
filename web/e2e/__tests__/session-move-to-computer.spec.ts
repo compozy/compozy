@@ -2,266 +2,37 @@
 // Invariant: an operator moves a session between two linked Pro computers of one account from the
 // web; the window follows the session, the source copy stays readable and sealed, and refusals and
 // reviews happen before anything stops.
+// An always-on agent moves the same way: a move that fails before its confirmation gives the agent
+// back, and a confirmed move leaves a readable copy that names the other computer (E2E-005 of the
+// always-on parity).
 // Lab: `remotetest -scenario session-move` (two real daemons, real Cloud replica, loopback Git
 // origin, acpmock agents). The agent's proposal and the new writer come from acpmock turns that
 // call real hosted native tools ("propose", "spawn"). File barriers in the lab's `barrier_dir`
 // hold a turn or the target's setup at an exact point, so no case races a timer.
-import { execFile } from "node:child_process";
-import { access, appendFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import { promisify } from "node:util";
-
-import type { Locator, Page } from "@playwright/test";
+import { appendFile } from "node:fs/promises";
 
 import { appWindow, openCommandPalette, sessionWindow } from "../fixtures/os-navigation";
-import { sessionWindowSelectors } from "../fixtures/selectors";
+import { cliSessionPrompt, expect, test } from "../fixtures/remote-computers";
 import {
-  cliSessionPrompt,
-  expect,
-  type RemoteComputersLab as MoveLab,
-  test,
-} from "../fixtures/remote-computers";
-
-const execFileAsync = promisify(execFile);
-
-const MOVE_TIMEOUT = 90_000;
-/** A prompt joins its turn; a gated turn ends only after the test opens its barrier. */
-const TURN_TIMEOUT = MOVE_TIMEOUT * 2;
-
-/** The lab's fixture barriers (`internal/testutil/remotetest/cmd/remotetest/session_move.go`). */
-const BARRIER = {
-  /** Releases the proposing turn after its card was confirmed. */
-  proposeRelease: "propose-release",
-  /** Lets the "spawn" turn open its terminal after the move is admitted. */
-  spawnRelease: "spawn-release",
-  /** The "hold" turn runs: input sent now queues behind it. */
-  holdStarted: "hold-started",
-  /** Ends the "hold" turn. */
-  holdRelease: "hold-release",
-  /** Makes the target's worktree setup hold until `setupRelease`. */
-  setupHold: "setup-hold",
-  /** The target's setup created it: the move is in `setup_running`. */
-  setupStarted: "setup-started",
-  setupRelease: "setup-release",
-} as const;
-
-function barrierPath(lab: MoveLab, name: string): string {
-  if (!lab.barrier_dir) throw new Error("The session-move scenario did not seed its barriers.");
-  return join(lab.barrier_dir, name);
-}
-
-/** Creates a barrier file: the step that waits on it continues. */
-async function openBarrier(lab: MoveLab, name: string): Promise<void> {
-  await writeFile(barrierPath(lab, name), "");
-}
-
-/** Waits until the lab created a barrier file: the gated step reached that point. */
-async function awaitBarrier(lab: MoveLab, name: string): Promise<void> {
-  const path = barrierPath(lab, name);
-  await expect
-    .poll(
-      () =>
-        access(path).then(
-          () => true,
-          () => false
-        ),
-      { timeout: MOVE_TIMEOUT }
-    )
-    .toBe(true);
-}
-
-function moveTarget(lab: MoveLab): { id: string; name: string } {
-  const host = lab.computers[0];
-  if (!host?.id || !lab.session_id || !lab.session_title || !lab.source_computer) {
-    throw new Error("The session-move scenario did not seed its computers and session.");
-  }
-  return { id: host.id, name: host.name };
-}
-
-async function sessionSidebar(session: Locator): Promise<Locator> {
-  const sidebar = session.getByTestId("session-sidebar");
-  await expect(sidebar).toBeAttached();
-  if ((await sidebar.getAttribute("data-state")) === "closed") {
-    await session.getByRole("button", { name: "Open sessions sidebar" }).click();
-  }
-  await expect(sidebar).toHaveAttribute("data-state", "open");
-  return sidebar;
-}
-
-/** The session window that shows a session's copy on `computerId`, once a move retargets it. */
-async function windowOnComputer(page: Page, computerId: string): Promise<Locator> {
-  const session = page.locator(
-    `[data-slot="os-window-surface"][data-app="session"][data-instance-key^="${computerId}:"]`
-  );
-  await expect(session).toBeVisible({ timeout: MOVE_TIMEOUT });
-  return session;
-}
-
-/** Session details names the computer: the head shows a healthy computer only when it has room. */
-async function expectSessionComputer(
-  page: Page,
-  session: Locator,
-  computerId: string
-): Promise<void> {
-  const details = await sessionWindowSelectors(session).openSessionDetails();
-  await expect(details.getByTestId(`session-computer-chip-${computerId}`)).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(details).toBeHidden();
-}
-
-/** Opens the seeded session in the session window and returns that window. */
-async function openSeededSession(page: Page, lab: MoveLab): Promise<Locator> {
-  await page.goto("/sessions", { waitUntil: "domcontentloaded" });
-  const session = appWindow(page, "session");
-  await expect(session).toBeVisible();
-  const sidebar = await sessionSidebar(session);
-  const row = sidebar
-    .locator('[data-slot="session-list-row"]')
-    .filter({ hasText: lab.session_title ?? "" });
-  await expect(row).toBeVisible({ timeout: 20_000 });
-  await row.click();
-  return session;
-}
-
-/** Move ▸ "Continue on another computer…" from the session's row menu. */
-async function openMoveDialog(page: Page, session: Locator, sessionId: string): Promise<Locator> {
-  const actions = session.getByTestId(`session-row-actions-${sessionId}`);
-  await actions.hover();
-  await actions.click();
-  await page.getByRole("menuitem", { name: "Move", exact: true }).hover();
-  await page.getByRole("menuitem", { name: "Continue on another computer…" }).click();
-  const dialog = page.getByTestId("session-move-dialog");
-  await expect(dialog).toBeVisible();
-  return dialog;
-}
-
-/**
- * Chooses the destination in the dialog's picker: the trigger opens a popup list, the option
- * selects, and the trigger then names the chosen computer.
- */
-async function chooseTarget(
-  page: Page,
-  dialog: Locator,
-  target: { id: string; name: string }
-): Promise<void> {
-  const trigger = dialog.getByTestId("session-move-target-picker");
-  await expect(trigger).toBeEnabled({ timeout: 20_000 });
-  await trigger.click();
-  const option = page.getByTestId(`session-move-target-${target.id}`);
-  await expect(option).toBeVisible({ timeout: 20_000 });
-  await option.click();
-  await expect(trigger).toHaveAttribute("aria-label", `Destination computer: ${target.name}`);
-}
-
-/**
- * Runs `body` while a CLI prompt's turn holds at `barrier`. The prompt returns only when its turn
- * ends, so it starts without an await. `release` opens the barrier. The cleanup opens it if the
- * body did not, then joins the prompt, so no turn or CLI process outlives the case.
- */
-async function withHeldTurn(
-  lab: MoveLab,
-  message: string,
-  barrier: string,
-  body: (release: () => Promise<void>) => Promise<void>
-): Promise<void> {
-  const turn = Promise.allSettled([
-    cliSessionPrompt(lab, lab.session_id ?? "", message, { timeout: TURN_TIMEOUT }),
-  ]);
-  let released = false;
-  const release = async () => {
-    if (released) return;
-    await openBarrier(lab, barrier);
-    released = true;
-  };
-  const [scenario] = await Promise.allSettled([body(release)]);
-  const [cleanup] = await Promise.allSettled([release()]);
-  const [prompt] = await turn;
-  for (const result of [scenario, cleanup, prompt]) {
-    if (result.status === "rejected") throw result.reason;
-  }
-}
-
-function cliEnv(lab: MoveLab): NodeJS.ProcessEnv {
-  return {
-    ...process.env,
-    HOME: lab.controller.operator_home,
-    COMPOZY_HOME: lab.controller.home,
-    COMPOZY_CLOUD_URL: lab.cloud_url,
-    COMPOZY_SESSION_ID: "",
-    COMPOZY_AGENT: "",
-    COMPOZY_PROFILE: "",
-    COMPOZY_WORKSPACE: "",
-  };
-}
-
-interface MoveRecord {
-  move_id: string;
-  phase?: string;
-  target?: { session_id?: string };
-  source_worktree?: { disposition?: string; reason?: string };
-}
-
-async function cliMove(lab: MoveLab, args: readonly string[]): Promise<MoveRecord> {
-  const binary = process.env.COMPOZY_TEST_DAEMON_BIN;
-  if (!binary) throw new Error("COMPOZY_TEST_DAEMON_BIN is required for CLI session moves.");
-  const { stdout } = await execFileAsync(binary, ["session", "move-to-computer", ...args], {
-    cwd: lab.controller.operator_home,
-    env: cliEnv(lab),
-    timeout: MOVE_TIMEOUT,
-  });
-  return JSON.parse(stdout) as MoveRecord;
-}
-
-/**
- * Moves a session through the CLI to set up a case. `--yes --json` waits until the move settles
- * and the source decides on its worktree, then prints the move record.
- */
-async function cliMoveSession(
-  lab: MoveLab,
-  sessionId: string,
-  computer: string
-): Promise<MoveRecord> {
-  return cliMove(lab, [sessionId, "--to", computer, "--yes", "--json"]);
-}
-
-/**
- * Moves a session and edits its worktree after the capture, while the target's setup holds at its
- * barrier (`setup_running`). The source then keeps the worktree as `changed_after_move` instead of
- * removing it. An edit after `cliMoveSession` returns is too late: the source removes a matching
- * worktree at once.
- */
-async function cliMoveSessionWithLateEdit(
-  lab: MoveLab,
-  sessionId: string,
-  computer: string,
-  edit: () => Promise<void>
-): Promise<void> {
-  await openBarrier(lab, BARRIER.setupHold);
-  const started = await cliMove(lab, [sessionId, "--to", computer, "--yes", "--no-wait", "--json"]);
-  await awaitBarrier(lab, BARRIER.setupStarted);
-  await edit();
-  await openBarrier(lab, BARRIER.setupRelease);
-  await expect
-    .poll(
-      async () => {
-        const move = await cliMove(lab, ["status", started.move_id, "--json"]);
-        return move.source_worktree?.disposition ?? "";
-      },
-      { timeout: MOVE_TIMEOUT }
-    )
-    .toBe("retained");
-}
-
-/** Opens the source's moved copy: it lives under Archived only, so the test opens it directly. */
-async function openMovedCopy(page: Page, lab: MoveLab): Promise<Locator> {
-  const sessionId = lab.session_id ?? "";
-  await page.goto(`/session/${sessionId}?workspace=${lab.workspace_id ?? ""}`, {
-    waitUntil: "domcontentloaded",
-  });
-  const session = sessionWindow(page, sessionId);
-  await expect(session).toBeVisible({ timeout: 20_000 });
-  return session;
-}
+  awaitBarrier,
+  BARRIER,
+  chooseTarget,
+  cliJSON,
+  cliMoveSession,
+  cliMoveSessionWithLateEdit,
+  closeBarrier,
+  expectSessionComputer,
+  LAB_ALWAYS_ON_AGENT,
+  MOVE_TIMEOUT,
+  moveTarget,
+  openBarrier,
+  openMovedCopy,
+  openMoveDialog,
+  openSeededSession,
+  TURN_TIMEOUT,
+  windowOnComputer,
+  withHeldTurn,
+} from "../fixtures/session-move";
 
 test.describe("Continue on another computer", () => {
   test.use({ scenario: "session-move" });
@@ -485,16 +256,10 @@ test.describe("Continue on another computer", () => {
     lab,
   }) => {
     const target = moveTarget(lab);
-    const binary = process.env.COMPOZY_TEST_DAEMON_BIN;
-    if (!binary) throw new Error("COMPOZY_TEST_DAEMON_BIN is required for side chats.");
     const id = lab.session_id ?? "";
     // Side chats require an existing conversation to inherit.
     await cliSessionPrompt(lab, id, "echo", { timeout: TURN_TIMEOUT });
-    await execFileAsync(binary, ["session", "side", "open", id, "echo", "--json"], {
-      cwd: lab.controller.operator_home,
-      env: cliEnv(lab),
-      timeout: MOVE_TIMEOUT,
-    });
+    await cliJSON(lab, ["session", "side", "open", id, "echo"]);
     const session = await openSeededSession(page, lab);
     const dialog = await openMoveDialog(page, session, id);
     await dialog
@@ -506,5 +271,66 @@ test.describe("Continue on another computer", () => {
     await expect(dialog.getByRole("button", { name: `Move to ${target.name}` })).toBeEnabled();
     await page.keyboard.press("Escape");
     await expect(session.getByRole("textbox", { name: "Session prompt" })).toBeVisible();
+  });
+});
+
+test.describe("Move an always-on agent to another computer", () => {
+  test.use({ scenario: "session-move" });
+
+  test("always-on parity E2E-005: a failed move gives the agent back, and the next one moves it", async ({
+    page,
+    lab,
+  }) => {
+    const target = moveTarget(lab);
+    const { instance } = await cliJSON<{ instance: { main_session_id: string } }>(lab, [
+      "agent",
+      "instance",
+      "create",
+      LAB_ALWAYS_ON_AGENT,
+      "--workspace",
+      lab.workspace_id ?? "",
+    ]);
+    const main = instance.main_session_id;
+    await page.goto(`/session/${main}?workspace=${lab.workspace_id ?? ""}`, {
+      waitUntil: "domcontentloaded",
+    });
+    const session = sessionWindow(page, main);
+    const prompt = session.getByRole("textbox", { name: "Session prompt" });
+    await expect(prompt).toBeVisible({ timeout: 20_000 });
+
+    const dialog = page.getByTestId("agent-move-dialog");
+    const startMove = async () => {
+      await session.getByTestId("session-actions-trigger").click();
+      await page.getByRole("menuitem", { name: "Move to another computer" }).click();
+      // The only other computer is preselected, and its plan has no work that must end first.
+      await expect(dialog.getByTestId("agent-move-clear")).toBeVisible({ timeout: 20_000 });
+      await dialog.getByRole("button", { name: `Move to ${target.name}` }).click();
+    };
+
+    // The account refuses the reservation, so the agent never left this computer.
+    await openBarrier(lab, BARRIER.agentMoveRefuse);
+    await startMove();
+    await expect(dialog).toHaveAttribute("data-stage", "failed", { timeout: MOVE_TIMEOUT });
+    await expect(dialog).toContainText("is active here again");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(prompt).toBeVisible();
+
+    await closeBarrier(lab, BARRIER.agentMoveRefuse);
+    await startMove();
+    await expect(dialog).toHaveAttribute("data-stage", "done", { timeout: MOVE_TIMEOUT });
+
+    // The daemon owns the result: a reload shows the same place, and this copy takes no prompt.
+    await page.reload({ waitUntil: "domcontentloaded" });
+    const row = session.getByTestId("agent-move-row");
+    await expect(row).toHaveAttribute("data-place", "moved", { timeout: 20_000 });
+    await expect(row).toContainText(`moved to ${target.name}`);
+    await expect(prompt).toHaveCount(0);
+
+    await row.getByRole("button", { name: "Open there" }).click();
+    const moved = await windowOnComputer(page, target.id);
+    await expect(moved.getByRole("textbox", { name: "Session prompt" })).toBeVisible({
+      timeout: MOVE_TIMEOUT,
+    });
   });
 });

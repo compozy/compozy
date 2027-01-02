@@ -17,6 +17,7 @@ export {
 } from "./lib/agent-check-in-tool-calls";
 export {
   agentInstanceAvatarState,
+  agentInstanceMoving,
   agentInstanceResumeBlocked,
   agentNextWakeLine,
   agentPauseCopy,
@@ -24,6 +25,7 @@ export {
 } from "./lib/agent-instance";
 export { formatRelativeClock } from "./lib/agent-time";
 export { formatSnoozedUntilLabel } from "./lib/proposal-snooze";
+export type { AgentMove, AgentMoveEndpoint, AgentMoveItem, AgentMovePeriodUsage } from "./types";
 export type {
   AgentDayCard,
   AgentInstanceCheckIn,

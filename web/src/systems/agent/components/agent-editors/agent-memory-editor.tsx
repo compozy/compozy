@@ -11,10 +11,18 @@ import type { AgentEditorProps } from "./agent-what-it-does-editor";
 import { EditorLoadError, EditorLoading } from "./editor-states";
 import { AgentMemoryView } from "./memory-view";
 
-function LoadedEditor({ payload, ...props }: AgentEditorProps & { payload: AgentMemoryDocument }) {
+interface AgentMemoryEditorProps extends AgentEditorProps {
+  /** The agent of this project moves or moved away, so a new note would not reach it. */
+  locked?: boolean;
+}
+
+function LoadedEditor({
+  payload,
+  ...props
+}: AgentMemoryEditorProps & { payload: AgentMemoryDocument }) {
   const locale = useLocale();
 
-  const model = useMemoryEditor(props.agent, props.workspace, payload);
+  const model = useMemoryEditor(props.agent, props.workspace, payload, props.locked);
   const guard = useUnsavedGuard({
     dirty: model.document.changes > 0,
     entityName: m.agent_editors_memory({}, { locale }),
@@ -39,7 +47,7 @@ function LoadedEditor({ payload, ...props }: AgentEditorProps & { payload: Agent
 }
 
 /** Memory stays editable when an extension owns the definition: the notes are the operator's. */
-export function AgentMemoryEditor(props: AgentEditorProps) {
+export function AgentMemoryEditor(props: AgentMemoryEditorProps) {
   const locale = useLocale();
 
   const memory = useAgentMemory(props.agent.name, props.workspace);

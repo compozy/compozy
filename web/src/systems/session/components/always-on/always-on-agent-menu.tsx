@@ -1,8 +1,10 @@
+import * as moves from "@compozy/i18n/messages/agent_moves";
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
+import { isHostedBrowserMode } from "@/lib/hosted-browser-auth";
 import { useNavigate } from "@tanstack/react-router";
-import { Archive, Bot, HeartPulse, Pause, Play } from "@compozy/ui/icons";
+import { Archive, Bot, HeartPulse, MonitorUp, Pause, Play } from "@compozy/ui/icons";
 
 import {
   DropdownMenuGroup,
@@ -14,10 +16,35 @@ import {
 import {
   agentInstanceBinding,
   agentInstanceDefinitionGone,
+  agentInstanceMoving,
   agentInstanceResumeBlocked,
   useAgentInstanceActions,
   type AgentInstancePayload,
 } from "@/systems/agent";
+
+import { requestAgentMoveDialog } from "../../hooks/use-agent-move-dialog-store";
+
+/** An older computer has no move, and a browser on a hosted route never starts one. */
+function canMoveAgent(instance: AgentInstancePayload): boolean {
+  return instance.owner_generation !== undefined && !isHostedBrowserMode();
+}
+
+function MoveAgentItem({
+  instance,
+  computerId,
+}: {
+  instance: AgentInstancePayload;
+  computerId?: ComputerId;
+}) {
+  const locale = useLocale();
+  if (!canMoveAgent(instance)) return null;
+  return (
+    <DropdownMenuItem onClick={() => requestAgentMoveDialog("move", instance.id, computerId)}>
+      <MonitorUp aria-hidden="true" />
+      {moves.agent_moves_entry({}, { locale })}
+    </DropdownMenuItem>
+  );
+}
 
 /** What you can do to the agent itself, from its session. */
 export function AlwaysOnAgentMenu({
@@ -32,6 +59,8 @@ export function AlwaysOnAgentMenu({
   const navigate = useNavigate();
   const { archive, pause, resume } = useAgentInstanceActions(computerId);
   const paused = instance.state === "paused";
+  // The row above the composer owns a move that runs, with its steps and its actions.
+  const moving = agentInstanceMoving(instance);
   const search = agentInstanceBinding(instance);
   const name = instance.agent_name;
   const openAgent = () => void navigate({ to: "/agents/$name", params: { name }, search });
@@ -70,8 +99,9 @@ export function AlwaysOnAgentMenu({
             </DropdownMenuItem>
           </>
         )}
+        {moving ? null : <MoveAgentItem computerId={computerId} instance={instance} />}
         <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => archive(instance)}>
+        <DropdownMenuItem disabled={moving} onClick={() => archive(instance)}>
           <Archive aria-hidden="true" />
           {m.session_background_archive({}, { locale })}
         </DropdownMenuItem>

@@ -14,7 +14,7 @@ export interface AgentEditorProps {
   /** The selector agent reads send: a project id, `@user`, or `null`. */
   workspace: string | null;
   state: AgentAvatarState;
-  /** An extension owns the definition. */
+  /** An extension owns the definition, or the agent of this project moves or moved away. */
   readOnly: boolean;
   onAddToProject?: () => void;
   /** Opens a local file in the operator's editor; absent where the shell can't. */

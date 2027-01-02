@@ -2654,6 +2654,13 @@ describe("Memory", () => {
     expect(await screen.findByRole("button", { name: "Add a note" })).toBeTruthy();
   });
 
+  it("Should keep the notes readable and unchangeable while a move holds the agent", async () => {
+    seedAgentMemoryMock(MEMORY);
+    renderEditor(<AgentMemoryEditor {...props({ readOnly: true })} locked />);
+    expect(await screen.findByText("Prefer short status updates.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Add a note" })).toBeDisabled();
+  });
+
   it("Should move rule protection prose into HelpTip beside Rule badge and kind selector without nesting inside label", async () => {
     seedAgentMemoryMock(`- [rule] Ask before deploying.\n${MEMORY}`);
     const user = userEvent.setup();

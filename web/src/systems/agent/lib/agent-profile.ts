@@ -22,8 +22,16 @@ export const AGENT_EDITOR_PAGES = [
 ] as const;
 export type AgentEditorPage = (typeof AGENT_EDITOR_PAGES)[number];
 
+/** These reasons end only with the definition or with the move. */
+const UNRESUMABLE: ReadonlySet<string> = new Set([
+  "definition_missing",
+  "definition_not_always_on",
+  "moving",
+  "arriving",
+]);
+
 export function agentCanResume(reason: AgentTeamPlace["pauseReason"]) {
-  return reason !== "definition_missing" && reason !== "definition_not_always_on";
+  return reason === undefined || !UNRESUMABLE.has(reason);
 }
 
 /** The freshest heartbeat across places, in plain words. */

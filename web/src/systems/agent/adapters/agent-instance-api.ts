@@ -51,7 +51,8 @@ async function failure(response: Response, fallback: string) {
   return new AgentInstanceApiError(
     defaultApiErrorMessage(fallback, response, body),
     response.status,
-    apiErrorCode(body)
+    apiErrorCode(body),
+    body
   );
 }
 

@@ -1,5 +1,6 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_management";
+import * as moves from "@compozy/i18n/messages/session_moves";
 /**
  * View models for "Continue on another computer": the shapes the move dialog, the agent's move
  * card, the moved banner and the release dialog render. Containers build them from the preflight,
@@ -31,8 +32,11 @@ export type MoveChild = { id: string; title: string } & (
 export interface SessionMoveTargetRow extends SessionMoveComputer {
   computerId: string;
   status: ComputerStatus;
-  /** The project folder on this computer; `null` when it has no copy of the project yet. */
-  projectPath: string | null;
+  /**
+   * The project folder on this computer; `null` when it has no copy of the project yet. Absent
+   * when the move has no project: the rows then show the computer alone.
+   */
+  projectPath?: string | null;
   /** Why the row cannot be chosen. The row stays visible with this sentence. */
   refusal: string | null;
   /** Extra workspace grants the target could not represent; the move continues without them. */
@@ -49,6 +53,17 @@ export interface SessionMoveTargetRow extends SessionMoveComputer {
   releaseHold?: SessionMoveReleaseHold | null;
   /** The profile the session gets there when the operator picks none (BR-12). */
   defaultProfile?: string | null;
+}
+
+/** Where the project is on a target. Empty when the move has no project. */
+export function moveTargetProjectLabel(
+  target: Pick<SessionMoveTargetRow, "projectPath">,
+  locale: Locale
+): string {
+  if (target.projectPath === undefined) return "";
+  return (
+    target.projectPath ?? moves.session_moves_no_project_yet_clones_from_origin({}, { locale })
+  );
 }
 
 /**

@@ -112,6 +112,7 @@ vi.mock("../use-session-window-controller", async () => {
     }) => ({
       alwaysOnMain: mocks.alwaysOnMain,
       alwaysOnInstance: mocks.alwaysOnInstance,
+      agentMove: { instance: null, held: false, move: null, row: null, notice: null },
       alwaysOnMainKnown: true,
       alwaysOnInstanceKnown: true,
       clearDialog: { open: false },

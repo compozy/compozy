@@ -24,7 +24,7 @@ import {
 import { ComputerPlatformIcon } from "@/systems/computers/components/computer-platform-icon";
 import { ComputerStatusChip } from "@/systems/computers/components/computer-status-chip";
 
-import type { SessionMoveTargetRow } from "../lib/session-move-view";
+import { moveTargetProjectLabel, type SessionMoveTargetRow } from "../lib/session-move-view";
 
 export interface SessionMoveTargetPickerProps {
   targets: readonly SessionMoveTargetRow[];
@@ -286,10 +286,11 @@ function AvailableMoveTargets({
                   </span>
                 ) : null}
               </span>
-              <span className="wrap-anywhere font-mono text-mono-id font-normal whitespace-normal text-subtle">
-                {target.projectPath ??
-                  m.session_moves_no_project_yet_clones_from_origin({}, { locale })}
-              </span>
+              {target.projectPath === undefined ? null : (
+                <span className="wrap-anywhere font-mono text-mono-id font-normal whitespace-normal text-subtle">
+                  {moveTargetProjectLabel(target, locale)}
+                </span>
+              )}
             </span>
             <StatusDot className="shrink-0" size="sm" tone="success" />
           </CommandItem>

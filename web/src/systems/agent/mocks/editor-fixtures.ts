@@ -277,6 +277,7 @@ function memoryModel(content: string): MemoryEditorModel {
   const percent = memoryPercent(budget);
   const fullness = memoryFullness(percent, learned);
   return {
+    locked: false,
     document: editorDocumentFixture(form, composeMemoryFile(form)),
     searchReady: true,
     controls: {

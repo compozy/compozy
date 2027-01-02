@@ -151,6 +151,7 @@ function MemoryStarters({ agent, label, model }: MemoryPartProps & { label: stri
         nextSteps={STARTERS(locale).map(starter => (
           <Button
             key={starter}
+            disabled={model.locked}
             onClick={() => model.startAdding(starter)}
             size="sm"
             type="button"
@@ -280,6 +281,7 @@ function MemoryMain({ agent, model, scopeLabel }: Omit<AgentMemoryViewProps, "st
         error={document.problem}
         note={memoryBudgetLine(budget)}
         onChange={document.setRaw}
+        readOnly={model.locked}
         value={document.source}
       />
     </div>
@@ -309,7 +311,7 @@ function MemorySide({ agent, model, scopeLabel }: Omit<AgentMemoryViewProps, "st
                 <Switch
                   aria-label={m.agent_editors_memory_automatic_scope({ scope: label }, { locale })}
                   checked={place.enabled}
-                  disabled={controls.changingAutomatic}
+                  disabled={model.locked || controls.changingAutomatic}
                   onCheckedChange={enabled => controls.changeAutomatic(place.id, enabled)}
                 />
               </label>
@@ -329,13 +331,14 @@ function MemorySide({ agent, model, scopeLabel }: Omit<AgentMemoryViewProps, "st
       />
       <ChangesCard
         agentLabel={agent.label || agent.name}
-        busy={model.restoring || controls.savingEntry || document.saving}
+        busy={model.locked || model.restoring || controls.savingEntry || document.saving}
         changes={model.changes}
         dirty={document.changes > 0}
       />
       {notes.length > 0 && revisions.length > 0 ? (
         <HistoryCard
           disabled={
+            model.locked ||
             document.changes > 0 ||
             model.restoring ||
             controls.savingEntry ||
@@ -362,7 +365,7 @@ export function AgentMemoryView({ agent, state, model, scopeLabel }: AgentMemory
         title={m.agent_editors_memory({}, { locale })}
       >
         <Button
-          disabled={full || adding || controls.archived || controls.savingEntry}
+          disabled={model.locked || full || adding || controls.archived || controls.savingEntry}
           onClick={() => model.startAdding()}
           type="button"
         >

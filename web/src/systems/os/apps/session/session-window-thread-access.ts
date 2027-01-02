@@ -6,12 +6,17 @@ export function sessionWindowThreadAccess(input: {
   successorId: string | null;
   offlineComputerName: string | null;
   entitlementPausedComputerName: string | null;
+  /** A move holds the agent of this session, or the agent works on another computer now. */
+  agentMoving: boolean;
   canPrompt: boolean;
 }) {
   const remoteBlocked =
     input.offlineComputerName !== null || input.entitlementPausedComputerName !== null;
   const readOnly =
-    input.successorId !== null || remoteBlocked || sessionMoveIsSealed(input.session.computer_move);
+    input.successorId !== null ||
+    remoteBlocked ||
+    input.agentMoving ||
+    sessionMoveIsSealed(input.session.computer_move);
   return {
     liveDataEnabled: input.liveDataEnabled && !remoteBlocked,
     readOnly,

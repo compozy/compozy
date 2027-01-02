@@ -351,4 +351,16 @@ Use a test project, a disposable vault entry and a paused schedule. Record the a
 11. In separate runs, remove the lost destination after confirmation or the lost source after preparation. Check the local copy date.
 12. Select **Restore here**. Reconnect the old computer. Verify that its older copy stops and that only one computer runs the agent.
 
+In the web app, also check:
+
+1. Open the `…` menu of the main session. Expect **Move to another computer**. On a computer with an older release, expect no entry and no error.
+2. Open each blocker from the plan. Expect the session, the panel, the Loop run or the schedules that hold the work. Return and select **Check again**.
+3. During the move, close the dialog, reload and open a second window of the agent. Expect the same step in both. **Cancel move** shows only before the confirmation.
+4. Stop the destination after the confirmation. Expect `{agent} is stopped` with **Try again**, and the help text in the panel.
+5. After the move, read the main session, the panel, the Always-on shelf and the agent pages. Expect the name of the destination, no composer, no **Restore** in Archived and locked editors.
+6. Select **Open there**. Expect the main session of the destination in the same window.
+7. On a prepared destination without its source, and on a source without its destination, select **Restore here**. Expect the date of the copy before the confirmation.
+8. Move the agent again and select **Restore here** on the first computer. Expect the name of the present computer and no restore button.
+9. Repeat steps 1, 4 and 7 in Português (Brasil).
+
 Record the move IDs, phase transitions and redacted results. The integration team runs this scenario after integration.

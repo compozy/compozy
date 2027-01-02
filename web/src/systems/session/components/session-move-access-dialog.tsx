@@ -11,7 +11,7 @@ export function SessionMoveAccessDialog({
   onOpenChange,
   refreshing = false,
   ...view
-}: Pick<SessionMoveAccessDialogViewProps, "open" | "onOpenChange" | "reason"> & {
+}: Pick<SessionMoveAccessDialogViewProps, "open" | "onOpenChange" | "reason" | "subject"> & {
   onLinked: () => void;
   refreshing?: boolean;
 }) {

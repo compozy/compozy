@@ -8,6 +8,7 @@ import { toast } from "@compozy/ui";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useAgentInstanceActions } from "@/systems/agent";
 
+import { sessionAgentMovedAway } from "../lib/agent-move-place";
 import { invalidateSessionMutationQueries } from "../lib/session-query-invalidation";
 import type { SessionListRowProps } from "../components/session-list/session-list-row-view";
 
@@ -23,7 +24,7 @@ export function useArchivedAlwaysOnRestore(
   const instanceActions = useAgentInstanceActions(remote ? resolvedComputer : undefined);
   const instanceRef = isArchivedAlwaysOnSession(session) ? alwaysOnInstanceRef(session) : null;
   if (propHandler) return propHandler;
-  if (!instanceRef) return undefined;
+  if (!instanceRef || sessionAgentMovedAway(session)) return undefined;
   return () => {
     void instanceActions
       .unarchiveAsync(instanceRef)
