@@ -58,7 +58,8 @@ O balanceamento de carga começa desativado. Para [escolher um computador para s
 Só subagentes com worktree própria podem usar outro computador. O trabalho compartilhado fica aqui.
 
 Novos computadores vinculados começam em **Apenas manual**, inclusive via SSH. Este computador começa em **Normal**. As preferências existentes permanecem iguais.
-Cada reserva, início ou turno ativo ocupa uma vaga. Sessões ociosas e agentes que só aguardam seus subagents não ocupam vagas automáticas.
+Cada reserva, início ou turno ativo ocupa uma vaga. Uma sessão nova mantém a vaga até o primeiro turno
+começar, por até um minuto. As demais sessões ociosas e agentes que só aguardam seus subagents não ocupam vagas automáticas.
 
 Use `compozy computer placement --workspace <nome-ou-id>` para ver a escolha, o motivo e as vagas de cada computador.
 A prévia não reserva uma vaga. No projeto, execute `compozy session new --computer auto` para consultar a capacidade de novo e iniciar a sessão.

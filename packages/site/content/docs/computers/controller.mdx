@@ -62,7 +62,8 @@ Load balancing starts off. To [choose a computer for subagents](/docs/sessions/s
 Only subagents with their own worktree can run on another computer. Shared work stays here.
 
 New linked computers start at **Manual only**, including computers added through SSH. This computer defaults to **Normal**. Existing preferences stay the same.
-Each reservation, start, or active turn uses one slot. Idle sessions and agents that only wait for their subagents use no automatic slots.
+Each reservation, start, or active turn uses one slot. A new session keeps its slot until its first turn
+starts, for up to one minute. Other idle sessions and agents that only wait for their subagents use no automatic slots.
 
 Run `compozy computer placement --workspace <name-or-id>` to see the choice, reason and slots on each computer.
 The preview reserves no slot. Run `compozy session new --computer auto` in the project to check capacity again and start the session.
