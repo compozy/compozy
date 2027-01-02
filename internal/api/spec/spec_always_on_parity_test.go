@@ -59,19 +59,39 @@ func addAutomationPrecheckErrors(t *testing.T, baseline map[string]any) {
 	}
 }
 
+var generalSettingsInputs = []string{
+	"native_apps_enabled",
+	"provider_fallback_on_limit",
+	"provider_fallback_min_wait",
+	"native_apps_operator_quiet",
+	"native_apps_action_timeout",
+}
+
+var automationSettingsInputs = []string{
+	"prechecks_enabled",
+	"prechecks_timeout",
+	"prechecks_max_concurrent",
+	"prechecks_min_interval",
+	"prechecks_failure_threshold",
+}
+
 // The approved field walker copies required membership. Existing clients can omit all new inputs.
 func assertAlwaysOnParityRequests(t *testing.T, doc *openapi3.T) {
 	t.Helper()
+	report := componentSchema(t, doc, "AgentInstanceReportPayload")
+	assertNotRequired(t, report, "day_card", "day_card_ref", "items")
+	propertySchema(t, componentSchema(t, doc, "AgentInstanceDayCardsResponse"), "day_cards")
 	for name, fields := range map[string][]string{
-		"AddFollowUpRequest":           {"expects"},
-		"UpdateFollowUpRequest":        {"expects"},
-		"CreateJobRequest":             {"action_id", "precheck"},
-		"UpdateJobRequest":             {"action_id", "precheck", "clear_precheck"},
-		"CreateTriggerRequest":         {"action_id", "event", "template_id", "template_config", "filter_rules"},
-		"UpdateTriggerRequest":         {"action_id", "template_id", "template_config", "filter_rules"},
-		"SessionGoalCommandRequest":    {"request_id"},
-		"SettingsAlwaysOnPatch":        {"swarm_enabled", "swarm_max_live_members", "memory_tidy"},
-		"SettingsGeneralConfigPayload": {"native_apps_enabled"},
+		"AddFollowUpRequest":              {"expects"},
+		"UpdateFollowUpRequest":           {"expects"},
+		"CreateJobRequest":                {"action_id", "precheck"},
+		"UpdateJobRequest":                {"action_id", "precheck", "clear_precheck"},
+		"CreateTriggerRequest":            {"action_id", "event", "template_id", "template_config", "filter_rules"},
+		"UpdateTriggerRequest":            {"action_id", "template_id", "template_config", "filter_rules"},
+		"SessionGoalCommandRequest":       {"request_id"},
+		"SettingsAlwaysOnPatch":           {"swarm_enabled", "swarm_max_live_members", "memory_tidy"},
+		"SettingsGeneralConfigPayload":    generalSettingsInputs,
+		"SettingsAutomationConfigPayload": automationSettingsInputs,
 	} {
 		schema := componentSchema(t, doc, name)
 		for _, field := range fields {

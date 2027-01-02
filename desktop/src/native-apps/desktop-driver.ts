@@ -189,7 +189,8 @@ export class DesktopDriver {
     private readonly directory: string,
     private readonly platform: NodeJS.Platform = process.platform
   ) {
-    if (platform === "win32") this.targets = new ExecutableTargets(directory);
+    if (platform === "win32" || platform === "linux")
+      this.targets = new ExecutableTargets(directory, platform);
   }
 
   // Status requests can overlap a grant change. Never start two helpers for the same desktop.

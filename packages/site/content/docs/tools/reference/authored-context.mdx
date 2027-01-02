@@ -152,6 +152,17 @@ Manage the caller&#39;s always-on agent instance: create Returns the compact res
 - Inputs · `agent`, `all_workspaces`, `cursor`, `days`, `dry_run`, `enabled`, `id`, `limit`, `occurrence_id`, `peers`, `profile`, `result_view`, `state`, `workspace`
 - CLI · `compozy tool info compozy__agent_instance_create`
 
+## `compozy__agent_instance_day_cards`
+
+**Agent Instance day_cards**
+
+Read daily briefings for this instance. The newest day comes first. Use limit to request 1 to 90 days.
+
+- Risk · `read`
+- Approval · automatic
+- Inputs · `agent`, `all_profiles`, `id`, `limit`, `profile`, `workspace`
+- CLI · `compozy tool info compozy__agent_instance_day_cards`
+
 ## `compozy__agent_instance_decisions`
 
 **Agent Instance decisions**

@@ -1,6 +1,6 @@
 {
     "desktop_apps_enable": "Permitir que agentes usem apps do computador",
-    "desktop_apps_enable_hint": "Cada agente usa somente os apps que você permitir abaixo. Ele para quando você usa o mouse ou o teclado, e espera três segundos sem uso.",
+    "desktop_apps_enable_hint": "Cada agente usa somente os apps que você permitir abaixo. Ele para quando você usa o mouse ou o teclado, e espera até você terminar.",
     "desktop_apps_enable_conflict": "As configurações mudaram em outro lugar. O CompozyOS carregou os novos valores. Tente de novo.",
     "desktop_apps_permission_accessibility": "Acessibilidade",
     "desktop_apps_permission_accessibility_hint": "Para ler janelas e agir nelas",
@@ -21,7 +21,7 @@
     "desktop_apps_update_open": "Abrir atualizações",
     "desktop_apps_unsupported": "Os apps do computador não estão disponíveis neste computador",
     "desktop_apps_unsupported_hint": "Os agentes podem usar apps do computador somente no macOS, no Windows (x64) e no Linux com X11.",
-    "desktop_apps_unsupported_linux_hint": "Os agentes precisam de uma sessão X11 local com um ambiente como o Xfce. Wayland e GNOME não funcionam.",
+    "desktop_apps_unsupported_linux_hint": "Os agentes precisam de uma sessão X11 local com um ambiente como o Xfce. Wayland, GNOME e Cinnamon não funcionam.",
     "desktop_apps_remote_session": "Os agentes não podem usar apps em uma sessão remota",
     "desktop_apps_remote_session_hint": "Alguém usa este computador a partir de outro, por exemplo pelo Remote Desktop. Encerre essa sessão e entre direto no computador.",
     "desktop_apps_driver_stopped": "O controle dos apps do computador parou",
@@ -79,5 +79,9 @@
     "desktop_apps_open_session": "Abrir sessão",
     "desktop_apps_open_session_of": "Abrir sessão de {agent}",
     "desktop_apps_load_status_failed": "Não foi possível carregar o estado dos apps do computador",
-    "desktop_apps_load_grants_failed": "Não foi possível carregar as permissões dos apps do computador"
+    "desktop_apps_load_grants_failed": "Não foi possível carregar as permissões dos apps do computador",
+    "desktop_apps_quiet": "Espera depois que você usa o computador",
+    "desktop_apps_quiet_hint": "O agente continua depois que o mouse e o teclado ficam parados por esse tempo.",
+    "desktop_apps_timeout": "Tempo limite de uma ação",
+    "desktop_apps_timeout_hint": "O CompozyOS para uma ação que demora mais."
 }

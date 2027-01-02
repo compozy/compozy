@@ -132,10 +132,20 @@ func (s *service) updateGeneralSection(
 		}
 		desired.Browser = &b
 	}
-	changed := diffGeneralSettings(&cfg, desired)
-	return s.updateConfigSection(ctx, req.Section, changed, target, func(editor *compozyconfig.OverlayEditor) error {
+	changes, err := req.generalChanges(&cfg)
+	if err != nil {
+		return MutationResult{}, err
+	}
+	changed := append(diffGeneralSettings(&cfg, desired), changes.paths...)
+	write := func(editor *compozyconfig.OverlayEditor) error {
+		if err := changes.apply(editor); err != nil {
+			return err
+		}
 		return applyGeneralSettings(editor, desired, changed)
-	})
+	}
+	result, err := s.updateConfigSection(ctx, req.Section, changed, target, write)
+	result.hasLiveChanges = changes.hasLiveFields()
+	return result, err
 }
 
 func (s *service) updateAutomationSection(
@@ -151,10 +161,20 @@ func (s *service) updateAutomationSection(
 	}
 	desired := *req.Automation
 	desired.Timezone = automationTimezoneOverride(&cfg, desired)
-	changed := diffAutomationSettings(&cfg, desired)
-	return s.updateConfigSection(ctx, req.Section, changed, target, func(editor *compozyconfig.OverlayEditor) error {
+	changes, err := desired.precheckChanges(cfg.Automation.Prechecks)
+	if err != nil {
+		return MutationResult{}, err
+	}
+	changed := append(diffAutomationSettings(&cfg, desired), changes.paths...)
+	write := func(editor *compozyconfig.OverlayEditor) error {
+		if err := changes.apply(editor); err != nil {
+			return err
+		}
 		return applyAutomationSettings(editor, desired)
-	})
+	}
+	result, err := s.updateConfigSection(ctx, req.Section, changed, target, write)
+	result.hasLiveChanges = changes.hasLiveFields()
+	return result, err
 }
 
 func (s *service) updateShellSection(

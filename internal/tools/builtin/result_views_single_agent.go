@@ -25,6 +25,7 @@ var singleResultAgent = map[toolspkg.ToolID]SingleResultReason{
 	toolspkg.ToolIDAgentInstanceProposalPick:     SingleResultMinimal,
 	toolspkg.ToolIDAgentInstanceProposalSnooze:   SingleResultMinimal,
 	toolspkg.ToolIDAgentInstanceProposalUnsnooze: SingleResultMinimal,
+	toolspkg.ToolIDAgentInstanceDayCards:         SingleResultCallerBounded,
 	toolspkg.ToolIDAgentInstanceReports:          SingleResultCallerBounded,
 	toolspkg.ToolIDAgentMemoryAdd:                SingleResultMinimal,
 	toolspkg.ToolIDAgentMemoryRemove:             SingleResultMinimal,

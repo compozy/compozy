@@ -104,6 +104,7 @@ var alwaysOnHardeningAdditions = []struct {
 		"unsatisfied_reads",
 	}},
 	{"#/components/schemas/AgentInstanceReportPayload", []string{
+		"day_card", "day_card_ref", "items",
 		"delivery_state",
 		"gap",
 		"next_action",
@@ -196,7 +197,6 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/SessionPayload", []string{"limit_fallback"}},
 	{"#/components/schemas/SessionStatusResponse", []string{"limit_fallback"}},
 	{"#/components/schemas/AgentInstancePayload", []string{"limit_fallback"}},
-	{"#/components/schemas/SessionQuotaWaitPayload", []string{"all_limited", "next_selection_at"}},
 	{"#/components/schemas/AgentInstancePayload", []string{"team"}},
 	{"#/components/schemas/AgentInstancePayload", []string{"monthly_budget", "global_monthly_budget"}},
 	{"#/components/schemas/AgentInstanceUpdateRequest", []string{"monthly_budget"}},
@@ -243,12 +243,16 @@ var alwaysOnHardeningAdditions = []struct {
 		"timezone", "host_timezone", "fallback_timezone", "fallback_timezone_source",
 	}},
 	{"#/components/schemas/SettingsGeneralConfigPayload", []string{"timezone"}},
+	{"#/paths/~1api~1settings~1general", generalSettingsInputs},
+	{"#/components/schemas/SettingsGeneralConfigPayload", generalSettingsInputs},
 	{"#/components/schemas/SettingsDaemonRuntimePayload", []string{
 		"host_timezone", "fallback_timezone", "fallback_timezone_source",
 	}},
 	{"#/paths/~1api~1settings~1automation", []string{"inherited_timezone", "timezone_inherited"}},
 	{"#/components/schemas/SettingsAutomationRuntimePayload", []string{"inherited_timezone"}},
 	{"#/components/schemas/SettingsAutomationConfigPayload", []string{"timezone_inherited"}},
+	{"#/paths/~1api~1settings~1automation", automationSettingsInputs},
+	{"#/components/schemas/SettingsAutomationConfigPayload", automationSettingsInputs},
 	// Session catalog pages can include an authorized main session summary.
 	{"#/components/schemas/SessionPayload", []string{"instance_summary"}},
 	// #2192: source replacement and profile provider detail are optional additions.
@@ -257,8 +261,8 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/SessionPayload", []string{"replaced_by_session_id", "supports_source_replacement"}},
 	{"#/components/schemas/WorkspaceDetailPayload", []string{"profile_providers", "profile_providers_unavailable"}},
 	// General settings preserve omitted voice and browser blocks.
-	{"#/paths/~1api~1settings~1general", []string{"voice", "browser", "native_apps_enabled"}},
-	{"#/components/schemas/SettingsGeneralConfigPayload", []string{"voice", "browser", "native_apps_enabled"}},
+	{"#/paths/~1api~1settings~1general", []string{"voice", "browser"}},
+	{"#/components/schemas/SettingsGeneralConfigPayload", []string{"voice", "browser"}},
 	// Session catalog stream notifications carry the permission request they announce.
 	{"#/paths/~1api~1sessions~1catalog-stream", []string{"action", "kind", "resource"}},
 	// #2141: the attention bell can carry the repair target of an ended MCP OAuth grant.

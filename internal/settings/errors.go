@@ -17,6 +17,9 @@ var ErrConflict = errors.New("settings: conflict")
 // ErrForbidden marks settings operations rejected by policy.
 var ErrForbidden = errors.New("settings: forbidden")
 
+// ErrNativeAppsForbidden identifies a desktop change from a caller without local operator access.
+var ErrNativeAppsForbidden = fmt.Errorf("%w: only the local operator can change desktop app settings", ErrForbidden)
+
 // ErrUnprocessable marks settings requests whose selected resource exists but
 // cannot be processed because its backing state is invalid.
 var ErrUnprocessable = errors.New("settings: unprocessable")

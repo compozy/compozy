@@ -81,11 +81,16 @@ func settingsSkillsConfigPayload(value compozyconfig.SkillsConfig) contract.Sett
 
 func settingsAutomationConfigPayload(value settingspkg.AutomationSettings) contract.SettingsAutomationConfigPayload {
 	return contract.SettingsAutomationConfigPayload{
-		Enabled:           value.Enabled,
-		Timezone:          strings.TrimSpace(value.Timezone),
-		TimezoneInherited: value.TimezoneInherited,
-		MaxConcurrentJobs: value.MaxConcurrentJobs,
-		DefaultFireLimit:  value.DefaultFireLimit,
+		Enabled:                   value.Enabled,
+		Timezone:                  strings.TrimSpace(value.Timezone),
+		PrechecksEnabled:          value.PrechecksEnabled,
+		PrechecksTimeout:          value.PrechecksTimeout,
+		PrechecksMaxConcurrent:    value.PrechecksMaxConcurrent,
+		PrechecksMinInterval:      value.PrechecksMinInterval,
+		PrechecksFailureThreshold: value.PrechecksFailureThreshold,
+		TimezoneInherited:         value.TimezoneInherited,
+		MaxConcurrentJobs:         value.MaxConcurrentJobs,
+		DefaultFireLimit:          value.DefaultFireLimit,
 	}
 }
 

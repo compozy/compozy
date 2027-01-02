@@ -184,6 +184,7 @@ var builtinToolsets = []toolspkg.Toolset{
 			toolspkg.ToolIDAgentInstanceProposalPick.String(),
 			toolspkg.ToolIDAgentInstanceProposalSnooze.String(),
 			toolspkg.ToolIDAgentInstanceProposalUnsnooze.String(),
+			toolspkg.ToolIDAgentInstanceDayCards.String(),
 			toolspkg.ToolIDAgentInstanceReports.String(),
 			toolspkg.ToolIDAgentActivity.String(),
 			toolspkg.ToolIDAgentDeliveries.String(),

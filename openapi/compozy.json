@@ -2415,6 +2415,20 @@
         ],
         "type": "object"
       },
+      "AgentInstanceDayCardsResponse": {
+        "properties": {
+          "day_cards": {
+            "items": {
+              "$ref": "#/components/schemas/DayCard"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "day_cards"
+        ],
+        "type": "object"
+      },
       "AgentInstanceDecisionsResponse": {
         "properties": {
           "decisions": {
@@ -3211,6 +3225,32 @@
             "format": "date-time",
             "type": "string"
           },
+          "day_card": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DayCard"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "day_card_ref": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DayCardRef"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "delivery_state": {
             "type": "string"
           },
@@ -3243,6 +3283,12 @@
           },
           "id": {
             "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BriefingItem"
+            },
+            "type": "array"
           },
           "kind": {
             "type": "string"
@@ -7269,6 +7315,27 @@
           "status",
           "tone",
           "usage"
+        ],
+        "type": "object"
+      },
+      "BriefingItem": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "resource_ref": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "title"
         ],
         "type": "object"
       },
@@ -15833,6 +15900,127 @@
           "status",
           "total_sessions",
           "user_home_dir"
+        ],
+        "type": "object"
+      },
+      "DayCard": {
+        "properties": {
+          "anchor_report_id": {
+            "type": "string"
+          },
+          "checked_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "day": {
+            "type": "string"
+          },
+          "instance_id": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/DayCardSection"
+            },
+            "type": "array"
+          },
+          "time_zone": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "anchor_report_id",
+          "checked_at",
+          "day",
+          "instance_id",
+          "revision",
+          "sections",
+          "time_zone",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "DayCardItem": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "new_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "resource_ref": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "state",
+          "title"
+        ],
+        "type": "object"
+      },
+      "DayCardRef": {
+        "properties": {
+          "anchor_report_id": {
+            "type": "string"
+          },
+          "day": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "anchor_report_id",
+          "day",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "DayCardSection": {
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "incomplete": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DayCardItem"
+            },
+            "type": "array"
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "body",
+          "incomplete",
+          "items",
+          "job_id",
+          "title"
         ],
         "type": "object"
       },
@@ -52740,6 +52928,26 @@
           "max_concurrent_jobs": {
             "type": "integer"
           },
+          "prechecks_enabled": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "prechecks_failure_threshold": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "prechecks_max_concurrent": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "prechecks_min_interval": {
+            "nullable": true,
+            "type": "string"
+          },
+          "prechecks_timeout": {
+            "nullable": true,
+            "type": "string"
+          },
           "timezone": {
             "type": "string"
           },
@@ -53421,12 +53629,28 @@
           "limits": {
             "$ref": "#/components/schemas/SettingsLimitsPayload"
           },
+          "native_apps_action_timeout": {
+            "nullable": true,
+            "type": "string"
+          },
           "native_apps_enabled": {
             "nullable": true,
             "type": "boolean"
           },
+          "native_apps_operator_quiet": {
+            "nullable": true,
+            "type": "string"
+          },
           "permissions": {
             "$ref": "#/components/schemas/SettingsPermissionsPayload"
+          },
+          "provider_fallback_min_wait": {
+            "nullable": true,
+            "type": "string"
+          },
+          "provider_fallback_on_limit": {
+            "nullable": true,
+            "type": "boolean"
           },
           "redact": {
             "$ref": "#/components/schemas/SettingsRedactPayload"
@@ -75332,6 +75556,148 @@
           }
         },
         "summary": "List instance wake events",
+        "tags": [
+          "agents"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/agent-instances/{id}/day-cards": {
+      "get": {
+        "operationId": "listAgentInstanceDayCards",
+        "parameters": [
+          {
+            "description": "Instance ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Number of day cards from 1 to 90. The default is 14.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentInstanceDayCardsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid profile selection"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          }
+        },
+        "summary": "List daily briefings for an agent instance",
         "tags": [
           "agents"
         ],

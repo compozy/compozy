@@ -1,4 +1,6 @@
 {
+    "Show daily briefings": "Mostrar resumos diários",
+    "Number of day cards (1-90)": "Número de cartões diários (1-90)",
     "Preview or import a local agent": "Ver a prévia ou importar um agente local",
     "Source app (hermes, openclaw, openbot)": "Aplicativo de origem (hermes, openclaw, openbot)",
     "Source ID from the list of agents": "ID de origem da lista de agentes",

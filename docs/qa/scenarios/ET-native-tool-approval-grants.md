@@ -292,6 +292,7 @@ Use two agents in an isolated project, TextEdit, a disposable file and non-sensi
 12. Move the mouse before typing starts. Expect `operator_active`, zero characters, and `retryable: true`.
 13. Press a key during typing. Expect `retryable: false`, `effect_may_have_committed: true` and the sent character count.
 14. Wait three quiet seconds. Read the window again. Send only the rest and compare the complete document.
+    Select 10 seconds in **Settings → Desktop apps → Wait after you use the computer**. Repeat the step and confirm the longer wait.
 15. Check that synthetic input does not interrupt typing. Remove Control during typing and check that input stops.
 16. Disconnect the driver after dispatch. Check the stopped state and confirm that the agent never repeats the action.
 17. Inspect hooks, events, logs and telemetry for the sample text, window title and contents. None may appear.
@@ -352,3 +353,20 @@ Collect both SC-010 reports first. Use a local console and an installed editor s
 7. Repeat with a pending UAC prompt and a locked console. Confirm that no input reaches either desktop.
 8. Connect through Remote Desktop. Expect `remote_session` and no input. Disconnect before the next local run.
 9. Record each result with the build and OS version. Exclude text, window titles and images from the report.
+
+### SC-008 — Desktop app access on Linux with X11 (untested)
+
+Use the x64 package in a local Xfce session with Xorg, XI2, XRes 1.2, logind and AT-SPI.
+Use a direct installation of Mousepad in `/usr/bin`. Collect both SC-010 reports first.
+
+1. Repeat SC-007 with Mousepad. Omit the macOS permission steps.
+2. Check that status reports `linux` without system permissions or a settings link.
+3. Try Xfce Terminal, Firefox, KeePassXC, Settings and CompozyOS. Check each refusal.
+4. Try a script, Flatpak, Snap and AppImage. Check that none can replace a permitted app.
+5. Restart Mousepad after a snapshot. Check the refusal and verify that the new process receives no input.
+6. Open a polkit prompt. Repeat with a locked screen and a session on another virtual console.
+7. Check that no action reaches the editor or the prompt. Unlock the screen and read the window again.
+8. Try a forwarded display and a remote login. Check for `remote_session` and no input.
+9. Repeat on Wayland and with an XWayland app. Expect `unsupported_platform` in both cases.
+10. Try GNOME Shell on Xorg. Expect `unsupported_platform` because the shell can hide its authentication dialog.
+11. Record the package, session type, desktop, input counts and outcomes. Exclude text, window titles and images.

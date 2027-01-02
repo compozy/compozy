@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
@@ -14,6 +15,7 @@ const (
 )
 
 type ScheduledEvent struct {
+	PresentItems                     []agentinstance.DayCardItem
 	ActionID                         string
 	RequiredReads                    []RequiredReadSpec
 	Fact                             AutomationEventFact
@@ -99,8 +101,23 @@ func (s *CheckService) checkScheduled(
 		return CheckResult{Gate: "would_run", Digest: &digest}, nil
 	}
 	now := s.now()
+	zone, err := target.Policy.Preferences.dayLocation()
+	if err != nil {
+		return CheckResult{}, err
+	}
+	day := now.In(zone).Format(time.DateOnly)
+	if event.DeliveryMode == CheckModeReportAlways {
+		if reader, ok := s.store.(interface {
+			DayCardItems(context.Context, string, string, string) ([]agentinstance.DayCardItem, error)
+		}); ok {
+			event.PresentItems, err = reader.DayCardItems(ctx, state.InstanceID, day, event.Fact.JobID)
+			if err != nil {
+				return CheckResult{}, err
+			}
+		}
+	}
 	return s.admitCheck(ctx, target, digest, AdmitRequest{
-		ExpectedDue: state.NextWakeAt, InstanceID: state.InstanceID, Now: now,
+		Day: day, TimeZone: zone.String(), ExpectedDue: state.NextWakeAt, InstanceID: state.InstanceID, Now: now,
 		NextWakeAt:  NextCheckTime(now, s.config.MinInterval, state.InstanceID),
 		ManualCheck: manual, MaxConcurrent: s.config.MaxConcurrent,
 	}, source)

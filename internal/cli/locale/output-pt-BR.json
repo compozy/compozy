@@ -1,4 +1,9 @@
 {
+    "No day cards.\n": "Nenhum cartão diário.\n",
+    "The day card limit must be from 1 to 90.": "O limite de cartões diários deve ser de 1 a 90.",
+    "revision": "revisão",
+    "checked": "verificado",
+    "Incomplete reading": "Leitura incompleta",
     "Close %s and try again.": "Feche o %s e tente novamente.",
     "The catalog update failed. The agent is on disk.": "A atualização do catálogo falhou. O agente está no disco.",
     "CompozyOS could not record all imported routines.": "O CompozyOS não conseguiu registrar todas as rotinas importadas.",

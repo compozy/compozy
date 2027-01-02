@@ -3,6 +3,7 @@ import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 import { isSingular } from "@/lib/plural";
 import { GOAL_RESULT_REASON } from "./goal-report";
+import { isDayReport } from "./session-day-reports";
 import { heldPhrase } from "./session-pause";
 import { isLostWake, pickedProposal } from "./session-report";
 
@@ -246,9 +247,10 @@ export function deriveAwayDigest(
   const needing = reports.filter(report => beat(report) === "needs-you");
   const worth = reports.filter(report => beat(report) === "reported");
   const wrong = reports.filter(report => beatOf(report) === "failed");
-  const told = [...wrong, ...worth.filter(report => !picked(report))].sort((a, b) =>
-    a.created_at.localeCompare(b.created_at)
-  );
+  // The day card tells its runs, so the digest neither hides the card nor repeats it.
+  const told = [...wrong, ...worth]
+    .filter(report => !picked(report) && !isDayReport(report))
+    .sort((a, b) => a.created_at.localeCompare(b.created_at));
   const hours = Math.floor((now - start) / (60 * 60 * 1000));
   const span =
     hours === 1

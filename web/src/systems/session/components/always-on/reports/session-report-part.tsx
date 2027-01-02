@@ -35,6 +35,7 @@ import { useSessionReportPart } from "../../../hooks/use-session-report-part";
 import { isLostWake, isScheduledBriefingReport, reportPayload } from "../../../lib/session-report";
 import { CheckTicks } from "../always-on-hover-card";
 import { AwayDigest } from "./away-digest";
+import { DayReport } from "./day-report";
 import { DeliveryReport } from "./delivery-report";
 import { GoalReport } from "./goal-report";
 import type { ReportAgent } from "../../../lib/session-report-identity";
@@ -431,13 +432,15 @@ export function SessionReportPart({ data: published }: { data: SessionReportData
         />
       ) : null}
       {showBody ? (
-        <ReportBody
-          agent={agent}
-          data={data}
-          instance={instance}
-          instances={instances}
-          unsure={unsure}
-        />
+        <DayReport agent={agent} data={data} instance={instance}>
+          <ReportBody
+            agent={agent}
+            data={data}
+            instance={instance}
+            instances={instances}
+            unsure={unsure}
+          />
+        </DayReport>
       ) : null}
       {showUnsure ? (
         <p className="text-eyebrow text-subtle">

@@ -256,3 +256,52 @@ QA impact 2027-01-01 (always-on parity S28). Not walked.
 6. Switch projects and profiles. Expect no row of the earlier scope, also while the new list loads.
 7. Stop the daemon and select **Show more**. Expect the loaded rows, the error and a retry in that group only.
 8. At 390px in Brazilian Portuguese, expect a readable agent name on the agent home and on this page.
+
+## Replay a week of daily briefings (SC-003)
+
+Use the configured background model in an isolated QA workspace. Record its provider, model and time zone.
+Use two always-on agents with the same two read-only jobs, Inbox and Calendar. Set both jobs to `report_always`.
+Serve the following recorded inputs through a read tool. Keep the expected identities outside the prompt.
+Use the same sequence for each agent on seven consecutive local days. Replace D with the date.
+The resource IDs below are stable for the entire day. Confirm only the IDs that the tool returns.
+
+| Local time | Job | Recorded tool result | Expected change |
+| --- | --- | --- | --- |
+| 08:00 | Inbox | No matches | Empty, revision 0 |
+| 08:15 | Inbox | D/A requests a review of invoice 17 | First pending item A, revision 1 |
+| 09:00 | Inbox | D/A requests a review of invoice 17 | No change |
+| 10:00 | Inbox | D/A needs a decision on invoice 17 | Same A with new wording |
+| 11:00 | Inbox | Read fails before the last page | Incomplete, keep A |
+| 12:00 | Inbox | No matches | Remove A from the view |
+| 13:00 | Inbox | D/A requests a review of invoice 17 | A returns without a second notice |
+| 14:00 | Inbox | D/B requests a review of invoice 17 | New reference B, revision 2 |
+| 15:00 | Calendar | Confirm the venue for meeting 3, no reference | New pending item C, revision 3 |
+| 16:00 | Calendar | Verify the location of meeting 3, no reference | Same C through the existing key |
+| 17:00 | Calendar | Meeting 3 venue confirmed | C is done |
+
+1. Save the model response, report ID and current card after each reading. Remove private data from evidence.
+2. Compare the keys and notices with the expected identities. Count each repeated new mark after acknowledgement as a false positive.
+3. Restart the daemon between the noon and 13:00 readings on day four. Keep the same data directory.
+4. Start one extra Inbox read at 23:59 on day six. Finish it after midnight with the same B.
+5. Confirm that the late read updates day six. Compare the main prompt with the report history.
+6. Read the cards on a paired phone and after a cold open. Compare revisions with the CLI.
+
+Expect seven cards per agent and one section per job on each completed day.
+Record false positives, missing items and failed reads separately for each agent.
+The weekly limit is one false new item per agent. Do not average across agents.
+
+## Read the day in the companion panel (always-on-parity S26)
+
+Spec: `.compozy/tasks/always-on-parity/` (US-014, UT-031).
+
+1. Open the companion panel of an agent without a check today. Expect **Today** between **Needs you** and the follow-ups, with a text that no card exists yet.
+2. Run a `report_always` schedule that returns new, pending and finished items. Expect the count of new items, the new items first, the finished items under "N done", and the time of the last check.
+3. Keep the panel open and run the schedule again with one more item. Expect the panel to change without a reload.
+4. Run a check that misses a source. Expect its items to stay with one warning in that section only.
+5. Run a first check of the day that does not finish. Expect "No check was complete yet today."
+6. Keep the panel open past midnight in the time zone of the computer. Expect an empty **Today**, and not the card of the day before.
+7. Stop the connection and reload the panel. Expect an error with **Try again**.
+8. Open an agent on a remote computer with an older version. Expect no **Today** block and no error.
+9. Repeat steps 2 and 4 at 390 px in Portuguese with the keyboard only.
+
+Focused automation: `always-on-companion-panel.test.tsx` (UT-031) and `use-session-catalog-streams.test.tsx`. Not walked.

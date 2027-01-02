@@ -14,7 +14,7 @@ export function compileDetector(directory: string, proof = false): void {
     platform === "darwin"
       ? ["-framework", "ApplicationServices"]
       : platform === "linux"
-        ? ["-lXi", "-lX11", "-pthread"]
+        ? ["-Wl,-Bstatic", "-lXRes", "-Wl,-Bdynamic", "-lXext", "-lXi", "-lX11", "-pthread"]
         : ["-luser32", "-ladvapi32", "-lwtsapi32", "-lshell32", "-lversion"];
   const compile = (sources: string[], output: string, extra: string[] = []) => {
     execFileSync(
@@ -23,7 +23,7 @@ export function compileDetector(directory: string, proof = false): void {
       { cwd: join(import.meta.dir, "input"), stdio: "inherit", timeout: 60_000 }
     );
   };
-  const guard = platform === "win32" ? ["guard-win32.c"] : [];
+  const guard = platform === "darwin" ? [] : ["guard-" + platform + ".c"];
   compile(
     ["main.c", platform + ".c", ...guard],
     detectorPath(directory),

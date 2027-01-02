@@ -37,12 +37,31 @@ func (s *service) classifySkillsRequest(ctx context.Context, req SectionUpdateRe
 	return lifecycleForChangedPaths(changed, lifecycle.Live)
 }
 
+func (s *service) classifyAutomationRequest(ctx context.Context, req SectionUpdateRequest) lifecycle.Lifecycle {
+	cfg, _, err := s.loadGlobalSectionUpdate(ctx, req.Section, req.Scope, req.WorkspaceID)
+	if err != nil || req.Automation == nil {
+		return lifecycle.RestartRequired
+	}
+	desired := *req.Automation
+	desired.Timezone = automationTimezoneOverride(&cfg, desired)
+	changes, err := desired.precheckChanges(cfg.Automation.Prechecks)
+	if err != nil {
+		return lifecycle.RestartRequired
+	}
+	changed := append(diffAutomationSettings(&cfg, desired), changes.paths...)
+	return lifecycleForChangedPaths(changed, lifecycle.RestartRequired)
+}
+
 func (s *service) classifyGeneralRequest(ctx context.Context, req SectionUpdateRequest) lifecycle.Lifecycle {
 	cfg, _, err := s.loadGlobalSectionUpdate(ctx, req.Section, req.Scope, req.WorkspaceID)
 	if err != nil {
 		return lifecycle.RestartRequired
 	}
-	changed := diffGeneralSettings(&cfg, *req.General)
+	changes, err := req.generalChanges(&cfg)
+	if err != nil {
+		return lifecycle.RestartRequired
+	}
+	changed := append(diffGeneralSettings(&cfg, *req.General), changes.paths...)
 	return lifecycleForChangedPaths(changed, lifecycle.RestartRequired)
 }
 

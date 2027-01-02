@@ -435,6 +435,7 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/agents/:name/memory/history",
 			"GET /api/permissions",
 			"GET /api/agent-instances/:id/goals",
+			"GET /api/agent-instances/:id/day-cards",
 			"GET /api/agent-instances/:id/reports",
 			"GET /api/permissions/rollup",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/pending-interactions",

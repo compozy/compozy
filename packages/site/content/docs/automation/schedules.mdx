@@ -188,6 +188,38 @@ HTTP, UDS, and native tools apply `target=agent_instance` and the exact `agent_n
 Each instance accepts 100 pending scheduled checks. A full queue rejects the next event with `instance_event_queue_full`.
 After three unsuccessful attempts, CompozyOS consumes the event and records a failure.
 
+### Read the day card
+
+Each `report_always` job has a section on the agent's day card.
+The start time of the check determines the local day, even if the check ends after midnight.
+The first report anchors the card. Each later report includes `day_card_ref`.
+The main session receives every report.
+
+In the app, **Today** in the companion panel shows the card of the present day.
+New items come first, then pending items. Finished items are under a fold.
+The mark **New** stays until you see the conversation of the agent.
+
+The conversation shows one card for each day, always with the present items.
+Each later check is one line with **Go to the card**. **Earlier versions** opens the checks of the day.
+If a source does not answer, its section keeps the items of the last complete check and says so.
+
+```bash
+compozy agent instance day-cards assistant --global --limit 1
+```
+
+The command returns the latest 14 cards by default. Use a limit from 1 to 90.
+CompozyOS keeps cards and item keys for 90 days.
+The first useful reading and each reading with new pending items increase the revision.
+A change in wording updates the card without another notice.
+An incomplete read keeps the previous items. An item that returns on the same day keeps its earlier notice.
+
+A briefing can include `items` beside `summary`. Each item has a title and a state of `pending`, `info` or `done`.
+The daemon first uses a `resource_ref` confirmed by read evidence.
+Otherwise, it uses a known `key` for that job and day, then the normalized title for that job.
+Without `items`, it compares the summary text. An empty list means that no items matched.
+Each section accepts 20 items with up to 200 characters per title.
+The card holds 64 KiB. Older sections can leave the card while their reports remain in history.
+
 ### Require evidence for a scheduled read
 
 [Preview the read](/docs/agents/heartbeat#verify-a-read-before-you-schedule-a-check) before you add the rule to an `agent_instance` job.

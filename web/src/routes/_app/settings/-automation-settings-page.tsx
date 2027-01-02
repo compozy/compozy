@@ -25,6 +25,8 @@ import {
 } from "@/systems/settings";
 import { Alert, AlertDescription, AlertTitle, Eyebrow, Input, Switch, Time } from "@compozy/ui";
 
+import { AutomationCheckLimits, AutomationCheckSwitch } from "./-automation-check-settings";
+
 type AutomationConfig = SettingsAutomationSection["config"];
 type AutomationRuntime = SettingsAutomationSection["runtime"];
 
@@ -110,6 +112,13 @@ export function AutomationSettingsPage() {
         padded
       >
         <LimitsSection
+          draft={draft}
+          resetRevision={page.resetRevision}
+          setDraft={setDraft}
+          validationErrors={validationErrors}
+          setValidationError={setValidationError}
+        />
+        <AutomationCheckLimits
           draft={draft}
           resetRevision={page.resetRevision}
           setDraft={setDraft}
@@ -321,6 +330,7 @@ function EngineSection({
           />
         }
       />
+      <AutomationCheckSwitch draft={draft} setDraft={setDraft} />
     </SettingsGroup>
   );
 }

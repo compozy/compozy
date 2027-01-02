@@ -1,6 +1,6 @@
 {
     "desktop_apps_enable": "Let agents use desktop apps",
-    "desktop_apps_enable_hint": "Each agent gets only the apps that you permit below. It stops when you use the mouse or the keyboard, and waits for three quiet seconds.",
+    "desktop_apps_enable_hint": "Each agent gets only the apps that you permit below. It stops when you use the mouse or the keyboard, and waits until you finish.",
     "desktop_apps_enable_conflict": "The settings changed in another place. CompozyOS loaded the new values. Try again.",
     "desktop_apps_permission_accessibility": "Accessibility",
     "desktop_apps_permission_accessibility_hint": "To read windows and act in them",
@@ -21,7 +21,7 @@
     "desktop_apps_update_open": "Open updates",
     "desktop_apps_unsupported": "Desktop apps are not available on this computer",
     "desktop_apps_unsupported_hint": "Agents can use desktop apps only on macOS, Windows (x64) and Linux with X11.",
-    "desktop_apps_unsupported_linux_hint": "Agents need a local X11 session with a desktop such as Xfce. Wayland and GNOME do not work.",
+    "desktop_apps_unsupported_linux_hint": "Agents need a local X11 session with a desktop such as Xfce. Wayland, GNOME, and Cinnamon do not work.",
     "desktop_apps_remote_session": "Agents cannot use apps in a remote session",
     "desktop_apps_remote_session_hint": "Someone uses this computer from another one, for example with Remote Desktop. End that session and sign in at the computer itself.",
     "desktop_apps_driver_stopped": "The control of desktop apps stopped",
@@ -79,5 +79,9 @@
     "desktop_apps_open_session": "Open session",
     "desktop_apps_open_session_of": "Open session of {agent}",
     "desktop_apps_load_status_failed": "Couldn't load the state of the desktop apps",
-    "desktop_apps_load_grants_failed": "Couldn't load the desktop app permissions"
+    "desktop_apps_load_grants_failed": "Couldn't load the desktop app permissions",
+    "desktop_apps_quiet": "Wait after you use the computer",
+    "desktop_apps_quiet_hint": "An agent continues after the mouse and the keyboard are quiet for this time.",
+    "desktop_apps_timeout": "Time limit for an action",
+    "desktop_apps_timeout_hint": "CompozyOS stops an action that takes longer."
 }

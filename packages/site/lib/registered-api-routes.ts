@@ -44,7 +44,7 @@ export function extractRegisteredRoutes(
   const helpers = readRouteHelpers(source);
   const groupMatcher = /^(\w+)\.[Gg]roup\((?:"([^"]*)"|([\w.]+))/;
   const assignmentMatcher = /^\s*(\w+)\s*:=\s*(.+)/;
-  const methodMatcher = /^\s*(\w+)\.(GET|POST|PATCH|PUT|DELETE)\("([^"]*)"/;
+  const methodMatcher = /^\s*(\w+)\.(GET|POST|PATCH|PUT|DELETE)\("([^"]*)"\s*,/;
   const helperMatcher = /^\s*((?:\w+\.)?\w+)\((\w+\.[Gg]roup\([^)]+\)|[\w.]+),/;
 
   function resolveGroup(expression: string, groups: ReadonlyMap<string, string>) {
@@ -102,14 +102,16 @@ export function extractRegisteredRoutes(
 }
 
 export function readRegisteredAPIRoutes(repoRoot: string): APIRoute[] {
-  const coreSources = listRouteSourcePaths(repoRoot, "internal/api/core").map(path =>
-    readFileSync(resolve(repoRoot, path), "utf8")
-  );
-  const sharedHelpers = new Map(
-    coreSources.flatMap(source => [...readRouteHelpers(source, "core.")])
-  );
+  // A shared registration can live beside its handlers. Only transport calls activate it.
+  const coreDir = resolve(repoRoot, "internal/api/core");
+  const sharedHelpers = new Map<string, RouteHelper>();
   const routeConstants = new Map<string, string>();
-  for (const source of coreSources) {
+  for (const file of readdirSync(coreDir)) {
+    if (!file.endsWith(".go") || file.endsWith("_test.go")) continue;
+    const source = readFileSync(resolve(coreDir, file), "utf8");
+    for (const [name, helper] of readRouteHelpers(source, "core.")) {
+      sharedHelpers.set(name, helper);
+    }
     for (const [, name, path] of source.matchAll(/^const (\w+) = "(\/[^"]*)"$/gm)) {
       if (name && path) routeConstants.set(`core.${name}`, path);
     }

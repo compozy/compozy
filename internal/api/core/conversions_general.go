@@ -9,8 +9,9 @@ import (
 
 func settingsGeneralConfigPayload(value settingspkg.GeneralSettings) contract.SettingsGeneralConfigPayload {
 	payload := contract.SettingsGeneralConfigPayload{
-		NativeAppsEnabled: value.NativeAppsEnabled,
-		Limits:            contract.SettingsLimitsPayload{MaxConcurrentAgents: value.Limits.MaxConcurrentAgents},
+		ProviderFallbackOnLimit: value.ProviderFallbackOnLimit,
+		NativeAppsEnabled:       value.NativeAppsEnabled,
+		Limits:                  contract.SettingsLimitsPayload{MaxConcurrentAgents: value.Limits.MaxConcurrentAgents},
 		Permissions: contract.SettingsPermissionsPayload{
 			Mode: contract.SettingsPermissionMode(value.Permissions.Mode),
 		},
@@ -36,6 +37,15 @@ func settingsGeneralConfigPayload(value settingspkg.GeneralSettings) contract.Se
 			MaxPerDaemon:           value.Terminal.MaxPerDaemon,
 			MaxSubscribers:         value.Terminal.MaxSubscribers,
 		},
+	}
+	if value.ProviderFallbackMinWait != nil {
+		payload.ProviderFallbackMinWait = new(value.ProviderFallbackMinWait.String())
+	}
+	if value.NativeAppsOperatorQuiet != nil {
+		payload.NativeAppsOperatorQuiet = new(value.NativeAppsOperatorQuiet.String())
+	}
+	if value.NativeAppsActionTimeout != nil {
+		payload.NativeAppsActionTimeout = new(value.NativeAppsActionTimeout.String())
 	}
 	if value.IdleReleaseAfter != nil {
 		payload.IdleReleaseAfter = value.IdleReleaseAfter.String()

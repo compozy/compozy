@@ -13,20 +13,23 @@ import (
 const admitInstanceWake = `-- name: AdmitInstanceWake :execrows
 UPDATE agent_instance_wake_state
 SET occurrence_id=?1, occurrence_started_at=?2,
-triage_session_id='', occurrence_cancelled=0, sources_asked=?3, source_outcomes_failed=?4,
-next_wake_at=CASE WHEN ?5=1 THEN next_wake_at ELSE ?6 END
-WHERE agent_instance_wake_state.instance_id=?7 AND occurrence_id=''
+occurrence_day=?3, occurrence_zone=?4,
+triage_session_id='', occurrence_cancelled=0, sources_asked=?5, source_outcomes_failed=?6,
+next_wake_at=CASE WHEN ?7=1 THEN next_wake_at ELSE ?8 END
+WHERE agent_instance_wake_state.instance_id=?9 AND occurrence_id=''
 AND NOT EXISTS (SELECT 1 FROM agent_instance_check_previews p WHERE p.instance_id=agent_instance_wake_state.instance_id AND p.state='running')
 AND (SELECT count(*) FROM agent_instance_wake_state AS inflight WHERE inflight.occurrence_id<>'')
- + (SELECT count(*) FROM agent_instance_check_previews WHERE state='running') < CAST(?8 AS INTEGER)
+ + (SELECT count(*) FROM agent_instance_check_previews WHERE state='running') < CAST(?10 AS INTEGER)
 AND EXISTS (SELECT 1 FROM agent_instances i WHERE i.id=agent_instance_wake_state.instance_id AND i.state='active'
 AND i.archived_at IS NULL AND i.checks_enabled=1)
-AND (?5=1 OR next_wake_at<=?2 OR (?9<>'' AND next_wake_at=?9))
+AND (?7=1 OR next_wake_at<=?2 OR (?11<>'' AND next_wake_at=?11))
 `
 
 type AdmitInstanceWakeParams struct {
 	OccurrenceID         string        `json:"occurrence_id"`
 	Now                  string        `json:"now"`
+	OccurrenceDay        string        `json:"occurrence_day"`
+	OccurrenceZone       string        `json:"occurrence_zone"`
 	SourcesAsked         sql.NullInt64 `json:"sources_asked"`
 	SourceOutcomesFailed int64         `json:"source_outcomes_failed"`
 	ManualCheck          any           `json:"manual_check"`
@@ -40,6 +43,8 @@ func (q *Queries) AdmitInstanceWake(ctx context.Context, arg AdmitInstanceWakePa
 	result, err := q.db.ExecContext(ctx, admitInstanceWake,
 		arg.OccurrenceID,
 		arg.Now,
+		arg.OccurrenceDay,
+		arg.OccurrenceZone,
 		arg.SourcesAsked,
 		arg.SourceOutcomesFailed,
 		arg.ManualCheck,
@@ -115,7 +120,8 @@ func (q *Queries) CountInstanceQuietCheckIns(ctx context.Context, arg CountInsta
 }
 
 const finishInstanceWake = `-- name: FinishInstanceWake :execrows
-UPDATE agent_instance_wake_state SET occurrence_id='',triage_session_id='',occurrence_started_at='',occurrence_cancelled=0,
+UPDATE agent_instance_wake_state SET occurrence_id='',triage_session_id='',occurrence_started_at='',
+occurrence_day='', occurrence_zone='',occurrence_cancelled=0,
 last_wake_at=?1,
 last_digest=CASE WHEN ?2=1 THEN ?3 ELSE last_digest END,
 last_digest_at=CASE WHEN ?2=1 THEN ?1 ELSE last_digest_at END,
@@ -226,7 +232,7 @@ func (q *Queries) GetInstanceWakeDiagnostic(ctx context.Context, instanceID stri
 }
 
 const getInstanceWakeState = `-- name: GetInstanceWakeState :one
-SELECT sources_asked, source_outcomes_failed, instance_id, next_wake_at, last_wake_at, last_digest, last_digest_at, automation_cursor, unattended_turns, engaged_at, events_omitted, quiet_streak, failure_streak, occurrence_id, triage_session_id, occurrence_started_at, rotation_due_session, occurrence_cancelled FROM agent_instance_wake_state WHERE instance_id = ?
+SELECT sources_asked, source_outcomes_failed, instance_id, next_wake_at, last_wake_at, last_digest, last_digest_at, automation_cursor, unattended_turns, engaged_at, events_omitted, quiet_streak, failure_streak, occurrence_id, triage_session_id, occurrence_started_at, rotation_due_session, occurrence_cancelled, occurrence_day, occurrence_zone FROM agent_instance_wake_state WHERE instance_id = ?
 `
 
 func (q *Queries) GetInstanceWakeState(ctx context.Context, instanceID string) (AgentInstanceWakeState, error) {
@@ -251,6 +257,8 @@ func (q *Queries) GetInstanceWakeState(ctx context.Context, instanceID string) (
 		&i.OccurrenceStartedAt,
 		&i.RotationDueSession,
 		&i.OccurrenceCancelled,
+		&i.OccurrenceDay,
+		&i.OccurrenceZone,
 	)
 	return i, err
 }
@@ -359,7 +367,7 @@ func (q *Queries) ListConfigRejectedWakeIDs(ctx context.Context, arg ListConfigR
 }
 
 const listDueInstanceWakes = `-- name: ListDueInstanceWakes :many
-SELECT w.sources_asked, w.source_outcomes_failed, w.instance_id, w.next_wake_at, w.last_wake_at, w.last_digest, w.last_digest_at, w.automation_cursor, w.unattended_turns, w.engaged_at, w.events_omitted, w.quiet_streak, w.failure_streak, w.occurrence_id, w.triage_session_id, w.occurrence_started_at, w.rotation_due_session, w.occurrence_cancelled FROM agent_instance_wake_state w JOIN agent_instances i ON i.id=w.instance_id
+SELECT w.sources_asked, w.source_outcomes_failed, w.instance_id, w.next_wake_at, w.last_wake_at, w.last_digest, w.last_digest_at, w.automation_cursor, w.unattended_turns, w.engaged_at, w.events_omitted, w.quiet_streak, w.failure_streak, w.occurrence_id, w.triage_session_id, w.occurrence_started_at, w.rotation_due_session, w.occurrence_cancelled, w.occurrence_day, w.occurrence_zone FROM agent_instance_wake_state w JOIN agent_instances i ON i.id=w.instance_id
 WHERE i.state='active' AND i.archived_at IS NULL AND i.checks_enabled=1
 AND w.occurrence_id='' AND w.next_wake_at<=?1
 AND NOT EXISTS (SELECT 1 FROM agent_instance_check_previews p WHERE p.instance_id=w.instance_id AND p.state='running')
@@ -409,6 +417,8 @@ func (q *Queries) ListDueInstanceWakes(ctx context.Context, arg ListDueInstanceW
 			&i.OccurrenceStartedAt,
 			&i.RotationDueSession,
 			&i.OccurrenceCancelled,
+			&i.OccurrenceDay,
+			&i.OccurrenceZone,
 		); err != nil {
 			return nil, err
 		}
@@ -424,7 +434,7 @@ func (q *Queries) ListDueInstanceWakes(ctx context.Context, arg ListDueInstanceW
 }
 
 const listInflightInstanceWakes = `-- name: ListInflightInstanceWakes :many
-SELECT sources_asked, source_outcomes_failed, instance_id, next_wake_at, last_wake_at, last_digest, last_digest_at, automation_cursor, unattended_turns, engaged_at, events_omitted, quiet_streak, failure_streak, occurrence_id, triage_session_id, occurrence_started_at, rotation_due_session, occurrence_cancelled FROM agent_instance_wake_state WHERE occurrence_id<>'' ORDER BY instance_id
+SELECT sources_asked, source_outcomes_failed, instance_id, next_wake_at, last_wake_at, last_digest, last_digest_at, automation_cursor, unattended_turns, engaged_at, events_omitted, quiet_streak, failure_streak, occurrence_id, triage_session_id, occurrence_started_at, rotation_due_session, occurrence_cancelled, occurrence_day, occurrence_zone FROM agent_instance_wake_state WHERE occurrence_id<>'' ORDER BY instance_id
 `
 
 func (q *Queries) ListInflightInstanceWakes(ctx context.Context) ([]AgentInstanceWakeState, error) {
@@ -455,6 +465,8 @@ func (q *Queries) ListInflightInstanceWakes(ctx context.Context) ([]AgentInstanc
 			&i.OccurrenceStartedAt,
 			&i.RotationDueSession,
 			&i.OccurrenceCancelled,
+			&i.OccurrenceDay,
+			&i.OccurrenceZone,
 		); err != nil {
 			return nil, err
 		}

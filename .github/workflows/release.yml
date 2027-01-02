@@ -537,6 +537,7 @@ jobs:
           sudo apt-get install -y \
             libarchive-tools \
             libxi-dev \
+            libxres-dev \
             libasound2 \
             libgtk-3-0 \
             libnss3 \
@@ -1654,6 +1655,7 @@ jobs:
           sudo apt-get install -y \
             libarchive-tools \
             libxi-dev \
+            libxres-dev \
             libasound2 \
             libgtk-3-0 \
             libnss3 \

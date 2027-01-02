@@ -24,6 +24,7 @@ export {
 export { formatRelativeClock } from "./lib/agent-time";
 export { formatSnoozedUntilLabel } from "./lib/proposal-snooze";
 export type {
+  AgentDayCard,
   AgentInstanceCheckIn,
   AgentInstanceOccurrence,
   AgentInstancePayload,

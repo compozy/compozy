@@ -16,6 +16,7 @@ import { delay, http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { storyAgentNames, storyWorkspaceIds } from "@/storybook/fintech-scenario";
+import { AgentIdentityProvider } from "@/systems/agent";
 import { handlers as agentHandlers } from "@/systems/agent/mocks";
 import {
   NativeAppsSettings,
@@ -34,7 +35,10 @@ import { handlers as workspaceHandlers } from "@/systems/workspace/mocks";
 import { createMswFetch } from "@/test/msw-fetch";
 
 import { SETTINGS_SECTIONS } from "../../lib/sections";
-import { settingsGeneralSectionFixture } from "../../mocks/fixtures";
+import {
+  settingsGeneralSectionFixture,
+  settingsRestartRequiredMutationFixture,
+} from "../../mocks/fixtures";
 import { SettingsPageState } from "../settings-page-state";
 
 describe("SettingsPageState", () => {
@@ -107,6 +111,8 @@ describe("SettingsPageState", () => {
 describe("The desktop apps page shows the real state", () => {
   const openPermission = vi.fn(async (_permission: string) => undefined);
   let enabled: boolean;
+  let times: Record<string, string>;
+  let refuseSave: boolean;
   let status: NativeAppStatus;
   let grants: Record<string, NativeAppGrant[]>;
   let statusCode: number;
@@ -126,9 +132,27 @@ describe("The desktop apps page shows the real state", () => {
       http.get("*/api/settings/general", () =>
         HttpResponse.json({
           ...settingsGeneralSectionFixture,
-          config: { ...settingsGeneralSectionFixture.config, native_apps_enabled: enabled },
+          revision: "r1",
+          config: {
+            ...settingsGeneralSectionFixture.config,
+            native_apps_enabled: enabled,
+            ...times,
+          },
         })
       ),
+      http.patch("*/api/settings/general", async ({ request }) => {
+        const body = (await request.json()) as { config: Record<string, string> };
+        write("PATCH", request, body);
+        if (refuseSave) return HttpResponse.json({ error: "Not saved" }, { status: 400 });
+        const { native_apps_operator_quiet, native_apps_action_timeout } = body.config;
+        times = { native_apps_operator_quiet, native_apps_action_timeout };
+        return HttpResponse.json({
+          ...settingsRestartRequiredMutationFixture,
+          lifecycle: "live",
+          next_action: "none",
+          restart_required: false,
+        });
+      }),
       http.get("*/api/native-apps/status", () =>
         statusCode === 200
           ? HttpResponse.json({ status })
@@ -165,7 +189,9 @@ describe("The desktop apps page shows the real state", () => {
     });
     render(
       <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
+        <AgentIdentityProvider>
+          <RouterProvider router={router} />
+        </AgentIdentityProvider>
       </QueryClientProvider>
     );
   }
@@ -176,6 +202,8 @@ describe("The desktop apps page shows the real state", () => {
 
   beforeEach(() => {
     enabled = true;
+    times = {};
+    refuseSave = false;
     status = nativeAppStatusFixture;
     grants = { default: nativeAppGrantFixtures };
     statusCode = 200;
@@ -213,6 +241,37 @@ describe("The desktop apps page shows the real state", () => {
     expect(numbers.getByRole("button", { name: "Remove Numbers" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Add an app" })).toBeDisabled();
     expect(screen.queryByTestId("desktop-apps-permission-accessibility")).toBeNull();
+    expect(screen.queryByTestId("desktop-apps-quiet")).toBeNull();
+  });
+
+  it("Should save each time at once, and show a refusal on the row that the person changed", async () => {
+    renderPage();
+    const quiet = await screen.findByRole("combobox", { name: "Wait after you use the computer" });
+    expect(quiet).toHaveDisplayValue("3 seconds");
+    fireEvent.change(quiet, { target: { value: "10" } });
+    await waitFor(() => expect(writes).toHaveLength(1));
+    await waitFor(() => {
+      expect(quiet).toBeEnabled();
+      expect(quiet).toHaveDisplayValue("10 seconds");
+    });
+    expect(writes).toMatchObject([
+      {
+        method: "PATCH",
+        body: {
+          expected_revision: "r1",
+          config: { native_apps_enabled: true, native_apps_operator_quiet: "10s" },
+        },
+      },
+    ]);
+
+    refuseSave = true;
+    const timeout = screen.getByRole("combobox", { name: "Time limit for an action" });
+    fireEvent.change(timeout, { target: { value: "60" } });
+    expect(
+      await within(screen.getByTestId("desktop-apps-timeout")).findByRole("alert")
+    ).toHaveTextContent("Not saved");
+    expect(timeout).toHaveDisplayValue("30 seconds");
+    expect(within(screen.getByTestId("desktop-apps-enabled")).queryByRole("alert")).toBeNull();
   });
 
   it.each([
@@ -250,7 +309,7 @@ describe("The desktop apps page shows the real state", () => {
       name: "Linux without a supported session",
       shell: { nativeApps: { openPermission } },
       change: { platform: "linux", state: "unsupported_platform", permissions: [], apps: [] },
-      text: "Agents need a local X11 session with a desktop such as Xfce. Wayland and GNOME do not work.",
+      text: "Agents need a local X11 session with a desktop such as Xfce. Wayland, GNOME, and Cinnamon do not work.",
     },
     {
       name: "a remote session on Windows",
@@ -302,6 +361,7 @@ describe("The desktop apps page shows the real state", () => {
     renderPage();
     expect(await screen.findByText("The CompozyOS desktop app is required")).toBeInTheDocument();
     expect(screen.queryByTestId("desktop-apps-holder")).toBeNull();
+    expect(screen.queryByTestId("desktop-apps-quiet")).toBeNull();
     expect(screen.getByTestId("desktop-apps-refused")).toBeInTheDocument();
   });
 
