@@ -64,6 +64,8 @@ type completionFlagOverride struct {
 }
 
 var completionFlagOverrides = map[string]map[string]completionFlagOverride{
+	"agent instance follow-ups add":        {followUpExpects: {kind: kindFollowUpExpects}},
+	"agent instance follow-ups reschedule": {followUpExpects: {kind: kindFollowUpExpects}},
 	"account login": {
 		cliProviderKey: {optOut: true},
 	},

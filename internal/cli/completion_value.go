@@ -36,6 +36,7 @@ const (
 	kindOutput
 	kindBrowserTab
 	kindClosedBrowserTab
+	kindFollowUpExpects
 )
 
 type completionCandidate struct {

@@ -1,11 +1,11 @@
 ---
 title: "compozy agent instance follow-ups reschedule"
-description: "Alterar o prazo de um acompanhamento"
+description: "Alterar o prazo ou a resposta esperada de um acompanhamento"
 ---
 
 ## compozy agent instance follow-ups reschedule
 
-Alterar o prazo de um acompanhamento
+Alterar o prazo ou a resposta esperada de um acompanhamento
 
 ```
 compozy agent instance follow-ups reschedule <follow-up-id> [flags]
@@ -14,8 +14,9 @@ compozy agent instance follow-ups reschedule <follow-up-id> [flags]
 ### Opções
 
 ```
-      --due string   Data ou hora de vencimento
-  -h, --help         ajuda para reschedule
+      --due string       Data ou hora de vencimento
+      --expects string   Resposta esperada (reply, approval ou item)
+  -h, --help             ajuda para reschedule
 ```
 
 ### Opções herdadas dos comandos superiores

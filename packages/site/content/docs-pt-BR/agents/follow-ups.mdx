@@ -109,10 +109,12 @@ Repita os dados originais com o mesmo ID para obter o acompanhamento atual, mesm
 Com dados diferentes, a mesma instância retorna um conflito (HTTP 409).
 
 Atribua o ID da lista à variável `FOLLOW_UP_ID`. Escolha o comando para a alteração desejada.
+Use `reschedule` com `--due`, `--expects` ou ambos. Com apenas `--expects`, o acompanhamento mantém o ID, a origem e o prazo.
 Uma data sem horário usa `YYYY-MM-DD`. A CLI também aceita horário local ou data e hora no formato RFC 3339.
 
 ```bash
 compozy agent instance follow-ups reschedule "$FOLLOW_UP_ID" --due 2027-01-06
+compozy agent instance follow-ups reschedule "$FOLLOW_UP_ID" --expects approval
 compozy agent instance follow-ups snooze "$FOLLOW_UP_ID" --until 2027-01-07T10:00
 compozy agent instance follow-ups done "$FOLLOW_UP_ID"
 ```

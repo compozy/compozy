@@ -4,7 +4,9 @@
 //   The plan card is the Usage row of the agent's own provider, and only of that one. With a
 //   provider proxy it is one row for each account of that provider.
 //   The deliveries keep the daemon's groups, counts, filters and order (UT-037).
-// Boundary IN: `AgentProfileHome` from its view model, and the deliveries page from its route.
+//   **Open** on a place shows its conversation, or its move when a move holds a copy without one.
+// Boundary IN: `AgentProfileHome` from its view model, the places with the hook of **Open**, and the
+//   deliveries page from its route.
 //   Boundary OUT: the side panels and the cases link, which read their own daemon routes; the plan
 //   card's usage read is stubbed.
 import { setLocalePreference, getLocalePreference } from "@compozy/i18n";
@@ -27,9 +29,12 @@ import {
   usageEnvelope,
 } from "@/systems/provider-usage/mocks";
 
+import { AGENT_MOVE_NAME, AGENT_MOVE_PREPARED } from "@/systems/session/mocks/agent-move-fixtures";
+
+import { useAgentPlaceOpen } from "../../hooks/use-agent-place-open";
 import type { UseAgentProfile } from "../../hooks/use-agent-profile";
 import type { UseAgentRuntimeEditorResult } from "../../hooks/use-agent-runtime-editor";
-import { agentPlaceFromInstance } from "../../lib/agent-team";
+import { agentPlaceFromInstance, type AgentTeamPlace } from "../../lib/agent-team";
 import {
   deliveriesResponse,
   deliveryFixture,
@@ -40,6 +45,7 @@ import { agentInstanceFixture } from "../../mocks/instance-fixtures";
 import { activityFixture } from "../../mocks/team-fixtures";
 import { AgentDeliveriesPage } from "../agent-deliveries/agent-deliveries-page";
 import { AgentProfileHome } from "../agent-profile/agent-profile-home";
+import { AgentWhereItWorks } from "../agent-profile/agent-where-it-works";
 
 vi.mock("../agent-profile/agent-profile-panels", () => ({ AgentProfilePanels: () => null }));
 vi.mock("../agent-deliveries/agent-deliveries-link", () => ({
@@ -53,8 +59,10 @@ const windowScope = vi.hoisted(() => ({
 vi.mock("../../hooks/use-agent-window-scope", () => ({
   useAgentWindowScope: () => windowScope.current,
 }));
+const mockNavigate = vi.hoisted(() => vi.fn());
 vi.mock("@tanstack/react-router", async importOriginal => ({
   ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  useNavigate: () => mockNavigate,
   Link: ({
     children,
     params,
@@ -685,6 +693,95 @@ describe("AgentProfileHome", () => {
     expect(section).toHaveTextContent("Set in the configuration file.");
     expect(within(section).getByTestId("agent-setup-reserve-select-1")).toHaveTextContent("Sonnet");
     expect(within(section).queryByRole("button", { name: /Remove|Add/ })).toBeNull();
+  });
+});
+
+describe("Open on a place of the agent", () => {
+  function Places({ places }: { places: readonly AgentTeamPlace[] }) {
+    const actions = useAgentPlaceOpen(places);
+    return (
+      <AgentWhereItWorks
+        actions={{ ...pageFixture().placeActions, ...actions }}
+        capacity={{ limit: 10, active: 2, reached: false }}
+        places={places}
+      />
+    );
+  }
+
+  it("UT-043: Should show the move of a copy that a move holds and start the session of the others", async () => {
+    const user = userEvent.setup();
+    const held = agentInstanceFixture({
+      id: AGENT_MOVE_PREPARED.instance_id,
+      agent_name: "assistant",
+      label: AGENT_MOVE_NAME,
+      state: "paused",
+      pause_reason: "arriving",
+      move_id: AGENT_MOVE_PREPARED.move_id,
+      main_session_id: "",
+    });
+    const active = agentInstanceFixture({
+      id: "ainst-active",
+      agent_name: "assistant",
+      workspace_id: "ws-advos",
+      scope: "advos",
+      main_session_id: "",
+    });
+    const posts: string[] = [];
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const { pathname } = new URL(input instanceof Request ? input.url : String(input));
+      if ((init?.method ?? (input instanceof Request ? input.method : "GET")) === "POST") {
+        posts.push(pathname);
+      }
+      if (pathname === `/api/agent-instance-moves/${AGENT_MOVE_PREPARED.move_id}`) {
+        return Response.json(AGENT_MOVE_PREPARED);
+      }
+      if (pathname === `/api/agent-instances/${active.id}/ensure-main`) {
+        return Response.json({ instance: { ...active, main_session_id: "sess-started" } });
+      }
+      return Response.json({ code: "not_found", error: "Not in this test." }, { status: 404 });
+    });
+    try {
+      const names = new Map([
+        ["ws-compozy", "compozy"],
+        ["ws-advos", "advos"],
+      ]);
+      render(
+        <QueryClientProvider
+          client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+        >
+          <UIProvider reducedMotion="never" skipAnimations>
+            <TooltipProvider delay={0}>
+              <Places places={[held, active].map(row => agentPlaceFromInstance(row, names))} />
+            </TooltipProvider>
+          </UIProvider>
+        </QueryClientProvider>
+      );
+      const open = (scope: string) =>
+        user.click(screen.getByRole("button", { name: `Open the session in ${scope}` }));
+
+      await open("compozy");
+      // The dialog loads on demand, and a loaded runner can be slow to give it.
+      const dialog = await screen.findByTestId("agent-move-restore", undefined, {
+        timeout: 10_000,
+      });
+      expect(within(dialog).getByRole("button", { name: "Restore here" })).toBeEnabled();
+      expect(posts).toEqual([]);
+      await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByTestId("agent-move-restore")).toBeNull());
+
+      await open("advos");
+      await waitFor(() =>
+        expect(mockNavigate).toHaveBeenCalledExactlyOnceWith({
+          to: "/agents/$name/sessions/$id",
+          params: { name: "assistant", id: "sess-started" },
+          search: {},
+        })
+      );
+      expect(posts).toEqual([`/api/agent-instances/${active.id}/ensure-main`]);
+    } finally {
+      fetchMock.mockRestore();
+      mockNavigate.mockReset();
+    }
   });
 });
 

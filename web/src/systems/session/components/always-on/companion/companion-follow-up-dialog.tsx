@@ -27,7 +27,7 @@ import {
   type CompanionFollowUps,
   type FollowUpItem,
 } from "../../../lib/companion-follow-ups";
-import { followUpSaveText } from "../../../lib/follow-up-save";
+import { followUpSaveText } from "../../../lib/follow-up-save-text";
 
 interface EditorProps {
   item?: FollowUpItem;
