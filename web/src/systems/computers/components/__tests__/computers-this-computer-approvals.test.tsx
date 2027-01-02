@@ -48,7 +48,12 @@ function ThisComputerHarness({ currentDeviceIsAdmin = true }: { currentDeviceIsA
     currentDeviceIsAdmin,
   });
   const local = toLocalComputerView(
-    { run_agents: true, load_balancing: false, load_balancing_weight: 50 },
+    {
+      run_agents: true,
+      load_balancing: false,
+      distribute_subagents: false,
+      load_balancing_weight: 50,
+    },
     { name: "Studio Mac", remote: localRemote.remoteStatus }
   );
 

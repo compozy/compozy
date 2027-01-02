@@ -13,7 +13,12 @@ import { promisify } from "node:util";
 
 import type { Locator, Page } from "@playwright/test";
 
-import { appWindow, openCommandPalette, sessionWindow } from "../fixtures/os-navigation";
+import {
+  appWindow,
+  openCommandPalette,
+  sessionSidebar,
+  sessionWindow,
+} from "../fixtures/os-navigation";
 import { sessionWindowSelectors } from "../fixtures/selectors";
 import {
   cliSessionPrompt,
@@ -76,16 +81,6 @@ function moveTarget(lab: MoveLab): { id: string; name: string } {
     throw new Error("The session-move scenario did not seed its computers and session.");
   }
   return { id: host.id, name: host.name };
-}
-
-async function sessionSidebar(session: Locator): Promise<Locator> {
-  const sidebar = session.getByTestId("session-sidebar");
-  await expect(sidebar).toBeAttached();
-  if ((await sidebar.getAttribute("data-state")) === "closed") {
-    await session.getByRole("button", { name: "Open sessions sidebar" }).click();
-  }
-  await expect(sidebar).toHaveAttribute("data-state", "open");
-  return sidebar;
 }
 
 /** The session window that shows a session's copy on `computerId`, once a move retargets it. */

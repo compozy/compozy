@@ -1251,6 +1251,7 @@ describe("useMultiComputerLabelFacets (UT-008)", () => {
       local: {
         run_agents: true,
         load_balancing: false,
+        distribute_subagents: false,
         load_balancing_weight: 1,
       },
       computers: [

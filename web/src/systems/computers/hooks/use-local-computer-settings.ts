@@ -12,8 +12,8 @@ import type { LoadBalancingWeight } from "../lib/remote-computers-types";
 import type { ComputerListResponse, PatchLocalComputerRequest } from "../types";
 
 /**
- * Owns `PATCH /api/computers/local` (`run_agents`, `load_balancing`, `load_balancing_weight`),
- * per-computer `PATCH /api/computers/{id}` weight updates, and the active local session count
+ * Owns `PATCH /api/computers/local` (`run_agents`, `load_balancing`, `load_balancing_weight`,
+ * `distribute_subagents`), per-computer `PATCH /api/computers/{id}` weight updates, and the active local session count
  * driving the "Stop running agents on this computer?" confirmation dialog (US-014, US-015).
  */
 export function useLocalComputerSettings(options: { signedIn: boolean; localRunAgents: boolean }) {
@@ -108,6 +108,13 @@ export function useLocalComputerSettings(options: { signedIn: boolean; localRunA
     [patchLocalMutation]
   );
 
+  const handleToggleDistributeSubagents = useCallback(
+    (next: boolean) => {
+      patchLocalMutation.mutate({ distribute_subagents: next });
+    },
+    [patchLocalMutation]
+  );
+
   const handleChangeLocalWeight = useCallback(
     (weight: LoadBalancingWeight) => {
       patchLocalMutation.mutate({ load_balancing_weight: weight });
@@ -131,6 +138,7 @@ export function useLocalComputerSettings(options: { signedIn: boolean; localRunA
     handleRequestToggleRunAgents,
     handleConfirmDisableAgents,
     handleToggleLoadBalancing,
+    handleToggleDistributeSubagents,
     handleChangeLocalWeight,
     handleChangeComputerWeight,
   };

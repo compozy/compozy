@@ -4123,6 +4123,7 @@
     "removed config key %q: use %q": "a chave de configuração %q foi removida. Use %q",
     "config: invalid write scope %q": "config: escopo de gravação inválido: %q",
     "warning: window_manager.new_window_policy = \"floating\" is deprecated. Use \"tab\".": "aviso: window_manager.new_window_policy = \"floating\" está obsoleto. Use \"tab\".",
+    "warning: %s is deprecated. Use %s. CompozyOS removes the old command key in v0.10.0.\n": "aviso: %s está obsoleta. Use %s. O CompozyOS remove a chave antiga dos comandos na v0.10.0.\n",
     "warning: window_manager.%s is retired. Remove it from your settings.": "aviso: o sistema ignora a chave descontinuada window_manager.%s. Remova a chave da configuração.",
     "config: path %q is global-only; write this key with --scope user": "config: o caminho %q é exclusivo do escopo global. Grave a chave com --scope user",
     "config: path %q is global-only and cannot be written at workspace scope": "config: o caminho %q é global e não pode ser gravado na workspace",

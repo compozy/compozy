@@ -54,6 +54,7 @@ Also read the applicable references below before the operation. Paths are relati
 - For Remote Computers cloud readiness, verification keys, sign-in policy, phones, and push notifications, read references/computers.md.
 - For Auto, placement previews, slot limits and reservations, read references/computers-placement.md.
 - Worktree creation/binding/exit/delivery/removal/recovery; isolated delegation and subagent Git/PR facts: references/worktrees.md.
+- Files that new worktrees share, and the `worktree checkout ready` log event: references/worktrees-shared-files.md.
 - Operator profile selection and lifecycle: references/profiles.md.
 - External apps, TypeScript/Go clients and app tokens: references/app-sdk.md.
 

@@ -86,7 +86,7 @@ func (s *Service) rollbackReadyMoveCheckout(ctx context.Context, ws Workspace, c
 	if err := s.requireNoBoundSession(ctx, item); err != nil {
 		return err
 	}
-	if err := s.rollbackCheckout(ctx, ws.Root, commonDir, item); err != nil {
+	if err := s.rollbackCreate(ctx, ws, commonDir, item); err != nil {
 		return err
 	}
 	if err := s.finishRemoval(ctx, ws, item, removalMode{keepBranch: true}); err != nil {

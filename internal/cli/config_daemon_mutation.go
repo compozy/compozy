@@ -395,6 +395,7 @@ func configMutationPath(raw string) ([]string, configSetValueKind, bool, error) 
 		segments[len(segments)-1] == configEnabledKey {
 		segments = []string{segments[0], segments[1], strings.Join(segments[2:len(segments)-1], "."), configEnabledKey}
 	}
+	segments = compozyconfig.CanonicalToolConfigPath(segments)
 	kind, redacted, err := classifyConfigMutationPath(segments)
 	if err != nil {
 		return nil, configSetString, false, err

@@ -49,7 +49,12 @@ export const Empty: Story = {
       settings: [
         http.get("/api/computers", () =>
           HttpResponse.json({
-            local: { run_agents: true, load_balancing: false, load_balancing_weight: 50 },
+            local: {
+              run_agents: true,
+              load_balancing: false,
+              distribute_subagents: false,
+              load_balancing_weight: 50,
+            },
             computers: [],
           })
         ),

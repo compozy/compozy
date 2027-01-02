@@ -303,7 +303,12 @@ describe("computer-view enrichments", () => {
       expect(iconOf("linux_x86_64")).toBe("linux");
     }
 
-    const local = { run_agents: true, load_balancing: false, load_balancing_weight: 50 };
+    const local = {
+      run_agents: true,
+      load_balancing: false,
+      distribute_subagents: false,
+      load_balancing_weight: 50,
+    };
     expect(toLocalComputerView(local).iconKind).toBe("laptop");
     expect(toLocalComputerView(local).accountId).toBeUndefined();
     expect(
@@ -366,7 +371,12 @@ describe("computer-view enrichments", () => {
     expect(suggestion.alreadyAdded).toBe(true);
 
     const local = toLocalComputerView(
-      { run_agents: true, load_balancing: false, load_balancing_weight: 50 },
+      {
+        run_agents: true,
+        load_balancing: false,
+        distribute_subagents: false,
+        load_balancing_weight: 50,
+      },
       {
         name: "MacBook Pro",
         remote: {

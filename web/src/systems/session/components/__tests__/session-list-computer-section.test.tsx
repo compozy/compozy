@@ -1240,6 +1240,7 @@ describe("SessionListComputerSection and Not counted footer (T-F7)", () => {
       local: {
         run_agents: true,
         load_balancing: false,
+        distribute_subagents: false,
         load_balancing_weight: 1,
       },
       computers: [
@@ -1496,6 +1497,7 @@ describe("SessionListComputerSection and Not counted footer (T-F7)", () => {
       local: {
         run_agents: true,
         load_balancing: false,
+        distribute_subagents: false,
         load_balancing_weight: 1,
       },
       computers: [
@@ -1711,6 +1713,7 @@ describe("SessionListComputerSection and Not counted footer (T-F7)", () => {
       local: {
         run_agents: true,
         load_balancing: false,
+        distribute_subagents: false,
         load_balancing_weight: 1,
       },
       computers: [
@@ -2616,6 +2619,7 @@ describe("SessionListComputerSection and Not counted footer (T-F7)", () => {
       local: {
         run_agents: true,
         load_balancing: false,
+        distribute_subagents: false,
         load_balancing_weight: 1,
       },
       computers: [

@@ -75,5 +75,5 @@ func configFileHasPath(path string, wanted []string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return document.findKeyValue(wanted) != nil || document.findTable(wanted) != nil, nil
+	return overlayDocumentHasKey(document, wanted) || document.findTable(wanted) != nil, nil
 }
