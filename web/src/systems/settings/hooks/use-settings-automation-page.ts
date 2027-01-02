@@ -149,9 +149,11 @@ function canonicalAutomationConfig(config: AutomationConfig) {
       window: config.default_fire_limit.window,
     },
     prechecks_enabled: config.prechecks_enabled,
-    prechecks_timeout: parsePositiveDurationMilliseconds(config.prechecks_timeout),
+    prechecks_timeout: parsePositiveDurationMilliseconds(config.prechecks_timeout ?? undefined),
     prechecks_max_concurrent: config.prechecks_max_concurrent,
-    prechecks_min_interval: parsePositiveDurationMilliseconds(config.prechecks_min_interval),
+    prechecks_min_interval: parsePositiveDurationMilliseconds(
+      config.prechecks_min_interval ?? undefined
+    ),
     prechecks_failure_threshold: config.prechecks_failure_threshold,
   };
 }

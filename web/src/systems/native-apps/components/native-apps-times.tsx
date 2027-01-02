@@ -16,7 +16,7 @@ export function NativeAppsTimes({ toggle }: Pick<NativeAppsPageView, "toggle">) 
   const { quiet, timeout, isPending } = toggle;
   return (
     <>
-      {quiet.value === undefined ? null : (
+      {quiet.value == null ? null : (
         <SettingRow
           control={
             <SettingsDurationSelect
@@ -32,7 +32,7 @@ export function NativeAppsTimes({ toggle }: Pick<NativeAppsPageView, "toggle">) 
           label={m.desktop_apps_quiet({}, { locale })}
         />
       )}
-      {timeout.value === undefined ? null : (
+      {timeout.value == null ? null : (
         <SettingRow
           control={
             <SettingsDurationSelect

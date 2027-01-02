@@ -30,7 +30,7 @@ const MAX_FAILURES = 20;
 /** The switch for the "Check first" step of all automations. An older daemon sends no value. */
 export function AutomationCheckSwitch({ draft, setDraft }: CheckSettingsProps) {
   const locale = useLocale();
-  if (draft.prechecks_enabled === undefined) return null;
+  if (draft.prechecks_enabled == null) return null;
   return (
     <SettingRow
       data-testid="settings-page-automation-checks-enabled"
@@ -67,12 +67,7 @@ export function AutomationCheckLimits({
     prechecks_min_interval: interval,
     prechecks_failure_threshold: failures,
   } = draft;
-  if (
-    timeout === undefined ||
-    atOnce === undefined ||
-    interval === undefined ||
-    failures === undefined
-  ) {
+  if (timeout == null || atOnce == null || interval == null || failures == null) {
     return null;
   }
   const change = (next: Partial<AutomationConfig>) =>
