@@ -357,6 +357,8 @@ function renderList(
     /** The desktop shell the rail opens windows through; absent outside the shell. */
     shell?: OsShellHandle;
     drawer?: React.ContextType<typeof SubagentDrawerContext>;
+    /** Opens the label picker; absent where no host can edit labels. */
+    openLabels?: React.ContextType<typeof SessionLabelPickerContext>;
     /** The session window is phone width, as its split measures it. */
     phone?: boolean;
   } = {}
@@ -435,7 +437,9 @@ function renderList(
           <SubagentDrawerContext value={overrides.drawer ?? null}>
             <SessionClearContext value={overrides.clear ?? null}>
               <SessionWindowPhoneContext value={overrides.phone ?? false}>
-                {node}
+                <SessionLabelPickerContext value={overrides.openLabels ?? null}>
+                  {node}
+                </SessionLabelPickerContext>
               </SessionWindowPhoneContext>
             </SessionClearContext>
           </SubagentDrawerContext>
@@ -8871,6 +8875,51 @@ describe("SessionList loading", () => {
 
     fetchMock.mockRestore();
     qc.clear();
+  });
+
+  // Invariant (computer-distribution D8): a subagent whose parent runs on another computer has no
+  // label root, so its menu and a selection of it alone have no Labels, and a mixed selection
+  // sends only the sessions that own labels to the picker.
+  it("Should offer no labels for a subagent without a label root", async () => {
+    const user = userEvent.setup();
+    const openLabels = vi.fn();
+    const far = remoteRootSession({ label_root_id: undefined, session_labels: undefined });
+    const root: SessionPayload = {
+      ...sessions[1]!,
+      id: "labeled",
+      name: "Labeled work",
+      lineage: undefined,
+      label_root_id: "labeled",
+      session_labels: [],
+    };
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () => new Response("not found", { status: 404 }));
+    renderList({ sessions: [far, root], openLabels });
+
+    fireEvent.contextMenu(screen.getByTestId("session-sidebar-session-far"));
+    expect(await screen.findByTestId("session-row-menu-rename-far")).toBeInTheDocument();
+    expect(screen.queryByTestId("session-row-menu-labels-far")).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+
+    await user.click(screen.getByRole("checkbox", { name: "Select Far work" }));
+    expect(screen.getByTestId("session-sidebar-selection-count")).toHaveTextContent("1 selected");
+    expect(screen.queryByTestId("session-sidebar-selection-labels")).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId("session-sidebar-session-labeled"));
+    await user.click(screen.getByTestId("session-sidebar-selection-labels"));
+    expect(openLabels).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        targets: [expect.objectContaining({ id: "labeled" })],
+        skippedCount: 1,
+      })
+    );
+    const requested = fetchMock.mock.calls.map(([input]) =>
+      input instanceof Request ? input.url : String(input)
+    );
+    expect(requested.filter(url => url.includes("/sessions/far/labels"))).toEqual([]);
+    fetchMock.mockRestore();
   });
 
   it("Should find a label without its accents and pick the spelling that was typed", async () => {

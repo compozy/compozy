@@ -2,7 +2,7 @@ import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { SessionPayload } from "../types";
-import { sessionListParentId } from "./session-hierarchy";
+import { isSubagentSession, sessionListParentId } from "./session-hierarchy";
 import {
   type SessionLabelGroupMode,
   type SessionLabelGroupPayload,
@@ -378,12 +378,15 @@ export {
   type CompiledSourceLabelRead,
 } from "./session-labels-query-model";
 
-/** True when a session row is an eligible root target for label editing (`_spec.md` §Ownership). */
+/**
+ * True when a session row is an eligible root target for label editing (`_spec.md` §Ownership). A
+ * subagent uses the labels of its parent's root, so one with a parent elsewhere has no labels.
+ */
 export function isSessionLabelOwner(session: SessionPayload): boolean {
   if (session.listContext) return false;
   if (session.label_root_id && session.label_root_id !== session.id) return false;
   const parentId = sessionListParentId(session);
-  if (!session.label_root_id && parentId) return false;
+  if (!session.label_root_id && (parentId || isSubagentSession(session))) return false;
   return Array.isArray(session.session_labels) || !parentId;
 }
 
