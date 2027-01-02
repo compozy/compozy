@@ -11,7 +11,7 @@ import {
   isAgentEventPayload,
 } from "@compozy/client-core";
 import {
-  isQuotaMarkerKind,
+  isQuotaMarker,
   MCP_RELOADED_EVENT_TYPE,
   sessionMessageOrigin,
   type SteerProvenance,
@@ -73,8 +73,8 @@ export function markerClusterKey(
   if (data.type === CLARIFY_EVENT_TYPE || data.type === MCP_RELOADED_EVENT_TYPE) return null;
   if (data.goal) return null;
   const kind = data.marker?.kind ?? data.failure?.kind ?? "";
-  // Each quota wait has its own duration, and each stopped message its own text.
-  if (isQuotaMarkerKind(kind)) return null;
+  // Each quota wait has its own duration, each stopped message its text, each change its models.
+  if (isQuotaMarker(data.marker)) return null;
   if (STEER_MARKER_KINDS.has(kind)) {
     const lane = isSessionSteerPart(data, provenance) ? "session" : "other";
     return `${data.type}:${kind}:${lane}`;

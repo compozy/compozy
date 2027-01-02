@@ -61,7 +61,7 @@ export interface AgentSettingsDraft {
   disabledSkills: string[];
   /**
    * Authored fallback routes carried verbatim: the update is a full replacement,
-   * so omitting them would erase routes the Web offers no controls for.
+   * so a save of another field must send them again or it would erase them.
    */
   fallbackChain: AgentSettingsFallbackRoute[];
   definitionDigest: string;
@@ -131,7 +131,7 @@ export function buildSettingsDraftFromAgent(agent: AgentPayload): AgentSettingsD
     toolsets: [...(agent.toolsets ?? [])],
     denyTools: [...(agent.deny_tools ?? [])],
     disabledSkills: [...(agent.skills?.disabled ?? [])],
-    fallbackChain: (agent.fallback_chain ?? []).map(toFallbackRouteInput),
+    fallbackChain: (agent.fallback_chain ?? []).map(agentFallbackRouteInput),
     definitionDigest: agent.definition_digest,
     origin: agent.origin,
     workspaceAccess: agent.workspace_access === "unrestricted" ? "unrestricted" : "",
@@ -272,7 +272,7 @@ export function buildUpdateAgentParams(
 }
 
 /** Drops read-only projection fields (command_fingerprint) and empty optionals. */
-function toFallbackRouteInput(
+export function agentFallbackRouteInput(
   route: NonNullable<AgentPayload["fallback_chain"]>[number]
 ): AgentSettingsFallbackRoute {
   const reasoningEffort = route.reasoning_effort?.trim() ?? "";

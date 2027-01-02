@@ -4,11 +4,16 @@ import { useLocale } from "@compozy/i18n/react";
 import { formatDuration, Marker } from "@compozy/ui";
 import { Hourglass, ListX } from "@compozy/ui/icons";
 
-/** One quiet line for a quota wait: the wait is a pause of the session, not a failure. */
+import { LimitChangeMarker } from "./limit-change-marker";
+
+/** One quiet line for a provider limit. A wait or a change of model is a step, not a failure. */
 export function QuotaMarkerNotice({ view }: { view: QuotaMarkerView }) {
   const locale = useLocale();
 
   if (view.kind === "silent") return null;
+  if (view.kind === "model-changed" || view.kind === "model-returned") {
+    return <LimitChangeMarker view={view} />;
+  }
   if (view.kind === "not-sent") {
     return (
       <Marker

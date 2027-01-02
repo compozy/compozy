@@ -344,6 +344,15 @@ A sessão mantém a worktree, as permissões e os limites de gastos. Se o trabal
 
 Execute `compozy session status <id> -o json`. A sessão e a instância mostram `limit_fallback.from`, `to`, `reason` e, quando conhecido, `until`. O modelo original retorna no primeiro turno novo após esse horário. Sem horário, ele retorna quando o pool original abre. A transcrição registra as duas mudanças. Escolher um modelo encerra a troca temporária. A rotação e os novos membros do Swarm usam o modelo original. Loops, Goals, execuções de Act, funções internas e ativações de subagentes mantêm suas regras de repetição.
 
+No app, uma linha na conversa marca cada troca e cada retorno. Enquanto um modelo reserva responde, a caixa de mensagem mostra o nome dele e, quando conhecido, o horário do retorno. Abra esse rótulo para ver duas opções:
+
+- **Voltar agora** seleciona o modelo original. Ele ainda pode estar no limite.
+- **Ficar com este modelo** mantém o modelo reserva.
+
+Cada opção é uma escolha pessoal de modelo. Depois dela, esta conversa espera no próximo limite e não troca de modelo.
+
+Se o agente não tem modelo reserva, o aviso de espera oferece **Adicionar um modelo reserva**. Essa opção abre a [lista na página do agente](/docs/agents/definitions#fallback-chain). A lista vale para o próximo limite, não para a espera atual.
+
 Quando um provider recusa um turno por limite de uso ou de requisições, ele costuma informar a hora em que volta a aceitar solicitações. O erro na sessão mostra essa hora.
 
 Seus prompts, as mensagens de outras sessões, os comandos e os prompts de Goals e Loops sempre seguem para o provider. Assim, quem escreveu vê a recusa imediatamente. As ativações que o próprio CompozyOS escreve, como eventos de monitores e ativações de heartbeat, aguardam essa hora:

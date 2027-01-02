@@ -153,6 +153,49 @@ describe("useSessionPromptRuntime", () => {
     expect(runtimeSelectionMutation.mutate).not.toHaveBeenCalled();
   });
 
+  it("Should keep the person's model as the prompt intent while a reserve model answers", () => {
+    const { queryClient } = createHarness();
+    const selected = {
+      provider: "claude",
+      model: "claude-opus-5-5",
+      reasoning_effort: "max" as const,
+    };
+    const reserve = { provider: "codex", model: "gpt-6" };
+    // The daemon reports the selected model in `requested` during the episode.
+    const session: SessionPayload = {
+      ...primarySessionFixture,
+      limit_fallback: {
+        from: { provider: selected.provider, model: selected.model },
+        to: reserve,
+        reason: "provider_limit",
+      },
+      runtime: {
+        ...primarySessionFixture.runtime,
+        selected: undefined,
+        requested: selected,
+        effective: reserve,
+        selection_revision: 4,
+      },
+    };
+    const { result } = renderHook(
+      () => {
+        const store = useSessionPromptRuntimeContext();
+        return { runtime: useSessionPromptRuntime(store), store };
+      },
+      {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={queryClient}>
+            <SessionPromptRuntimeProvider session={session} canPrompt={false}>
+              {children}
+            </SessionPromptRuntimeProvider>
+          </QueryClientProvider>
+        ),
+      }
+    );
+    expect(getSessionPromptRuntimeSnapshot(result.current.store)).toEqual(selected);
+    expect(result.current.runtime.getRuntimeSnapshot()).toEqual(selected);
+  });
+
   it("Reads the owning computer's runtime data when both computers use the same IDs", async () => {
     const workspaceId = workspaceDetailFixture.workspace.id;
     const agentName = "general";

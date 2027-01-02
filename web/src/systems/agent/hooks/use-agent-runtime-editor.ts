@@ -2,6 +2,7 @@ import * as m from "@compozy/i18n/messages/agent";
 import { useLocale } from "@compozy/i18n/react";
 import { useNavigate } from "@tanstack/react-router";
 
+import type { AgentSettingsFallbackRoute } from "../lib/agent-settings-draft";
 import type { AgentPayload } from "../types";
 import { describeError, useAgentRuntimeSave } from "./use-agent-runtime-save";
 import { useAgentWindowScope } from "./use-agent-window-scope";
@@ -28,6 +29,13 @@ export interface UseAgentRuntimeEditorResult {
   onSpeedChange: (next: RuntimeSpeed) => void;
   /** Drops the agent's own runtime so it follows the default again. */
   onUseDefault: () => void;
+  /** The ordered models for the time when the agent's model is at its limit. */
+  reserve: {
+    routes: AgentSettingsFallbackRoute[];
+    /** The configuration file sets the list, so this page cannot change it. */
+    fixedByConfig: boolean;
+    onChange: (routes: AgentSettingsFallbackRoute[]) => void;
+  };
   providerOptions: RuntimeProviderOption[];
   providersLoading: boolean;
   providerSourceError: string | null;
