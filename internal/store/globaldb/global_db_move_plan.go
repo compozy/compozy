@@ -69,6 +69,7 @@ func moveBlockers(ctx context.Context, db globalSQLExecutor, scope moveScope) ([
 
 type MoveResources struct {
 	Jobs, Triggers   []string
+	Enabled          map[string]bool
 	Static, Webhooks []string
 	Main             string
 	Worktrees        map[string]string
@@ -116,13 +117,13 @@ func listMoveResources(ctx context.Context, db globalSQLExecutor, x *instancemov
  SELECT kind,id,json_extract(spec_json,'$.source') AS source,json_extract(spec_json,'$.event') AS event,
  json_extract(spec_json,'$.profile_id') AS profile,json_extract(spec_json,'$.workspace_id') AS workspace,
  json_extract(spec_json,'$.agent_name') AS name,json_extract(spec_json,'$.target_kind') AS target,
- json_extract(spec_json,'$.target_instance_scope') AS scope
+ json_extract(spec_json,'$.target_instance_scope') AS scope,json_extract(spec_json,'$.enabled') AS enabled
  FROM resource_records WHERE kind IN ('automation.job','automation.trigger')
- UNION SELECT 'automation.job',id,source,NULL,profile_id,workspace_id,agent_name,target_kind,target_instance_scope
+ UNION SELECT 'automation.job',id,source,NULL,profile_id,workspace_id,agent_name,target_kind,target_instance_scope,enabled
  FROM automation_jobs WHERE NOT EXISTS(SELECT 1 FROM resource_records WHERE kind='automation.job' AND id=automation_jobs.id)
- UNION SELECT 'automation.trigger',id,source,event,profile_id,workspace_id,agent_name,target_kind,target_instance_scope
+ UNION SELECT 'automation.trigger',id,source,event,profile_id,workspace_id,agent_name,target_kind,target_instance_scope,enabled
  FROM automation_triggers WHERE NOT EXISTS(SELECT 1 FROM resource_records WHERE kind='automation.trigger' AND id=automation_triggers.id)
- ) SELECT kind,id,coalesce(source,'dynamic'),coalesce(event,'') FROM definitions
+ ) SELECT kind,id,coalesce(source,'dynamic'),coalesce(event,''),coalesce(enabled,0) FROM definitions
  WHERE profile=? AND name=? AND target='agent_instance' AND
  CASE WHEN scope='global' THEN '' ELSE coalesce(workspace,'') END=? ORDER BY kind,id`,
 		x.Source.ProfileID, x.AgentName, x.Source.WorkspaceID)
@@ -130,19 +131,23 @@ func listMoveResources(ctx context.Context, db globalSQLExecutor, x *instancemov
 		return err
 	}
 	defer rows.Close()
+	res.Enabled = map[string]bool{}
 	for rows.Next() {
+		var enabled bool
 		var kind, id, source, event string
-		if err := rows.Scan(&kind, &id, &source, &event); err != nil {
+		if err := rows.Scan(&kind, &id, &source, &event, &enabled); err != nil {
 			return err
 		}
 		switch {
 		case source != "dynamic":
 			res.Static = append(res.Static, id)
 		case kind == "automation.job":
+			res.Enabled[id] = enabled
 			res.Jobs = append(res.Jobs, id)
 		case event == "webhook":
 			res.Webhooks = append(res.Webhooks, id)
 		default:
+			res.Enabled[id] = enabled
 			res.Triggers = append(res.Triggers, id)
 		}
 	}
@@ -200,6 +205,12 @@ func (r *InstanceRepo) MovePlan(
 	for _, code := range []string{"vault", "mcp_logins", "browser_logins", "tool_permissions", "script_approvals",
 		"authority_approvals", "desktop_permissions", "transcripts", "receipts", "notice_pushes"} {
 		plan.Stays = append(plan.Stays, instancemove.Item{Code: code})
+	}
+	for _, code := range []string{"vault", "mcp_logins", "browser_logins"} {
+		plan.Missing = append(
+			plan.Missing,
+			instancemove.Item{Code: code, ResourceID: x.InstanceID, Detail: "check_on_target"},
+		)
 	}
 	for _, id := range res.Jobs {
 		plan.Moves = append(plan.Moves, instancemove.Item{Code: "jobs", ResourceID: id, Count: 1})

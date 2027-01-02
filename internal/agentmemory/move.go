@@ -1,8 +1,6 @@
 package agentmemory
 
-import (
-	"path/filepath"
-)
+import "github.com/compozy/compozy/internal/redact"
 
 type MoveNotes struct {
 	Active  string
@@ -15,12 +13,11 @@ func (s *Store) MoveNotes(key Key) (MoveNotes, error) {
 	if err != nil {
 		return MoveNotes{}, err
 	}
-	active, err := readFile(filepath.Join(dir, activeFile))
+	current, err := readMemory(dir)
 	if err != nil {
 		return MoveNotes{}, err
 	}
-	archive, err := readFile(filepath.Join(dir, archiveFile))
-	return MoveNotes{Active: active, Archive: archive}, err
+	return MoveNotes{Active: redact.String(current.active), Archive: redact.String(current.archive)}, nil
 }
 
 func (s *Store) MergeMoveNotes(key Key, incoming MoveNotes) error {
@@ -55,15 +52,11 @@ func (s *Store) MergeMoveNotes(key Key, incoming MoveNotes) error {
 	}
 	archive := merge(old.archive, incoming.Archive)
 	next := files{keep, join(append(lines(archive), lines(overflow)...))}
-	if err := s.persist(
+	return s.persist(
 		key,
 		dir,
 		old,
 		next,
 		&Record{Author: operator, Kind: kindAdd, Sources: newSources()},
-	); err != nil {
-		return err
-	}
-	s.refreshIndex(key, dir)
-	return nil
+	)
 }

@@ -144,7 +144,7 @@ func (s *instanceMoveState) Export(
 	snap instancemove.Snapshot,
 ) (instancemove.Payload, error) {
 	var empty instancemove.Payload
-	res, err := s.repo.MoveResources(ctx, x)
+	res, err := globaldb.FrozenMoveResources(snap)
 	if err != nil {
 		return empty, err
 	}
@@ -170,7 +170,7 @@ func (s *instanceMoveState) Export(
 		if !ok {
 			return empty, moveBlocked()
 		}
-		a.Definitions, err = manager.ExportMoveDefinitions(ctx, res.Jobs, res.Triggers)
+		a.Definitions, err = manager.ExportMoveDefinitions(ctx, res.Jobs, res.Triggers, res.Enabled)
 		if err != nil {
 			return empty, err
 		}

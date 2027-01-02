@@ -77,6 +77,36 @@ func TestInstanceReportsRecoveryAckMigration(t *testing.T) {
 // IT-018 exercises the same journal, source hold and destination admission as a real transfer.
 func TestInstanceMoveRecovery(t *testing.T) {
 	t.Parallel()
+	t.Run("Should identify a human message and a terminal monitor before a freeze", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		stamp := store.FormatTimestamp(f.now)
+		f.exec(t, f.a, `INSERT INTO session_input_queue(id,session_id,status,mode,text,enqueued_at,updated_at)
+ VALUES ('human-message','source-main','queued','queue','Please wait.',?,?)`, stamp, stamp)
+		f.exec(t, f.a, `INSERT INTO session_monitors(id,session_id,workspace_id,profile_id,kind,description,status,
+ created_at,deadline_at,version) VALUES ('build','source-main',?,?,'terminal','Build','active',?,?,1)`,
+			f.x.Source.WorkspaceID, store.DefaultProfileID, stamp, stamp)
+		repo := f.a.Instances()
+		res, err := repo.MoveResources(t.Context(), &f.x)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan, err := repo.MovePlan(t.Context(), &f.x, &res)
+		if err != nil || len(plan.Blockers) != 2 {
+			t.Fatalf("blockers = %+v, %v", plan.Blockers, err)
+		}
+		want := map[string]string{"queued_message": "human-message", "terminal_monitor": "build"}
+		for _, b := range plan.Blockers {
+			if b.SessionID != "source-main" || b.Count != 1 || want[b.Code] != b.ResourceID {
+				t.Fatalf("blocker = %+v", b)
+			}
+			delete(want, b.Code)
+		}
+		if _, err := repo.FreezeMove(t.Context(), &f.x, "user"); err == nil {
+			t.Fatal("Freeze accepted open work.")
+		}
+		f.want(t, f.a, `SELECT state FROM agent_instances`, "active")
+	})
 	t.Run("Should release a canceled move and preserve the earlier pause and waiting notices", func(t *testing.T) {
 		t.Parallel()
 		f := newMoveFixture(t)
@@ -104,7 +134,7 @@ func TestInstanceMoveRecovery(t *testing.T) {
 			t.Fatalf("hold = %v", err)
 		}
 		payload := f.export(t, snap)
-		arrival := f.prepare(t, payload)
+		f.prepare(t, payload)
 		f.want(t, f.b, `SELECT state||'/'||pause_reason FROM agent_instances`, "paused/arriving")
 		if err := f.b.Instances().RemoveMoveImport(ctx, &f.x); err != nil {
 			t.Fatal(err)
@@ -125,7 +155,7 @@ func TestInstanceMoveRecovery(t *testing.T) {
 		f.journal(t)
 		snap = f.freeze(t)
 		payload = f.export(t, snap)
-		arrival = f.prepare(t, payload)
+		arrival := f.prepare(t, payload)
 		f.x.Generation = 2
 		if err := f.a.Instances().ArchiveMove(ctx, &f.x); err != nil {
 			t.Fatal(err)

@@ -1,6 +1,7 @@
 package globaldb
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -11,6 +12,7 @@ import (
 	"slices"
 
 	"github.com/compozy/compozy/internal/instancemove"
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
@@ -90,12 +92,22 @@ func (r *InstanceRepo) ExportMove(ctx context.Context, x *instancemove.Transfer,
 	}
 	data.State.Agent.MainSessionID = sql.NullString{}
 	data.State.Agent.SkillAutoApprove = 0
+	// These switches and endpoint identifiers belong only to the source hold.
+	data.State.Static = nil
+	data.State.Webhooks = nil
 	raw, err := json.Marshal(&data, json.Deterministic(true))
 	if err != nil {
 		return empty, err
 	}
 	if int64(len(raw)) > x.MaxPayloadBytes {
 		return empty, errMoveSize
+	}
+	safe, err := redact.ExactJSON(raw)
+	if err != nil {
+		return empty, err
+	}
+	if !bytes.Equal(safe, raw) {
+		return empty, &instancemove.Refusal{Code: instancemove.Blocked}
 	}
 	return instancemove.Payload{Data: raw, Digest: digestMove(raw)}, nil
 }
@@ -123,7 +135,7 @@ func (r *InstanceRepo) settleMoveChecks(ctx context.Context, s moveScope) error 
 			_, err := tx.ExecContext(ctx, `UPDATE automation_prechecks SET state=pending_state,
  pending_state='',pending_items_json='',pending_receipt='',pending_run_id='',change_key=''
  WHERE owner_kind='trigger' AND owner_id IN (SELECT value FROM json_each(?)) AND pending_run_id<>''
- AND pending_receipt=pending_run_id`, s.args[7])
+ AND (pending_receipt=pending_run_id OR pending_items_json='[]')`, s.args[7])
 			return err
 		},
 	)
@@ -236,14 +248,16 @@ func (r *InstanceRepo) RemoveMoveImport(ctx context.Context, x *instancemove.Tra
 				_, err = tx.ExecContext(
 					ctx,
 					`UPDATE agent_instances SET state=?,pause_reason=?,archived_at=?,main_session_id=?,
- moved_to_computer_id=?,moved_to_computer_name=? WHERE id=? AND pause_reason='arriving'`,
+ moved_to_computer_id=?,moved_to_computer_name=? WHERE id=? AND pause_reason='arriving'
+ AND NOT EXISTS (SELECT 1 FROM agent_instance_moves m WHERE m.instance_id=agent_instances.id
+ AND m.role='target' AND m.move_id<>? AND m.phase NOT IN ('completed','failed','canceled','superseded'))`,
 					old.State,
 					old.PauseReason,
 					old.ArchivedAt,
 					old.MainSessionID,
 					old.MovedToComputerID,
 					old.MovedToComputerName,
-					x.InstanceID,
+					x.InstanceID, x.MoveID,
 				)
 			}
 			if err != nil {

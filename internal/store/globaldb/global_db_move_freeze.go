@@ -17,6 +17,7 @@ type moveCopyState struct {
 	Agent            sqlcgen.AgentInstance
 	At               time.Time
 	Jobs, Triggers   []string
+	Enabled          map[string]bool
 	Static, Webhooks []string
 	Origin           string
 }
@@ -99,6 +100,7 @@ func (r *InstanceRepo) FreezeMove(
 			At:       r.now(),
 			Origin:   origin,
 			Jobs:     res.Jobs,
+			Enabled:  res.Enabled,
 			Triggers: res.Triggers,
 			Static:   res.Static,
 			Webhooks: res.Webhooks,
@@ -285,4 +287,18 @@ func (r *InstanceRepo) ArchiveMove(ctx context.Context, x *instancemove.Transfer
 			))
 		},
 	)
+}
+
+// FrozenMoveResources uses the switches recorded by the same write that stopped dispatch.
+func FrozenMoveResources(snap instancemove.Snapshot) (MoveResources, error) {
+	var state moveCopyState
+	if err := json.Unmarshal([]byte(snap.PreviousStateJSON), &state); err != nil {
+		return MoveResources{}, err
+	}
+	return MoveResources{
+		Jobs:     state.Jobs,
+		Triggers: state.Triggers,
+		Enabled:  state.Enabled,
+		Main:     state.Agent.MainSessionID.String,
+	}, nil
 }

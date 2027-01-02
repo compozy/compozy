@@ -19,6 +19,30 @@ import (
 func TestStore(t *testing.T) {
 	key := Key{ProfileID: "profile-1", Origin: "user", Agent: "triage"}
 	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	t.Run("Should merge moved notes once without changing the source [IT-018]", func(t *testing.T) {
+		t.Parallel()
+		source, target := NewStore(t.TempDir()), NewStore(t.TempDir())
+		origin := MoveNotes{Active: "Shared\nIncoming\n", Archive: "History\n"}
+		if err := source.MergeMoveNotes(key, origin); err != nil {
+			t.Fatal(err)
+		}
+		if err := target.MergeMoveNotes(key, MoveNotes{Active: "Local\nShared\n"}); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			incoming, err := source.MoveNotes(key)
+			if err != nil || incoming != origin {
+				t.Fatalf("source = %+v, %v", incoming, err)
+			}
+			if err := target.MergeMoveNotes(key, incoming); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := target.MoveNotes(key)
+		if err != nil || got.Active != "Local\nShared\nIncoming\n" || got.Archive != "History\n" {
+			t.Fatalf("target = %+v, %v", got, err)
+		}
+	})
 	t.Run("Should persist scoped entries and redact every write path", func(t *testing.T) {
 		t.Parallel()
 		home := t.TempDir()

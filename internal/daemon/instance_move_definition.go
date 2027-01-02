@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json/v2"
@@ -88,6 +89,10 @@ func portableAgent(def *config.AgentDef) ([]byte, error) {
 	draft := config.AgentDefinitionDraftFromDef(*def)
 	draft.SessionEnv, draft.MCPServers, draft.Hooks, draft.PermissionRules = nil, nil, nil, nil
 	draft.Permissions, draft.SessionApproval, draft.WorkspaceAccess, draft.Command = "", "", "", ""
+	for i := range draft.FallbackChain {
+		draft.FallbackChain[i].SessionEnv = nil
+		draft.FallbackChain[i].Command = ""
+	}
 	raw, _, err := config.RenderAgentDefinition(draft)
 	if err == nil && redact.String(string(raw)) != string(raw) {
 		return nil, moveBlocked()
@@ -281,7 +286,7 @@ func writeMoveFile(root *os.Root, name string, content []byte) error {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	tmp := name + ".move-" + moveHash(content)
+	tmp := name + ".move-" + rand.Text()
 	f, err := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return err
