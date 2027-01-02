@@ -24,6 +24,11 @@ import (
 // their serial order. Owner: session restart continuation.
 func TestRestartResumePool(t *testing.T) {
 	t.Parallel()
+	const skipped = "[COMPOZY ANSWER - QUESTION FROM BEFORE A RESTART]\n" +
+		"You asked: Which currency?\nThe operator skipped this question.\n"
+	const instruction = "Continue the interrupted work without an answer. Do not ask any skipped question again. " +
+		"Verify the current state before you repeat an action."
+	const skipMessage = skipped + instruction
 	for _, tc := range []struct {
 		name, decision, proof, input string
 		crashes                      int
@@ -36,8 +41,14 @@ func TestRestartResumePool(t *testing.T) {
 		{name: "Should carry the question and answer after two crashes", decision: "answer", crashes: 2,
 			input: "[COMPOZY ANSWER - QUESTION FROM BEFORE A RESTART]\nYou asked: Which currency?\n" +
 				"The operator answered: BRL\nContinue the interrupted work. Verify the current state before you repeat an action."},
-		{name: "Should carry Skip after a crash", decision: "skip", crashes: 1,
-			input: "You asked: Which currency?\nThe operator skipped this question."},
+		{name: "Should deliver Skip on the first continuation", decision: "skip", input: skipMessage},
+		{name: "Should list each skipped question", decision: "skip batch",
+			input: skipped + "You asked: Which account?\nThe operator skipped this question.\n" + instruction},
+		{name: "Should retry Skip after failure before the input event", decision: "retry skip", input: skipMessage},
+		{name: "Should carry Skip after a crash", decision: "skip", crashes: 1, input: skipMessage},
+		{name: "Should carry Skip once after two crashes", decision: "skip", crashes: 2, input: skipMessage},
+		{name: "Should replay Skip once on a new thread", decision: "skip", replay: true,
+			crashes: 1, input: skipMessage},
 		{name: "Should leave the original message in replay on a new thread", replay: true, crashes: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -62,6 +73,11 @@ func TestRestartResumePool(t *testing.T) {
 							RequestID: "refund", SessionID: target.ID, AgentName: target.Info().AgentName,
 							WorkspaceID: h.workspaceID, Mode: toolspkg.ClarifyModeBlocking,
 							Question: "Which currency?", AskedAt: at, Deadline: at.Add(time.Hour),
+						}
+						if tc.decision == "skip batch" {
+							request.Questions = []toolspkg.ClarifyItem{
+								{Question: request.Question}, {Question: "Which account?"},
+							}
 						}
 						if err := h.manager.PublishClarifyEvent(ctx, toolspkg.ClarifyEvent{
 							Status: toolspkg.ClarifyStatusPending, Request: request, At: at,
@@ -89,8 +105,36 @@ func TestRestartResumePool(t *testing.T) {
 				}
 				h.driver.mu.Unlock()
 			}
-			if started, err := m.ResumeInterruptedSession(ctx, target.ID); err != nil || !started {
-				t.Fatalf("continuation = %t, %v", started, err)
+			switch decision {
+			case "skip", "skip batch":
+				scope := toolspkg.Scope{
+					Operator:    true,
+					SessionID:   target.ID,
+					WorkspaceID: h.workspaceID,
+					AgentName:   target.Info().AgentName,
+				}
+				result, err := m.ResolveOrphanedClarification(
+					ctx,
+					scope,
+					"refund",
+					toolspkg.ClarifyAnswerRequest{Cancel: true},
+				)
+				if err != nil || !result.Canceled {
+					t.Fatalf("skip = %+v, %v", result, err)
+				}
+			case "retry skip":
+				row, err := m.interruptions().SessionInterruption(ctx, target.ID, "")
+				if err != nil || row == nil {
+					t.Fatalf("interruption = %+v, %v", row, err)
+				}
+				retryRestartQuestion(t, m, row, &store.PendingInteractionTransition{
+					InteractionID: row.QuestionID, At: m.now(), ResolvedBy: "operator:control",
+					Status: store.PendingInteractionStatusCanceled, Resolution: restartQuestionSkipped,
+				}, false, false)
+			default:
+				if started, err := m.ResumeInterruptedSession(ctx, target.ID); err != nil || !started {
+					t.Fatalf("continuation = %t, %v", started, err)
+				}
 			}
 			waitForCondition(t, "one continuation", func() bool { return len(managerPromptCalls(h)) >= 2 })
 			if err := m.WaitForPromptDrains(ctx); err != nil {
@@ -105,10 +149,19 @@ func TestRestartResumePool(t *testing.T) {
 				if strings.Count(message, "finish the work") != 1 || !strings.Contains(message, resumeReplayOpenTag) {
 					t.Fatalf("replay = %q", message)
 				}
+				if tc.decision == "skip" {
+					encoded, err := json.Marshal(tc.input)
+					if err != nil || !strings.Contains(message, string(encoded)) ||
+						strings.Count(message, "The operator skipped this question.") != 1 {
+						t.Fatalf("Skip in replay = %q, %v", message, err)
+					}
+				}
 				_, message, _ = strings.Cut(message, "\n\nUser request:\n\n")
 			}
 			want := restartContinueMessage
-			if tc.input != "" {
+			if decision != "" {
+				want = tc.input
+			} else if tc.input != "" && !tc.replay {
 				want += "\n\nYou may not have received the following message before the restart. " +
 					"Do not repeat work that you already completed.\n\n" + tc.input
 			}
@@ -121,11 +174,14 @@ func TestRestartResumePool(t *testing.T) {
 			if err != nil || len(rows) != 2+tc.crashes || rows[0].Type != acp.EventTypeUserMessage {
 				t.Fatalf("recorded inputs = %d, %v", len(rows), err)
 			}
-			for _, row := range rows[1:] {
+			for i, row := range rows[1:] {
 				event, err := transcript.UnmarshalAgentEvent(row.Content)
 				if err != nil || row.Type != acp.EventTypeSyntheticReentry ||
 					strings.Contains(event.Text, restartUncertainInput) {
 					t.Fatalf("duplicate input = %+v, %v", row, err)
+				}
+				if i == 0 && tc.decision != "" && event.Text != tc.input {
+					t.Fatalf("recorded decision = %q, want %q", event.Text, tc.input)
 				}
 			}
 		})
@@ -893,7 +949,7 @@ func leaseRestartInput(
 		InterruptionID: row.ID,
 		Question:       question,
 	}
-	if question != nil && question.Status == store.PendingInteractionStatusResolved {
+	if question != nil {
 		stored, err := m.interactionForResolution(
 			ctx,
 			row.SessionID,
@@ -903,7 +959,12 @@ func leaseRestartInput(
 		if err != nil {
 			t.Fatal(err)
 		}
-		claim.Message = restartAnswerMessage(storedClarifyQuestion(stored), question.Resolution)
+		prompt := storedClarifyQuestion(stored)
+		if question.Status == store.PendingInteractionStatusCanceled {
+			claim.Message = restartSkipMessage(prompt)
+		} else {
+			claim.Message = restartAnswerMessage(prompt, question.Resolution)
+		}
 	}
 	if row.Reason == restartDispatchFailed {
 		meta := active.Meta()

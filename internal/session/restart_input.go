@@ -3,7 +3,6 @@ package session
 import (
 	"context"
 	"encoding/json"
-	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
@@ -53,7 +52,7 @@ func (m *Manager) restartInputContext(ctx context.Context, sessionID, turnID str
 			return "", err
 		}
 		if source.QuestionID != "" {
-			return m.restartQuestionInput(ctx, source, event.Text)
+			return event.Text, nil
 		}
 		turnID = source.TurnID
 	}
@@ -81,30 +80,4 @@ func restartOperatorInput(event acp.AgentEvent) (string, error) {
 		return "", err
 	}
 	return event.Text + "\n\nAttachments\n" + string(attachments), nil
-}
-
-// An answer already includes its question. Skip records the ordinary continuation
-// text, so the committed interaction supplies the missing question and decision.
-func (m *Manager) restartQuestionInput(
-	ctx context.Context, source *store.SessionInterruption, text string,
-) (string, error) {
-	if text != restartContinueMessage {
-		return text, nil
-	}
-	question, err := m.interactionForResolution(
-		ctx, source.SessionID, store.PendingInteractionKindClarify, source.QuestionID,
-	)
-	if err != nil || question.Resolution != restartQuestionSkipped ||
-		question.Status != store.PendingInteractionStatusCanceled {
-		return "", err
-	}
-	prompt := storedClarifyQuestion(question)
-	questions := []string{prompt.Question}
-	if len(prompt.Questions) != 0 {
-		questions = nil
-		for _, item := range prompt.Questions {
-			questions = append(questions, item.Question)
-		}
-	}
-	return "You asked: " + strings.Join(questions, "\n") + "\nThe operator skipped this question.", nil
 }

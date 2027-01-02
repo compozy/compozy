@@ -139,6 +139,10 @@ overlaps: RT-daemon-drain-admission; RT-subagent-restart
 5. Select Continue. Verify one delivery. A different turn boundary or a later input must prevent this retry.
 6. Let the provider finish with a blocking question. Answer after restart. Stop before the answer input event.
 7. Repeat with Skip, before and after the boundary write. Verify one delivery after Continue and no premature completion.
+   Verify that the first prompt names each skipped question and tells the agent to continue without an answer.
+   Verify that the agent checks the current state before it repeats an action and never asks the same question again.
+   Stop once or twice after the input event but before delivery. Verify one Skip decision in the next prompt.
+   Repeat with a new provider thread. Verify one Skip decision in the replay and none in the new request.
 8. Repeat after the new input event and before its sent receipt. Verify that the first report shows one continuation.
 9. Verify one interruption in the new report. Only the second turn can continue automatically.
 10. Interrupt a refusal after the event write. Restart and verify the saved reason. A concurrent claim must keep its input.

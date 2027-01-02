@@ -1092,7 +1092,7 @@ func TestRestartBlockingQuestion(t *testing.T) {
 			) {
 				t.Fatalf("other profile answered: %v", err)
 			}
-			want := restartContinueMessage
+			want := "You asked: Which currency?\nThe operator skipped this question."
 			switch action {
 			case "retry answer", "retry skip":
 				change := store.PendingInteractionTransition{
@@ -1119,6 +1119,7 @@ func TestRestartBlockingQuestion(t *testing.T) {
 					t.Fatalf("skip = %+v, %v", result, err)
 				}
 			case "expire":
+				want = restartContinueMessage
 				if err := h.manager.expireRestartQuestion(ctx, active.ID, row.QuestionID, deadline); err != nil {
 					t.Fatal(err)
 				}
@@ -1161,6 +1162,9 @@ func TestRestartBlockingQuestion(t *testing.T) {
 			if len(calls) != 2 || !strings.Contains(calls[1].Message, want) ||
 				(action != "answer" && action != "retry answer" && action != "provider done" && strings.Contains(calls[1].Message, "The operator answered:")) {
 				t.Fatalf("provider prompts = %+v", calls)
+			}
+			if action == "expire" && strings.Contains(calls[1].Message, "The operator skipped this question.") {
+				t.Fatalf("expired question treated as Skip = %q", calls[1].Message)
 			}
 			final, err := h.manager.interactionForResolution(
 				ctx,
