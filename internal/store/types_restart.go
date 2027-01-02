@@ -10,6 +10,7 @@ var ErrStaleInterruption = errors.New("store: the interruption is no longer open
 const (
 	RestartItemPending        = "pending"
 	RestartItemTurn           = "turn"
+	RestartItemQuestion       = "question"
 	RestartOperatorStop       = "operator_stop"
 	RestartQuestionExpired    = "question_expired"
 	RestartPermissionCanceled = "canceled_by_restart"

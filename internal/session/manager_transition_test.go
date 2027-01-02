@@ -4017,6 +4017,15 @@ func newScopedOrphanResolutionHarness(
 	if orphaned != 1 {
 		t.Fatalf("RecoverPendingInteractions() = %d, want 1", orphaned)
 	}
+	// The queue assertions inspect the committed answer before dispatch. Reopen the
+	// fixture first, then hold selection just as boot does for a recovered session.
+	if _, err := restarted.Resume(ctx, target.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !restarted.claimRestartInput(target.ID) {
+		t.Fatal("could not hold the answer queue")
+	}
+	t.Cleanup(func() { restarted.finishRestartInput(testutil.Context(t), target.ID, false) })
 	return h, restarted, catalog, target.ID
 }
 
