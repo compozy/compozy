@@ -1,0 +1,410 @@
+//go:build integration
+
+package delegation_test
+
+import (
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/computers"
+	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/delegation"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/worktree"
+)
+
+type distributionParent struct{ root string }
+
+func (p distributionParent) StoredStatus(context.Context, string) (*session.Info, error) {
+	return &session.Info{ID: "parent", WorkspaceID: "project", Workspace: p.root, ProfileID: store.DefaultProfileID,
+		AgentName: "coder", State: session.StateActive, EffectivePermissions: "approve-all"}, nil
+}
+func (distributionParent) EffectiveMCPAuthority(context.Context, string) (store.SessionPermissionPolicy, error) {
+	return store.SessionPermissionPolicy{WorkspacePathsMode: store.PermissionInherit}, nil
+}
+func (distributionParent) RemoteChildDepth(context.Context, *session.Info) (int, error) {
+	return 1, nil
+}
+
+type autoPeers struct {
+	link          *peerLink
+	source        *delegation.Source
+	local, remote *session.Manager
+	git           func(string, ...string) string
+	runner        *worktree.RealGitRunner
+	head          string
+}
+
+func slotHost(t *testing.T, limit int) *session.Manager {
+	t.Helper()
+	home, err := config.ResolveHomePathsFrom(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := session.NewManager(session.WithHomePaths(home), session.WithAgentLimit(limit))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := m.Shutdown(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	return m
+}
+
+func automaticPeers(t *testing.T) *autoPeers {
+	t.Helper()
+	l, client := newPeerLink(t)
+	git := l.prepareTree(t)
+	l.registerParent(t, l.checkout)
+	server := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(server.Close)
+	origin := server.URL + "/team/repo.git"
+	git(l.checkout, "remote", "add", "origin", origin)
+	git(l.childPath, "remote", "set-url", "origin", origin)
+	git(l.checkout, "update-ref", "refs/remotes/origin/main", l.input.Head)
+	git(
+		l.checkout,
+		"-c",
+		"user.name=Test",
+		"-c",
+		"user.email=test@example.org",
+		"commit",
+		"--allow-empty",
+		"-m",
+		"unpushed",
+	)
+	runner, err := worktree.NewRealGitRunner(time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trees := func(root string) *worktree.Service {
+		return worktree.NewService(
+			l.db.WorktreeStore(),
+			runner,
+			worktree.WithWorkspaceResolver(peerWorkspace{root: root}),
+			worktree.WithConfig(config.DefaultWorktreesConfig(), t.TempDir()),
+			worktree.WithMoveLoopbackHTTPForTests(),
+		)
+	}
+	l.target.Trees = trees(l.childPath)
+	t.Cleanup(l.target.Trees.Close)
+	f := &autoPeers{
+		link:   l,
+		git:    git,
+		local:  slotHost(t, 3),
+		remote: slotHost(t, 2),
+		runner: runner,
+		head:   git(l.checkout, "rev-parse", "HEAD"),
+	}
+	f.occupy(t, "parent")
+	l.target.Slots = f.remote
+	l.target.Check = func(context.Context, *delegation.Admission, string) (delegation.Check, error) {
+		return delegation.Check{WorkspaceID: "project", ProfileID: store.DefaultProfileID, Limit: 2}, nil
+	}
+	f.source = &delegation.Source{
+		Home:    t.TempDir(),
+		DB:      l.db,
+		Now:     time.Now,
+		Trees:   trees(l.checkout),
+		Slots:   f.local,
+		Client:  client,
+		Parents: distributionParent{l.checkout},
+		Reach:   func(context.Context, *session.Info, string) bool { return true },
+		Roster:  &returnRoster{},
+		Probe:   f.probe,
+	}
+	t.Cleanup(f.source.Trees.Close)
+	return f
+}
+
+func (f *autoPeers) occupy(t *testing.T, id string) {
+	t.Helper()
+	if _, err := f.local.ReserveSlot(session.SlotRequest{Owner: "local", RequestID: id}, 3); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *autoPeers) probe(_ context.Context, _ *delegation.Grant, r *delegation.Request,
+	d *computers.PlacementDecision, _ string, _ func(string) bool) error {
+	if r.Choice != delegation.Automatic || r.Head != f.head {
+		return errors.New("unexpected automatic request")
+	}
+	var err error
+	*d, err = computers.SelectPlacement([]computers.PlacementCandidate{
+		{
+			ComputerID:  computers.LocalID,
+			Name:        "A",
+			WorkspaceID: "project",
+			Preference:  50,
+			Limit:       3,
+			Occupied:    f.local.OccupiedSlots(),
+		},
+		{
+			ComputerID:  "target",
+			Name:        "B",
+			WorkspaceID: "project",
+			Preference:  50,
+			Limit:       2,
+			Occupied:    f.remote.OccupiedSlots(),
+		},
+	})
+	return err
+}
+
+func (f *autoPeers) delegate(ctx context.Context, id, files string) (store.ComputerPlacement, error) {
+	var p store.ComputerPlacement
+	row := store.SessionSubagent{
+		ID:                 id,
+		IdempotencyKey:     id,
+		RequestFingerprint: id,
+		ParentSessionID:    "parent",
+		ParentTurnID:       "turn",
+		WorkspaceID:        "project",
+		Depth:              1,
+		Origin:             store.SubagentOriginDelegated,
+		WakePolicy:         store.SubagentWakePolicyAlways,
+		Isolation:          session.SubagentIsolationWorktree,
+		FilesJSON:          files,
+		Title:              id,
+		CreatedAt:          time.Now().UTC(),
+		PendingTask:        new("Inspect"),
+	}
+	to := &session.RemoteTarget{
+		Profile: "default",
+		Branch:  "run/" + id,
+		Prompt:  "Inspect",
+		Request: session.SubagentRequest{
+			Isolation: row.Isolation,
+			Caller:    session.SubagentCaller{SessionID: "parent", WorkspaceID: "project"},
+		},
+	}
+	plan, err := f.source.Plan(ctx, &row, to)
+	if err != nil {
+		return p, err
+	}
+	if plan.Reserve != nil {
+		_, created, err := plan.Reserve(ctx)
+		if err != nil {
+			return p, err
+		}
+		if !created {
+			return p, fmt.Errorf("duplicate reservation for %s", id)
+		}
+		if err := f.source.Dispatch(ctx, id); err != nil {
+			return p, err
+		}
+		row, err = f.link.db.GetSubagentByID(ctx, id)
+		if err != nil {
+			return p, err
+		}
+		if row.Status != store.SubagentStatusRunning {
+			return p, fmt.Errorf("dispatch %s: unexpected status %s", id, row.Status)
+		}
+	} else {
+		if plan.BaseRef != f.head {
+			return p, errors.New("lost the local commit")
+		}
+		if _, _, err := f.link.db.ReserveSubagent(ctx, &row); err != nil {
+			return p, err
+		}
+	}
+	err = json.Unmarshal([]byte(row.PlacementJSON), &p)
+	return p, err
+}
+
+func peerDistribution(t *testing.T) {
+	t.Parallel()
+	t.Run("Should use two local slots, two remote slots and the local queue", func(t *testing.T) {
+		t.Parallel()
+		f := automaticPeers(t)
+		reasons := []string{"local_available", "local_available", "local_full", "local_full", "all_full", "all_full"}
+		for i, want := range reasons {
+			p, err := f.delegate(t.Context(), fmt.Sprintf("sub-%d", i), "")
+			remote := i == 2 || i == 3
+			if err != nil || p.Reason != want || (p.Computer == "B") != remote {
+				t.Fatalf("request %d: %+v %v", i, p, err)
+			}
+		}
+		if f.local.OccupiedSlots() != 3 || f.remote.OccupiedSlots() != 2 {
+			t.Fatal("incorrect slot ownership")
+		}
+	})
+	t.Run("Should resolve two simultaneous choices of the last slot", func(t *testing.T) {
+		t.Parallel()
+		f := automaticPeers(t)
+		f.occupy(t, "second")
+		if _, err := f.remote.ReserveSlot(session.SlotRequest{Owner: "local", RequestID: "other"}, 2); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		barrier := make(chan struct{}, 2)
+		resume := make(chan struct{})
+		f.source.Probe = func(
+			ctx context.Context, g *delegation.Grant, r *delegation.Request,
+			d *computers.PlacementDecision, root string, reach func(string) bool,
+		) error {
+			err := f.probe(ctx, g, r, d, root, reach)
+			barrier <- struct{}{}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-resume:
+				return err
+			}
+		}
+		var wg sync.WaitGroup
+		var choices [2]store.ComputerPlacement
+		var errs [2]error
+		for i := range choices {
+			wg.Go(func() { choices[i], errs[i] = f.delegate(ctx, fmt.Sprintf("sub-%d", i), "") })
+		}
+		for range 2 {
+			select {
+			case <-barrier:
+			case <-ctx.Done():
+				wg.Wait()
+				t.Fatalf("probe: %v", errs)
+			}
+		}
+		close(resume)
+		wg.Wait()
+		if errs[0] != nil || errs[1] != nil || choices[0].Computer == choices[1].Computer ||
+			f.local.OccupiedSlots() != 3 || f.remote.OccupiedSlots() != 2 {
+			t.Fatalf("choices=%+v errors=%v", choices, errs)
+		}
+	})
+}
+
+type reportChild struct {
+	peerChild
+	peers *autoPeers
+}
+
+func (c *reportChild) Create(ctx context.Context, child *delegation.Child) error {
+	c.creates.Add(1)
+	tree, err := c.peers.link.target.Trees.Resolve(ctx, child.WorkspaceID, child.WorktreeID)
+	if err != nil {
+		return err
+	}
+	head, _, err := c.peers.runner.Run(ctx, tree.Path, "rev-parse", "HEAD")
+	if err != nil || strings.TrimSpace(string(head)) != c.peers.head {
+		return errors.New("the child did not receive the unpushed commit")
+	}
+	data, err := os.ReadFile(filepath.Join(tree.Path, "qa", "in", "notes"))
+	if err != nil || string(data) != "original" {
+		return errors.New("incorrect input")
+	}
+	if err := os.WriteFile(filepath.Join(tree.Path, "qa", "report"), data, 0600); err != nil {
+		return err
+	}
+	_, _, err = c.peers.runner.Run(
+		ctx,
+		tree.Path,
+		"-c",
+		"user.name=Test",
+		"-c",
+		"user.email=test@example.org",
+		"commit",
+		"--allow-empty",
+		"-m",
+		"answer",
+	)
+	return err
+}
+
+func peerAutomaticReturn(t *testing.T) {
+	t.Parallel()
+	f := automaticPeers(t)
+	f.occupy(t, "second")
+	f.occupy(t, "third")
+	l, s := f.link, f.source
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	defer cancel()
+	raw := f.automaticInput(t, ctx)
+	child := &reportChild{peers: f}
+	child.result = delegation.Result{Status: store.SubagentStatusCompleted, Text: "answer"}
+	l.target.Children = child
+	if err := l.target.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	p, err := f.delegate(ctx, "sub", raw)
+	if err != nil || p.Computer != "B" || p.Reason != "local_full" {
+		t.Fatal(p, err)
+	}
+	wg.Go(func() { l.target.Run(ctx, slog.Default()) })
+	for range 4 {
+		j, err := l.db.AttachedDelegation(ctx, "sub")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if j.Phase == "returning" {
+			break
+		}
+		if err := s.Follow(ctx, "target", []store.SourceDelegation{j}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Dispatch(ctx, "sub"); err != nil {
+		t.Fatal(err)
+	}
+	row, facts := l.returnState(t)
+	files := session.SubagentFileReturn(&row)
+	if row.Result == nil || *row.Result != "answer" || files == nil || files.State != "returned" ||
+		facts.Code == nil || facts.Code.State != "returned" || child.creates.Load() != 1 || child.prompts.Load() != 1 || s.Roster.(*returnRoster).results != 1 {
+		t.Fatalf("return: %+v files=%+v code=%+v", row, files, facts.Code)
+	}
+	data, err := os.ReadFile(filepath.Join(files.Path, "qa", "report"))
+	if err != nil || string(data) != "original" || f.git(l.checkout, "rev-parse", facts.Code.Ref+"^") != f.head ||
+		f.git(
+			l.checkout,
+			"rev-parse",
+			"HEAD",
+		) != f.head || strings.TrimSpace(f.git(l.checkout, "status", "--porcelain")) != "" {
+		t.Fatalf("checkout or returned report changed: %s %v", data, err)
+	}
+}
+
+func (f *autoPeers) automaticInput(t *testing.T, ctx context.Context) string {
+	t.Helper()
+	l, s := f.link, f.source
+	input := filepath.Join(l.checkout, "qa", "in")
+	if err := os.MkdirAll(input, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(input, "notes"), []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	pack, err := s.Trees.PackFiles(ctx, worktree.PackInput{ProjectRoot: l.checkout, CheckoutRoot: l.checkout,
+		WorkingDir: l.checkout, Commit: f.head, Files: []string{"qa/in"}, ReturnFiles: []string{"qa/report"},
+		Destination: filepath.Join(s.Home, "subagents", "sub", "in")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(&pack)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(input, "notes"), []byte("edited"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}

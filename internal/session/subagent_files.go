@@ -40,24 +40,6 @@ func WithSubagentFiles(home string, lookup func() *worktree.Service) SubagentOpt
 	}
 }
 
-func (s *subagentService) reserveWithFiles(
-	ctx context.Context, req *SubagentRequest, snap subagentSnapshot, resolution *subagentResolution,
-	depth int, fingerprint string,
-) (store.SessionSubagent, bool, error) {
-	id := subagentID(req.Caller.SessionID, req.IdempotencyKey)
-	if err := s.prepareFiles(ctx, req, snap, resolution.authority, id); err != nil {
-		return store.SessionSubagent{}, false, err
-	}
-	if req.Remote != nil {
-		req.PermissionMode = cmp.Or(resolution.mode, resolution.limit)
-	}
-	row, created, err := s.reserveDelegation(ctx, *req, resolution.target, depth, fingerprint)
-	if err != nil && req.fileManifest != "" {
-		s.removeFiles(ctx, id, true)
-	}
-	return row, created, err
-}
-
 func (s *subagentService) prepareFiles(
 	ctx context.Context,
 	req *SubagentRequest,
@@ -355,17 +337,31 @@ func (s *subagentService) sweepUnownedFiles(ctx context.Context, owned map[strin
 			continue
 		}
 		key, err := hex.DecodeString(strings.TrimPrefix(id, "sub-"))
-		if owned[id] || !strings.HasPrefix(id, "sub-") || err != nil || len(key) != 8 || s.inFlight(id) {
+		if owned[id] || !strings.HasPrefix(id, "sub-") || err != nil || len(key) != 8 {
 			continue
 		}
-		row, err := s.store.GetSubagentByID(ctx, id)
-		switch {
-		case errors.Is(err, store.ErrSubagentNotFound):
-			s.clearSubagentArtifacts(ctx, id)
-		case err != nil:
-			s.logError(ctx, "subagent_file_owner", err)
-		case store.IsSubagentStatusTerminal(row.Status) || row.ChildSessionID != nil && row.PendingTask == nil:
-			s.removeFiles(ctx, id, false)
-		}
+		s.sweepSubagentPack(ctx, id)
+	}
+}
+
+// A probe can own a pack before the delegation row exists.
+func (s *subagentService) sweepSubagentPack(ctx context.Context, id string) {
+	unlock, err := s.lockContext(ctx, delegationLockPrefix+id)
+	if err != nil {
+		s.logError(ctx, "subagent_file_owner", err)
+		return
+	}
+	defer unlock()
+	if s.inFlight(id) {
+		return
+	}
+	row, err := s.store.GetSubagentByID(ctx, id)
+	switch {
+	case errors.Is(err, store.ErrSubagentNotFound):
+		s.clearSubagentArtifacts(ctx, id)
+	case err != nil:
+		s.logError(ctx, "subagent_file_owner", err)
+	case store.IsSubagentStatusTerminal(row.Status) || row.ChildSessionID != nil && row.PendingTask == nil:
+		s.removeFiles(ctx, id, false)
 	}
 }

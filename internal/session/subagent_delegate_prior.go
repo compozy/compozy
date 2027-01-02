@@ -119,6 +119,7 @@ func (s *subagentService) prepareIsolationOpts(
 }
 
 type subagentResolution struct {
+	plan        DelegationPlan
 	target      SubagentTarget
 	mode, limit compozyconfig.PermissionMode
 	policy      store.SessionPermissionPolicy

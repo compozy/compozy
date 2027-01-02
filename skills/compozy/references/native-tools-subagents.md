@@ -68,6 +68,15 @@ A failed delete keeps the child link and roster row available for a retry.
 
 ## Subagent Workflow
 
+Read `distribution` in `compozy__subagent_capabilities`. The computer names and free slots are a preview.
+When `enabled` is true, use `isolation: "worktree"` for independent work that can run on another computer.
+Omit `computer` to use the current settings. Shared work stays here.
+Use `computer: "local"` to keep a worktree here.
+Use `computer: "auto"` to request automatic placement when only load balancing is on.
+For a specific computer, use its name or ID and a worktree.
+Read `placement.reason` and the remote `computer` in the result or in `compozy__subagent_status`.
+After an uncertain start, use the same subagent ID to read status. Do not send a second task.
+
 Use the workflow below when the operator asks to use subagents, delegate, spawn agents, or parallelize
 work. CompozyOS manages the child's runtime selection, worktree isolation, and monitor wakes. When
 workspace instructions require long-lived child sessions, use `compozy__session_create` or

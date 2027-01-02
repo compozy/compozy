@@ -254,7 +254,12 @@ func (s *Source) local(ctx context.Context, e *sendEntry, d *computers.Placement
 	}
 	err := s.Roster.ScheduleLocal(ctx, req, e.row.SubagentID, func() error {
 		e.transfer.Decision = *d
-		return s.save(ctx, e, &next, func(r *store.SessionSubagent) error { return place(r, &e.req, d) })
+		return s.save(ctx, e, &next, func(r *store.SessionSubagent) error {
+			if e.req.Wire.Pack.Requested {
+				r.FileReturnJSON = `{"state":"pending"}`
+			}
+			return place(r, &e.req, d)
+		})
 	})
 	if err != nil && e.row.Attached != 0 && !errors.Is(err, store.ErrDelegationConflict) && ctx.Err() == nil {
 		slog.WarnContext(ctx, "Cannot admit the local subagent", "error", err, "subagent_id", e.row.SubagentID)

@@ -31,6 +31,12 @@ func SubagentLocationFor(row *store.SessionSubagent, locale uilocale.Locale) Sub
 		if reason == "local_pressure" && p.Cause == "memory_busy" {
 			reason = "local_memory"
 		}
+		if reason == "local_checkout_state" {
+			switch p.Cause {
+			case "no_origin", "lfs_changes", "submodule_changes":
+				reason = p.Cause
+			}
+		}
 		message := locale.Format(
 			"native_placement_"+reason,
 			map[string]string{

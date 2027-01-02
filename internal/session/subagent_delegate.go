@@ -109,7 +109,10 @@ func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (re
 			s.recordCaseRefusal(ctx, req, id, resultErr)
 		}
 	}()
-	unlock := s.lock(req.Caller.SessionID)
+	parent, unlock, err := s.lockAdmission(ctx, req.Caller.SessionID, id)
+	if err != nil {
+		return Subagent{}, err
+	}
 	fingerprint, existing, found, err := s.priorReplay(ctx, &req, id)
 	if err != nil {
 		unlock()
@@ -129,11 +132,6 @@ func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (re
 		unlock()
 		return Subagent{}, err
 	}
-	depth, err := s.depth(ctx, req.Caller.SessionID)
-	if err != nil {
-		unlock()
-		return Subagent{}, err
-	}
 	defer admission.Track(s.workAdmission)()
 	if s.workAdmission != nil {
 		if err := s.workAdmission.Check(ctx); err != nil {
@@ -146,8 +144,8 @@ func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (re
 		unlock()
 		return Subagent{}, err
 	}
-	row, created, err := s.reserveWithFiles(ctx, &req, snap, &resolution, depth, fingerprint)
-	if err != nil || !created || req.Remote != nil {
+	row, created, err := s.reserveWithFiles(ctx, &req, snap, &resolution, fingerprint, parent)
+	if err != nil || !created || row.RemoteJSON != "" {
 		release()
 	}
 	if err != nil {
@@ -161,7 +159,7 @@ func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (re
 		unlock()
 		return s.replay(ctx, &row)
 	}
-	if req.Remote != nil {
+	if row.RemoteJSON != "" {
 		unlock()
 		return s.acceptRemote(ctx, &req, &row)
 	}
@@ -172,18 +170,6 @@ func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (re
 		return s.failDelegation(ctx, &row, "", err)
 	}
 	return s.acceptSubagentStart(ctx, req, &row, start, queued)
-}
-
-// Transfer the prior pin to the flight while the caller holds the parent lock.
-func (s *subagentService) scheduleReservedDelegation(
-	ctx context.Context, req *SubagentRequest, parent *Info, row *store.SessionSubagent,
-	resolution *subagentResolution, release func(),
-) (*subagentStart, bool, error) {
-	start := s.prepareDelegationStart(ctx, req, parent, row, resolution)
-	finish := start.finish
-	start.finish = func() { release(); finish() }
-	queued, err := s.scheduleSubagent(ctx, start, resolution.limit)
-	return start, queued, err
 }
 
 // Register the flight before publishing its reservation under the parent lock.
@@ -454,13 +440,12 @@ func (s *subagentService) wait(
 	}
 }
 
-func (s *subagentService) reserveDelegation(
-	ctx context.Context,
+func (s *subagentService) delegationRow(
 	req SubagentRequest,
 	target SubagentTarget,
 	depth int,
 	fingerprint string,
-) (store.SessionSubagent, bool, error) {
+) *store.SessionSubagent {
 	id := subagentID(req.Caller.SessionID, req.IdempotencyKey)
 	now := s.now().UTC()
 	policyName := store.SubagentWakePolicyAlways
@@ -484,16 +469,5 @@ func (s *subagentService) reserveDelegation(
 	if req.Computer == "local" {
 		row.PlacementJSON = `{"reason":"named"}`
 	}
-	if req.Remote != nil {
-		if s.remote == nil {
-			return store.SessionSubagent{}, false, ErrSubagentTargetUnavailable
-		}
-		to := *req.Remote
-		req.Remote = nil
-		req.Target = target
-		to.Request = req
-		to.Prompt = s.firstPrompt(ctx, &row, req.Task)
-		return s.remote.Begin(ctx, &row, &to)
-	}
-	return s.store.ReserveSubagent(ctx, &row)
+	return &row
 }

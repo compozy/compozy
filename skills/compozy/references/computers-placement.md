@@ -34,3 +34,15 @@ A restart on either computer ends this guarantee.
 
 Auto skips computers outside your reach without asking for access. Folder limits keep work local.
 An existing computer named `auto` keeps that name as a selector until v0.10.0. Use the ID in the warning.
+
+## Automatic placement for subagents
+
+Enable both `computers.load_balancing` and `computers.distribute_subagents` for automatic worktree delegation.
+Omit `computer` to use this preference. Use `local` to keep work here.
+With load balancing on, `auto` also works when the subagent preference is off.
+An existing computer named `auto` keeps that name until v0.10.0. Use its ID.
+Only a separate worktree can leave. Shared checkouts, check-ins, remote parents and folder restrictions keep work here.
+A merge, rebase, missing origin, changed submodule or Git LFS change also keeps work here.
+Automatic placement uses existing access only. Remote setup commands require Full access.
+Before start, another eligible computer can receive the same commit and files after a refusal or transfer failure.
+After a start request, check the same subagent. A lost reply does not permit another start.

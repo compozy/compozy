@@ -3,13 +3,18 @@ package delegation
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/compozy/compozy/internal/computers"
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
@@ -24,6 +29,11 @@ func (f sendFunc) Send(ctx context.Context, target, op string, c *Call, path str
 }
 
 func seedSource(t *testing.T, phase string) (*Source, *globaldb.GlobalDB) {
+	t.Helper()
+	return seedSourceRequest(t, phase, nil)
+}
+
+func seedSourceRequest(t *testing.T, phase string, request *sourceRequest) (*Source, *globaldb.GlobalDB) {
 	t.Helper()
 	target, _, call := testTarget(t)
 	db := target.DB.(*globaldb.GlobalDB)
@@ -76,6 +86,19 @@ func seedSource(t *testing.T, phase string) (*Source, *globaldb.GlobalDB) {
 		GrantJSON:     g,
 		RequestJSON:   "{}",
 	}
+	if request != nil {
+		j.RequestJSON, err = encode(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pack := request.Wire.Pack
+		pack.Path = request.PackPath
+		r.FilesJSON, err = encode(pack)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Isolation = session.SubagentIsolationWorktree
+	}
 	if phase == starting || phase == running {
 		j.StartSentAt = at
 		r.RemoteJSON = `{"start":"unknown"}`
@@ -87,6 +110,10 @@ func seedSource(t *testing.T, phase string) (*Source, *globaldb.GlobalDB) {
 }
 
 func TestSourceDispatch(t *testing.T) {
+	t.Run("Should retain the original bytes after a failed transfer (UT-050)", retryTransfer)
+	t.Run("Should try every candidate before a local queue or failure (UT-050)", retryAutomatic)
+	t.Run("Should keep one local row and only retry cancellation after a restart (UT-050)", retryLocal)
+
 	t.Parallel()
 	t.Run("Should keep one identity through a lost start and concurrent recovery (UT-021, UT-046)", func(t *testing.T) {
 		t.Parallel()
@@ -181,6 +208,16 @@ func TestSourceDispatch(t *testing.T) {
 
 func TestSourceGrant(t *testing.T) {
 	t.Parallel()
+	t.Run("Should reject invalid authority before automatic placement", func(t *testing.T) {
+		t.Parallel()
+		s := &Source{Parents: &grantParent{session.Info{ID: "parent", State: session.StateActive}},
+			Reach: func(context.Context, *session.Info, string) bool { return true }}
+		row := &store.SessionSubagent{ParentSessionID: "parent"}
+		to := &session.RemoteTarget{Request: session.SubagentRequest{Isolation: session.SubagentIsolationWorktree}}
+		if _, err := s.Plan(t.Context(), row, to); !errors.Is(err, errDenied) || row.PlacementJSON != "" {
+			t.Fatalf("unexpected local fallback: %s %v", row.PlacementJSON, err)
+		}
+	})
 	_, _, call := testTarget(t)
 	grant := call.Admission.Grant
 	grant.Tools = Bound{Mode: store.PermissionInherit, Names: []string{"read"}}
@@ -508,5 +545,270 @@ func TestFollowMembership(t *testing.T) {
 	s.followGroups(ctx, &wg, slog.Default(), pages, rows)
 	if !errors.Is(original.Err(), context.Canceled) {
 		t.Fatal("a new child must interrupt the old follow")
+	}
+}
+
+func retrySource(t *testing.T, ids ...string) (*Source, *globaldb.GlobalDB) {
+	t.Helper()
+	var candidates []computers.PlacementCandidate
+	for i, id := range ids {
+		preference := 100
+		if id == string(computers.LocalID) {
+			preference = 50
+		}
+		candidates = append(candidates, computers.PlacementCandidate{
+			ComputerID: remoteproto.ComputerID(id), Name: fmt.Sprintf("peer-%d", i),
+			WorkspaceID: "project", Preference: preference, Limit: 1,
+		})
+	}
+	d, err := computers.SelectPlacement(candidates)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := t.TempDir()
+	if err := os.WriteFile(filepath.Join(in, "notes"), []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	pack := worktree.FilePack{Commit: "head", Requested: true, Listed: []string{"notes"},
+		Files: []worktree.PackedFile{{Path: "notes", Size: 8, Digest: digest([]byte("original"))}}}
+	s, db := seedSourceRequest(
+		t,
+		admitting,
+		&sourceRequest{Choice: d, PackPath: in, Local: session.SubagentCaller{SessionID: "parent"},
+			Wire: Request{Choice: Automatic, Head: "head", Pack: pack}},
+	)
+	s.Parents = &grantParent{session.Info{ID: "parent", WorkspaceID: "source-project", ProfileID: "default",
+		AgentName: "coder", State: session.StateActive, EffectivePermissions: "approve-all"}}
+	s.Reach = func(context.Context, *session.Info, string) bool { return true }
+	return s, db
+}
+
+type localQueue struct {
+	session.RemoteRoster
+	calls int
+}
+
+func (q *localQueue) ScheduleLocal(
+	_ context.Context,
+	req session.SubagentRequest,
+	id string,
+	detach func() error,
+) error {
+	if req.BaseRef != "head" || id != "sub" {
+		return errInvalid
+	}
+	q.calls++
+	return detach()
+}
+func (*localQueue) RemoteChanged(context.Context, *store.SessionSubagent) {}
+
+func retryAutomatic(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name           string
+		ids            []string
+		refusal, final string
+	}{
+		{"fourth", []string{"target", "b", "c", "d"}, "provider_unavailable", "d"},
+		{"full", []string{"target", "b", "local"}, "automatic_limit_reached", "local"},
+		{"none", []string{"target", "b"}, "provider_unavailable", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s, db := retrySource(t, tc.ids...)
+			q := &localQueue{}
+			s.Roster = q
+			s.Slots = limitedSourceSlots{}
+			var attempts []string
+			s.Client = sendFunc(func(ctx context.Context, id, op string, c *Call, path string) (Answer, error) {
+				r, err := db.GetSubagentByID(ctx, "sub")
+				if err != nil || r.Status != store.SubagentStatusQueued {
+					t.Fatalf("early transition: %s %v", r.Status, err)
+				}
+				switch op {
+				case admit:
+					attempts = append(attempts, id)
+					if c.Admission.Request.Head != "head" {
+						t.Fatal("new starting commit")
+					}
+					if id != tc.final {
+						return Answer{Refusal: tc.refusal}, nil
+					}
+				case prepare:
+					return Answer{Prepared: &worktree.SubagentPreparation{}}, nil
+				case payload:
+					data, err := os.ReadFile(path)
+					if err != nil || string(data) != "original" {
+						t.Fatalf("changed bytes: %v", err)
+					}
+				case start:
+					return Answer{State: &State{ID: c.ID, Phase: running, Revision: 1}}, nil
+				default:
+					t.Fatal(op)
+				}
+				return Answer{State: &State{ID: c.ID}}, nil
+			})
+			if err := s.Dispatch(t.Context(), "sub"); err != nil {
+				t.Fatal(err)
+			}
+			r, err := db.GetSubagentByID(t.Context(), "sub")
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkRetryResult(t, &r, tc.ids, tc.final, q.calls, attempts)
+		})
+	}
+}
+
+func checkRetryResult(
+	t *testing.T,
+	r *store.SessionSubagent,
+	ids []string,
+	final string,
+	calls int,
+	attempts []string,
+) {
+	t.Helper()
+	want := ids
+	switch final {
+	case "local":
+		want = ids[:2]
+		var p store.ComputerPlacement
+		if calls != 1 || r.RemoteJSON != "" || decode(r.PlacementJSON, &p) != nil || p.Reason != "all_full" {
+			t.Fatal(r)
+		}
+	case "":
+		if r.Error == nil || *r.Error != "no_eligible_computer" || r.Status != store.SubagentStatusFailed {
+			t.Fatal(r)
+		}
+	default:
+		if r.Status != store.SubagentStatusRunning {
+			t.Fatal(r)
+		}
+	}
+	if !slices.Equal(attempts, want) {
+		t.Fatalf("attempts %v, want %v", attempts, want)
+	}
+}
+
+type limitedSourceSlots struct{ Slots }
+
+func (limitedSourceSlots) ReserveSlot(session.SlotRequest, int) (session.SlotGrant, error) {
+	return session.SlotGrant{}, session.ErrAutomaticLimit
+}
+
+func retryLocal(t *testing.T) {
+	t.Parallel()
+	s, db := retrySource(t, "target", "local")
+	q := &localQueue{}
+	s.Roster = q
+	s.Slots = limitedSourceSlots{}
+	ctx := t.Context()
+	s.Client = sendFunc(func(_ context.Context, _, op string, c *Call, path string) (Answer, error) {
+		switch op {
+		case admit:
+			return Answer{State: &State{ID: c.ID}}, nil
+		case prepare:
+			return Answer{Prepared: &worktree.SubagentPreparation{}}, nil
+		case payload:
+			data, err := os.ReadFile(path)
+			if err != nil || string(data) != "original" {
+				t.Fatalf("payload: %s %v", data, err)
+			}
+		case cancelOp:
+		default:
+			t.Fatal(op)
+		}
+		return Answer{}, computers.ErrOffline
+	})
+	if err := s.Dispatch(ctx, "sub"); !errors.Is(err, computers.ErrRequestFailed) {
+		t.Fatal(err)
+	}
+	r, err := db.GetSubagentByID(ctx, "sub")
+	var pack worktree.FilePack
+	if err != nil || q.calls != 1 || r.RemoteJSON != "" || r.Status != store.SubagentStatusQueued ||
+		decode(r.FilesJSON, &pack) != nil || r.FileReturnJSON == "" {
+		t.Fatalf("local row: %+v %v", r, err)
+	}
+	data, err := os.ReadFile(filepath.Join(pack.Path, "notes"))
+	if err != nil || string(data) != "original" {
+		t.Fatal("missing initial pack")
+	}
+	restarted := &Source{DB: db, Now: time.Now}
+	calls := 0
+	restarted.Client = sendFunc(func(_ context.Context, id, op string, c *Call, _ string) (Answer, error) {
+		calls++
+		if op != cancelOp || id != "target" {
+			t.Fatal("restarted work")
+		}
+		return Answer{State: &State{ID: c.ID, Phase: closed}}, nil
+	})
+	for range 2 {
+		if err := restarted.dispatch(ctx, "first"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	j, err := db.SourceDelegation(ctx, "first")
+	if err != nil || calls != 1 || j.Attached != 0 || j.Phase != closed || q.calls != 1 {
+		t.Fatal(j, err)
+	}
+}
+
+func retryTransfer(t *testing.T) {
+	t.Parallel()
+	s, db := retrySource(t, "target", "b")
+	var sent []string
+	canceled := false
+	s.Client = sendFunc(func(ctx context.Context, id, op string, c *Call, path string) (Answer, error) {
+		switch op {
+		case admit:
+			if c.Admission.Request.Head != "head" {
+				t.Fatal("changed commit")
+			}
+		case prepare:
+			return Answer{Prepared: &worktree.SubagentPreparation{}}, nil
+		case payload:
+			r, err := db.GetSubagentByID(ctx, "sub")
+			if err != nil || r.Status != store.SubagentStatusQueued {
+				t.Fatal(r, err)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil || string(data) != "original" {
+				t.Fatalf("payload: %s %v", data, err)
+			}
+			sent = append(sent, id)
+			if id == "target" {
+				var pack worktree.FilePack
+				if err := decode(r.FilesJSON, &pack); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(pack.Path, "notes"), []byte("edited"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				return Answer{}, computers.ErrOffline
+			}
+		case cancelOp:
+			if id != "target" {
+				t.Fatal(id)
+			}
+			canceled = true
+			return Answer{State: &State{ID: c.ID, Phase: closed}}, nil
+		case start:
+			if id != "b" {
+				t.Fatal(id)
+			}
+			return Answer{State: &State{ID: c.ID, Phase: running, Revision: 1}}, nil
+		default:
+			t.Fatal(op)
+		}
+		return Answer{State: &State{ID: c.ID}}, nil
+	})
+	if err := s.Dispatch(t.Context(), "sub"); err != nil {
+		t.Fatal(err)
+	}
+	row, err := db.GetSubagentByID(t.Context(), "sub")
+	if err != nil || row.Status != store.SubagentStatusRunning || !canceled ||
+		!slices.Equal(sent, []string{"target", "b"}) {
+		t.Fatalf("transfer: %v %v %+v %v", sent, canceled, row, err)
 	}
 }

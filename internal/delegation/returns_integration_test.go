@@ -127,7 +127,7 @@ func (l *peerLink) prepareTree(t *testing.T) func(string, ...string) string {
 		Pack:   worktree.FilePack{Commit: base, Requested: true, ReturnFiles: []string{"qa"}},
 	}
 	l.target.Trees = worktree.NewService(nil, runner, worktree.WithWorkspaceResolver(peerWorkspace{root: l.childPath}))
-	t.Cleanup(func() { l.target.Trees.Close() })
+	t.Cleanup(l.target.Trees.Close)
 	return git
 }
 

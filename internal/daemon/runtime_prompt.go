@@ -74,6 +74,7 @@ func (o compozyRuntimePromptOverlay) Apply(
 	if o.state != nil && !startup.NativeToolsUnavailable && o.state.deps.Computers != nil {
 		// Discovery is optional. A registry failure must not prevent session startup.
 		service := o.state.deps.Computers
+		startup.DistributeSubagents = service.LocalSettings().SubagentDistributionEnabled()
 		if peers, err := service.List(ctx); err == nil && len(peers) > 0 {
 			startup.LocalComputerName = service.LocalDescriptor().Name
 		}
@@ -136,6 +137,12 @@ func renderCompozyRuntimeEnvelope(startup session.StartupPromptContext) string {
 	} else {
 		writeCompozyToolDiscovery(&builder, startup.RouterListed)
 		writeAgentReach(&builder, startup)
+		if startup.DistributeSubagents {
+			builder.WriteString(
+				"Subagent distribution is on. Use isolation=\"worktree\" for independent work that can run on another computer. " +
+					"Set computer=\"local\" to keep it here. Shared work stays here.\n\n",
+			)
+		}
 		builder.WriteString(
 			"When you delegate or parallelize work, choose the surface by what the work does. " +
 				"Delegate work that edits files, runs commands that change state, commits, pushes, or opens pull requests " +

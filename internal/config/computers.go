@@ -12,6 +12,10 @@ type ComputersConfig struct {
 	LocalLoadBalancingWeight int  `toml:"local_load_balancing_weight"`
 }
 
+func (c ComputersConfig) SubagentDistributionEnabled() bool {
+	return c.LoadBalancing && c.DistributeSubagents
+}
+
 func DefaultComputersConfig() ComputersConfig {
 	return ComputersConfig{LocalRunAgents: true, LocalLoadBalancingWeight: DefaultComputerWeight}
 }

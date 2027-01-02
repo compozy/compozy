@@ -14,13 +14,19 @@ const subagentFilesDescription = "Worktree only. Send files or folders that the 
 const subagentReturnFilesDescription = "Worktree only. List paths relative to the new worktree. " +
 	"Changed inputs also return. Missing paths are optional. Read file_return for the separate output folder."
 
+const subagentDistributionSchema = `{"type":"object","additionalProperties":false,
+ "required":["enabled","requires_isolation","computers"],"properties":{
+ "enabled":{"type":"boolean"},"requires_isolation":{"type":"string","enum":["worktree"]},
+ "computers":{"type":"array","items":{"type":"object","additionalProperties":false,
+ "required":["name","free_slots"],"properties":{"name":{"type":"string"},"free_slots":{"type":"integer","minimum":0}}}}}}`
+
 const subagentDelegateInputSchema = `{
   "type": "object",
   "properties": {
     "computer": {
       "type": "string",
       "minLength": 1,
-      "description": "Use local or the name or ID of a linked computer. A remote subagent needs worktree isolation."
+      "description": "Use local, auto with load balancing, or a computer name or ID. Remote work needs a worktree."
     },
     "signal_keys": {
       "type": "array",

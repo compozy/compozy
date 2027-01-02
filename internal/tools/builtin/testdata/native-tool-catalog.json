@@ -4804,10 +4804,10 @@
     "destructive": false,
     "open_world": false,
     "input_schema_digest": "f5579b2106da60a966f7b0d53fbe8e09cce3234e8db1440331a4a1ee5b9d65ef",
-    "output_schema_digest": "21b00f4494804a6009b62bd24886beb1daf5f9c12f6109043e799722ad49ffc8",
+    "output_schema_digest": "aeb4c040ab5ff8d0732bb89ca893f3db01c2647fc5127633be737647074cfe51",
     "result_contract": "compact_full",
-    "compact_output_schema_digest": "21b00f4494804a6009b62bd24886beb1daf5f9c12f6109043e799722ad49ffc8",
-    "full_output_schema_digest": "7e50bae0ca9f7fdafae44fb72827724a990f00a4c711a14d6cfc20dabc3bf426"
+    "compact_output_schema_digest": "aeb4c040ab5ff8d0732bb89ca893f3db01c2647fc5127633be737647074cfe51",
+    "full_output_schema_digest": "03b5889d5e4476598ed13ab782e810057266a5a4b71e2f5d1c9b60f12319290a"
   },
   {
     "tool_id": "compozy__subagent_delegate",
@@ -4819,7 +4819,7 @@
     "read_only": false,
     "destructive": true,
     "open_world": true,
-    "input_schema_digest": "db70b867d21839f595c32ad42e15ec7c7e91afd5a57abbf27215de852e821866",
+    "input_schema_digest": "fc26d8899ae757e804f13af9bf5a0da5a8f5eeb442e65b4fb3af452785ff95a8",
     "output_schema_digest": "f6fa7b4d36f9ff29982681e4aa1572a230d040aa03cc7171690dfd8bdd1f088f",
     "result_contract": "single",
     "single_result_reason": "minimal"
