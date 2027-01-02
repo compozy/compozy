@@ -41,10 +41,82 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import re
+
+          # Concurrent pump and cancellation paths may overlap. Each span is inclusive.
+          probe = """
+          package steerprobe
+          import ("encoding/json"; "sync"; "sync/atomic"; "time")
+
+          type trace struct {
+              mu sync.Mutex
+              spans map[string][]int64
+          }
+          var current atomic.Pointer[trace]
+          func Begin() { current.Store(&trace{spans: make(map[string][]int64)}) }
+          func Span(name string) func() {
+              t := current.Load()
+              if t == nil { return func() {} }
+              start := time.Now()
+              return func() {
+                  duration := time.Since(start).Nanoseconds()
+                  t.mu.Lock()
+                  t.spans[name] = append(t.spans[name], duration)
+                  t.mu.Unlock()
+              }
+          }
+          func End() string {
+              t := current.Swap(nil)
+              t.mu.Lock()
+              defer t.mu.Unlock()
+              data, err := json.Marshal(t.spans)
+              if err != nil { panic(err) }
+              return string(data)
+          }
+          """
+          names = set("""
+              settlePromptTurnStatusLocked settlePromptAttention finishPromptMessage dispatchTurnEnd
+              finishRestartNotes settleTurnCheckpoint finishManagedInputPrompt settleUnfinishedQuotaWait
+              releasePromptSlot notifySettledTurn markSearchPending hasMoreQueuedRowsForSession
+              peekNextQueuedInputPrompt selectUnblockedInput deferQueuedInputForBudget claimSelectedQueuedInput
+              checkClaimedQuotaGate claimQueuedInputBatch newQueuedInputPromptRequest admitQueuedInputQuotaGate
+              prepareQueuedQuotaWaitDispatch lookupPromptRequestSession reconcilePromptRewind
+              prepareReservedPromptSlot preparePromptRequestMessage requestDispatchMessage
+              dispatchTurnStartWithToolGrants reserveTurnCheckout prepareReservedPromptInput prepareRestartNotice
+              recordRestartBoundary persistSessionMetadataOnly recordPromptInputEvent captureTurnCheckpoint
+              persistSessionPromptActivity startApprovalWake openDurablePromptDelivery startPromptActivity
+              newDispatchPromptRequest publishOrReplaceActivePromptRun injectRestartNotes injectPromptReports
+              claimNextSessionInput commitQueuedPromptAdmissionDispatch claimSessionInputInTransaction
+              advanceLineageUnattended hydrateSessionAttention persistSessionHealthForSession
+          """.split())
+          def instrument(root):
+              folder = root / "steerprobe"
+              folder.mkdir()
+              (folder / "probe.go").write_text(probe)
+              for package in ("session", "store/globaldb", "store/globaldb/sqlcgen"):
+                  for file in (root / package).glob("*.go"):
+                      if file.name.endswith("_test.go"):
+                          continue
+                      src = file.read_text()
+                      edits = []
+                      for match in re.finditer(r"^func (?:\([^)]+\) )?(\w+)\(", src, re.M):
+                          name = match[1]
+                          if package.endswith("sqlcgen") and match[0].startswith("func (q *Queries) "):
+                              name = "sql." + name
+                          elif name not in names:
+                              continue
+                          edits.append((src.index("{", match.end())+1, name))
+                      if not edits:
+                          continue
+                      for pos, name in reversed(edits):
+                          src = src[:pos] + '\n defer steerprobe.Span("' + name + '")()\n' + src[pos:]
+                      src = re.sub(r"^package (\w+)$", r'package \1\nimport "github.com/compozy/compozy/internal/steerprobe"', src, count=1, flags=re.M)
+                      file.write_text(src)
 
           for rev in "ABC":
+              instrument(Path(rev, "internal"))
               path = Path(rev, "internal/session/manager_busy_input_test.go")
-              source = path.read_text()
+              source = path.read_text().replace("package session\n", 'package session\nimport "github.com/compozy/compozy/internal/steerprobe"\n', 1)
               start = source.index("func TestManagerBusyInputPromptAdmissionReplay(")
               end = source.index("\nfunc ", start + 1)
               test = source[start:end]
@@ -62,15 +134,18 @@ jobs:
                   var round int
                   if _, err := fmt.Fscanln(os.Stdin, &round); err != nil { t.Fatal(err) }
               """)
-              patch("dispatched := make(chan struct{})", "dispatched := make(chan struct{}); var dispatchedAt time.Time")
-              patch("close(dispatched)", "dispatchedAt = time.Now(); close(dispatched)")
+              patch("dispatched := make(chan struct{})",
+                    "dispatched := make(chan struct{}); var dispatchedAt time.Time; var steps string")
+              patch("close(dispatched)", "dispatchedAt = time.Now(); steps = steerprobe.End(); close(dispatched)")
               patch("releaseActiveOnce.Do(func() { close(releaseActive) })\n\t\t\tcollectEvents(t, active.Events)",
-                    """released := time.Now()
+                    """steerprobe.Begin()
+                      released := time.Now()
                       releaseActiveOnce.Do(func() { close(releaseActive) })
                       collectEvents(t, active.Events)
                       drained := time.Now()""")
               patch("case <-dispatched:\n\t\t\tcase <-time.After(time.Second):",
                     """case <-dispatched:
+                          fmt.Printf("STEPS %s %s\\n", tc.mode, steps)
                           fmt.Printf("SAMPLE %s %d %d\\n", tc.mode, dispatchedAt.Sub(released).Nanoseconds(),
                               max(0, dispatchedAt.Sub(drained).Nanoseconds()))
                       case <-time.After(time.Until(released.Add(10*time.Second))):""")
@@ -94,12 +169,15 @@ jobs:
           from pathlib import Path
           from subprocess import PIPE, STDOUT, Popen
           from threading import Thread
+          from statistics import median
+          import json
           import os
 
           rounds = int(os.environ["ROUNDS"])
           target = "^TestManagerBusyInputPromptAdmissionReplay$/^Should_dispatch_one_identity-bearing_(queued_prompt|staged_steer)_after_an_exact_retry$"
           load = "^TestManagerBusyInputPromptAdmissionIdentityConflicts$/^Should_reject_a_changed_resolved_runtime_(model|provider|speed)_with_the_same_identity$"
           samples = defaultdict(list)
+          spans = defaultdict(list)
 
           def stop(proc):
               if proc.poll() is None:
@@ -120,7 +198,11 @@ jobs:
                       if last:
                           raise RuntimeError("Extra round")
                       return result
-                  if line.startswith("SAMPLE "):
+                  if line.startswith("STEPS "):
+                      _, mode, data = line.split()
+                      for name, ns in json.loads(data).items():
+                          spans[group, rev, mode, name].append((len(ns), sum(ns)/1e6))
+                  elif line.startswith("SAMPLE "):
                       _, mode, total, after = line.split()
                       if mode in result:
                           raise RuntimeError("Duplicate sample")
@@ -141,6 +223,9 @@ jobs:
                   ordered = sorted(values)
                   stats = [ordered[ceil(len(values)*p)-1] / 1e6 for p in (0.5, 0.9, 1)]
                   print(*key, len(values), *(f"{x:.3f}" for x in stats), sum(x > 10**9 for x in values))
+              for key, values in sorted(spans.items()):
+                  if key[0] == group:
+                      print("SPAN", *key, len(values), median(n for n, _ in values), round(median(ms for _, ms in values), 3))
 
           with ExitStack() as stack:
               runners = {rev: launch(rev, target, 2*rounds, 1) for rev in "ABC"}
