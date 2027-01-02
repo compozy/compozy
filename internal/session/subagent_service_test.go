@@ -9577,7 +9577,11 @@ func TestRemoteResultDelivery(t *testing.T) {
 				db.rows[row.ID] = row
 				s.RemoteChanged(t.Context(), &row)
 				synctest.Wait()
-				if len(db.wakes) != 0 || len(hook.recorded()) != 0 {
+				// The retry goroutine still runs, so the store lock orders this access with its reads and writes.
+				db.mu.Lock()
+				wakes := len(db.wakes)
+				db.mu.Unlock()
+				if wakes != 0 || len(hook.recorded()) != 0 {
 					t.Fatal("published before reconciling the row")
 				}
 				wantWakes, wantHooks := 0, 1
@@ -9591,7 +9595,9 @@ func TestRemoteResultDelivery(t *testing.T) {
 					row.Delivery = store.SubagentDeliveryAcknowledged
 					wantHooks = 0
 				}
+				db.mu.Lock()
 				db.rows[row.ID] = row
+				db.mu.Unlock()
 				time.Sleep(3 * s.recoveryRetryDelay)
 				synctest.Wait()
 				if len(db.wakes) != wantWakes || len(hook.recorded()) != wantHooks || len(s.wakeRetries) != 0 {
