@@ -156,7 +156,7 @@ WHERE id = ?4
 
 type CompleteCoordinatorExecutionParams struct {
 	EndedAt        sql.NullString `json:"ended_at"`
-	ResultJson     sql.NullString `json:"result_json"`
+	ResultJSON     sql.NullString `json:"result_json"`
 	TokensUsed     int64          `json:"tokens_used"`
 	ID             string         `json:"id"`
 	ClaimTokenHash sql.NullString `json:"claim_token_hash"`
@@ -165,7 +165,7 @@ type CompleteCoordinatorExecutionParams struct {
 func (q *Queries) CompleteCoordinatorExecution(ctx context.Context, arg CompleteCoordinatorExecutionParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, completeCoordinatorExecution,
 		arg.EndedAt,
-		arg.ResultJson,
+		arg.ResultJSON,
 		arg.TokensUsed,
 		arg.ID,
 		arg.ClaimTokenHash,
@@ -535,7 +535,7 @@ WHERE id = ?8
 
 type SettleLoopExecutionParams struct {
 	Status         string         `json:"status"`
-	ResultJson     sql.NullString `json:"result_json"`
+	ResultJSON     sql.NullString `json:"result_json"`
 	Error          sql.NullString `json:"error"`
 	FailureKind    string         `json:"failure_kind"`
 	TokensUsed     int64          `json:"tokens_used"`
@@ -548,7 +548,7 @@ type SettleLoopExecutionParams struct {
 func (q *Queries) SettleLoopExecution(ctx context.Context, arg SettleLoopExecutionParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, settleLoopExecution,
 		arg.Status,
-		arg.ResultJson,
+		arg.ResultJSON,
 		arg.Error,
 		arg.FailureKind,
 		arg.TokensUsed,
@@ -590,7 +590,7 @@ WHERE id = ?8
 
 type SettleLoopExecutionByCommandParams struct {
 	Status                 string         `json:"status"`
-	ResultJson             sql.NullString `json:"result_json"`
+	ResultJSON             sql.NullString `json:"result_json"`
 	Error                  sql.NullString `json:"error"`
 	FailureKind            string         `json:"failure_kind"`
 	TokensUsed             int64          `json:"tokens_used"`
@@ -609,7 +609,7 @@ type SettleLoopExecutionByCommandParams struct {
 func (q *Queries) SettleLoopExecutionByCommand(ctx context.Context, arg SettleLoopExecutionByCommandParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, settleLoopExecutionByCommand,
 		arg.Status,
-		arg.ResultJson,
+		arg.ResultJSON,
 		arg.Error,
 		arg.FailureKind,
 		arg.TokensUsed,

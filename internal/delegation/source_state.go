@@ -79,15 +79,15 @@ func (s *Source) save(
 ) error {
 	var err error
 	next.UpdatedAt = timestamp(s.Now())
-	next.BundleJson, err = encode(&e.transfer)
+	next.BundleJSON, err = encode(&e.transfer)
 	if err != nil {
 		return err
 	}
-	next.AttemptsJson, err = encode(e.attempts)
+	next.AttemptsJSON, err = encode(e.attempts)
 	if err != nil {
 		return err
 	}
-	next.GrantJson, err = encode(&e.grant)
+	next.GrantJSON, err = encode(&e.grant)
 	if err != nil {
 		return err
 	}
@@ -142,7 +142,7 @@ func (s *Source) finish(ctx context.Context, e *sendEntry, status, reason string
 				f.Connection = removed
 			}
 			if status == store.SubagentStatusCanceled {
-				f.Stop = "confirmed"
+				f.Stop = confirmed
 			}
 			f.WaitingFor = ""
 		})(r)
@@ -182,7 +182,7 @@ func (s *Source) apply(ctx context.Context, e *sendEntry, state *State) error {
 	if state.Phase == settled {
 		next.Phase = returning
 		var err error
-		next.ReturnJson, err = encode(state)
+		next.ReturnJSON, err = encode(state)
 		if err != nil {
 			return err
 		}
@@ -196,7 +196,7 @@ func (s *Source) apply(ctx context.Context, e *sendEntry, state *State) error {
 			r.StartedAt = &now
 		}
 		return facts(func(f *RemoteFacts) {
-			f.Start = "confirmed"
+			f.Start = confirmed
 			f.Connection = connected
 			f.LastContact = next.LastContactAt
 			f.SessionID = state.SessionID
@@ -213,7 +213,7 @@ func (s *Source) apply(ctx context.Context, e *sendEntry, state *State) error {
 				}
 			}
 			if state.Status == store.SubagentStatusCanceled {
-				f.Stop = "confirmed"
+				f.Stop = confirmed
 			}
 		})(r)
 	})

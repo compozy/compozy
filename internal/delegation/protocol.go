@@ -98,7 +98,11 @@ func (g *Grant) narrow(current *Grant) error {
 	if approvalRank(current.Approvals) < approvalRank(g.Approvals) {
 		g.Approvals = current.Approvals
 	}
-	for _, pair := range [][2]*Bound{{&g.Tools, &current.Tools}, {&g.Skills, &current.Skills}, {&g.MCPServers, &current.MCPServers}} {
+	for _, pair := range [][2]*Bound{
+		{&g.Tools, &current.Tools},
+		{&g.Skills, &current.Skills},
+		{&g.MCPServers, &current.MCPServers},
+	} {
 		b, limit := pair[0], pair[1]
 		names := make([]string, 0, len(b.Names))
 		for _, name := range b.Names {
@@ -162,15 +166,15 @@ type Check struct {
 type Checker func(context.Context, *Admission, string) (Check, error)
 
 func (a *Admission) digest() (string, error) {
-	copy := *a
-	copy.Grant = Grant{
+	identity := *a
+	identity.Grant = Grant{
 		SessionID:   a.Grant.SessionID,
 		WorkspaceID: a.Grant.WorkspaceID,
 		ProfileID:   a.Grant.ProfileID,
 		Agent:       a.Grant.Agent,
 		Depth:       a.Grant.Depth,
 	}
-	raw, err := json.Marshal(&copy, json.Deterministic(true))
+	raw, err := json.Marshal(&identity, json.Deterministic(true))
 	if err != nil {
 		return "", err
 	}

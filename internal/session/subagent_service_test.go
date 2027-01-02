@@ -9080,7 +9080,8 @@ func TestRemotePriorReplay(t *testing.T) {
 	t.Parallel()
 	s, db, _ := newSubagentTestService(t)
 	prior := orphanedDelegationRow()
-	prior.RemoteJSON = `{"checkout":"/repo","code_return":{"state":"returned","head_sha":"abc123","ref":"refs/compozy/subagents/orphan"}}`
+	prior.RemoteJSON = `{"checkout":"/repo","code_return":{"state":"returned","head_sha":"abc123",` +
+		`"ref":"refs/compozy/subagents/orphan"}}`
 	prior.Worktree = &store.SubagentWorktreeState{Branch: "wrong-branch"}
 	db.rows[prior.ID] = prior
 	req := subagentTestRequest()

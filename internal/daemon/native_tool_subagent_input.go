@@ -17,9 +17,10 @@ type nativeSubagentIDInput struct {
 }
 
 const (
-	subagentIDPayloadKey      = "subagent_id"
-	parentSessionIDPayloadKey = "parent_session_id"
-	subagentStatusPayloadKey  = "status"
+	subagentInvalidRequestCode = "invalid_request"
+	subagentIDPayloadKey       = "subagent_id"
+	parentSessionIDPayloadKey  = "parent_session_id"
+	subagentStatusPayloadKey   = "status"
 )
 
 type nativeSubagentCancelInput struct {
@@ -136,7 +137,11 @@ func (in nativeSubagentDelegateInput) request(caller session.SubagentCaller) (se
 
 func (in nativeSubagentDelegateInput) validate() error {
 	invalid := func(message string) error {
-		return &session.SubagentError{Code: "invalid_request", Message: message, Err: session.ErrSubagentInvalidRequest}
+		return &session.SubagentError{
+			Code:    subagentInvalidRequestCode,
+			Message: message,
+			Err:     session.ErrSubagentInvalidRequest,
+		}
 	}
 	if err := validateSubagentLabels(in.Labels); err != nil {
 		return err
@@ -219,7 +224,11 @@ func (in nativeSubagentDelegateInput) validatePinnedRuntimePolicy(
 
 func validateSubagentLabels(labels map[string]*string) error {
 	invalid := func(message string) error {
-		return &session.SubagentError{Code: "invalid_request", Message: message, Err: session.ErrSubagentInvalidRequest}
+		return &session.SubagentError{
+			Code:    subagentInvalidRequestCode,
+			Message: message,
+			Err:     session.ErrSubagentInvalidRequest,
+		}
 	}
 	if len(labels) > 16 {
 		return invalid("labels exceeds 16 keys.")

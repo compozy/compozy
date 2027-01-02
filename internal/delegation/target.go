@@ -92,9 +92,9 @@ func (t *Target) load(ctx context.Context, source, id string) (*entry, error) {
 		return nil, err
 	}
 	e := &entry{row: row, parts: make(map[string]Part)}
-	err = errors.Join(decode(row.ManifestJson, &e.admission), decode(row.RequestJson, &e.admission),
-		decode(row.ProgressJson, &e.progress), decode(row.StateJson, &e.state),
-		decode(row.PreparedJson, &e.prepared), decode(row.PartsJson, &e.parts))
+	err = errors.Join(decode(row.ManifestJSON, &e.admission), decode(row.RequestJSON, &e.admission),
+		decode(row.ProgressJSON, &e.progress), decode(row.StateJSON, &e.state),
+		decode(row.PreparedJSON, &e.prepared), decode(row.PartsJSON, &e.parts))
 	return e, err
 }
 
@@ -111,7 +111,7 @@ func (t *Target) save(ctx context.Context, e *entry, phase string, contact bool)
 	if err != nil {
 		return err
 	}
-	if raw != row.StateJson {
+	if raw != row.StateJSON {
 		row.Revision++
 		e.state.Revision = row.Revision
 		raw, err = encode(&e.state)
@@ -119,8 +119,8 @@ func (t *Target) save(ctx context.Context, e *entry, phase string, contact bool)
 			return err
 		}
 	}
-	row.StateJson = raw
-	row.ProgressJson, err = encode(&e.progress)
+	row.StateJSON = raw
+	row.ProgressJSON, err = encode(&e.progress)
 	if err != nil {
 		return err
 	}
@@ -166,6 +166,11 @@ func (t *Target) Handle(
 	if err != nil {
 		return Answer{}, err
 	}
+	return t.handleExisting(ctx, e, op, c, body)
+}
+
+// The caller holds the lock for this computer and delegation.
+func (t *Target) handleExisting(ctx context.Context, e *entry, op string, c *Call, body io.Reader) (Answer, error) {
 	if op == exportOp || op == closeOp {
 		return t.returnOp(ctx, e, op, c)
 	}
@@ -240,7 +245,7 @@ func (t *Target) admit(ctx context.Context, source, name string, c *Call) (Answe
 	suffix := digest([]byte(source + "/" + c.ID))[:24]
 	e := entry{
 		row: store.TargetDelegation{SourceComputerID: source, DelegationID: c.ID, Phase: reserved, RequestDigest: d,
-			WorkspaceID: check.WorkspaceID, ManifestJson: raw, SessionID: "sess-" + suffix, WorktreeID: "wt-" + suffix,
+			WorkspaceID: check.WorkspaceID, ManifestJSON: raw, SessionID: "sess-" + suffix, WorktreeID: "wt-" + suffix,
 			LastSeenAt: now, CreatedAt: now, UpdatedAt: now, Revision: 1},
 		progress: progress{
 			ComputerName: name,
@@ -272,9 +277,9 @@ func (t *Target) admit(ctx context.Context, source, name string, c *Call) (Answe
 	default:
 		return Answer{}, errInvalid
 	}
-	e.row.ProgressJson, err = encode(&e.progress)
+	e.row.ProgressJSON, err = encode(&e.progress)
 	if err == nil {
-		e.row.StateJson, err = encode(&e.state)
+		e.row.StateJSON, err = encode(&e.state)
 	}
 	if err == nil {
 		err = t.DB.InsertTargetDelegation(ctx, &e.row)
@@ -301,7 +306,7 @@ func (t *Target) release(e *entry) error {
 }
 
 func (t *Target) prepare(ctx context.Context, e *entry) (Answer, error) {
-	if e.row.PreparedJson == "" {
+	if e.row.PreparedJSON == "" {
 		ws, err := t.Trees.DelegationWorkspace(ctx, e.row.WorkspaceID, e.progress.ProfileID)
 		if err != nil {
 			return Answer{}, err
@@ -315,7 +320,7 @@ func (t *Target) prepare(ctx context.Context, e *entry) (Answer, error) {
 		if err != nil {
 			return Answer{}, err
 		}
-		e.row.PreparedJson, err = encode(&e.prepared)
+		e.row.PreparedJSON, err = encode(&e.prepared)
 		if err != nil {
 			return Answer{}, err
 		}
@@ -324,10 +329,10 @@ func (t *Target) prepare(ctx context.Context, e *entry) (Answer, error) {
 }
 
 func (t *Target) start(ctx context.Context, e *entry, g *Grant) (Answer, error) {
-	if e.row.RequestJson != "" {
+	if e.row.RequestJSON != "" {
 		return Answer{State: &e.state}, t.save(ctx, e, e.row.Phase, true)
 	}
-	if g == nil || e.row.PreparedJson == "" || e.prepared.NeedsBundle && e.parts[bundlePart].Digest == "" ||
+	if g == nil || e.row.PreparedJSON == "" || e.prepared.NeedsBundle && e.parts[bundlePart].Digest == "" ||
 		len(e.admission.Request.Pack.Files) > 0 && e.parts[filesPart].Digest == "" {
 		return Answer{}, errMissing
 	}
@@ -342,7 +347,7 @@ func (t *Target) start(ctx context.Context, e *entry, g *Grant) (Answer, error) 
 		return Answer{}, errDenied
 	}
 	e.progress.Limit = check.Limit
-	e.row.RequestJson, err = encode(&e.admission)
+	e.row.RequestJSON, err = encode(&e.admission)
 	if err != nil {
 		return Answer{}, err
 	}

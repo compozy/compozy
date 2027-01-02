@@ -62,7 +62,7 @@ func (t *Target) current(ctx context.Context, source, id string, contact bool) (
 		return State{}, err
 	}
 	var state State
-	err = decode(row.StateJson, &state)
+	err = decode(row.StateJSON, &state)
 	return state, err
 }
 
@@ -73,10 +73,11 @@ func (t *Target) tombstone(ctx context.Context, source, id string) (Answer, erro
 	if err != nil {
 		return Answer{}, err
 	}
-	row := store.TargetDelegation{SourceComputerID: source, DelegationID: id, Phase: closed, StateJson: raw,
+	row := store.TargetDelegation{SourceComputerID: source, DelegationID: id, Phase: closed, StateJSON: raw,
 		Revision: 1, CancelRequestedAt: now, LastSeenAt: now, CreatedAt: now, UpdatedAt: now}
 	return Answer{State: &state}, t.DB.InsertTargetDelegation(ctx, &row)
 }
+
 func (t *Target) stop(ctx context.Context, e *entry) (Answer, error) {
 	if e.row.Phase == closed || e.row.Phase == settled {
 		return Answer{State: &e.state}, nil
@@ -100,6 +101,10 @@ func (t *Target) stop(ctx context.Context, e *entry) (Answer, error) {
 		e.state.Status = store.SubagentStatusCanceled
 		return Answer{State: &e.state}, t.save(ctx, e, closed, false)
 	}
+	return t.stopStartingChild(ctx, e)
+}
+
+func (t *Target) stopStartingChild(ctx context.Context, e *entry) (Answer, error) {
 	if e.row.Phase == starting && !e.progress.Child && e.progress.Checked {
 		if reader, ok := t.Children.(interface {
 			Exists(context.Context, *Child) (bool, error)
@@ -125,6 +130,10 @@ func (t *Target) stop(ctx context.Context, e *entry) (Answer, error) {
 		}
 		return Answer{State: &e.state}, t.freeze(ctx, e, Result{Status: store.SubagentStatusCanceled})
 	}
+	return t.stopCreatedChild(ctx, e)
+}
+
+func (t *Target) stopCreatedChild(ctx context.Context, e *entry) (Answer, error) {
 	if e.progress.Prompt {
 		result, err := t.Children.Observe(ctx, e.row.SessionID)
 		if errors.Is(err, session.ErrSessionNotFound) {
@@ -142,6 +151,7 @@ func (t *Target) stop(ctx context.Context, e *entry) (Answer, error) {
 	}
 	return Answer{State: &e.state}, t.freeze(ctx, e, Result{Status: store.SubagentStatusCanceled})
 }
+
 func (t *Target) removeParts(ctx context.Context, e *entry) error {
 	if e.progress.MessageID != "" && t.Trees != nil &&
 		(e.progress.Child || e.prepared.NeedsBundle || len(e.prepared.KnownCommits) > 0) {

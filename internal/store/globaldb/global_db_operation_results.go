@@ -77,7 +77,7 @@ func finishOperation(
 		}
 		for _, approvalID := range op.PreviousApprovals {
 			if err := q.ConfirmRetriedApproval(ctx, sqlcgen.ConfirmRetriedApprovalParams{
-				ApprovalID: approvalID, ResultJson: nullableJSON(op.Receipt), ExecutedAt: nullableMillis(now),
+				ApprovalID: approvalID, ResultJSON: nullableJSON(op.Receipt), ExecutedAt: nullableMillis(now),
 			}); err != nil {
 				return op, err
 			}

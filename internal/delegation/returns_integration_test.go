@@ -369,7 +369,8 @@ func peerRemovedReturn(t *testing.T) {
 	row, f := l.returnState(t)
 	files := session.SubagentFileReturn(&row)
 	if row.Status != store.SubagentStatusInterrupted || row.Result == nil || *row.Result != "answer" ||
-		f.Connection != "removed" || f.Code.State != "returned" || git(l.checkout, "rev-parse", f.Code.Ref) != git(l.childPath, "rev-parse", "HEAD") ||
+		f.Connection != "removed" || f.Code.State != "returned" ||
+		git(l.checkout, "rev-parse", f.Code.Ref) != git(l.childPath, "rev-parse", "HEAD") ||
 		files == nil || files.State != "failed" || files.ExpiresAt != nil {
 		t.Fatalf("removed: %+v, files %+v, status %s", f, files, row.Status)
 	}

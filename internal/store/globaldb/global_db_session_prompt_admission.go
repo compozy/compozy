@@ -357,7 +357,7 @@ func completeSessionPromptAdmission(
 		ctx,
 		sqlcgen.CompleteSessionPromptAdmissionParams{
 			CompletedState: store.SessionPromptAdmissionCompleted,
-			ResultJson:     sql.NullString{String: string(encoded), Valid: true},
+			ResultJSON:     sql.NullString{String: string(encoded), Valid: true},
 			CompletedAt:    nullableSessionTime(now), UpdatedAt: nowRaw,
 			WorkspaceID: workspaceID, SessionID: sessionID, IdempotencyKey: idempotencyKey,
 			ExpectedState: expectedState,

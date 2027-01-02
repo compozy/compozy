@@ -19,7 +19,7 @@ func (t *Target) directory(e *entry) string {
 }
 
 func (t *Target) payload(ctx context.Context, e *entry, p *Part, body io.Reader) (Answer, error) {
-	if p == nil || p.Size < 0 || p.Digest == "" || e.row.PreparedJson == "" {
+	if p == nil || p.Size < 0 || p.Digest == "" || e.row.PreparedJSON == "" {
 		return Answer{}, errInvalid
 	}
 	if previous, ok := e.parts[p.Kind]; ok {
@@ -31,20 +31,10 @@ func (t *Target) payload(ctx context.Context, e *entry, p *Part, body io.Reader)
 	if e.row.Phase != reserved && e.row.Phase != received {
 		return Answer{}, errInvalid
 	}
-	pack := e.admission.Request.Pack
-	switch p.Kind {
-	case bundlePart:
-		if !e.prepared.NeedsBundle || p.Size == 0 || t.BundleLimit > 0 && p.Size > t.BundleLimit {
-			return Answer{}, errInvalid
-		}
-	case filesPart:
-		size, err := worktree.PackSize(&pack)
-		if err != nil || len(pack.Files) == 0 || size != p.Size {
-			return Answer{}, errInvalid
-		}
-	default:
-		return Answer{}, errInvalid
+	if err := t.validatePayload(e, p); err != nil {
+		return Answer{}, err
 	}
+	pack := e.admission.Request.Pack
 	dir := t.directory(e)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return Answer{}, err
@@ -69,11 +59,29 @@ func (t *Target) payload(ctx context.Context, e *entry, p *Part, body io.Reader)
 		return Answer{}, err
 	}
 	e.parts[p.Kind] = *p
-	e.row.PartsJson, err = encode(e.parts)
+	e.row.PartsJSON, err = encode(e.parts)
 	if err != nil {
 		return Answer{}, err
 	}
 	return Answer{State: &e.state}, t.save(ctx, e, received, true)
+}
+
+func (t *Target) validatePayload(e *entry, p *Part) error {
+	switch p.Kind {
+	case bundlePart:
+		if !e.prepared.NeedsBundle || p.Size == 0 || t.BundleLimit > 0 && p.Size > t.BundleLimit {
+			return errInvalid
+		}
+	case filesPart:
+		pack := &e.admission.Request.Pack
+		size, err := worktree.PackSize(pack)
+		if err != nil || len(pack.Files) == 0 || size != p.Size {
+			return errInvalid
+		}
+	default:
+		return errInvalid
+	}
+	return nil
 }
 
 func unpack(ctx context.Context, path string, pack *worktree.FilePack) (err error) {

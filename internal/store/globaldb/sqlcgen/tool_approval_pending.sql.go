@@ -51,7 +51,7 @@ RETURNING approval_id, profile_id, workspace_id, invocation_id, target_kind, too
 
 type CompleteToolApprovalExecutionParams struct {
 	ExecutionStatus sql.NullString `json:"execution_status"`
-	ResultJson      sql.NullString `json:"result_json"`
+	ResultJSON      sql.NullString `json:"result_json"`
 	ErrorJson       sql.NullString `json:"error_json"`
 	ExecutedAt      sql.NullInt64  `json:"executed_at"`
 	ApprovalID      string         `json:"approval_id"`
@@ -60,7 +60,7 @@ type CompleteToolApprovalExecutionParams struct {
 func (q *Queries) CompleteToolApprovalExecution(ctx context.Context, arg CompleteToolApprovalExecutionParams) (ToolApprovalPending, error) {
 	row := q.db.QueryRowContext(ctx, completeToolApprovalExecution,
 		arg.ExecutionStatus,
-		arg.ResultJson,
+		arg.ResultJSON,
 		arg.ErrorJson,
 		arg.ExecutedAt,
 		arg.ApprovalID,
@@ -78,7 +78,7 @@ func (q *Queries) CompleteToolApprovalExecution(ctx context.Context, arg Complet
 		&i.ArgsJson,
 		&i.ApprovalStatus,
 		&i.ExecutionStatus,
-		&i.ResultJson,
+		&i.ResultJSON,
 		&i.ErrorJson,
 		&i.RequestedAt,
 		&i.ExpiresAt,
@@ -176,7 +176,7 @@ func (q *Queries) CreatePendingToolApproval(ctx context.Context, arg CreatePendi
 		&i.ArgsJson,
 		&i.ApprovalStatus,
 		&i.ExecutionStatus,
-		&i.ResultJson,
+		&i.ResultJSON,
 		&i.ErrorJson,
 		&i.RequestedAt,
 		&i.ExpiresAt,
@@ -258,7 +258,7 @@ func (q *Queries) ExpirePendingToolApprovals(ctx context.Context, resolvedAt sql
 			&i.ArgsJson,
 			&i.ApprovalStatus,
 			&i.ExecutionStatus,
-			&i.ResultJson,
+			&i.ResultJSON,
 			&i.ErrorJson,
 			&i.RequestedAt,
 			&i.ExpiresAt,
@@ -339,7 +339,7 @@ func (q *Queries) GetMatchingHeldApproval(ctx context.Context, arg GetMatchingHe
 		&i.ArgsJson,
 		&i.ApprovalStatus,
 		&i.ExecutionStatus,
-		&i.ResultJson,
+		&i.ResultJSON,
 		&i.ErrorJson,
 		&i.RequestedAt,
 		&i.ExpiresAt,
@@ -386,7 +386,7 @@ func (q *Queries) GetPendingToolApproval(ctx context.Context, approvalID string)
 		&i.ArgsJson,
 		&i.ApprovalStatus,
 		&i.ExecutionStatus,
-		&i.ResultJson,
+		&i.ResultJSON,
 		&i.ErrorJson,
 		&i.RequestedAt,
 		&i.ExpiresAt,
@@ -455,7 +455,7 @@ func (q *Queries) ListHeldApprovals(ctx context.Context, arg ListHeldApprovalsPa
 			&i.ArgsJson,
 			&i.ApprovalStatus,
 			&i.ExecutionStatus,
-			&i.ResultJson,
+			&i.ResultJSON,
 			&i.ErrorJson,
 			&i.RequestedAt,
 			&i.ExpiresAt,
@@ -518,7 +518,7 @@ func (q *Queries) ListPendingToolApprovals(ctx context.Context) ([]ToolApprovalP
 			&i.ArgsJson,
 			&i.ApprovalStatus,
 			&i.ExecutionStatus,
-			&i.ResultJson,
+			&i.ResultJSON,
 			&i.ErrorJson,
 			&i.RequestedAt,
 			&i.ExpiresAt,
@@ -589,7 +589,7 @@ func (q *Queries) RecoverDispatchingToolApprovals(ctx context.Context, executedA
 			&i.ArgsJson,
 			&i.ApprovalStatus,
 			&i.ExecutionStatus,
-			&i.ResultJson,
+			&i.ResultJSON,
 			&i.ErrorJson,
 			&i.RequestedAt,
 			&i.ExpiresAt,
@@ -699,7 +699,7 @@ func (q *Queries) ResolvePendingToolApproval(ctx context.Context, arg ResolvePen
 		&i.ArgsJson,
 		&i.ApprovalStatus,
 		&i.ExecutionStatus,
-		&i.ResultJson,
+		&i.ResultJSON,
 		&i.ErrorJson,
 		&i.RequestedAt,
 		&i.ExpiresAt,

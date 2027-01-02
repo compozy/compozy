@@ -268,7 +268,7 @@ func (u SessionTranscriptEpochUpdate) Validate() error {
 // Validate rejects an implicit profile lens before checking query bounds.
 func (q SessionListQuery) Validate() error {
 	switch q.Subagents {
-	case "", "include", "exclude", "only":
+	case "", SubagentsInclude, SubagentsExclude, SubagentsOnly:
 	default:
 		return fmt.Errorf("store: unsupported subagents filter %q", q.Subagents)
 	}

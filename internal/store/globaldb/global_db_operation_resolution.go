@@ -175,9 +175,9 @@ func resolveOperationApprovals(
 	if sent {
 		params.ExecutionStatus = nullableApprovalString("completed")
 		if len(op.Receipt) > 0 && json.Valid(op.Receipt) {
-			params.ResultJson = nullableApprovalString(string(op.Receipt))
+			params.ResultJSON = nullableApprovalString(string(op.Receipt))
 		} else {
-			params.ResultJson = nullableApprovalString(`{"sent":true}`)
+			params.ResultJSON = nullableApprovalString(`{"sent":true}`)
 		}
 	} else {
 		params.ExecutionStatus = nullableApprovalString("failed")

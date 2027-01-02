@@ -294,7 +294,7 @@ func parseSessionPermissionPolicy(raw string) (SessionPermissionPolicy, error) {
 			return SessionPermissionPolicy{}, fmt.Errorf("store: parse session permission policy json: %w", err)
 		}
 	}
-	policy.SessionPermissionPolicy.DelegationApprovals = policy.Approvals
+	policy.DelegationApprovals = policy.Approvals
 	return policy.SessionPermissionPolicy, nil
 }
 

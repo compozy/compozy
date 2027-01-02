@@ -311,7 +311,7 @@ func (t *Target) observe(ctx context.Context, e *entry) error {
 }
 
 func (t *Target) freeze(ctx context.Context, e *entry, result Result) error {
-	if e.row.ResultJson != "" {
+	if e.row.ResultJSON != "" {
 		return nil
 	}
 	if e.progress.Child && e.progress.Path != "" && t.Trees != nil {
@@ -324,7 +324,7 @@ func (t *Target) freeze(ctx context.Context, e *entry, result Result) error {
 	if err != nil {
 		return fmt.Errorf("delegation: encode result: %w", err)
 	}
-	e.row.ResultJson = raw
+	e.row.ResultJSON = raw
 	e.state.Status, e.state.Error, e.state.WaitingFor = result.Status, result.Error, ""
 	return t.save(ctx, e, settled, false)
 }

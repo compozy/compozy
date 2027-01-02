@@ -228,8 +228,12 @@ func (s *Source) local(ctx context.Context, e *sendEntry, d *computers.Placement
 		}
 		ctx = session.WithSubagentSlot(ctx, slot, d.Chosen.Limit)
 		defer func() {
-			if e.row.Attached != 0 {
-				_ = s.Slots.ReleaseSlot(slot.Owner, slot.ID)
+			if e.row.Attached == 0 {
+				return
+			}
+			if err := s.Slots.ReleaseSlot(slot.Owner, slot.ID); err != nil {
+				slog.WarnContext(ctx, "Cannot release the local subagent slot",
+					"delegation_id", next.DelegationID, "slot_id", slot.ID, "error", err)
 			}
 		}()
 	}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/computers"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -30,16 +31,29 @@ func (s *Source) Cancel(ctx context.Context, id, reason string) error {
 		next.CancelRequestedAt = timestamp(s.Now())
 		next.UpdatedAt = next.CancelRequestedAt
 		next.CancelReason = reason
-		err = s.DB.SaveSourceDelegation(ctx, &row, &next, facts(func(f *RemoteFacts) { f.Stop = "requested" }))
-		if err == nil {
-			s.retry.clear("dispatch/" + row.DelegationID)
-			if cancel, ok := s.transfers.Load(row.DelegationID); ok {
-				cancel.(context.CancelFunc)()
-			}
+		err = s.DB.SaveSourceDelegation(
+			ctx,
+			&row,
+			&next,
+			facts(func(f *RemoteFacts) { f.Stop = session.SubagentCancelRequested }),
+		)
+		if errors.Is(err, store.ErrDelegationConflict) {
+			continue
 		}
-		if !errors.Is(err, store.ErrDelegationConflict) {
+		if err != nil {
 			return err
 		}
+		s.retry.clear("dispatch/" + row.DelegationID)
+		value, ok := s.transfers.Load(row.DelegationID)
+		if !ok {
+			return nil
+		}
+		cancel, ok := value.(context.CancelFunc)
+		if !ok {
+			return errInvalid
+		}
+		cancel()
+		return nil
 	}
 	return ctx.Err()
 }
@@ -52,14 +66,14 @@ func (s *Source) retireAttempts(ctx context.Context, e *sendEntry) error {
 		}
 		reply, err := s.Client.Send(ctx, a.Computer, cancelOp, &Call{ID: e.row.DelegationID}, "")
 		if !errors.Is(err, computers.ErrNotFound) &&
-			(err != nil || reply.Refusal != "" || reply.State == nil || reply.State.ID != e.row.DelegationID || !stopped(reply.State)) {
+			(err != nil || reply.Refusal != "" || reply.State == nil ||
+				reply.State.ID != e.row.DelegationID || !stopped(reply.State)) {
 			continue
 		}
 		e.attempts[i].Pending = false
 		changed = true
 	}
 	if !changed {
-
 		return nil
 	}
 	next := e.row

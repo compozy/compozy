@@ -127,7 +127,7 @@ WHERE workspace_id = ?5
 
 type CompleteSessionPromptAdmissionParams struct {
 	CompletedState string         `json:"completed_state"`
-	ResultJson     sql.NullString `json:"result_json"`
+	ResultJSON     sql.NullString `json:"result_json"`
 	CompletedAt    sql.NullString `json:"completed_at"`
 	UpdatedAt      string         `json:"updated_at"`
 	WorkspaceID    string         `json:"workspace_id"`
@@ -139,7 +139,7 @@ type CompleteSessionPromptAdmissionParams struct {
 func (q *Queries) CompleteSessionPromptAdmission(ctx context.Context, arg CompleteSessionPromptAdmissionParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, completeSessionPromptAdmission,
 		arg.CompletedState,
-		arg.ResultJson,
+		arg.ResultJSON,
 		arg.CompletedAt,
 		arg.UpdatedAt,
 		arg.WorkspaceID,
@@ -235,7 +235,7 @@ func (q *Queries) GetSessionPromptAdmissionByIdempotencyKey(ctx context.Context,
 		&i.RuntimeAcpOptionsJson,
 		&i.TurnID,
 		&i.EventID,
-		&i.ResultJson,
+		&i.ResultJSON,
 		&i.IndeterminateReason,
 		&i.CreatedAt,
 		&i.DispatchCommittedAt,
@@ -288,7 +288,7 @@ func (q *Queries) GetSessionPromptAdmissionByMessageID(ctx context.Context, arg 
 		&i.RuntimeAcpOptionsJson,
 		&i.TurnID,
 		&i.EventID,
-		&i.ResultJson,
+		&i.ResultJSON,
 		&i.IndeterminateReason,
 		&i.CreatedAt,
 		&i.DispatchCommittedAt,

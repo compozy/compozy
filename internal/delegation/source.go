@@ -25,6 +25,7 @@ const (
 	removed   = "removed"
 	offline   = "offline"
 	connected = "connected"
+	confirmed = "confirmed"
 )
 
 type Sender interface {
@@ -181,11 +182,11 @@ func (s *Source) reserve(
 		UpdatedAt:     now,
 	}
 	var err error
-	journal.RequestJson, err = encode(fixed)
+	journal.RequestJSON, err = encode(fixed)
 	if err != nil {
 		return store.SessionSubagent{}, false, err
 	}
-	journal.GrantJson, err = encode(g)
+	journal.GrantJSON, err = encode(g)
 	if err != nil {
 		return store.SessionSubagent{}, false, err
 	}
@@ -371,10 +372,10 @@ func (s *Source) Owns(ctx context.Context, id string) (bool, error) {
 func loadSend(row store.SourceDelegation) (*sendEntry, error) {
 	e := &sendEntry{row: row}
 	err := errors.Join(
-		decode(row.RequestJson, &e.req),
-		decode(row.GrantJson, &e.grant),
-		decode(row.BundleJson, &e.transfer),
-		decode(row.AttemptsJson, &e.attempts),
+		decode(row.RequestJSON, &e.req),
+		decode(row.GrantJSON, &e.grant),
+		decode(row.BundleJSON, &e.transfer),
+		decode(row.AttemptsJSON, &e.attempts),
 	)
 	if e.transfer.Decision.Chosen.ComputerID == "" {
 		e.transfer.Decision = e.req.Choice

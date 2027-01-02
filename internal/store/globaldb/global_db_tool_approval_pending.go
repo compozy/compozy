@@ -202,7 +202,7 @@ func (g *ApprovalPendingRepo) CompleteApprovalExecution(
 				return sqlcgen.ToolApprovalPending{}, err
 			}
 			return queries.CompleteToolApprovalExecution(ctx, sqlcgen.CompleteToolApprovalExecutionParams{
-				ExecutionStatus: nullableApprovalString(string(status)), ResultJson: nullableJSON(result),
+				ExecutionStatus: nullableApprovalString(string(status)), ResultJSON: nullableJSON(result),
 				ErrorJson: nullableJSON(errorPayload), ExecutedAt: nullableMillis(executedAt), ApprovalID: approvalID,
 			})
 		},
@@ -372,7 +372,7 @@ func toolApprovalStatusFromRow(row *sqlcgen.ToolApprovalPending) (toolspkg.Appro
 		RequestedAt: time.UnixMilli(row.RequestedAt).UTC(),
 		ExpiresAt:   time.UnixMilli(row.ExpiresAt).UTC(),
 		ResumeFence: row.ResumeFence != 0,
-		Result:      rawJSON(row.ResultJson),
+		Result:      rawJSON(row.ResultJSON),
 		Error:       rawJSON(row.ErrorJson),
 		ResolvedAt:  nullableApprovalTime(row.ResolvedAt),
 		ExecutedAt:  nullableApprovalTime(row.ExecutedAt),

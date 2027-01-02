@@ -53,9 +53,9 @@ func sessionPromptAdmissionFromGenerated(
 	if row.OriginJson.Valid {
 		admission.Origin = json.RawMessage(row.OriginJson.String)
 	}
-	if row.ResultJson.Valid {
+	if row.ResultJSON.Valid {
 		var result store.SessionPromptAdmissionResult
-		if err := json.Unmarshal([]byte(row.ResultJson.String), &result); err != nil {
+		if err := json.Unmarshal([]byte(row.ResultJSON.String), &result); err != nil {
 			return store.SessionPromptAdmission{}, fmt.Errorf(
 				"store: decode session prompt admission result: %w",
 				err,

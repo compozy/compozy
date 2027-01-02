@@ -79,7 +79,8 @@ func (m ManagerChildren) Exists(ctx context.Context, c *Child) (bool, error) {
 		return false, err
 	}
 	if info == nil || !info.Lineage.RemoteSubagentRoot(c.SessionID) || info.StartedBy.ComputerID != c.Source ||
-		info.StartedBy.SessionID != c.Admission.Grant.SessionID || info.WorktreeID != c.WorktreeID || info.WorkspaceID != c.WorkspaceID {
+		info.StartedBy.SessionID != c.Admission.Grant.SessionID ||
+		info.WorktreeID != c.WorktreeID || info.WorkspaceID != c.WorkspaceID {
 		return false, errDenied
 	}
 	return true, nil

@@ -80,9 +80,9 @@ func (b subagentSettledBridge) DispatchSubagentSettled(ctx context.Context, row 
 	}
 	location := session.SubagentLocationFor(row, "")
 	if location.Tree != nil {
-		copy := *row
-		copy.Worktree = location.Tree
-		row = &copy
+		withTree := *row
+		withTree.Worktree = location.Tree
+		row = &withTree
 	}
 	payload := hooks.SubagentSettledPayload{
 		Placement: location.Placement, Computer: location.Computer, CodeReturn: location.Code,

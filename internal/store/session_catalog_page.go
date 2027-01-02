@@ -156,7 +156,7 @@ func (q SessionCatalogPageQuery) Validate() error {
 		}
 	}
 	switch q.Subagents {
-	case "", "include", "exclude", "only":
+	case "", SubagentsInclude, SubagentsExclude, SubagentsOnly:
 	default:
 		return fmt.Errorf("store: unsupported subagents filter %q", q.Subagents)
 	}
@@ -304,13 +304,19 @@ func SessionWorkspaceClause(value string) Clause {
 	return StringClause("workspace_id", value)
 }
 
+const (
+	SubagentsInclude = "include"
+	SubagentsExclude = "exclude"
+	SubagentsOnly    = "only"
+)
+
 // MatchesSubagentFilter keeps work from another computer visible because its parent has no local row.
 func MatchesSubagentFilter(filter string, lineage *SessionLineage, startedByKind string) bool {
 	subagent := lineage != nil && lineage.SpawnRole == SubagentSpawnRole
 	switch filter {
-	case "exclude":
+	case SubagentsExclude:
 		return !subagent || startedByKind == "computer"
-	case "only":
+	case SubagentsOnly:
 		return subagent
 	default:
 		return true

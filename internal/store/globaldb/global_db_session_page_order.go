@@ -80,9 +80,9 @@ func sessionCatalogCursorClause(
 
 func appendSubagentSessionFilter(where []string, filter string) []string {
 	switch filter {
-	case "exclude":
+	case store.SubagentsExclude:
 		return append(where, "(spawn_role IS NULL OR spawn_role <> 'subagent' OR started_by_kind = 'computer')")
-	case "only":
+	case store.SubagentsOnly:
 		return append(where, "spawn_role = 'subagent'")
 	default:
 		return where

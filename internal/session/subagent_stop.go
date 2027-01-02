@@ -366,6 +366,10 @@ func (s *subagentService) OnParentTurnInterrupted(ctx context.Context, parent, t
 			return err
 		}
 	}
+	return s.reconcileInterruptedWakes(ctx, wakes)
+}
+
+func (s *subagentService) reconcileInterruptedWakes(ctx context.Context, wakes []store.SessionSubagentWake) error {
 	for _, wake := range wakes {
 		current, rows, err := s.store.GetWake(ctx, wake.WakeMessageID)
 		if err != nil {

@@ -3,6 +3,7 @@ package delegation
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
@@ -27,7 +28,7 @@ type receipt struct {
 
 func (s *Source) receive(ctx context.Context, e *sendEntry) error {
 	var r receipt
-	if err := decode(e.row.ReturnJson, &r); err != nil {
+	if err := decode(e.row.ReturnJSON, &r); err != nil {
 		return err
 	}
 	if r.SettledAt != nil && !r.Retry {
@@ -40,7 +41,18 @@ func (s *Source) receive(ctx context.Context, e *sendEntry) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
+	defer func() {
+		if err := os.RemoveAll(dir); err != nil {
+			slog.WarnContext(
+				ctx,
+				"Cannot remove temporary delegation files",
+				"delegation_id",
+				e.row.DelegationID,
+				"error",
+				err,
+			)
+		}
+	}()
 	if r.Result == nil {
 		if err := s.fetchFacts(ctx, e, &r, dir); err != nil {
 			if persist := s.recordContact(ctx, e, err); persist != nil {
@@ -231,7 +243,7 @@ func (s *Source) importFiles(ctx context.Context, e *sendEntry, r *receipt, dir 
 	if err != nil {
 		return err
 	}
-	defer func() { _ = file.Close() }()
+	defer closePeerStream(ctx, file)
 	pack := r.Result.Output.Pack
 	pack.Path = filepath.Join(s.Home, "subagents", e.row.SubagentID, filesPart)
 	return s.publishPart(ctx, e, func() error {
@@ -256,7 +268,7 @@ func (s *Source) writeReceipt(
 	if err != nil {
 		return err
 	}
-	next.ReturnJson = raw
+	next.ReturnJSON = raw
 	next.Phase = returning
 	if r.Lost != "" {
 		next.Phase = closed
@@ -329,7 +341,7 @@ func (s *Source) RetryReturn(ctx context.Context, id string) error {
 		return err
 	}
 	var r receipt
-	if err := decode(current.ReturnJson, &r); err != nil {
+	if err := decode(current.ReturnJSON, &r); err != nil {
 		return err
 	}
 	if current.Attached == 0 || r.SettledAt == nil || r.Retry || r.Code == nil {

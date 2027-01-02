@@ -27,7 +27,8 @@ func (m *Manager) CreateRemoteChild(ctx context.Context, opts *CreateOpts) error
 	existing, err := m.StoredStatus(ctx, id)
 	if err == nil {
 		if existing.Type != SessionTypeSpawned || !existing.Lineage.RemoteSubagentRoot(id) ||
-			existing.StartedBy.ComputerID != opts.Creator.StartedBy.ComputerID || existing.StartedBy.SessionID != opts.Creator.StartedBy.SessionID ||
+			existing.StartedBy.ComputerID != opts.Creator.StartedBy.ComputerID ||
+			existing.StartedBy.SessionID != opts.Creator.StartedBy.SessionID ||
 			existing.WorkspaceID != opts.Workspace || existing.WorktreeID != opts.Worktree {
 			return ErrValidation
 		}
@@ -107,14 +108,24 @@ func (m *Manager) ObserveRemoteChild(ctx context.Context, id string) (RemoteChil
 	if deriveSubagentWorkState(child.Active, child.Queued, summary[id].Live) != store.SubagentWorkStateResultAvailable {
 		return remoteWaitState(&child, summary[id].Live > 0), nil
 	}
-	turn, err := r.Result(ctx, id)
+	return m.remoteChildResult(ctx, id, child.Info, badge)
+}
+
+func (m *Manager) remoteChildResult(
+	ctx context.Context,
+	id string,
+	info *Info,
+	badge Badge,
+) (RemoteChildResult, error) {
+	active := RemoteChildResult{Status: store.SubagentStatusRunning}
+	turn, err := (managerSubagentRuntime{m: m}).Result(ctx, id)
 	if err != nil {
 		return active, err
 	}
-	if !turn.Completed && turn.Error == "" && child.Info.State != StateStopped {
+	if !turn.Completed && turn.Error == "" && info.State != StateStopped {
 		return active, nil
 	}
-	status, failure := childSettledStatus(child.Info, badge)
+	status, failure := childSettledStatus(info, badge)
 	if status == store.SubagentStatusCompleted && turn.Error != "" {
 		status = store.SubagentStatusFailed
 		failure = &turn.Error

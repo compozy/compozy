@@ -31,16 +31,16 @@ func (q *Queries) DelegationInputsToRelease(ctx context.Context) ([]SessionSubag
 			&i.ComputerID,
 			&i.Attempt,
 			&i.Phase,
-			&i.GrantJson,
-			&i.RequestJson,
-			&i.BundleJson,
-			&i.AttemptsJson,
+			&i.GrantJSON,
+			&i.RequestJSON,
+			&i.BundleJSON,
+			&i.AttemptsJSON,
 			&i.StartSentAt,
 			&i.Revision,
 			&i.CancelRequestedAt,
 			&i.CancelReason,
 			&i.LastContactAt,
-			&i.ReturnJson,
+			&i.ReturnJSON,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -96,19 +96,19 @@ func (q *Queries) ExpiredTargetDelegations(ctx context.Context, cutoff string) (
 			&i.DelegationID,
 			&i.RequestDigest,
 			&i.Phase,
-			&i.RequestJson,
-			&i.ProgressJson,
+			&i.RequestJSON,
+			&i.ProgressJSON,
 			&i.SessionID,
 			&i.WorkspaceID,
 			&i.WorktreeID,
-			&i.ManifestJson,
-			&i.PartsJson,
-			&i.PreparedJson,
+			&i.ManifestJSON,
+			&i.PartsJSON,
+			&i.PreparedJSON,
 			&i.ReservedUntil,
 			&i.CancelRequestedAt,
 			&i.Revision,
-			&i.StateJson,
-			&i.ResultJson,
+			&i.StateJSON,
+			&i.ResultJSON,
 			&i.LastSeenAt,
 			&i.SourceUnlinkedAt,
 			&i.CreatedAt,
@@ -141,16 +141,16 @@ func (q *Queries) GetAttachedDelegation(ctx context.Context, subagentID string) 
 		&i.ComputerID,
 		&i.Attempt,
 		&i.Phase,
-		&i.GrantJson,
-		&i.RequestJson,
-		&i.BundleJson,
-		&i.AttemptsJson,
+		&i.GrantJSON,
+		&i.RequestJSON,
+		&i.BundleJSON,
+		&i.AttemptsJSON,
 		&i.StartSentAt,
 		&i.Revision,
 		&i.CancelRequestedAt,
 		&i.CancelReason,
 		&i.LastContactAt,
-		&i.ReturnJson,
+		&i.ReturnJSON,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -171,16 +171,16 @@ func (q *Queries) GetSourceDelegation(ctx context.Context, delegationID string) 
 		&i.ComputerID,
 		&i.Attempt,
 		&i.Phase,
-		&i.GrantJson,
-		&i.RequestJson,
-		&i.BundleJson,
-		&i.AttemptsJson,
+		&i.GrantJSON,
+		&i.RequestJSON,
+		&i.BundleJSON,
+		&i.AttemptsJSON,
 		&i.StartSentAt,
 		&i.Revision,
 		&i.CancelRequestedAt,
 		&i.CancelReason,
 		&i.LastContactAt,
-		&i.ReturnJson,
+		&i.ReturnJSON,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -204,19 +204,19 @@ func (q *Queries) GetTargetDelegation(ctx context.Context, arg GetTargetDelegati
 		&i.DelegationID,
 		&i.RequestDigest,
 		&i.Phase,
-		&i.RequestJson,
-		&i.ProgressJson,
+		&i.RequestJSON,
+		&i.ProgressJSON,
 		&i.SessionID,
 		&i.WorkspaceID,
 		&i.WorktreeID,
-		&i.ManifestJson,
-		&i.PartsJson,
-		&i.PreparedJson,
+		&i.ManifestJSON,
+		&i.PartsJSON,
+		&i.PreparedJSON,
 		&i.ReservedUntil,
 		&i.CancelRequestedAt,
 		&i.Revision,
-		&i.StateJson,
-		&i.ResultJson,
+		&i.StateJSON,
+		&i.ResultJSON,
 		&i.LastSeenAt,
 		&i.SourceUnlinkedAt,
 		&i.CreatedAt,
@@ -237,16 +237,16 @@ type InsertSourceDelegationParams struct {
 	ComputerID        string `json:"computer_id"`
 	Attempt           int64  `json:"attempt"`
 	Phase             string `json:"phase"`
-	GrantJson         string `json:"grant_json"`
-	RequestJson       string `json:"request_json"`
-	BundleJson        string `json:"bundle_json"`
-	AttemptsJson      string `json:"attempts_json"`
+	GrantJSON         string `json:"grant_json"`
+	RequestJSON       string `json:"request_json"`
+	BundleJSON        string `json:"bundle_json"`
+	AttemptsJSON      string `json:"attempts_json"`
 	StartSentAt       string `json:"start_sent_at"`
 	Revision          int64  `json:"revision"`
 	CancelRequestedAt string `json:"cancel_requested_at"`
 	CancelReason      string `json:"cancel_reason"`
 	LastContactAt     string `json:"last_contact_at"`
-	ReturnJson        string `json:"return_json"`
+	ReturnJSON        string `json:"return_json"`
 	CreatedAt         string `json:"created_at"`
 	UpdatedAt         string `json:"updated_at"`
 }
@@ -259,16 +259,16 @@ func (q *Queries) InsertSourceDelegation(ctx context.Context, arg InsertSourceDe
 		arg.ComputerID,
 		arg.Attempt,
 		arg.Phase,
-		arg.GrantJson,
-		arg.RequestJson,
-		arg.BundleJson,
-		arg.AttemptsJson,
+		arg.GrantJSON,
+		arg.RequestJSON,
+		arg.BundleJSON,
+		arg.AttemptsJSON,
 		arg.StartSentAt,
 		arg.Revision,
 		arg.CancelRequestedAt,
 		arg.CancelReason,
 		arg.LastContactAt,
-		arg.ReturnJson,
+		arg.ReturnJSON,
 		arg.CreatedAt,
 		arg.UpdatedAt,
 	)
@@ -288,19 +288,19 @@ type InsertTargetDelegationParams struct {
 	DelegationID      string `json:"delegation_id"`
 	RequestDigest     string `json:"request_digest"`
 	Phase             string `json:"phase"`
-	RequestJson       string `json:"request_json"`
-	ProgressJson      string `json:"progress_json"`
+	RequestJSON       string `json:"request_json"`
+	ProgressJSON      string `json:"progress_json"`
 	SessionID         string `json:"session_id"`
 	WorkspaceID       string `json:"workspace_id"`
 	WorktreeID        string `json:"worktree_id"`
-	ManifestJson      string `json:"manifest_json"`
-	PartsJson         string `json:"parts_json"`
-	PreparedJson      string `json:"prepared_json"`
+	ManifestJSON      string `json:"manifest_json"`
+	PartsJSON         string `json:"parts_json"`
+	PreparedJSON      string `json:"prepared_json"`
 	ReservedUntil     string `json:"reserved_until"`
 	CancelRequestedAt string `json:"cancel_requested_at"`
 	Revision          int64  `json:"revision"`
-	StateJson         string `json:"state_json"`
-	ResultJson        string `json:"result_json"`
+	StateJSON         string `json:"state_json"`
+	ResultJSON        string `json:"result_json"`
 	LastSeenAt        string `json:"last_seen_at"`
 	SourceUnlinkedAt  string `json:"source_unlinked_at"`
 	CreatedAt         string `json:"created_at"`
@@ -313,19 +313,19 @@ func (q *Queries) InsertTargetDelegation(ctx context.Context, arg InsertTargetDe
 		arg.DelegationID,
 		arg.RequestDigest,
 		arg.Phase,
-		arg.RequestJson,
-		arg.ProgressJson,
+		arg.RequestJSON,
+		arg.ProgressJSON,
 		arg.SessionID,
 		arg.WorkspaceID,
 		arg.WorktreeID,
-		arg.ManifestJson,
-		arg.PartsJson,
-		arg.PreparedJson,
+		arg.ManifestJSON,
+		arg.PartsJSON,
+		arg.PreparedJSON,
 		arg.ReservedUntil,
 		arg.CancelRequestedAt,
 		arg.Revision,
-		arg.StateJson,
-		arg.ResultJson,
+		arg.StateJSON,
+		arg.ResultJSON,
 		arg.LastSeenAt,
 		arg.SourceUnlinkedAt,
 		arg.CreatedAt,
@@ -357,16 +357,16 @@ func (q *Queries) ListSourceDelegations(ctx context.Context) ([]SessionSubagentR
 			&i.ComputerID,
 			&i.Attempt,
 			&i.Phase,
-			&i.GrantJson,
-			&i.RequestJson,
-			&i.BundleJson,
-			&i.AttemptsJson,
+			&i.GrantJSON,
+			&i.RequestJSON,
+			&i.BundleJSON,
+			&i.AttemptsJSON,
 			&i.StartSentAt,
 			&i.Revision,
 			&i.CancelRequestedAt,
 			&i.CancelReason,
 			&i.LastContactAt,
-			&i.ReturnJson,
+			&i.ReturnJSON,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -401,19 +401,19 @@ func (q *Queries) ListTargetDelegations(ctx context.Context) ([]RemoteDelegation
 			&i.DelegationID,
 			&i.RequestDigest,
 			&i.Phase,
-			&i.RequestJson,
-			&i.ProgressJson,
+			&i.RequestJSON,
+			&i.ProgressJSON,
 			&i.SessionID,
 			&i.WorkspaceID,
 			&i.WorktreeID,
-			&i.ManifestJson,
-			&i.PartsJson,
-			&i.PreparedJson,
+			&i.ManifestJSON,
+			&i.PartsJSON,
+			&i.PreparedJSON,
 			&i.ReservedUntil,
 			&i.CancelRequestedAt,
 			&i.Revision,
-			&i.StateJson,
-			&i.ResultJson,
+			&i.StateJSON,
+			&i.ResultJSON,
 			&i.LastSeenAt,
 			&i.SourceUnlinkedAt,
 			&i.CreatedAt,
@@ -515,16 +515,16 @@ type UpdateSourceDelegationParams struct {
 	ComputerID        string `json:"computer_id"`
 	Attempt           int64  `json:"attempt"`
 	Phase             string `json:"phase"`
-	GrantJson         string `json:"grant_json"`
-	RequestJson       string `json:"request_json"`
-	BundleJson        string `json:"bundle_json"`
-	AttemptsJson      string `json:"attempts_json"`
+	GrantJSON         string `json:"grant_json"`
+	RequestJSON       string `json:"request_json"`
+	BundleJSON        string `json:"bundle_json"`
+	AttemptsJSON      string `json:"attempts_json"`
 	StartSentAt       string `json:"start_sent_at"`
 	Revision          int64  `json:"revision"`
 	CancelRequestedAt string `json:"cancel_requested_at"`
 	CancelReason      string `json:"cancel_reason"`
 	LastContactAt     string `json:"last_contact_at"`
-	ReturnJson        string `json:"return_json"`
+	ReturnJSON        string `json:"return_json"`
 	UpdatedAt         string `json:"updated_at"`
 	DelegationID      string `json:"delegation_id"`
 	OldPhase          string `json:"old_phase"`
@@ -541,16 +541,16 @@ func (q *Queries) UpdateSourceDelegation(ctx context.Context, arg UpdateSourceDe
 		arg.ComputerID,
 		arg.Attempt,
 		arg.Phase,
-		arg.GrantJson,
-		arg.RequestJson,
-		arg.BundleJson,
-		arg.AttemptsJson,
+		arg.GrantJSON,
+		arg.RequestJSON,
+		arg.BundleJSON,
+		arg.AttemptsJSON,
 		arg.StartSentAt,
 		arg.Revision,
 		arg.CancelRequestedAt,
 		arg.CancelReason,
 		arg.LastContactAt,
-		arg.ReturnJson,
+		arg.ReturnJSON,
 		arg.UpdatedAt,
 		arg.DelegationID,
 		arg.OldPhase,
@@ -595,18 +595,18 @@ WHERE delegation_id = ?17
 
 type UpdateTargetDelegationParams struct {
 	Phase             string `json:"phase"`
-	RequestJson       string `json:"request_json"`
-	ProgressJson      string `json:"progress_json"`
+	RequestJSON       string `json:"request_json"`
+	ProgressJSON      string `json:"progress_json"`
 	SessionID         string `json:"session_id"`
 	WorkspaceID       string `json:"workspace_id"`
 	WorktreeID        string `json:"worktree_id"`
-	PartsJson         string `json:"parts_json"`
-	PreparedJson      string `json:"prepared_json"`
+	PartsJSON         string `json:"parts_json"`
+	PreparedJSON      string `json:"prepared_json"`
 	ReservedUntil     string `json:"reserved_until"`
 	CancelRequestedAt string `json:"cancel_requested_at"`
 	Revision          int64  `json:"revision"`
-	StateJson         string `json:"state_json"`
-	ResultJson        string `json:"result_json"`
+	StateJSON         string `json:"state_json"`
+	ResultJSON        string `json:"result_json"`
 	LastSeenAt        string `json:"last_seen_at"`
 	SourceUnlinkedAt  string `json:"source_unlinked_at"`
 	UpdatedAt         string `json:"updated_at"`
@@ -621,18 +621,18 @@ type UpdateTargetDelegationParams struct {
 func (q *Queries) UpdateTargetDelegation(ctx context.Context, arg UpdateTargetDelegationParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, updateTargetDelegation,
 		arg.Phase,
-		arg.RequestJson,
-		arg.ProgressJson,
+		arg.RequestJSON,
+		arg.ProgressJSON,
 		arg.SessionID,
 		arg.WorkspaceID,
 		arg.WorktreeID,
-		arg.PartsJson,
-		arg.PreparedJson,
+		arg.PartsJSON,
+		arg.PreparedJSON,
 		arg.ReservedUntil,
 		arg.CancelRequestedAt,
 		arg.Revision,
-		arg.StateJson,
-		arg.ResultJson,
+		arg.StateJSON,
+		arg.ResultJSON,
 		arg.LastSeenAt,
 		arg.SourceUnlinkedAt,
 		arg.UpdatedAt,

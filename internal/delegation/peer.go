@@ -193,7 +193,7 @@ func (c *Client) send(
 		if err != nil {
 			return Answer{}, err
 		}
-		defer func() { _ = file.Close() }()
+		defer closePeerStream(ctx, file)
 		body = file
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, PeerPath+op, body)
@@ -216,10 +216,21 @@ func (c *Client) send(
 	if err != nil {
 		return Answer{}, err
 	}
-	defer func() { _ = resp.Body.Close() }()
+	defer closePeerStream(ctx, resp.Body)
 	if op == exportOp && resp.StatusCode == http.StatusOK {
 		return c.readExport(ctx, link, proof, path, resp)
 	}
+	return readAnswer(resp)
+}
+
+// The transport can close a request file before the sender returns.
+func closePeerStream(ctx context.Context, stream io.Closer) {
+	if err := stream.Close(); err != nil && !errors.Is(err, os.ErrClosed) {
+		slog.WarnContext(ctx, "Cannot close the delegation stream", "error", err)
+	}
+}
+
+func readAnswer(resp *http.Response) (Answer, error) {
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxControl+1))
 	if err != nil {
 		return Answer{}, err

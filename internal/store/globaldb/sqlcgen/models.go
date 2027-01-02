@@ -690,7 +690,7 @@ type ArchivedTaskRun struct {
 	EndedAt                 sql.NullString `json:"ended_at"`
 	Error                   sql.NullString `json:"error"`
 	MetadataJson            sql.NullString `json:"metadata_json"`
-	ResultJson              sql.NullString `json:"result_json"`
+	ResultJSON              sql.NullString `json:"result_json"`
 	Summary                 string         `json:"summary"`
 	ClaimedAgentName        string         `json:"claimed_agent_name"`
 	TerminalizedBySessionID string         `json:"terminalized_by_session_id"`
@@ -1865,7 +1865,7 @@ type LoopExecution struct {
 	IdempotencyKey       sql.NullString `json:"idempotency_key"`
 	Priority             string         `json:"priority"`
 	MetadataJson         sql.NullString `json:"metadata_json"`
-	ResultJson           sql.NullString `json:"result_json"`
+	ResultJSON           sql.NullString `json:"result_json"`
 	Error                sql.NullString `json:"error"`
 	TokensUsed           int64          `json:"tokens_used"`
 	QueuedAt             string         `json:"queued_at"`
@@ -2747,19 +2747,19 @@ type RemoteDelegation struct {
 	DelegationID      string `json:"delegation_id"`
 	RequestDigest     string `json:"request_digest"`
 	Phase             string `json:"phase"`
-	RequestJson       string `json:"request_json"`
-	ProgressJson      string `json:"progress_json"`
+	RequestJSON       string `json:"request_json"`
+	ProgressJSON      string `json:"progress_json"`
 	SessionID         string `json:"session_id"`
 	WorkspaceID       string `json:"workspace_id"`
 	WorktreeID        string `json:"worktree_id"`
-	ManifestJson      string `json:"manifest_json"`
-	PartsJson         string `json:"parts_json"`
-	PreparedJson      string `json:"prepared_json"`
+	ManifestJSON      string `json:"manifest_json"`
+	PartsJSON         string `json:"parts_json"`
+	PreparedJSON      string `json:"prepared_json"`
 	ReservedUntil     string `json:"reserved_until"`
 	CancelRequestedAt string `json:"cancel_requested_at"`
 	Revision          int64  `json:"revision"`
-	StateJson         string `json:"state_json"`
-	ResultJson        string `json:"result_json"`
+	StateJSON         string `json:"state_json"`
+	ResultJSON        string `json:"result_json"`
 	LastSeenAt        string `json:"last_seen_at"`
 	SourceUnlinkedAt  string `json:"source_unlinked_at"`
 	CreatedAt         string `json:"created_at"`
@@ -3286,7 +3286,7 @@ type SessionMove struct {
 	PrepareStep           string         `json:"prepare_step"`
 	WritersRevision       int64          `json:"writers_revision"`
 	AdmittedJson          string         `json:"admitted_json"`
-	GrantJson             string         `json:"grant_json"`
+	GrantJSON             string         `json:"grant_json"`
 	RuntimeResume         string         `json:"runtime_resume"`
 	ControllerComputerID  string         `json:"controller_computer_id"`
 	ControllerSeenAt      sql.NullString `json:"controller_seen_at"`
@@ -3429,7 +3429,7 @@ type SessionPromptAdmission struct {
 	RuntimeAcpOptionsJson  string         `json:"runtime_acp_options_json"`
 	TurnID                 string         `json:"turn_id"`
 	EventID                string         `json:"event_id"`
-	ResultJson             sql.NullString `json:"result_json"`
+	ResultJSON             sql.NullString `json:"result_json"`
 	IndeterminateReason    string         `json:"indeterminate_reason"`
 	CreatedAt              string         `json:"created_at"`
 	DispatchCommittedAt    sql.NullString `json:"dispatch_committed_at"`
@@ -3570,16 +3570,16 @@ type SessionSubagentRemote struct {
 	ComputerID        string `json:"computer_id"`
 	Attempt           int64  `json:"attempt"`
 	Phase             string `json:"phase"`
-	GrantJson         string `json:"grant_json"`
-	RequestJson       string `json:"request_json"`
-	BundleJson        string `json:"bundle_json"`
-	AttemptsJson      string `json:"attempts_json"`
+	GrantJSON         string `json:"grant_json"`
+	RequestJSON       string `json:"request_json"`
+	BundleJSON        string `json:"bundle_json"`
+	AttemptsJSON      string `json:"attempts_json"`
 	StartSentAt       string `json:"start_sent_at"`
 	Revision          int64  `json:"revision"`
 	CancelRequestedAt string `json:"cancel_requested_at"`
 	CancelReason      string `json:"cancel_reason"`
 	LastContactAt     string `json:"last_contact_at"`
-	ReturnJson        string `json:"return_json"`
+	ReturnJSON        string `json:"return_json"`
 	CreatedAt         string `json:"created_at"`
 	UpdatedAt         string `json:"updated_at"`
 }
@@ -3741,7 +3741,7 @@ type ToolApprovalPending struct {
 	ArgsJson          string         `json:"args_json"`
 	ApprovalStatus    string         `json:"approval_status"`
 	ExecutionStatus   sql.NullString `json:"execution_status"`
-	ResultJson        sql.NullString `json:"result_json"`
+	ResultJSON        sql.NullString `json:"result_json"`
 	ErrorJson         sql.NullString `json:"error_json"`
 	RequestedAt       int64          `json:"requested_at"`
 	ExpiresAt         int64          `json:"expires_at"`

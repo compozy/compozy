@@ -34,13 +34,13 @@ WHERE approval_id=?3 AND origin='hosted_tool' AND execution_status='uncertain'
 `
 
 type ConfirmRetriedApprovalParams struct {
-	ResultJson sql.NullString `json:"result_json"`
+	ResultJSON sql.NullString `json:"result_json"`
 	ExecutedAt sql.NullInt64  `json:"executed_at"`
 	ApprovalID string         `json:"approval_id"`
 }
 
 func (q *Queries) ConfirmRetriedApproval(ctx context.Context, arg ConfirmRetriedApprovalParams) error {
-	_, err := q.db.ExecContext(ctx, confirmRetriedApproval, arg.ResultJson, arg.ExecutedAt, arg.ApprovalID)
+	_, err := q.db.ExecContext(ctx, confirmRetriedApproval, arg.ResultJSON, arg.ExecutedAt, arg.ApprovalID)
 	return err
 }
 
