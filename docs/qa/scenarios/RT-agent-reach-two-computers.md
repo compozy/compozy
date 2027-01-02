@@ -27,4 +27,17 @@ overlaps: RT-computers-operator; ET-workspace-access-mode-matrix; RT-remote-repl
 9. Inspect the tool hooks on B. Confirm `remote_caller` identifies A without a sender key or device ID.
 10. Attempt a patch to `remote_caller`. Verify the hook rejects the patch. Verify local calls omit the field.
 
-No manual walk for this change. CI coverage: Verify `TestNativeToolHookRemoteCaller`, `TestDispatchToolPreCallRemoteCaller` and `TestToolRemoteCallerPatches`. Go integration `TestDaemonComputerAgentCreator`, `TestDaemonComputerAgentTerminal`, `TestDaemonComputerAgentToolFamilies` and `TestDaemonComputerAgentCompatibility`.
+CI coverage: Verify `TestNativeToolHookRemoteCaller`, `TestDispatchToolPreCallRemoteCaller` and `TestToolRemoteCallerPatches`. Go integration `TestDaemonComputerAgentCreator`, `TestDaemonComputerAgentTerminal`, `TestDaemonComputerAgentToolFamilies` and `TestDaemonComputerAgentCompatibility`.
+
+## Evidence and limits — 2027-01-01
+
+The computer distribution baseline (`qa/s0-link-walk.md`) used v0.8.23 on two connected Macs.
+Both computers listed each other. A managed user session had Full access.
+This walk did not cover a one-way link, an always-on session or the new distribution features.
+
+- Step 1, project list only. B returned 22 projects. The same project name had different IDs on A and B.
+- Step 2 remains untested. B created the session in the requested project. The caller could not inspect **Started by**.
+- Step 3 passed. The command and terminal read returned the same 17 bytes. The journal identified the command, caller and exit code 0.
+- Step 4, missing workspace only. The request returned `tool_invalid_input`. No terminal started.
+- Step 8 passed for an unbound session. It kept its root, depth of 1 and budget of 20 children after the creator stopped.
+- The walk did not cover active model output, restricted access or the other steps.

@@ -29,7 +29,7 @@ overlaps: RT-sessions-by-computer-states; ET-web-sessions-by-computer-list; ET-w
 4. Disconnect the stream. Check periodic reads during the outage and their end after reconnection.
 5. Compare a person’s CLI prompt with a managed prompt. Follow RT-session-message-origin for the expected identities.
 
-No manual walk for this change. CI coverage: Verify `internal/hostmodel` and `use-session-catalog-streams.test.tsx`, Go integration `TestDaemonComputerAgentCLI` and E2E web `remote-computers.spec.ts`. Hardware identification needs real Macs.
+CI coverage: Verify `internal/hostmodel` and `use-session-catalog-streams.test.tsx`, Go integration `TestDaemonComputerAgentCLI` and E2E web `remote-computers.spec.ts`. Hardware identification needs real Macs.
 
 1. Link a computer and add it to the controller. On the target, register a Git workspace with a changed file. Compare the file contents, Changes, and worktree records through the bridge and through the target's local API. Create and remove a worktree through the bridge and confirm the changes on the target.
 2. Open a terminal on the target and print its working directory and three numbered lines. Disconnect the controller before the last two lines arrive. Reconnect using the last received output cursor. The live shell continues on the target and yields both intervening lines in order.
@@ -38,13 +38,15 @@ No manual walk for this change. CI coverage: Verify `internal/hostmodel` and `us
    Compare the same action from a managed session as described in RT-session-message-origin.
 5. Add a second linked computer to the first computer's controller. Confirm the first computer's local bridge can list sessions on the second computer. Try the same path from a remote connection to the first computer and verify `403 remote_bridge_not_transitive`.
 6. Register the same Git origin with different workspace IDs. Enable load balancing. Set both preferences to Normal.
+   - With both computers free, set this computer to Less often and leave the other at Normal.
+     Check that the preview reports `preferred_computer` and explains the higher preference. Restore Normal on this computer.
    - Set the local limit to 1 and the remote limit to 2. Read `GET /api/host/resources` on both.
    - Run `compozy computer placement --workspace <name>`. Confirm `local_available` and no reservation.
    - Start a local turn. Preview and create with Auto. Confirm the remote workspace and `local_full` with 1 of 1.
    - Repeat with the same key after the load changes. Confirm the same session ID and original reason.
    - Fill both computers. Confirm `all_full` and normal local admission. Check that a named destination still works.
    - Free a local slot and use battery power. Confirm `no_other_computer` and normal local admission without a reservation.
-   - Set this computer to Manual only. Free a remote slot. Confirm `local_unavailable` and the remote destination.
+   - Reconnect this computer to power. Set it to Manual only. Free a remote slot. Confirm `local_unavailable` and the remote destination.
    - Restore Normal and fill the local slot. Create a new worktree with Auto. Compare the starting commit with the default branch of origin.
    - Disconnect origin. Confirm a warning and the last fetched commit. Check the reason in both languages.
 7. Turn off local execution after adding a remote computer. Try creating a local session, Loop run, and automation run. Each returns `local_execution_disabled`, and the existing local session list still includes its prior records. Set all linked computers to Manual only and verify that the Auto preview returns `no_eligible_computer`.
@@ -217,3 +219,15 @@ Move the Sidecar session with its uncommitted prefix-search change. Confirm the 
    reason.
 
 Automated owner: `-computers-settings-page.test.tsx`. Not walked.
+
+## Evidence and limits — 2027-01-01
+
+The computer distribution baseline (`qa/s0-link-walk.md`) used v0.8.23 on two connected Macs.
+Both computers listed each other. A managed user session had Full access.
+This walk did not cover a one-way link, an always-on session or the new distribution features.
+
+- Agent reach, step 1 remains untested. CLI and system model identifiers agreed. The walk did not compare Settings with About This Mac.
+- Agent reach, step 2 passed for known models. Each computer's local ID matched its remote identity. Neither model needed the fallback.
+- Terminal step 2, connected only. After 60 seconds, a read from cursor 40 returned lines 2 and 3 at cursor 44.
+  A complete read returned lines 1, 2 and 3. The walk did not disconnect the controller.
+- The walk did not cover the operator bridge in step 9, gzip in step 22 or automatic placement.

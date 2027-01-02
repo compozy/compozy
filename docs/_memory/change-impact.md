@@ -1,3 +1,37 @@
+## Sessions and subagents on linked computers (`computer-distribution`) — 2027-01-01
+
+- **Behavior.** Auto compares eligible computers by available capacity and preference. At equal preference it uses this computer first.
+  Preview reserves no slot. Creation can reserve a slot or use the normal queue. Session details keep the original choice.
+  The operator can add a project on any plan. Moving a session still requires Pro.
+  A subagent with its own worktree can run remotely. Shared work stays on the parent's computer.
+- **User state (SD-013).** Global SQLite migrations 00293–00297 add subagent file records, session placement, reply watch interactions,
+  `project_clones`, subagent placement and remote state, and the `session_subagent_remotes` and `remote_delegations` journals.
+  Existing preferences stay unchanged. New linked computers start at Manual only. No layout migration.
+- **Config.** Live user settings `computers.automatic_limit` (0 calculates the limit) and `computers.distribute_subagents` (false).
+  Automatic subagent selection also requires `computers.load_balancing` (false). Git transfers reuse the session move limits.
+  The release note gives the commands to remove both new keys before a downgrade.
+- **Public surfaces.** HTTP and UDS expose host resources, limits, capacity and reservations, placement preview, session creation,
+  local computer settings, project addition and subagent return retries. CLI commands include `computer placement`,
+  `computer add-project`, `session new --computer auto` and `session subagents return`. OpenAPI, Go and TypeScript clients and web mocks follow.
+  Auto requires `placement/1`. Remote subagents also need `delegation/1`. For an older clone operation without `project-add/1`, the controller returns
+  `null` for `created` and `missing`. Existing computers named `auto` keep name precedence in CLI and agent selections until v0.10.0.
+- **Native tools.** No new ID. `compozy__session_create` accepts Auto. A remote `compozy__session_prompt` reply watch also wakes the sender
+  once per open question or approval. Subagent capabilities report distribution. Delegate accepts `computer`, `files` and `return_files`.
+  Status reports placement, remote state and returns. Cancel records a pending stop across disconnections. Project addition is operator-only.
+- **Extensibility and hooks.** The source binds computer selections before hooks and approval. The existing `subagent.settled` payload
+  can include `placement`, `computer`, `code_return` and `file_return`. No new hook or extension permission.
+- **Workspace isolation.** Selection checks project, profile, device access and caller permissions. A remote row opens the destination
+  workspace and session. The private delegation protocol verifies the caller and requires `sessions:operate` and `files:write`. The target clones a credential-free origin in private staging.
+  A retry uses the clone record. Listed files follow the starting commit's ignore rules and path limits.
+  Remote results use private Git refs and separate folders. They leave the parent's checkout unchanged.
+- **Web and observability.** Load balancing shows occupied slots and limits. New session and Session details explain placement.
+  The Auto panel and computer details offer Add project. Cards, roster, session list and map identify remote work.
+  Details show the provider account, connection, commits, files and retry deadline. A return retry sends no second completion wake.
+- **Docs, skill and QA.** English and Brazilian Portuguese guides cover the controller, configuration and both subagent workflows.
+  The Compozy skill covers computers, placement, agent reach, configuration and subagents. See `RT-computers-operator`,
+  `RT-agent-reach-two-computers`, `RT-remote-replies-and-monitors`, `RT-subagent-isolated-worktree` and `RT-computer-distribution`.
+  The v0.8.23 link walk covers only the connected baseline. It gives no evidence for the new distribution behavior.
+
 ## Copy-on-write checkouts for every new worktree (`worktree-cow-checkouts`) — 2027-01-01
 
 - **Behavior.** Every worktree that CompozyOS creates can share the disk blocks of unchanged files with an existing checkout of the
