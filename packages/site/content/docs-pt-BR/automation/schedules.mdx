@@ -97,6 +97,7 @@ Um job do tipo Act recebe só a contagem de mudanças.
 
 O histórico agrupa verificações consecutivas sem mudanças em uma linha. Consulte a quantidade em `quiet_count` e o início em `quiet_since`.
 A execução e `last_run` incluem `precheck_result` e `change_count` quando aplicáveis.
+Se a última leitura de uma fonte falhou, `compozy doctor --only task` informa `automation_precheck_failed`.
 Consulte [regras de filtro e eventos descartados](/docs/automation/events#filter-rules-and-discarded-events).
 
 Use `file` para um caminho ou padrão do projeto, `http` para HTTPS público ou `extension/kind` para um leitor de extensão.

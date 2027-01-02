@@ -12,7 +12,7 @@
      Evidence of a possible write stops the repetition. Equal failures in one job make one report.
   3. `compozy__notify` can return `held-daily`. Each agent sends at most six notices in a local day, and the day card keeps the others.
      `notices_per_day = 0` removes the limit. Questions, approvals, failures, deadlines and skill reviews are exempt.
-- **Native tools.** New: `compozy__agent_deliveries`, `compozy__agent_instance_day_cards`, `compozy__agent_memory_changes`, `compozy__automation_discarded_events`,
+- **Native tools.** New: `compozy__agent_deliveries`, `compozy__agent_instance_goals`, `compozy__agent_instance_day_cards`, `compozy__agent_memory_changes`, `compozy__automation_discarded_events`,
   `compozy__automation_precheck_test`, `compozy__automation_trigger_templates` and the toolset `compozy__native_apps` (`status`, `list`, `windows`, `snapshot`, `open`, `act`).
   Changed with optional fields: `follow_up_add` and `follow_up_update` (`expects`), `automation_jobs_create` and `_update` (`action_id`, `precheck`, `clear_precheck`),
   `automation_triggers_create` and `_update` (`template_id`, `template_config`, `filter_rules`), `goal_control` (`request_id`) and `agent_instance_proposal_kinds` (`ignored`, `hold_reason`, `notices_today`, `notices_per_day`).
@@ -22,6 +22,7 @@
   New flags: `--expects` and its source fields, `--action`, `--precheck-file`, `--clear-precheck`, `--template`, `--template-config`, `--filter-rule`, `--clear-filter-rules` and `--request-id`.
 - **HTTP and UDS.** New routes under `/api/agent-imports`, `/api/first-tasks` and `/api/native-apps`, and for deliveries, memory changes, day cards, Goals of an instance, prechecks, templates and discarded events.
   Existing payloads get optional fields: `expects`, `answer_*`, `gap`, `next_action`, `evidence`, `read_status`, `action_state`, `precheck_result`, `limit_fallback`, `quota_wait.all_limited`, `day_card_ref`, `goal_session_id` and `instance_team`.
+- **Doctor.** New codes `automation_precheck_failed` and `native_app_permission`. The second one names no app and no window.
 - **Hooks.** New async `automation.job.prechecked` with the result and the counts. It has no source content. `turn.delivery_checked` omits the gap, the next step and the evidence.
 - **Extensions.** The manifest gets `resources.precheck_kinds` and `resources.trigger_templates`. Both grant no permission. `sessions/status` adds `instance_team`.
   `sessions/annotate` accepts `require_child_eligible` and `required_child_tools`. An always-on main session can now create children, within its own limits and one worktree for each child.

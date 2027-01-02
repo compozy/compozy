@@ -1098,7 +1098,7 @@ A pick or the release control ends the pause. The pause does not hide approval r
 
 The number of notices that one agent can send in its local day (`notices_per_day`). Reports and direct notices share it.
 The day card keeps the notices above the limit without an alert (`held-daily`). Questions, approvals and failures do not count.
-**UI label:** "Daily notices per agent" / "Avisos diários por agente". Use **notice** / **aviso**, not "notification", for this count.
+**UI label:** "Daily notices per agent" / "Avisos diários por agente" for the setting and "Notices without an alert" / "Avisos sem alerta" in the card. Use **notice** / **aviso**, not "notification", for this count.
 
 ### Linked Goal
 
