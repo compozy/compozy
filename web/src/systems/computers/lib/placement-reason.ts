@@ -34,9 +34,13 @@ export function placementReasonText(placement: PlacementReason, locale: Locale):
   };
   switch (reason) {
     case "local_available":
-      return slots ? m.computers_placement_local_available(slots, { locale }) : message;
+      return slots
+        ? m.computers_placement_local_available(slots, { locale })
+        : m.computers_placement_local_available_plain({}, { locale });
     case "local_full":
-      return slots ? m.computers_placement_local_full(slots, { locale }) : message;
+      return slots
+        ? m.computers_placement_local_full(slots, { locale })
+        : m.computers_placement_local_full_plain({}, { locale });
     case "preferred_computer":
       return computerName
         ? m.computers_placement_preferred({ computer: computerName }, { locale })
@@ -90,7 +94,7 @@ function sourceReasonText(
             },
             { locale }
           )
-        : null;
+        : m.computers_placement_source_full_plain({ computer }, { locale });
     case "local_pressure":
       if (cause === "cpu_busy") {
         return m.computers_placement_source_cpu_busy({ computer }, { locale });

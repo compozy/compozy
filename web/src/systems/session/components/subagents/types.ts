@@ -68,6 +68,75 @@ export interface SubagentWorktreeView {
   pull_request: SubagentPullRequestView | null;
 }
 
+/** Whether the other computer answers. `removed`: it is no longer linked. */
+export type SubagentConnection = "connected" | "offline" | "removed";
+
+/** `unknown`: the request left, and the other computer did not confirm it. */
+export type SubagentRemoteStart = "pending" | "unknown" | "confirmed";
+
+export type SubagentRemoteWait = "slot" | "quota" | "subagents" | "approval" | "question";
+
+/** The other computer that runs the subagent. */
+export interface SubagentComputerView {
+  id: string;
+  name: string;
+  /** The session and its workspace there; `null` until that computer confirms them. */
+  session_id: string | null;
+  workspace_id: string | null;
+  connection: SubagentConnection;
+  start: SubagentRemoteStart;
+  /** A stop was requested and is not confirmed. */
+  stop_requested: boolean;
+  waiting_for: SubagentRemoteWait | null;
+  /** The provider account that does the work; `null` when its name is not known. */
+  account_label: string | null;
+  last_contact_at: string | null;
+  /** What the call requested and that computer does not have. */
+  absent: SubagentAbsentView | null;
+}
+
+/** Each list has the first names only; the total counts all of them. */
+export interface SubagentAbsentView {
+  skills: readonly string[];
+  skills_total: number;
+  mcp_servers: readonly string[];
+  mcp_servers_total: number;
+}
+
+export type SubagentCodeReturnState =
+  | "pending"
+  | "returned"
+  | "no_commits"
+  | "too_large"
+  | "failed";
+
+/** The commits that came back from the other computer. */
+export interface SubagentCodeReturnView {
+  state: SubagentCodeReturnState;
+  ref: string | null;
+  commits: number;
+  changed_files: readonly string[];
+  changed_files_total: number;
+  /** Files without a commit. They stayed on the other computer. */
+  uncommitted_files: number;
+  merge: "clean" | "conflicts" | "unknown";
+  /** The last day for another try; `null` when no try is possible. */
+  expires_at: string | null;
+}
+
+export type SubagentFileReturnState = "pending" | "returned" | "no_files" | "too_large" | "failed";
+
+/** The listed files that came back. A local subagent can have them too. */
+export interface SubagentFileReturnView {
+  state: SubagentFileReturnState;
+  path: string | null;
+  files: readonly string[];
+  files_total: number;
+  bytes: number;
+  skipped: readonly { path: string; reason: string }[];
+  expires_at: string | null;
+}
+
 export type SubagentView = Pick<
   SubagentPayload,
   | "parent_session_id"
@@ -106,6 +175,12 @@ export type SubagentView = Pick<
     isolation?: SubagentIsolation;
     /** Only for `isolation: "worktree"`; shared subagents have no facts. */
     worktree?: SubagentWorktreeView | null;
+    /** Present only when another computer runs the subagent. */
+    computer?: SubagentComputerView | null;
+    /** Why the subagent runs where it runs. Absent from older daemons. */
+    placement?: SubagentPayload["placement"];
+    code_return?: SubagentCodeReturnView | null;
+    file_return?: SubagentFileReturnView | null;
   };
 
 /** Where a subagent works, shown in the hover card only when it differs from the parent. */

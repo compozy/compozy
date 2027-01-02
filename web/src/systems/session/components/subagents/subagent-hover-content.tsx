@@ -158,8 +158,8 @@ export function SubagentHoverContent({
           className={cn("flex min-w-0 items-center gap-1.5", failed && "text-destructive")}
           data-slot="subagent-hover-status"
         >
-          <StateGlyph size="sm" state={display.glyph} still={stale} />
-          <span>{display.word}</span>
+          <StateGlyph size="sm" state={display.glyph} still={display.still} />
+          <span className="min-w-0 truncate">{display.word}</span>
           <SubagentElapsed className="ml-auto" clock={subagentElapsedClock(subagent, { stale })} />
         </div>
       </div>

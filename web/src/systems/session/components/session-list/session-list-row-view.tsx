@@ -76,6 +76,8 @@ export interface SessionListRowProps {
   testIdPrefix: string;
   /** A subagent session whose ancestry was deleted: it leads its thread, labelled. */
   orphanedSubagent?: boolean;
+  /** A subagent whose parent runs on another computer and has no row above it: names that parent. */
+  remoteSubagentNote?: string;
   /**
    * The row sits in the Archived list: "Archived" would repeat on every row, so only a row that is
    * not archived says so.
@@ -284,6 +286,7 @@ function SessionListRowBody({
   trailing,
   selection,
   orphanedSubagent = false,
+  remoteSubagentNote,
   archiveShelf = false,
   laterShelf = false,
   contextRow = false,
@@ -352,6 +355,7 @@ function SessionListRowBody({
       runtime,
       signal,
       orphanedSubagent,
+      remoteSubagentNote,
       archiveShelf,
       laterShelf,
       now,

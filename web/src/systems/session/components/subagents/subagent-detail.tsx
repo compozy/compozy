@@ -7,7 +7,11 @@ import { ArrowUpRight, ChevronLeft, Square } from "@compozy/ui/icons";
 import { Button, PopoverTitle, StateGlyph } from "@compozy/ui";
 
 import { useSubagentDisplay } from "../../hooks/use-subagent-display";
+import { SubagentCodeReturn } from "./subagent-code-return";
 import { SubagentElapsed } from "./subagent-elapsed";
+import { SubagentFileReturn } from "./subagent-file-return";
+import { SubagentLocationFacts } from "./subagent-location-facts";
+import { isSubagentOpenable } from "./subagent-status";
 import { SubagentWorktreeFactRows } from "./subagent-hover-content";
 import { isSubagentStoppable, subagentElapsedClock } from "./subagent-format";
 import { SubagentRuntimeMeta } from "./subagent-runtime-meta";
@@ -34,7 +38,7 @@ function DetailFacts({ subagent, stale }: { subagent: SubagentView; stale: boole
   const facts = [
     <DetailFact key="status" label={m.session_subagents_status({}, { locale })}>
       <span className="inline-flex items-center gap-1.5">
-        <StateGlyph size="sm" state={display.glyph} still={stale} />
+        <StateGlyph size="sm" state={display.glyph} still={display.still} />
         {display.word}
       </span>
     </DetailFact>,
@@ -84,6 +88,8 @@ export interface SubagentDetailProps {
   /** Opens the subagent in its full surface, this window or a new one with ⌘/Ctrl. */
   onOpen?: (newWindow: boolean) => void;
   onStop?: (subagent: SubagentView) => Promise<unknown>;
+  /** Asks the other computer again for the parts that did not come back. */
+  onRetryReturn?: () => Promise<unknown>;
   /** The subagent's own activity; the host owns its transcript. */
   children?: ReactNode;
   stale?: boolean;
@@ -95,6 +101,7 @@ export function SubagentDetail({
   onBack,
   onOpen,
   onStop,
+  onRetryReturn,
   children,
   stale = false,
 }: SubagentDetailProps) {
@@ -138,7 +145,7 @@ export function SubagentDetail({
               : m.session_subagents_stop({}, { locale })}
           </Button>
         ) : null}
-        {onOpen ? (
+        {onOpen && isSubagentOpenable(subagent) ? (
           <Button
             onClick={event => onOpen(event.metaKey || event.ctrlKey)}
             size="xs"
@@ -162,7 +169,10 @@ export function SubagentDetail({
             </div>
           </header>
           <DetailFacts stale={stale} subagent={subagent} />
+          <SubagentLocationFacts subagent={subagent} />
           <SubagentWorktreeFactRows subagent={subagent} />
+          <SubagentCodeReturn onRetry={onRetryReturn} subagent={subagent} />
+          <SubagentFileReturn onRetry={onRetryReturn} subagent={subagent} />
         </div>
         {children && subagent.error ? (
           // The row's own error stays visible whatever the transcript is doing.

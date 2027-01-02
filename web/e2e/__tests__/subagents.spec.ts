@@ -1,10 +1,17 @@
-import { readFile } from "node:fs/promises";
+import { access, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { Locator, Page } from "@playwright/test";
 
-import { sessionWindow, switchWorkspace } from "../fixtures/os-navigation";
+import { appWindow, sessionWindow, switchWorkspace } from "../fixtures/os-navigation";
+import {
+  cliSessionPrompt,
+  reconnectComputer,
+  setHostRemoteEnabled,
+  test as linkedTest,
+  waitForComputerStatus,
+} from "../fixtures/remote-computers";
 import type { BrowserRuntime } from "../fixtures/runtime";
 import { sessionWindowSelectors } from "../fixtures/selectors";
 import { expect, test } from "../fixtures/test";
@@ -20,7 +27,8 @@ import { createWorktreeRepo } from "../fixtures/worktree-repo";
 // claude_agent_subagent.jsonl`, session id rebound to the mock's). The agent-collaboration
 // isolated card (`.compozy/tasks/agent-collaboration/_tests.md` E2E-004) delegates with
 // `isolation: "worktree"` from a real git workspace; the worker commits for real through an
-// ACP terminal in its own worktree.
+// ACP terminal in its own worktree. A subagent on another computer uses the lab of two linked
+// daemons (`remotetest -scenario session-move`), where a file barrier holds the remote turn.
 const fixturePath = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../../../internal/testutil/acpmock/testdata/browser_subagent_journeys_fixture.json"
@@ -562,4 +570,64 @@ test("Agent collaboration E2E-004: an isolated subagent shows its branch while r
   } finally {
     await repo.cleanup();
   }
+});
+
+const remoteTitle = "Add the release checklist";
+
+linkedTest.describe("a subagent on another computer", () => {
+  linkedTest.use({ scenario: "session-move", locale: "en-US" });
+
+  linkedTest(
+    "computer-distribution E2E-002: the row names the computer, survives a disconnect and returns one commit",
+    async ({ page, lab }) => {
+      linkedTest.setTimeout(360_000);
+      const host = lab.computers[0];
+      const { barrier_dir: barriers, session_id: parentId, workspace_id: workspaceId } = lab;
+      if (!host?.id || !barriers || !parentId || !workspaceId) {
+        throw new Error(
+          "The lab must link a computer and seed a parent session with its barriers."
+        );
+      }
+      await cliSessionPrompt(lab, parentId, "delegate", { timeout: 90_000 });
+      await page.goto(`/session/${parentId}?workspace=${workspaceId}`, {
+        waitUntil: "domcontentloaded",
+      });
+      const parent = appWindow(page, "session");
+      await parent.getByTestId("composer-subagents-button").click();
+      const row = page
+        .locator('[data-slot="subagent-roster-row"]')
+        .filter({ hasText: remoteTitle })
+        .last();
+      // The turn runs on the other computer and waits for the test.
+      await expect
+        .poll(
+          () =>
+            access(path.join(barriers, "delegate-started")).then(
+              () => true,
+              () => false
+            ),
+          { timeout: 90_000 }
+        )
+        .toBe(true);
+      await expect(row).toHaveAttribute("data-state", "running", { timeout: 30_000 });
+      await expect(row).toContainText(host.name);
+
+      await setHostRemoteEnabled(host.socket, false);
+      await waitForComputerStatus(page, host.id, "offline");
+      await expect(row).toContainText("Offline · last contact", { timeout: 30_000 });
+      await row.getByRole("button", { name: `Open ${remoteTitle}`, exact: true }).click();
+      const detail = page.locator('[data-slot="subagent-detail"]');
+      await expect(detail).toContainText("Offline · last contact");
+
+      // The work ends while the computer is offline, and its result comes back after the reconnect.
+      await writeFile(path.join(barriers, "delegate-release"), "");
+      await reconnectComputer(page, host.socket, host.id);
+      await expect(detail).toHaveAttribute("data-status", "completed", { timeout: 120_000 });
+      await expect(detail).toContainText(host.name);
+      const code = detail.locator('[data-slot="subagent-code-return"]');
+      await expect(code).toContainText("1 commit · 1 changed file");
+      await expect(code).toContainText("CHECKLIST.md");
+      await expect(code).toContainText("Merges cleanly");
+    }
+  );
 });

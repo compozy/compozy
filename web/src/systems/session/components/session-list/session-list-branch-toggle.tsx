@@ -15,7 +15,7 @@ import {
   type SessionThreadSegment,
 } from "../../lib/session-thread-branch";
 import type { SessionPayload } from "../../types";
-import { subagentChipState } from "../subagents/subagent-format";
+import { subagentChipState } from "../subagents/subagent-activity-signal";
 
 export interface SessionListBranchToggleProps {
   session: SessionPayload;

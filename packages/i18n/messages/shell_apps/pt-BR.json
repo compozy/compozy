@@ -249,5 +249,7 @@
     "shell_apps_search_sessions": "Buscar sessões",
     "shell_apps_browser_of_session": "Navegador · {name}",
     "shell_apps_show_sessions": "Mostrar sessões",
-    "shell_apps_no_matching_sessions": "Nenhuma sessão corresponde à busca"
+    "shell_apps_no_matching_sessions": "Nenhuma sessão corresponde à busca",
+    "shell_apps_subagent_computer_removed": "{computer} não está mais vinculado.",
+    "shell_apps_subagent_computer_offline": "{computer} está offline. A conversa aparece quando ele voltar."
 }

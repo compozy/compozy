@@ -31,8 +31,28 @@ export function isSubagentLive(status: SubagentStatus): boolean {
   return LIVE_STATUSES.has(status);
 }
 
+/** A requested stop that the other computer did not confirm offers no second stop. */
 export function isSubagentStoppable(subagent: SubagentView): boolean {
-  return subagent.origin === "delegated" && isSubagentLive(subagent.status);
+  return (
+    subagent.origin === "delegated" &&
+    isSubagentLive(subagent.status) &&
+    !subagent.computer?.stop_requested
+  );
+}
+
+/** The child has work that did not settle, here or after a later message. */
+export function isSubagentInFlight(subagent: SubagentView): boolean {
+  return isSubagentLive(subagent.status) || subagent.child_activity === "working";
+}
+
+/** The work did not settle, and its computer does not answer. */
+export function isSubagentOffline(subagent: SubagentView): boolean {
+  return subagent.computer?.connection === "offline" && isSubagentInFlight(subagent);
+}
+
+/** Its computer confirmed a session, so a row can open it. A local row opens before its child exists. */
+export function isSubagentOpenable({ computer }: SubagentView): boolean {
+  return !computer || computer.session_id !== null;
 }
 
 /** The child waits until a provider account has quota. A question for the operator outranks it. */

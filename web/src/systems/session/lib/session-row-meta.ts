@@ -39,6 +39,7 @@ export function rowMeta(
     runtime,
     signal,
     orphanedSubagent,
+    remoteSubagentNote,
     archiveShelf = false,
     laterShelf = false,
     details,
@@ -50,6 +51,8 @@ export function rowMeta(
     runtime: { label: string; next?: { label: string } } | null;
     signal: ReturnType<typeof sessionBadgeSignal>;
     orphanedSubagent: boolean;
+    /** Names the parent of a subagent whose parent runs on another computer and has no row here. */
+    remoteSubagentNote?: string;
     /** In the Archived list only a row that is not archived carries a note about it. */
     archiveShelf?: boolean;
     /** The Later list says that a row is in Later by itself; every other list says it on the row. */
@@ -76,6 +79,7 @@ export function rowMeta(
   if (tool) notes.push(tool);
   if (session.attention_acknowledged && reason) notes.push(reason.summary);
   if (orphanedSubagent) notes.push(getSubagentOfDeletedSession({}, { locale }));
+  else if (remoteSubagentNote) notes.push(remoteSubagentNote);
   // A moved copy reads where it went, like the status line (session-machine-handoff S8).
   const movedTo = sessionMovedTargetName(session.computer_move);
   if (movedTo !== null)

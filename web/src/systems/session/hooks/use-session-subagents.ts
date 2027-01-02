@@ -9,10 +9,11 @@ import { useCallback, useEffect, useSyncExternalStore } from "react";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
-import { cancelSubagent } from "../adapters/subagent-api";
+import { cancelSubagent, returnSubagent } from "../adapters/subagent-api";
 import type { SubagentView } from "../components/subagents/types";
 import { sessionDetailOptions } from "../lib/query-options";
 import { sessionKeys } from "../lib/query-keys";
+import { patchSubagentReads } from "../lib/subagent-cache-patch";
 import { subagentViewFromPayload } from "../lib/subagent-payload";
 import { SUBAGENT_LIST_PAGE_SIZE, sessionSubagentsOptions } from "../lib/subagent-query-options";
 import type { SubagentRoster } from "../lib/subagent-roster";
@@ -36,6 +37,8 @@ export interface SessionSubagentsModel {
   retry: () => void;
   /** Cancels one delegated subagent; rejects so the row raises its stop-failed toast. */
   stop: (subagent: SubagentView) => Promise<unknown>;
+  /** Asks the other computer again for what did not come back; rejects when it refuses. */
+  returnResults: (subagent: SubagentView) => Promise<unknown>;
 }
 
 export interface SessionSubagentsOptions {
@@ -137,6 +140,8 @@ export function useSessionSubagents(
     },
     stop: subagent =>
       stopSubagent(queryClient, workspaceId, sessionId, live !== null, subagent, computerId),
+    returnResults: subagent =>
+      returnSubagentResults(queryClient, workspaceId, sessionId, subagent, computerId),
   };
 }
 
@@ -180,6 +185,36 @@ async function stopSubagent(
     await cancelSubagent(workspaceId, subagent.id, parent.profile_name);
   }
   if (!live) {
+    await queryClient.invalidateQueries({
+      queryKey: sessionKeys.forComputer(computerId).subagents(workspaceId, sessionId),
+    });
+  }
+}
+
+/**
+ * The answer shows the parts as pending at once. Each list read then confirms them, also after a
+ * refusal, because a refusal means that the rows here are old.
+ */
+async function returnSubagentResults(
+  queryClient: QueryClient,
+  workspaceId: string,
+  sessionId: string,
+  subagent: SubagentView,
+  computerId: ComputerId
+): Promise<void> {
+  const parent = await queryClient.fetchQuery({
+    ...sessionDetailOptions(workspaceId, sessionId, computerId),
+    staleTime: 0,
+  });
+  try {
+    const answer = subagentViewFromPayload(
+      await returnSubagent(workspaceId, subagent.id, parent.profile_name, computerId)
+    );
+    const { code_return, file_return } = answer;
+    patchSubagentReads(queryClient, computerId, row =>
+      row.id === subagent.id ? { ...row, code_return, file_return } : row
+    );
+  } finally {
     await queryClient.invalidateQueries({
       queryKey: sessionKeys.forComputer(computerId).subagents(workspaceId, sessionId),
     });

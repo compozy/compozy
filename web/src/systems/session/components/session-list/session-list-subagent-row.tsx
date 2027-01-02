@@ -12,6 +12,8 @@ import { useSubagentDrawerSelected } from "../../hooks/use-subagent-drawer-selec
 import { SESSION_TONE_WORD_CLASS } from "../../lib/session-badge-classes";
 import { SubagentElapsed } from "../subagents/subagent-elapsed";
 import { subagentWaitsForQuota, type SubagentDisplay } from "../subagents/subagent-format";
+import { SubagentComputerTag } from "../subagents/subagent-computer-tag";
+import { subagentStateDescription } from "../subagents/subagent-remote-state";
 import { subagentRuntimeWords } from "../subagents/subagent-row-format";
 import type { SubagentView } from "../subagents/types";
 import { SessionListAgentMark } from "./session-list-agent-mark";
@@ -77,7 +79,7 @@ export function SessionListSubagentRow({
       { title: subagent.title, label: runtime.label },
       { locale }
     ),
-    word: display.word,
+    word: subagentStateDescription(subagent, display.word, locale),
     highlighted,
     current: current || drawerSelected,
     // Only a row that opens is a button; a pending child with no drawer host selects through its
@@ -86,7 +88,7 @@ export function SessionListSubagentRow({
     children: (
       <>
         <SubagentRowGlyph
-          glyph={display.glyph}
+          display={display}
           selectable={bulk !== undefined}
           selecting={rowSelection.selecting}
         />
@@ -152,11 +154,11 @@ export function SessionListSubagentRow({
 
 /** The status mark on the title line; the selection checkbox takes its place in a selection. */
 function SubagentRowGlyph({
-  glyph,
+  display,
   selectable,
   selecting,
 }: {
-  glyph: SubagentDisplay["glyph"];
+  display: SubagentDisplay;
   selectable: boolean;
   selecting: boolean;
 }) {
@@ -170,7 +172,7 @@ function SubagentRowGlyph({
         selectable && selecting && "opacity-0"
       )}
     >
-      <StateGlyph size="sm" state={glyph} />
+      <StateGlyph size="sm" state={display.glyph} still={display.still} />
     </span>
   );
 }
@@ -222,7 +224,8 @@ function subagentRowTrigger({
 
 /**
  * Line 2 in the session rows' grammar: the agent's face and the provider mark, which name
- * themselves on a resting hover, then the model, or the words of a needs-you or quota wait in its place.
+ * themselves on a resting hover, then the model, or the words of a needs-you or quota wait in its
+ * place. A subagent on another computer names that computer and its state.
  */
 function SubagentRowWho({
   subagent,
@@ -238,6 +241,11 @@ function SubagentRowWho({
   const { agent, provider } = subagent.runtime;
   const { modelLabel, label } = runtime;
   const needsYou = display.tone === "attention" || display.tone === "destructive";
+  const keepsWord =
+    !needsYou &&
+    Boolean(
+      subagent.attention_acknowledged || subagentWaitsForQuota(subagent) || subagent.computer
+    );
   return (
     <span className="flex min-w-0 items-center gap-1.5 text-eyebrow text-muted-foreground">
       {agent ? (
@@ -253,8 +261,15 @@ function SubagentRowWho({
         sessionId={subagent.id}
       />
       <span className="sr-only">{label}</span>
-      {subagent.attention_acknowledged || subagentWaitsForQuota(subagent) ? (
-        <span className="truncate">{display.word}</span>
+      <SubagentComputerTag className="max-w-1/2 shrink-0" subagent={subagent} />
+      {keepsWord ? (
+        <span
+          aria-hidden="true"
+          className={cn("min-w-0 truncate", display.tone === "unconfirmed" && "text-subtle")}
+          title={display.word}
+        >
+          {display.word}
+        </span>
       ) : needsYou ? (
         <NeedsYouWord display={display} />
       ) : modelLabel ? (

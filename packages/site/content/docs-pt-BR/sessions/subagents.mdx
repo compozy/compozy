@@ -309,6 +309,27 @@ Quando uma linha remota ativa tem `code_return`, os resultados estão em trânsi
 A sessão pai recebe um resultado após os dois retornos. A espera síncrona que lê o resultado evita outro aviso.
 Consulte [commits e arquivos recebidos](/docs/sessions/isolated-subagents).
 
+### Acompanhe pelo app
+
+O cartão, a lista de subagentes e a lista de sessões mostram o nome do computador antes do estado do subagente remoto.
+
+| Estado                          | Significado                                                                          |
+| ------------------------------- | ------------------------------------------------------------------------------------ |
+| **Enviando para lab**           | O pedido está a caminho. O subagente abre depois que o computador confirma o início. |
+| **Início não confirmado**       | O computador não respondeu. O subagente pode já estar em execução.                   |
+| **Na fila em lab**              | O subagente aguarda uma vaga nesse computador.                                       |
+| **Precisa de você**             | O subagente aguarda uma aprovação ou resposta. Abra o subagente e responda nele.     |
+| **Offline · último contato …**  | A conexão caiu. Isso não é uma falha, e o trabalho pode continuar nesse computador.  |
+| **Vai parar quando lab voltar** | Você pediu a parada enquanto o computador estava offline.                            |
+| **Devolvendo resultados**       | O trabalho terminou. Os commits e arquivos estão a caminho.                          |
+| **lab não está mais vinculado** | O vínculo foi removido, e nenhum resultado pode chegar.                              |
+
+Abra a linha no painel de subagentes para ver **Computador**, **Conta**, **Alocação** e as ferramentas ausentes nesse computador.
+**Código** e **Arquivos** mostram o que foi recebido.
+
+Com a lista de sessões em **Juntos**, o subagente remoto fica abaixo da sessão pai quando as duas estão na mesma lista.
+Em **Separados**, a linha fica no próprio computador e mostra "Subagente de Billing release em laptop".
+
 ## Envie arquivos ignorados
 
 Com `isolation: "worktree"`, use `files` para entradas ignoradas e `return_files` para saídas relativas à nova worktree.

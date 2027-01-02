@@ -41,7 +41,7 @@ export const WEB_E2E_SPEC_DURATIONS_SECONDS: Readonly<Record<string, number>> = 
   "loop-run.spec.ts": 120,
   "agents.spec.ts": 113,
   "terminal-agent.spec.ts": 111,
-  "subagents.spec.ts": 104,
+  "subagents.spec.ts": 160,
   "loops.spec.ts": 101,
   "os-shell-desktops-peers.spec.ts": 101,
   "session-messages.spec.ts": 98,

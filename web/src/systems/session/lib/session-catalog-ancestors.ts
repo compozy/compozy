@@ -1,6 +1,6 @@
 import type { SessionCatalogPageResponse, SessionPayload } from "../types";
-import { sessionListParentId } from "./session-hierarchy";
-import { sessionComputerOf, sessionRowKey, sessionRowKeyFor } from "./session-row-ref";
+import { sessionListParentKey } from "./session-hierarchy";
+import { sessionRowKeyFor } from "./session-row-ref";
 
 /** Insert each missing ancestor at its first visible descendant. Ranked rows keep their order. */
 export function withCatalogAncestors<Row>(
@@ -13,9 +13,7 @@ export function withCatalogAncestors<Row>(
   const ancestors = new Map(context.map(row => [sessionRowKeyFor(sessionOf(row)), row]));
   const rows: Row[] = [];
   const insertAncestors = (session: SessionPayload) => {
-    const id = sessionListParentId(session);
-    if (id === "") return;
-    const key = sessionRowKey({ computerId: sessionComputerOf(session), sessionId: id });
+    const key = sessionListParentKey(session, ancestors);
     const parent = ancestors.get(key);
     if (!parent || placed.has(key)) return;
     placed.add(key);

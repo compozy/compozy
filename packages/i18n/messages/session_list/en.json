@@ -430,5 +430,8 @@
     "session_list_seen_other": "{count} sessions marked as seen",
     "session_list_seen_skipped_one": "{count} session skipped.",
     "session_list_seen_skipped_other": "{count} sessions skipped.",
-    "session_list_seen_needs_update": "Update CompozyOS on this computer to mark several sessions as seen."
+    "session_list_seen_needs_update": "Update CompozyOS on this computer to mark several sessions as seen.",
+    "session_list_stop_already_requested": "stop already requested",
+    "session_list_subagent_of_another_session": "Subagent of another session",
+    "session_list_subagent_of_title_on_computer": "Subagent of {title} on {computer}"
 }

@@ -1,4 +1,8 @@
-import type { SessionPayload } from "@/systems/session";
+import {
+  useSubagentTarget,
+  type SessionInspectorProps,
+  type SessionPayload,
+} from "@/systems/session";
 
 import { useSessionWindowController } from "../use-session-window-controller";
 import type { useSessionWindowDerivedSessions } from "./use-session-window-derived-sessions";
@@ -9,7 +13,7 @@ type DerivedSessions = ReturnType<typeof useSessionWindowDerivedSessions>;
 
 /**
  * The page controller of one session window, with the worktree dialogs and the extension panels
- * it drives. The derived sessions (origin and side chats) come in from the caller.
+ * it drives, and what opens a subagent of its session. The derived sessions (origin and side chats) come in from the caller.
  */
 export function useSessionWindowPage({
   windowId,
@@ -45,5 +49,13 @@ export function useSessionWindowPage({
     panelsControl: panels.panelsControl,
     activePanelIds: panels.activePanelIds,
   });
-  return { computerId, panels, page };
+  const targetOf = useSubagentTarget(computerId);
+  const openSubagent: NonNullable<SessionInspectorProps["onOpenSubagent"]> = (
+    subagent,
+    options
+  ) => {
+    const target = targetOf(subagent, workspaceId);
+    if (target) page.sidebar.openSession(target, options);
+  };
+  return { computerId, openSubagent, panels, page };
 }

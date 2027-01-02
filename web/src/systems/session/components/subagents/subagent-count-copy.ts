@@ -10,6 +10,8 @@ export interface SubagentStateCounts {
   failed: number;
   canceled: number;
   interrupted: number;
+  /** On a computer that does not answer: their present state is not known. */
+  offline: number;
 }
 
 /** `1 subagent`, `3 subagents`. */
@@ -44,12 +46,19 @@ function interruptedLabel(count: number, locale: Locale): string {
     : m.session_subagents_count_interrupted_other({ count }, { locale });
 }
 
+function offlineLabel(count: number, locale: Locale): string {
+  return isSingular(count, locale)
+    ? m.session_subagents_count_offline_one({ count }, { locale })
+    : m.session_subagents_count_offline_other({ count }, { locale });
+}
+
 /** `2 working · 1 needs you · 1 done · 1 failed`: a state without subagents is not named. */
 export function subagentStateCountsLabel(counts: SubagentStateCounts, locale: Locale): string {
-  const { working, waiting, done, failed, canceled, interrupted } = counts;
+  const { working, waiting, done, failed, canceled, interrupted, offline } = counts;
   return [
     working > 0 ? m.session_subagents_working_working({ working }, { locale }) : null,
     waiting > 0 ? subagentsNeedYouLabel(waiting, locale) : null,
+    offline > 0 ? offlineLabel(offline, locale) : null,
     done > 0 ? doneLabel(done, locale) : null,
     failed > 0 ? m.session_subagents_failed_failed({ failed }, { locale }) : null,
     canceled > 0 ? canceledLabel(canceled, locale) : null,

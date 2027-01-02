@@ -90,13 +90,16 @@ export function subagentLiveLine(
     const text = firstLine(subagent.error) || firstLine(subagent.result_preview);
     return text ? { verb: "", text, tone: "destructive" } : null;
   }
+  if (display.tone === "unconfirmed") return { verb: "", text: display.word, tone: "default" };
   if (display.glyph === "stopped") return { verb: "", text: display.word, tone: "default" };
   if (display.tone !== "live" && display.tone !== "attention") return null;
   if (subagentWaitsForQuota(subagent)) return { verb: "", text: display.word, tone: "default" };
   // A settled child working again stops updating `progress`, so its text would be frozen.
   if (!isSubagentLive(subagent.status)) return { verb: "", text: display.word, tone: "default" };
   const progress = firstLine(subagent.progress);
-  if (!progress) return { verb: "", text: display.word, tone: "default" };
+  // The computer of the child says more than its last progress: it waits, stops or sends its work.
+  const settling = subagent.computer && display.clock.kind === "none";
+  if (!progress || settling) return { verb: "", text: display.word, tone: "default" };
   const [, verb = "", rest = ""] = /^(\S+ing)(?:\s+(.*))?$/.exec(progress) ?? [];
   return verb
     ? { verb, text: rest, tone: "default" }

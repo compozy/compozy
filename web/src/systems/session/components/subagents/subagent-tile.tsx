@@ -29,7 +29,7 @@ export function SubagentTile({
         <KindIcon kind={provider ?? undefined} size="sm" />
       )}
       <span className="absolute -right-1 -bottom-1 grid size-4 place-items-center rounded-full bg-elevated">
-        <StateGlyph size="sm" state={display.glyph} still={stale} />
+        <StateGlyph size="sm" state={display.glyph} still={display.still} />
       </span>
     </span>
   );

@@ -81,7 +81,7 @@ function copyNode(
 ) {
   const branch = subagentBranchName(subagent);
   const pullRequest = subagentPullRequestUrl(subagent);
-  const childSessionId = subagent.child_session_id;
+  const childSessionId = subagent.child_session_id ?? subagent.computer?.session_id;
   return {
     kind: "sub",
     id: "copy",
