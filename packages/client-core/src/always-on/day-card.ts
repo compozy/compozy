@@ -6,11 +6,14 @@ type Schemas = components["schemas"];
 
 export type DayItem = Schemas["DayCardItem"];
 
-/** `quiet`: no run of the schedule found something yet. An older computer does not send it. */
-type DayCardSection = Schemas["DayCardSection"] & { quiet?: boolean };
+/** `quiet`: the last complete check of the schedule matched nothing. */
+type DayCardSection = Schemas["DayCardSection"];
 
 /** The card of one day: the present items of each schedule of an always-on agent. */
-export type DayCard = Omit<Schemas["DayCard"], "sections"> & { sections: DayCardSection[] };
+export type DayCard = Schemas["DayCard"];
+
+/** The section of the notices above the daily limit. It has no schedule. */
+const NOTICES_ID = "_notices";
 
 /** One schedule of the day, in the order that a person reads it. */
 export interface DaySection {
@@ -28,8 +31,12 @@ export interface DaySection {
 export interface DaySectionWords {
   /** The title of a schedule without a title. */
   named: string;
-  /** No run found something yet. */
+  /** The title of the notices that came without an alert. */
+  notices: string;
+  /** No check found something on this day. */
   nothingYet: string;
+  /** The day had something, and the last complete check of this schedule found nothing. */
+  nothingOpen: string;
 }
 
 /** The day of a report: the first one keeps the card, and a later one points to it. */
@@ -80,13 +87,15 @@ export function webLink(value: unknown): string | undefined {
   }
 }
 
-function sectionBody(
-  { body, incomplete }: DayCardSection,
-  quiet: boolean,
+/** A quiet schedule has only fixed words of the computer, in English, so the app says its own. */
+function sectionWords(
+  { job_id, quiet, title, body }: DayCardSection,
+  revision: number,
   words: DaySectionWords
-): string {
-  if (!quiet) return body;
-  return incomplete ? "" : words.nothingYet;
+): Pick<DaySection, "title" | "body"> {
+  if (job_id === NOTICES_ID) return { title: words.notices, body };
+  if (!quiet) return { title: title || words.named, body };
+  return { title: words.named, body: revision === 0 ? words.nothingYet : words.nothingOpen };
 }
 
 /** Groups the items of each schedule. A schedule with something new leads the card. */
@@ -94,8 +103,6 @@ export function daySections(card: DayCard, words: DaySectionWords): DaySection[]
   const leading: DaySection[] = [];
   const rest: DaySection[] = [];
   for (const section of card.sections) {
-    // At revision 0 no run found anything, so the card has no words of a schedule to show.
-    const quiet = section.quiet ?? card.revision === 0;
     const fresh: DayItem[] = [];
     const open: DayItem[] = [];
     const done: DayItem[] = [];
@@ -106,8 +113,7 @@ export function daySections(card: DayCard, words: DaySectionWords): DaySection[]
     }
     (fresh.length > 0 ? leading : rest).push({
       id: section.job_id,
-      title: (!quiet && section.title) || words.named,
-      body: sectionBody(section, quiet, words),
+      ...sectionWords(section, card.revision, words),
       incomplete: section.incomplete,
       fresh,
       open,

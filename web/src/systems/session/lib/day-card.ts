@@ -41,6 +41,8 @@ export function presentDayCard(
 export function daySectionWords(locale: Locale): DaySectionWords {
   return {
     named: m.session_background_scheduled_briefing({}, { locale }),
+    notices: m.session_background_day_notices({}, { locale }),
     nothingYet: m.session_background_day_nothing_yet({}, { locale }),
+    nothingOpen: m.session_background_day_nothing_open({}, { locale }),
   };
 }

@@ -187,10 +187,14 @@ Walk (E2E-004, E2E-012, US-013–US-015, Decision D8):
 56. Put the app in the background, open the card on the desktop, and return to the phone. The card
     reads again. Turn the network off: the card stays. Connect to a computer with an older release: each
     report shows its own card, as before.
-57. Repeat steps 50, 51 and 55 in Brazilian Portuguese, with the largest text size and on the smallest
+57. Open the main session of an agent in another profile: it shows the day cards too.
+58. Resolve the last item of a schedule and run it again: its section says "Nothing is open at the
+    moment." On a day where no check found something, it says "Nothing to report so far." Exceed the
+    daily limit of notices: the card lists them under **Notices without an alert**.
+59. Repeat steps 50, 51, 55 and 58 in Brazilian Portuguese, with the largest text size and on the smallest
     phone. VoiceOver and TalkBack read the day as a heading, each item, and "New".
 
-QA impact 2027-01-01: steps 50 to 57 added for the day card of an always-on agent. Not walked.
+QA impact 2027-01-01: steps 50 to 59 added for the day card of an always-on agent. Not walked.
 
 QA impact 2027-01-01: steps 44 to 49 added for the messages between agents, the header of an
 always-on session, and its reports. Step 26 now names the mark. Not walked.

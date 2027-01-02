@@ -21,6 +21,7 @@ export const fixtureDayCard: DayCard = {
       title: "Morning brief",
       body: "One purchase order and one text need you.",
       incomplete: false,
+      quiet: false,
       items: [
         {
           key: "order",
@@ -38,6 +39,7 @@ export const fixtureDayCard: DayCard = {
       title: "Inbox and calendar",
       body: "One call moved.",
       incomplete: false,
+      quiet: false,
       items: [
         {
           key: "call",
@@ -51,12 +53,33 @@ export const fixtureDayCard: DayCard = {
   ],
 };
 
-/** One schedule found nothing, and the last check of the other one did not finish. */
+/**
+ * One schedule has nothing open now, the last check of the other one did not finish, and two notices
+ * came above the daily limit.
+ */
 export const fixtureQuietDayCard: DayCard = {
   ...fixtureDayCard,
   sections: [
-    { job_id: "job_brief", title: "", body: "", incomplete: false, quiet: true, items: [] },
+    {
+      job_id: "job_brief",
+      title: "Scheduled briefing",
+      body: "No items matched for this briefing.",
+      incomplete: false,
+      quiet: true,
+      items: [],
+    },
     { ...fixtureDayCard.sections[1]!, incomplete: true },
+    {
+      job_id: "_notices",
+      title: "The nightly import finished",
+      body: "All 412 rows are in the ledger.",
+      incomplete: false,
+      quiet: false,
+      items: [
+        { key: "notice_2", title: "The nightly import finished", state: "info" },
+        { key: "notice_1", title: "The nightly import started", state: "info" },
+      ],
+    },
   ],
 };
 
@@ -75,6 +98,7 @@ export const fixtureDayCards: DayCard[] = [
         title: "Morning brief",
         body: "- The weekend import finished.\n- No partner waits for an answer.",
         incomplete: false,
+        quiet: false,
         items: [],
       },
     ],

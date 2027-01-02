@@ -72,7 +72,9 @@ export function dayCardNeeds(entries: readonly TranscriptEntry<TranscriptMessage
 function cardContent(card: DayCard, locale: Locale): DayCardRow["content"] {
   const sections = daySections(card, {
     named: web.session_background_scheduled_briefing({}, { locale }),
+    notices: web.session_background_day_notices({}, { locale }),
     nothingYet: web.session_background_day_nothing_yet({}, { locale }),
+    nothingOpen: web.session_background_day_nothing_open({}, { locale }),
   });
   return { sections, fresh: freshCount(sections), checkedAt: instantOf(card.checked_at) };
 }

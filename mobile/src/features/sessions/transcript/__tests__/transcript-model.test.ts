@@ -654,12 +654,15 @@ describe("the day card of an always-on agent", () => {
 
     expect(sectionsOf(fixtureQuietDayCard)).toMatchObject([
       { title: "Inbox and calendar", incomplete: true, fresh: [{ key: "call" }] },
-      { title: "Scheduled briefing", body: "Nothing to report so far." },
+      // The day had items before, so the words do not deny them.
+      { title: "Scheduled briefing", body: "Nothing is open at the moment." },
+      { title: "Notices without an alert", open: [{ key: "notice_2" }, { key: "notice_1" }] },
     ]);
-    // An older computer does not say `quiet`. Its card has revision 0 until a run finds something.
-    const [section] = fixtureDayCard.sections;
-    const older = { ...revision(0), sections: [{ ...section!, items: [] }] };
-    expect(sectionsOf(older)).toMatchObject([{ body: "Nothing to report so far." }]);
+    const [quiet] = fixtureQuietDayCard.sections;
+    for (const incomplete of [false, true]) {
+      const card = { ...revision(0), sections: [{ ...quiet!, incomplete }] };
+      expect(sectionsOf(card)).toMatchObject([{ body: "Nothing to report so far.", incomplete }]);
+    }
   });
 
   it("asks the computer for the loaded days of the agent", () => {

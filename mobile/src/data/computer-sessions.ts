@@ -293,6 +293,7 @@ export function createComputerSessionsApi(
         computerId,
         withQuery(`/api/agent-instances/${encodeURIComponent(instanceId)}/day-cards`, {
           limit: String(limit),
+          all_profiles: "true",
         })
       );
       return day_cards ?? [];
