@@ -153,7 +153,8 @@ var portableTables = []moveTable{
 		"owner_kind,owner_id,change_key,ref_digest,generation,state,pending_state," +
 			"pending_items_json,pending_run_id,pending_receipt,last_checked_at,last_changed_at," +
 			"failure_streak,last_error_code,next_check_at",
-		`(owner_kind='job' AND owner_id IN (SELECT value FROM json_each(?7))) OR (owner_kind='trigger' AND owner_id IN (SELECT value FROM json_each(?8)))`,
+		`(owner_kind='job' AND owner_id IN (SELECT value FROM json_each(?7))) OR ` +
+			`(owner_kind='trigger' AND owner_id IN (SELECT value FROM json_each(?8)))`,
 		false,
 	},
 	{"automation_change_effects",

@@ -6,6 +6,8 @@ import (
 	"github.com/getkin/kin-openapi/openapi3"
 )
 
+const requestOctetStream = "application/octet-stream"
+
 func buildOperation(schemas openapi3.Schemas, spec OperationSpec) (*openapi3.Operation, error) {
 	operation := openapi3.NewOperation()
 	operation.OperationID = spec.OperationID
@@ -80,7 +82,7 @@ func buildRequestBody(schemas openapi3.Schemas, spec OperationSpec) (*openapi3.R
 		body.Required = !spec.RequestBodyOptional
 		return &openapi3.RequestBodyRef{Value: body}, nil
 	}
-	if spec.RequestContentType == requestMultipartStream || spec.RequestContentType == "application/octet-stream" {
+	if spec.RequestContentType == requestMultipartStream || spec.RequestContentType == requestOctetStream {
 		description := "Ordered multipart stream containing the manifest and its payload parts"
 		if spec.RequestContentType != requestMultipartStream {
 			description = "Binary agent data for the signed preparation"

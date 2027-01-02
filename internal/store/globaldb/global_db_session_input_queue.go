@@ -312,7 +312,8 @@ func insertSessionInputQueueEntry(
 	req store.SessionInputQueueInsert,
 ) (store.SessionInputQueueEntry, error) {
 	normalized := req.Normalize()
-	if normalized.OriginClass == "agent" || normalized.OriginClass == "human" {
+	if normalized.OriginClass == store.SessionInputOriginClassAgent ||
+		normalized.OriginClass == store.SessionInputOriginClassHuman {
 		if err := checkMoveInput(ctx, exec, normalized.SessionID); err != nil {
 			return store.SessionInputQueueEntry{}, err
 		}

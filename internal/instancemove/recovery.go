@@ -98,51 +98,62 @@ func (c *Coordinator) abortPeer(ctx context.Context, j *Journal) {
 	j.CleanupPending = err != nil && !errors.Is(err, ErrMissing)
 }
 
-func (c *Coordinator) reconcile(ctx context.Context, j *Journal) {
+// A rollback can discover a committed move. In that case the source must finish the transfer.
+func (c *Coordinator) rollbackOrResume(ctx context.Context, j *Journal) error {
+	err := c.rollback(ctx, j)
+	if err != nil && j.Phase == Archive && !j.Stopping {
+		return c.drive(ctx, j)
+	}
+	return err
+}
+
+func (c *Coordinator) reconcile(ctx context.Context, j *Journal) error {
 	ctx, cancel := context.WithTimeout(ctx, j.Timeout)
 	defer cancel()
 	j.Attempt++
 	switch {
 	case j.Stopping:
-		_ = c.supersede(ctx, j)
+		return c.supersede(ctx, j)
 	case j.Phase == Restoring:
-		_, _ = c.restore(ctx, j)
+		_, err := c.restore(ctx, j)
+		return err
 	case j.Role == Target:
-		c.reconcileTarget(ctx, j)
+		return c.reconcileTarget(ctx, j)
 	case j.CanCancel() || j.Phase == Canceling:
 		if j.Code == "" {
 			j.Code = "move_prepare_interrupted"
 		}
-		if err := c.rollback(ctx, j); err != nil && j.Phase == Archive && !j.Stopping {
-			c.drive(ctx, j)
-		}
+		return c.rollbackOrResume(ctx, j)
 	case j.Phase == Archive || j.Phase == Activate || j.Phase == Complete:
-		c.drive(ctx, j)
+		return c.drive(ctx, j)
 	case j.CleanupPending:
 		c.abortPeer(ctx, j)
-		_ = c.Store.SaveMove(ctx, j)
+		return c.Store.SaveMove(ctx, j)
 	}
+	return nil
 }
 
-func (c *Coordinator) reconcileTarget(ctx context.Context, j *Journal) {
+func (c *Coordinator) reconcileTarget(ctx context.Context, j *Journal) error {
 	if j.Phase == Arriving {
 		if c.Now().After(j.Deadline) {
-			_ = c.remove(ctx, j, Canceled)
+			return c.remove(ctx, j, Canceled)
 		}
-		return
+		return nil
 	}
 	if j.Phase != Prepared && j.Phase != Activate {
-		return
+		return nil
 	}
 	d, err := c.Cloud.ReadAgentMove(ctx, j.ref())
 	if err != nil {
-		return
+		return err
 	}
 	if d.State == remoteproto.AgentMoveReleased || d.Generation < d.OwnerGeneration {
-		_ = c.discardClaim(ctx, j, d.OwnerGeneration)
-	} else if decided(d) {
-		_ = c.activate(ctx, j, d)
+		return c.discardClaim(ctx, j, d.OwnerGeneration)
 	}
+	if decided(d) {
+		return c.activate(ctx, j, d)
+	}
+	return nil
 }
 
 // Recover compares the generation at boot and on reconnection. A prepared
@@ -188,10 +199,12 @@ func (c *Coordinator) Run(reconnected <-chan struct{}) {
 			case <-c.ctx.Done():
 				return
 			case <-reconnected:
-				_ = c.Recover(c.ctx)
 			case <-timer.C:
 				// Unlinked computers can only use the public decision endpoint.
-				_ = c.Recover(c.ctx)
+			}
+			// Retry transient failures on the next tick or reconnection.
+			if err := c.Recover(c.ctx); err != nil && c.ctx.Err() != nil {
+				return
 			}
 		}
 	})

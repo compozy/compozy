@@ -78,8 +78,8 @@ func (s *instanceMoveState) definition(
 		if err != nil {
 			return d, err
 		}
-		d.files = map[string][]byte{"AGENT.md": content}
-		if filepath.Base(entry.Def.SourcePath) == "AGENT.md" {
+		d.files = map[string][]byte{config.AgentDefinitionFileName: content}
+		if filepath.Base(entry.Def.SourcePath) == config.AgentDefinitionFileName {
 			err = d.readFiles(filepath.Dir(entry.Def.SourcePath), x.MaxPayloadBytes-int64(len(content)))
 		}
 		return d, err
@@ -107,7 +107,7 @@ func portableFile(name string) bool {
 		return false
 	}
 	switch name {
-	case "AGENT.md", "SOUL.md", "HEARTBEAT.md":
+	case config.AgentDefinitionFileName, "SOUL.md", "HEARTBEAT.md":
 		return true
 	}
 	if !strings.HasPrefix(name, "skills/") {
@@ -142,7 +142,7 @@ func (d *moveDefinition) readFiles(dir string, remaining int64) error {
 			}
 			return fs.SkipDir
 		}
-		if path == "AGENT.md" || !portableFile(path) {
+		if path == config.AgentDefinitionFileName || !portableFile(path) {
 			return nil
 		}
 		if !entry.Type().IsRegular() || len(d.files) >= instancemove.MaxDefinitionFiles {
@@ -223,12 +223,12 @@ func (d *moveDefinition) validate(files map[string][]byte) error {
 	if len(files) > instancemove.MaxDefinitionFiles {
 		return moveBlocked()
 	}
-	agent, err := config.ParseAgentDef(files["AGENT.md"])
+	agent, err := config.ParseAgentDef(files[config.AgentDefinitionFileName])
 	if err != nil || agent.Name != d.key.Agent {
 		return moveBlocked()
 	}
 	sanitized, err := portableAgent(&agent)
-	if err != nil || string(sanitized) != string(files["AGENT.md"]) {
+	if err != nil || string(sanitized) != string(files[config.AgentDefinitionFileName]) {
 		return moveBlocked()
 	}
 	for name, raw := range files {
@@ -260,7 +260,8 @@ func (d *moveDefinition) install(files map[string][]byte) error {
 	defer root.Close()
 	// Publish AGENT.md last. An interrupted copy can resume without replacing existing files.
 	keys := slices.Sorted(maps.Keys(files))
-	for _, name := range append(slices.DeleteFunc(keys, func(name string) bool { return name == "AGENT.md" }), "AGENT.md") {
+	keys = slices.DeleteFunc(keys, func(name string) bool { return name == config.AgentDefinitionFileName })
+	for _, name := range append(keys, config.AgentDefinitionFileName) {
 		path := filepath.Join(d.relative, name)
 		if err := root.MkdirAll(filepath.Dir(path), 0700); err != nil {
 			return err

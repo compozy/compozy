@@ -200,9 +200,13 @@ func (c *Coordinator) schedule(id string, fresh bool) {
 			return
 		}
 		if fresh && j.Phase == Freeze {
-			c.drive(ctx, j)
+			err = c.drive(ctx, j)
 		} else {
-			c.reconcile(ctx, j)
+			err = c.reconcile(ctx, j)
+		}
+		if err != nil {
+			// Recovery retries open moves from the last durable phase.
+			return
 		}
 	})
 }
@@ -261,37 +265,34 @@ func (c *Coordinator) Cancel(ctx context.Context, id string) (*Journal, error) {
 	return j, nil
 }
 
-func (c *Coordinator) drive(ctx context.Context, j *Journal) {
+func (c *Coordinator) drive(ctx context.Context, j *Journal) error {
 	for ctx.Err() == nil && j.Phase != Completed {
 		step, cancel := context.WithTimeout(ctx, j.Timeout)
 		err := c.advance(step, j)
 		cancel()
 		if err != nil {
-			c.afterFailure(ctx, j.MoveID, err)
-			return
+			return c.afterFailure(ctx, j.MoveID, err)
 		}
 	}
+	return ctx.Err()
 }
 
-func (c *Coordinator) afterFailure(ctx context.Context, id string, cause error) {
-	if ctx.Err() != nil {
-		return
+func (c *Coordinator) afterFailure(ctx context.Context, id string, cause error) error {
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	j, err := c.Store.ReadMove(ctx, id)
 	if err != nil {
-		return
+		return err
 	}
 	j.Code = Code(cause)
 	if j.CanCancel() {
-		if err := c.rollback(ctx, j); err != nil && j.Phase == Archive && !j.Stopping {
-			c.drive(ctx, j)
-		}
-		return
+		return c.rollbackOrResume(ctx, j)
 	}
 	if j.Phase == Activate {
 		j.Code = Unavailable
 	}
-	_ = c.Store.SaveMove(ctx, j)
+	return c.Store.SaveMove(ctx, j)
 }
 
 func (c *Coordinator) advance(ctx context.Context, j *Journal) error {

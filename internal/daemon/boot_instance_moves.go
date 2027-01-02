@@ -95,7 +95,7 @@ func (d *Daemon) instanceMovedHook(state *bootState) func(context.Context, *inst
 		_, err := lifecycle.DispatchAgentInstance(ctx, hooks.AgentInstancePayload{
 			Event: hooks.HookAgentInstanceMoved, Timestamp: d.now(),
 			ProfileID: t.Source.ProfileID, WorkspaceID: t.Source.WorkspaceID,
-			AgentName: t.AgentName, State: "archived",
+			AgentName: t.AgentName, State: nativeInstanceStateArchived,
 			InstanceID: t.InstanceID, ActionID: t.MoveID, Reason: t.Target.ComputerID,
 		})
 		if err != nil {
@@ -104,27 +104,33 @@ func (d *Daemon) instanceMovedHook(state *bootState) func(context.Context, *inst
 	}
 }
 
+const moveProjectNotFound = "move_project_not_found"
+
+func resolveInstanceMoveSource(ctx context.Context, state *bootState, t *instancemove.Transfer) error {
+	instance, err := state.agentInstances.Store.Get(ctx, t.InstanceID)
+	if err != nil || instance.ProfileID != t.Source.ProfileID || instance.WorkspaceID != t.Source.WorkspaceID ||
+		instance.OwnerGeneration != t.Generation || instance.ArchivedAt != nil || instance.MovedToComputerID != "" {
+		return &instancemove.Refusal{Code: instancemove.Lost}
+	}
+	if instance.PauseReason == "moving" || instance.PauseReason == "arriving" {
+		return &instancemove.Refusal{Code: instancemove.InProgress}
+	}
+	if err := checkMoveAccess(ctx, state.runtimeWorkers.computers, t.Target.ComputerID); err != nil {
+		return err
+	}
+	if t.Source.WorkspaceID == "" {
+		return nil
+	}
+	key, err := moveRepository(ctx, state, t.Source.WorkspaceID)
+	t.RepositoryKey = key
+	return err
+}
+
 func (d *Daemon) resolveInstanceMove(state *bootState) func(context.Context, *instancemove.Transfer) error {
 	resolve := d.sessionMoveTargetResolver(state)
 	return func(ctx context.Context, t *instancemove.Transfer) error {
 		if t.Source.ComputerID == state.runtimeWorkers.moveComputer().ID {
-			instance, err := state.agentInstances.Store.Get(ctx, t.InstanceID)
-			if err != nil || instance.ProfileID != t.Source.ProfileID || instance.WorkspaceID != t.Source.WorkspaceID ||
-				instance.OwnerGeneration != t.Generation || instance.ArchivedAt != nil || instance.MovedToComputerID != "" {
-				return &instancemove.Refusal{Code: instancemove.Lost}
-			}
-			if instance.PauseReason == "moving" || instance.PauseReason == "arriving" {
-				return &instancemove.Refusal{Code: instancemove.InProgress}
-			}
-			if err := checkMoveAccess(ctx, state.runtimeWorkers.computers, t.Target.ComputerID); err != nil {
-				return err
-			}
-			if t.Source.WorkspaceID == "" {
-				return nil
-			}
-			key, err := moveRepository(ctx, state, t.Source.WorkspaceID)
-			t.RepositoryKey = key
-			return err
+			return resolveInstanceMoveSource(ctx, state, t)
 		}
 		profile, err := resolveSessionMoveProfile(ctx, state.profiles, t.Target.ProfileID)
 		if err != nil {
@@ -134,7 +140,7 @@ func (d *Daemon) resolveInstanceMove(state *bootState) func(context.Context, *in
 		if t.Source.WorkspaceID == "" && t.Target.WorkspaceID == "" {
 			return nil
 		}
-		missing := &instancemove.Refusal{Code: "move_project_not_found"}
+		missing := &instancemove.Refusal{Code: moveProjectNotFound}
 		if t.Source.WorkspaceID == "" || t.RepositoryKey == "" || state.worktrees == nil ||
 			state.workspaceResolver == nil {
 			return missing
@@ -156,7 +162,7 @@ func (d *Daemon) resolveInstanceMove(state *bootState) func(context.Context, *in
 }
 
 func moveRepository(ctx context.Context, state *bootState, id string) (string, error) {
-	missing := &instancemove.Refusal{Code: "move_project_not_found"}
+	missing := &instancemove.Refusal{Code: moveProjectNotFound}
 	if state.workspaceResolver == nil || state.worktrees == nil {
 		return "", missing
 	}
