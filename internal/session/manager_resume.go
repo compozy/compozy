@@ -141,6 +141,10 @@ func (m *Manager) resumeAfterSettlement(ctx context.Context, target string, mode
 		if err := m.rejectDeadSessionAttachment(ctx, target, &meta); err != nil {
 			return nil, err
 		}
+		// An explicit resume can precede the boot scan or its retry.
+		if _, err := m.recoveredQuotaWaits(ctx, target); err != nil {
+			return nil, err
+		}
 	}
 	if mode == resumeQuotaWaitReopen {
 		if err := m.verifyQuotaWaitReopenAdmitted(ctx, target); err != nil {
