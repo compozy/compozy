@@ -3,7 +3,6 @@ package globaldb
 import (
 	"context"
 	"database/sql"
-	stdjson "encoding/json"
 	"encoding/json/v2"
 	"errors"
 
@@ -11,11 +10,8 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
-// json/v2 has no default form for the phase timeout of a journal.
-var moveJournalJSON = stdjson.FormatDurationAsNano(true)
-
 func (r *InstanceRepo) InsertMove(ctx context.Context, j *instancemove.Journal) error {
-	data, err := json.Marshal(j, moveJournalJSON)
+	data, err := json.Marshal(j)
 	if err != nil {
 		return err
 	}
@@ -45,7 +41,7 @@ func moveWriteResult(n int64, err error) error {
 }
 
 func (r *InstanceRepo) SaveMove(ctx context.Context, j *instancemove.Journal) error {
-	data, err := json.Marshal(j, moveJournalJSON)
+	data, err := json.Marshal(j)
 	if err != nil {
 		return err
 	}
@@ -84,7 +80,7 @@ func decodeInstanceMove(row sqlcgen.AgentInstanceMove, err error) (*instancemove
 		return nil, err
 	}
 	var j instancemove.Journal
-	if err := json.Unmarshal([]byte(row.ReceiptsJson), &j, moveJournalJSON); err != nil {
+	if err := json.Unmarshal([]byte(row.ReceiptsJson), &j); err != nil {
 		return nil, err
 	}
 	j.Token = row.DecisionToken
