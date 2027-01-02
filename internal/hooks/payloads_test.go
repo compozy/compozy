@@ -708,6 +708,20 @@ func TestInputMentionsFromDomain(t *testing.T) {
 }
 
 func TestSubagentHookPayloads(t *testing.T) {
+	t.Run("Should emit a null wait and both arrays at remote settlement", func(t *testing.T) {
+		t.Parallel()
+		for _, absent := range []SubagentAbsentPayload{
+			{Skills: []string{"review"}, SkillsTotal: 1, MCPServers: []string{}},
+			{Skills: []string{}, MCPServers: []string{"search"}, MCPServersTotal: 1},
+		} {
+			p := SubagentSettledPayload{Computer: &SubagentComputerPayload{ID: "target", Absent: &absent}}
+			raw, err := json.Marshal(p.cloneForAsync())
+			if err != nil || !strings.Contains(string(raw), `"waiting_for":null`) ||
+				!strings.Contains(string(raw), `"skills":[`) || !strings.Contains(string(raw), `"mcp_servers":[`) {
+				t.Fatalf("remote settlement: %s %v", raw, err)
+			}
+		}
+	})
 	t.Run("Should isolate remote failure details for asynchronous hooks", func(t *testing.T) {
 		t.Parallel()
 		settled := SubagentSettledPayload{Computer: &SubagentComputerPayload{

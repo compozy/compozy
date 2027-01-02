@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/compozy/compozy/internal/heartbeat/source"
+	"github.com/compozy/compozy/internal/hooks"
 )
 
 func TestHeartbeatSourceContractCompatibility(t *testing.T) {
@@ -34,4 +35,26 @@ func TestHeartbeatSourceContractCompatibility(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestSubagentComputerContract(t *testing.T) {
+	t.Parallel()
+	gen, err := newGenerator()
+	if err != nil {
+		t.Fatal(err)
+	}
+	gen.prepare()
+	fields, err := gen.structFields(reflect.TypeFor[hooks.SubagentComputerPayload]())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range fields {
+		if field.Name == "waiting_for" {
+			if field.Optional || field.Type != "string | null" {
+				t.Fatalf("remote wait: %+v", field)
+			}
+			return
+		}
+	}
+	t.Fatal("missing waiting_for")
 }

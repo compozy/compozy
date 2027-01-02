@@ -69,9 +69,9 @@ func SubagentLocationFor(row *store.SessionSubagent, locale uilocale.Locale) Sub
 	}
 	if len(f.Skills)+len(f.Servers) > 0 {
 		c.Absent = &hooks.SubagentAbsentPayload{
-			Skills:          f.Skills[:min(20, len(f.Skills))],
+			Skills:          append([]string{}, f.Skills[:min(20, len(f.Skills))]...),
 			SkillsTotal:     len(f.Skills),
-			MCPServers:      f.Servers[:min(20, len(f.Servers))],
+			MCPServers:      append([]string{}, f.Servers[:min(20, len(f.Servers))]...),
 			MCPServersTotal: len(f.Servers),
 		}
 	}
