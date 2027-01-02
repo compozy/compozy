@@ -27,6 +27,15 @@ func (s *Service) refusal(id string) string {
 		return "invalid_app"
 	}
 	name := parts[2]
+	// Prefixes such as "st" and "su" would also block unrelated apps.
+	switch name {
+	case "st", "xst", "xvt", "mlterm", "eterm", "zutty", "sh", "ash", "ksh", "csh", "tcsh":
+		return "terminal"
+	case "surf", "zen", "vimb", "nyxt", "dillo", "luakit", "lynx", "links", "links2", "elinks", "w3m":
+		return "browser"
+	case "su", "sudo", "sudoedit", "doas", "gksu", "gksudo", "kdesu", "kdesudo", "lxqt-sudo", "runuser", "runas":
+		return "system_settings"
+	}
 	for _, rule := range []struct{ reason, names string }{
 		{"compozy", "compozy"},
 		{"system_settings", "systemsettings control mmc regedit taskmgr msconfig secpol rundll32 " +

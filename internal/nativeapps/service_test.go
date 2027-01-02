@@ -472,13 +472,19 @@ func TestExecutableGrants(t *testing.T) {
 			if err := svc.validateGrant(t.Context(), actor, &app); err != nil || app.DisplayName != "Editor" {
 				t.Fatalf("installed app: %+v, error: %v", app, err)
 			}
-			for _, name := range []string{
-				"cmd", "pwsh", "chrome", "msedge", "keepassxc", "compozyos",
-				"systemsettings", "applicationframehost", "wscript", "xfce4-terminal", "flatpak",
-				"firefox", "gnome-control-center", "seahorse", "snap", "appimage", "python3",
+			for _, rule := range []struct{ reason, names string }{
+				{"terminal", "cmd pwsh xfce4-terminal st xst sh ksh"},
+				{"browser", "chrome msedge firefox surf zen links w3m"},
+				{"system_settings", "systemsettings gnome-control-center su sudo doas gksu kdesu runas"},
+				{"password_manager", "keepassxc seahorse"},
+				{"compozy", "compozyos"},
+				{"invalid_app", "applicationframehost wscript flatpak snap appimage python3"},
+				{"", "studio sublime_text surface zenity shotwell"},
 			} {
-				if svc.refusal(platform+":"+name+suffix) == "" {
-					t.Errorf("allowed %s", name)
+				for name := range strings.FieldsSeq(rule.names) {
+					if got := svc.refusal(platform + ":" + name + suffix); got != rule.reason {
+						t.Errorf("refusal for %s = %q, want %q", name, got, rule.reason)
+					}
 				}
 			}
 			for _, bad := range []string{

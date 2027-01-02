@@ -21,7 +21,7 @@
     "desktop_apps_update_open": "Open updates",
     "desktop_apps_unsupported": "Desktop apps are not available on this computer",
     "desktop_apps_unsupported_hint": "Agents can use desktop apps only on macOS, Windows (x64) and Linux with X11.",
-    "desktop_apps_unsupported_linux_hint": "Agents need a local X11 session with a desktop such as Xfce. Wayland and GNOME do not work.",
+    "desktop_apps_unsupported_linux_hint": "Agents need a local X11 session with a desktop such as Xfce. Wayland, GNOME, and Cinnamon do not work.",
     "desktop_apps_remote_session": "Agents cannot use apps in a remote session",
     "desktop_apps_remote_session_hint": "Someone uses this computer from another one, for example with Remote Desktop. End that session and sign in at the computer itself.",
     "desktop_apps_driver_stopped": "The control of desktop apps stopped",
