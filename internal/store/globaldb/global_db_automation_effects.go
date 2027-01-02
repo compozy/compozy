@@ -34,8 +34,8 @@ func (g *AutomationRepo) BeginAutomationEffect(ctx context.Context, session, tur
 			return err
 		}
 		key := sqlcgen.GetAutomationEffectParams{JobID: p.OwnerID, ChangeKey: p.ChangeKey, EffectDigest: digest}
-		// The run and attempt identify the last consumer of each ordinal. A retry claims
-		// the first unused receipt without changing its result, target or confirmation time.
+		// An uncertain equal write blocks reuse even when an earlier call has a receipt.
+		var unused *sqlcgen.AutomationChangeEffect
 		for n := 1; ; n++ {
 			prior, err := q.GetAutomationEffect(ctx, key)
 			if errors.Is(err, sql.ErrNoRows) {
@@ -47,21 +47,24 @@ func (g *AutomationRepo) BeginAutomationEffect(ctx context.Context, session, tur
 			if prior.State == string(operations.Sent) {
 				return operations.ErrUncertain
 			}
-			if prior.RunID != p.PendingRunID || prior.Attempt != p.Attempt {
-				claimed, err := q.ClaimAutomationReceipt(ctx, sqlcgen.ClaimAutomationReceiptParams{
-					JobID: p.OwnerID, ChangeKey: p.ChangeKey, EffectDigest: key.EffectDigest,
-					RunID: p.PendingRunID, Attempt: p.Attempt,
-				})
-				if err != nil {
-					return err
-				}
-				if claimed != 1 {
-					return operations.ErrTransition
-				}
-				cached = []byte(prior.ResultJson)
-				return nil
+			if unused == nil && (prior.RunID != p.PendingRunID || prior.Attempt != p.Attempt) {
+				unused = &prior
 			}
 			key.EffectDigest = digest + ":" + strconv.Itoa(n)
+		}
+		if unused != nil {
+			claimed, err := q.ClaimAutomationReceipt(ctx, sqlcgen.ClaimAutomationReceiptParams{
+				JobID: p.OwnerID, ChangeKey: p.ChangeKey, EffectDigest: unused.EffectDigest,
+				RunID: p.PendingRunID, Attempt: p.Attempt,
+			})
+			if err != nil {
+				return err
+			}
+			if claimed != 1 {
+				return operations.ErrTransition
+			}
+			cached = []byte(unused.ResultJson)
+			return nil
 		}
 		sent := sqlcgen.SendAutomationEffectParams{JobID: p.OwnerID, ChangeKey: p.ChangeKey, RunID: p.PendingRunID,
 			Attempt: p.Attempt, EffectDigest: key.EffectDigest, ToolID: tool, Target: target,

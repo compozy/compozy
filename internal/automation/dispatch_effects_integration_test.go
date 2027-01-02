@@ -98,9 +98,28 @@ func (s *effectRetrySessions) Prompt(ctx context.Context, id, message string) (<
 			s.t.Fatal(err)
 		}
 	}
-	confirm, _, err := s.db.BeginAutomationEffect(ctx, id, "", "unknown", "publish", "issue-2")
-	if attempt == 0 && (err != nil || confirm == nil) || attempt > 0 && !errors.Is(err, operations.ErrUncertain) {
-		s.t.Fatalf("uncertain write at attempt %d: %v", attempt+1, err)
-	}
+	s.checkUncertainPublish(ctx, id, attempt)
 	return s.recordingSessionCreator.Prompt(ctx, id, message)
+}
+
+func (s *effectRetrySessions) checkUncertainPublish(ctx context.Context, id string, attempt int) {
+	s.t.Helper()
+	// The retry asks only for the outstanding write. Its input matches the confirmed one.
+	confirm, receipt, err := s.db.BeginAutomationEffect(ctx, id, "", "unknown", "publish", "issue-2")
+	if attempt > 0 {
+		if !errors.Is(err, operations.ErrUncertain) || confirm != nil || receipt != nil {
+			s.t.Fatalf("uncertain publish at attempt %d: receipt=%q err=%v", attempt+1, receipt, err)
+		}
+		return
+	}
+	if err != nil || confirm == nil || receipt != nil {
+		s.t.Fatalf("first publish reservation: receipt=%q err=%v", receipt, err)
+	}
+	if err := confirm(ctx, []byte(`{"id":"published"}`)); err != nil {
+		s.t.Fatal(err)
+	}
+	confirm, receipt, err = s.db.BeginAutomationEffect(ctx, id, "", "unknown", "publish", "issue-2")
+	if err != nil || confirm == nil || receipt != nil {
+		s.t.Fatalf("second publish reservation: receipt=%q err=%v", receipt, err)
+	}
 }
