@@ -43,13 +43,16 @@ func TestRemotePushConfig(t *testing.T) {
 		want          RemotePushConfig
 		invalid       bool
 	}{
-		{name: "Should send full previews by default", want: RemotePushConfig{Enabled: true, Preview: PushPreviewFull}},
+		{name: "Should disable agent notices alone", overlay: `remote.push.notices=false`,
+			want: RemotePushConfig{Enabled: true, Preview: PushPreviewFull}},
+		{name: "Should send full previews by default",
+			want: RemotePushConfig{Notices: true, Enabled: true, Preview: PushPreviewFull}},
 		{name: "Should change one key and keep the other", overlay: `remote.push.preview="title"`,
-			want: RemotePushConfig{Enabled: true, Preview: PushPreviewTitle}},
+			want: RemotePushConfig{Notices: true, Enabled: true, Preview: PushPreviewTitle}},
 		{name: "Should turn push off and keep the preview", overlay: `remote.push.enabled=false`,
-			want: RemotePushConfig{Preview: PushPreviewFull}},
+			want: RemotePushConfig{Notices: true, Preview: PushPreviewFull}},
 		{name: "Should reject an unknown preview by path [UT-079]", overlay: `remote.push.preview="everything"`,
-			want: RemotePushConfig{Enabled: true, Preview: "everything"}, invalid: true},
+			want: RemotePushConfig{Notices: true, Enabled: true, Preview: "everything"}, invalid: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -64,7 +67,8 @@ func TestRemotePushConfig(t *testing.T) {
 			tt.want.ReminderDelays = []string{"15m", "4h"}
 			tt.want.QuietHours = "22:00-08:00"
 			if got := cfg.Remote.Push; got.Enabled != tt.want.Enabled || got.Preview != tt.want.Preview ||
-				got.QuietHours != tt.want.QuietHours || !slices.Equal(got.ReminderDelays, tt.want.ReminderDelays) {
+				got.Notices != tt.want.Notices || got.QuietHours != tt.want.QuietHours ||
+				!slices.Equal(got.ReminderDelays, tt.want.ReminderDelays) {
 				t.Fatalf("push config = %+v, want %+v", cfg.Remote.Push, tt.want)
 			}
 			err = cfg.Remote.Validate()

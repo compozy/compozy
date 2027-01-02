@@ -16,6 +16,7 @@ import { isSingular } from "@/lib/plural";
 
 import { daySectionWords, type CompanionToday, type DayNotices } from "../../../lib/day-card";
 import { reportClock } from "../../../lib/session-away";
+import { SeenNotice } from "../../seen-notice";
 import { DayCardSections, DayNewCount } from "../day-card-sections";
 
 function noticeCount({ used, limit }: DayNotices, locale: Locale): string {
@@ -76,7 +77,7 @@ function TodayFooter({ checkedAt, notices }: { checkedAt?: string; notices?: Day
 
 export function CompanionTodaySection({ today }: { today: CompanionToday }) {
   const locale = useLocale();
-  const { card, loading, failed, onRetry, notices } = today;
+  const { card, loading, failed, onRetry, notices, alert } = today;
   const label = m.session_background_month_today({}, { locale });
   const sections = card ? daySections(card, daySectionWords(locale)) : [];
   const error = failed ? new Error(m.session_background_day_load_error({}, { locale })) : null;
@@ -111,7 +112,9 @@ export function CompanionTodaySection({ today }: { today: CompanionToday }) {
           {m.session_background_day_empty({}, { locale })}
         </p>
         <DataSurface.Content>
-          <DayCardSections className="text-small-body" sections={sections} />
+          <SeenNotice notice={alert}>
+            <DayCardSections className="text-small-body" sections={sections} />
+          </SeenNotice>
         </DataSurface.Content>
       </DataSurface>
       {loading ? null : <TodayFooter checkedAt={card?.checked_at} notices={notices} />}

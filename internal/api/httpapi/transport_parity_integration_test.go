@@ -2138,7 +2138,10 @@ func TestAlwaysOnInstanceTransportParity(t *testing.T) {
 
 	t.Run("Should protect operator settings before a write", func(t *testing.T) {
 		p := autonomyParity{t, h}
+		seen := "/api/workspaces/" + h.WorkspaceID + "/sessions/" + active.ID + "/notices/seen"
+		const receipt = `{"notice_id":"report:fixture"}`
 		for _, tc := range []struct{ method, path, body string }{
+			{"POST", seen, receipt},
 			{"PATCH", "/api/settings/roles", `{"config":{"action_review":{"enabled":false}}}`},
 			{"GET", "/api/settings/always-on", ""},
 			{"PATCH", "/api/settings/always-on", `{"config":{"auto_accept_per_day":1}}`},
@@ -2152,6 +2155,7 @@ func TestAlwaysOnInstanceTransportParity(t *testing.T) {
 			p.both(tc.method, tc.path, tc.body, shell, 403, `"code":"person_only"`)
 			p.both(tc.method, tc.path, tc.body, agent, 403, `"code":"person_only"`)
 		}
+		p.both("POST", seen, receipt, nil, 204)
 		p.both("GET", root+"/always-ask", "", agent, 200, `"subjects":[]`)
 		p.both("GET", root+"/decisions", "", agent, 200, `"decisions":`)
 		p.both("PATCH", root, `{"auto_memory_enabled":true,"follow_ups_enabled":true}`, nil, 422, "exactly one")

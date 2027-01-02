@@ -107,3 +107,8 @@ type WorkspaceAttentionSummaryPayload struct {
 	NeedsYou    int    `json:"needs_you"`
 	Finished    int    `json:"finished"`
 }
+
+// SessionNoticeSeenRequest names one visible notice. Card IDs include the revision.
+type SessionNoticeSeenRequest struct {
+	NoticeID string `json:"notice_id"`
+}

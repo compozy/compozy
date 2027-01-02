@@ -193,6 +193,16 @@ If the relay stays unavailable for more than 10 minutes, the computer retries th
 Both alerts carry the same `crq_` request ID. Read the card with `GET /api/credentials/requests/{id}`.
 When the request closes, a silent `resolved` event clears the alert on linked phones, including phones with a revoked approval key.
 
+### Agent notices
+
+The relay uses `kind: notice` and a separate group for each session or day card.
+A phone must enable `prefs.notices`. Check `remote.push.notices`, the phone preference and the computer mute before diagnosis.
+The computer sends requests first. Only a deadline or an access failure bypasses quiet hours for a notice.
+After 23 hours, the computer checks receipts and summarizes missing notices per phone and session.
+A linked desktop or phone needs `sessions:operate` for `POST /api/workspaces/{workspace_id}/sessions/{session_id}/notices/seen`.
+The request accepts only `notice_id`. A report receipt affects only the revision in that report.
+Never submit a read receipt for the operator. A visible session alone does not indicate a read.
+
 ### Push status
 
 `compozy remote status --json`, `GET /api/remote`, and `compozy__remote_status` return a `push` object: `enabled`, `preview`, `recipients` (phones notified now), `unattested` (phones without a valid push key attestation; they get the generic text), `backlog` (events held for retry), `last_event_at`, and `last_error` (`null` or `{code, message, at}`; `cloud_unreachable` means the computer retries for up to 10 minutes).

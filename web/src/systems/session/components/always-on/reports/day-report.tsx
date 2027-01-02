@@ -10,15 +10,18 @@ import { use, type ReactNode } from "react";
 
 import { Disclosure, Skeleton } from "@compozy/ui";
 
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { ReportToolCalls, type AgentInstancePayload } from "@/systems/agent";
 import { unreadSources } from "@/systems/agent/companion-view";
 
 import { useDayReport } from "../../../hooks/use-day-report";
 import { reportClock } from "../../../lib/session-away";
 import { dayRunResult } from "../../../lib/session-day-reports";
+import { dayCardNotice, reportNotice } from "../../../lib/session-notice";
 import { reportPayload } from "../../../lib/session-report";
 import type { ReportAgent } from "../../../lib/session-report-identity";
 import { SessionReportJumpContext } from "../../../lib/session-report-jump";
+import { SeenNotice } from "../../seen-notice";
 import { DayCard, DayRunLine } from "./day-card";
 
 interface DayReportProps {
@@ -96,32 +99,39 @@ function ReportOfDay({
   children,
 }: DayReportProps & { day: ReportDay }) {
   const locale = useLocale();
+  const computerId = useCurrentComputerId();
   const jump = use(SessionReportJumpContext);
   const { card, loading, runs, position } = useDayReport(data, day, instance);
   const asks = data.kind === "proposal";
   if (position > 0) {
     const payload = reportPayload(data, locale);
     const first = runs[0]?.report_id;
-    return asks ? (
-      children
-    ) : (
-      <DayRunLine
-        onGoToCard={jump && first ? () => jump(first) : undefined}
-        result={dayRunResult(data, runs[position - 1], payload)}
-        source={unreadSources(payload.unsatisfiedReads, locale)}
-        time={reportClock(data.created_at)}
-      />
+    if (asks) return children;
+    const result = dayRunResult(data, runs[position - 1], payload);
+    // The line tells a failed check in full. For a change, only the card shows what is new.
+    const notice = result === "incomplete" ? reportNotice(instance, computerId, data) : undefined;
+    return (
+      <SeenNotice notice={notice}>
+        <DayRunLine
+          onGoToCard={jump && first ? () => jump(first) : undefined}
+          result={result}
+          source={unreadSources(payload.unsatisfiedReads, locale)}
+          time={reportClock(data.created_at)}
+        />
+      </SeenNotice>
     );
   }
   if (loading) return <Skeleton className="h-28 w-full rounded-lg" />;
   if (!card) return children;
   return (
     <>
-      <DayCard
-        agent={agent}
-        card={card}
-        history={<EarlierRuns instance={instance} runs={runs} />}
-      />
+      <SeenNotice notice={dayCardNotice(instance, computerId, card)}>
+        <DayCard
+          agent={agent}
+          card={card}
+          history={<EarlierRuns instance={instance} runs={runs} />}
+        />
+      </SeenNotice>
       {asks ? children : null}
     </>
   );

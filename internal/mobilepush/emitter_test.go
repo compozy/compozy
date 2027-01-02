@@ -1745,3 +1745,28 @@ func TestCredentialPush(t *testing.T) {
 		})
 	}
 }
+
+func TestNoticeAlertGroup(t *testing.T) { // UT-024
+	t.Run("Should keep a question audible after a notice in the same session", func(t *testing.T) {
+		t.Parallel()
+		now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+		f := newPushFixture()
+		requests := &scheduledRequests{}
+		f.reminders = requests
+		notices := new(noticeQueue)
+		notices.add("first", now)
+		emitter := notices.restart(f, now)
+		if err := emitter.DispatchReminders(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		requests.open(pushRequest, now)
+		if err := emitter.DispatchReminders(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		sent := f.relay.requests()
+		if len(sent) != 2 || sent[0].Kind != "notice" || sent[1].Kind != "needs_you" ||
+			sent[0].GroupKey == sent[1].GroupKey || sent[1].Silent {
+			t.Fatal(sent)
+		}
+	})
+}

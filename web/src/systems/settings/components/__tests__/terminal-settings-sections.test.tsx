@@ -416,12 +416,17 @@ describe("Always-on controls", () => {
     expect(screen.getByRole("textbox", { name: "First reminder" })).toBe(second);
     expect(second).toHaveValue("3h");
   });
-  it("Should translate the settings controls when the locale changes", () => {
+  it("Should translate the settings controls when the locale changes", async () => {
+    const user = userEvent.setup();
     const previous = getLocalePreference();
     try {
       render(<AlwaysOnHarness panel="notifications" />);
+      const notices = screen.getByRole("switch", { name: "Agent notices" });
+      expect(notices).toBeChecked();
+      await user.click(notices);
       expect(screen.getByRole("textbox", { name: "Quiet hours" })).toHaveValue("22:00-08:00");
       act(() => setLocalePreference("pt-BR"));
+      expect(screen.getByRole("switch", { name: "Avisos dos agentes" })).not.toBeChecked();
       expect(screen.getByRole("textbox", { name: "Horário de silêncio" })).toHaveValue(
         "22:00-08:00"
       );
@@ -553,8 +558,9 @@ describe("Always-on controls", () => {
       )
     ).toEqual(["delay-1", "quiet"]);
     expect(
-      alwaysOnPatch("notifications", { ...draft, delays: [], quiet: "" }, "en").config
-    ).toEqual({ reminder_delays: [], quiet_hours: "" });
+      alwaysOnPatch("notifications", { ...draft, delays: [], quiet: "", phoneNotices: false }, "en")
+        .config
+    ).toEqual({ reminder_delays: [], quiet_hours: "", notices: false });
     expect(
       Object.keys(
         alwaysOnPatch("agents", { ...draft, tokens: "-2", usd: "-1", expiry: "0s" }, "en").errors

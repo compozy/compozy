@@ -259,6 +259,16 @@ For a 1Password request, the computer sends the alert immediately, even when a w
 At each send, only eligible phones with an active approval key receive the alert.
 When the request closes, the computer sends a silent withdrawal to linked phones with an approval key, including revoked keys.
 
+### Agent notices
+
+The default profile sends agent notices when `remote.push.notices` is true. Each phone must also enable **Agent notices**.
+Older apps receive no agent notices. A muted computer sends no alerts to that phone.
+
+Questions and approvals go first. Only access failures and deadlines bypass quiet hours for agent notices.
+Open a notice to see its session. A new day card revision replaces the previous alert.
+The desktop cancels a pending alert only after you interact with the focused window while the notice is visible.
+After 23 hours, each phone receives a summary for each session with missing notices.
+
 ### Reminders for open requests
 
 The computer schedules up to two reminders for each approval, nonblocking question, or password request.
@@ -266,13 +276,14 @@ Both delays start when the request opens. Use positive values in increasing orde
 
 ```toml
 [remote.push]
+notices = true
 reminder_delays = ["15m", "4h"]
 quiet_hours = "22:00-08:00"
 ```
 
 The example shows the defaults. Set `reminder_delays = []` to keep only the first alert.
 Set `quiet_hours = ""` to permit reminders at any time. The computer uses local time.
-Quiet hours delay only the reminders.
+Quiet hours delay reminders and routine agent notices.
 
 The computer can group reminders due within five minutes of each other.
 An answer, snooze, expiration, or deletion cancels the remaining reminders for that request.

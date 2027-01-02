@@ -1,7 +1,7 @@
 // Suite: OS attention toast presenter
 // Invariant: a toast request becomes one 5.5 s toast under the request's id (a delivery's key for
 // a delivery); the layout-upgrade notice shows the request's copy and dismisses itself before
-// opening the bell.
+// opening the bell. A toast of a direct notice tells the computer that the person saw it.
 // Owning layer: OS components. The notifier hooks hand plain requests to this entry, so no hook
 // suite can see what the toast renders.
 // Boundary IN: AttentionToastRequest. Boundary OUT: Sonner's own rendering and timers.
@@ -13,7 +13,16 @@ import type { ReactElement } from "react";
 
 import { toast } from "@compozy/ui";
 
+import { operatorNotificationFixture } from "@/systems/session/mocks";
+import { personAtScreen } from "@/test/person-at-screen";
+
 import { presentAttentionToast } from "../attention-toast-presenter";
+
+const receipts = vi.hoisted(() => ({ send: vi.fn(async () => "sent") }));
+
+vi.mock("@/systems/session/adapters/session-notice-seen-api", () => ({
+  markSessionNoticeSeen: receipts.send,
+}));
 
 describe("presentAttentionToast", () => {
   afterEach(() => {
@@ -70,6 +79,38 @@ describe("presentAttentionToast", () => {
     });
 
     expect(options).toEqual({ id: "needs-you:sess-alpha", duration: 5_500 });
+  });
+
+  it("Should send the ID of a direct notice after input while its toast is visible", () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(operatorNotificationFixture.at) });
+    const person = personAtScreen();
+    try {
+      const { renderToast, options } = capture({
+        kind: "delivery",
+        delivery: {
+          kind: "agent",
+          key: `agent:${operatorNotificationFixture.notification_id}`,
+          notification: operatorNotificationFixture,
+          target: null,
+        },
+        onActivate: () => undefined,
+      });
+      render(renderToast(options?.id ?? "") as ReactElement);
+      const content = screen.getByTestId("os-attention-toast-agent");
+      person.input(document.body, new MouseEvent("pointerdown", { bubbles: true }));
+      expect(receipts.send).not.toHaveBeenCalled();
+      person.show(content);
+      person.input(document.body, new MouseEvent("pointerdown", { bubbles: true }));
+      expect(receipts.send).toHaveBeenCalledExactlyOnceWith({
+        noticeId: operatorNotificationFixture.notification_id,
+        sessionId: operatorNotificationFixture.session_id,
+        workspaceId: operatorNotificationFixture.workspace_id,
+        computerId: undefined,
+      });
+    } finally {
+      person.leave();
+      vi.useRealTimers();
+    }
   });
 
   it("Should show a layout upgrade's copy and dismiss it before opening the bell", async () => {

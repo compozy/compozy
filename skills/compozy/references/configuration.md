@@ -961,6 +961,7 @@ monthly_usd_limit = 0
 monthly_token_limit = 0
 
 [remote.push]
+notices = true
 reminder_delays = ["15m", "4h"]
 quiet_hours = "22:00-08:00"
 
@@ -1002,6 +1003,8 @@ in `roles.background.provider` or `roles.action_review.provider`. The triage pro
 - `notices_per_day` applies immediately to each agent. Use 0 to 50. The default is 6. Zero removes the limit.
 - `memory_tidy` controls model suggestions for similar notes. The setting applies immediately. Equal notes still join when it is off.
 - `routine_suggestions` enables suggestions from repeated work. The operator decides whether to create a job.
+- `remote.push.notices` is a live global boolean. It defaults to `true`. Only the default profile sends agent notices.
+  Each phone must enable `prefs.notices`. A missing value means `false`.
 - `reminder_delays` accepts up to two increasing positive durations from the original request.
   Use `[]` to keep only the first notice. Quiet hours defer reminders until the local end time.
   Use `quiet_hours = ""` to disable the interval.

@@ -225,3 +225,14 @@ func (m *Manager) settleSessionAttention(
 	}
 	return nil
 }
+
+// MarkNoticeSeen records an explicit receipt independently of session presence.
+func (m *Manager) MarkNoticeSeen(ctx context.Context, sessionID, noticeID string) error {
+	repo, ok := m.attentionStore.(interface {
+		MarkNoticeSeen(context.Context, string, string) error
+	})
+	if !ok {
+		return errors.New("session: the notice store is unavailable")
+	}
+	return repo.MarkNoticeSeen(ctx, sessionID, noticeID)
+}

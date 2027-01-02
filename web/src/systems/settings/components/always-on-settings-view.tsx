@@ -144,6 +144,17 @@ function ReminderSettings({ config, draft, errors, disabled, onChange }: Props) 
         ) : null
       }
     >
+      <SettingRow
+        label={m.settings_forms_ao_phone_notices({}, { locale })}
+        description={m.settings_forms_ao_phone_notices_help({}, { locale })}
+        control={
+          <Switch
+            checked={draft.phoneNotices}
+            disabled={disabled}
+            onCheckedChange={phoneNotices => onChange({ ...draft, phoneNotices })}
+          />
+        }
+      />
       {delays.map((delay, i) => {
         const label =
           i === 0

@@ -16,6 +16,7 @@ import (
 type Kind string
 
 const (
+	KindNotice   Kind = remoteproto.PushKindNotice
 	KindNeedsYou Kind = remoteproto.PushKindNeedsYou
 	KindFinished Kind = remoteproto.PushKindFinished
 	KindReminder Kind = remoteproto.PushKindReminder
@@ -35,25 +36,28 @@ const (
 
 // Event is one push transition. Title and Body hold the full preview; the emitter narrows them per preview mode.
 type Event struct {
-	ReminderMembers []store.ReminderMember
-	credential      bool
-	durable         bool
-	withdrawal      bool
-	Attempt         int
-	EventID         string
-	ExpiresAt       time.Time
-	Kind            Kind
-	ComputerID      remoteproto.ComputerID
-	ProfileID       string
-	SessionID       string
-	WorkspaceID     string
-	RequestID       string
-	TurnID          string
-	Seq             int64
-	GroupKey        string
-	Silent          bool
-	Title           string
-	Body            string
+	ReminderMembers  []store.ReminderMember
+	NoticeID         string
+	NoticeCount      int
+	noticeRecipients map[string]int
+	credential       bool
+	durable          bool
+	withdrawal       bool
+	Attempt          int
+	EventID          string
+	ExpiresAt        time.Time
+	Kind             Kind
+	ComputerID       remoteproto.ComputerID
+	ProfileID        string
+	SessionID        string
+	WorkspaceID      string
+	RequestID        string
+	TurnID           string
+	Seq              int64
+	GroupKey         string
+	Silent           bool
+	Title            string
+	Body             string
 }
 
 // alert reports an event that shows a visible notification.
@@ -63,6 +67,9 @@ func (e Event) alert() bool {
 
 // sourceID names the durable transition: the request, the reminder, or the settled turn.
 func (e Event) sourceID() string {
+	if e.Kind == KindNotice {
+		return e.NoticeID
+	}
 	if e.Kind == KindReminder {
 		return e.SessionID + "#" + strconv.FormatInt(e.Seq, 10)
 	}
@@ -82,7 +89,11 @@ func (e Event) stamp(computer remoteproto.ComputerID) Event {
 		e.EventID = EventID(computer, e.Kind, e.sourceID())
 	}
 	if e.GroupKey == "" {
-		e.GroupKey = GroupKey(computer, e.SessionID)
+		group := e.SessionID
+		if e.Kind == KindNotice {
+			group = "notice:" + group
+		}
+		e.GroupKey = GroupKey(computer, group)
 	}
 	return e
 }

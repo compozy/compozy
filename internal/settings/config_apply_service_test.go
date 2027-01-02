@@ -1996,12 +1996,14 @@ func TestReloadChangedPaths(t *testing.T) {
 		{
 			name: "Should classify phone notification and remote access changes as live",
 			change: func(_, desired *compozyconfig.Config) {
+				desired.Remote.Push.Notices = false
 				desired.Remote.Push.Preview = compozyconfig.PushPreviewNone
 				desired.Remote.Push.ReminderDelays = []string{"20m"}
 				desired.Remote.Push.QuietHours = "21:00-07:00"
 				desired.Remote.RequireDeviceApproval = !desired.Remote.RequireDeviceApproval
 			},
 			wantApplied: []string{
+				"remote.push.notices",
 				"remote.push.preview",
 				"remote.push.quiet_hours",
 				"remote.push.reminder_delays",

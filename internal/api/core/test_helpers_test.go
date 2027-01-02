@@ -197,6 +197,7 @@ func newHandlerFixtureWithRuntime(
 	engine.DELETE("/workspaces/:workspace_id/sessions/:session_id/parent", handlers.ClearSessionParent)
 	engine.POST("/workspaces/:workspace_id/sessions/:session_id/move-to-profile", handlers.MoveSessionToProfile)
 	engine.GET("/workspaces/:workspace_id/sessions/:session_id/commands", handlers.GetSessionCommands)
+	engine.POST("/workspaces/:workspace_id/sessions/:session_id/notices/seen", handlers.MarkSessionNoticeSeen)
 	engine.POST("/workspaces/:workspace_id/sessions/:session_id/presence", handlers.SessionPresence)
 	engine.POST("/workspaces/:workspace_id/sessions/:session_id/wait", handlers.SessionWait)
 	engine.POST("/workspaces/:workspace_id/sessions/:session_id/prompt/cancel", handlers.CancelSessionPrompt)
