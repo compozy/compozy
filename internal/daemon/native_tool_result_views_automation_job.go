@@ -44,9 +44,6 @@ func compactJob(p contract.JobPayload) compactJobRecord {
 	result := compactJobRecord{
 		Precheck:            p.Precheck,
 		Warning:             p.Warning,
-		ActionLinkedBy:      p.ActionLinkedBy,
-		AuthoredBy:          p.AuthoredBy,
-		AuthorLevel:         p.AuthorLevel,
 		TargetInstanceScope: p.TargetInstanceScope,
 		ExpiresAt:           p.ExpiresAt,
 		ActionID:            p.ActionID,
@@ -68,6 +65,11 @@ func compactJob(p contract.JobPayload) compactJobRecord {
 		Source:              p.Source,
 		NextRun:             p.NextRun,
 		LastRun:             p.LastRun,
+	}
+	if author := p.JobAuthorPayload; author != nil {
+		result.ActionLinkedBy = author.ActionLinkedBy
+		result.AuthoredBy = author.AuthoredBy
+		result.AuthorLevel = author.AuthorLevel
 	}
 	if p.LoopTarget != nil {
 		value := compactAutomationTarget(*p.LoopTarget)

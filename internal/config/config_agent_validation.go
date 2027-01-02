@@ -45,6 +45,9 @@ func (c AgentsConfig) Validate() error {
 	if err := c.AlwaysOn.validateCheckInTools(); err != nil {
 		return err
 	}
+	if err := c.AlwaysOn.Move.Validate(); err != nil {
+		return err
+	}
 	if err := c.AlwaysOn.validateMonthlyLimits(); err != nil {
 		return err
 	}

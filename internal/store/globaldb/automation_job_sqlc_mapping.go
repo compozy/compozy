@@ -48,11 +48,11 @@ func automationJobParams(job automation.Job) (sqlcgen.InsertAutomationJobParams,
 		FailureLimit:        int64(job.FailureLimit),
 		TargetInstanceScope: job.TargetInstanceScope,
 		ExpiresAt:           nullableAutomationTime(job.ExpiresAt),
-		AuthorInstanceID:    job.AuthorInstanceID,
+		AuthorInstanceID:    job.AuthorInstanceID(),
 		ActionID:            job.ActionID, ActionLinkedBy: job.ActionLinkedBy,
 		AuthoredBy:         job.AuthoredBy,
 		AuthorLevel:        job.AuthorLevel,
-		AuthorWordsJson:    job.AuthorWordsJSON,
+		AuthorWordsJson:    job.AuthorWordsJSON(),
 		DeliveryMode:       job.EffectiveDeliveryMode(),
 		RespectQuietWindow: boolInt64(job.RespectsQuietWindow()),
 		GrantCeiling:       job.GrantCeiling,
@@ -128,11 +128,9 @@ func automationJobFromGenerated(row *sqlcgen.AutomationJob) (automation.Job, err
 		return automation.Job{}, err
 	}
 	job := automation.Job{
-		AuthorInstanceID: row.AuthorInstanceID,
-		ActionID:         row.ActionID, ActionLinkedBy: row.ActionLinkedBy,
+		ActionID: row.ActionID, ActionLinkedBy: row.ActionLinkedBy,
 		AuthoredBy:          row.AuthoredBy,
 		AuthorLevel:         row.AuthorLevel,
-		AuthorWordsJSON:     row.AuthorWordsJson,
 		TargetInstanceScope: row.TargetInstanceScope,
 		ExpiresAt:           expiry,
 		FailureLimit:        int(row.FailureLimit),
@@ -148,6 +146,7 @@ func automationJobFromGenerated(row *sqlcgen.AutomationJob) (automation.Job, err
 		Source:              automation.JobSource(strings.TrimSpace(row.Source)),
 		TargetKind:          automation.TargetKind(strings.TrimSpace(row.TargetKind)),
 	}
+	job.SetAuthorEvidence(row.AuthorInstanceID, row.AuthorWordsJson)
 	if err := decodeAutomationJSON(row.PrecheckJson, &job.Precheck, "job.precheck"); err != nil {
 		return automation.Job{}, err
 	}

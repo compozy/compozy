@@ -1,6 +1,29 @@
 package config
 
-import "time"
+import (
+	"errors"
+	"time"
+)
+
+type AlwaysOnMoveConfig struct {
+	MaxPayloadBytes int64         `toml:"max_payload_bytes"`
+	PhaseTimeout    time.Duration `toml:"phase_timeout"`
+}
+
+func (c AlwaysOnMoveConfig) Validate() error {
+	if c.MaxPayloadBytes < 1<<20 || c.MaxPayloadBytes > 256<<20 {
+		return errors.New("agents.always_on.move.max_payload_bytes must be between 1048576 and 268435456")
+	}
+	if c.PhaseTimeout < time.Minute || c.PhaseTimeout > 15*time.Minute {
+		return errors.New("agents.always_on.move.phase_timeout must be between 1m and 15m")
+	}
+	return nil
+}
+
+type AlwaysOnMoveOverlay struct {
+	MaxPayloadBytes *int64         `toml:"max_payload_bytes"`
+	PhaseTimeout    *time.Duration `toml:"phase_timeout"`
+}
 
 type AlwaysOnSwarmConfig struct {
 	Enabled        bool `toml:"enabled"`
@@ -13,6 +36,7 @@ type AlwaysOnSwarmOverlay struct {
 }
 
 type AlwaysOnConfig struct {
+	Move                  AlwaysOnMoveConfig  `toml:"move"`
 	Swarm                 AlwaysOnSwarmConfig `toml:"swarm"`
 	MonthlyUSDLimit       float64             `toml:"monthly_usd_limit"`
 	MonthlyTokenLimit     int64               `toml:"monthly_token_limit"`
@@ -37,6 +61,7 @@ type AlwaysOnConfig struct {
 }
 
 type AlwaysOnOverlay struct {
+	Move                  AlwaysOnMoveOverlay  `toml:"move"`
 	Swarm                 AlwaysOnSwarmOverlay `toml:"swarm"`
 	MonthlyUSDLimit       *float64             `toml:"monthly_usd_limit"`
 	MonthlyTokenLimit     *int64               `toml:"monthly_token_limit"`
@@ -61,6 +86,8 @@ type AlwaysOnOverlay struct {
 }
 
 func (o AlwaysOnOverlay) Apply(dst *AlwaysOnConfig) {
+	applyOptional(o.Move.MaxPayloadBytes, &dst.Move.MaxPayloadBytes)
+	applyOptional(o.Move.PhaseTimeout, &dst.Move.PhaseTimeout)
 	if o.Swarm.Enabled != nil {
 		dst.Swarm.Enabled = *o.Swarm.Enabled
 	}
@@ -133,6 +160,7 @@ func (o AlwaysOnOverlay) applyCheckIn(dst *AlwaysOnConfig) {
 
 func DefaultAlwaysOnConfig() AlwaysOnConfig {
 	return AlwaysOnConfig{
+		Move:                  AlwaysOnMoveConfig{MaxPayloadBytes: 16 << 20, PhaseTimeout: 10 * time.Minute},
 		Swarm:                 AlwaysOnSwarmConfig{Enabled: true, MaxLiveMembers: 4},
 		DeliveryCheck:         true,
 		RoutineSuggestions:    true,

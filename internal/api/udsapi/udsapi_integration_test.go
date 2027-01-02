@@ -2804,7 +2804,8 @@ func TestUDSScheduledInstanceJob(t *testing.T) {
 			http.StatusOK,
 			&updated,
 		)
-		if updated.Job.DeliveryMode != "act" || updated.Job.AuthoredBy != "operator" || updated.Job.Warning != "" {
+		if updated.Job.DeliveryMode != "act" || updated.Job.JobAuthorPayload == nil ||
+			updated.Job.AuthoredBy != "operator" || updated.Job.Warning != "" {
 			t.Fatalf("Act: %+v", updated.Job)
 		}
 		request(

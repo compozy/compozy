@@ -456,6 +456,10 @@ routine_suggestions = true
 memory_tidy = true
 notices_per_day = 6
 
+[agents.always_on.move]
+max_payload_bytes = 16777216
+phase_timeout = "10m"
+
 [agents.always_on.swarm]
 enabled = true
 max_live_members = 4
@@ -3605,12 +3609,25 @@ Set `remote.push.enabled` in the global file. See the [lifecycle matrix](/docs/c
 compozy config get agents.always_on.hold_timeout
 compozy config set agents.always_on.repeat_limit 4
 compozy config set agents.always_on.swarm.max_live_members 4
+compozy config set agents.always_on.move.max_payload_bytes 33554432
+compozy config set agents.always_on.move.phase_timeout 5m
 ```
 
 Settings in `[agents.always_on.swarm]` apply immediately.
 `enabled` permits extension child sessions by default. `max_live_members` accepts 1 to 16 members per agent. The default is 4.
 In the web app, open **Settings → Automation** and use **Agent teams** and **Team size**.
 Use `swarm_enabled` and `swarm_max_live_members` in `/api/settings/always-on`.
+
+### Agent move limits
+
+In **Settings → Automation**, set the size and time limits for new moves. A move in progress keeps its original limits.
+
+| Key in `[agents.always_on.move]` | Default | Range |
+| --- | --- | --- |
+| `max_payload_bytes` | `16777216` (16 MiB) | 1048576 to 268435456 bytes (1 to 256 MiB) |
+| `phase_timeout` | `"10m"` | 1 to 15 minutes for each step |
+
+Use `move_max_payload_bytes` and `move_phase_timeout` in `/api/settings/always-on`. You can change either limit separately.
 
 ### Check-in limits
 

@@ -195,7 +195,8 @@ func safeFolder(name string) bool {
 		return false
 	}
 	switch strings.ToLower(name) {
-	case "sessions", "session", "credentials", "auth", "signins", "sign-in", "login", "logins", "history":
+	case "sessions", "session", "credentials", "auth", "sign-in", "login", "logins", "history",
+		"signins": //nolint:misspell // Literal directory name for sign-in data.
 		return false
 	}
 	return true

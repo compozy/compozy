@@ -31,11 +31,11 @@ func (m *Manager) ActOwnerWords(ctx context.Context, sessionID, turnID string) (
 }
 
 func actOwnerWords(job Job) ([]string, time.Time, error) {
-	if job.AuthoredBy != jobAuthorOperator && job.AuthoredBy != "agent" {
+	if job.AuthoredBy != jobAuthorOperator && job.AuthoredBy != jobAuthorAgent {
 		return nil, time.Time{}, nil
 	}
 	var words []string
-	if err := json.Unmarshal([]byte(job.AuthorWordsJSON), &words); err != nil {
+	if err := json.Unmarshal([]byte(job.AuthorWordsJSON()), &words); err != nil {
 		return nil, time.Time{}, err
 	}
 	return words, job.UpdatedAt, nil

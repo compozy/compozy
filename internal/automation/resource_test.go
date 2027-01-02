@@ -43,13 +43,14 @@ func TestAutomationResourceCodecsRejectInvalidSpecs(t *testing.T) {
 		t.Parallel()
 		job := validJob
 		job.TargetKind, job.DeliveryMode = TargetKindAgentInstance, DeliveryModeAct
-		job.AuthoredBy, job.AuthorLevel, job.AuthorWordsJSON = "agent", "auto", `["private instruction"]`
+		job.AuthoredBy, job.AuthorLevel = "agent", "auto"
+		job.SetAuthorEvidence("", `["private instruction"]`)
 		raw, err := jobCodec.Encode(job)
 		if err != nil {
 			t.Fatal(err)
 		}
 		got, err := jobCodec.DecodeAndValidate(t.Context(), workspaceScope, raw)
-		if err != nil || got.AuthorWordsJSON != job.AuthorWordsJSON || got.AuthorLevel != job.AuthorLevel {
+		if err != nil || got.AuthorWordsJSON() != job.AuthorWordsJSON() || got.AuthorLevel != job.AuthorLevel {
 			t.Fatalf("resource: %+v %v", got, err)
 		}
 		if err := ValidatePublicResource(JobResourceKind, raw); !errors.Is(err, resources.ErrValidation) {
