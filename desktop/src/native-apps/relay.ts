@@ -52,18 +52,21 @@ export class DesktopInput {
     if (!old) return;
     // Revoke input immediately. Let the read-only macOS probe finish before closing its socket.
     const generation = this.generation;
-    const close = pending
-      ? pending
-          .then(status => {
-            if (this.generation === generation && status.state === "permission_missing") {
-              this.missing = status;
-            }
-          })
-          .finally(() => old.close())
-      : old.close();
+    const close = pending ? this.closeAfterProbe(old, pending, generation) : old.close();
     this.closing = close.catch(() => {
       this.closeFailed = true;
     });
+  }
+
+  private async closeAfterProbe(old: DesktopDriver, probe: Promise<State>, generation: number) {
+    try {
+      const status = await probe;
+      if (this.generation === generation && status.state === "permission_missing") {
+        this.missing = status;
+      }
+    } finally {
+      await old.close();
+    }
   }
 
   private start() {
