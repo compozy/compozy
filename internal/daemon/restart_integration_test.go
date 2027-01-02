@@ -445,7 +445,7 @@ func bootAfterForcedStop(t *testing.T, root, driver, source string) (*Daemon, []
 			t.Fatal(err)
 		}
 	}
-	return bootRestartLabDaemon(t, root, driver, nil), original
+	return bootRestartLabDaemon(t, root, driver), original
 }
 
 func startForcedStopTerminals(t *testing.T, d *Daemon, workspace, cwd string) {
@@ -561,15 +561,16 @@ func (g *restartClaimGate) EnqueueAdmittedSessionInput(
 }
 
 func TestDaemonRestartClaimRecovery(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("the isolated daemon requires Unix signals")
 	}
 	driver := acpmock.RequireDriver(t)
 	t.Run("Should record readiness with a drain lease acquired during boot (IT-005)", func(t *testing.T) {
+		t.Parallel()
 		root := t.TempDir()
 		restartLabFixture(t, root)
-		t.Setenv("COMPOZY_RESTART_PHASE", "drain")
-		d := bootRestartLabDaemon(t, root, driver, nil)
+		d := bootRestartLabWithPolicy(t, root, driver, "drain", nil, true, "")
 		ctx := t.Context()
 		db := d.registry.(*globaldb.GlobalDB)
 		testutil.Eventually(t, "restart ready during drain", 5*time.Second, func() bool {
@@ -599,6 +600,7 @@ func TestDaemonRestartClaimRecovery(t *testing.T) {
 		}
 	})
 	t.Run("Should continue after the working directory returns (IT-003)", func(t *testing.T) {
+		t.Parallel()
 		root := t.TempDir()
 		restartLabFixture(t, root)
 		cwd := filepath.Join(root, "project", "target")
@@ -617,6 +619,7 @@ func TestDaemonRestartClaimRecovery(t *testing.T) {
 		}
 	})
 	t.Run("Should run only the human message when it replaces the committed claim (IT-004)", func(t *testing.T) {
+		t.Parallel()
 		root := t.TempDir()
 		restartLabFixture(t, root)
 		first, _ := startRestartLabDaemon(t, root, driver, "stop", "first")
@@ -628,6 +631,7 @@ func TestDaemonRestartClaimRecovery(t *testing.T) {
 		}
 	})
 	t.Run("Should run the committed queue entry exactly once after SIGKILL (IT-004)", func(t *testing.T) {
+		t.Parallel()
 		root := t.TempDir()
 		restartLabFixture(t, root)
 		first, _ := startRestartLabDaemon(t, root, driver, "restart", "first")
@@ -644,6 +648,7 @@ func TestDaemonRestartClaimRecovery(t *testing.T) {
 		}
 	})
 	t.Run("Should continue one upgraded turn during a concurrent status read (IT-005)", func(t *testing.T) {
+		t.Parallel()
 		root := t.TempDir()
 		restartLabFixture(t, root)
 		first, original := startRestartLabDaemon(t, root, driver, "restart", "first")
@@ -692,6 +697,7 @@ func TestDaemonRestartClaimRecovery(t *testing.T) {
 		}
 	})
 	t.Run("Should check the wait and the new message before the upgrade batch (IT-005)", func(t *testing.T) {
+		t.Parallel()
 		root := t.TempDir()
 		restartLabFixture(t, root)
 		first, _ := startRestartLabDaemon(t, root, driver, "stop", "first")
@@ -705,6 +711,7 @@ func TestDaemonRestartClaimRecovery(t *testing.T) {
 		}
 	})
 	t.Run("Should continue one session once after two boots following an operator stop (IT-006)", func(t *testing.T) {
+		t.Parallel()
 		root := t.TempDir()
 		restartLabFixture(t, root)
 		first, _ := startRestartLabDaemon(t, root, driver, cancelBeforeStop, "first")
@@ -740,7 +747,7 @@ func TestDaemonRestartReapsOrphanedACPProcesses(t *testing.T) {
 			root := t.TempDir()
 			driver := acpmock.RequireDriver(t)
 			restartLabFixture(t, root)
-			first := bootRestartLabDaemon(t, root, driver, nil)
+			first := bootRestartLabDaemon(t, root, driver)
 			opts := session.CreateOpts{AgentName: "restart-lab", Scope: tc.scope, Type: session.SessionTypeUser}
 			if tc.scope == workspacepkg.ScopeWorkspace {
 				opts.Workspace = resolveDaemonWorkspace(t, first.workspaceResolver, filepath.Join(root, "project")).ID
@@ -786,7 +793,7 @@ func TestDaemonRestartReapsOrphanedACPProcesses(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			next := bootRestartLabDaemon(t, root, driver, nil)
+			next := bootRestartLabDaemon(t, root, driver)
 			settled, err := store.ReadSessionMeta(active.MetaPath())
 			if err != nil {
 				t.Fatal(err)
@@ -1065,14 +1072,14 @@ func stopRestartLabDaemon(t *testing.T, process *restartLabProcess) {
 	}
 }
 
-func bootRestartLabDaemon(t *testing.T, root, driver string, gate *restartLabTerminalGate) *Daemon {
+func bootRestartLabDaemon(t *testing.T, root, driver string) *Daemon {
 	t.Helper()
-	return bootRestartLabWithPolicy(t, root, driver, gate, true, "")
+	return bootRestartLabWithPolicy(t, root, driver, "", nil, true, "")
 }
 
 func bootRestartLabWithPolicy(
 	t *testing.T,
-	root, driver string,
+	root, driver, phase string,
 	gate *restartLabTerminalGate,
 	autoContinue bool,
 	executable string,
@@ -1132,7 +1139,7 @@ func bootRestartLabWithPolicy(
 			return factory(ctx, deps)
 		}
 	}
-	if os.Getenv("COMPOZY_RESTART_PHASE") == "drain" {
+	if phase == "drain" {
 		factory := d.udsFactory
 		d.udsFactory = func(ctx context.Context, deps RuntimeDeps) (Server, error) {
 			if err := d.Drain(ctx); err != nil {
@@ -1142,10 +1149,7 @@ func bootRestartLabWithPolicy(
 		}
 	}
 	var releaseUpgrade chan struct{}
-	if phase := os.Getenv(
-		"COMPOZY_RESTART_PHASE",
-	); phase == "claim" || phase == "replace" || phase == "upgrade" ||
-		phase == "upgrade-auto" {
+	if phase == "claim" || phase == "replace" || phase == "upgrade" || phase == "upgrade-auto" {
 		if phase == "upgrade" {
 			releaseUpgrade = make(chan struct{})
 			defer close(releaseUpgrade)
@@ -1241,7 +1245,8 @@ func TestRestartSessionDaemonProcess(t *testing.T) {
 	if (mode == restartAfterDrainTimeout || mode == stopAfterDrainTimeout) && phase == "first" {
 		gate = &restartLabTerminalGate{entered: make(chan struct{})}
 	}
-	d := bootRestartLabDaemon(t, root, os.Getenv("COMPOZY_TEST_ACPMOCK_DRIVER_BIN"), gate)
+	driver := os.Getenv("COMPOZY_TEST_ACPMOCK_DRIVER_BIN")
+	d := bootRestartLabWithPolicy(t, root, driver, phase, gate, true, "")
 	var err error
 	if phase == "first" {
 		workspace := resolveDaemonWorkspace(t, d.workspaceResolver, filepath.Join(root, "project"))
@@ -3973,7 +3978,7 @@ func TestDaemonRestartNote(t *testing.T) {
 	}
 	driver := acpmock.RequireDriver(t)
 	if root := os.Getenv("COMPOZY_TEST_NOTE_CRASH_ROOT"); root != "" {
-		d := bootRestartLabDaemon(t, root, driver, nil)
+		d := bootRestartLabDaemon(t, root, driver)
 		active := createRestartNoteOwner(t, d, root)
 		if err := d.sessions.(*session.Manager).RecordCanceledPermission(
 			t.Context(),
@@ -3989,7 +3994,7 @@ func TestDaemonRestartNote(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
 		restartLabFixture(t, root)
-		first := bootRestartLabDaemon(t, root, driver, nil)
+		first := bootRestartLabDaemon(t, root, driver)
 		active := createRestartNoteOwner(t, first, root)
 		ctx := t.Context()
 		// ACP opens the terminal with the actual run identity. The owner is idle at shutdown.
@@ -4007,7 +4012,7 @@ func TestDaemonRestartNote(t *testing.T) {
 		if err := first.Shutdown(ctx); err != nil {
 			t.Fatal(err)
 		}
-		next := bootRestartLabDaemon(t, root, driver, nil)
+		next := bootRestartLabDaemon(t, root, driver)
 		info, err := next.sessions.Status(ctx, active.ID)
 		if err != nil || info.State != session.StateStopped || session.BadgeForInfo(info) != session.BadgeIdle {
 			t.Fatalf("idle session after boot = %+v, %v", info, err)
@@ -4063,7 +4068,7 @@ func TestDaemonRestartNote(t *testing.T) {
 				cmd.ProcessState.ExitCode() != -1 {
 				t.Fatalf("daemon crash = %v, %s", err, log.String())
 			}
-			d := bootRestartLabWithPolicy(t, root, driver, nil, false, "")
+			d := bootRestartLabWithPolicy(t, root, driver, "", nil, false, "")
 			var got string
 			if err := d.registry.(*globaldb.GlobalDB).DB().QueryRowContext(t.Context(),
 				"SELECT state FROM session_restart_notes WHERE session_id = 'sess-restart-note' AND items_json LIKE '%permission-1%'").
@@ -4556,7 +4561,7 @@ func runRestartCrashChild(t *testing.T, root string, port int, stage string) *gl
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
 	child := exec.CommandContext(ctx, binary, restartCommandTest)
 	child.Env = append(
@@ -5243,8 +5248,8 @@ func TestDaemonRestartQuestions(t *testing.T) {
 			} else {
 				stopRestartLabDaemon(t, first)
 			}
-			next := bootRestartLabDaemon(t, root, driver, nil)
-			ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+			next := bootRestartLabDaemon(t, root, driver)
+			ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 			defer cancel()
 			db := next.registry.(*globaldb.GlobalDB)
 			info, err := next.sessions.Status(ctx, id)
@@ -5319,7 +5324,7 @@ func TestDaemonRestartQuestions(t *testing.T) {
 			ctx := t.Context()
 			root := t.TempDir()
 			restartLabFixture(t, root)
-			first := bootRestartLabDaemon(t, root, driver, nil)
+			first := bootRestartLabDaemon(t, root, driver)
 			active := createRestartNoteOwner(t, first, root)
 			startRestartQuestionPrompt(t, first, active.ID)
 			question := openRestartLabQuestion(t, first, active.ID, 12*time.Second)
@@ -5340,7 +5345,7 @@ func TestDaemonRestartQuestions(t *testing.T) {
 			if err := first.Shutdown(ctx); err != nil {
 				t.Fatal(err)
 			}
-			second := bootRestartLabDaemon(t, root, driver, nil)
+			second := bootRestartLabDaemon(t, root, driver)
 			db := second.registry.(*globaldb.GlobalDB)
 			rows, err := db.ListPendingInteractions(ctx, active.ID, nil)
 			if err != nil || len(rows) != 1 || rows[0].InteractionID != question.InteractionID ||
@@ -5358,7 +5363,7 @@ func TestDaemonRestartQuestions(t *testing.T) {
 			if err := second.Shutdown(ctx); err != nil {
 				t.Fatal(err)
 			}
-			third := bootRestartLabDaemon(t, root, driver, nil)
+			third := bootRestartLabDaemon(t, root, driver)
 			testutil.Eventually(t, "the original question to expire", 18*time.Second, func() bool {
 				info, err := third.sessions.Status(ctx, active.ID)
 				return err == nil && info.Restart != nil && info.Restart.Reason == store.RestartQuestionExpired &&
@@ -5403,7 +5408,7 @@ func testRestartNativeQuestion(t *testing.T, driver string) {
 		t.Fatal(err)
 	}
 	executable := e2etest.BuildCompozyBinary(t)
-	first := bootRestartLabWithPolicy(t, root, driver, nil, true, executable)
+	first := bootRestartLabWithPolicy(t, root, driver, "", nil, true, executable)
 	active := createRestartNoteOwner(t, first, root)
 	stream, err := first.sessions.Prompt(ctx, active.ID, "ask for currency")
 	if err != nil {
@@ -5444,7 +5449,7 @@ func testRestartNativeQuestion(t *testing.T, driver string) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the provider stream did not close")
 	}
-	next := bootRestartLabWithPolicy(t, root, driver, nil, true, executable)
+	next := bootRestartLabWithPolicy(t, root, driver, "", nil, true, executable)
 	answer, err := next.clarify.Answer(ctx, toolspkg.Scope{
 		Operator: true, SessionID: active.ID, WorkspaceID: active.WorkspaceID, ProfileID: active.ProfileID,
 	}, question.ProviderRequestID, toolspkg.ClarifyAnswerRequest{Text: "BRL"})
