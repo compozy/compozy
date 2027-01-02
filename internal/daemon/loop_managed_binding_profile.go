@@ -72,6 +72,7 @@ func (b *loopActionSessionBinder) resolvePinnedCreationProfile(
 	if !recreate {
 		opts.DeniedToolsOverride = append([]string(nil), profile.DeniedTools...)
 	}
+	pinnedOptions := opts.ACPOptions
 	pinnedCWD := opts.CWD
 	pinnedWorktree := opts.Worktree
 	opts.CWD = ""
@@ -95,7 +96,9 @@ func (b *loopActionSessionBinder) resolvePinnedCreationProfile(
 			return store.SessionCreationProfile{}, session.CreateOpts{}, nil,
 				bindingMismatch("origin session policy is unavailable")
 		}
-		if err := manager.ApplyOriginLimits(ctx, origin, &opts, &resolution.workspace, &resolution.agent); err != nil {
+		if err := manager.ApplyOriginLimits(
+			ctx, origin, &opts, &resolution.workspace, &resolution.agent, pinnedOptions,
+		); err != nil {
 			return store.SessionCreationProfile{}, session.CreateOpts{}, nil, err
 		}
 	}

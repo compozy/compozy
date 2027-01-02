@@ -46,6 +46,7 @@ func (m *Manager) ApplyOriginLimits(
 	opts *CreateOpts,
 	workspace *workspacepkg.ResolvedWorkspace,
 	agent *compozyconfig.ResolvedAgent,
+	pinnedOptions []acp.SessionConfigOptionSelection,
 ) error {
 	meta, err := m.readSessionMetaReadOnly(ctx, id)
 	if err != nil {
@@ -60,6 +61,11 @@ func (m *Manager) ApplyOriginLimits(
 	if err := m.applyStartLimits(ctx, &spec, agent); err != nil {
 		return err
 	}
+	// The loop merged provider defaults before the ceiling could lower the permission level.
+	// Keep the pinned selections and filter inherited options as at session creation.
+	spec.acpOptions = opts.ACPOptions
+	spec.excludeInheritedUnrestrictedOptions(opts.Provider, spec.permissions, nil, pinnedOptions, true)
+	opts.ACPOptions = spec.acpOptions
 	opts.Permissions = spec.permissions
 	return nil
 }
