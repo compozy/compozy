@@ -40,6 +40,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/api/testutil"
+	"github.com/compozy/compozy/internal/automation"
 	"github.com/compozy/compozy/internal/backgroundmodel"
 	commandpkg "github.com/compozy/compozy/internal/command"
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -47,6 +48,7 @@ import (
 	"github.com/compozy/compozy/internal/firsttask"
 	"github.com/compozy/compozy/internal/followups"
 	"github.com/compozy/compozy/internal/heartbeat"
+	"github.com/compozy/compozy/internal/nativeapps"
 	"github.com/compozy/compozy/internal/observe"
 	"github.com/compozy/compozy/internal/operations"
 	profilepkg "github.com/compozy/compozy/internal/profile"
@@ -11012,8 +11014,74 @@ func (s doctorOperationStore) List(
 	return rows, nil
 }
 
+type doctorDesktopDriver struct{}
+
+func (doctorDesktopDriver) Stop() {}
+func (doctorDesktopDriver) Exchange(context.Context, nativeapps.Command) (nativeapps.Result, error) {
+	return nativeapps.Result{Status: &nativeapps.Status{
+		State: "permission_missing",
+		Permissions: []nativeapps.Permission{
+			{Name: "accessibility", Granted: true},
+			{Name: "screen_recording"},
+			{Name: "private-app"},
+		},
+		Apps: []nativeapps.App{{DisplayName: "private-app"}},
+	}}, nil
+}
+
 func TestDoctorAlwaysOn(t *testing.T) {
 	t.Parallel()
+	t.Run("Should report live permissions and retain a failure while the scheduler is paused", func(t *testing.T) {
+		t.Parallel()
+		failures := 2
+		fixture := newHandlerFixtureWithAutomation(t, &testutil.StubSessionManager{}, okStatusObserver(),
+			testutil.StubAutomationManager{StatusFn: func(context.Context) (automation.ManagerStatus, error) {
+				return automation.ManagerStatus{FailingPrechecks: failures}, nil
+			}}, testutil.StubWorkspaceService{})
+		desktop := nativeapps.New(nil, "darwin", func() nativeapps.Config {
+			return nativeapps.Config{Enabled: true, ActionTimeout: time.Second}
+		}, nil)
+		fixture.Handlers.NativeApps = desktop
+		t.Cleanup(desktop.Attach(doctorDesktopDriver{}))
+		report := func(selector string) []contract.DiagnosticItem {
+			t.Helper()
+			req := httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodGet,
+				"/doctor?quiet=true&only="+selector,
+				http.NoBody,
+			)
+			res := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(res, req)
+			if res.Code != http.StatusOK || strings.Contains(res.Body.String(), "private-app") {
+				t.Fatal(res.Body.String())
+			}
+			var payload contract.DoctorPayload
+			decodeJSON(t, res.Body.Bytes(), &payload)
+			return payload.Items
+		}
+		items := report("runtime.native_apps")
+		if len(items) != 1 || items[0].Code != contract.CodeNativeAppPermission ||
+			items[0].Severity != contract.SeverityWarn || items[0].Evidence["state"] != "permission_missing" ||
+			items[0].Evidence["accessibility"] != true || items[0].Evidence["screen_recording"] != false ||
+			items[0].SuggestedCommand != "compozy native-apps status" {
+			t.Fatalf("desktop permissions = %+v", items)
+		}
+		hasFailure := func(item contract.DiagnosticItem) bool {
+			return item.Code == contract.CodeAutomationPrecheckFailed
+		}
+		items = report(contract.CategoryTask)
+		i := slices.IndexFunc(items, hasFailure)
+		if i < 0 || items[i].Severity != contract.SeverityWarn ||
+			items[i].Evidence["failing_prechecks"] != float64(2) ||
+			items[i].SuggestedCommand != "compozy automation runs" {
+			t.Fatalf("precheck failure = %+v", items)
+		}
+		failures = 0
+		if items = report(contract.CategoryTask); slices.ContainsFunc(items, hasFailure) {
+			t.Fatalf("after recovery = %+v", items)
+		}
+	})
 	t.Run("Should report pending shared limits only to the operator until recovery", func(t *testing.T) {
 		t.Parallel()
 		fixture := newHandlerFixture(

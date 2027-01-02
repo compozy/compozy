@@ -1,4 +1,6 @@
 {
+    "daemon_errors_automation_precheck_failed": "Uma verificação prévia de automação falhou. Verifique a fonte no histórico de automações.",
+    "daemon_errors_native_app_permission": "Verifique as permissões do app para desktop.",
     "daemon_errors_import_changed": "A origem mudou. Revise o novo plano de importação.",
     "daemon_errors_agent_import_conflict": "Este nome já está em uso. Escolha outro nome para o agente.",
     "daemon_errors_native_apps_unavailable": "Os apps do computador estão indisponíveis. Consulte o estado dos apps.",

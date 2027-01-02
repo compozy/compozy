@@ -210,6 +210,8 @@ type DiagnosticCodeSpec struct {
 }
 
 var diagnosticCodeSpecs = []DiagnosticCodeSpec{
+	{Code: CodeAutomationPrecheckFailed, Category: CategoryTask},
+	{Code: CodeNativeAppPermission, Category: CategoryDaemon},
 	{Code: CodeAgentNameReserved, Category: CategoryConfig},
 	{Code: CodeBinaryVersionMismatch, Category: CategoryHome},
 	{Code: CodeBulkTooLarge, Category: CategoryTask},
