@@ -4,11 +4,11 @@ import type { Duplex } from "node:stream";
 
 import { openNativeAppTransport } from "../browser/uds-transport";
 import { watchInput } from "./detector";
-import { MacDriver } from "./mac-driver";
+import { DesktopDriver } from "./desktop-driver";
 import type { Command, Result } from "./protocol";
 
 type Request = Command & { quiet_ms: number };
-type State = Awaited<ReturnType<MacDriver["status"]>>;
+type State = Awaited<ReturnType<DesktopDriver["status"]>>;
 type Reply = Result | { status: State };
 
 class DesktopInput {
@@ -17,7 +17,7 @@ class DesktopInput {
   private ready = false;
   private failed = false;
   private observer: (() => void) | undefined;
-  private driver: MacDriver | undefined;
+  private driver: DesktopDriver | undefined;
   private closing = Promise.resolve();
   private directory = join(process.resourcesPath, "native-apps");
   private running = false;
@@ -61,7 +61,7 @@ class DesktopInput {
         this.physical();
       },
     });
-    this.driver = new MacDriver(this.directory);
+    this.driver = new DesktopDriver(this.directory);
     return this.driver;
   }
 
@@ -98,8 +98,16 @@ class DesktopInput {
       if (generation !== this.generation || (input && (!this.ready || busy())))
         throw new Error("operator_active");
     };
+    const state = this.cached?.state;
+    if (state && state !== "ready" && state !== "operator_active") {
+      this.cached = undefined;
+      return { error: { code: state } };
+    }
     if (!this.ready) {
-      if (this.failed) return { error: { code: "permission_missing" } };
+      if (this.failed)
+        return {
+          error: { code: process.platform === "darwin" ? "permission_missing" : "driver_stopped" },
+        };
       return { error: { code: "operator_active" } };
     }
     check();
@@ -184,7 +192,12 @@ const products = new Map<Duplex, number>();
 let owner: AbortController | undefined;
 
 export function attachDesktopApps(product: number, browser: Duplex) {
-  if (process.platform !== "darwin" || !process.resourcesPath || browser.destroyed) return;
+  if (
+    !["darwin", "win32"].includes(process.platform) ||
+    !process.resourcesPath ||
+    browser.destroyed
+  )
+    return;
   products.set(browser, product);
   browser.once("close", () => {
     products.delete(browser);

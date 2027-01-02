@@ -1,10 +1,10 @@
 import {
   capabilityManifest,
-  MacService,
+  BoundedService,
   type Call,
   type Fields,
   type InputTool,
-} from "./mac-service";
+} from "./bounded-service";
 import {
   capture,
   guard,
@@ -15,7 +15,8 @@ import {
   stale,
   windowsFor,
   type Target,
-} from "./mac-target";
+} from "./target";
+import { ExecutableTargets } from "./executable-target";
 import type { App, Command, Result } from "./protocol";
 
 interface Status {
@@ -107,8 +108,12 @@ function verifyTarget(
   }
 }
 
-async function verifyProcess(target: Target) {
-  const current = await processIdentity(target.snapshot.app_id);
+function identityFor(app: string, targets?: ExecutableTargets, window?: string) {
+  return targets ? targets.identity(app, window) : processIdentity(app);
+}
+
+async function verifyProcess(target: Target, targets?: ExecutableTargets) {
+  const current = await identityFor(target.snapshot.app_id, targets, target.snapshot.window_id);
   if (
     current.pid !== target.snapshot.pid ||
     current.process_started_at !== target.snapshot.process_started_at
@@ -126,7 +131,8 @@ async function act(
   request: Command,
   prior: Target | undefined,
   check: () => void,
-  progress: Progress
+  progress: Progress,
+  targets?: ExecutableTargets
 ) {
   if (
     !prior ||
@@ -136,7 +142,7 @@ async function act(
     prior.snapshot.epoch !== (request.approved_epoch ?? request.epoch)
   )
     return stale();
-  const identity = await processIdentity(request.app_id);
+  const identity = await identityFor(request.app_id, targets, request.window_id);
   const read = { ...request, include_image: false };
   let target = await capture(call, read, identity);
   const typing = request.action === "type_text";
@@ -149,11 +155,12 @@ async function act(
       : (request.text ?? "");
     const [name, args] = input(request, target, text);
     check();
-    await verifyProcess(target);
+    if (!targets) await verifyProcess(target);
     if (name !== "invoke_menu" && target.treeRevision !== undefined) {
       args.ui_tree_revision = target.treeRevision;
     }
-    await guard(call, target);
+    if (targets) await targets.guard(call, request.app_id, target);
+    else await guard(call, target);
     const { data } = await call(name, args, () => {
       check();
       progress.dispatched = true;
@@ -163,7 +170,7 @@ async function act(
     check();
     const more = typing && progress.sent < characters.length;
     target = await capture(call, more ? read : request, identity);
-    await verifyProcess(target);
+    await verifyProcess(target, targets);
     check();
     if (!more) break;
   } while (progress.sent < characters.length);
@@ -171,13 +178,19 @@ async function act(
 }
 
 // The relay serializes commands. A stop can invalidate a command during any asynchronous read.
-export class MacDriver {
-  private service: MacService | undefined;
+export class DesktopDriver {
+  private service: BoundedService | undefined;
   private key = "";
   private latest: Target | undefined;
   private generation = 0;
   private changing = Promise.resolve();
-  constructor(private readonly directory: string) {}
+  private readonly targets: ExecutableTargets | undefined;
+  constructor(
+    private readonly directory: string,
+    private readonly platform: NodeJS.Platform = process.platform
+  ) {
+    if (platform === "win32") this.targets = new ExecutableTargets(directory);
+  }
 
   // Status requests can overlap a grant change. Never start two helpers for the same desktop.
   private connect(grant?: App, grants: App[] = []) {
@@ -194,7 +207,11 @@ export class MacDriver {
   }
 
   private async configure(grant: App | undefined, grants: App[]) {
-    const manifest = capabilityManifest(grant);
+    const manifest = capabilityManifest(
+      grant,
+      grant && this.targets?.path(grant.app_id),
+      this.platform
+    );
     const key = JSON.stringify([manifest, grants.map(app => [app.app_id, app.access]).sort()]);
     if (this.service?.available && (!grant || key === this.key)) return this.service;
     const generation = this.generation;
@@ -204,15 +221,19 @@ export class MacDriver {
     await old?.close();
     if (this.generation !== generation) stale();
     this.key = key;
-    this.service = new MacService(this.directory, manifest);
+    this.service = new BoundedService(this.directory, manifest);
     return this.service;
   }
 
   async status(inputMonitoring: () => boolean): Promise<Status> {
-    let service: MacService | undefined;
+    let service: BoundedService | undefined;
     try {
       service = await this.connect();
       const { call } = service;
+      if (this.targets) {
+        const apps = await this.targets.installed(call);
+        return { state: inputMonitoring() ? "ready" : "driver_stopped", apps };
+      }
       const grants = await permissions(call);
       const apps = await installed(call);
       const states = [
@@ -228,9 +249,13 @@ export class MacDriver {
         permissions: states,
         apps,
       };
-    } catch {
+    } catch (error) {
       if (service && this.service === service) await this.close();
-      return { state: "driver_stopped", apps: [] };
+      const state =
+        error instanceof Error && ["remote_session", "unsupported_platform"].includes(error.message)
+          ? error.message
+          : "driver_stopped";
+      return { state, apps: [] };
     }
   }
 
@@ -275,43 +300,47 @@ export class MacDriver {
         if (this.generation !== generation || this.service !== service) stale();
         check();
       };
-      if (missingPermission(await permissions(call))) throw new Error("permission_missing");
+      if (!this.targets && missingPermission(await permissions(call)))
+        throw new Error("permission_missing");
       if (request.op === "windows") {
-        const identity = await processIdentity(request.app_id);
+        const identity = await identityFor(request.app_id, this.targets);
         return { windows: await windowsFor(call, identity.pid) };
       }
       const prior = this.latest;
       this.latest = undefined;
       if (request.op === "open") {
-        if (!(await installed(call)).some(app => app.app_id === request.app_id)) stale();
+        if (!this.targets && !(await installed(call)).some(app => app.app_id === request.app_id))
+          stale();
         active();
-        await guard(call);
-        const { data } = await call("launch_app", { bundle_id: request.app_id }, () => {
+        if (this.targets) await this.targets.guard(call, request.app_id);
+        else await guard(call);
+        const launch = this.targets?.launch(request.app_id) ?? { bundle_id: request.app_id };
+        const { data } = await call("launch_app", launch, () => {
           active();
           progress.dispatched = true;
         });
         active();
         if (
           (data.effect !== undefined && data.effect !== "confirmed") ||
-          data.bundle_id !== request.app_id ||
+          (!this.targets && data.bundle_id !== request.app_id) ||
           data.running !== true
         )
           throw new Error("driver_stopped");
-        const identity = await processIdentity(request.app_id);
+        const identity = await identityFor(request.app_id, this.targets);
         if (identity.pid !== data.pid) stale();
         const windows = await windowsFor(call, identity.pid);
         return { windows, effect: "confirmed" };
       }
       if (request.op === "snapshot") {
-        const identity = await processIdentity(request.app_id);
+        const identity = await identityFor(request.app_id, this.targets, request.window_id);
         const target = await capture(call, request, identity);
-        await verifyProcess(target);
+        await verifyProcess(target, this.targets);
         if (this.generation !== generation || this.service !== service) stale();
         this.latest = target;
         return { snapshot: target.snapshot };
       }
       if (request.op !== "act") stale();
-      const { target, effect } = await act(call, request, prior, active, progress);
+      const { target, effect } = await act(call, request, prior, active, progress, this.targets);
       this.latest = target;
       return { snapshot: target.snapshot, effect };
     } catch (error) {
@@ -326,6 +355,8 @@ export class MacDriver {
         }
       }
       const code = [
+        "remote_session",
+        "unsupported_platform",
         "action_timeout",
         "operator_active",
         "stale_target",

@@ -1,10 +1,15 @@
 ---
-title: "Apps do computador no macOS"
+title: "Apps do computador"
 description: "Permita que um agente leia ou controle um app local e interrompa a ação quando quiser."
 ---
 
-O acesso aos apps começa desativado. Ele exige o aplicativo CompozyOS no mesmo Mac.
-O recurso não está disponível em computadores vinculados, no Windows ou no Linux.
+O acesso aos apps começa desativado. Use o aplicativo CompozyOS no mesmo computador, com macOS ou Windows x64.
+Computadores vinculados e sessões remotas não têm acesso.
+
+No Windows, escolha um executável instalado em Program Files com o nome original.
+O CompozyOS recusa apps elevados, hosts da Microsoft Store e atalhos com argumentos.
+Bloqueios de tela e avisos do Controle de Conta de Usuário impedem ações.
+O Windows não tem a lista de permissões do macOS.
 
 ## Permita o acesso de um agente
 
@@ -19,7 +24,7 @@ Só o operador pode ativar o acesso ou alterar uma permissão.
 Cada bloco mostra um agente em um projeto. Selecione **Remover** ao lado de um app para remover a permissão.
 Em um navegador, a página informa que o aplicativo é necessário. Ela não consegue abrir os ajustes do macOS.
 
-Você também pode usar a CLI com o identificador do pacote do app. Neste exemplo, o agente assistant pode usar o TextEdit no projeto site.
+Você também pode usar a CLI com o valor de `app_id` de `compozy native-apps status`. Neste exemplo, o agente assistant pode usar o TextEdit no projeto site.
 
 ```sh
 compozy config set native_apps.enabled true
