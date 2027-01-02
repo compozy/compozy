@@ -33,6 +33,7 @@ func agentInstanceDescriptors() []toolspkg.Descriptor {
 		{toolspkg.ToolIDAgentInstanceProposalSnooze, "proposal_snooze", false},
 		{toolspkg.ToolIDAgentInstanceProposalUnsnooze, "proposal_unsnooze", false},
 		{toolspkg.ToolIDAgentInstanceDayCards, "day_cards", true},
+		{toolspkg.ToolIDAgentInstanceGoals, "goals", true},
 		{toolspkg.ToolIDAgentInstanceReports, "reports", true},
 		{toolspkg.ToolIDAgentInstanceGet, "get", true},
 		{toolspkg.ToolIDAgentInstanceAway, "away", true},
@@ -89,6 +90,10 @@ func instanceOperationSchema(id toolspkg.ToolID) string {
 	schema := agentInstanceInputSchema
 	required := ""
 	switch id {
+	case toolspkg.ToolIDAgentInstanceGoals:
+		return instanceInputStart + `"agent":{"type":"string"},"workspace":{"type":"string"},"id":{"type":"string"},` +
+			`"limit":{"type":"integer","minimum":1,"maximum":100,"default":50},` +
+			`"offset":{"type":"integer","minimum":0,"default":0}},"additionalProperties":false}`
 	case toolspkg.ToolIDAgentInstanceDayCards:
 		return instanceInputStart + `"agent":{"type":"string"},"workspace":{"type":"string"},"id":{"type":"string"},` +
 			`"limit":{"type":"integer","minimum":1,"maximum":90,"default":14}},"additionalProperties":false}`
@@ -127,6 +132,8 @@ func agentInstanceDescription(name string) string {
 	case "occurrence":
 		return "Read a check or preview by occurrence_id. " +
 			"Inspect read_status, read_evidence, unsatisfied_reads, preview_proposals, preview_summary and tool_calls."
+	case "goals":
+		return "List Goals from the main chat of an agent instance. Use next_offset as offset for the next page."
 	case "day_cards":
 		return "Read daily briefings for this instance. The newest day comes first. Use limit to request 1 to 90 days."
 	case "decisions":
