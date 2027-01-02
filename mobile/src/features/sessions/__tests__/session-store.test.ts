@@ -151,7 +151,8 @@ const texts = (store: SessionStore) => {
   if (state.status !== "ready") return state.status;
   const { entries, summary } = store.getSnapshot();
   const rows = transcriptRows(entries, summary?.turn_running ?? false, "en");
-  return rows.flatMap(row => ("text" in row ? [row.text] : []));
+  // The actions below a finished answer hold its text again, for a copy.
+  return rows.flatMap(row => ("text" in row && row.kind !== "actions" ? [row.text] : []));
 };
 
 beforeEach(() => {

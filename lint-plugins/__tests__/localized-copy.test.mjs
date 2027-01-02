@@ -451,6 +451,14 @@ describe("Message callers", () => {
         current: labels(["native_cloud_title"]),
       },
       { path: "extensions/swarm/messages/swarm/en.json", current: labels(["swarm_title"]) },
+      {
+        path: "packages/i18n/messages/mobile_notifications/en.json",
+        current: labels(["mobile_notifications_channel_notice", "mobile_notifications_alert_notice"]),
+      },
+      stable(
+        "mobile/modules/compozy-bridge/android/src/main/java/com/compozy/bridge/AlertText.kt",
+        'words.getString("channel_notice"); words.getString("alert_$kind")'
+      ),
       stable(
         "desktop/src/menu.ts",
         'import {shell_menu as menu} from "@compozy/i18n/messages/shell";menu();'
@@ -459,8 +467,11 @@ describe("Message callers", () => {
       stable("internal/cloud/site.html", '{{ .Locale.Text "native_cloud_title" }}'),
       stable("extensions/swarm/panel.go", 'package swarm\nvar title = locale.text("swarm_title")'),
     ]);
-    expect(result.messages).toBe(4);
-    expect(result.computed.map(entry => entry.key)).toEqual(["shell_state_open"]);
+    expect(result.messages).toBe(6);
+    expect(result.computed.map(entry => entry.key)).toEqual([
+      "shell_state_open",
+      "mobile_notifications_alert_notice",
+    ]);
     expect(result.added).toEqual([]);
     expect(result.unused).toEqual([]);
   });
