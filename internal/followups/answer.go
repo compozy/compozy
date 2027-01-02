@@ -53,6 +53,7 @@ type answer struct {
 	id, text, verdict string
 	at                time.Time
 	unreadable        bool
+	veto              bool
 }
 
 func (i Item) evaluate(p *Proof, open []Item) answer {
@@ -61,8 +62,14 @@ func (i Item) evaluate(p *Proof, open []Item) answer {
 	switch i.Expects {
 	case Approval:
 		a.unreadable = !ok
-		if ok && (len(p.Truncated) == 0 || p.Truncated.Kind() == 'f') && !forwarded.MatchString(p.Subject) {
-			a.verdict = i.approvalVerdict(text, p.Timestamp, open)
+		if ok && !forwarded.MatchString(p.Subject) {
+			complete := len(p.Truncated) == 0 || p.Truncated.Kind() == 'f'
+			if complete && len(text) <= 8192 {
+				a.verdict = i.approvalVerdict(originalText(text), p.Timestamp, open)
+			} else {
+				// Partial evidence cannot approve or leave a possible withdrawal unanswered.
+				a.veto = i.hasRefusal(originalText(text), open)
+			}
 		}
 	case ExpectedItem:
 		if i.sentPromisedFile(*p, open) {
@@ -98,7 +105,7 @@ func (i *Item) applyAnswers(messages []Proof, open []Item, now time.Time) bool {
 			continue
 		}
 		last = i.evaluate(p, open)
-		if last.verdict == accepted || last.verdict == refused {
+		if last.verdict == accepted || last.verdict == refused || last.veto {
 			decision = last
 		}
 	}
@@ -120,11 +127,12 @@ var (
 		`[- ]+(?:original message|mensagem original)[- ]+)$`)
 	greeting = regexp.MustCompile(`^(?:hi|hello|hey|good morning|good afternoon|good evening|` +
 		`oi|olá|ola|bom dia|boa tarde|boa noite)(?:[ ,.!]+|$)`)
-	thanks  = regexp.MustCompile(`(?:^|[, .!]+)(?:thanks|thank you|many thanks|obrigad[oa]|muito obrigad[oa]|valeu)$`)
-	refusal = regexp.MustCompile(`(?:^|[ ,.!:])(?:no|not|never|reject(?:ed)?|declined|denied|withdraw(?:n)?|` +
-		`revoked?|cancel(?:led)?|hold off|stop|don't|do not|take it back|disregard|não|nao|nunca|` +
+	thanks     = regexp.MustCompile(`(?:^|[, .!]+)(?:thanks|thank you|many thanks|obrigad[oa]|muito obrigad[oa]|valeu)$`)
+	quotedText = regexp.MustCompile(`"[^"]*"|“[^”]*”|«[^»]*»|‘[^’]*’|\B'[^']*'\B`)
+	refusal    = regexp.MustCompile(`(?:^|[^\pL\pN])(?:no|not|never|reject(?:ed)?|declined|denied|withdraw(?:n)?|` +
+		`revoked?|cancel(?:led)?|hold off|stop|don['’]t|cannot|can['’]t|do not|take it back|disregard|não|nao|nunca|` +
 		`recusad[oa]|reprovad[oa]|rejeitad[oa]|negad[oa]|retiro|revogo|revogad[oa]|cancelad[oa]|` +
-		`desconsidere|cancelo|suspendo|pare)(?:$|[ ,.!:])`)
+		`desconsidere|cancelo|suspendo|pare)(?:$|[^\pL\pN])`)
 	condition = regexp.MustCompile(`(?:^|[ ,.:])(?:if|unless|provided|except|only|subject to|se|caso|` +
 		`desde que|somente|exceto|apenas)(?:$|[ ,.:])`)
 	approvalSentence = regexp.MustCompile(
@@ -151,21 +159,16 @@ func originalText(text string) string {
 	return strings.TrimSpace(thanks.ReplaceAllString(strings.TrimRight(s, ".! "), ""))
 }
 
-func (i Item) approvalVerdict(text string, at time.Time, open []Item) string {
-	if len(text) > 8192 {
-		return unclear
-	}
-	s := originalText(text)
-	if s == "" || strings.ContainsAny(s, "?？؟“”«»\"") {
-		return unclear
-	}
-	if refusal.MatchString(s) {
-		if i.refusesOther(s, open) {
-			return unclear
-		}
+func (i Item) hasRefusal(s string, open []Item) bool {
+	own := strings.TrimSpace(quotedText.ReplaceAllString(s, " "))
+	return refusal.MatchString(own) && !i.refusesOther(own, open)
+}
+
+func (i Item) approvalVerdict(s string, at time.Time, open []Item) string {
+	if i.hasRefusal(s, open) {
 		return refused
 	}
-	if condition.MatchString(s) {
+	if s == "" || strings.ContainsAny(s, "?？؟“”«»\"") || condition.MatchString(s) {
 		return unclear
 	}
 	if i.approvedByName(s, open) {

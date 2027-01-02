@@ -2841,9 +2841,20 @@ func TestInstanceCheckRecovery(t *testing.T) {
 					t.Fatal(err)
 				}
 
+				var events []string
+				if !manual {
+					events = []string{"trigger"}
+					_, err := db.DB().ExecContext(t.Context(), `INSERT INTO agent_instance_events
+						(id,instance_id,trigger_id,run_id,summary,received_at)
+						VALUES ('trigger',?,'source','run','Change',?)`, instance.ID, store.FormatTimestamp(now))
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
 				if ok, err := repo.Admit(
 					t.Context(),
 					heartbeat.AdmitRequest{
+						EventIDs: events,
 						Sources: []heartbeat.PolledSource{
 							{
 								Ref:        refs[0],
@@ -2866,6 +2877,16 @@ func TestInstanceCheckRecovery(t *testing.T) {
 				); err != nil ||
 					!ok {
 					t.Fatalf("admit=%v %v", ok, err)
+				}
+				if !manual {
+					write, err := repo.Begin(t.Context(), toolspkg.CheckInAttempt{
+						ToolID: "mcp__fixture__write", Access: toolspkg.AccessWrite, Backend: toolspkg.BackendMCP,
+					}, toolspkg.CheckInPolicy{
+						InstanceID: instance.ID, OccurrenceID: occurrence, MaxToolCalls: 1, MaxWriteCalls: 1,
+					})
+					if err != nil || !write.Allowed {
+						t.Fatalf("write: %+v %v", write, err)
+					}
 				}
 				if ok, err := repo.BindTriage(
 					t.Context(),
@@ -2928,6 +2949,10 @@ func TestInstanceCheckRecovery(t *testing.T) {
 				})
 				if err := service.Recover(t.Context()); err != nil {
 					t.Fatal(err)
+				}
+				_, facts, err := repo.CollectorFacts(t.Context(), instance.ID, heartbeat.CollectorScope{})
+				if err != nil || len(facts.AutomationEvents) != 0 {
+					t.Fatalf("pending triggers after interruption: %+v %v", facts.AutomationEvents, err)
 				}
 				sources, err = repo.SourceStates(t.Context(), instance.ID, refs, true, now)
 				if err != nil || len(sources[0].State) != 0 || sources[0].Generation != 2 {

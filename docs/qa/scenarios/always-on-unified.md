@@ -47,6 +47,9 @@ overlaps: MS-web-stays-on-placement, ET-web-session-list-pinned, MS-web-stays-on
    - Link a second approved action without `auto_accept` to a Check schedule as the operator. Verify read-only triage.
    - Submit two proposals for that action. Verify one queued pick after restart. Inspect `metadata.action_state` on the completed run.
    - Revoke approval before the next queued turn. Verify cancellation, a report, and `action_reason: unapproved`.
+   - Run `compozy automation jobs history "$JOB"` in English and Portuguese.
+     Verify the action ID, queued or refused state, refusal reason, run status and precheck result.
+     Verify that `-o json` keeps the same metadata in both languages.
    - Upgrade with a queued automatic pick. Expect execution only if current approval covers the exact stored prompt.
    - Approve different instructions before the upgrade. Expect cancellation and one failure report.
    - Remove the link with `--action ""`. Verify approved writes and ordinary automatic picks again.
@@ -72,6 +75,8 @@ overlaps: MS-web-stays-on-placement, ET-web-session-list-pinned, MS-web-stays-on
    - Verify that a new proposal remains visible with `incomplete_read` and settles its event once.
      Its card must say that there can be more.
    - Verify that a possible write stops retries. A different job must show its own failure.
+   - Repeat with a trigger and a failed read. Interrupt the check during the write and restart the daemon.
+     Expect one write attempt, a failed check and no pending trigger. Verify that the source positions and digest stay unchanged.
    - Verify a `report_always` job delivers an informational `scheduled_briefing` card in chat with evidence disclosure and no action-proposal buttons.
 
 5. **Proposal Triage (`Pick`, `Snooze`, `Dismiss`, `Unsnooze`) & Retention (`US-003`, `US-005`, `US-011`, `US-012`):**
@@ -149,6 +154,9 @@ its name saves.
    Open **Show evidence**. Each step shows its tool and its result. **Open the checked reply** goes to the checked turn.
    Open the same delivery in the Activity panel. Expect the gap and the next step. Repeat in Portuguese.
 3. Restart with the correction in the queue. Restart again after delivery. Verify one correction in the transcript.
+   Repeat with an automatic pick. Revoke approval before the correction starts.
+   Expect one refusal report, a canceled correction and no second turn.
+   Repeat with a restart after revocation. Verify the same result and one original pick.
 4. Repeat the message ID in another main session. Verify that each session has its own delivery result.
 5. Send a new operator message during the background check. Verify that the late result adds no correction.
 6. Disconnect the background model. Verify that the original reply remains visible and the Activity panel says “Delivery not checked.”
