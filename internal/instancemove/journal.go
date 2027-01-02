@@ -49,7 +49,7 @@ type Journal struct {
 	Digest         string
 	Preparation    string
 	Confirmation   string
-	Timeout        time.Duration
+	Timeout        time.Duration `json:"Timeout,format:nano"`
 	Attempt        int64
 	Deadline       time.Time
 	Code           string
@@ -59,6 +59,9 @@ type Journal struct {
 	Restored       bool
 	CleanupPending bool
 	RestoreFrom    string
+	OwnerID        string
+	OwnerName      string
+	Stopping       bool
 }
 
 func (j *Journal) Local() Endpoint {

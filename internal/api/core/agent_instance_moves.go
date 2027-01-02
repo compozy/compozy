@@ -102,12 +102,7 @@ func (h *BaseHandlers) instanceMoveAction(op string) gin.HandlerFunc {
 			respondInstanceMoveError(c, err, nil)
 			return
 		}
-		instance, ok := h.instanceByID(c, j.InstanceID, "list")
-		if !ok {
-			return
-		}
-		if instance.ProfileID != j.Local().ProfileID || instance.WorkspaceID != j.Local().WorkspaceID {
-			respondInstanceMoveError(c, instancemove.ErrMissing, nil)
+		if !h.authorizeMoveJournal(c, j) {
 			return
 		}
 		switch op {
@@ -156,6 +151,9 @@ func (a *AgentInstanceAPI) MoveView(ctx context.Context, j *instancemove.Journal
 			owner = j.Local()
 		}
 		result.OwnerComputerID, result.OwnerComputerName = owner.ComputerID, owner.ComputerName
+	}
+	if j.OwnerID != "" {
+		result.OwnerComputerID, result.OwnerComputerName = j.OwnerID, j.OwnerName
 	}
 	return result
 }
@@ -207,4 +205,33 @@ func respondInstanceMoveError(c *gin.Context, err error, blockers []instancemove
 		contract.ErrorPayload
 		Blockers []instancemove.Item `json:"blockers,omitempty"`
 	}{ErrorPayload: payload, Blockers: blockers})
+}
+
+// Keep a removed arrival visible to the local operator in its original profile.
+// Other callers must still have authority over a live or archived instance.
+func (h *BaseHandlers) authorizeMoveJournal(c *gin.Context, j *instancemove.Journal) bool {
+	if j.Role == instancemove.Target && (j.Phase == instancemove.Canceled || j.Phase == instancemove.Superseded ||
+		j.Phase == instancemove.Arriving) {
+		if !h.moveOperator(c) {
+			return false
+		}
+		scope, err := h.instanceProfileScope(c)
+		if err != nil {
+			h.respondProfileReadScopeError(c, err)
+			return false
+		}
+		if scope.AllProfiles || scope.ProfileID == j.Local().ProfileID {
+			return true
+		}
+	} else {
+		instance, ok := h.instanceByID(c, j.InstanceID, "list")
+		if !ok {
+			return false
+		}
+		if instance.ProfileID == j.Local().ProfileID && instance.WorkspaceID == j.Local().WorkspaceID {
+			return true
+		}
+	}
+	respondInstanceMoveError(c, instancemove.ErrMissing, nil)
+	return false
 }

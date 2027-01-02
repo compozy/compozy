@@ -13,6 +13,17 @@ import (
 func (c *Coordinator) rollback(ctx context.Context, j *Journal) error {
 	ctx, cancel := context.WithTimeout(ctx, j.Timeout)
 	defer cancel()
+	if j.Phase == Prepare {
+		// A prepared target can restore even before the first reservation.
+		d, err := c.Cloud.ReadAgentMove(ctx, j.ref())
+		if err == nil && d.OwnerGeneration > j.Generation {
+			j.Generation = d.OwnerGeneration
+			return c.supersede(ctx, j)
+		}
+		if err != nil && !errors.Is(err, ErrMissing) {
+			return err
+		}
+	}
 	if j.Phase == Confirm || j.Phase == Reserve || j.Reserved {
 		if err := c.release(ctx, j); err != nil {
 			return err
@@ -24,10 +35,10 @@ func (c *Coordinator) rollback(ctx context.Context, j *Journal) error {
 			return err
 		}
 	}
-	c.abortPeer(ctx, j)
 	if err := c.State.Release(ctx, &j.Transfer, j.Snapshot); err != nil {
 		return err
 	}
+	c.abortPeer(ctx, j)
 	phase := Failed
 	if j.Code == "move_aborted" {
 		phase = Canceled
@@ -41,7 +52,7 @@ func (c *Coordinator) release(ctx context.Context, j *Journal) error {
 		// Resolve an interrupted reserve with the same idempotency key. This also
 		// fences a delayed request before the source returns to service.
 		d, err = c.Cloud.Change(ctx, Reserve, j.request())
-		if Code(err) == Blocked || Code(err) == InProgress || Code(err) == "move_requires_pro" {
+		if Code(err) == Blocked || Code(err) == InProgress || Code(err) == Invalid || Code(err) == "move_requires_pro" {
 			return nil
 		}
 	}
@@ -49,6 +60,10 @@ func (c *Coordinator) release(ctx context.Context, j *Journal) error {
 		return err
 	}
 	if decided(d) {
+		if j.Phase == Reserve && d.OwnerGeneration > j.Generation {
+			j.Generation = d.OwnerGeneration
+			return c.supersede(ctx, j)
+		}
 		if err := c.committed(ctx, j, d); err != nil {
 			return err
 		}
@@ -85,6 +100,8 @@ func (c *Coordinator) reconcile(ctx context.Context, j *Journal) {
 	defer cancel()
 	j.Attempt++
 	switch {
+	case j.Stopping:
+		_ = c.supersede(ctx, j)
 	case j.Phase == Restoring:
 		_, _ = c.restore(ctx, j)
 	case j.Role == Target:
@@ -93,7 +110,7 @@ func (c *Coordinator) reconcile(ctx context.Context, j *Journal) {
 		if j.Code == "" {
 			j.Code = "move_prepare_interrupted"
 		}
-		if err := c.rollback(ctx, j); err != nil && j.Phase == Archive {
+		if err := c.rollback(ctx, j); err != nil && j.Phase == Archive && !j.Stopping {
 			c.drive(ctx, j)
 		}
 	case j.Phase == Archive || j.Phase == Activate || j.Phase == Complete:
@@ -169,7 +186,8 @@ func (c *Coordinator) Run(reconnected <-chan struct{}) {
 			case <-reconnected:
 				_ = c.Recover(c.ctx)
 			case <-timer.C:
-				_ = c.resume(c.ctx)
+				// Unlinked computers can only use the public decision endpoint.
+				_ = c.Recover(c.ctx)
 			}
 		}
 	})
@@ -186,13 +204,22 @@ func (c *Coordinator) BeforeTurn(ctx context.Context, instance string) error {
 		return err
 	}
 	defer c.lock(j.MoveID)()
+	current, err := c.Store.OwnedMove(ctx, instance)
+	if errors.Is(err, ErrMissing) || err == nil && current.MoveID != j.MoveID {
+		return refuse(Lost)
+	}
+	if err != nil {
+		return err
+	}
 	c.mu.Lock()
 	last := c.checked[j.MoveID]
 	c.mu.Unlock()
 	if !last.IsZero() && c.Now().Sub(last) < time.Minute {
 		return nil
 	}
-	d, err := c.Cloud.ReadAgentMove(ctx, j.ref())
+	read, cancel := context.WithTimeout(ctx, min(j.Timeout, 5*time.Second))
+	defer cancel()
+	d, err := c.Cloud.ReadAgentMove(read, j.ref())
 	if err == nil && d.OwnerGeneration > j.Generation {
 		j.Generation = d.OwnerGeneration
 		return c.supersede(ctx, j)
@@ -204,6 +231,12 @@ func (c *Coordinator) BeforeTurn(ctx context.Context, instance string) error {
 }
 
 func (c *Coordinator) supersede(ctx context.Context, j *Journal) error {
+	if !j.Stopping {
+		j.Stopping = true
+		if err := c.save(ctx, j, Archive); err != nil {
+			return err
+		}
+	}
 	t := j.Transfer
 	t.Source = j.Local()
 	// An unlinked device can read the generation only. Do not guess the owner.
@@ -215,6 +248,7 @@ func (c *Coordinator) supersede(ctx context.Context, j *Journal) error {
 		return err
 	}
 	j.Code = Lost
+	j.Stopping = false
 	if err := c.save(ctx, j, Superseded); err != nil {
 		return err
 	}
@@ -239,6 +273,11 @@ func (c *Coordinator) CanRestore(ctx context.Context, j *Journal) bool {
 	if j.Role == Target {
 		other = j.Source
 	}
+	if j.OwnerID != "" && j.OwnerID != other.ComputerID {
+		if _, err := c.Lookup(ctx, j.OwnerID); !errors.Is(err, ErrMissing) {
+			return false
+		}
+	}
 	_, err := c.Lookup(ctx, other.ComputerID)
 	return errors.Is(err, ErrMissing)
 }
@@ -248,6 +287,10 @@ func (c *Coordinator) Restore(ctx context.Context, id string) (*Journal, error) 
 	j, err := c.Store.ReadMove(ctx, id)
 	if err != nil {
 		return nil, err
+	}
+	local := c.Local()
+	if local.ID != j.Local().ComputerID || local.AccountID != j.AccountID {
+		return nil, refuse(Lost)
 	}
 	if j.Restored && j.Phase == Completed {
 		d, err := c.Cloud.ReadAgentMove(ctx, j.ref())
@@ -277,6 +320,9 @@ func (c *Coordinator) restore(ctx context.Context, j *Journal) (*Journal, error)
 	})
 	if err != nil {
 		if Code(err) == Lost || Code(err) == InProgress || Code(err) == Invalid {
+			if failure, ok := errors.AsType[*Refusal](err); ok && failure.ComputerID != "" {
+				j.OwnerID, j.OwnerName = failure.ComputerID, failure.ComputerName
+			}
 			if saveErr := c.save(ctx, j, j.RestoreFrom); saveErr != nil {
 				return nil, saveErr
 			}
@@ -293,6 +339,7 @@ func (c *Coordinator) restore(ctx context.Context, j *Journal) (*Journal, error)
 		return nil, err
 	}
 	j.Restored = true
+	j.OwnerID, j.OwnerName = "", ""
 	j.Code = ""
 	return j, c.save(ctx, j, Completed)
 }
