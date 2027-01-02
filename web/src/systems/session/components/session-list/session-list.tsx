@@ -391,7 +391,8 @@ function SessionListCore({
               <SessionListMissingMains
                 allProjects={view.allProjects}
                 computerId={scopedRemoteSource?.key ?? view.computerId}
-                enabled={view.shelf === "active" && !multiComputerVisible}
+                enabled={view.shelf === "active"}
+                heldOnly={multiComputerVisible}
                 focusedWorkspaceId={view.focusedWorkspaceId}
                 onSelectSession={onSelectSession}
                 readOnly={view.readOnly || scopedRemoteSource?.canOperate === false}

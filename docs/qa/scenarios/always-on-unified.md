@@ -428,8 +428,13 @@ In the web app, also check:
 4. Stop the destination after the confirmation. Expect `{agent} is stopped` with **Try again**, and the help text in the panel.
 5. After the move, read the main session, the panel, the Always-on shelf and the agent pages. Expect the name of the destination, no composer, no **Restore** in Archived and locked editors.
 6. Select **Open there**. Expect the main session of the destination in the same window.
-7. On a prepared destination without its source, and on a source without its destination, select **Restore here**. Expect the date of the copy before the confirmation.
-8. Move the agent again and select **Restore here** on the first computer. Expect the name of the present computer and no restore button.
-9. Repeat steps 1, 4 and 7 in Português (Brasil).
+7. Move a paused agent and select **Open there**. Expect `{agent} is paused on {destination}` and no change on the destination.
+8. Select **Resume and open**. Expect one resume, a pending state while the session starts, and then the main session in the same window.
+9. Repeat step 7 and disconnect the destination before **Resume and open**. Expect the reason and **Try again**. Reconnect and try again. Expect the main session and no second resume.
+10. Repeat step 7 without the settings permission on the link. Expect the reason and only **Close**. From the list of another computer, select **Open there** for a paused agent that moved to this computer. Expect its agent page.
+11. On a prepared destination without its source, open the session list. Expect the copy with `{agent} is stopped here` and no **Start main session**. Its avatar opens the same dialog.
+12. Select **Restore here** there, and on a source without its destination. Expect the date of the copy before the confirmation.
+13. Move the agent again and select **Restore here** on the first computer. Expect the name of the present computer and no restore button.
+14. Repeat steps 1, 4, 7 and 11 in Português (Brasil).
 
 Record the move IDs, phase transitions and redacted results. The integration team runs this scenario after integration.

@@ -1,4 +1,5 @@
 import { type Locale } from "@compozy/i18n";
+import * as moves from "@compozy/i18n/messages/agent_moves";
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
 import { Pause, Play } from "@compozy/ui/icons";
@@ -26,6 +27,7 @@ import {
   agentAvatarAppearance,
   agentInstanceAvatarState,
   agentInstanceCheckInsOptions,
+  agentInstanceHeldWithoutMain,
   agentInstanceResumeBlocked,
   agentScopeLabel,
   type AgentInstanceCheckIn,
@@ -208,8 +210,9 @@ export function AlwaysOnHoverCardContent({
 
   const state = agentInstanceAvatarState(instance);
   const paused = instance.state === "paused";
+  const held = agentInstanceHeldWithoutMain(instance);
   const doing = doingLine(instance, locale);
-  const held = heldPhrase(instance.held_wakes ?? 0, locale);
+  const waiting = heldPhrase(instance.held_wakes ?? 0, locale);
   return (
     <HoverCardContent align="start" className="flex w-80 flex-col gap-3.5 p-4" sideOffset={8}>
       <div className="flex items-center gap-3">
@@ -237,9 +240,9 @@ export function AlwaysOnHoverCardContent({
       {doing ? <p className="text-body text-fg">{doing}</p> : null}
       {canManage ? <CheckIns instance={instance} computerId={computerId} /> : null}
       <NextWake instance={instance} />
-      {paused && held ? (
+      {paused && waiting ? (
         <p className="text-small-body text-muted-foreground">
-          {held} {m.session_background_for_you_to_resume({}, { locale })}
+          {waiting} {m.session_background_for_you_to_resume({}, { locale })}
         </p>
       ) : null}
       {agentAuthorityCopy(instance, locale) ? (
@@ -249,13 +252,15 @@ export function AlwaysOnHoverCardContent({
       <div className="flex gap-2">
         <Button
           className="flex-1"
-          disabled={!canOpen}
+          disabled={held ? !canManage : !canOpen}
           onClick={onOpen}
           size="sm"
           type="button"
           variant="secondary"
         >
-          {m.session_background_open_conversation({}, { locale })}
+          {held
+            ? moves.agent_moves_show({}, { locale })
+            : m.session_background_open_conversation({}, { locale })}
         </Button>
         <Button
           aria-label={

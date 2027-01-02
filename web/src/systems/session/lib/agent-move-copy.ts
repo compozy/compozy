@@ -26,6 +26,13 @@ export interface AgentMoveRowView {
   tone: "busy" | "attention" | "neutral";
 }
 
+/** The name of the agent in the sentences of its move. */
+export function agentMoveSubjectName(
+  instance: Pick<AgentInstancePayload, "label" | "agent_name">
+): string {
+  return instance.label || instance.agent_name;
+}
+
 interface RowInput {
   move: AgentMove;
   agent: string;
