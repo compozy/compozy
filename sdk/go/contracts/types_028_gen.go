@@ -7,6 +7,40 @@ import (
 	"time"
 )
 
+type SubagentAbsentPayload struct {
+	Skills          []string `json:"skills"`
+	SkillsTotal     int      `json:"skills_total"`
+	MCPServers      []string `json:"mcp_servers"`
+	MCPServersTotal int      `json:"mcp_servers_total"`
+}
+
+type SubagentCodeReturnPayload struct {
+	State             string     `json:"state"`
+	Ref               string     `json:"ref,omitempty"`
+	BaseSHA           string     `json:"base_sha,omitempty"`
+	HeadSHA           string     `json:"head_sha,omitempty"`
+	Commits           int        `json:"commits"`
+	ChangedFiles      []string   `json:"changed_files,omitempty"`
+	ChangedFilesTotal int        `json:"changed_files_total"`
+	UncommittedFiles  int        `json:"uncommitted_files"`
+	Merge             string     `json:"merge"`
+	ExpiresAt         *time.Time `json:"expires_at,omitempty"`
+}
+
+type SubagentComputerPayload struct {
+	ID            string                 `json:"id"`
+	Name          string                 `json:"name"`
+	SessionID     string                 `json:"session_id,omitempty"`
+	WorkspaceID   string                 `json:"workspace_id,omitempty"`
+	Connection    string                 `json:"connection"`
+	Start         string                 `json:"start"`
+	Cancel        string                 `json:"cancel"`
+	WaitingFor    *string                `json:"waiting_for"`
+	AccountLabel  string                 `json:"account_label,omitempty"`
+	LastContactAt string                 `json:"last_contact_at"`
+	Absent        *SubagentAbsentPayload `json:"absent,omitempty"`
+}
+
 type SubagentFileReturnPayload struct {
 	State      string                       `json:"state"`
 	Path       string                       `json:"path,omitempty"`
@@ -22,6 +56,12 @@ type SubagentObservationPatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
 }
 
+type SubagentPlacementPayload struct {
+	Reason  string `json:"reason"`
+	Cause   string `json:"cause,omitempty"`
+	Message string `json:"message"`
+}
+
 type SubagentPullRequestPayload struct {
 	URL    string `json:"url"`
 	Number int    `json:"number"`
@@ -34,6 +74,9 @@ type SubagentRuntimePayload struct {
 }
 
 type SubagentSettledPayload struct {
+	Placement       *SubagentPlacementPayload  `json:"placement,omitempty"`
+	Computer        *SubagentComputerPayload   `json:"computer,omitempty"`
+	CodeReturn      *SubagentCodeReturnPayload `json:"code_return,omitempty"`
 	FileReturn      *SubagentFileReturnPayload `json:"file_return,omitempty"`
 	Event           HookEvent                  `json:"event"`
 	Timestamp       time.Time                  `json:"timestamp"`
@@ -198,91 +241,4 @@ type TaskNeedsAttentionPayload struct {
 // TaskObservationPatch captures optional labels for committed autonomy lifecycle events.
 type TaskObservationPatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
-}
-
-// TaskRecoveredPayload is shared by task-level needs-attention lifecycle hooks.
-type TaskRecoveredPayload struct {
-	Event          HookEvent `json:"event"`
-	Timestamp      time.Time `json:"timestamp"`
-	ProfileID      string    `json:"profile_id,omitempty"`
-	TaskID         string    `json:"task_id,omitempty"`
-	ParentTaskID   string    `json:"parent_task_id,omitempty"`
-	WorkspaceID    string    `json:"workspace_id,omitempty"`
-	WorkflowID     string    `json:"workflow_id,omitempty"`
-	AgentName      string    `json:"agent_name,omitempty"`
-	ActorKind      string    `json:"actor_kind,omitempty"`
-	ActorID        string    `json:"actor_id,omitempty"`
-	OriginKind     string    `json:"origin_kind,omitempty"`
-	OriginRef      string    `json:"origin_ref,omitempty"`
-	TaskStatus     string    `json:"task_status,omitempty"`
-	RunID          string    `json:"run_id,omitempty"`
-	ReleaseReason  string    `json:"release_reason,omitempty"`
-	ClaimTokenHash string    `json:"claim_token_hash,omitempty"`
-	Reason         string    `json:"reason,omitempty"`
-	Note           string    `json:"note,omitempty"`
-	At             time.Time `json:"at,omitzero"`
-}
-
-// TaskStatusChangedPayload is delivered after a task status transition is committed.
-type TaskStatusChangedPayload struct {
-	Event          HookEvent `json:"event"`
-	Timestamp      time.Time `json:"timestamp"`
-	ProfileID      string    `json:"profile_id,omitempty"`
-	TaskID         string    `json:"task_id,omitempty"`
-	ParentTaskID   string    `json:"parent_task_id,omitempty"`
-	WorkspaceID    string    `json:"workspace_id,omitempty"`
-	WorkflowID     string    `json:"workflow_id,omitempty"`
-	AgentName      string    `json:"agent_name,omitempty"`
-	ActorKind      string    `json:"actor_kind,omitempty"`
-	ActorID        string    `json:"actor_id,omitempty"`
-	OriginKind     string    `json:"origin_kind,omitempty"`
-	OriginRef      string    `json:"origin_ref,omitempty"`
-	TaskStatus     string    `json:"task_status,omitempty"`
-	RunID          string    `json:"run_id,omitempty"`
-	ReleaseReason  string    `json:"release_reason,omitempty"`
-	ClaimTokenHash string    `json:"claim_token_hash,omitempty"`
-	FromStatus     string    `json:"from_status"`
-	ToStatus       string    `json:"to_status"`
-}
-
-// TaskUnblockedPayload is shared by task block and unblock hooks.
-type TaskUnblockedPayload struct {
-	Event          HookEvent       `json:"event"`
-	Timestamp      time.Time       `json:"timestamp"`
-	ProfileID      string          `json:"profile_id,omitempty"`
-	TaskID         string          `json:"task_id,omitempty"`
-	ParentTaskID   string          `json:"parent_task_id,omitempty"`
-	WorkspaceID    string          `json:"workspace_id,omitempty"`
-	WorkflowID     string          `json:"workflow_id,omitempty"`
-	AgentName      string          `json:"agent_name,omitempty"`
-	ActorKind      string          `json:"actor_kind,omitempty"`
-	ActorID        string          `json:"actor_id,omitempty"`
-	OriginKind     string          `json:"origin_kind,omitempty"`
-	OriginRef      string          `json:"origin_ref,omitempty"`
-	TaskStatus     string          `json:"task_status,omitempty"`
-	RunID          string          `json:"run_id,omitempty"`
-	ReleaseReason  string          `json:"release_reason,omitempty"`
-	ClaimTokenHash string          `json:"claim_token_hash,omitempty"`
-	BlockID        string          `json:"block_id,omitempty"`
-	Kind           string          `json:"kind,omitempty"`
-	Reason         string          `json:"reason,omitempty"`
-	Details        json.RawMessage `json:"details,omitempty"`
-	ClearedAt      time.Time       `json:"cleared_at,omitzero"`
-	ClearNote      string          `json:"clear_note,omitempty"`
-}
-
-type TerminalClosedPayload struct {
-	Event       HookEvent    `json:"event"`
-	Timestamp   time.Time    `json:"timestamp"`
-	WorkspaceID string       `json:"workspace_id"`
-	ProfileID   string       `json:"profile_id"`
-	TerminalID  string       `json:"terminal_id,omitempty"`
-	ActorKind   string       `json:"actor_kind"`
-	ActorID     string       `json:"actor_id"`
-	SessionID   string       `json:"session_id,omitempty"`
-	RunID       string       `json:"run_id,omitempty"`
-	Generation  int64        `json:"generation,omitempty"`
-	At          time.Time    `json:"at"`
-	Exit        TerminalExit `json:"exit"`
-	Reason      string       `json:"reason"`
 }

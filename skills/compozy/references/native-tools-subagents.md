@@ -178,6 +178,29 @@ List `return_files` relative to the new worktree. Missing outputs are optional. 
 Read `file_return.path` and `file_return.skipped` in the result. Returned files stay separate from your checkout.
 For `too_large`, inspect the child worktree. Deleting the subagent removes its returned files.
 
+## Remote Subagents
+
+Set `computer` to a linked computer name or ID and `isolation` to `worktree` in
+`compozy__subagent_delegate`. Use `computer: "local"` to keep the task here.
+Both computers need the project. The target needs the requested runtime and required skills and MCP servers.
+The caller needs access to the target. Check-ins and sessions with folder limits cannot send work.
+A setup command on the target requires Full access. A remote subagent can delegate only on its own computer.
+
+Commit the changes the child needs. Only the starting commit and listed inputs travel.
+Do not list secrets. The provider account on the target can share your quota.
+Use the original idempotency key after a lost response. An unknown start can already be running.
+
+Read `computer` in `compozy__subagent_status`. The local `child_session_id` stays null.
+Use `computer.name`, `computer.workspace_id` and `computer.session_id` for history, approval or clarification.
+Wait for these IDs before you act. Check `waiting_for` for a slot, quota, subagents, approval or a question.
+An offline target resumes contact automatically. A stop remains requested until the target receives it.
+
+An active remote row with `code_return` is returning results. Read `code_return.ref` to inspect the commits.
+Read `file_return.path` for returned files. The source checkout stays unchanged.
+When a failed part has `expires_at`, run `compozy session subagents return <session-id> <subagent-id>` before that time.
+The command accepts the retry. Read status again for the result. A retry sends no second wake.
+For oversized code, increase `session.move.max_bundle_bytes` on both computers and restart both daemons first.
+
 ## Corrective Rounds
 
 For a corrective round, call `compozy__subagent_delegate` with a fresh `task` and the
@@ -187,7 +210,9 @@ for relevant inspected or modified paths. Each text field allows up to 40,000 ch
 `files` allows up to 64 paths of 1,024 characters each. The task and formatted handoff share the
 120,000-character prompt limit.
 
-With `isolation: "worktree"` and no `base_ref`, the new worktree starts from the prior
-subagent's branch and carries its committed changes. If the prior subagent used shared isolation,
+With `isolation: "worktree"` and no `base_ref`, the new worktree starts from the prior local subagent's branch.
+For a remote prior, it starts from the returned commit, even on another computer.
+If the call returns `prior_code_not_returned`, retry the code return or set `base_ref`.
+If the prior subagent used shared isolation,
 the caller's HEAD is the default. If the prior subagent is isolated and has no associated branch
 yet, the request returns `invalid_request`. An explicit `base_ref` takes precedence.

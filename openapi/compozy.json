@@ -58602,6 +58602,35 @@
         ],
         "type": "object"
       },
+      "SubagentAbsentPayload": {
+        "properties": {
+          "mcp_servers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "mcp_servers_total": {
+            "type": "integer"
+          },
+          "skills": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "skills_total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mcp_servers",
+          "mcp_servers_total",
+          "skills",
+          "skills_total"
+        ],
+        "type": "object"
+      },
       "SubagentCancelPayload": {
         "properties": {
           "status": {
@@ -58625,6 +58654,111 @@
         },
         "required": [
           "reason"
+        ],
+        "type": "object"
+      },
+      "SubagentCodeReturnPayload": {
+        "properties": {
+          "base_sha": {
+            "type": "string"
+          },
+          "changed_files": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "changed_files_total": {
+            "type": "integer"
+          },
+          "commits": {
+            "type": "integer"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "head_sha": {
+            "type": "string"
+          },
+          "merge": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "uncommitted_files": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "changed_files_total",
+          "commits",
+          "merge",
+          "state",
+          "uncommitted_files"
+        ],
+        "type": "object"
+      },
+      "SubagentComputerPayload": {
+        "properties": {
+          "absent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubagentAbsentPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "account_label": {
+            "type": "string"
+          },
+          "cancel": {
+            "type": "string"
+          },
+          "connection": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_contact_at": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string"
+          },
+          "waiting_for": {
+            "nullable": true,
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "cancel",
+          "connection",
+          "id",
+          "last_contact_at",
+          "name",
+          "start",
+          "waiting_for"
         ],
         "type": "object"
       },
@@ -58715,6 +58849,32 @@
             "nullable": true,
             "type": "string"
           },
+          "code_return": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubagentCodeReturnPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "computer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubagentComputerPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -58771,6 +58931,19 @@
           },
           "parent_turn_id": {
             "type": "string"
+          },
+          "placement": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubagentPlacementPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "progress": {
             "type": "string"
@@ -58889,6 +59062,24 @@
           "wait_timed_out",
           "work_state",
           "workspace_id"
+        ],
+        "type": "object"
+      },
+      "SubagentPlacementPayload": {
+        "properties": {
+          "cause": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "message",
+          "reason"
         ],
         "type": "object"
       },
@@ -159685,6 +159876,120 @@
           }
         },
         "summary": "Cancel a delegated subagent",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/workspaces/{workspace_id}/subagents/{subagent_id}/return": {
+      "post": {
+        "operationId": "returnSubagent",
+        "parameters": [
+          {
+            "description": "Workspace id",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Subagent id",
+            "in": "path",
+            "name": "subagent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubagentPayload"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Capability denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session or subagent not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Subagent return expired or unnecessary"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Subagents unavailable"
+          }
+        },
+        "summary": "Retry failed subagent returns",
         "tags": [
           "sessions"
         ],

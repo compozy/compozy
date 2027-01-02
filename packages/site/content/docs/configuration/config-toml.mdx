@@ -1875,6 +1875,10 @@ Invalid values fail config validation with messages such as
 `session.move.ignored_regenerable contains an invalid folder name "a/b"`. All `session.move.*`
 changes are `restart-required`.
 
+Remote subagents use `session.move.max_bundle_bytes` for Git transfers and `session.move.phase_timeout` for each transfer.
+Set the bundle limit on both computers. Restart both daemons after a change.
+The retry window is 14 days from settlement, independent of `session.move.retention`.
+
 ## `[agents.soul]`
 
 `[agents.soul]` controls the optional `SOUL.md` authored persona artifact. Config owns body

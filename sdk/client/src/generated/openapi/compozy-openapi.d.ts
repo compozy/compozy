@@ -10933,6 +10933,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/workspaces/{workspace_id}/subagents/{subagent_id}/return": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Retry failed subagent returns */
+    post: operations["returnSubagent"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/workspaces/{workspace_id}/subagents/{subagent_id}/unarchive": {
     parameters: {
       query?: never;
@@ -27979,12 +27996,44 @@ export interface components {
       session_id?: string;
       status: string;
     };
+    SubagentAbsentPayload: {
+      mcp_servers: string[];
+      mcp_servers_total: number;
+      skills: string[];
+      skills_total: number;
+    };
     SubagentCancelPayload: {
       status: string;
       subagent_id: string;
     };
     SubagentCancelRequest: {
       reason: string;
+    };
+    SubagentCodeReturnPayload: {
+      base_sha?: string;
+      changed_files?: string[];
+      changed_files_total: number;
+      commits: number;
+      /** Format: date-time */
+      expires_at?: string | null;
+      head_sha?: string;
+      merge: string;
+      ref?: string;
+      state: string;
+      uncommitted_files: number;
+    };
+    SubagentComputerPayload: {
+      absent?: components["schemas"]["SubagentAbsentPayload"] | null;
+      account_label?: string;
+      cancel: string;
+      connection: string;
+      id: string;
+      last_contact_at: string;
+      name: string;
+      session_id?: string;
+      start: string;
+      waiting_for: string | null;
+      workspace_id?: string;
     };
     SubagentFileReturnPayload: {
       /** Format: int64 */
@@ -28010,6 +28059,8 @@ export interface components {
       /** @enum {string} */
       child_activity?: "working" | "idle" | "stopped";
       child_session_id: string | null;
+      code_return?: components["schemas"]["SubagentCodeReturnPayload"] | null;
+      computer?: components["schemas"]["SubagentComputerPayload"] | null;
       /** Format: date-time */
       created_at: string;
       delivery: string;
@@ -28026,6 +28077,7 @@ export interface components {
       origin: string;
       parent_session_id: string;
       parent_turn_id: string;
+      placement?: components["schemas"]["SubagentPlacementPayload"] | null;
       progress: string;
       provider_tool_call_id: string | null;
       result: string | null;
@@ -28050,6 +28102,11 @@ export interface components {
       work_state: string;
       workspace_id: string;
       worktree?: components["schemas"]["SubagentWorktreePayload"] | null;
+    };
+    SubagentPlacementPayload: {
+      cause?: string;
+      message: string;
+      reason: string;
     };
     SubagentPullRequestPayload: {
       number: number;
@@ -93247,6 +93304,88 @@ export interface operations {
         };
       };
       /** @description Subagent is not cancelable */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Subagents unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  returnSubagent: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Subagent id */
+        subagent_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SubagentPayload"];
+        };
+      };
+      /** @description Invalid request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Capability denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session or subagent not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Subagent return expired or unnecessary */
       409: {
         headers: {
           [name: string]: unknown;

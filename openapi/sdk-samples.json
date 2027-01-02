@@ -4880,6 +4880,13 @@
             "resource": "profiles",
             "app_access": "denied"
         },
+        "returnSubagent": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.returnSubagent({ path: { \"workspace_id\": \"workspace_id\", \"subagent_id\": \"subagent_id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ReturnSubagent(ctx, client.ReturnSubagentParams{WorkspaceID: \"workspace_id\", SubagentID: \"subagent_id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "sessions",
+            "app_access": "allowed"
+        },
         "revertAgentSkillReview": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.revertAgentSkillReview({ path: { \"id\": \"id\" }, body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.RevertAgentSkillReview(ctx, client.RevertAgentSkillReviewParams{ID: \"id\"}, client.AgentSkillReviewDecisionRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",

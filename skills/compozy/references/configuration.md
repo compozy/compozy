@@ -539,6 +539,10 @@ See `references/runtime-operations-rewind-fork-move.md` before a rewind.
 
 ## Session Moves
 
+Remote subagents also use `session.move.max_bundle_bytes` for Git bundles and `session.move.phase_timeout` for each transfer.
+Set the bundle limit on both computers. Restart both daemons after changes.
+The retry period for a retained part is 14 days from settlement. The `session.move.retention` setting does not change it.
+
 `[session.move]` bounds "Continue on another computer": `max_bundle_bytes` (200 MiB, 1 MiB–2 GiB),
 `max_transcript_bytes` (8 MiB, 64 KiB–64 MiB), `retention` (`336h`, `0s` deletes the sent copy at
 completion), `phase_timeout` (`10m`, `1m`–`15m`; read on the source and the controller),

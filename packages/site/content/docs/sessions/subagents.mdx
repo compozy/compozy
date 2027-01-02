@@ -390,6 +390,36 @@ Settlement fields, including `pull_request_status`, are omitted while the child 
 A settled `unknown` PR status means the forge lookup was unavailable or failed; it does not mean
 that no PR exists.
 
+## Run a subagent on another computer
+
+Pass a linked computer name or ID to `compozy__subagent_delegate`. Set `computer` to `local` to select this computer.
+
+```json
+{
+  "computer": "lab",
+  "isolation": "worktree",
+  "task": "Fix the parser and commit the change. Write the test report to qa/report.txt.",
+  "return_files": ["qa/report.txt"]
+}
+```
+
+Both computers need the project. The target needs the agent, provider, model and required skills and MCP servers.
+A setup command there requires Full access. The target uses its own provider account.
+Computers that use the same account share its quota.
+The parent needs access to the computer. Check-ins and sessions with folder limits cannot send a subagent.
+Listed files leave this computer. Keep secrets out of those files.
+The worktree starts at the selected commit. Uncommitted changes stay here.
+A remote child can delegate only on its own computer.
+
+Read `computer` in `compozy__subagent_status` for the target, account, last contact and `waiting_for`.
+Use its `session_id` and `workspace_id` with the computer name to read history or answer a request.
+The local `child_session_id` stays null. An unknown start can already be running.
+A stop stays requested until the target receives it. Do not send another task after a lost response.
+
+While a live remote row has `code_return`, the results are in transit.
+The parent receives one result after both returns finish. A synchronous wait that reads the result gets no extra wake.
+See [returned commits and files](/docs/sessions/isolated-subagents#receive-remote-results).
+
 ## Send ignored files
 
 With `isolation: "worktree"`, use `files` for ignored inputs and `return_files` for output paths relative to the new worktree.
@@ -422,8 +452,8 @@ accepts up to 64 paths of 1,024 characters each. The task and formatted handoff 
 120,000-character prompt limit.
 
 With `isolation: "worktree"` and an omitted `base_ref`, the new worktree starts from the prior
-subagent's branch, including its committed changes. An explicit `base_ref` takes precedence. If the
-prior subagent used shared isolation, the caller's HEAD stays the default. If it used worktree
+local subagent's branch. For a remote prior, it uses the returned commit instead. An explicit `base_ref` takes precedence. If the
+prior subagent used shared isolation, the caller's HEAD stays the default. If the prior local subagent used worktree
 isolation and has no associated branch yet, delegation returns `invalid_request`.
 
 ## Messages to always-on agents

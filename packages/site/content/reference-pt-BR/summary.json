@@ -1,4 +1,5 @@
 {
+    "Retry failed subagent returns": "Tentar novamente os retornos do subagent que falharam",
     "Add a local project to a linked computer": "Adicionar um projeto local a um computador vinculado",
     "List project declarations and their approval states": "Listar as declarações do projeto e seus estados de aprovação",
     "Approve the reviewed version of a project declaration": "Aprovar a versão revisada de uma declaração do projeto",

@@ -2089,6 +2089,9 @@ import type {
   RetryProfileOperationData,
   RetryProfileOperationErrors,
   RetryProfileOperationResponses,
+  ReturnSubagentData,
+  ReturnSubagentErrors,
+  ReturnSubagentResponses,
   RevertAgentSkillReviewData,
   RevertAgentSkillReviewErrors,
   RevertAgentSkillReviewResponses,
@@ -17785,6 +17788,24 @@ export class sessions extends HeyApiClient {
         "Content-Type": "application/json",
         ...options.headers,
       },
+    });
+  }
+
+  /**
+   * Retry failed subagent returns
+   */
+  public returnSubagent<ThrowOnError extends boolean = true>(
+    options: Options<ReturnSubagentData, ThrowOnError>
+  ): RequestResult<ReturnSubagentResponses, ReturnSubagentErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      ReturnSubagentResponses,
+      ReturnSubagentErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/subagents/{subagent_id}/return",
+      ...options,
     });
   }
 

@@ -289,6 +289,14 @@ type StuckLoopExecutionPayload struct {
 	AgeMillis   int64  `json:"age_ms"`
 }
 
+// SubagentAbsentPayload is a daemon API value.
+type SubagentAbsentPayload struct {
+	Skills          []string `json:"skills"`
+	SkillsTotal     int      `json:"skills_total"`
+	MCPServers      []string `json:"mcp_servers"`
+	MCPServersTotal int      `json:"mcp_servers_total"`
+}
+
 // SubagentCancelPayload is a daemon API value.
 type SubagentCancelPayload struct {
 	SubagentID string `json:"subagent_id"`
@@ -302,6 +310,35 @@ type SubagentCancelRequest struct {
 
 // SubagentChildActivity is a daemon API value.
 type SubagentChildActivity string
+
+// SubagentCodeReturnPayload is a daemon API value.
+type SubagentCodeReturnPayload struct {
+	State             string     `json:"state"`
+	Ref               string     `json:"ref,omitempty"`
+	BaseSHA           string     `json:"base_sha,omitempty"`
+	HeadSHA           string     `json:"head_sha,omitempty"`
+	Commits           int        `json:"commits"`
+	ChangedFiles      []string   `json:"changed_files,omitempty"`
+	ChangedFilesTotal int        `json:"changed_files_total"`
+	UncommittedFiles  int        `json:"uncommitted_files"`
+	Merge             string     `json:"merge"`
+	ExpiresAt         *time.Time `json:"expires_at,omitempty"`
+}
+
+// SubagentComputerPayload is a daemon API value.
+type SubagentComputerPayload struct {
+	ID            string                 `json:"id"`
+	Name          string                 `json:"name"`
+	SessionID     string                 `json:"session_id,omitempty"`
+	WorkspaceID   string                 `json:"workspace_id,omitempty"`
+	Connection    string                 `json:"connection"`
+	Start         string                 `json:"start"`
+	Cancel        string                 `json:"cancel"`
+	WaitingFor    *string                `json:"waiting_for"`
+	AccountLabel  string                 `json:"account_label,omitempty"`
+	LastContactAt string                 `json:"last_contact_at"`
+	Absent        *SubagentAbsentPayload `json:"absent,omitempty"`
+}
 
 // SubagentFileReturnPayload is a daemon API value.
 type SubagentFileReturnPayload struct {
@@ -322,6 +359,9 @@ type SubagentListPayload struct {
 
 // SubagentPayload is a daemon API value.
 type SubagentPayload struct {
+	Placement                *SubagentPlacementPayload  `json:"placement,omitempty"`
+	Computer                 *SubagentComputerPayload   `json:"computer,omitempty"`
+	CodeReturn               *SubagentCodeReturnPayload `json:"code_return,omitempty"`
 	FileReturn               *SubagentFileReturnPayload `json:"file_return,omitempty"`
 	Isolation                string                     `json:"isolation"`
 	Worktree                 *SubagentWorktreePayload   `json:"worktree,omitempty"`
@@ -363,6 +403,13 @@ type SubagentPayload struct {
 	UpdatedAt                time.Time                  `json:"updated_at"`
 }
 
+// SubagentPlacementPayload is a daemon API value.
+type SubagentPlacementPayload struct {
+	Reason  string `json:"reason"`
+	Cause   string `json:"cause,omitempty"`
+	Message string `json:"message"`
+}
+
 // SubagentPullRequestPayload is a daemon API value.
 type SubagentPullRequestPayload struct {
 	URL    string `json:"url"`
@@ -394,57 +441,4 @@ type SubagentRuntimePayload struct {
 type SubagentSkippedFilePayload struct {
 	Path   string `json:"path"`
 	Reason string `json:"reason"`
-}
-
-// SubagentSummaryPayload is a daemon API value.
-type SubagentSummaryPayload struct {
-	Live       int    `json:"live"`
-	Total      int    `json:"total"`
-	Failed     int    `json:"failed"`
-	Attention  int    `json:"attention"`
-	Unseen     int    `json:"unseen,omitzero"`
-	MostUrgent string `json:"most_urgent"`
-}
-
-// SubagentUpdatedEvent is a daemon API value.
-type SubagentUpdatedEvent struct {
-	SessionID string          `json:"session_id"`
-	Subagent  SubagentPayload `json:"subagent"`
-}
-
-// SubagentUsagePayload is a daemon API value.
-type SubagentUsagePayload struct {
-	TotalTokens int64 `json:"total_tokens"`
-	ToolUses    int64 `json:"tool_uses"`
-}
-
-// SubagentWorktreePayload is a daemon API value.
-type SubagentWorktreePayload struct {
-	ID                string                      `json:"id"`
-	Name              string                      `json:"name"`
-	Branch            string                      `json:"branch"`
-	BaseRef           string                      `json:"base_ref"`
-	BaseSHA           string                      `json:"base_sha,omitempty"`
-	Path              string                      `json:"path"`
-	HeadSHA           string                      `json:"head_sha,omitempty"`
-	CommitsAhead      *int                        `json:"commits_ahead,omitempty"`
-	DirtyFiles        *int                        `json:"dirty_files,omitempty"`
-	ObservedAt        *time.Time                  `json:"observed_at,omitempty"`
-	PullRequestStatus string                      `json:"pull_request_status,omitempty"`
-	PullRequest       *SubagentPullRequestPayload `json:"pull_request,omitempty"`
-}
-
-// SubagentsSnapshotEvent is a daemon API value.
-type SubagentsSnapshotEvent struct {
-	SessionID string            `json:"session_id"`
-	Subagents []SubagentPayload `json:"subagents"`
-}
-
-// SubprocessHealthAggregatePayload is a daemon API value.
-type SubprocessHealthAggregatePayload struct {
-	Status    string                           `json:"status"`
-	Monitored int                              `json:"monitored"`
-	Healthy   int                              `json:"healthy"`
-	Unhealthy int                              `json:"unhealthy"`
-	Sessions  []SubprocessHealthSessionPayload `json:"sessions,omitempty"`
 }

@@ -16094,6 +16094,13 @@ export type StuckLoopExecutionPayload = {
   status: string;
 };
 
+export type SubagentAbsentPayload = {
+  mcp_servers: Array<string>;
+  mcp_servers_total: number;
+  skills: Array<string>;
+  skills_total: number;
+};
+
 export type SubagentCancelPayload = {
   status: string;
   subagent_id: string;
@@ -16101,6 +16108,33 @@ export type SubagentCancelPayload = {
 
 export type SubagentCancelRequest = {
   reason: string;
+};
+
+export type SubagentCodeReturnPayload = {
+  base_sha?: string;
+  changed_files?: Array<string>;
+  changed_files_total: number;
+  commits: number;
+  expires_at?: string | null;
+  head_sha?: string;
+  merge: string;
+  ref?: string;
+  state: string;
+  uncommitted_files: number;
+};
+
+export type SubagentComputerPayload = {
+  absent?: SubagentAbsentPayload | null;
+  account_label?: string;
+  cancel: string;
+  connection: string;
+  id: string;
+  last_contact_at: string;
+  name: string;
+  session_id?: string;
+  start: string;
+  waiting_for: string | null;
+  workspace_id?: string;
 };
 
 export type SubagentFileReturnPayload = {
@@ -16125,6 +16159,8 @@ export type SubagentPayload = {
   attention_dismissible?: boolean;
   child_activity?: "working" | "idle" | "stopped";
   child_session_id: string | null;
+  code_return?: SubagentCodeReturnPayload | null;
+  computer?: SubagentComputerPayload | null;
   created_at: string;
   delivery: string;
   depth: number;
@@ -16140,6 +16176,7 @@ export type SubagentPayload = {
   origin: string;
   parent_session_id: string;
   parent_turn_id: string;
+  placement?: SubagentPlacementPayload | null;
   progress: string;
   provider_tool_call_id: string | null;
   result: string | null;
@@ -16160,6 +16197,12 @@ export type SubagentPayload = {
   work_state: string;
   workspace_id: string;
   worktree?: SubagentWorktreePayload | null;
+};
+
+export type SubagentPlacementPayload = {
+  cause?: string;
+  message: string;
+  reason: string;
 };
 
 export type SubagentPullRequestPayload = {
@@ -64205,6 +64248,65 @@ export type CancelSubagentResponses = {
 };
 
 export type CancelSubagentResponse = CancelSubagentResponses[keyof CancelSubagentResponses];
+
+export type ReturnSubagentData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Subagent id
+     */
+    subagent_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/subagents/{subagent_id}/return";
+};
+
+export type ReturnSubagentErrors = {
+  /**
+   * Invalid request
+   */
+  400: ErrorPayload;
+  /**
+   * Capability denied
+   */
+  403: ErrorPayload;
+  /**
+   * Session or subagent not found
+   */
+  404: ErrorPayload;
+  /**
+   * Subagent return expired or unnecessary
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Subagents unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ReturnSubagentError = ReturnSubagentErrors[keyof ReturnSubagentErrors];
+
+export type ReturnSubagentResponses = {
+  /**
+   * Success
+   */
+  202: SubagentPayload;
+};
+
+export type ReturnSubagentResponse = ReturnSubagentResponses[keyof ReturnSubagentResponses];
 
 export type UnarchiveSubagentData = {
   body?: never;
