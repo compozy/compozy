@@ -300,6 +300,27 @@ describe("AlwaysOnCompanionPanelView [IT-007]", () => {
     expect(within(skillsBlock).queryByRole("button", { name: /Dismiss/ })).toBeNull();
   });
 
+  // Invariant: the panel shows the open team of the agent and why it stands still; no team, no row.
+  it("Should show the team with its count and open the Swarm panel", async () => {
+    const onOpenTeam = vi.fn();
+    const { rerender } = render(
+      <AlwaysOnCompanionPanelView {...companionPanelState("team")} onOpenTeam={onOpenTeam} />,
+      { wrapper: Wrapper }
+    );
+    const team = screen.getByTestId("companion-team");
+    expect(team).toHaveTextContent("Team: 3 of 4 working");
+    await userEvent.click(within(team).getByRole("button", { name: "Open team" }));
+    expect(onOpenTeam).toHaveBeenCalledOnce();
+
+    rerender(<AlwaysOnCompanionPanelView {...companionPanelState("team-limit")} />);
+    expect(screen.getByTestId("companion-team")).toHaveTextContent(
+      "Paused. This agent reached its daily limit."
+    );
+
+    rerender(<AlwaysOnCompanionPanelView {...companionPanelState("empty")} />);
+    expect(screen.queryByTestId("companion-team")).not.toBeInTheDocument();
+  });
+
   it("Should hide 'Later today' snooze preset at/after 17:00 local and show it before 17:00", async () => {
     const user = userEvent.setup();
     const { rerender } = render(

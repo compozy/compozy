@@ -17,6 +17,8 @@ import {
   type AgentInstancePayload,
 } from "@/systems/agent";
 
+import { openSwarmPanel } from "@/systems/session-panels/right-region";
+
 import { useCompanionSections } from "../../../hooks/use-companion-sections";
 import { CompanionHeldDecision } from "./companion-held-decision";
 import type { CompanionScope } from "./always-on-companion-types";
@@ -224,6 +226,7 @@ export function AlwaysOnCompanionPanel({
       onDismissPreview={model.onDismissPreview}
       onLoadMoreJobs={model.onLoadMoreJobs}
       onOpenSettings={model.onOpenSettings}
+      onOpenTeam={session ? () => openSwarmPanel(session.id) : undefined}
       onPreviewJob={model.onPreviewJob}
       onPreviewRead={model.onPreviewRead}
       onToggleJob={model.onToggleJob}
