@@ -3,13 +3,14 @@ package spec
 import (
 	"maps"
 	"reflect"
+	"slices"
 	"testing"
 )
 
 func addComputerDistributionSchemas(t *testing.T, baseline, current map[string]any) {
 	t.Helper()
 	assertProjectPeerFields(t, current)
-	addSubagentDistributionSetting(t, baseline)
+	assertSubagentDistributionSetting(t, current)
 	text := map[string]any{"type": "string"}
 	integer := map[string]any{"type": "integer"}
 	stringList := map[string]any{"type": "array", "items": text}
@@ -197,19 +198,25 @@ func assertProjectPeerFields(t *testing.T, current map[string]any) {
 	}
 }
 
-func addSubagentDistributionSetting(t *testing.T, baseline map[string]any) {
+// The local computer setting postdates the frozen schemas. Reads always report it. A change can omit it.
+func assertSubagentDistributionSetting(t *testing.T, current map[string]any) {
 	t.Helper()
-	schemas := nodeAt(t, baseline, "components", "schemas")
-	local := nodeAt(t, schemas, "LocalComputer")
 	const key = "distribute_subagents"
-	nodeAt(t, local, "properties")[key] = map[string]any{"type": "boolean"}
-	required, ok := local["required"].([]any)
-	if !ok {
-		t.Fatal("missing required local computer fields")
-	}
-	local["required"] = append([]any{key}, required...)
-	nodeAt(t, schemas, "PatchLocalComputerRequest", "properties")[key] = map[string]any{
-		"type":     "boolean",
-		"nullable": true,
+	for _, field := range []struct {
+		name     string
+		schema   map[string]any
+		required bool
+	}{
+		{"LocalComputer", map[string]any{"type": "boolean"}, true},
+		{"PatchLocalComputerRequest", map[string]any{"type": "boolean", "nullable": true}, false},
+	} {
+		component := nodeAt(t, current, "components", "schemas", field.name)
+		if got := nodeAt(t, component, "properties", key); !reflect.DeepEqual(got, field.schema) {
+			t.Fatalf("%s.%s = %v", field.name, key, got)
+		}
+		required, _ := component["required"].([]any)
+		if slices.Contains(required, any(key)) != field.required {
+			t.Fatalf("%s.%s required = %t, want %t", field.name, key, !field.required, field.required)
+		}
 	}
 }
