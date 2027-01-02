@@ -80,7 +80,10 @@ func (h *BaseHandlers) nativeAppOperation(op string) gin.HandlerFunc {
 func (h *BaseHandlers) nativeAppOperatorCall(c *gin.Context, op string) {
 	ctx := c.Request.Context()
 	if op == nativeapps.OpStop {
-		h.NativeApps.Stop()
+		if err := h.NativeApps.Stop(ctx); err != nil {
+			nativeAppFailure(c, err)
+			return
+		}
 		c.JSON(http.StatusOK, nativeapps.Result{Effect: "stopped"})
 		return
 	}

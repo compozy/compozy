@@ -6,17 +6,16 @@ import (
 	"unicode/utf8"
 )
 
-// The session manager validates the active run before admission. A new run has its own authority.
+// The session owns the durable hold. The run tracks input that Stop can still interrupt.
 type desktopRun struct {
 	id, profileID string
-	owner         StoppedRun
 	stopped       bool
 }
 
 func (s *Service) EndSession(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.retireLocked(id, false)
+	s.retireLocked(id)
 }
 
 func (s *Service) currentRunLocked(a Scope) bool {
@@ -30,10 +29,12 @@ func (s *Service) stoppedLocked(a Scope) bool {
 }
 
 // Stop is an operator decision. Relay loss, a config reload and a grant change only invalidate the epoch.
-func (s *Service) Stop() {
+func (s *Service) Stop(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	ids := make([]string, 0, len(s.runs))
 	for id, run := range s.runs {
+		ids = append(ids, id)
 		if run.stopped {
 			continue
 		}
@@ -44,6 +45,36 @@ func (s *Service) Stop() {
 		s.runs[id] = run
 	}
 	s.stopLocked()
+	if len(ids) == 0 {
+		return nil
+	}
+	save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := s.store.StopNativeApps(save, ids); err != nil {
+		return Disabled("store_unavailable")
+	}
+	return nil
+}
+
+// OperatorMessage runs only after the session manager records a new message from the person.
+func (s *Service) OperatorMessage(ctx context.Context, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	removed, err := s.store.ClearNativeAppStop(save, id)
+	if err != nil {
+		return err
+	}
+	run := s.runs[id]
+	if run.stopped {
+		run.stopped = false
+		s.runs[id] = run
+	}
+	if removed {
+		s.changedLocked(id)
+	}
+	return nil
 }
 
 func stopped(progress *Error) *Error {

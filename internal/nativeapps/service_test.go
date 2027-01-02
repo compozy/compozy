@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"maps"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -13,7 +15,37 @@ import (
 
 const editor = "com.apple.TextEdit"
 
-type testStore struct{ Store }
+type testStore struct {
+	Store
+	holds map[string]bool
+}
+
+func (s testStore) StopNativeApps(_ context.Context, ids []string) error {
+	for _, id := range ids {
+		s.holds[id] = true
+	}
+	return nil
+}
+
+func (s testStore) ClearNativeAppStop(_ context.Context, id string) (bool, error) {
+	held := s.holds[id]
+	delete(s.holds, id)
+	return held, nil
+}
+
+func (s testStore) NativeAppStopped(_ context.Context, id string) (bool, error) {
+	return s.holds[id], nil
+}
+
+func (s testStore) NativeAppStops(_ context.Context, profile string) ([]StoppedRun, error) {
+	var stops []StoppedRun
+	if profile == "profile" {
+		for _, id := range slices.Sorted(maps.Keys(s.holds)) {
+			stops = append(stops, StoppedRun{SessionID: id, AgentName: "agent"})
+		}
+	}
+	return stops, nil
+}
 
 func (testStore) NativeAppGrants(context.Context, Scope, string) ([]Grant, error) {
 	return []Grant{{AppID: editor, Access: "control"}}, nil
@@ -30,7 +62,7 @@ func (testDriver) Stop() {}
 
 func inputFixture(t *testing.T, dispatch func(context.Context, Command) (Result, error)) (*Service, Scope, Input) {
 	t.Helper()
-	svc := New(testStore{}, "darwin", func() Config {
+	svc := New(testStore{holds: make(map[string]bool)}, "darwin", func() Config {
 		return Config{Enabled: true, OperatorQuiet: 3 * time.Second, ActionTimeout: 30 * time.Second}
 	}, nil)
 	t.Cleanup(svc.Attach(testDriver{exchange: func(ctx context.Context, c Command) (Result, error) {
@@ -364,7 +396,9 @@ func TestDesktopStop(t *testing.T) {
 		if item := svc.Status(t.Context(), operator).Active; item == nil || item.SessionID != active.SessionID {
 			t.Fatal("missing active exchange")
 		}
-		svc.Stop()
+		if err := svc.Stop(t.Context()); err != nil {
+			t.Fatal(err)
+		}
 		status := svc.Status(t.Context(), operator)
 		if status.Active != nil || len(status.Stopped) != 3 || status.Stopped[0].SessionID != read.SessionID ||
 			status.Stopped[1].SessionID != queued.SessionID || status.Stopped[2].SessionID != active.SessionID {
@@ -402,8 +436,14 @@ func TestDesktopStop(t *testing.T) {
 			} else {
 				svc.PromptRunChanged(actor.SessionID, actor.RunID, true)
 			}
+			if err := svc.Authorize(t.Context(), actor, OpOpen, in); Failure(err).Reason != "stopped_by_person" {
+				t.Fatal("automatic run cleared the hold")
+			}
+			if err := svc.OperatorMessage(t.Context(), actor.SessionID); err != nil {
+				t.Fatal(err)
+			}
 			if len(svc.Status(t.Context(), operator).Stopped) != len(status.Stopped)-1 {
-				t.Fatal("the stop notice survived the next run or session end")
+				t.Fatal("the operator message did not clear exactly one hold")
 			}
 			if err := svc.Authorize(t.Context(), actor, "open", in); err != nil {
 				t.Fatal(err)

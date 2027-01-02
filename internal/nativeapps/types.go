@@ -49,6 +49,10 @@ type Grant struct {
 	CreatedAt   int64  `json:"created_at"`
 }
 type Store interface {
+	StopNativeApps(context.Context, []string) error
+	ClearNativeAppStop(context.Context, string) (bool, error)
+	NativeAppStopped(context.Context, string) (bool, error)
+	NativeAppStops(context.Context, string) ([]StoppedRun, error)
 	NativeAppGrants(context.Context, Scope, string) ([]Grant, error)
 	ChangeNativeAppGrant(context.Context, Scope, string, App, bool) error
 }

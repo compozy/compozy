@@ -23063,6 +23063,12 @@ func TestNativeAppPermissions(t *testing.T) {
 	agent := operator
 	agent.Operator = false
 	agent.SessionID = "sess-1"
+	if err := db.RegisterSession(ctx, &store.SessionInfo{
+		ID: agent.SessionID, ProfileID: agent.ProfileID, WorkspaceID: ws,
+		AgentName: agent.AgentName, State: "active", RuntimeStatus: store.SessionRuntimeUnbound,
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if err := svc.Change(ctx, agent, app, false); err == nil {
 		t.Fatal("agent granted itself access")
 	}
@@ -23233,7 +23239,13 @@ func TestNativeAppPermissions(t *testing.T) {
 	if err := svc.Authorize(ctx, actor, "windows", nativeapps.Input{AppID: app.AppID}); err != nil {
 		t.Fatal(err)
 	}
-	svc.Stop()
+	stop := httptest.NewRecorder()
+	router.ServeHTTP(stop, httptest.NewRequestWithContext(ctx, http.MethodPost, "/native-apps/stop", nil))
+	var result nativeapps.Result
+	if err := json.Unmarshal(stop.Body.Bytes(), &result); err != nil ||
+		stop.Code != http.StatusOK || result.Effect != "stopped" {
+		t.Fatalf("stop = %d, %+v, %v", stop.Code, result, err)
+	}
 	want := nativeapps.StoppedRun{SessionID: actor.SessionID, WorkspaceID: ws, AgentName: actor.AgentName}
 	if status := readStatus(); len(status.Stopped) != 1 || status.Stopped[0] != want || status.Active != nil {
 		t.Fatalf("operator stop = %+v", status)
@@ -23249,8 +23261,32 @@ func TestNativeAppPermissions(t *testing.T) {
 		t.Fatal("Stop did not hold for this run")
 	}
 	detach()
+	if err := db.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err = openDaemonTestGlobalDBAtPath(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db = reopened
+	svc = nativeapps.New(db, "darwin", cfg, nil)
+	handlers.NativeApps = svc
 	driver = &nativeAppBlockingDriver{started: make(chan struct{}), stopped: make(chan struct{})}
 	defer svc.Attach(driver)()
+	if status := readStatus(); len(status.Stopped) != 1 || status.Stopped[0] != want {
+		t.Fatalf("stop after restart = %+v", status)
+	}
+	for _, run := range []string{"restart-continuation", "monitor", "check", "automatic"} {
+		agent.RunID = run
+		svc.PromptRunChanged(agent.SessionID, run, true)
+		err := svc.Authorize(ctx, agent, nativeapps.OpOpen, nativeapps.Input{AppID: app.AppID})
+		if nativeapps.Failure(err).Reason != "stopped_by_person" {
+			t.Fatalf("input after %s = %v", run, err)
+		}
+		svc.PromptRunChanged(agent.SessionID, run, false)
+	}
+	state := &bootState{nativeApps: svc, actions: &daemonActionGate{}}
+	state.operatorMessage(ctx, agent.SessionID)
 	agent.RunID = "new-run"
 	done := make(chan error, 1)
 	go func() { _, err := svc.Execute(ctx, agent, "open", nativeapps.Input{AppID: app.AppID}); done <- err }()

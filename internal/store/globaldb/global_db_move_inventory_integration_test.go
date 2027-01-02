@@ -105,6 +105,7 @@ var moveInventory = map[string]moveDisposition{
 	"session_pending_interactions":               moveBlock,
 	"request_reminders":                          moveBlock,
 	"native_app_grants":                          moveStay,
+	"native_app_stops":                           moveStay,
 	"heartbeat_source_script_approvals":          moveStay,
 	"heartbeat_authority_approvals":              moveStay,
 	"permission_log":                             moveStay,

@@ -37,6 +37,7 @@ var userScopeMigrationInventory = []string{
 	// Checkout rewind recovery is created after the User-scope migration and keeps its workspace reference.
 	"checkout_rewind_recovery",
 	"session_prompt_admissions",
+	// native_app_stops inherits workspace ownership through sessions. It has no workspace_id.
 	"sessions",
 	"session_label_state",
 	"session_process_observations",
