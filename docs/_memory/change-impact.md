@@ -22,7 +22,7 @@
   Without a tool, because only a person can do them: first task, agent import, start, cancel and restore of an agent move, undo of a memory change, run of a discarded event and a change of desktop app permissions.
 - **CLI.** New: `agent deliveries`, `agent import`, `agent instance day-cards`, `agent instance goals`, `agent instance move-to-computer` (`status`, `cancel`, `restore-here`), `agent memory changes`, `agent memory undo`, `automation discarded run`,
   `automation jobs discarded list`, `automation triggers discarded list`, `automation jobs precheck test`, `automation triggers templates`, `first-task` and `native-apps`.
-  New flags: `--expects` and its source fields, `--action`, `--precheck-file`, `--clear-precheck`, `--template`, `--template-config`, `--filter-rule`, `--clear-filter-rules`, `--request-id` and `--expected-run-id`.
+  New flags: `--expects` and its source fields, `--action`, `--precheck-file`, `--clear-precheck`, `--template`, `--template-config`, `--filter-rule`, `--clear-filter-rules` and `--request-id`. `session goal pause`, `resume` and `stop` accept `--expected-run-id`.
 - **HTTP and UDS.** New routes under `/api/agent-imports`, `/api/first-tasks` and `/api/native-apps`, and for deliveries, memory changes, day cards, Goals of an instance, prechecks, templates and discarded events.
   New `POST /api/workspaces/{workspace_id}/sessions/{session_id}/notices/seen` with `notice_id` (`markSessionNoticeSeen`), also in both SDKs. Agents and apps cannot call it.
   New `/api/agent-instances/{id}/computer-move` with `/preflight`, and `/api/agent-instance-moves/{id}` with `/cancel` and `/restore-here`. Linked computers use the signed routes below `/api/agent-instance-moves/peer/`.
@@ -47,7 +47,7 @@
   `00310` adds the attempt to the saved results of automation writes. `00311` adds `native_app_stops`, which keeps a stop of desktop input until the next message of the person.
   Cloud migration `00021_agent_owner_generations.sql` keeps the owner of each moved agent. Its rollback stops when the table has rows.
   `00301` adds the existing numbered pull requests to the deliveries. Files count only from the upgrade. An older binary refuses the upgraded database.
-- **Isolation and security.** New tables have a profile, and project data also has a workspace. Deliveries, discarded events, day cards and memory changes respect the project access of the caller.
+- **Isolation and security.** New tables have a profile, directly or through their session or parent row, and project data also has a workspace. Deliveries, discarded events, day cards and memory changes respect the project access of the caller.
   An agent sees no line that the operator forgot. Scripts, MCP reads and Vault references in a check need the operator. HTTP checks refuse private addresses.
   The computer encrypts the text of a phone notice. A seen receipt needs the operator, or a linked device with `sessions:operate` and access to the session.
   A move needs two computers of one Pro account and, for a project agent, the same `origin` repository. The copy has no secret value, login, approval, permission or conversation. The plan shows names of secrets and logins only.
