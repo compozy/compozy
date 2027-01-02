@@ -64,7 +64,14 @@ func (m *Manager) ResumeInterruptedSessionsForBoot(
 			}
 			if err != nil && ctx.Err() == nil {
 				blocked.markUnrecovered(id)
-				m.logger.WarnContext(ctx, "session: restart continuation unavailable", "session_id", id, "error", err)
+				m.logger.WarnContext(
+					ctx,
+					"session: restart continuation unavailable",
+					"session_id",
+					id,
+					"error",
+					restartFailureCode(err),
+				)
 			} else if err == nil && !resumed {
 				idle.Add(1)
 			}
@@ -437,7 +444,7 @@ func (m *Manager) skipRestartContinuation(
 			". Review the session before resuming."); err != nil {
 		return err
 	}
-	return fmt.Errorf("%w: %s", ErrRestartContinuationSkipped, reason)
+	return &restartRefusal{reason: reason}
 }
 
 func (m *Manager) admitRestartContinuation(

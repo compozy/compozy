@@ -633,6 +633,24 @@ It includes `request_id`, `grant_id`, `use_id` and `scope` when applicable. It o
 
 [Worktree events and hooks](/docs/worktrees/agent-surface#durable-events-and-hooks) explains the two gates.
 
+## Daemon restart event
+
+| Event                    | Sync       | Payload                       | Patch                           | Fires when                                               |
+| ------------------------ | ---------- | ----------------------------- | ------------------------------- | -------------------------------------------------------- |
+| `daemon.restart_settled` | async only | `DaemonRestartSettledPayload` | `DaemonRestartObservationPatch` | When the daemon saves the notice decision for a restart. |
+
+The daemon makes this decision when all items have an outcome or five minutes after it becomes ready, whichever comes first.
+Only hooks shared by all active profiles without a project can observe this event. It has no matcher fields.
+
+The payload contains `event`, `timestamp`, `restart_id`, `kind` and `counts`.
+The counts cover all profiles for this restart and exclude earlier interruptions and surviving processes.
+The fields are `continued`, `relaunched`, `reopened`, `ended`, `needs_you` and `pending`.
+The payload contains no session names, commands, paths or output.
+
+A restart with no work gives zero counts. An empty first start in a new home produces no event.
+The daemon sends the event at most once per restart. A crash after the decision and before dispatch can prevent delivery.
+Later results update the report. They do not trigger another event.
+
 ## Remote Push Events
 
 | Event                | Sync       | Payload             | Patch                        | Fires when                                                          |

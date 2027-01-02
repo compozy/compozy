@@ -343,6 +343,36 @@ func TestDoctorCaseLedgerLanguage(t *testing.T) {
 	}
 }
 
+func TestDoctorRestartPauseLanguage(t *testing.T) {
+	item := diagnosticspkg.NewItem(diagnosticspkg.ItemSpec{
+		ID:            "doctor.daemon.restart_paused",
+		Code:          contract.CodeDaemonRestartPaused,
+		Category:      contract.CategoryDaemon,
+		Title:         "Automatic continuation paused",
+		Message:       "CompozyOS stopped repeatedly. Open the restart report and select Continue for each interrupted turn.",
+		Severity:      contract.SeverityWarn,
+		DataFreshness: contract.FreshnessLive,
+	}, diagnosticspkg.WithSuggestedCommand("compozy daemon restarts"))
+	for _, tc := range []struct{ name, locale, title, action string }{
+		{"Should explain the pause in English", "en", item.Title, "select Continue"},
+		{"Should explain the pause in Portuguese", cliPortuguese, "Continuação automática pausada", "selecione Continuar"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", tc.locale)
+			deps, _ := newDoctorTestDeps(t, item)
+			stdout, _, err := executeRootCommand(t, deps, "doctor", "--only", "daemon", "-o", "human")
+			if err != nil || !strings.Contains(stdout, tc.title) || !strings.Contains(stdout, tc.action) ||
+				!strings.Contains(stdout, item.SuggestedCommand) {
+				t.Fatalf("doctor = %q, %v", stdout, err)
+			}
+			report, err := runDoctorJSON(t, deps, "--only", "daemon")
+			if err != nil || doctorTestItem(t, &report, item.ID).Message != item.Message {
+				t.Fatalf("doctor JSON = %+v, %v", report, err)
+			}
+		})
+	}
+}
+
 func TestDoctorCheckpointLanguage(t *testing.T) {
 	item := diagnosticspkg.NewItem(diagnosticspkg.ItemSpec{
 		ID: "runtime.checkpoints", Code: contract.CodeDaemonHealthUnavailable, Category: contract.CategoryDaemon,

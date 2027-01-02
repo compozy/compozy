@@ -7,6 +7,51 @@ import (
 	"time"
 )
 
+// ModelSourceOptionSelection selects one typed option value for a transport binding.
+type ModelSourceOptionSelection struct {
+	ID        string `json:"id"`
+	ValueID   string `json:"value_id,omitempty"`
+	BoolValue *bool  `json:"bool_value,omitempty"`
+}
+
+// ModelSourceOptionValue is one grouped value of a select option.
+type ModelSourceOptionValue struct {
+	ValueID     string `json:"value_id"`
+	Label       string `json:"label,omitempty"`
+	Description string `json:"description,omitempty"`
+	GroupID     string `json:"group_id,omitempty"`
+	GroupLabel  string `json:"group_label,omitempty"`
+	Order       int    `json:"order,omitempty"`
+}
+
+// ModelSourceRow is one extension-provided model catalog source row.
+type ModelSourceRow struct {
+	SourceID               string                        `json:"source_id"`
+	ProviderID             string                        `json:"provider_id"`
+	ModelID                string                        `json:"model_id"`
+	DisplayName            string                        `json:"display_name,omitempty"`
+	Priority               int                           `json:"priority,omitempty"`
+	Available              *bool                         `json:"available,omitempty"`
+	Stale                  bool                          `json:"stale,omitempty"`
+	RefreshedAt            time.Time                     `json:"refreshed_at"`
+	ExpiresAt              time.Time                     `json:"expires_at"`
+	ContextWindow          *int64                        `json:"context_window,omitempty"`
+	MaxInputTokens         *int64                        `json:"max_input_tokens,omitempty"`
+	MaxOutputTokens        *int64                        `json:"max_output_tokens,omitempty"`
+	SupportsTools          *bool                         `json:"supports_tools,omitempty"`
+	SupportsReasoning      *bool                         `json:"supports_reasoning,omitempty"`
+	ReasoningEfforts       []Effort                      `json:"reasoning_efforts,omitempty"`
+	DefaultReasoningEffort *Effort                       `json:"default_reasoning_effort,omitempty"`
+	ConfigOptions          []ModelSourceOptionDescriptor `json:"config_options,omitempty"`
+	TransportBindings      []ModelSourceTransportBinding `json:"transport_bindings,omitempty"`
+	Cost                   *ModelCatalogCostPayload      `json:"cost,omitempty"`
+	Deprecated             *bool                         `json:"deprecated,omitempty"`
+	Hidden                 *bool                         `json:"hidden,omitempty"`
+	Featured               *bool                         `json:"featured,omitempty"`
+	ReleaseDate            *string                       `json:"release_date,omitempty"`
+	LastError              string                        `json:"last_error,omitempty"`
+}
+
 // ModelSourceTransportBinding maps a logical model configuration to a provider transport identifier.
 type ModelSourceTransportBinding struct {
 	TransportModelID string                       `json:"transport_model_id"`
@@ -265,42 +310,4 @@ type PanelCause struct {
 	Code   string `json:"code"`
 	Until  string `json:"until,omitempty"`
 	Detail string `json:"detail,omitempty"`
-}
-
-type PanelCommit struct {
-	ID              string `json:"id"`
-	Title           string `json:"title"`
-	Author          string `json:"author"`
-	Status          string `json:"status"`
-	SHA             string `json:"sha,omitempty"`
-	SourceSHA       string `json:"source_sha,omitempty"`
-	SourceBranch    string `json:"source_branch,omitempty"`
-	BaseCommitID    string `json:"base_commit_id,omitempty"`
-	ConflictsWithID string `json:"conflicts_with_id,omitempty"`
-	Tag             string `json:"tag,omitempty"`
-	Trailer         string `json:"trailer,omitempty"`
-	At              *int64 `json:"at,omitempty"`
-	TimeLabel       string `json:"time_label,omitempty"`
-	Files           *int   `json:"files,omitempty"`
-	Added           *int   `json:"added,omitempty"`
-	Removed         *int   `json:"removed,omitempty"`
-	ConflictCount   *int   `json:"conflict_count,omitempty"`
-	ConflictSummary string `json:"conflict_summary,omitempty"`
-	Body            string `json:"body,omitempty"`
-}
-
-type PanelConfirmation struct {
-	Title       string `json:"title"`
-	Body        string `json:"body"`
-	ActionLabel string `json:"action_label"`
-}
-
-type PanelEdge struct {
-	From     string  `json:"from"`
-	To       string  `json:"to"`
-	Weight   float64 `json:"weight"`
-	Critical bool    `json:"critical,omitzero"`
-	Since    string  `json:"since,omitempty"`
-	Ref      string  `json:"ref,omitempty"`
-	Part     string  `json:"part,omitempty"`
 }

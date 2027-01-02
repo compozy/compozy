@@ -214,7 +214,8 @@ export type HookEvent =
   | "loop.execution.completed"
   | "loop.execution.failed"
   | "agent.instance.follow_up.changed"
-  | "agent.instance.content.held";
+  | "agent.instance.content.held"
+  | "daemon.restart_settled";
 
 export interface AgentCrashedPayload {
   event: HookEvent;
@@ -2119,6 +2120,25 @@ export interface CredentialPayload {
   result: string;
 }
 
+export type DaemonRestartObservationPatch = Record<string, never>;
+
+export interface DaemonRestartCounts {
+  continued: number;
+  relaunched: number;
+  reopened: number;
+  ended: number;
+  needs_you: number;
+  pending: number;
+}
+
+export interface DaemonRestartSettledPayload {
+  event: HookEvent;
+  timestamp: ISODateTime;
+  restart_id: string;
+  kind: string;
+  counts: DaemonRestartCounts;
+}
+
 export interface DescribeInputBinding {
   type: string;
   name: string;
@@ -3113,7 +3133,8 @@ export type HookEventFamily =
   | "worktree"
   | "terminal"
   | "browser"
-  | "remote";
+  | "remote"
+  | "daemon";
 
 export type HookRunOutcome = "applied" | "denied" | "failed" | "skipped" | "dropped" | "rejected";
 
@@ -8097,6 +8118,7 @@ export interface HookPayloadByEvent {
   "loop.execution.failed": LoopExecutionTerminalPayload;
   "agent.instance.follow_up.changed": AgentInstancePayload;
   "agent.instance.content.held": AgentInstancePayload;
+  "daemon.restart_settled": DaemonRestartSettledPayload;
 }
 
 export interface HookPatchByEvent {
@@ -8215,6 +8237,7 @@ export interface HookPatchByEvent {
   "loop.execution.failed": LoopObservationPatch;
   "agent.instance.follow_up.changed": AgentInstanceObservationPatch;
   "agent.instance.content.held": AgentInstanceObservationPatch;
+  "daemon.restart_settled": DaemonRestartObservationPatch;
 }
 
 export interface HostAPIMethodMap {

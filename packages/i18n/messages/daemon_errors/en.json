@@ -80,6 +80,7 @@
     "daemon_errors_cursor_conflict": "The cursor conflicts with this request.",
     "daemon_errors_daemon_health_unavailable": "The daemon health status is unavailable.",
     "daemon_errors_daemon_draining": "The daemon is finishing active work.",
+    "daemon_errors_daemon_restart_paused": "Automatic continuation paused after repeated stops. Open the restart report to continue interrupted turns.",
     "daemon_errors_daemon_state_suspect": "The daemon state may be inconsistent.",
     "daemon_errors_daemon_status_ok": "The daemon is running.",
     "daemon_errors_daemon_unavailable": "The daemon is unavailable.",

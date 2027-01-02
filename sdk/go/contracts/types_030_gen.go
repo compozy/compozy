@@ -7,6 +7,82 @@ import (
 	"time"
 )
 
+// ToolPostErrorPayload is delivered after a tool fails.
+type ToolPostErrorPayload struct {
+	Event            HookEvent         `json:"event"`
+	Timestamp        time.Time         `json:"timestamp"`
+	LineageKind      string            `json:"lineage_kind,omitempty"`
+	ParentSessionID  string            `json:"parent_session_id,omitempty"`
+	ProfileID        string            `json:"profile_id,omitempty"`
+	SessionID        string            `json:"session_id,omitempty"`
+	SessionName      string            `json:"session_name,omitempty"`
+	SessionType      string            `json:"session_type,omitempty"`
+	AgentName        string            `json:"agent_name,omitempty"`
+	WorkspaceID      string            `json:"workspace_id,omitempty"`
+	Workspace        string            `json:"workspace,omitempty"`
+	WorktreeID       string            `json:"worktree_id,omitempty"`
+	ACPSessionID     string            `json:"acp_session_id,omitempty"`
+	State            string            `json:"state,omitempty"`
+	SoulSnapshotID   string            `json:"soul_snapshot_id,omitempty"`
+	SoulDigest       string            `json:"soul_digest,omitempty"`
+	CreatedAt        time.Time         `json:"created_at"`
+	UpdatedAt        time.Time         `json:"updated_at"`
+	TurnID           string            `json:"turn_id,omitempty"`
+	RemoteCaller     *ToolRemoteCaller `json:"remote_caller,omitempty"`
+	ComputerID       string            `json:"computer_id,omitempty"`
+	ToolCallID       string            `json:"tool_call_id,omitempty"`
+	ToolID           string            `json:"tool_id,omitempty"`
+	ReadOnly         bool              `json:"read_only,omitempty"`
+	HasResultViews   bool              `json:"has_result_views,omitempty"`
+	PinnedResultView string            `json:"pinned_result_view,omitempty"`
+	Title            string            `json:"title,omitempty"`
+	ToolInput        json.RawMessage   `json:"tool_input,omitempty"`
+	Error            string            `json:"error,omitempty"`
+}
+
+// ToolPreCallPayload is delivered before a tool runs.
+type ToolPreCallPayload struct {
+	Event            HookEvent         `json:"event"`
+	Timestamp        time.Time         `json:"timestamp"`
+	LineageKind      string            `json:"lineage_kind,omitempty"`
+	ParentSessionID  string            `json:"parent_session_id,omitempty"`
+	ProfileID        string            `json:"profile_id,omitempty"`
+	SessionID        string            `json:"session_id,omitempty"`
+	SessionName      string            `json:"session_name,omitempty"`
+	SessionType      string            `json:"session_type,omitempty"`
+	AgentName        string            `json:"agent_name,omitempty"`
+	WorkspaceID      string            `json:"workspace_id,omitempty"`
+	Workspace        string            `json:"workspace,omitempty"`
+	WorktreeID       string            `json:"worktree_id,omitempty"`
+	ACPSessionID     string            `json:"acp_session_id,omitempty"`
+	State            string            `json:"state,omitempty"`
+	SoulSnapshotID   string            `json:"soul_snapshot_id,omitempty"`
+	SoulDigest       string            `json:"soul_digest,omitempty"`
+	CreatedAt        time.Time         `json:"created_at"`
+	UpdatedAt        time.Time         `json:"updated_at"`
+	TurnID           string            `json:"turn_id,omitempty"`
+	RemoteCaller     *ToolRemoteCaller `json:"remote_caller,omitempty"`
+	ComputerID       string            `json:"computer_id,omitempty"`
+	ToolCallID       string            `json:"tool_call_id,omitempty"`
+	ToolID           string            `json:"tool_id,omitempty"`
+	ReadOnly         bool              `json:"read_only,omitempty"`
+	HasResultViews   bool              `json:"has_result_views,omitempty"`
+	PinnedResultView string            `json:"pinned_result_view,omitempty"`
+	ToolInput        json.RawMessage   `json:"tool_input,omitempty"`
+}
+
+// ToolRemoteCaller contains only the public origin of a verified remote call.
+type ToolRemoteCaller struct {
+	Kind         string `json:"kind"`
+	ComputerID   string `json:"computer_id,omitempty"`
+	ComputerName string `json:"computer_name,omitempty"`
+	SessionID    string `json:"session_id,omitempty"`
+	WorkspaceID  string `json:"workspace_id,omitempty"`
+	ProfileID    string `json:"profile_id,omitempty"`
+	AgentName    string `json:"agent_name,omitempty"`
+	Title        string `json:"title,omitempty"`
+}
+
 // ToolResult is the canonical result envelope for all backends.
 type ToolResult struct {
 	Content    []ToolContent              `json:"content,omitempty"`
@@ -259,46 +335,4 @@ type TurnStartPatch struct {
 	Deny       bool              `json:"deny,omitempty"`
 	DenyReason string            `json:"deny_reason,omitempty"`
 	Labels     map[string]string `json:"labels,omitempty"`
-}
-
-// TurnStartPayload is shared by turn start and end events.
-type TurnStartPayload struct {
-	Event           HookEvent `json:"event"`
-	Timestamp       time.Time `json:"timestamp"`
-	LineageKind     string    `json:"lineage_kind,omitempty"`
-	ParentSessionID string    `json:"parent_session_id,omitempty"`
-	ProfileID       string    `json:"profile_id,omitempty"`
-	SessionID       string    `json:"session_id,omitempty"`
-	SessionName     string    `json:"session_name,omitempty"`
-	SessionType     string    `json:"session_type,omitempty"`
-	AgentName       string    `json:"agent_name,omitempty"`
-	WorkspaceID     string    `json:"workspace_id,omitempty"`
-	Workspace       string    `json:"workspace,omitempty"`
-	WorktreeID      string    `json:"worktree_id,omitempty"`
-	ACPSessionID    string    `json:"acp_session_id,omitempty"`
-	State           string    `json:"state,omitempty"`
-	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
-	SoulDigest      string    `json:"soul_digest,omitempty"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
-	TurnID          string    `json:"turn_id,omitempty"`
-	InputClass      string    `json:"input_class,omitempty"`
-	UserMessage     string    `json:"user_message,omitempty"`
-}
-
-// ValidationIssue is one positioned extension-package validation diagnostic.
-type ValidationIssue struct {
-	Code     string        `json:"code,omitempty"`
-	Path     string        `json:"path"`
-	Scope    string        `json:"scope,omitempty"`
-	Line     int           `json:"line,omitempty"`
-	Column   int           `json:"column,omitempty"`
-	Field    string        `json:"field,omitempty"`
-	Message  string        `json:"message"`
-	Severity IssueSeverity `json:"severity"`
-}
-
-type ViewBadge struct {
-	Label string `json:"label"`
-	Tone  string `json:"tone"`
 }

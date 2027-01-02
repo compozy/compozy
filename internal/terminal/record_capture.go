@@ -69,11 +69,17 @@ func (m *Service) CaptureRestart(parent context.Context, reason EndReason) {
 		defer cancel()
 		refs, err := m.records.EndTerminalRuns(ctx, m.instance, reason, m.now())
 		if err != nil {
-			m.logger.Warn("terminal: cannot end runs before shutdown", "error", err)
+			m.logger.Warn("terminal: cannot end runs before shutdown", "reason", "end_runs_failed")
 			return
 		}
 		m.mu.RLock()
-		items := make([]*session, 0, len(refs))
+		type capture struct {
+			item       *session
+			ref        RunRef
+			lastOutput time.Time
+		}
+		items := make([]capture, 0, len(refs))
+		var missing []RunRef
 		for _, ref := range refs {
 			key := terminalKey{workspaceID: ref.WorkspaceID, profileID: ref.ProfileID, id: ref.ID}
 			item := m.terminals[key]
@@ -82,18 +88,23 @@ func (m *Service) CaptureRestart(parent context.Context, reason EndReason) {
 			}
 			if item != nil && item.info.Run == ref.Run {
 				item.restartEnded.Store(true)
-				items = append(items, item)
+				items = append(items, capture{item: item, ref: ref})
+			} else {
+				missing = append(missing, ref)
 			}
 		}
 		m.mu.RUnlock()
-		lastOutput := make(map[*session]time.Time, len(items))
-		for _, item := range items {
+		for _, ref := range missing {
+			m.warnUnsavedTail(ref, "run_unavailable")
+		}
+		for i := range items {
+			item := items[i].item
 			item.mu.RLock()
-			lastOutput[item] = item.outputAt
+			items[i].lastOutput = item.outputAt
 			item.mu.RUnlock()
 		}
-		slices.SortFunc(items, func(a, b *session) int { return lastOutput[b].Compare(lastOutput[a]) })
-		jobs := make(chan *session, len(items))
+		slices.SortFunc(items, func(a, b capture) int { return b.lastOutput.Compare(a.lastOutput) })
+		jobs := make(chan capture, len(items))
 		for _, item := range items {
 			jobs <- item
 		}
@@ -101,26 +112,35 @@ func (m *Service) CaptureRestart(parent context.Context, reason EndReason) {
 		var workers sync.WaitGroup
 		for range min(8, len(items)) {
 			workers.Go(func() {
-				for item := range jobs {
-					if ctx.Err() != nil {
-						return
-					}
-					tail, ok := item.outputTail(ctx)
-					if !ok || ctx.Err() != nil {
-						continue
-					}
-					if err := m.records.SaveTerminalOutputTail(
-						ctx,
-						item.Info().ref(),
-						tail,
-					); err != nil {
-						m.logger.Warn("terminal: cannot save output", "terminal_id", item.info.ID, "error", err)
-					}
+				for job := range jobs {
+					m.saveRestartTail(ctx, job.item, job.ref)
 				}
 			})
 		}
 		workers.Wait()
 	})
+}
+
+func (m *Service) warnUnsavedTail(ref RunRef, reason string) {
+	m.logger.Warn("terminal: output tail not saved", "terminal_id", ref.ID, "run", ref.Run, "reason", reason)
+}
+
+func (m *Service) saveRestartTail(ctx context.Context, item *session, ref RunRef) {
+	if ctx.Err() != nil {
+		m.warnUnsavedTail(ref, "capture_timeout")
+		return
+	}
+	tail, ok := item.outputTail(ctx)
+	switch {
+	case ctx.Err() != nil:
+		m.warnUnsavedTail(ref, "capture_timeout")
+	case !ok:
+		m.warnUnsavedTail(ref, "redaction_failed")
+	default:
+		if err := m.records.SaveTerminalOutputTail(ctx, ref, tail); err != nil {
+			m.warnUnsavedTail(ref, "write_failed")
+		}
+	}
 }
 
 func (s *session) outputTail(ctx context.Context) (OutputTail, bool) {

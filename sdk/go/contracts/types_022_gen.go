@@ -7,6 +7,22 @@ import (
 	"time"
 )
 
+// ResourceSource identifies the stamped canonical source for a record.
+type ResourceSource struct {
+	Kind ResourceSourceKind `json:"kind"`
+	ID   string             `json:"id"`
+}
+
+// ResourceSourceKind identifies the stamped source family for a record.
+type ResourceSourceKind string
+
+// ResourcesListParams filters same-source resource visibility for one extension actor.
+type ResourcesListParams struct {
+	Kind  ResourceKind   `json:"kind,omitempty"`
+	Scope *ResourceScope `json:"scope,omitempty"`
+	Limit int            `json:"limit,omitempty"`
+}
+
 // ResourcesSnapshotParams replaces one extension source snapshot.
 type ResourcesSnapshotParams struct {
 	SourceVersion int64                    `json:"source_version"`
@@ -165,16 +181,3 @@ type SchedulerPauseHealth struct {
 
 // SchedulerSkipReason identifies why a scheduled fire advanced without dispatch.
 type SchedulerSkipReason string
-
-// Scope identifies the visibility boundary of an automation resource.
-type Scope string
-
-type Section struct {
-	Title string `json:"title,omitempty"`
-	Rows  []Row  `json:"rows"`
-}
-
-type ServerWait struct {
-	Address string    `json:"address"`
-	Since   time.Time `json:"since"`
-}

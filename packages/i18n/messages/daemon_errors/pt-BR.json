@@ -80,6 +80,7 @@
     "daemon_errors_cursor_conflict": "O cursor é incompatível com esta solicitação.",
     "daemon_errors_daemon_health_unavailable": "O estado de integridade do CompozyOS está indisponível.",
     "daemon_errors_daemon_draining": "O CompozyOS está concluindo as tarefas em andamento.",
+    "daemon_errors_daemon_restart_paused": "A continuação automática foi pausada após várias paradas. Abra o relatório de reinicialização para continuar os turnos interrompidos.",
     "daemon_errors_daemon_state_suspect": "O estado do CompozyOS pode estar inconsistente.",
     "daemon_errors_daemon_status_ok": "O CompozyOS está em execução.",
     "daemon_errors_daemon_unavailable": "O CompozyOS está indisponível.",

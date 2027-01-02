@@ -41,6 +41,17 @@ import (
 // Owner: session manager; canonical resume suite. The ACP boundary is fake; checkpoints and admissions use SQLite.
 func TestResumeInterruptedSession(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep the refusal code without the provider command in restart warnings", func(t *testing.T) {
+		t.Parallel()
+		provider := errors.New("private-provider-command --private-argument")
+		err := errors.Join(provider, &restartRefusal{reason: restartDisabledReason})
+		if !errors.Is(err, ErrRestartContinuationSkipped) || restartFailureCode(err) != restartDisabledReason {
+			t.Fatalf("refusal code = %q", restartFailureCode(err))
+		}
+		if restartFailureCode(provider) != "resume_failed" || restartLogReason(provider.Error()) != "ineligible" {
+			t.Fatal("the restart warning exposed provider text")
+		}
+	})
 	t.Run("Should recover only the interrupted Act turn after provider startup fails", testInterruptedActResume)
 	t.Run(
 		"Should deliver a held continuation and a child message once after two shutdowns",

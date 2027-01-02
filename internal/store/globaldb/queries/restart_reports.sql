@@ -86,7 +86,9 @@ WHERE id=? AND profile_id=?;
 INSERT INTO daemon_restart_notices(profile_id,restart_id,notice_id) VALUES (?,?,?);
 
 -- name: LatestRestartDecision :one
-SELECT id, ready_at, settled_at FROM daemon_restarts ORDER BY rowid DESC LIMIT 1;
+SELECT r.id, r.kind, r.cause, r.ready_at, r.settled_at, r.live_terminals,
+    CAST(EXISTS (SELECT 1 FROM daemon_restart_notices n WHERE n.restart_id = r.id) AS INTEGER) AS decided
+FROM daemon_restarts r ORDER BY r.rowid DESC LIMIT 1;
 
 -- name: RestartPageDetails :many
 -- Read labels and launch state only for the selected page, including earlier open interruptions.

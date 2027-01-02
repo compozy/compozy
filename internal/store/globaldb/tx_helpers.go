@@ -109,6 +109,9 @@ func (r *repoBase) withImmediateTransaction(
 	r.outboxSignals.fire(committed.load())
 	r.outboxSignals.publishReservations(ctx, committed)
 	r.outboxSignals.publishCredentialDecisions(ctx, committed.decisions.changes)
+	if committed.restart != nil {
+		r.outboxSignals.publishRestartSettlement(ctx, *committed.restart)
+	}
 	for _, id := range committed.supersededReplyWatches {
 		logSupersededReplyWatch(ctx, id)
 	}

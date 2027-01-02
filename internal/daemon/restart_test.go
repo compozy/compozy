@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -23,6 +24,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/notifications"
 	"github.com/compozy/compozy/internal/observe/attention"
 	"github.com/compozy/compozy/internal/procutil"
@@ -2736,6 +2738,10 @@ func TestRestartBootHistory(t *testing.T) {
 				if err := d.recordBoot(ctx, state, db); err != nil {
 					t.Fatal(err)
 				}
+				d.restartHistory = state.restartHistory
+				if d.RestartPaused() != step.pause {
+					t.Fatalf("doctor pause on boot %d = %t, want %t", i, d.RestartPaused(), step.pause)
+				}
 				if state.restartPaused != step.pause || state.restartHistory.StoppedThrough.Equal(now) != (i == 2) {
 					t.Fatalf(
 						"boot %d: paused=%t stopped through=%v",
@@ -3112,8 +3118,121 @@ func firstReportBoot(t *testing.T, interrupted bool) (*Daemon, *globaldb.GlobalD
 	return d, db, state
 }
 
+func restartHookRecorder(t *testing.T) (*hooks.Hooks, <-chan hooks.DaemonRestartSettledPayload) {
+	t.Helper()
+	events := make(chan hooks.DaemonRestartSettledPayload, 8)
+	executor := hooks.NewTypedNativeExecutor(
+		func(_ context.Context, _ hooks.RegisteredHook, payload hooks.DaemonRestartSettledPayload) (hooks.DaemonRestartObservationPatch, error) {
+			events <- payload
+			return hooks.DaemonRestartObservationPatch{}, nil
+		},
+	)
+	dispatcher := hooks.NewHooks(
+		hooks.WithNativeDeclarations([]hooks.HookDecl{
+			{
+				Name:         "restart-observer",
+				Event:        hooks.HookDaemonRestartSettled,
+				Mode:         hooks.HookModeAsync,
+				ExecutorKind: hooks.HookExecutorNative,
+			},
+		}),
+		hooks.WithExecutorResolver(func(hooks.HookDecl) (hooks.Executor, error) { return executor, nil }),
+	)
+	t.Cleanup(dispatcher.Close)
+	if err := dispatcher.Rebuild(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return dispatcher, events
+}
+
 func TestRestartReportNotices(t *testing.T) {
 	t.Parallel()
+	t.Run("Should emit zero counts once even when a profile joins later (UT-050)", func(t *testing.T) {
+		t.Parallel()
+		paths := testHomePaths(t)
+		db := openReportStore(t, paths)
+		ctx := t.Context()
+		now := time.Now().UTC().Truncate(time.Second)
+		dispatcher, events := restartHookRecorder(t)
+		var logs strings.Builder
+		logger := slog.New(slog.NewTextHandler(&logs, nil))
+		state := &bootState{registry: db, startedAt: now.Add(-time.Second), logger: logger, hookDispatcher: dispatcher}
+		state.attachRestartObserver(ctx)
+		const id = "rst-empty"
+		openReport(t, db, id)
+		settleReport(t, db, id, now)
+		late := reportOtherProfile(t, db, paths)
+		if err := db.SettleRestart(ctx, id, now.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		var decisions int
+		if err := db.ReadDB().QueryRowContext(ctx,
+			"SELECT COUNT(*) FROM daemon_restart_notices WHERE restart_id = ? AND profile_id = ?", id, late,
+		).Scan(&decisions); err != nil || decisions != 1 {
+			t.Fatalf("late profile decisions = %d, error = %v", decisions, err)
+		}
+		dispatcher.Close()
+		if len(events) != 1 {
+			t.Fatalf("received %d events for an empty restart, want one", len(events))
+		}
+		if event := <-events; event.RestartID != id || event.Counts != (hooks.DaemonRestartCounts{}) {
+			t.Fatalf("empty restart = %+v", event)
+		}
+		log := logs.String()
+		if strings.Count(log, "daemon: restart settled") != 1 || !strings.Contains(log, "time_to_ready_ms=1000") ||
+			!strings.Contains(
+				log,
+				"live_terminals=0",
+			) || !strings.Contains(log, "restart_id="+id) || strings.Contains(log, late) {
+			t.Fatalf("restart log = %q", log)
+		}
+	})
+	t.Run("Should emit one restart hook across profiles and subsequent boots (UT-050)", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		paths := testHomePaths(t)
+		cfg := testConfig(t, paths)
+		d := newTestDaemon(t, paths, &cfg)
+		db := openReportStore(t, paths)
+		other := reportOtherProfile(t, db, paths)
+		dispatcher, events := restartHookRecorder(t)
+		now := time.Now().UTC()
+		state := &bootState{registry: db, startedAt: now, logger: discardLogger(), hookDispatcher: dispatcher}
+		if err := d.recordBoot(ctx, state, db); err != nil {
+			t.Fatal(err)
+		}
+		state.attachRestartObserver(ctx)
+		settleReport(t, db, state.restartID, now)
+		const id = "rst-observed"
+		openReport(t, db, id)
+		putReportItem(t, db, id, other, "turn", "turn-other", "continued", "")
+		putReportItem(t, db, id, other, "process", "42", "continued", "survived")
+		putReportItem(t, db, id, store.DefaultProfileID, "terminal", "term-start", "pending", "")
+		settleReport(t, db, id, now)
+		putReportItem(t, db, id, store.DefaultProfileID, "terminal", "term-start", "relaunched", "")
+		if err := db.SettleRestart(ctx, id, now.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		next := &bootState{
+			registry:       db,
+			startedAt:      now.Add(time.Hour),
+			logger:         discardLogger(),
+			hookDispatcher: dispatcher,
+		}
+		if err := d.recordBoot(ctx, next, db); err != nil {
+			t.Fatal(err)
+		}
+		next.attachRestartObserver(ctx)
+		dispatcher.Close()
+		if len(events) != 1 {
+			t.Fatalf("received %d events, want one", len(events))
+		}
+		event := <-events
+		if event.Event != hooks.HookDaemonRestartSettled || event.RestartID != id || event.Kind != systemExit ||
+			event.Counts != (hooks.DaemonRestartCounts{Continued: 1, Relaunched: 1}) {
+			t.Fatalf("restart hook = %+v", event)
+		}
+	})
 	t.Run("Should keep the first heartbeat without a restart in a new home (UT-051)", func(t *testing.T) {
 		t.Parallel()
 		d, db, first := firstReportBoot(t, false)
@@ -3168,6 +3287,9 @@ func TestRestartReportNotices(t *testing.T) {
 		db := openReportStore(t, testHomePaths(t))
 		now := time.Now().UTC()
 		const id = "rst-pause"
+		dispatcher, events := restartHookRecorder(t)
+		state := &bootState{registry: db, startedAt: now, logger: discardLogger(), hookDispatcher: dispatcher}
+		state.attachRestartObserver(ctx)
 		openReport(t, db, id)
 		putReportItem(t, db, id, store.DefaultProfileID, "turn", "turn-paused", "needs_you", "crash_loop")
 		if err := db.MarkRestartReady(ctx, id, now); err != nil {
@@ -3199,13 +3321,22 @@ func TestRestartReportNotices(t *testing.T) {
 		if _, err := db.DB().ExecContext(ctx, "DROP TRIGGER reject_pause"); err != nil {
 			t.Fatal(err)
 		}
-		if err := db.RecoverRestartDecision(ctx, now.Add(time.Second)); err != nil {
+		if err := state.recoverRestartDecision(ctx, db, now, now.Add(time.Second)); err != nil {
 			t.Fatal(err)
 		}
+		state.attachRestartObserver(ctx)
 		if err := db.SettleRestart(ctx, id, now.Add(time.Minute)); err != nil {
 			t.Fatal(err)
 		}
 		checkDecisions(1)
+		dispatcher.Close()
+		if len(events) != 1 {
+			t.Fatalf("received %d events after rollback and recovery, want one", len(events))
+		}
+		if event := <-events; event.RestartID != id || !event.Timestamp.Equal(now.Add(time.Second)) ||
+			event.Counts.NeedsYou != 1 {
+			t.Fatalf("recovered event = %+v", event)
+		}
 		notice := reportNotices(t, db, store.DefaultProfileID, 1)[0]
 		if notice.Action != "restart_paused" || notice.Resource != id || notice.Body != "Needs you: 1." ||
 			!notice.At.Equal(now.Add(time.Second)) {
@@ -3405,6 +3536,10 @@ func TestRestartReportNotices(t *testing.T) {
 		t.Parallel()
 		db := openReportStore(t, testHomePaths(t))
 		now := time.Now()
+		var decisions []globaldb.RestartSettlement
+		db.SetRestartSettlementSignal(func(_ context.Context, result globaldb.RestartSettlement) {
+			decisions = append(decisions, result)
+		})
 		openReport(t, db, "rst-late")
 
 		putReportItem(t, db, "rst-late", store.DefaultProfileID, "terminal", "term-late", "pending", "")
@@ -3419,6 +3554,9 @@ func TestRestartReportNotices(t *testing.T) {
 		}
 		putReportItem(t, db, "rst-late", store.DefaultProfileID, "terminal", "term-late", "relaunched", "")
 		reportNotices(t, db, store.DefaultProfileID, 1)
+		if len(decisions) != 1 || decisions[0].Counts.Pending != 1 || !decisions[0].At.Equal(now.Add(5*time.Minute)) {
+			t.Fatalf("deadline decisions = %+v", decisions)
+		}
 		data, err := db.ReadRestartReport(t.Context(), "rst-late", nil)
 		if err != nil || len(data.History) != 1 || data.History[0].SettledAt.IsZero() {
 			t.Fatalf("late report=%+v err=%v", data, err)

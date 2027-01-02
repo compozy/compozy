@@ -27,6 +27,8 @@ Walk, in an isolated home with two profiles:
 2. Start one turn in each profile, a marked server, a build and a question. Make both turns fail to
    start after the restart, then restart. Expect one notice for each profile, with the counts.
    Run the same command. Expect one restart in the array.
+   With a user hook for `daemon.restart_settled` in both profiles, expect one event with their combined counts.
+   Check that the event has no session names, commands, paths or output.
 3. Select the notice in the bell. Expect Settings, General with the focus on **Last restart**. Repeat
    from the toast and from the system notification.
 4. Compare the list with `compozy daemon restarts` for the same scope. The open turns are first, with a
@@ -45,6 +47,9 @@ Walk, in an isolated home with two profiles:
     **Run again**. Expect **Running**, and no row in the open list after you load the page again.
 12. Kill the supervised daemon process of the lab three times in five minutes. Expect the notice
     **Automatic continuation paused** to open the same list.
+    Run `compozy doctor --only daemon -o json`. Expect one `daemon_restart_paused` warning.
+    Check the instructions to continue a turn in English and Brazilian Portuguese with `-o human`.
+    After a planned restart, expect no pause warning and no duplicate event for the previous restart.
 13. Change a setting without saving, then select a restart notice. Expect the change to stay.
 14. Repeat steps 3, 6 and 11 with the keyboard only, at 390 px, in Brazilian Portuguese, and in the light
     and dark themes.

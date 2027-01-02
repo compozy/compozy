@@ -4,6 +4,19 @@ package contracts
 
 import "time"
 
+// Scope identifies the visibility boundary of an automation resource.
+type Scope string
+
+type Section struct {
+	Title string `json:"title,omitempty"`
+	Rows  []Row  `json:"rows"`
+}
+
+type ServerWait struct {
+	Address string    `json:"address"`
+	Since   time.Time `json:"since"`
+}
+
 /*
 SessionActivityHealth captures the active runtime supervision state exposed
 through the daemon health view.
@@ -245,18 +258,3 @@ type SessionFailurePayload struct {
 	Summary         string            `json:"summary,omitempty"`
 	CrashBundlePath string            `json:"crash_bundle_path,omitempty"`
 }
-
-// SessionFirstMessagePayload is the first message of a side chat before its agent gets it.
-type SessionFirstMessagePayload struct {
-	Text        string                `json:"text,omitempty"`
-	Attachments []PromptAttachmentRef `json:"attachments,omitempty"`
-}
-
-// SessionHealthGetParams identifies an existing session.
-type SessionHealthGetParams struct {
-	WorkspaceID string `json:"workspace_id"`
-	SessionID   string `json:"session_id"`
-}
-
-// SessionHealthIneligibilityReason is the closed reason for wake-ineligible health rows.
-type SessionHealthIneligibilityReason string

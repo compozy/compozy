@@ -1,6 +1,10 @@
 package session
 
-import "github.com/compozy/compozy/internal/store"
+import (
+	"errors"
+
+	"github.com/compozy/compozy/internal/store"
+)
 
 type RestartState string
 
@@ -137,6 +141,44 @@ var restartReasons = map[string]struct{ text, override string }{
 	restartProviderUnavailableReason: {"the provider is unavailable", ""},
 	restartPendingInteractionReason:  {"a question needs an answer", ""},
 	"":                               {"the turn is ineligible", ""},
+}
+
+type restartRefusal struct{ reason string }
+
+func (r *restartRefusal) Error() string {
+	return ErrRestartContinuationSkipped.Error() + ": " + r.reason
+}
+func (r *restartRefusal) Unwrap() error { return ErrRestartContinuationSkipped }
+
+// A provider error can contain its command line. Only log known refusal codes.
+func restartFailureCode(err error) string {
+	if refusal, ok := errors.AsType[*restartRefusal](err); ok {
+		return restartLogReason(refusal.reason)
+	}
+	if owner, ok := errors.AsType[*MonitorOwnerIneligibleError](err); ok {
+		return restartLogReason(owner.Reason)
+	}
+	if errors.Is(err, ErrMonitorOwnerStopped) {
+		return "stop_not_shutdown"
+	}
+	if errors.Is(err, ErrRestartContinuationSkipped) {
+		return "continuation_skipped"
+	}
+	return "resume_failed"
+}
+
+func restartLogReason(reason string) string {
+	reason = publicRestartReason(reason)
+	if _, ok := restartReasons[reason]; ok && reason != "" {
+		return reason
+	}
+	switch reason {
+	case restartBindingUnknownReason, restartInstanceInactiveReason, restartParentStoppedReason,
+		restartSpawnBudgetReason, restartSupersededReason, "agent_failure", "maintenance_command",
+		"binding_changed", "binding_changed_during_resume", "continuation_dispatch_uncertain":
+		return reason
+	}
+	return "ineligible"
 }
 
 func restartReasonText(reason string) string {

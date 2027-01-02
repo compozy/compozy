@@ -151,6 +151,10 @@ func hookEventNamesProject(event hookspkg.HookEvent) bool {
 
 // hookMatchesProject accepts the registered ID and the durable ID, because both identify the project to an operator.
 func hookMatchesProject(decl hookspkg.HookDecl, resolved *workspacepkg.ResolvedWorkspace) bool {
+	// Project declarations must not see totals from other projects or profiles.
+	if decl.Event == hookspkg.HookDaemonRestartSettled {
+		return resolved.Scope == workspacepkg.ScopeUser
+	}
 	if !hookEventNamesProject(decl.Event) {
 		return true
 	}

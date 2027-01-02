@@ -149,19 +149,33 @@ func (q *Queries) LastRestartNotice(ctx context.Context, arg LastRestartNoticePa
 }
 
 const latestRestartDecision = `-- name: LatestRestartDecision :one
-SELECT id, ready_at, settled_at FROM daemon_restarts ORDER BY rowid DESC LIMIT 1
+SELECT r.id, r.kind, r.cause, r.ready_at, r.settled_at, r.live_terminals,
+    CAST(EXISTS (SELECT 1 FROM daemon_restart_notices n WHERE n.restart_id = r.id) AS INTEGER) AS decided
+FROM daemon_restarts r ORDER BY r.rowid DESC LIMIT 1
 `
 
 type LatestRestartDecisionRow struct {
-	ID        string `json:"id"`
-	ReadyAt   string `json:"ready_at"`
-	SettledAt string `json:"settled_at"`
+	ID            string `json:"id"`
+	Kind          string `json:"kind"`
+	Cause         string `json:"cause"`
+	ReadyAt       string `json:"ready_at"`
+	SettledAt     string `json:"settled_at"`
+	LiveTerminals int64  `json:"live_terminals"`
+	Decided       int64  `json:"decided"`
 }
 
 func (q *Queries) LatestRestartDecision(ctx context.Context) (LatestRestartDecisionRow, error) {
 	row := q.db.QueryRowContext(ctx, latestRestartDecision)
 	var i LatestRestartDecisionRow
-	err := row.Scan(&i.ID, &i.ReadyAt, &i.SettledAt)
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.Cause,
+		&i.ReadyAt,
+		&i.SettledAt,
+		&i.LiveTerminals,
+		&i.Decided,
+	)
 	return i, err
 }
 

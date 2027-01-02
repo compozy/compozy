@@ -52805,7 +52805,8 @@
               "loop.execution.completed",
               "loop.execution.failed",
               "agent.instance.follow_up.changed",
-              "agent.instance.content.held"
+              "agent.instance.content.held",
+              "daemon.restart_settled"
             ],
             "type": "string"
           },
@@ -100299,7 +100300,8 @@
                 "loop.execution.completed",
                 "loop.execution.failed",
                 "agent.instance.follow_up.changed",
-                "agent.instance.content.held"
+                "agent.instance.content.held",
+                "daemon.restart_settled"
               ],
               "type": "string"
             }
@@ -139457,7 +139459,8 @@
                 "loop.execution.completed",
                 "loop.execution.failed",
                 "agent.instance.follow_up.changed",
-                "agent.instance.content.held"
+                "agent.instance.content.held",
+                "daemon.restart_settled"
               ],
               "type": "string"
             }
