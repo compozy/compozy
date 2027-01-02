@@ -271,5 +271,6 @@
     "session_status_restart_worktree_missing": "The worktree is missing",
     "session_status_restart_provider_unavailable": "The provider is not available",
     "session_status_restart_question_expired": "A question expired",
+    "session_status_restart_continuation_failed": "Try again in the session",
     "session_status_restart_unknown": "The agent could not continue"
 }

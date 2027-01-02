@@ -144,6 +144,7 @@
     "restart_report_waits_answer": "Espera a sua resposta",
     "restart_report_starting": "Iniciando",
     "restart_report_running": "Em execução",
+    "restart_report_continuation_failed": "A última tentativa falhou",
     "restart_report_did_not_start": "Não iniciou",
     "restart_report_port_in_use": "Não iniciou de novo. Outro processo usa a porta dele.",
     "restart_report_no_reply": "O CompozyOS não respondeu. Tente de novo.",

@@ -253,5 +253,7 @@
     "transcript_restart_why_worktree_missing": "The worktree of this session is missing. Put it back, and you can continue here.",
     "transcript_restart_why_provider_unavailable": "The provider is not available. Check its connection in Settings.",
     "transcript_restart_why_question_expired": "The agent waited for your answer, and the time ran out.",
+    "transcript_restart_why_continuation_failed": "CompozyOS could not continue this turn. Select Continue to try again.",
+    "transcript_restart_why_unknown_can_continue": "The agent could not continue. Select Continue to try again.",
     "transcript_restart_why_unknown": "The agent could not continue. Send a message to go on from here."
 }

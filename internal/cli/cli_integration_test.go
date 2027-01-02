@@ -4140,6 +4140,7 @@ func TestRestartReportLanguage(t *testing.T) {
 				writeRemoteCLIJSON(w, http.StatusOK, contract.RestartReport{
 					Items: []contract.RestartReportItem{
 						{Kind: "terminal", Label: "bun dev", Outcome: "ended", Reason: "port_in_use"},
+						{Kind: "turn", Label: "Import orders", Outcome: "needs_you", Reason: "continuation_failed"},
 					},
 				})
 			default:
@@ -4152,13 +4153,14 @@ func TestRestartReportLanguage(t *testing.T) {
 		dir := t.TempDir()
 		deps.getwd = func() (string, error) { return dir, nil }
 		out, _, err := executeRootCommand(t, deps, "daemon", "restarts", "rst-test")
-		if err != nil || !strings.Contains(out, "Outro processo usa a porta.") || !strings.Contains(out, "bun dev") {
+		if err != nil || !strings.Contains(out, "Outro processo usa a porta.") || !strings.Contains(out, "bun dev") ||
+			!strings.Contains(out, "O CompozyOS não conseguiu continuar o turno. Tente de novo.") {
 			t.Fatalf("human report=%q err=%v", out, err)
 		}
 		out, _, err = executeRootCommand(t, deps, "daemon", "restarts", "rst-test", "-o", "json")
 		var report contract.RestartReport
-		if err != nil || json.Unmarshal([]byte(out), &report) != nil || len(report.Items) != 1 ||
-			report.Items[0].Reason != "port_in_use" {
+		if err != nil || json.Unmarshal([]byte(out), &report) != nil || len(report.Items) != 2 ||
+			report.Items[0].Reason != "port_in_use" || report.Items[1].Reason != "continuation_failed" {
 			t.Fatalf("JSON report=%q err=%v", out, err)
 		}
 	})

@@ -126,7 +126,8 @@ overlaps: RT-daemon-drain-admission; RT-subagent-restart
 ## A second crash during continuation
 
 1. Stop the daemon after it claims a continuation and before it records the input. Start the daemon again.
-2. Verify that the turn requires attention. Select Continue twice. Verify one new turn.
+2. Verify that the turn requires attention. Read the reason in the transcript, session list, restart report, phone and CLI.
+   Verify that no text suggests a new message. Repeat in Brazilian Portuguese. Select Continue twice. Verify one new turn.
 3. Repeat after the answer appears in the transcript. Verify one answer in the transcript and one delivery to the provider.
 4. Stop after the new turn boundary is saved and before the input event. Repeat during the first manual retry.
    Repeat with one or two retries that fail before they save a new boundary.

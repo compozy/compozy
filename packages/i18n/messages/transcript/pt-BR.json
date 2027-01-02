@@ -253,5 +253,7 @@
     "transcript_restart_why_worktree_missing": "A worktree desta sessão não existe mais. Restaure a worktree para continuar aqui.",
     "transcript_restart_why_provider_unavailable": "O provedor não está disponível. Verifique a conexão nas Configurações.",
     "transcript_restart_why_question_expired": "O agente esperava a sua resposta, e o prazo terminou.",
+    "transcript_restart_why_continuation_failed": "O CompozyOS não conseguiu continuar este turno. Selecione Continuar para tentar de novo.",
+    "transcript_restart_why_unknown_can_continue": "O agente não conseguiu continuar. Selecione Continuar para tentar de novo.",
     "transcript_restart_why_unknown": "O agente não conseguiu continuar. Envie uma mensagem para prosseguir."
 }

@@ -173,7 +173,9 @@ describe("restart report", () => {
 
   it("Should show the current state when another client settled the turn first", async () => {
     const user = userEvent.setup();
-    const turn = restartOpenTurnFixture("mine", "Import orders from CSV");
+    const turn = restartOpenTurnFixture("mine", "Import orders from CSV", {
+      reason: "continuation_failed",
+    });
     keepRestarts(restartReportFixture([turn]));
     vi.mocked(continueInterruptedSession).mockImplementation(async () => {
       keepRestarts(restartReportFixture([{ ...turn, outcome: "continued", can_continue: false }]));
@@ -181,7 +183,8 @@ describe("restart report", () => {
     });
     renderReport();
 
-    expect(await rowOf("Import orders from CSV")).toBeVisible();
+    // The row has the button, so it does not send the operator to the session.
+    expect(await rowOf("Import orders from CSV")).toHaveTextContent("The last attempt failed");
     expect(screen.queryByRole("button", { name: /^Continue all/u })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Continue: Import orders from CSV" }));
 

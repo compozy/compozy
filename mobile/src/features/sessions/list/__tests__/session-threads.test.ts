@@ -1026,6 +1026,9 @@ describe("session row", () => {
       detail: { text: "Interrupted · More than 24 hours ago" },
     });
     expect(viewOf("closed", "pt-BR", old).detail.text).toBe("Interrompida · Há mais de 24 horas");
+    // The phone cannot continue the turn, and a message from it closes the interruption.
+    const failed = only(interrupted("continuation_failed"));
+    expect(viewOf("closed", "en", failed).detail.text).toContain("on your computer");
     const unknown = only(interrupted("reason_of_a_newer_computer"));
     expect(viewOf("closed", "pt-BR", unknown).detail.text).toBe(
       "Interrompida · O agente não conseguiu continuar"

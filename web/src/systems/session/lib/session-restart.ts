@@ -18,6 +18,7 @@ const REASONS: Record<RestartReason, Message> = {
   worktree_missing: m.session_status_restart_worktree_missing,
   provider_unavailable: m.session_status_restart_provider_unavailable,
   question_expired: m.session_status_restart_question_expired,
+  continuation_failed: m.session_status_restart_continuation_failed,
   unknown: m.session_status_restart_unknown,
 };
 

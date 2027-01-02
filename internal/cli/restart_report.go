@@ -171,6 +171,8 @@ func restartReasonLabel(reason string) string {
 		return humanLabel("The session is archived.")
 	case "question_expired":
 		return humanLabel("The question expired.")
+	case "continuation_failed":
+		return humanLabel("CompozyOS could not continue the turn. Try again.")
 	case "pending_interaction":
 		return humanLabel("A question needs an answer.")
 	case "canceled_by_restart":

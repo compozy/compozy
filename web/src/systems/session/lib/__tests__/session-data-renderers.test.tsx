@@ -1,11 +1,12 @@
 import type { AgentEventPayload, CompozyPermissionData } from "@compozy/client-core";
 import { expiredInteractionsByRequest } from "../session-pending-interactions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ComponentProps } from "react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { getLocalePreference, setLocalePreference, type Locale } from "@compozy/i18n";
 import { toast } from "@compozy/ui";
 
 import { runtimeIdentityOptions, type RuntimeIdentityPayload } from "@/systems/status";
@@ -89,6 +90,21 @@ describe("restart lifecycle events", () => {
     const notice = screen.getByRole("region", { name: /^Interrupted by a restart on July 7 at / });
     expect(notice).toHaveTextContent("The project folder is missing.");
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  // A message closes the interruption, so the text must send the operator to the button.
+  it.each<[string, Locale]>([
+    ["continuation_failed", "en"],
+    ["continuation_failed", "pt-BR"],
+    ["reason_of_a_newer_daemon", "en"],
+    ["reason_of_a_newer_daemon", "pt-BR"],
+  ])("names its button for the reason %s in %s", (reason, locale) => {
+    const previous = getLocalePreference();
+    onTestFinished(() => act(() => setLocalePreference(previous)));
+    act(() => setLocalePreference(locale));
+    renderRestart(interrupted(reason, true));
+    const label = screen.getByRole("button").textContent;
+    expect(screen.getByText(new RegExp(` ${label} `, "u"))).toBeVisible();
   });
 
   it("names the missing folder with the home folder as ~", () => {
