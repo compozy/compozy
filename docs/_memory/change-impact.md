@@ -45,7 +45,7 @@
   `00307` adds `notice_pushes`, the queue of phone alerts. Earlier notices do not enter it.
   `00308` adds the owner generation and the destination to `agent_instances`, and the move journal `agent_instance_moves`. `00309` adds `agent_instance_carried_usage`, so that daily and monthly limits continue after a move.
   `00310` adds the attempt to the saved results of automation writes. `00311` adds `native_app_stops`, which keeps a stop of desktop input until the next message of the person.
-  Cloud migration `00021_agent_owner_generations.sql` keeps the owner of each moved agent. Its rollback stops when the table has rows.
+  Cloud migration `00021_agent_owner_generations.sql` keeps the owner of each moved agent. Its rollback stops when the table has rows. The signed Cloud route `POST /v1/computers/{id}/agent-instance-moves/preflight` checks the source before either computer pauses. Cloud deploys it before the release of the daemon.
   `00301` adds the existing numbered pull requests to the deliveries. Files count only from the upgrade. An older binary refuses the upgraded database.
 - **Isolation and security.** New tables have a profile, directly or through their session or parent row, and project data also has a workspace. Deliveries, discarded events, day cards and memory changes respect the project access of the caller.
   An agent sees no line that the operator forgot. Scripts, MCP reads and Vault references in a check need the operator. HTTP checks refuse private addresses.
