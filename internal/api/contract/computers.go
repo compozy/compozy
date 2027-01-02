@@ -61,12 +61,14 @@ type LocalComputer struct {
 	Version             string                 `json:"version,omitempty"`
 	RunAgents           bool                   `json:"run_agents"`
 	LoadBalancing       bool                   `json:"load_balancing"`
+	DistributeSubagents bool                   `json:"distribute_subagents"`
 	LoadBalancingWeight int                    `json:"load_balancing_weight"`
 }
 
 type PatchLocalComputerRequest struct {
 	RunAgents           *bool `json:"run_agents,omitempty"`
 	LoadBalancing       *bool `json:"load_balancing,omitempty"`
+	DistributeSubagents *bool `json:"distribute_subagents,omitempty"`
 	LoadBalancingWeight *int  `json:"load_balancing_weight,omitempty"`
 }
 

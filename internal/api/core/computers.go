@@ -67,7 +67,8 @@ func (h *BaseHandlers) PatchLocalComputer(c *gin.Context) {
 		return
 	}
 	config, err := h.Computers.PatchLocalSettings(c.Request.Context(), computers.LocalSettingsPatch{
-		RunAgents: input.RunAgents, LoadBalancing: input.LoadBalancing, Weight: input.LoadBalancingWeight,
+		DistributeSubagents: input.DistributeSubagents,
+		RunAgents:           input.RunAgents, LoadBalancing: input.LoadBalancing, Weight: input.LoadBalancingWeight,
 	})
 	h.computerResult(c, http.StatusOK, localComputerDTO(config, h.Computers.LocalDescriptor()), err)
 }
@@ -78,6 +79,7 @@ func localComputerDTO(cfg config.ComputersConfig, d remoteproto.Descriptor) cont
 		DeviceKind: d.DeviceKind, Model: d.Model,
 		RunAgents:           cfg.LocalRunAgents,
 		LoadBalancing:       cfg.LoadBalancing,
+		DistributeSubagents: cfg.DistributeSubagents,
 		LoadBalancingWeight: cfg.LocalLoadBalancingWeight,
 	}
 }

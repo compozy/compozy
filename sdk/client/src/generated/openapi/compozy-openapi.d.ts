@@ -2524,7 +2524,7 @@ export interface paths {
     delete?: never;
     options?: never;
     head?: never;
-    /** Update local execution and load balancing */
+    /** Update local execution, load balancing, and subagent distribution */
     patch: operations["patchLocalComputer"];
     trace?: never;
   };
@@ -18432,6 +18432,7 @@ export interface components {
     };
     LocalComputer: {
       device_kind?: string;
+      distribute_subagents: boolean;
       id?: string;
       load_balancing: boolean;
       load_balancing_weight: number;
@@ -21507,6 +21508,7 @@ export interface components {
       automatic_limit: number | null;
     };
     PatchLocalComputerRequest: {
+      distribute_subagents?: boolean | null;
       load_balancing?: boolean | null;
       load_balancing_weight?: number | null;
       run_agents?: boolean | null;

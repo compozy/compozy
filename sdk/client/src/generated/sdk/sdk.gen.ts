@@ -9211,7 +9211,7 @@ export class computers extends HeyApiClient {
   }
 
   /**
-   * Update local execution and load balancing
+   * Update local execution, load balancing, and subagent distribution
    */
   public patchLocalComputer<ThrowOnError extends boolean = true>(
     options: Options<PatchLocalComputerData, ThrowOnError>

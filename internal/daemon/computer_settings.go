@@ -46,6 +46,7 @@ func (d *Daemon) patchLocalComputers(
 			{"automatic_limit", patch.AutomaticLimit},
 			{"local_run_agents", patch.RunAgents},
 			{"load_balancing", patch.LoadBalancing},
+			{"distribute_subagents", patch.DistributeSubagents},
 			{"local_load_balancing_weight", patch.Weight},
 		}
 		for _, field := range fields {

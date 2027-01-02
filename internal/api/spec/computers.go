@@ -71,7 +71,7 @@ func computerOperations() []OperationSpec {
 			http.MethodPatch,
 			path+"/local",
 			"patchLocalComputer",
-			"Update local execution and load balancing",
+			"Update local execution, load balancing, and subagent distribution",
 			contract.PatchLocalComputerRequest{},
 			computerSuccess(http.StatusOK, "Local computer settings", contract.LocalComputer{}),
 		),
