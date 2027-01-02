@@ -105,8 +105,9 @@ func TestInstanceMoveAccess(t *testing.T) {
 	}
 	db := newExtensionSecretVaultFake()
 	db.values["vault:sessions/present"] = "target-secret"
-	journal := instancemove.Journal{}
-	journal.Missing = missingMoveAccess(ctx, target, &m.Definition, db.GetMetadata, auth)
+	journal := instancemove.Journal{
+		Missing: missingMoveAccess(ctx, target, &m.Definition, db.GetMetadata, auth),
+	}
 	want := []instancemove.Item{{Code: "vault", Name: "automation/missing"}}
 	if !slices.Equal(journal.Missing, want) || db.resolveCalls != 0 || db.metadataCalls != 2 ||
 		auth.source.ProfileID != target.ProfileID || auth.source.WorkspaceID != target.WorkspaceID {

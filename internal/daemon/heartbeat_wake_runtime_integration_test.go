@@ -568,7 +568,8 @@ func TestHeartbeatSourceRuntime(t *testing.T) {
 			if err != nil || len(page.Instances) != 4 {
 				t.Fatalf("page=%+v err=%v", page, err)
 			}
-			for _, payload := range page.Instances {
+			for i := range page.Instances {
+				payload := &page.Instances[i]
 				if len(payload.Sources) != 1 || payload.Sources[0].ID != want ||
 					payload.Sources[0].Status != "pending_first_poll" {
 					t.Fatalf("sources=%+v", payload.Sources)

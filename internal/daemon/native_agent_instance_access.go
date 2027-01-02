@@ -102,7 +102,7 @@ func (n *daemonNativeTools) createNativeInstance(
 		return toolspkg.ToolResult{}, err
 	}
 	payload.Created = created
-	return agentInstanceCreateViews.result(req.View, payload)
+	return agentInstanceCreateViews.result(req.View, &payload)
 }
 
 func validateNativeUnarchive(scope toolspkg.Scope, input *nativeInstanceInput) error {

@@ -9,6 +9,8 @@ import (
 	"github.com/compozy/compozy/internal/sessionmove"
 )
 
+const movePeerPayload = "payload"
+
 func sessionComputerMoveOperations() []OperationSpec {
 	moveID := pathParam("move_id", "Computer move id")
 	transports := []Transport{TransportHTTP, TransportUDS}
@@ -156,14 +158,14 @@ func peerComputerMoveOperations(moveID ParameterSpec) []OperationSpec {
 			sessionmove.DismissRequest{},
 			contract.DismissComputerMoveResponse{},
 		},
-		"progress": {"reportPeerComputerMoveProgress", sessionmove.ProgressRequest{}, struct{}{}},
-		"export":   {"exportPeerComputerMove", sessionmove.ExportRequest{}, session.MoveManifest{}},
-		"payload":  {"getPeerComputerMovePayload", nil, binaryResponse{}},
-		"prepare":  {"preparePeerComputerMove", binaryResponse{}, session.MovePreparedReceipt{}},
-		"decide":   {"decidePeerComputerMove", sessionmove.DecideRequest{}, sessionmove.DecisionResponse{}},
-		"activate": {"activatePeerComputerMove", sessionmove.DecisionDelivery{}, session.MoveActivationReceipt{}},
-		"abort":    {"abortPeerComputerMove", sessionmove.DecisionDelivery{}, struct{}{}},
-		"complete": {"completePeerComputerMove", sessionmove.CompleteRequest{}, struct{}{}},
+		"progress":      {"reportPeerComputerMoveProgress", sessionmove.ProgressRequest{}, struct{}{}},
+		"export":        {"exportPeerComputerMove", sessionmove.ExportRequest{}, session.MoveManifest{}},
+		movePeerPayload: {"getPeerComputerMovePayload", nil, binaryResponse{}},
+		"prepare":       {"preparePeerComputerMove", binaryResponse{}, session.MovePreparedReceipt{}},
+		"decide":        {"decidePeerComputerMove", sessionmove.DecideRequest{}, sessionmove.DecisionResponse{}},
+		"activate":      {"activatePeerComputerMove", sessionmove.DecisionDelivery{}, session.MoveActivationReceipt{}},
+		"abort":         {"abortPeerComputerMove", sessionmove.DecisionDelivery{}, struct{}{}},
+		"complete":      {"completePeerComputerMove", sessionmove.CompleteRequest{}, struct{}{}},
 	}
 	var ops []OperationSpec
 	for _, route := range sessionmove.PeerRoutes() {
@@ -193,7 +195,7 @@ func peerComputerMoveOperations(moveID ParameterSpec) []OperationSpec {
 		switch route.Operation {
 		case specDismissKey:
 			op.Parameters = append(op.Parameters, pathParam("request_id", "Computer move proposal id"))
-		case "payload":
+		case movePeerPayload:
 			op.Parameters = append(op.Parameters, requiredIntQueryParam("attempt", "Exported transfer attempt"))
 			op.Responses[0].ContentType = "multipart/mixed"
 		case "prepare":

@@ -38,7 +38,7 @@ func newAgentInstanceCommand(deps commandDeps) *cobra.Command {
 	} {
 		parent.AddCommand(newAgentInstanceAction(deps, action))
 	}
-	checks := &cobra.Command{Use: "checks", Short: "Turn proactive checks on or off"}
+	checks := &cobra.Command{Use: agentInstanceChecksAction, Short: "Turn proactive checks on or off"}
 	for _, action := range []string{"on", cliOffValue} {
 		checks.AddCommand(newAgentInstanceAction(deps, action))
 	}
@@ -162,7 +162,7 @@ func writeInstanceResult(cmd *cobra.Command, value any, human func() string) err
 		jsonl: func(cmd *cobra.Command) error { return writeJSONLineWithoutWorkspaceResolution(cmd, value) },
 	})
 }
-func instanceActionText(instance contract.AgentInstancePayload, action string) string {
+func instanceActionText(instance *contract.AgentInstancePayload, action string) string {
 	label, scope := instance.Label, instance.Scope
 	if label == "" {
 		label = instance.AgentName
@@ -201,7 +201,7 @@ func instanceActionText(instance contract.AgentInstancePayload, action string) s
 }
 
 // instanceText renders one instance; the owner profile labels rows of an all-profiles read.
-func instanceText(instance contract.AgentInstancePayload) string {
+func instanceText(instance *contract.AgentInstancePayload) string {
 	result := fmt.Sprintf(
 		humanLabel(
 			"%s\t%s\t%s\nProfile: %s\nMain session: %s\nPause reason: %s\nUnattended turns: %s/%s\nHeld wakes: %s\n",
@@ -233,7 +233,7 @@ func instanceText(instance contract.AgentInstancePayload) string {
 	result += instanceBudgetText(instance.DailyBudget, instance.DailyBudgetUsage)
 	result += monthlyBudgetText(instance.MonthlyBudget, false)
 	result += monthlyBudgetText(instance.GlobalMonthlyBudget, true)
-	return result + instanceSourcesText(instance)
+	return result + instanceSourcesText(instance.Sources)
 }
 
 func instancePauseReason(reason string) string {
@@ -257,8 +257,8 @@ func instanceListText(page contract.AgentInstanceListResponse) string {
 			humanState("instance.", peer.State),
 		)
 	}
-	for _, instance := range page.Instances {
-		text.WriteString(instanceText(instance))
+	for i := range page.Instances {
+		text.WriteString(instanceText(&page.Instances[i]))
 	}
 	if page.PeersNote != "" {
 		text.WriteString(humanLabel(page.PeersNote) + "\n")
@@ -431,7 +431,7 @@ func (options agentInstanceOptions) check(cmd *cobra.Command, base any, action, 
 	if err != nil {
 		return err
 	}
-	return writeInstanceOutput(cmd, result, instanceActionText(result.Instance, action))
+	return writeInstanceOutput(cmd, result, instanceActionText(&result.Instance, action))
 }
 
 func (options agentInstanceOptions) createOrAdopt(
@@ -447,7 +447,7 @@ func (options agentInstanceOptions) createOrAdopt(
 		if err != nil {
 			return err
 		}
-		return writeInstanceOutput(cmd, result, instanceActionText(result.Instance, action))
+		return writeInstanceOutput(cmd, result, instanceActionText(&result.Instance, action))
 	}
 	if strings.TrimSpace(options.sessionID) == "" {
 		return cliErrorf("cli: --session is required")
@@ -459,7 +459,7 @@ func (options agentInstanceOptions) createOrAdopt(
 	if err != nil {
 		return err
 	}
-	return writeInstanceOutput(cmd, result, instanceActionText(result.Instance, action))
+	return writeInstanceOutput(cmd, result, instanceActionText(&result.Instance, action))
 }
 
 func mutateAgentInstance(cmd *cobra.Command, client agentInstancesClient, action, id string) error {
@@ -476,9 +476,9 @@ func mutateAgentInstance(cmd *cobra.Command, client agentInstancesClient, action
 		return err
 	}
 	if action == workspaceArchiveAction {
-		return writeInstanceOutput(cmd, map[string]string{"id": id}, instanceActionText(before.Instance, action))
+		return writeInstanceOutput(cmd, map[string]string{"id": id}, instanceActionText(&before.Instance, action))
 	}
-	return writeInstanceOutput(cmd, result, instanceActionText(result.Instance, action))
+	return writeInstanceOutput(cmd, result, instanceActionText(&result.Instance, action))
 }
 
 const (
@@ -490,11 +490,11 @@ const (
 	agentInstanceMarkSeenAction = "mark-seen"
 )
 
-const agentInstanceCheckAction = "check"
-
 const agentInstancesUnavailable = "cli: agent instances unavailable"
 
 const (
+	agentInstanceCheckAction    = "check"
+	agentInstanceChecksAction   = "checks"
 	agentInstanceReportsAction  = "reports"
 	agentInstanceCheckInsAction = "check-ins"
 )

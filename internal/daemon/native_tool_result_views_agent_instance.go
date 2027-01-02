@@ -48,7 +48,7 @@ type compactAgentInstanceRecord struct {
 	Sources              []compactAgentInstanceSource             `json:"sources"`
 }
 
-func compactAgentInstance(p contract.AgentInstancePayload) compactAgentInstanceRecord {
+func compactAgentInstance(p *contract.AgentInstancePayload) compactAgentInstanceRecord {
 	result := compactAgentInstanceRecord{
 		LimitFallback:        p.LimitFallback,
 		Team:                 p.Team,
@@ -121,15 +121,15 @@ func compactAgentSource(p heartbeat.HeartbeatSourceStatus) compactAgentInstanceS
 	}
 }
 
-var agentInstanceRecordViews = resultViews[contract.AgentInstancePayload]{
-	Compact: func(p contract.AgentInstancePayload) any { return map[string]any{"instance": compactAgentInstance(p)} },
-	Full:    func(p contract.AgentInstancePayload) any { return contract.AgentInstanceResponse{Instance: p} },
-	Preview: func(contract.AgentInstancePayload) string { return "Instance updated" },
+var agentInstanceRecordViews = resultViews[*contract.AgentInstancePayload]{
+	Compact: func(p *contract.AgentInstancePayload) any { return map[string]any{"instance": compactAgentInstance(p)} },
+	Full:    func(p *contract.AgentInstancePayload) any { return contract.AgentInstanceResponse{Instance: *p} },
+	Preview: func(*contract.AgentInstancePayload) string { return "Instance updated" },
 }
 
-var agentInstanceCreateViews = func() resultViews[contract.AgentInstancePayload] {
+var agentInstanceCreateViews = func() resultViews[*contract.AgentInstancePayload] {
 	views := agentInstanceRecordViews
-	views.Preview = func(contract.AgentInstancePayload) string { return "Instance created" }
+	views.Preview = func(*contract.AgentInstancePayload) string { return "Instance created" }
 	return views
 }()
 
@@ -153,8 +153,8 @@ var agentInstanceListViews = resultViews[contract.AgentInstanceListResponse]{
 		}
 		if p.Instances != nil {
 			result.Instances = make([]compactAgentInstanceRecord, len(p.Instances))
-			for i, value := range p.Instances {
-				result.Instances[i] = compactAgentInstance(value)
+			for i := range p.Instances {
+				result.Instances[i] = compactAgentInstance(&p.Instances[i])
 			}
 		}
 		return result

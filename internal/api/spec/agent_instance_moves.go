@@ -61,7 +61,7 @@ func agentMovePeerOperations() []OperationSpec {
 			Parameters: []ParameterSpec{pathParam("id", "Agent move ID"), protocol}, Tags: []string{specAgentsKey},
 			AppAccess: AppAccessDenied, Stability: schemaStabilityExperimental, Transports: []Transport{TransportHTTP},
 			RequestBody: instancemove.Message{}, Responses: moveResponses(http.StatusOK, instancemove.Reply{})}
-		if op == "payload" {
+		if op == movePeerPayload {
 			spec.RequestBody = []byte{}
 			spec.RequestContentType = requestOctetStream
 		}

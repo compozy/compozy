@@ -275,7 +275,7 @@ func executeNativeInstanceAction(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	return agentInstanceRecordViews.result(view, payload)
+	return agentInstanceRecordViews.result(view, &payload)
 }
 
 func nativeInstanceReportAction(
