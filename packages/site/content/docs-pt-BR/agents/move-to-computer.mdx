@@ -25,11 +25,11 @@ Iguale as definições ou renomeie o agente no destino. Selecione **Verificar de
 ## Mova o agente e refaça as conexões
 
 1. Selecione **Mover para studio**. A origem interrompe as verificações e os agendamentos antes que o destino possa iniciar o agente.
-2. Você pode fechar a janela. Selecione **Ver a mudança** para acompanhar o progresso.
-3. Selecione **Abrir lá** após a mudança. A conversa anterior continua disponível para leitura na origem.
+2. Você pode fechar a janela. Selecione **Ver a transferência** para acompanhar o progresso.
+3. Selecione **Abrir lá** após a transferência. A conversa anterior continua disponível para leitura na origem.
 4. Entre nas contas, salve os segredos necessários no destino e atualize os endereços nos serviços que enviam webhooks.
 
-Um agente ou agendamento pausado continua pausado. Se uma verificação vencer durante a mudança, ela ocorrerá uma vez quando o agente puder trabalhar.
+Um agente ou agendamento pausado continua pausado. Se uma verificação vencer durante a transferência, ela ocorrerá uma vez quando o agente puder trabalhar.
 O destino inicia uma nova sessão principal para um agente ativo.
 
 ## Use a CLI
@@ -48,7 +48,7 @@ Os códigos de saída são `0` para sucesso ou aceitação, `1` para falha após
 
 ## Cancele ou tente de novo
 
-Antes da confirmação, selecione **Cancelar mudança** ou execute o comando abaixo quando `can_cancel` for verdadeiro.
+Antes da confirmação, selecione **Cancelar transferência** ou execute o comando abaixo quando `can_cancel` for verdadeiro.
 
 ```bash
 compozy agent instance move-to-computer cancel im_01JH2
@@ -73,4 +73,4 @@ Você também pode solicitar a mesma confirmação pela CLI.
 compozy agent instance move-to-computer restore-here im_01JH2
 ```
 
-Se outro computador vinculado já tiver o agente, abra o agente lá. Se outra mudança estiver em andamento, aguarde a conclusão.
+Se outro computador vinculado já tiver o agente, abra o agente lá. Se outra transferência estiver em andamento, aguarde a conclusão.
