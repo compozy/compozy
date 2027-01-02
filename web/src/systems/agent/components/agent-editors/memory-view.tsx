@@ -286,10 +286,73 @@ function MemoryMain({ agent, model, scopeLabel }: Omit<AgentMemoryViewProps, "st
   );
 }
 
+/** The right column: automatic notes, how full memory is, changes and history. */
+function MemorySide({ agent, model, scopeLabel }: Omit<AgentMemoryViewProps, "state">) {
+  const locale = useLocale();
+
+  const { document, notes, percent, fullness, learned, revisions, controls } = model;
+  return (
+    <div className="@4xl/editor:sticky @4xl/editor:top-4 flex min-w-0 flex-col gap-4">
+      {controls.places.length > 0 ? (
+        <EditorCard className="gap-3">
+          <h3 className="text-item-title font-medium text-fg">
+            {m.agent_editors_memory_automatic({}, { locale })}
+          </h3>
+          {controls.places.map(place => {
+            const label = scopeLabel?.(place.scope) ?? place.scope;
+            return (
+              <label
+                key={place.id}
+                className="flex items-center justify-between gap-3 text-small-body text-fg"
+              >
+                <span className="min-w-0 truncate">{label}</span>
+                <Switch
+                  aria-label={m.agent_editors_memory_automatic_scope({ scope: label }, { locale })}
+                  checked={place.enabled}
+                  disabled={controls.changingAutomatic}
+                  onCheckedChange={enabled => controls.changeAutomatic(place.id, enabled)}
+                />
+              </label>
+            );
+          })}
+        </EditorCard>
+      ) : null}
+      <FullnessCard
+        fullness={fullness}
+        learned={learned}
+        onShowYours={() => {
+          controls.setArchived(false);
+          model.setFilter("yours");
+        }}
+        percent={percent}
+        yours={notes.length - learned}
+      />
+      <ChangesCard
+        agentLabel={agent.label || agent.name}
+        busy={model.restoring || controls.savingEntry || document.saving}
+        changes={model.changes}
+        dirty={document.changes > 0}
+      />
+      {notes.length > 0 && revisions.length > 0 ? (
+        <HistoryCard
+          disabled={
+            document.changes > 0 ||
+            model.restoring ||
+            controls.savingEntry ||
+            model.changes.undoing !== null
+          }
+          onRestore={model.restore}
+          revisions={revisions}
+        />
+      ) : null}
+    </div>
+  );
+}
+
 export function AgentMemoryView({ agent, state, model, scopeLabel }: AgentMemoryViewProps) {
   const locale = useLocale();
 
-  const { document, notes, adding, percent, fullness, full, learned, revisions, controls } = model;
+  const { document, adding, full, controls } = model;
   return (
     <div className="@container/editor flex min-w-0 flex-col gap-6 py-2">
       <EditorHead
@@ -338,63 +401,7 @@ export function AgentMemoryView({ agent, state, model, scopeLabel }: AgentMemory
             <MemoryNotes agent={agent} model={model} scopeLabel={scopeLabel} />
           </TabsContent>
         </Tabs>
-        <div className="@4xl/editor:sticky @4xl/editor:top-4 flex min-w-0 flex-col gap-4">
-          {controls.places.length > 0 ? (
-            <EditorCard className="gap-3">
-              <h3 className="text-item-title font-medium text-fg">
-                {m.agent_editors_memory_automatic({}, { locale })}
-              </h3>
-              {controls.places.map(place => {
-                const label = scopeLabel?.(place.scope) ?? place.scope;
-                return (
-                  <label
-                    key={place.id}
-                    className="flex items-center justify-between gap-3 text-small-body text-fg"
-                  >
-                    <span className="min-w-0 truncate">{label}</span>
-                    <Switch
-                      aria-label={m.agent_editors_memory_automatic_scope(
-                        { scope: label },
-                        { locale }
-                      )}
-                      checked={place.enabled}
-                      disabled={controls.changingAutomatic}
-                      onCheckedChange={enabled => controls.changeAutomatic(place.id, enabled)}
-                    />
-                  </label>
-                );
-              })}
-            </EditorCard>
-          ) : null}
-          <FullnessCard
-            fullness={fullness}
-            learned={learned}
-            onShowYours={() => {
-              controls.setArchived(false);
-              model.setFilter("yours");
-            }}
-            percent={percent}
-            yours={notes.length - learned}
-          />
-          <ChangesCard
-            agentLabel={agent.label || agent.name}
-            busy={model.restoring || controls.savingEntry || document.saving}
-            changes={model.changes}
-            dirty={document.changes > 0}
-          />
-          {notes.length > 0 && revisions.length > 0 ? (
-            <HistoryCard
-              disabled={
-                document.changes > 0 ||
-                model.restoring ||
-                controls.savingEntry ||
-                model.changes.undoing !== null
-              }
-              onRestore={model.restore}
-              revisions={revisions}
-            />
-          ) : null}
-        </div>
+        <MemorySide agent={agent} model={model} scopeLabel={scopeLabel} />
       </div>
       <UnsavedDock
         blocked={document.problem ? m.agent_editors_fix_the_file_first({}, { locale }) : undefined}
