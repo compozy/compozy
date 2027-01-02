@@ -70,7 +70,7 @@ func (m *Manager) claimOpenInterruption(
 		defer releaseSpawn()
 		ctx = admitted
 	}
-	cp, eligible, err := m.interruptedCheckpoint(ctx, &meta, row.TurnID)
+	cp, eligible, err := m.interruptedCheckpoint(ctx, &meta, row)
 	if err != nil {
 		return ClaimResult{}, err
 	}

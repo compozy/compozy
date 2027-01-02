@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -54,6 +55,12 @@ func (m *Manager) prepareRestartRetry(
 	if err != nil {
 		return err
 	}
+	if question.Status == store.PendingInteractionStatusTimedOut {
+		return nil
+	}
+	if !savedRestartResolution(row, &question) {
+		return store.ErrStaleInterruption
+	}
 	if question.Status == store.PendingInteractionStatusResolved {
 		saved := restoredClarifyAnswer(question.Payload.Answer)
 		prompt := storedClarifyQuestion(question)
@@ -63,7 +70,63 @@ func (m *Manager) prepareRestartRetry(
 		}
 		claim.Message = restartAnswerMessage(prompt, resolution)
 	}
-	return nil
+	// The queue transaction can commit before the answer reaches the transcript.
+	// Its stable event ID makes this safe when the original publication succeeded.
+	m.applyPendingInteractionCommit(row.SessionID, &question)
+	return m.publishOrphanClarification(ctx, question)
+}
+
+func savedRestartResolution(row *store.SessionInterruption, question *store.PendingInteraction) bool {
+	if question.SessionID != row.SessionID ||
+		restartBlockingQuestion([]store.PendingInteraction{*question}, row.TurnID) != row.QuestionID {
+		return false
+	}
+	return question.Status == store.PendingInteractionStatusResolved ||
+		question.Status == store.PendingInteractionStatusCanceled && question.Resolution == restartQuestionSkipped
+}
+
+func matchesRestartDispatch(row *store.SessionInterruption, entry *store.SessionInputQueueEntry) bool {
+	if entry.SyntheticPrompt == nil || entry.ID != row.InputID || entry.SessionID != row.SessionID {
+		return false
+	}
+	_, failedInput, _ := strings.Cut(entry.MessageID, restartRetrySeparator)
+	claim := InterruptionClaim{InterruptionID: row.ID, failedInputID: failedInput}
+	return entry.MessageID == claim.restartMessageID() && entry.TurnID == restartDispatchTurn(row.TurnID, failedInput)
+}
+
+// A crash can leave the dispatch boundary on disk without its input. Only the
+// failed admission for this interruption can explain that boundary. Keep the
+// original checkpoint for all policy and binding checks.
+func (m *Manager) unrecordedRestartDispatch(
+	ctx context.Context, meta *store.SessionMeta, row *store.SessionInterruption, interruptedSeq int64,
+) (*store.SessionInterruption, error) {
+	if row == nil || row.State != store.InterruptionNeedsYou || row.Reason != restartDispatchFailed ||
+		row.InputID == "" || m.inputQueue == nil || meta.RestartBoundary == nil {
+		return nil, nil
+	}
+	entry, err := m.inputQueue.Get(ctx, meta.ID, row.InputID)
+	if errors.Is(err, store.ErrSessionInputQueueEntryNotFound) {
+		return nil, nil
+	}
+	if err != nil || entry.Status != store.SessionInputQueueStatusFailed || !matchesRestartDispatch(row, &entry) {
+		return nil, err
+	}
+	boundary := meta.RestartBoundary.TurnID
+	if boundary != row.TurnID && boundary != entry.TurnID {
+		return nil, nil
+	}
+	// The last input must still belong to the interrupted turn, including a quota replay.
+	inputs, err := m.Events(ctx, meta.ID, store.EventQuery{
+		Types: []string{acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry}, Limit: 1,
+	})
+	if err != nil || len(inputs) == 0 || inputs[0].Archived || inputs[0].Sequence >= interruptedSeq {
+		return nil, err
+	}
+	turn, err := m.latestReplayTurn(ctx, meta.ID, inputs[0].TurnID, row.TurnID)
+	if err != nil || turn != row.TurnID {
+		return nil, err
+	}
+	return row, nil
 }
 
 // Capture precedes stale lease recovery. A recorded synthetic input proves
@@ -78,18 +141,10 @@ func (m *Manager) reconcileRestartDispatch(ctx context.Context, meta *store.Sess
 		return err
 	}
 	entry, err := m.inputQueue.Get(ctx, meta.ID, row.InputID)
-	if err != nil || entry.Status != store.SessionInputQueueStatusDispatching || entry.SyntheticPrompt == nil {
+	if err != nil || entry.Status != store.SessionInputQueueStatusDispatching || !matchesRestartDispatch(row, &entry) {
 		return err
 	}
-	source, ok := restartMessageSource(entry.MessageID)
-	if !ok || source != row.ID {
-		return nil
-	}
-	_, failedInput, _ := strings.Cut(entry.MessageID, restartRetrySeparator)
-	turn := restartDispatchTurn(row.TurnID, failedInput)
-	if entry.TurnID != turn {
-		return nil
-	}
+	turn := entry.TurnID
 	events, err := m.Events(ctx, meta.ID, store.EventQuery{
 		TurnID: turn, Type: acp.EventTypeSyntheticReentry, TopLevelOnly: true, Limit: 1,
 	})
