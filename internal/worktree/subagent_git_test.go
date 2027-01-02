@@ -14,6 +14,33 @@ import (
 
 func TestSubagentGit(t *testing.T) {
 	t.Parallel()
+	t.Run("Should release only pins of the exact journal owner after a remount (UT-023)", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		s := f.service(f.runner, config.DefaultWorktreesConfig())
+		ctx := t.Context()
+		base := f.git(f.source, "rev-parse", "HEAD")
+		f.write(f.source, "new.txt", "changed")
+		head := commitSubagentFile(f, f.source, "new.txt")
+		const owner = "sub-1234567890abcdef12345678"
+		for _, id := range []string{owner, owner + "0", "prior-ABC"} {
+			if err := s.PinSubagentCommit(ctx, f.source, id, base); err != nil {
+				t.Fatal(err)
+			}
+		}
+		prefix := delegationRefPrefix + owner + "/"
+		// The journal knows base. The second pin was interrupted before the journal write.
+		f.git(f.source, "update-ref", prefix+base, head, base)
+		f.git(f.source, "update-ref", prefix+head, base)
+		if err := s.DropSubagentPins(ctx, f.source, owner, base); err != nil {
+			t.Fatal(err)
+		}
+		checkMoveEqual(t, f.git(f.source, "rev-parse", prefix+base), head)
+		checkMoveEqual(t, f.git(f.source, "for-each-ref", "--format=%(refname)", prefix), prefix+base)
+		for _, other := range []string{owner + "0", "prior-ABC"} {
+			checkMoveEqual(t, f.git(f.source, "rev-parse", delegationRefPrefix+other+"/"+base), base)
+		}
+	})
 	// UT-023
 	t.Run("Should transfer only the pinned commit from a dirty detached checkout", func(t *testing.T) {
 		t.Parallel()

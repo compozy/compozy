@@ -43,7 +43,7 @@ func (s *Source) releaseInputs(ctx context.Context, row *store.SourceDelegation)
 		return err
 	}
 	if root := e.req.ProjectRoot; root != "" {
-		if err := dropProjectPins(ctx, s.Trees, root, current.DelegationID); err != nil {
+		if err := dropProjectPins(ctx, s.Trees, root, current.DelegationID, e.req.Wire.Head); err != nil {
 			return err
 		}
 	}
@@ -208,7 +208,7 @@ func (t *Target) retention(ctx context.Context, logger *slog.Logger) error {
 	for i := range expired {
 		row := &expired[i]
 		key := "retire/" + row.SourceComputerID + "/" + row.DelegationID
-		err := t.retire(ctx, row)
+		err := t.retire(ctx, row, logger)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -217,7 +217,7 @@ func (t *Target) retention(ctx context.Context, logger *slog.Logger) error {
 	return t.DB.PruneSourceDelegations(ctx, cutoff)
 }
 
-func (t *Target) retire(ctx context.Context, row *store.TargetDelegation) error {
+func (t *Target) retire(ctx context.Context, row *store.TargetDelegation, logger *slog.Logger) error {
 	if !validID.MatchString(row.SourceComputerID) || !validID.MatchString(row.DelegationID) {
 		return errInvalid
 	}
@@ -233,7 +233,11 @@ func (t *Target) retire(ctx context.Context, row *store.TargetDelegation) error 
 	if e.row.UpdatedAt != row.UpdatedAt {
 		return nil
 	}
-	if err := t.removeParts(ctx, e); err != nil {
+	// Expiry is the last attempt. Git problems must not retain private results indefinitely.
+	if err := t.dropPins(ctx, e); err != nil {
+		logger.WarnContext(ctx, "Cannot release expired delegation pins", "delegation_id", row.DelegationID)
+	}
+	if err := os.RemoveAll(t.directory(e)); err != nil {
 		return err
 	}
 	return t.DB.DeleteExpiredTargetDelegation(ctx, row)
