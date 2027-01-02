@@ -940,6 +940,10 @@ reads follow the agent's [permission mode](/docs/sessions/permissions#cross-work
 unrestricted grant, and are otherwise refused with `403 agent_scope_denied`. Interaction discovery accepts a validated agent identity only for that
 agent's workspace.
 
+The desktop sends `POST /api/workspaces/{workspace_id}/sessions/{session_id}/notices/seen` with `notice_id` after input in the focused window with that notice visible.
+This operator request returns 204. A presence lease alone never cancels a phone notice.
+A day card uses `card:<anchor_report_id>:<revision>`.
+
 Browser clients can subscribe once to
 `GET /api/sessions/catalog-stream?all_workspaces=true`, or use `workspace_id=<id>` for one
 workspace. Exactly one scope is required. The server applies the same scope to replayed and live

@@ -2690,6 +2690,7 @@ veem um texto genérico e dados de roteamento, mas não o texto criptografado. C
 ```toml
 [remote.push]
 enabled = true      # false: o computador não envia notificações a nenhum celular
+notices = true
 reminder_delays = ["15m", "4h"]
 quiet_hours = "22:00-08:00"
 preview = "full"    # "full": título da sessão e pedido; "title": só o título da sessão; "none": sem texto
@@ -2699,6 +2700,7 @@ preview = "full"    # "full": título da sessão e pedido; "title": só o títul
 | ----------------- | -------- | --------------- | ------------------------------------------------------------------------------------- | ------------- |
 | `enabled`         | bool     | `true`          | —                                                                                     | Imediato      |
 | `preview`         | string   | `"full"`        | `full`, `title` ou `none`                                                             | Imediato      |
+| `notices`         | bool     | `true`          | Envia avisos dos agentes aos celulares que os permitem.                               | Imediato      |
 | `reminder_delays` | string[] | `["15m", "4h"]` | Até duas durações positivas em ordem crescente. Use `[]` para desativar os lembretes. | Imediato      |
 | `quiet_hours`     | string   | `"22:00-08:00"` | Horários locais diferentes no formato `HH:MM-HH:MM`. Use `""` para desativar.         | Imediato      |
 

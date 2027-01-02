@@ -223,3 +223,15 @@ repair needs a new app build, and the second needs a new CompozyOS release on th
 3. Check that both phones show the question. Only the first phone shows the latest card.
 4. Mute the computer on that phone. Send another notice. Neither phone receives it.
 5. Read the event outcome again. Check that no alert repeats and terminal rows contain no payload.
+
+## Agent notice recovery
+
+1. Enable **Agent notices** on two phones. Enable the same switch in Settings on the computer.
+2. Start quiet hours. Trigger a routine notice, an approval, an access failure and a deadline.
+3. Check that the approval arrives first. Only the routine notice waits until quiet hours end.
+4. Disable agent notices on the computer. Send another notice and a question. Only the question arrives.
+5. Enable notices again. Send a notice from another profile. Neither phone receives it.
+6. Interrupt delivery after one phone receives an alert. Keep the computer offline for 25 hours.
+7. Reconnect and restart the daemon. Check that only the other phone receives the summary.
+8. Open the summary. Check its count and session. Restart again and check for duplicates.
+9. Repeat the switch and session checks in Brazilian Portuguese.

@@ -3448,6 +3448,7 @@ generic text and routing data, but not the encrypted text. See
 ```toml
 [remote.push]
 enabled = true      # false: the computer sends no notification to any phone
+notices = true
 reminder_delays = ["15m", "4h"]
 quiet_hours = "22:00-08:00"
 preview = "full"    # "full": session title and request; "title": session title only; "none": no text
@@ -3457,6 +3458,7 @@ preview = "full"    # "full": session title and request; "title": session title 
 | ----------------- | -------- | --------------- | ------------------------------------------------------------------- | --------- |
 | `enabled`         | bool     | `true`          | —                                                                   | Live      |
 | `preview`         | string   | `"full"`        | `full`, `title`, or `none`                                          | Live      |
+| `notices`         | bool     | `true`          | Send agent notices to phones that permit them.                      | Live      |
 | `reminder_delays` | string[] | `["15m", "4h"]` | Up to two increasing positive durations. Use `[]` for no reminders. | Live      |
 | `quiet_hours`     | string   | `"22:00-08:00"` | Different local times in `HH:MM-HH:MM` format. Use `""` to disable. | Live      |
 

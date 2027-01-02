@@ -54,3 +54,13 @@ QA 2026-11-18, PR #1820: targeted real-daemon CLI and Chromium journeys passed. 
 6. Try a direct call from a linked Goal. Expect rejection and no change to the count.
 7. Forward that notice from the parent. Check the stored owner of the target session for the new count.
 8. Restore the previous limit.
+
+## Read one notice on the desktop
+
+1. Enable agent notices on a phone. Open the default profile on the desktop.
+2. Leave a session visible without input. Send a direct notice. Check that the phone receives it.
+3. Send a report. Interact with the focused window while that report is visible, before the next delivery.
+4. Check that the phone receives no alert for this report.
+5. Repeat with an unfocused window and with the notice outside the viewport. Both notices must reach the phone.
+6. Read a day card. Publish a later revision and check that the phone receives the new alert.
+7. Set the daily limit to one. Confirm that a held notice produces no phone alert.
