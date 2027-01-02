@@ -265,7 +265,7 @@ func (t *Target) releaseReturnedPins(ctx context.Context, e *entry) error {
 	if !e.progress.Child || e.progress.Path == "" || e.progress.PinsReleased {
 		return nil
 	}
-	if err := t.dropPins(ctx, e); err != nil || e.row.Phase != closed {
+	if err := t.dropPins(ctx, e); err != nil || e.row.Phase != closed || !e.progress.PinsReleased {
 		return err
 	}
 	// A late receipt must not restart the retention period.

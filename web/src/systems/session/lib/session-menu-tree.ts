@@ -23,6 +23,7 @@ import {
 } from "./session-menu-always-on";
 import type { SessionCopyKind } from "./session-copy";
 import { getSessionDisplayTitle } from "./session-display-title";
+import { sessionHasOwnPlacement } from "./session-folders";
 import {
   isSettledSubagentSession,
   isSubagentSession,
@@ -345,13 +346,13 @@ function lifecycleNodes(input: SessionMenuInput, locale: Locale): MenuTreeNode[]
 }
 
 /**
- * Pin to top or Unpin. A subagent follows its parent and is never its own row, so it has neither;
- * Unpin stays on an archived or parked session, whose pin waits for its return.
+ * Pin to top or Unpin. A session that follows its parent has neither. Unpin stays on an archived or
+ * parked session, whose pin waits for its return.
  */
 function pinNodes(input: SessionMenuInput, locale: Locale): MenuTreeNode[] {
   const { session, actions } = input;
   const { onPin, onUnpin } = actions;
-  if (isSubagentSession(session)) return [];
+  if (!sessionHasOwnPlacement(session)) return [];
   if (session.pinned_at)
     return onUnpin ? [verbNode(input, "unpin", () => onUnpin(session), undefined, locale)] : [];
   return onPin && session.archived_at === null && !sessionIsInLater(session)

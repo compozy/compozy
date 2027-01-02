@@ -78,7 +78,9 @@ func (n *daemonNativeTools) autoSessionCreate(ctx context.Context, scope toolspk
 	confined := creator.Limits != nil && creator.Limits.PathsMode != store.PermissionInherit
 	input.Workspace = workspace
 	request := input.placementRequest(req.ToolCallID)
-	send := func(id remoteproto.ComputerID, placed *contract.CreateSessionRequest) (toolspkg.ToolResult, error) {
+	send := func(
+		ctx context.Context, id remoteproto.ComputerID, placed *contract.CreateSessionRequest,
+	) (toolspkg.ToolResult, error) {
 		forwarded := req
 		forwarded.ToolCallID = placed.IdempotencyKey
 		target := input

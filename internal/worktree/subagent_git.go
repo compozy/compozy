@@ -3,29 +3,12 @@ package worktree
 import (
 	"context"
 	"fmt"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
 )
 
 const delegationRefPrefix = "refs/compozy/delegations/"
-
-// PinRepositoryIdentity identifies the shared Git directory, including for a linked checkout.
-func (s *Service) PinRepositoryIdentity(ctx context.Context, root string) (string, error) {
-	common, err := s.commonDir(ctx, root)
-	if err != nil {
-		return "", err
-	}
-	info, err := os.Stat(common)
-	if err != nil {
-		return "", err
-	}
-	if id, ok := cloneIdentity(info); ok {
-		return fmt.Sprintf("%d:%d", id.dev, id.ino), nil
-	}
-	return s.RepositoryKey(ctx, root)
-}
 
 type SubagentPreparation struct {
 	MovePrerequisites
@@ -89,26 +72,41 @@ func (s *Service) PinSubagentCommit(ctx context.Context, path, id, head string) 
 	return git.pinCommits(ctx, prefix, []string{head})
 }
 
-func (s *Service) DropSubagentPins(ctx context.Context, path, id string) error {
+// DropSubagentPins limits deletion to one complete namespace. The directory can move between devices.
+func (s *Service) DropSubagentPins(ctx context.Context, path, id string, known ...string) error {
 	git, err := s.moveGit(path)
 	if err != nil {
+		return err
+	}
+	// Without a local .git, Git can silently select a repository above the missing checkout.
+	if _, err := s.commonDir(ctx, path); err != nil {
 		return err
 	}
 	prefix, err := git.privateRef(ctx, delegationRefPrefix, id)
 	if err != nil {
 		return err
 	}
-	refs, err := git.run(ctx, "for-each-ref", "--format=%(refname)", prefix+"/")
+	prefix += "/"
+	refs, err := git.run(ctx, "for-each-ref", "--format=%(refname) %(objectname)", prefix)
 	if err != nil {
 		return err
 	}
 	var commands strings.Builder
-	for ref := range strings.FieldsSeq(refs) {
-		oid, ok := strings.CutPrefix(ref, prefix+"/")
-		if !ok || !moveOID(oid) {
+	for line := range strings.SplitSeq(refs, "\n") {
+		if line == "" {
+			continue
+		}
+		ref, current, ok := strings.Cut(line, " ")
+		name, owned := strings.CutPrefix(ref, prefix)
+		if !ok || !owned || !moveOID(name) || !moveOID(current) {
 			return ErrRefInvalid
 		}
-		fmt.Fprintf(&commands, "delete %s %s\n", ref, oid)
+		// A changed known pin belongs to another writer. For an interrupted write the
+		// journal has no answer yet, so compare against the value we just read.
+		if current != name && (slices.Contains(known, name) || strings.HasPrefix(id, "prior-")) {
+			continue
+		}
+		fmt.Fprintf(&commands, "delete %s %s\n", ref, current)
 	}
 	if commands.Len() == 0 {
 		return nil

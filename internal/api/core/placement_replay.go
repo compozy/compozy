@@ -10,6 +10,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/computers"
 	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 // SessionCreateRegistry shares Auto decisions and their results across a daemon's HTTP and UDS handlers.
@@ -43,7 +44,7 @@ type placementBindings struct {
 	entries map[sessionCreateKey]*placementBinding
 }
 
-func (b *placementBindings) claim(
+func (r *SessionCreateRegistry) claimPlacement(
 	ctx context.Context,
 	key sessionCreateKey,
 	req contract.CreateSessionRequest,
@@ -52,6 +53,7 @@ func (b *placementBindings) claim(
 	if key.id == "" {
 		return &placementBinding{}, func() {}, nil
 	}
+	b := &r.placements
 	for {
 		b.mu.Lock()
 		maps.DeleteFunc(
@@ -78,19 +80,50 @@ func (b *placementBindings) claim(
 				continue
 			}
 		}
+		if entry.decision.Chosen.ComputerID == computers.LocalID {
+			// Another create can prune expired records while this replay resolves its caller.
+			r.sessionCreates.mu.Lock()
+			record := r.sessionCreates.entries[key]
+			if record != nil {
+				record.heldByPlacement = true
+			}
+			r.sessionCreates.mu.Unlock()
+			if record == nil {
+				err := &placementReplayExpired{computer: entry.decision.Chosen.Name}
+				b.mu.Unlock()
+				return nil, nil, err
+			}
+		}
 		entry.busy = make(chan struct{})
 		b.mu.Unlock()
-		return entry, func() {
-			b.mu.Lock()
-			defer b.mu.Unlock()
-			if entry.decision.Chosen.ComputerID == "" {
-				delete(b.entries, key)
-			}
-			entry.expires = now().Add(sessionCreateReplayTTL)
-			close(entry.busy)
-			entry.busy = nil
-		}, nil
+		return entry, func() { r.finishPlacement(key, entry, now()) }, nil
 	}
+}
+
+func (r *SessionCreateRegistry) finishPlacement(key sessionCreateKey, entry *placementBinding, now time.Time) {
+	r.placements.mu.Lock()
+	defer r.placements.mu.Unlock()
+	r.sessionCreates.mu.Lock()
+	defer r.sessionCreates.mu.Unlock()
+	record := r.sessionCreates.entries[key]
+	if record != nil {
+		record.heldByPlacement = false
+	}
+	switch entry.decision.Chosen.ComputerID {
+	case "":
+		delete(r.placements.entries, key)
+	case computers.LocalID:
+		// Settlement and a successful replay set the actual local deadline.
+		if record == nil {
+			delete(r.placements.entries, key)
+		} else {
+			entry.targetUntil, entry.expires = record.expiresAt, record.expiresAt
+		}
+	default:
+		entry.expires = now.Add(sessionCreateReplayTTL)
+	}
+	close(entry.busy)
+	entry.busy = nil
 }
 
 type placementOutcome uint8
@@ -113,7 +146,9 @@ type autoSessionRequest struct {
 }
 
 // The sender writes the final answer on its own transport. A refusal or stale grant leaves it unwritten.
-type placementSender func(computers.PlacementDecision, *contract.CreateSessionRequest, bool) placementAttempt
+type placementSender func(
+	context.Context, computers.PlacementDecision, *contract.CreateSessionRequest, bool,
+) placementAttempt
 
 // placeAutoSession owns the key and grants. It returns failures that precede a final send.
 func (h *BaseHandlers) placeAutoSession(
@@ -123,7 +158,7 @@ func (h *BaseHandlers) placeAutoSession(
 	profile string,
 	send placementSender,
 ) error {
-	binding, finish, err := h.placements.claim(ctx, key, in.request, h.nowUTC)
+	binding, finish, err := h.claimPlacement(ctx, key, in.request, h.nowUTC)
 	if err != nil {
 		return err
 	}
@@ -135,9 +170,6 @@ func (h *BaseHandlers) placeAutoSession(
 	if replay && in.reach != nil && !in.reach(d.Chosen.ComputerID) {
 		return computers.NoEligibleComputer(map[string]string{string(d.Chosen.ComputerID): hostNotPermitted})
 	}
-	if replay && !h.nowUTC().Before(binding.targetUntil) {
-		return &placementReplayExpired{computer: d.Chosen.Name}
-	}
 	for {
 		if d.Chosen.ComputerID == "" {
 			d, grant, err = h.reserveAutoSession(ctx, service, binding, &in, profile)
@@ -146,12 +178,9 @@ func (h *BaseHandlers) placeAutoSession(
 			}
 		}
 		binding.decision, binding.reservationID = d, grant.ID
-		// The target records or refreshes the key after dispatch. A lost reply
-		// cannot prove that a repeat reached it, so keep the earlier bound.
-		sent := h.nowUTC()
-		result := sendPlacedSession(send, in.request, d, grant, replay)
-		if !replay || result.outcome == placementAccepted {
-			binding.targetUntil = sent.Add(sessionCreateTTL(d.Chosen.ComputerID != computers.LocalID))
+		result, err := h.sendPlacedSession(ctx, send, binding, in.request, grant, replay)
+		if err != nil {
+			return err
 		}
 		if result.outcome == placementAccepted || result.outcome == placementUnconfirmed {
 			return nil
@@ -219,13 +248,22 @@ func (b *placementBinding) retryAutoSession(
 	return service.Retry(ctx, b.input, d, refusal)
 }
 
-func sendPlacedSession(
+func remoteCreateTimeout(req *contract.CreateSessionRequest) time.Duration {
+	if req.NewWorktree != nil {
+		return worktree.MoveProjectTimeout
+	}
+	return 30 * time.Second
+}
+
+func (h *BaseHandlers) sendPlacedSession(
+	ctx context.Context,
 	send placementSender,
+	binding *placementBinding,
 	req contract.CreateSessionRequest,
-	d computers.PlacementDecision,
 	grant computers.Reservation,
 	replay bool,
-) (result placementAttempt) {
+) (result placementAttempt, err error) {
+	d := binding.decision
 	if grant.Release != nil {
 		defer func() {
 			if result.outcome != placementAccepted || d.Chosen.ComputerID == computers.LocalID {
@@ -235,8 +273,22 @@ func sendPlacedSession(
 	}
 	req.ProjectComputerID, req.Workspace, req.WorkspacePath = "", d.Chosen.WorkspaceID, ""
 	req.ReservationID, req.Placed, req.PlacementRuntime = grant.ID, placementInput(d), nil
-	if d.Chosen.ComputerID != computers.LocalID {
-		req.Computer = ""
+	if d.Chosen.ComputerID == computers.LocalID {
+		return send(ctx, d, &req, replay), nil
 	}
-	return send(d, &req, replay)
+	req.Computer = ""
+	wait := remoteCreateTimeout(&req)
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	sent := h.nowUTC()
+	// The entire send must fit. A late request could otherwise create a new session.
+	if replay && sent.Add(wait).After(binding.targetUntil) {
+		return placementAttempt{}, &placementReplayExpired{computer: d.Chosen.Name}
+	}
+	result = send(ctx, d, &req, replay)
+	// A lost reply cannot prove that a repeat refreshed the target record.
+	if !replay || result.outcome == placementAccepted {
+		binding.targetUntil = sent.Add(sessionCreateTTL(true))
+	}
+	return result, nil
 }

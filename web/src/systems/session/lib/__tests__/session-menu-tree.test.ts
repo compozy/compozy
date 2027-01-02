@@ -243,3 +243,52 @@ describe("sessionMenuTree for always-on main sessions (UT-010)", () => {
     expect(ids).not.toContain("archive-agent");
   });
 });
+
+// Invariant (computer-distribution D7): the computer that runs a remote subagent holds it as a
+// root, so its menu has the pin and order verbs. A subagent with a parent here follows that parent.
+describe("sessionMenuTree for a subagent of another computer", () => {
+  const remote: SessionPayload = {
+    ...primarySessionFixture,
+    id: "sess-remote-1",
+    instance_id: undefined,
+    instance_summary: null,
+    archived_at: null,
+    pinned_at: undefined,
+    lineage: {
+      spawn_role: "subagent",
+      root_session_id: "sess-remote-1",
+      kind: "spawn",
+      spawn_depth: 1,
+      auto_stop_on_parent: false,
+      notify_creator: false,
+      spawn_budget: { max_children: 0, max_depth: 0, ttl_seconds: 0 },
+      permission_policy: { tools: [], skills: [], mcp_servers: [], workspace_paths: [] },
+    },
+    started_by: { kind: "computer", computer_id: "cmp_laptop", session_id: "lead" },
+  };
+  const idsOf = (session: SessionPayload) =>
+    flattenIds(sessionMenuTree(baseInput(session, { alwaysOn: undefined })));
+
+  it("Should offer pin, unpin and order verbs", () => {
+    const ids = idsOf(remote);
+    expect(ids).toEqual(expect.arrayContaining(["pin", "move-up", "move-down"]));
+    expect(ids).not.toContain("unpin");
+
+    const pinnedIds = idsOf({ ...remote, pinned_at: "2026-12-18T00:30:00Z" });
+    expect(pinnedIds).toContain("unpin");
+    expect(pinnedIds).not.toContain("pin");
+  });
+
+  it("Should offer no pin verb to a subagent with a parent on this computer", () => {
+    const local: SessionPayload = {
+      ...remote,
+      started_by: undefined,
+      lineage: { ...remote.lineage!, parent_session_id: "lead", root_session_id: "lead" },
+    };
+    for (const pinned_at of [undefined, "2026-12-18T00:30:00Z"]) {
+      const ids = idsOf({ ...local, pinned_at });
+      expect(ids).not.toContain("pin");
+      expect(ids).not.toContain("unpin");
+    }
+  });
+});

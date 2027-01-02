@@ -334,7 +334,8 @@ func (h *BaseHandlers) hostAccountLabel(ctx context.Context, profileID, provider
 	}
 	for i := range usage.Targets {
 		target := &usage.Targets[i]
-		if target.ProviderID == provider && target.Status == providerusage.StatusOK && target.Account != nil &&
+		if target.ProviderID == provider && target.Status == providerusage.StatusOK &&
+			target.AccountVerified && target.Account != nil &&
 			target.Pool == nil &&
 			len(target.Accounts) == 0 &&
 			target.Error == nil {

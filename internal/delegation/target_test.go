@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -287,7 +288,9 @@ func (c *accountChild) RuntimeGeneration(*Child) int64 {
 
 func targetAccount(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct{ after, want string }{{"B", "B"}, {"C", ""}, {"", ""}} {
+	for _, tc := range []struct{ before, after, want string }{
+		{"B", "B", "B"}, {"B", "C", ""}, {"B", "", ""}, {"", "", ""},
+	} {
 		target, owner, call := testTarget(t)
 		child := &accountChild{generation: 1}
 		child.result.Status = store.SubagentStatusRunning
@@ -300,7 +303,7 @@ func targetAccount(t *testing.T) {
 				AbsentSkills: []string{"earlier"},
 			}
 			if path != "" {
-				check.AccountLabel = "B"
+				check.AccountLabel = tc.before
 				check.AbsentSkills = nil
 				check.AbsentMCPServers = []string{"later"}
 			}
@@ -326,7 +329,7 @@ func targetAccount(t *testing.T) {
 		state, err := target.current(ctx, "source", call.ID, false)
 		if err != nil || state.AccountLabel != tc.want || len(state.AbsentSkills) != 0 ||
 			!slices.Equal(state.AbsentMCPServers, []string{"later"}) {
-			t.Fatalf("after %q: %+v %v", tc.after, state, err)
+			t.Fatalf("before %q, after %q: %+v %v", tc.before, tc.after, state, err)
 		}
 		child.generation++
 		if err := target.advance(ctx, "source", call.ID); err != nil {
@@ -736,13 +739,10 @@ func TestTargetRetention(t *testing.T) {
 		trees, ws, git := pinRepository(t)
 		target.Trees = trees
 		ctx := t.Context()
+		original := git("rev-parse", "HEAD")
+		call.Admission.Request.Head, call.Admission.Request.Pack.Commit = original, original
 		e := preparedEntry(t, target, owner, call)
-		git("remote", "add", "origin", "https://example.org/org/old")
-		identity, err := trees.PinRepositoryIdentity(ctx, ws.root)
-		if err != nil {
-			t.Fatal(err)
-		}
-		e.progress.PinRoot, e.progress.PinRepository = ws.root, identity
+		e.progress.PinRoot = ws.root
 		if err := target.save(ctx, e, reserved, false); err != nil {
 			t.Fatal(err)
 		}
@@ -764,9 +764,8 @@ func TestTargetRetention(t *testing.T) {
 			"new",
 		)
 		head := git("rev-parse", "HEAD")
-		if err := trees.PinSubagentCommit(ctx, ws.root, e.progress.MessageID, head); err != nil {
-			t.Fatal(err)
-		}
+		// The replacement has a different object at the exact name from the journal.
+		git("update-ref", "refs/compozy/delegations/"+e.progress.MessageID+"/"+original, head)
 		ws.err = workspace.ErrWorkspaceNotFound
 		if _, err := target.Handle(ctx, owner, cancelOp, call, nil); err != nil {
 			t.Fatal(err)
@@ -775,6 +774,67 @@ func TestTargetRetention(t *testing.T) {
 			t.Fatal(refs)
 		}
 	})
+	for _, remount := range []bool{false, true} {
+		t.Run(
+			fmt.Sprintf("Should try a missing repository at expiry with remount=%t (UT-046)", remount),
+			func(t *testing.T) {
+				t.Parallel()
+				target, owner, call := testTarget(t)
+				trees, ws, git := pinRepository(t)
+				target.Trees = trees
+				ctx := t.Context()
+				now := time.Now().UTC()
+				target.Now = func() time.Time { return now }
+				head := git("rev-parse", "HEAD")
+				call.Admission.Request.Head, call.Admission.Request.Pack.Commit = head, head
+				e := preparedEntry(t, target, owner, call)
+				e.progress.Child, e.progress.Path, e.progress.PinRoot = true, ws.root, ws.root
+				e.progress.PinRepository = "old-device:old-inode"
+				if err := trees.PinSubagentCommit(ctx, ws.root, e.progress.MessageID, head); err != nil {
+					t.Fatal(err)
+				}
+				e.row.ResultJSON = "{}"
+				if err := target.save(ctx, e, settled, false); err != nil {
+					t.Fatal(err)
+				}
+				offline := ws.root + "-offline"
+				if err := os.Rename(ws.root, offline); err != nil {
+					t.Fatal(err)
+				}
+				if !remount {
+					if err := os.Mkdir(ws.root, 0700); err != nil {
+						t.Fatal(err)
+					}
+				}
+				call.Received = []string{bundlePart}
+				if _, err := target.Handle(ctx, owner, closeOp, call, nil); err != nil {
+					t.Fatal(err)
+				}
+				saved, err := target.load(ctx, "source", call.ID)
+				if err != nil || saved.row.Phase != closed || saved.progress.PinsReleased {
+					t.Fatal(saved, err)
+				}
+				if remount {
+					if err := os.Rename(offline, ws.root); err != nil {
+						t.Fatal(err)
+					}
+				}
+				now = now.Add(retentionPeriod + time.Second)
+				if err := target.retention(ctx, slog.Default()); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := target.load(ctx, "source", call.ID); !errors.Is(err, store.ErrDelegationNotFound) {
+					t.Fatal(err)
+				}
+				if _, err := os.Stat(target.directory(e)); !errors.Is(err, os.ErrNotExist) {
+					t.Fatal(err)
+				}
+				if remount && git("for-each-ref", "refs/compozy/") != "" {
+					t.Fatal("retained pins after remount")
+				}
+			},
+		)
+	}
 	for _, when := range []string{"before", "after"} {
 		t.Run("Should retire a project removed "+when+" close", func(t *testing.T) {
 			t.Parallel()
@@ -786,6 +846,7 @@ func TestTargetRetention(t *testing.T) {
 			target.Now = func() time.Time { return now }
 			e := preparedEntry(t, target, owner, call)
 			e.progress.Child, e.progress.Path, e.progress.PinRoot = true, ws.root, ws.root
+			e.progress.PinRepository = "previous-device:inode"
 			if err := trees.PinSubagentCommit(
 				ctx,
 				ws.root,

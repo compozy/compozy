@@ -150,7 +150,7 @@ func (s *Source) authorityFailure(ctx context.Context, e *sendEntry, err error) 
 		return ctx.Err()
 	}
 	if errors.Is(err, errReachLost) {
-		if e.req.Wire.Choice == Automatic {
+		if e.req.Wire.Choice == Automatic && e.row.StartSentAt == "" {
 			return s.reject(ctx, e, failure{code: notPermitted}, true)
 		}
 		err = errDenied
@@ -159,6 +159,16 @@ func (s *Source) authorityFailure(ctx context.Context, e *sendEntry, err error) 
 		!errors.Is(err, session.ErrSubagentParentNotActive) &&
 		!errors.Is(err, session.ErrSpawnLimitExceeded) {
 		return err
+	}
+	if e.row.StartSentAt != "" {
+		// Follow can read a reservation while the target commits the start.
+		// Retain ownership until cancel serializes with that commit, even across a restart.
+		next := e.row
+		next.CancelReason = notPermitted
+		if err := s.save(ctx, e, &next, nil); err != nil {
+			return err
+		}
+		return s.sendCancel(ctx, e)
 	}
 	e.attempts = append(e.attempts, attempt{e.row.ComputerID, notPermitted, true})
 	return s.finish(ctx, e, store.SubagentStatusFailed, failure{code: notPermitted})
@@ -195,6 +205,9 @@ func (s *Source) transferAndCommit(ctx context.Context, e *sendEntry) error {
 
 // A saved intent does not prove that the target accepted a start.
 func (s *Source) resumeStart(ctx context.Context, e *sendEntry) error {
+	if e.row.CancelReason == notPermitted {
+		return s.sendCancel(ctx, e)
+	}
 	id := e.row.DelegationID
 	answer, err := s.Client.Send(ctx, e.row.ComputerID, follow, &Call{Cursors: map[string]int64{id: 0}}, "")
 	if err != nil {
@@ -226,14 +239,14 @@ func (s *Source) sendStart(ctx context.Context, e *sendEntry) (Answer, error) {
 	id := e.row.DelegationID
 	sendCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	s.transfers.Store(id, cancel)
-	defer s.transfers.Delete(id)
 	unlock, err := s.starts.acquire(sendCtx, id)
 	if err != nil {
 		return Answer{}, err
 	}
-	defer unlock()
+	s.transfers.Store(id, cancel)
+	defer s.transfers.Delete(id)
 	current, err := s.DB.SourceDelegation(sendCtx, id)
+	unlock()
 	if err != nil {
 		return Answer{}, err
 	}

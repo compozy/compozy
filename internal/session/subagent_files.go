@@ -3,6 +3,7 @@ package session
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
@@ -245,10 +246,15 @@ func (s *subagentService) collectFiles(ctx context.Context, row *store.SessionSu
 	pack, err := readFilePack(row)
 	service := s.files.service()
 	if err == nil && s.files.owns(row.ID, pack) && service != nil && row.WorktreeState().Path != "" {
+		// An earlier attempt can have published the capture before the settlement write failed.
+		owner := sha256.Sum256([]byte(row.ID + "\x00" + store.FormatTimestamp(row.CreatedAt)))
+		marker := ".compozy-capture-" + hex.EncodeToString(owner[:])
+		s.removeLocalCapture(ctx, row.ID, marker)
 		in := worktree.CollectInput{
-			Input:        *pack,
-			WorktreePath: row.WorktreeState().Path,
-			Destination:  filepath.Join(s.files.root, row.ID, retainedFilesDir),
+			CaptureMarker: marker,
+			Input:         *pack,
+			WorktreePath:  row.WorktreeState().Path,
+			Destination:   filepath.Join(s.files.root, row.ID, retainedFilesDir),
 		}
 		var out worktree.FilePack
 		var skipped []worktree.SkippedFile
@@ -257,6 +263,7 @@ func (s *subagentService) collectFiles(ctx context.Context, row *store.SessionSu
 			result.Skipped = append(result.Skipped, hooks.SubagentSkippedFilePayload(skip))
 		}
 		if err == nil && len(out.Files) > 0 {
+			result.CaptureMarker = in.CaptureMarker
 			err = s.files.publishLocal(ctx, row.ID, &out, &result)
 			if err != nil {
 				result.Retained = out.Files

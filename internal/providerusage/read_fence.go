@@ -14,6 +14,8 @@ type credentialReadFence struct {
 
 type credentialReadCheck struct {
 	state         *targetState
+	account       *Account
+	verified      bool
 	target        Target
 	identity      CredentialIdentity
 	epoch         uint64
@@ -23,13 +25,19 @@ type credentialReadCheck struct {
 
 // Filesystem and credential I/O must not serialize unrelated profile reads or lifecycle changes.
 // Only local evidence is probed; collection and Keychain reads stay off the read path.
-func (s *Manager) fenceRead(ctx context.Context, profile string) {
+func (s *Manager) fenceRead(ctx context.Context, profile string) map[*Account]bool {
+	// Each publication clones its account. A replacement cannot inherit proof from this read.
+	verified := make(map[*Account]bool)
 	for _, check := range s.credentialReadChecks(profile) {
-		s.fenceReadCheck(ctx, profile, check)
+		s.fenceReadCheck(ctx, profile, &check)
+		if check.verified {
+			verified[check.account] = true
+		}
 	}
+	return verified
 }
 
-func (s *Manager) fenceReadCheck(ctx context.Context, profile string, check credentialReadCheck) {
+func (s *Manager) fenceReadCheck(ctx context.Context, profile string, check *credentialReadCheck) {
 	paths := credentialEvidencePaths(check.target)
 	if len(paths) == 0 {
 		return
@@ -38,7 +46,7 @@ func (s *Manager) fenceReadCheck(ctx context.Context, profile string, check cred
 		files, cacheable := credentialFileStats(paths)
 		if cacheable && check.fence != nil && check.fence.identity == check.identity &&
 			sameCredentialFiles(check.fence.files, files) {
-			s.applyCredentialReadCheck(profile, &check, check.fence, false, nil)
+			s.applyCredentialReadCheck(profile, check, check.fence, false, nil)
 			return
 		}
 		mismatch, err := validatePublication(
@@ -48,7 +56,7 @@ func (s *Manager) fenceReadCheck(ctx context.Context, profile string, check cred
 		if cacheable && err == nil && !mismatch {
 			fence = &credentialReadFence{identity: check.identity, files: files}
 		}
-		if !s.applyCredentialReadCheck(profile, &check, fence, mismatch, err) {
+		if !s.applyCredentialReadCheck(profile, check, fence, mismatch, err) {
 			return
 		}
 	}
@@ -67,7 +75,7 @@ func (s *Manager) credentialReadChecks(profile string) []credentialReadCheck {
 		if state.hasIdentity && state.target.Status == "" {
 			checks = append(checks, credentialReadCheck{
 				state: state, target: state.target, identity: state.identity, epoch: state.epoch,
-				validationSeq: state.validationSeq, fence: state.readFence,
+				validationSeq: state.validationSeq, fence: state.readFence, account: state.snapshot.Account,
 			})
 		}
 	}
@@ -98,6 +106,7 @@ func (s *Manager) applyCredentialReadCheck(
 			// Successful reads fence older observations just like verified collection does.
 			state.validationSeq++
 			state.readFence = fence
+			check.verified = check.account != nil && check.identity != (CredentialIdentity{})
 		}
 		return false
 	}

@@ -806,8 +806,43 @@ func TestMoveBundlePrerequisites(t *testing.T) {
 	)
 }
 
+func (f moveFixture) placementOrigin(name string) *httptest.Server {
+	f.t.Helper()
+	remote := filepath.Join(f.root, name+".git")
+	f.git(f.root, "clone", "--bare", "--no-local", f.source, remote)
+	f.git(remote, "update-server-info")
+	path := "/fixtures/" + name + ".git"
+	server := httptest.NewServer(http.StripPrefix(path, http.FileServer(http.Dir(remote))))
+	f.t.Cleanup(server.Close)
+	f.git(f.target, "remote", "set-url", "origin", server.URL+path)
+	return server
+}
+
 func TestPlacementBase(t *testing.T) {
 	t.Parallel()
+	const original = "original"
+	t.Run("Should ignore the previous origin when the new origin is offline [IT-003]", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		f.git(f.source, "branch", "-m", "main")
+		first := f.placementOrigin(original)
+		service := f.service(f.runner, config.DefaultWorktreesConfig(), WithMoveLoopbackHTTPForTests())
+		old, warning, err := service.PlacementBase(t.Context(), f.ws.ID, testWorktreeProfileID)
+		if err != nil || warning || old != f.git(f.source, "rev-parse", "HEAD") {
+			t.Fatalf("first origin: commit %s, warning %t, error %v", old, warning, err)
+		}
+		first.Close()
+		f.git(f.source, "commit", "--allow-empty", "-m", "second origin")
+		want := f.git(f.source, "rev-parse", "HEAD")
+		second := f.placementOrigin("replacement")
+		f.git(f.target, "fetch", "origin")
+		f.git(f.target, "remote", "set-head", "origin", "main")
+		second.Close()
+		got, warning, err := service.PlacementBase(t.Context(), f.ws.ID, testWorktreeProfileID)
+		if err != nil || !warning || got != want || got == old {
+			t.Fatalf("second origin: commit %s, want %s, warning %t, error %v", got, want, warning, err)
+		}
+	})
 	t.Run("Should fetch the advertised HEAD without changing the old default ref [IT-003]", func(t *testing.T) {
 		t.Parallel()
 		f := newMoveFixture(t)
@@ -815,12 +850,7 @@ func TestPlacementBase(t *testing.T) {
 		f.git(f.source, "branch", "-m", "develop")
 		f.git(f.source, "commit", "--allow-empty", "-m", "new default")
 		want := f.git(f.source, "rev-parse", "HEAD")
-		remote := filepath.Join(f.root, "origin.git")
-		f.git(f.root, "clone", "--bare", "--no-local", f.source, remote)
-		f.git(remote, "update-server-info")
-		server := httptest.NewServer(http.FileServer(http.Dir(remote)))
-		t.Cleanup(server.Close)
-		f.git(f.target, "remote", "set-url", "origin", server.URL)
+		server := f.placementOrigin(original)
 		f.git(f.target, "config", "remote.origin.followRemoteHEAD", "never")
 		service := f.service(f.runner, config.DefaultWorktreesConfig(), WithMoveLoopbackHTTPForTests())
 		for _, offline := range []bool{false, true} {
@@ -840,12 +870,7 @@ func TestPlacementBase(t *testing.T) {
 		f.git(f.source, "branch", "-m", "main")
 		f.git(f.source, "commit", "--allow-empty", "-m", "new default branch commit")
 		want := f.git(f.source, "rev-parse", "HEAD")
-		remote := filepath.Join(f.root, "origin.git")
-		f.git(f.root, "clone", "--bare", "--no-local", f.source, remote)
-		f.git(remote, "update-server-info")
-		server := httptest.NewServer(http.FileServer(http.Dir(remote)))
-		t.Cleanup(server.Close)
-		f.git(f.target, "remote", "set-url", "origin", server.URL)
+		server := f.placementOrigin(original)
 		service := f.service(f.runner, config.DefaultWorktreesConfig(), WithMoveLoopbackHTTPForTests())
 		for _, offline := range []bool{false, true} {
 			if offline {

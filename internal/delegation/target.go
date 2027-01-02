@@ -73,8 +73,10 @@ type Target struct {
 	retryRestore  sync.Map
 }
 type progress struct {
-	AccountGeneration                              int64 `json:",omitzero"`
-	PinRoot, PinRepository                         string
+	AccountGeneration int64 `json:",omitzero"`
+	PinRoot           string
+	// Older progress records include the device and inode. A remount can change them.
+	PinRepository                                  string `json:",omitempty"`
 	PinsReleased                                   bool
 	ComputerName, ProfileID, MessageID, Path       string
 	Slot                                           session.SlotGrant
@@ -345,17 +347,12 @@ func (t *Target) prepare(ctx context.Context, e *entry) (Answer, error) {
 		if err != nil {
 			return Answer{}, err
 		}
-		identity, err := t.Trees.PinRepositoryIdentity(ctx, ws.Root)
-		if err != nil {
-			return Answer{}, errInvalid
-		}
 		if e.progress.PinRoot == "" {
 			e.progress.PinRoot = ws.Root
-			e.progress.PinRepository = identity
 			if err := t.save(ctx, e, e.row.Phase, false); err != nil {
 				return Answer{}, err
 			}
-		} else if e.progress.PinRoot != ws.Root || e.progress.PinRepository != identity {
+		} else if e.progress.PinRoot != ws.Root {
 			return Answer{}, errInvalid
 		}
 		req := &e.admission.Request
@@ -382,7 +379,11 @@ func (t *Target) start(ctx context.Context, e *entry, g *Grant) (Answer, error) 
 	}
 	key := e.row.SourceComputerID + "/" + e.row.DelegationID
 	if pending, ok := t.spawnRuns.Load(key); ok {
-		return t.joinSpawn(ctx, e, pending.(*spawnEvaluation))
+		run, ok := pending.(*spawnEvaluation)
+		if !ok {
+			return Answer{}, errInvalid
+		}
+		return t.joinSpawn(ctx, e, run)
 	}
 	if err := e.admission.Grant.narrow(g); err != nil {
 		return Answer{}, err

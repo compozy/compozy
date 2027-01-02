@@ -229,21 +229,21 @@ type MovePrerequisites struct {
 }
 
 // originFetch applies the same transport restrictions and time limit to move and Auto fetches.
-func (s *Service) originFetch(ctx context.Context, git moveGit) (moveGit, []string, error) {
+func (s *Service) originFetch(ctx context.Context, git moveGit) (moveGit, []string, string, error) {
 	origin, err := s.MoveOrigin(ctx, git.path)
 	if err != nil {
-		return moveGit{}, nil, err
+		return moveGit{}, nil, "", err
 	}
 	git.options.protocols, err = moveOriginProtocols(origin, s.allowMoveLoopbackHTTP)
 	if err != nil {
-		return moveGit{}, nil, err
+		return moveGit{}, nil, "", err
 	}
 	git.options.timeout = moveOriginTimeout
 	args := []string{"fetch", "--no-recurse-submodules"}
 	if strings.HasPrefix(origin, "http://") {
 		args = append([]string{"-c", "http.followRedirects=false"}, args...)
 	}
-	return git, args, nil
+	return git, args, origin, nil
 }
 
 // CheckMovePrerequisites checks the target object store even when origin is offline.
@@ -254,7 +254,7 @@ func (s *Service) CheckMovePrerequisites(
 	if err != nil {
 		return MovePrerequisites{}, err
 	}
-	fetch, args, err := s.originFetch(ctx, git)
+	fetch, args, _, err := s.originFetch(ctx, git)
 	if err != nil {
 		return MovePrerequisites{}, err
 	}
