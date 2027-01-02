@@ -2210,6 +2210,39 @@ func TestAutomationScheduleLanguage(t *testing.T) {
 }
 
 func TestAutomationRunLanguage(t *testing.T) {
+	for _, tc := range []struct{ locale, status, queued, refused, skipped, precheck string }{
+		{"en", "completed", "report queued", "report refused (unapproved)", "report skipped (not proposed)", "no change"},
+		{"pt-BR", "concluída", "report na fila", "report recusada (sem aprovação)",
+			"report ignorada (ação não proposta)", "sem alteração"},
+	} {
+		t.Run("Should show linked decisions in "+tc.locale+" job history [IT-006]", func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", tc.locale)
+			queued, refused, skipped := sampleAutomationRunRecord(), sampleAutomationRunRecord(), sampleAutomationRunRecord()
+			queued.Metadata = map[string]any{"action_id": "report", "action_state": "queued"}
+			refused.ID, refused.PrecheckResult = "run-2", "no_change"
+			refused.Metadata = map[string]any{"action_id": "report", "action_state": "refused", "action_reason": "unapproved"}
+			skipped.ID = "run-3"
+			skipped.Metadata = map[string]any{"action_id": "report", "action_state": "skipped", "action_reason": "not_proposed"}
+			page := AutomationRunListRecord{Runs: []RunRecord{queued, refused, skipped}}
+			want, err := json.Marshal(page)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bundle := automationRunListBundle(page)
+			history, err := bundle.human()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, value := range []string{tc.status, tc.queued, tc.refused, tc.skipped, tc.precheck} {
+				if !strings.Contains(history, value) {
+					t.Fatalf("missing %q in %q", value, history)
+				}
+			}
+			if got, err := json.Marshal(bundle.jsonValue); err != nil || string(got) != string(want) {
+				t.Fatalf("history JSON = %s, want %s, err = %v", got, want, err)
+			}
+		})
+	}
 	t.Run("Should preserve job IDs and upstream errors while localizing status and attempts", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		run := sampleAutomationRunRecord()

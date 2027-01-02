@@ -114,7 +114,7 @@ func automationRunListBundle(page AutomationRunListRecord) outputBundle {
 			automationStartedValue,
 			automationEndedValue,
 			automationErrorValue,
-			"Delivery Error", cliReasonValue,
+			"Delivery Error", cliReasonValue, "Action",
 		},
 		"automation_runs",
 		[]string{
@@ -143,6 +143,7 @@ func automationRunListBundle(page AutomationRunListRecord) outputBundle {
 				stringOrDash(humanTimePtr(item.EndedAt)),
 				stringOrDash(item.Error),
 				stringOrDash(item.DeliveryError), stringOrDash(automationRunReason(item)),
+				stringOrDash(automationRunAction(item.Metadata)),
 			}
 		},
 		func(item RunRecord) []string {
@@ -176,6 +177,19 @@ func automationRunListBundle(page AutomationRunListRecord) outputBundle {
 			page.Page.NextCursor,
 		},
 	)
+}
+
+func automationRunAction(metadata map[string]any) string {
+	id := automationRunMetadataString(metadata, "action_id")
+	if id == "" {
+		return ""
+	}
+	state := humanState("automation.", automationRunMetadataString(metadata, "action_state"))
+	reason := humanState("auto_accept.", automationRunMetadataString(metadata, "action_reason"))
+	if reason != "" {
+		state = strings.TrimSpace(state + " (" + strings.ReplaceAll(reason, "_", " ") + ")")
+	}
+	return strings.TrimSpace(id + " " + state)
 }
 
 func automationRunPageRows(page *contract.CursorPagePayload) []keyValue {
