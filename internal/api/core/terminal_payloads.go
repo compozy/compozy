@@ -20,6 +20,7 @@ type terminalInfoPayload = contract.TerminalInfoPayload
 type terminalProjection struct {
 	withContext bool
 	withCleanup bool
+	withRun     bool
 }
 
 func requestedTerminalProjection(c *gin.Context) (terminalProjection, error) {
@@ -31,7 +32,11 @@ func requestedTerminalProjection(c *gin.Context) (terminalProjection, error) {
 	if err != nil {
 		return terminalProjection{}, err
 	}
-	return terminalProjection{withContext: withContext, withCleanup: withCleanup}, nil
+	withRun, err := ParseOptionalBool(c.Query("include_run"))
+	if err != nil {
+		return terminalProjection{}, terminalRequestError(err)
+	}
+	return terminalProjection{withContext: withContext, withCleanup: withCleanup, withRun: withRun}, nil
 }
 
 func terminalCleanupRequested(c *gin.Context) (bool, error) {
@@ -54,11 +59,20 @@ func terminalContextRequested(c *gin.Context) (bool, error) {
 
 func (p terminalProjection) info(info terminalpkg.Info, profileName string) terminalInfoPayload {
 	payload := contract.TerminalInfoPayloadFromDomain(info, profileName)
+	if !p.withRun {
+		payload.Relaunch = nil
+		payload.Run, payload.Ended, payload.Restartable = 0, nil, nil
+	}
 	payload.Exit = terminalExitForClient(payload.Exit, p.withCleanup)
 	if !p.withContext {
 		return payload.WithoutContext()
 	}
 	return payload
+}
+
+func (p terminalProjection) hides(event terminalpkg.Event) bool {
+	return !p.withContext && terminalContextEvent(event.Kind) ||
+		!p.withRun && (event.Cause == "restart" || event.Info != nil && event.Info.Ended != nil)
 }
 
 // The domain converter allocates an exit per response. Never change the shared event.

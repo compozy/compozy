@@ -201,7 +201,11 @@ type Manager struct {
 	deferredActInputs             sync.Map // Queue entry ID to session ID until maintenance retries Act.
 	automationActAdmission        atomic.Pointer[func(context.Context, string, string) error]
 	actRestartFilter              atomic.Pointer[CheckpointResumeFilter]
+	restartBoot                   restartBootPolicy
+	restartMaxAge                 time.Duration
 	restartInputsHeld             sync.Map
+	refusedRestartInputs          sync.Map // Queue entry IDs awaiting cancellation after a final refusal.
+	restartInputTimeout           time.Duration
 	daemonShutdown                atomic.Pointer[daemonShutdownStop]
 	daemonShutdownTurnGrace       time.Duration
 	pullRequestReader             PullRequestReader
@@ -390,6 +394,10 @@ type Manager struct {
 	deriveConfig                 compozyconfig.SessionDeriveConfig
 	spawnMaxChildren             int
 	sessionHealthStaleAfter      time.Duration
+	restartMaintenanceCancel     context.CancelFunc
+	restartMaintenanceDone       chan struct{}
+	deferredRestartUpgrades      map[string]*restartJob
+	restartQuestionChanged       chan struct{}
 	lifecycleCtx                 context.Context
 	now                          func() time.Time
 	newSessionID                 IDGenerator

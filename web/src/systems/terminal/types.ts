@@ -11,6 +11,8 @@ type TerminalTicketRequest =
 export type TerminalCloseRequest = NonNullable<
   operations["deleteTerminal"]["requestBody"]
 >["content"]["application/json"];
+export type TerminalRestartableRequest =
+  operations["setTerminalRestartable"]["requestBody"]["content"]["application/json"];
 type TerminalSignalRequest =
   operations["signalTerminal"]["requestBody"]["content"]["application/json"];
 type TerminalJournalResponse =
@@ -23,6 +25,7 @@ export type TerminalExitCause = NonNullable<TerminalInfo["exit"]>["cause"];
 export type TerminalSignal = TerminalSignalRequest["signal"];
 export type TerminalBoundRun = NonNullable<TerminalInfo["bound_run"]>;
 export type TerminalExit = NonNullable<TerminalInfo["exit"]>;
+export type TerminalEnded = NonNullable<TerminalInfo["ended"]>;
 export type TerminalCapabilities = TerminalInfo["capabilities"];
 
 export interface TerminalExitNotice {
@@ -132,6 +135,9 @@ export type TerminalScopeParams =
   | { profile?: never; all_profiles: true };
 
 export type TerminalProfileScopeParams = Extract<TerminalScopeParams, { profile: string }>;
+
+/** Addresses one run of a terminal, so a late request cannot reach the next run. */
+export type TerminalRunScopeParams = TerminalProfileScopeParams & { run?: number };
 
 export type TerminalWaitUntil = "exit" | "idle" | "match";
 export type TerminalWaitResult =

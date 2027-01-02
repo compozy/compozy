@@ -12,7 +12,7 @@ import { annotatedGroupSummary } from "./session-annotated-fold";
 import { pullRequestPill, pullRequestShape, type PullRequestShape } from "./pull-request-signal";
 import type { SessionBoardColumnId, SessionBoardPayload } from "./session-board-contract";
 import { ENDED_EARLY_ATTENTION, TURN_FAILED_ATTENTION } from "./session-attention-reason";
-import { sessionBadgeSignal } from "./session-badge";
+import { isInterruptedByRestart, sessionSignal } from "./session-badge";
 import { type SessionOriginKind, sessionOriginView } from "./session-origin";
 import { getBackFromLaterReason } from "./session-attention-reason";
 import { quotaWaitSpoken, quotaWaitWord, sessionWaitsForQuota } from "./session-quota-wait";
@@ -79,14 +79,13 @@ function needsYouReason(
     case "needs-attention":
       if (session.returned_from_later_at)
         return { label: getBackFromLaterReason({}, { locale }), tone: "attn" };
+      if (isInterruptedByRestart(session))
+        return { label: sessionSignal(session, locale).displayLabel, tone: "attn" };
       if (session.attention === ENDED_EARLY_ATTENTION)
         return { label: m.session_list_stopped_early({}, { locale }), tone: "attn" };
       if (session.attention === TURN_FAILED_ATTENTION)
         return { label: m.session_list_turn_failed({}, { locale }), tone: "attn" };
-      return {
-        label: sessionBadgeSignal(session.badge, undefined, locale).displayLabel,
-        tone: "attn",
-      };
+      return { label: sessionSignal(session, locale).displayLabel, tone: "attn" };
     default:
       return null;
   }
@@ -173,6 +172,8 @@ export function sessionBoardCardWaiting(
       spoken: quotaWaitSpoken(until, now, locale),
     };
   }
+  if (session.restart?.state === "continuing")
+    return { glyph: "delegated", word: sessionSignal(session, locale).displayLabel };
   return session.waiting_on === "monitor"
     ? { glyph: "monitoring", word: m.session_list_monitoring({}, { locale }) }
     : { glyph: "delegated", word: m.session_list_waiting({}, { locale }) };

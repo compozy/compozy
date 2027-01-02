@@ -80,10 +80,10 @@ func (m *Manager) settleRecoveredStop(
 
 // cancelRecoveredSessionInteractions retains lost-turn attribution without reclassifying explicit stops.
 func (m *Manager) cancelRecoveredSessionInteractions(ctx context.Context, id string, cause StopCause) error {
-	reason := "session-stopped"
+	reason := interactionSessionStopped
 	if cause == CauseProcessExited || cause == CauseShutdown {
 		// Preserve lost-turn attribution before the boot interaction sweep observes terminal rows.
-		reason = "failed-by-restart"
+		reason = interactionFailedByRestart
 	}
 	return m.cancelSessionInteractions(ctx, id, reason)
 }

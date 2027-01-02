@@ -19,6 +19,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -51,8 +52,10 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
+	"github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/worktree"
+	"github.com/gin-gonic/gin"
 	"github.com/spf13/cobra"
 )
 
@@ -507,6 +510,11 @@ func TestTerminalCLIJSONShouldMatchHTTPAcrossProfileSelectors(t *testing.T) { //
 			At:                         fixed.Add(time.Minute),
 		},
 	}
+	ended := terminalPayload
+	ended.ID, ended.Run, ended.Exit = "term-ended", 7, nil
+	ended.Ended = &contract.TerminalEndedPayload{Reason: "daemon_restarted", At: fixed, CanRunAgain: true}
+	successor := ended
+	successor.Run, successor.State, successor.Ended = 8, "running", nil
 	journalPayload := contract.TerminalJournalResponse{
 		Entries: []contract.TerminalCommandRowPayload{
 			{
@@ -562,6 +570,20 @@ func TestTerminalCLIJSONShouldMatchHTTPAcrossProfileSelectors(t *testing.T) { //
 				http.StatusOK,
 				contract.TerminalListResponse{Terminals: []contract.TerminalInfoPayload{terminalPayload}},
 			)
+		case request.Method == http.MethodGet && path == "/api/workspaces/workspace-a/terminals/term-ended":
+			if request.URL.Query().Get("include_run") != "true" || request.URL.Query().Get("profile") != "work" {
+				t.Errorf("run lookup did not select the terminal profile and run: %s", request.URL)
+			}
+			writeRemoteCLIJSON(writer, http.StatusOK, contract.TerminalResponse{Terminal: ended})
+		case request.Method == http.MethodPost && path == "/api/workspaces/workspace-a/terminals/term-ended/run-again":
+			var input contract.TerminalRunAgainRequest
+			if err := json.NewDecoder(request.Body).Decode(&input); err != nil || input.Run != ended.Run {
+				t.Errorf("run again request = %+v, error = %v", input, err)
+			}
+			requestMu.Lock()
+			terminalRequests = append(terminalRequests, path+"?"+request.URL.Query().Encode())
+			requestMu.Unlock()
+			writeRemoteCLIJSON(writer, http.StatusOK, contract.TerminalResponse{Terminal: successor})
 		case request.Method == http.MethodGet && path == "/api/workspaces/workspace-a/terminals/term-a":
 			requestMu.Lock()
 			terminalRequests = append(terminalRequests, path+"?"+request.URL.Query().Encode())
@@ -602,31 +624,31 @@ func TestTerminalCLIJSONShouldMatchHTTPAcrossProfileSelectors(t *testing.T) { //
 			name:        "list across projects and profiles",
 			args:        []string{"terminal", "list", "--all-workspaces", "--all-profiles", "-o", "json"},
 			wantPayload: contract.TerminalListResponse{Terminals: []contract.TerminalInfoPayload{terminalPayload}},
-			wantRequest: "/api/terminals?all_profiles=true&all_workspaces=true&include_cleanup=true&include_context=true",
+			wantRequest: "/api/terminals?all_profiles=true&all_workspaces=true&include_cleanup=true&include_context=true&include_run=true",
 		},
 		{
 			name:        "list with the default profile",
 			args:        []string{"terminal", "list", "--workspace", "workspace-a", "-o", "json"},
 			wantPayload: contract.TerminalListResponse{Terminals: []contract.TerminalInfoPayload{terminalPayload}},
-			wantRequest: "/api/workspaces/workspace-a/terminals?include_cleanup=true&include_context=true&profile=default",
+			wantRequest: "/api/workspaces/workspace-a/terminals?include_cleanup=true&include_context=true&include_run=true&profile=default",
 		},
 		{
 			name:        "list with an explicit profile",
 			args:        []string{"terminal", "list", "--workspace", "workspace-a", "--profile", "work", "-o", "json"},
 			wantPayload: contract.TerminalListResponse{Terminals: []contract.TerminalInfoPayload{terminalPayload}},
-			wantRequest: "/api/workspaces/workspace-a/terminals?include_cleanup=true&include_context=true&profile=work",
+			wantRequest: "/api/workspaces/workspace-a/terminals?include_cleanup=true&include_context=true&include_run=true&profile=work",
 		},
 		{
 			name:        "list across profiles",
 			args:        []string{"terminal", "list", "--workspace", "workspace-a", "--all-profiles", "-o", "json"},
 			wantPayload: contract.TerminalListResponse{Terminals: []contract.TerminalInfoPayload{terminalPayload}},
-			wantRequest: "/api/workspaces/workspace-a/terminals?all_profiles=true&include_cleanup=true&include_context=true",
+			wantRequest: "/api/workspaces/workspace-a/terminals?all_profiles=true&include_cleanup=true&include_context=true&include_run=true",
 		},
 		{
 			name:        "get with the default profile",
 			args:        []string{"terminal", "get", "--workspace", "workspace-a", "term-a", "-o", "json"},
 			wantPayload: contract.TerminalResponse{Terminal: terminalPayload},
-			wantRequest: "/api/workspaces/workspace-a/terminals/term-a?include_cleanup=true&include_context=true&profile=default",
+			wantRequest: "/api/workspaces/workspace-a/terminals/term-a?include_cleanup=true&include_context=true&include_run=true&profile=default",
 		},
 		{
 			name: "get with an explicit profile",
@@ -642,7 +664,23 @@ func TestTerminalCLIJSONShouldMatchHTTPAcrossProfileSelectors(t *testing.T) { //
 				"json",
 			},
 			wantPayload: contract.TerminalResponse{Terminal: terminalPayload},
-			wantRequest: "/api/workspaces/workspace-a/terminals/term-a?include_cleanup=true&include_context=true&profile=work",
+			wantRequest: "/api/workspaces/workspace-a/terminals/term-a?include_cleanup=true&include_context=true&include_run=true&profile=work",
+		},
+		{
+			name: "run again with the current run and profile",
+			args: []string{
+				"terminal",
+				"run-again",
+				"term-ended",
+				"--workspace",
+				"workspace-a",
+				"--profile",
+				"work",
+				"-o",
+				"json",
+			},
+			wantPayload: contract.TerminalResponse{Terminal: successor},
+			wantRequest: "/api/workspaces/workspace-a/terminals/term-ended/run-again?profile=work",
 		},
 		{
 			name:        "journal with the default profile",
@@ -879,9 +917,11 @@ func TestTerminalAgentHTTPClientShouldHonorBoundaryContract(t *testing.T) {
 		},
 		{
 			name:   "Should open a terminal for the named session",
-			method: http.MethodPost, path: basePath,
-			query: "include_cleanup=true&include_context=true&profile=work+profile&session_id=sess-child",
-			body:  `{"shell":"zsh"}`, status: http.StatusCreated,
+			method: http.MethodPost,
+			path:   basePath,
+			query:  "include_cleanup=true&include_context=true&include_run=true&profile=work+profile&session_id=sess-child",
+			body:   `{"shell":"zsh"}`,
+			status: http.StatusCreated,
 			response: string(mustJSON(t, contract.TerminalResponse{Terminal: contract.TerminalInfoPayload{
 				ID: terminalIDPayload,
 				Owner: &contract.TerminalOwnerPayload{
@@ -902,7 +942,7 @@ func TestTerminalAgentHTTPClientShouldHonorBoundaryContract(t *testing.T) {
 		{
 			name:   "Should encode terminal read scope and filters",
 			method: http.MethodGet, path: basePath + "/term%20%2Fa/read",
-			query: "from=2&grep=fail+%2Fnow&include_context=true&max_bytes=2048&profile=work+profile" +
+			query: "from=2&grep=fail+%2Fnow&include_context=true&include_run=true&max_bytes=2048&profile=work+profile" +
 				"&since_seq=9&to=4&view=lines",
 			status: http.StatusOK,
 			response: string(mustJSON(t, contract.TerminalReadResponse{
@@ -921,9 +961,23 @@ func TestTerminalAgentHTTPClientShouldHonorBoundaryContract(t *testing.T) {
 			},
 		},
 		{
+			name:   "Should dismiss only the ended run and report the recorded cause",
+			method: http.MethodDelete,
+			path:   basePath + "/term%20%2Fa/record",
+			query:  "profile=work+profile&run=2",
+			status: http.StatusNoContent,
+			invoke: func(ctx context.Context, client *daemonClient) error {
+				exit, err := client.DeleteTerminal(ctx, workspaceID, terminalID, "HUP")
+				if err == nil && (exit.Cause != "daemon_restarted" || !exit.At.Equal(requestedAt) || exit.Code != nil) {
+					return fmt.Errorf("dismissed terminal: %+v", exit)
+				}
+				return err
+			},
+		},
+		{
 			name:   "Should send terminal signal to the escaped resource",
 			method: http.MethodPost, path: basePath + "/term%20%2Fa/signal", query: "profile=work+profile",
-			body: `{"signal":"TERM"}`, status: http.StatusNoContent,
+			body: `{"signal":"TERM","run":2}`, status: http.StatusNoContent,
 			invoke: func(ctx context.Context, client *daemonClient) error {
 				return client.SignalTerminal(ctx, workspaceID, terminalID, "TERM")
 			},
@@ -1077,6 +1131,18 @@ func TestTerminalAgentHTTPClientShouldHonorBoundaryContract(t *testing.T) {
 			t.Parallel()
 			captured := make(chan terminalAgentHTTPRequest, 1)
 			server := httptest.NewTLSServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				if request.Method == http.MethodGet && request.URL.EscapedPath() == basePath+"/term%20%2Fa" {
+					if request.URL.Query().Get("include_run") != "true" ||
+						request.URL.Query().Get("profile") != profileName {
+						t.Errorf("missing run or profile: %s", request.URL)
+					}
+					info := contract.TerminalInfoPayload{ID: terminalIDPayload, Run: 2}
+					if testCase.method == http.MethodDelete {
+						info.Ended = &contract.TerminalEndedPayload{Reason: "daemon_restarted", At: requestedAt}
+					}
+					writeRemoteCLIJSON(writer, http.StatusOK, contract.TerminalResponse{Terminal: info})
+					return
+				}
 				body, err := io.ReadAll(request.Body)
 				if err != nil {
 					captured <- terminalAgentHTTPRequest{err: err}
@@ -4037,4 +4103,201 @@ func TestTerminalCredentialCommands(t *testing.T) {
 			}
 		})
 	}
+}
+
+type restartImpactFixture struct{ core.DaemonDrainController }
+
+func (restartImpactFixture) RestartImpact(context.Context, tools.Scope) (contract.RestartImpact, error) {
+	return contract.RestartImpact{
+		Counts: contract.RestartImpactCounts{Continues: 1, Ends: 1},
+		Items: []contract.RestartImpactItem{
+			{Kind: "turn", ID: "turn-a", SessionID: "sess-a", Label: "Payment", Effect: "continues"},
+			{Kind: "terminal", ID: "term-a", Label: "go test", Effect: "ends"},
+		},
+		WaitsFor: []contract.RestartWait{{Reason: "running_turn", SessionID: "sess-a", Label: "Payment"}},
+		Hidden:   contract.RestartHidden{Items: 4},
+	}, nil
+}
+
+func TestRestartReportLanguage(t *testing.T) {
+	t.Run("Should translate the relaunch reason only in human output (IT-050)", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/api/workspaces":
+				writeRemoteCLIJSON(w, http.StatusOK, map[string][]WorkspaceRecord{"workspaces": {}})
+			case "/api/profiles":
+				writeRemoteCLIJSON(w, http.StatusOK, []contract.Profile{
+					{ID: store.DefaultProfileID, Name: "default", State: "active"},
+				})
+			case "/api/profiles/selection":
+				writeRemoteCLIJSON(w, http.StatusOK, []contract.ProfileSelection{})
+			case "/api/daemon/restarts/rst-test":
+				if r.Method != http.MethodGet || r.URL.Query().Get("profile") != "default" ||
+					r.URL.Query().Has("all_profiles") {
+					t.Errorf("unexpected report request %s %s", r.Method, r.URL)
+				}
+				writeRemoteCLIJSON(w, http.StatusOK, contract.RestartReport{
+					Items: []contract.RestartReportItem{
+						{Kind: "terminal", Label: "bun dev", Outcome: "ended", Reason: "port_in_use"},
+						{Kind: "turn", Label: "Import orders", Outcome: "needs_you", Reason: "continuation_failed"},
+					},
+				})
+			default:
+				t.Errorf("unexpected request %s %s", r.Method, r.URL)
+				http.NotFound(w, r)
+			}
+		}))
+		t.Cleanup(server.Close)
+		deps := newTestDeps(t, testDaemonHTTPClient(t, server))
+		dir := t.TempDir()
+		deps.getwd = func() (string, error) { return dir, nil }
+		out, _, err := executeRootCommand(t, deps, "daemon", "restarts", "rst-test")
+		if err != nil || !strings.Contains(out, "Outro processo usa a porta.") || !strings.Contains(out, "bun dev") ||
+			!strings.Contains(out, "O CompozyOS não conseguiu continuar o turno. Tente de novo.") {
+			t.Fatalf("human report=%q err=%v", out, err)
+		}
+		out, _, err = executeRootCommand(t, deps, "daemon", "restarts", "rst-test", "-o", "json")
+		var report contract.RestartReport
+		if err != nil || json.Unmarshal([]byte(out), &report) != nil || len(report.Items) != 2 ||
+			report.Items[0].Reason != "port_in_use" || report.Items[1].Reason != "continuation_failed" {
+			t.Fatalf("JSON report=%q err=%v", out, err)
+		}
+	})
+}
+
+func TestRestartCLIIntegration(t *testing.T) {
+	t.Parallel()
+	t.Run("Should print the HTTP impact without changing its scope or counts (IT-040)", func(t *testing.T) {
+		t.Parallel()
+		router := gin.New()
+		core.RegisterScheduledRestartRoutes(
+			router.Group("/api"),
+			&core.BaseHandlers{DrainController: restartImpactFixture{}},
+		)
+		server := httptest.NewServer(router)
+		t.Cleanup(server.Close)
+		client := testDaemonHTTPClient(t, server)
+		want, err := client.RestartImpact(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, _, err := executeRootCommand(t, newTestDeps(t, client), "daemon", "restart", "--dry-run", "-o", "json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got contract.RestartImpact
+		if err := json.Unmarshal([]byte(out), &got); err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("CLI impact = %s, HTTP = %+v, err = %v", out, want, err)
+		}
+	})
+	t.Run("Should use the selected restart and cursor for the CLI report (IT-050)", func(t *testing.T) {
+		t.Parallel()
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			q := r.URL.Query()
+			if r.Method != http.MethodGet || r.URL.Path != "/api/daemon/restarts/rst-test" ||
+				q.Get("all_profiles") != "true" ||
+				q.Get("limit") != "1" ||
+				q.Get("cursor") != "opaque" {
+				t.Errorf("unexpected request %s %s", r.Method, r.URL)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			writeRemoteCLIJSON(w, http.StatusOK, contract.RestartReport{
+				ID: "rst-test", Counts: contract.RestartCounts{NeedsYou: 2},
+				Items: []contract.RestartReportItem{
+					{ID: "turn-test", Outcome: "needs_you", Label: "Payments"},
+				},
+				NextCursor: "more",
+			})
+		}))
+		t.Cleanup(server.Close)
+		out, _, err := executeRootCommand(
+			t,
+			newTestDeps(t, testDaemonHTTPClient(t, server)),
+			"daemon",
+			"restarts",
+			"rst-test",
+			"--all-profiles",
+			"--limit",
+			"1",
+			"--cursor",
+			"opaque",
+			"-o",
+			"json",
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got contract.RestartReport
+		if err := json.Unmarshal(
+			[]byte(out),
+			&got,
+		); err != nil || got.Counts.NeedsYou != 2 || got.NextCursor != "more" || len(got.Items) != 1 ||
+			got.Items[0].Label != "Payments" {
+			t.Fatalf("report=%s err=%v", out, err)
+		}
+	})
+	t.Run("Should follow the same update across a daemon replacement with --wait (IT-043)", func(t *testing.T) {
+		t.Parallel()
+		var writes, reads atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			row := contract.ScheduledRestart{
+				ID:       "srs-update",
+				State:    "waiting",
+				Action:   "update",
+				Targets:  []contract.SettingsUpdateTarget{"app"},
+				Revision: 1,
+			}
+			switch {
+			case r.Method == http.MethodGet && r.URL.Path == contract.ScheduledRestartsPath:
+				writeRemoteCLIJSON(w, http.StatusOK, contract.ScheduledRestartResponse{})
+				return
+			case r.Method == http.MethodPost && r.URL.Path == contract.ScheduledRestartsPath:
+				var request contract.ScheduleRestartRequest
+				if err := json.NewDecoder(r.Body).Decode(&request); err != nil ||
+					request.Action != "update" || !reflect.DeepEqual(request.Targets, row.Targets) {
+					t.Errorf("scheduled request = %+v, error = %v", request, err)
+					http.Error(w, "invalid request", http.StatusBadRequest)
+					return
+				}
+				writes.Add(1)
+				writeRemoteCLIJSON(w, http.StatusAccepted, contract.ScheduledRestartResponse{ScheduledRestart: &row})
+				return
+			case r.Method == http.MethodGet && r.URL.Path == contract.ScheduledRestartsPath+"/"+row.ID:
+				switch reads.Add(1) {
+				case 1:
+					http.Error(w, "starting", http.StatusServiceUnavailable)
+					return
+				case 2:
+					row.State = "applying"
+				default:
+					row.State = "applied"
+				}
+				row.OperationID = "operation-a"
+				writeRemoteCLIJSON(w, http.StatusOK, contract.ScheduledRestartResponse{ScheduledRestart: &row})
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		t.Cleanup(server.Close)
+		cmd := newRootCommand(scheduledAppDeps(t, server))
+		cmd.SetArgs([]string{"update", "--when-idle", "--wait", "-o", "json"})
+		ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+		defer cancel()
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		err := cmd.ExecuteContext(ctx)
+		if err != nil || reads.Load() != 3 || writes.Load() != 1 {
+			t.Fatalf("wait = %q, reads %d, posts %d, error %v", out.String(), reads.Load(), writes.Load(), err)
+		}
+		var result contract.ScheduledRestartResponse
+		if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		if row := result.ScheduledRestart; row == nil || row.ID != "srs-update" || row.State != "applied" ||
+			row.OperationID != "operation-a" {
+			t.Fatalf("final schedule = %+v", row)
+		}
+	})
 }

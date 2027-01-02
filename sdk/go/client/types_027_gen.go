@@ -7,8 +7,170 @@ import (
 	"time"
 )
 
+// RestartContinueResult is a daemon API value.
+type RestartContinueResult struct {
+	SessionID      string                `json:"session_id"`
+	InterruptionID string                `json:"interruption_id"`
+	Status         RestartContinueStatus `json:"status"`
+	Reason         string                `json:"reason,omitempty"`
+}
+
+// RestartContinueStatus is a daemon API value.
+type RestartContinueStatus string
+
+// RestartCounts is a daemon API value.
+type RestartCounts struct {
+	Continued  int64 `json:"continued"`
+	Relaunched int64 `json:"relaunched"`
+	Reopened   int64 `json:"reopened"`
+	Ended      int64 `json:"ended"`
+	NeedsYou   int64 `json:"needs_you"`
+	Pending    int64 `json:"pending"`
+}
+
+// RestartHidden is a daemon API value.
+type RestartHidden struct {
+	Items int `json:"items"`
+}
+
+// RestartHistory is a daemon API value.
+type RestartHistory struct {
+	Restarts []RestartSummary `json:"restarts"`
+}
+
+// RestartImpact is a daemon API value.
+type RestartImpact struct {
+	Counts    RestartImpactCounts `json:"counts"`
+	WaitsFor  []RestartWait       `json:"waits_for"`
+	Items     []RestartImpactItem `json:"items"`
+	Hidden    RestartHidden       `json:"hidden"`
+	Truncated bool                `json:"truncated"`
+}
+
+// RestartImpactCounts is a daemon API value.
+type RestartImpactCounts struct {
+	Continues int `json:"continues"`
+	Reopens   int `json:"reopens"`
+	ComesBack int `json:"comes_back"`
+	Ends      int `json:"ends"`
+}
+
+// RestartImpactEffect is a daemon API value.
+type RestartImpactEffect string
+
+// RestartImpactItem is a daemon API value.
+type RestartImpactItem struct {
+	Kind          string              `json:"kind"`
+	ID            string              `json:"id"`
+	SessionID     string              `json:"session_id,omitempty"`
+	WorkspaceID   string              `json:"workspace_id,omitempty"`
+	SessionName   string              `json:"session_name,omitempty"`
+	WorkspaceName string              `json:"workspace_name,omitempty"`
+	Label         string              `json:"label"`
+	Effect        RestartImpactEffect `json:"effect"`
+}
+
+// RestartItemKind is a daemon API value.
+type RestartItemKind string
+
+// RestartKind is a daemon API value.
+type RestartKind string
+
+// RestartOperationStatus is a daemon API value.
+type RestartOperationStatus string
+
+// RestartOutcome is a daemon API value.
+type RestartOutcome string
+
+// RestartProgress is a daemon API value.
+type RestartProgress struct {
+	Phase     RestartProgressPhase `json:"phase"`
+	Stage     string               `json:"stage"`
+	Completed int64                `json:"completed"`
+	Total     int64                `json:"total"`
+	UpdatedAt time.Time            `json:"updated_at"`
+}
+
 // RestartProgressPhase is a daemon API value.
 type RestartProgressPhase string
+
+// RestartReport is a daemon API value.
+type RestartReport struct {
+	ID          string               `json:"id"`
+	Kind        RestartKind          `json:"kind"`
+	Cause       string               `json:"cause"`
+	FromVersion string               `json:"from_version,omitempty"`
+	ToVersion   string               `json:"to_version,omitempty"`
+	StoppedAt   *time.Time           `json:"stopped_at"`
+	ReadyAt     *time.Time           `json:"ready_at"`
+	SettledAt   *time.Time           `json:"settled_at"`
+	Counts      RestartCounts        `json:"counts"`
+	Hidden      RestartHidden        `json:"hidden"`
+	Earlier     EarlierInterruptions `json:"earlier"`
+	Items       []RestartReportItem  `json:"items"`
+	NextCursor  string               `json:"next_cursor,omitempty"`
+}
+
+// RestartReportItem is a daemon API value.
+type RestartReportItem struct {
+	RestartID      string          `json:"restart_id"`
+	Kind           RestartItemKind `json:"kind"`
+	ID             string          `json:"id"`
+	InterruptionID string          `json:"interruption_id,omitempty"`
+	SessionID      string          `json:"session_id,omitempty"`
+	WorkspaceID    string          `json:"workspace_id,omitempty"`
+	ProfileID      string          `json:"profile_id"`
+	InterruptedAt  string          `json:"interrupted_at,omitempty"`
+	Label          string          `json:"label"`
+	Outcome        RestartOutcome  `json:"outcome"`
+	Reason         string          `json:"reason,omitempty"`
+	SessionName    string          `json:"session_name,omitempty"`
+	WorkspaceName  string          `json:"workspace_name,omitempty"`
+	Run            int             `json:"run,omitempty"`
+	CanRunAgain    *bool           `json:"can_run_again,omitempty"`
+	CanContinue    bool            `json:"can_continue"`
+}
+
+// RestartState is a daemon API value.
+type RestartState string
+
+// RestartStatus is a daemon API value.
+type RestartStatus struct {
+	State          RestartState `json:"state"`
+	Reason         string       `json:"reason,omitempty"`
+	MissingPath    string       `json:"missing_path,omitempty"`
+	InterruptionID string       `json:"interruption_id,omitempty"`
+	RestartID      string       `json:"restart_id,omitempty"`
+	TurnID         string       `json:"turn_id,omitempty"`
+	CanContinue    bool         `json:"can_continue"`
+}
+
+// RestartSummary is a daemon API value.
+type RestartSummary struct {
+	ID          string        `json:"id"`
+	Kind        RestartKind   `json:"kind"`
+	Cause       string        `json:"cause"`
+	FromVersion string        `json:"from_version,omitempty"`
+	ToVersion   string        `json:"to_version,omitempty"`
+	StoppedAt   *time.Time    `json:"stopped_at"`
+	ReadyAt     *time.Time    `json:"ready_at"`
+	SettledAt   *time.Time    `json:"settled_at"`
+	Counts      RestartCounts `json:"counts"`
+	Hidden      RestartHidden `json:"hidden"`
+}
+
+// RestartWait is a daemon API value.
+type RestartWait struct {
+	Reason        RestartWaitReason `json:"reason"`
+	SessionID     string            `json:"session_id,omitempty"`
+	WorkspaceID   string            `json:"workspace_id,omitempty"`
+	SessionName   string            `json:"session_name,omitempty"`
+	WorkspaceName string            `json:"workspace_name,omitempty"`
+	Label         string            `json:"label"`
+}
+
+// RestartWaitReason is a daemon API value.
+type RestartWaitReason string
 
 // ResultContract is a daemon API value.
 type ResultContract struct {
@@ -266,180 +428,4 @@ type RunOutcome struct {
 	NodeID     NodeID    `json:"node_id,omitempty"`
 	Message    string    `json:"message,omitempty"`
 	At         time.Time `json:"at"`
-}
-
-// RunPayload is a daemon API value.
-type RunPayload struct {
-	WorkspaceID     *string        `json:"workspace_id,omitempty"`
-	Attribution     string         `json:"attribution"`
-	ID              string         `json:"id"`
-	ProfileID       string         `json:"profile_id"`
-	ProfileName     string         `json:"profile_name"`
-	ProfileColor    string         `json:"profile_color,omitempty"`
-	ProfileIcon     string         `json:"profile_icon,omitempty"`
-	JobID           string         `json:"job_id,omitempty"`
-	TriggerID       string         `json:"trigger_id,omitempty"`
-	SessionID       string         `json:"session_id,omitempty"`
-	TaskID          string         `json:"task_id,omitempty"`
-	TaskRunID       string         `json:"task_run_id,omitempty"`
-	LoopRunID       string         `json:"loop_run_id,omitempty"`
-	FireID          string         `json:"fire_id,omitempty"`
-	Status          RunStatus      `json:"status"`
-	Attempt         int            `json:"attempt"`
-	ScheduledAt     *time.Time     `json:"scheduled_at,omitempty"`
-	StartedAt       *time.Time     `json:"started_at,omitempty"`
-	EndedAt         *time.Time     `json:"ended_at,omitempty"`
-	Error           string         `json:"error,omitempty"`
-	DeliveryError   string         `json:"delivery_error,omitempty"`
-	DeliveryErrorAt *time.Time     `json:"delivery_error_at,omitempty"`
-	Metadata        map[string]any `json:"metadata,omitempty"`
-}
-
-// RunResponse is a daemon API value.
-type RunResponse struct {
-	Run RunPayload `json:"run"`
-}
-
-// RunSessionComponentActionRequest is a daemon API value.
-type RunSessionComponentActionRequest struct {
-	ViewSession  string `json:"view_session,omitempty"`
-	Revision     string `json:"revision,omitempty"`
-	DraftVariant string `json:"draft_variant,omitempty"`
-}
-
-// RunSessionComponentActionResponse is a daemon API value.
-type RunSessionComponentActionResponse struct {
-	Result SessionComponentActionResult `json:"result"`
-}
-
-// RunStatus is a daemon API value.
-type RunStatus string
-
-// RunUsage is a daemon API value.
-type RunUsage struct {
-	Tokens        int64   `json:"tokens"`
-	CostUSD       float64 `json:"cost_usd,omitzero"`
-	BudgetUsedPct float64 `json:"budget_used_pct,omitzero"`
-	Duration      string  `json:"duration,omitempty"`
-}
-
-// RunWorktreeExitActionRequest is a daemon API value.
-type RunWorktreeExitActionRequest struct {
-	DeliveryID    string             `json:"delivery_id,omitempty"`
-	ExpectedHead  string             `json:"expected_head,omitempty"`
-	IncludePaths  []string           `json:"include_paths,omitempty"`
-	ExpectedScope string             `json:"expected_scope,omitempty"`
-	Action        WorktreeExitAction `json:"action"`
-	Message       string             `json:"message,omitempty"`
-	Title         string             `json:"title,omitempty"`
-	Body          string             `json:"body,omitempty"`
-	Draft         bool               `json:"draft,omitzero"`
-	Base          string             `json:"base,omitempty"`
-}
-
-// RunsResponse is a daemon API value.
-type RunsResponse struct {
-	Page *CursorPagePayload `json:"page,omitempty"`
-	Runs []RunPayload       `json:"runs"`
-}
-
-// RuntimeActivityPayload is a daemon API value.
-type RuntimeActivityPayload struct {
-	TurnID             string     `json:"turn_id,omitempty"`
-	TurnSource         string     `json:"turn_source,omitempty"`
-	TurnStartedAt      *time.Time `json:"turn_started_at,omitempty"`
-	DeadlineAt         *time.Time `json:"deadline_at,omitempty"`
-	LastActivityAt     *time.Time `json:"last_activity_at,omitempty"`
-	LastActivityKind   string     `json:"last_activity_kind,omitempty"`
-	LastActivityDetail string     `json:"last_activity_detail,omitempty"`
-	CurrentTool        string     `json:"current_tool,omitempty"`
-	ToolCallID         string     `json:"tool_call_id,omitempty"`
-	LastProgressAt     *time.Time `json:"last_progress_at,omitempty"`
-	IterationCurrent   int        `json:"iteration_current"`
-	IterationMax       int        `json:"iteration_max"`
-	IdleSeconds        int64      `json:"idle_seconds"`
-	ElapsedSeconds     int64      `json:"elapsed_seconds"`
-	ElapsedMS          int64      `json:"elapsed_ms"`
-}
-
-// RuntimeDefaults is a daemon API value.
-type RuntimeDefaults struct {
-	Worker RuntimeSpec `json:"worker,omitzero"`
-	Judge  RuntimeSpec `json:"judge,omitzero"`
-}
-
-// RuntimeIdentityPayload is a daemon API value.
-type RuntimeIdentityPayload struct {
-	SchemaVersion string                `json:"schema_version"`
-	Capabilities  []string              `json:"capabilities,omitempty"`
-	Daemon        DaemonIdentityPayload `json:"daemon"`
-}
-
-// RuntimeKind is a daemon API value.
-type RuntimeKind string
-
-// RuntimeMCP is a daemon API value.
-type RuntimeMCP struct {
-	RuntimeMCP string          `json:"runtime_mcp"`
-	Servers    []RuntimeMCPRow `json:"servers"`
-}
-
-// RuntimeMCPImportRequest is a daemon API value.
-type RuntimeMCPImportRequest struct {
-	Scope       SettingsScopeKind `json:"scope,omitempty"`
-	WorkspaceID string            `json:"workspace_id,omitempty"`
-	Profile     string            `json:"profile,omitempty"`
-	Name        string            `json:"name,omitempty"`
-}
-
-// RuntimeMCPImportResponse is a daemon API value.
-type RuntimeMCPImportResponse struct {
-	MCPServer SettingsMCPServerItemPayload `json:"mcp_server"`
-	Source    Server                       `json:"source"`
-	Notes     []string                     `json:"notes"`
-	Partial   bool                         `json:"partial"`
-	Warnings  []string                     `json:"warnings,omitempty"`
-}
-
-// RuntimeMCPRow is a daemon API value.
-type RuntimeMCPRow struct {
-	Name      string `json:"name"`
-	Scope     string `json:"scope"`
-	Transport string `json:"transport"`
-	State     string `json:"state"`
-}
-
-// RuntimeMatch is a daemon API value.
-type RuntimeMatch struct {
-	ID         string `json:"id,omitempty"`
-	Type       string `json:"type,omitempty"`
-	Complexity string `json:"complexity,omitempty"`
-}
-
-// RuntimeMode is a daemon API value.
-type RuntimeMode struct {
-	Mode       string `json:"mode"`
-	CanDisable bool   `json:"can_disable"`
-}
-
-// RuntimeRestartPayload is a daemon API value.
-type RuntimeRestartPayload struct {
-	InstalledVersion     string `json:"installed_version,omitempty"`
-	ReplacementAvailable bool   `json:"replacement_available"`
-}
-
-// RuntimeRule is a daemon API value.
-type RuntimeRule struct {
-	Match   RuntimeMatch `json:"match"`
-	Runtime RuntimeSpec  `json:"runtime"`
-}
-
-// RuntimeSelectionPayload is a daemon API value.
-type RuntimeSelectionPayload struct {
-	Provider        string                    `json:"provider"`
-	Model           string                    `json:"model,omitempty"`
-	ReasoningEffort Effort                    `json:"reasoning_effort,omitempty"`
-	Speed           Speed                     `json:"speed,omitempty"`
-	ACPOptions      []AgentACPOptionSelection `json:"acp_options,omitempty"`
-	SpeedResolution *Resolution               `json:"speed_resolution,omitempty"`
 }

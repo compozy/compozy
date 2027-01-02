@@ -12,19 +12,49 @@ import (
 
 func activeCatalogMatch(row *store.SessionInfo, activeByID map[string]*Info) *Info {
 	if active := activeByID[strings.TrimSpace(row.ID)]; active != nil {
-		return active
+		snapshot := *active
+		snapshot.Restart = restartProjection(active, row.Interruption)
+		return &snapshot
 	}
 	return InfoFromCatalog(row)
 }
 
+// The page cursor and the full snapshot must use the same badge inputs. The cursor only borrows them.
+func applyCatalogBadgeFields(info *Info, row *store.SessionInfo) {
+	info.CatalogInstance = row.CatalogInstance
+	info.State = State(strings.TrimSpace(row.State))
+	info.StopActor = row.StopActor
+	info.StopReason = row.StopReason
+	info.StopDetail = strings.TrimSpace(row.StopDetail)
+	info.StopVerificationFailed = row.StopVerificationFailed
+	info.Failure = row.Failure
+	info.Liveness = row.Liveness
+	if row.SessionRuntimeDetails != nil {
+		info.RuntimeRecovery = row.RuntimeRecovery
+	}
+	info.ArchivedAt = row.ArchivedAt
+	info.catalogQuotaWait = row.WaitingForQuota
+	info.Restart = restartProjection(info, row.Interruption)
+	if attention := row.Attention; attention != nil {
+		info.BlockerState = attention.BlockerState
+		info.PendingCredentialCount = attention.PendingCredentialCount
+		info.PendingPermissionCount = attention.PendingPermissionCount
+		info.PendingClarifyCount = attention.PendingClarifyCount
+		info.EndedEarlyTurnID = attention.EndedEarlyTurnID
+		info.Later = attention.Later
+		info.LaterReturnedAt = attention.LaterReturnedAt
+		info.FailureSeenAt = attention.FailureSeenAt
+		info.LastSettledRevision = attention.LastSettledRevision
+		info.LastSeenRevision = attention.LastSeenRevision
+	}
+}
+
 // InfoFromCatalog projects a stored session into the live catalog view.
 func InfoFromCatalog(info *store.SessionInfo) *Info {
-	attention := info.AttentionSnapshot()
 	result := &Info{
-		CatalogInstance: info.CatalogInstance,
-		Annotation:      info.Annotation,
-		InstanceID:      info.InstanceID,
-		InitiatorKind:   info.InitiatorKind, InitiatorID: info.InitiatorID,
+		Annotation:    info.Annotation,
+		InstanceID:    info.InstanceID,
+		InitiatorKind: info.InitiatorKind, InitiatorID: info.InitiatorID,
 		VerdictOnly:              info.VerdictOnly,
 		ID:                       strings.TrimSpace(info.ID),
 		ProfileID:                strings.TrimSpace(info.ProfileID),
@@ -40,7 +70,6 @@ func InfoFromCatalog(info *store.SessionInfo) *Info {
 		RuntimeTransition:        info.RuntimeTransition,
 		RuntimeFailure:           strings.TrimSpace(info.RuntimeFailure),
 		RuntimeGeneration:        info.RuntimeGeneration,
-		RuntimeRecovery:          info.RuntimeRecoveryValue(),
 		SelectedRuntime:          runtimeSelectionFromSessionStore(info.SelectedRuntime),
 		RuntimeSelectionRevision: info.RuntimeSelectionRevision,
 		WorkspaceID:              strings.TrimSpace(info.WorkspaceID),
@@ -49,40 +78,32 @@ func InfoFromCatalog(info *store.SessionInfo) *Info {
 		WorktreeID:               strings.TrimSpace(info.WorktreeID),
 		Type:                     Type(strings.TrimSpace(info.SessionType)),
 		Lineage:                  store.CloneSessionLineage(info.Lineage),
-		State:                    State(strings.TrimSpace(info.State)),
-		StopActor:                info.StopActor,
 		StopSeq:                  info.StopSeq,
-		StopReason:               info.StopReason,
 		StopEscalated:            info.StopEscalated,
-		StopVerificationFailed:   info.StopVerificationFailed,
-		StopDetail:               strings.TrimSpace(info.StopDetail),
-		Failure:                  store.CloneSessionFailure(info.Failure),
 		ACPSessionID:             stringValue(info.ACPSessionID),
-		Liveness:                 store.CloneSessionLivenessMeta(info.Liveness),
 		SoulSnapshotID:           strings.TrimSpace(info.SoulSnapshotID),
 		SoulDigest:               strings.TrimSpace(info.SoulDigest),
 		ParentSoulDigest:         strings.TrimSpace(info.ParentSoulDigest),
 		AttachedTo:               strings.TrimSpace(info.AttachedToValue()),
 		AttachExpiresAt:          cloneTimePointer(info.AttachExpiresAtValue()),
 		TranscriptEpoch:          info.TranscriptEpoch,
-		PendingCredentialCount:   attention.PendingCredentialCount,
-		PendingPermissionCount:   attention.PendingPermissionCount,
-		PendingClarifyCount:      attention.PendingClarifyCount,
-		BlockerState:             attention.BlockerState,
-		AttentionRevision:        attention.AttentionRevision,
-		LastSettledRevision:      attention.LastSettledRevision,
-		LastSeenRevision:         attention.LastSeenRevision,
-		LastSeenAt:               cloneTimePointer(attention.LastSeenAt),
-		AttentionChangedAt:       cloneTimePointer(attention.AttentionChangedAt),
-		EndedEarlyTurnID:         attention.EndedEarlyTurnID,
-		ArchivedAt:               cloneTimePointer(info.ArchivedAt),
 		PinnedAt:                 cloneTimePointer(info.PinnedAt),
 		PinScope:                 clonePinScope(info.PinScope),
-		Later:                    store.CloneSessionLater(info.LaterState()),
-		LaterReturnedAt:          cloneTimePointer(info.LaterReturnedAtValue()),
-		FailureSeenAt:            cloneTimePointer(attention.FailureSeenAt),
 		CreatedAt:                info.CreatedAt,
 		UpdatedAt:                info.UpdatedAt,
+	}
+	applyCatalogBadgeFields(result, info)
+	result.Failure = store.CloneSessionFailure(result.Failure)
+	result.Liveness = store.CloneSessionLivenessMeta(result.Liveness)
+	result.RuntimeRecovery = store.CloneSessionRuntimeRecovery(result.RuntimeRecovery)
+	result.ArchivedAt = cloneTimePointer(result.ArchivedAt)
+	result.Later = store.CloneSessionLater(result.Later)
+	result.LaterReturnedAt = cloneTimePointer(result.LaterReturnedAt)
+	result.FailureSeenAt = cloneTimePointer(result.FailureSeenAt)
+	if attention := info.Attention; attention != nil {
+		result.AttentionRevision = attention.AttentionRevision
+		result.LastSeenAt = cloneTimePointer(attention.LastSeenAt)
+		result.AttentionChangedAt = cloneTimePointer(attention.AttentionChangedAt)
 	}
 	result.BoardColumn = catalogInstanceColumn(result)
 	return result

@@ -18,7 +18,10 @@ import {
   sessionTerminalSummary,
   sessionTerminalToToggle,
 } from "../lib/session-terminal-summary";
-import { subscribeSessionTerminalToggle } from "../lib/session-terminal-toggle-request";
+import {
+  subscribeSessionTerminalToggle,
+  type SessionTerminalToggleTarget,
+} from "../lib/session-terminal-toggle-request";
 import { useSessionTerminalControls } from "./use-session-terminal-controls";
 import { useSessionTerminalWindows, useShownTerminals } from "./use-session-terminal-windows";
 import { useSubagentRoster } from "./use-subagent-roster";
@@ -42,17 +45,19 @@ function useTerminalAgentName(workspaceId: string, sessionId: string) {
   };
 }
 
-/** Answers the keymap action for this session window, and for the terminals that it shows. */
+/** Answers the requests to this session window, and to the terminals that it shows. */
 function useTerminalToggleShortcut(
   windowId: string,
-  { toggle, holds }: { toggle: () => void; holds: (windowId: string) => boolean }
+  { toggle, showList, holds }: SessionTerminalToggleTarget
 ) {
   const onToggle = useEffectEvent(toggle);
+  const onShowList = useEffectEvent(showList);
   const onHolds = useEffectEvent(holds);
   useEffect(
     () =>
       subscribeSessionTerminalToggle(windowId, {
         toggle: () => onToggle(),
+        showList: () => onShowList(),
         holds: id => onHolds(id),
       }),
     [windowId]
@@ -73,14 +78,26 @@ export function useSessionTerminalActions({
   const agentName = useTerminalAgentName(scope.workspaceId, sessionId);
   const [listOpen, setListOpen] = useState(false);
   const windows = useSessionTerminalWindows({ windowId, scope });
-  const { create, created, runningCreated, stop, stopping, closeIdle } = useSessionTerminalControls(
-    { scope, sessionId, worktreeId, onClosed: windows.close }
-  );
+  const { create, created, runningCreated, stop, stopping, closeIdle, remove, again, mark } =
+    useSessionTerminalControls({
+      scope,
+      sessionId,
+      worktreeId,
+      onClosed: windows.close,
+      onStarted: terminalId => {
+        setListOpen(false);
+        windows.open(
+          terminalId,
+          model.terminals.map(row => row.terminal.id)
+        );
+      },
+    });
 
   const terminalIds = [...new Set([...model.terminals.map(row => row.terminal.id), ...created])];
   const shown = useShownTerminals(terminalIds);
-  const { live, idle, status, unavailable, unknown } = sessionTerminalAvailability(model);
-  const opensList = unknown || live.length > 1 || (live.length === 0 && !canOperate);
+  const { live, idle, status, unavailable, unknown, hasRecords } =
+    sessionTerminalAvailability(model);
+  const opensList = unknown || hasRecords || live.length > 1 || (live.length === 0 && !canOperate);
 
   const open = (terminalId: string) => {
     setListOpen(false);
@@ -101,12 +118,13 @@ export function useSessionTerminalActions({
     }
     const target = sessionTerminalToToggle(live, windows.hiddenId) ?? runningCreated();
     if (target) open(target);
-    else if (unknown) setListOpen(true);
+    else if (unknown || hasRecords) setListOpen(true);
     else createAndOpen();
   };
 
   useTerminalToggleShortcut(windowId, {
     toggle,
+    showList: () => setListOpen(true),
     holds: id => windows.shownNow(terminalIds).some(window => window.id === id),
   });
 
@@ -121,9 +139,13 @@ export function useSessionTerminalActions({
   };
   const operatorActions = {
     onStop: (row: SessionTerminal) => stop.mutate(row),
+    onRunAgain: ({ terminal }: SessionTerminal) => again.runAgain(terminal),
+    onRemove: (row: SessionTerminal) => remove.mutate(row),
+    onRestartableChange: ({ terminal }: SessionTerminal, restartable: boolean) =>
+      mark.setRestartable({ terminal, restartable }),
     onCreate: createAndOpen,
     onCloseIdle:
-      idle.length > 1 ? () => closeIdle.mutate(idle.map(row => row.terminal.id)) : undefined,
+      idle.length > 1 ? () => closeIdle.mutate(idle.map(row => row.terminal)) : undefined,
   };
   return {
     summary: sessionTerminalSummary(model, unavailable, locale),
@@ -138,6 +160,7 @@ export function useSessionTerminalActions({
         row,
         detail: agentName(row),
         current: shown.has(row.terminal.id),
+        starting: again.isStarting(row.terminal),
       })),
       status,
       stopping,

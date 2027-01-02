@@ -32,6 +32,8 @@ type Owner struct {
 
 // Observation deliberately has no session foreign key: deleting a session keeps its processes discoverable.
 type Observation struct {
+	TerminalID  string
+	TerminalRun int
 	Identity
 	Owner           Owner
 	PGID            int
@@ -71,10 +73,12 @@ type Summary struct {
 }
 
 type Terminal struct {
-	PID       int
-	StartedAt time.Time
-	ID        string
-	Owner     Owner
+	Run         int
+	KernelToken string
+	PID         int
+	StartedAt   time.Time
+	ID          string
+	Owner       Owner
 }
 
 type Result struct {

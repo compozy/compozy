@@ -107,6 +107,7 @@ var builtinToolsets = []toolspkg.Toolset{
 			toolspkg.ToolIDSessionRewindPreview.String(),
 			toolspkg.ToolIDSessionRewind.String(),
 			toolspkg.ToolIDSessionContinue.String(),
+			toolspkg.ToolIDSessionContinueInterrupted.String(),
 			toolspkg.ToolIDSessionFork.String(),
 			toolspkg.ToolIDSessionRuntimeSet.String(),
 			toolspkg.ToolIDSessionWorktreeBind.String(),
@@ -238,6 +239,8 @@ var builtinToolsets = []toolspkg.Toolset{
 	{
 		ID: toolspkg.ToolsetIDObserve,
 		Tools: []string{
+			toolspkg.ToolIDDaemonRestartImpact.String(),
+			toolspkg.ToolIDDaemonRestarts.String(),
 			toolspkg.ToolIDListLogs.String(),
 			toolspkg.ToolIDObserveMetrics.String(),
 			toolspkg.ToolIDObserveSearch.String(),

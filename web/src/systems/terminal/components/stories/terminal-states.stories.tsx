@@ -14,6 +14,10 @@ import {
   AGENT_SUDO_TERMINAL,
   DETECTED_PASSWORD_REQUEST,
   DEV_SERVER_TERMINAL,
+  endedByRestart,
+  markedServer,
+  serverDidNotStart,
+  startedAgain,
   TERMINAL_FIXTURE_PROFILE,
   TERMINAL_FIXTURE_VIEWER,
 } from "../../mocks/terminal-fixtures";
@@ -34,6 +38,28 @@ const COLS = 104;
 /** A shell keeps the padding, a full-screen program takes the whole ground. */
 const SHELL_ROWS = 28;
 const FULL_ROWS = 30;
+/** The room under the earlier output of a command that runs again. */
+const SPLIT_ROWS = 16;
+const NEW_TEST_RUN = [
+  "~/dev/storefront $ go test ./...",
+  "ok      storefront/internal/cart        4.102s",
+  "ok      storefront/internal/catalog     11.377s",
+  "",
+].join("\r\n");
+
+const NEW_SERVER_RUN = [
+  "~/dev/storefront $ bun dev",
+  "$ vite --port 5173",
+  "  VITE v7.1.4  ready in 388 ms",
+  "  ➜  Local:   http://localhost:5173/",
+  "",
+].join("\r\n");
+const SLOW_SERVER_RUN = [
+  "~/dev/storefront $ bun dev",
+  "$ vite --port 5173",
+  "Re-optimizing dependencies because lockfile has changed",
+  "",
+].join("\r\n");
 
 const ACTIONS: TerminalWindowAppProps["actions"] = {
   onOpenTerminal: fn(),
@@ -168,7 +194,10 @@ type Story = StoryObj<typeof meta>;
 // Module scope: a factory with a new identity on each render attaches again.
 const SOCKETS = {
   tests: screenSocket(TEST_RUN_SCREEN),
+  again: screenSocket(NEW_TEST_RUN, SPLIT_ROWS),
   devServer: screenSocket(DEV_SERVER_SCREEN),
+  serverBack: screenSocket(NEW_SERVER_RUN, SPLIT_ROWS),
+  serverSlow: screenSocket(SLOW_SERVER_RUN, SPLIT_ROWS),
   diff: screenSocket(GIT_DIFF_SCREEN),
   scrollback: screenSocket(Array.from({ length: 6 }, () => TEST_RUN_SCREEN).join("\r\n")),
   editor: screenSocket(editorScreen(COLS, FULL_ROWS), FULL_ROWS),
@@ -237,6 +266,169 @@ export const StoppedBySignal: Story = {
     terminal: ended("term-story-stopped", { cause: "signaled", signal: "TERM" }),
     socketFactory: SOCKETS.devServer,
   },
+};
+
+const SAVED_TEST_RUN = [
+  "ok      storefront/internal/cart        4.218s",
+  "ok      storefront/internal/catalog     11.904s",
+  "ok      storefront/internal/checkout    38.112s",
+  "--- FAIL: TestShippingQuote/express (0.03s)",
+  "    quote_test.go:88: got 2490, want 2390",
+  "FAIL",
+  "FAIL    storefront/internal/shipping    6.377s",
+  "ok      storefront/internal/search      52.640s",
+].join("\n");
+const SAVED_LONG_RUN = [
+  ...Array.from({ length: 40 }, (_, index) => {
+    const name = `storefront/internal/package-${String(index + 1).padStart(2, "0")}`;
+    return `ok      ${name}      ${(2.1 + index * 1.37).toFixed(3)}s`;
+  }),
+  SAVED_TEST_RUN,
+].join("\n");
+const SAVED_SHELL = [
+  "~/dev/storefront $ git status --short",
+  " M internal/cart/summary.go",
+  "~/dev/storefront $",
+].join("\n");
+
+/** A restart ended the command. Its saved output is text, without a cursor. */
+export const EndedByRestart: Story = {
+  parameters: endedScreen(SAVED_TEST_RUN),
+  args: { terminal: endedByRestart(), owner: OWNER },
+};
+
+/** The daemon kept only the end of a long output. */
+export const EndedClippedOutput: Story = {
+  parameters: endedScreen(SAVED_LONG_RUN),
+  args: { terminal: endedByRestart({ clipped: true }), owner: OWNER },
+};
+
+export const EndedByCrash: Story = {
+  args: {
+    terminal: endedByRestart({ reason: "daemon_crashed", output: "not_saved" }),
+    owner: OWNER,
+  },
+};
+
+export const EndedSavingOff: Story = {
+  args: { terminal: endedByRestart({ output: "off" }), owner: OWNER },
+};
+
+/** A shell has no command to run again, so the action opens a new shell in its folder. */
+export const EndedShell: Story = {
+  parameters: endedScreen(SAVED_SHELL),
+  args: { terminal: endedByRestart({ command: "" }, { title: "zsh", owner: undefined }) },
+};
+
+/** The record never holds a secret, so the command cannot repeat. */
+export const EndedCommandWithSecret: Story = {
+  parameters: endedScreen("> Ready! You are using Stripe API Version 2026-11-18"),
+  args: {
+    terminal: endedByRestart(
+      {
+        command: "stripe listen --api-key •••••••",
+        can_run_again: false,
+        not_runnable_reason: "secret",
+      },
+      { title: "stripe listen" }
+    ),
+    owner: OWNER,
+  },
+};
+
+/** The earlier output stays over the new run until that run ends. */
+export const RunningAgain: Story = {
+  parameters: endedScreen(SAVED_TEST_RUN),
+  args: {
+    terminal: startedAgain(endedByRestart(), {
+      foreground: { command: "go", started_at: "2026-08-25T13:03:02Z" },
+    }),
+    owner: OWNER,
+    socketFactory: SOCKETS.again,
+  },
+};
+
+const SAVED_SERVER = [
+  "$ vite --port 5173",
+  "  VITE v7.1.4  ready in 412 ms",
+  "  ➜  Local:   http://localhost:5173/",
+  "14:59:07 [vite] hmr update /src/cart/summary.tsx",
+].join("\n");
+const SAVED_BROKEN_SERVER = [
+  "$ vite --port 5173",
+  'error when starting dev server: Cannot find module "@vitejs/plugin-react"',
+  'error: script "dev" exited with code 1',
+].join("\n");
+const SERVER_PARAMETERS = endedScreen(SAVED_SERVER);
+
+/** The head says that CompozyOS starts this command again after a restart. */
+export const ServerMarked: Story = {
+  args: { terminal: markedServer(), owner: OWNER, socketFactory: SOCKETS.devServer },
+};
+
+/** CompozyOS started the marked command again, over its earlier output. */
+export const ServerCameBack: Story = {
+  parameters: SERVER_PARAMETERS,
+  args: {
+    terminal: markedServer({ run: 2, relaunch: { state: "ready", port: 5173 } }),
+    owner: OWNER,
+    socketFactory: SOCKETS.serverBack,
+  },
+};
+
+/** It runs, but its port did not answer in time. The process stays. */
+export const ServerNotConfirmed: Story = {
+  parameters: SERVER_PARAMETERS,
+  args: {
+    terminal: markedServer({ run: 2, relaunch: { state: "unconfirmed", port: 5173 } }),
+    owner: OWNER,
+    socketFactory: SOCKETS.serverSlow,
+  },
+};
+
+export const ServerStartingAgain: Story = {
+  parameters: SERVER_PARAMETERS,
+  args: { terminal: serverDidNotStart({ state: "pending" }), owner: OWNER },
+};
+
+export const ServerPortInUse: Story = {
+  parameters: SERVER_PARAMETERS,
+  args: {
+    terminal: serverDidNotStart({ reason: "port_in_use", port: 5173, process: "node" }),
+    owner: OWNER,
+  },
+};
+
+export const ServerPreviousProcess: Story = {
+  parameters: SERVER_PARAMETERS,
+  args: {
+    terminal: serverDidNotStart({ reason: "previous_process_uncertain", port: 5173 }),
+    owner: OWNER,
+  },
+};
+
+/** The window keeps the output of the last try. */
+export const ServerFailedThreeTimes: Story = {
+  parameters: endedScreen(SAVED_BROKEN_SERVER),
+  args: {
+    terminal: serverDidNotStart(
+      { reason: "attempt_limit", port: 5173 },
+      { reason: "did_not_start" },
+      { exit: { cause: "exited", code: 1, signal: null, at: "2026-08-25T13:02:48Z" } }
+    ),
+    owner: OWNER,
+  },
+};
+
+export const ServerNeedsApproval: Story = {
+  parameters: SERVER_PARAMETERS,
+  args: { terminal: serverDidNotStart({ reason: "approval_required", port: 5173 }), owner: OWNER },
+};
+
+/** A reason of a newer daemon shows the general text, never its code. */
+export const ServerUnknownReason: Story = {
+  parameters: SERVER_PARAMETERS,
+  args: { terminal: serverDidNotStart({ reason: "a_later_reason" }), owner: OWNER },
 };
 
 /**

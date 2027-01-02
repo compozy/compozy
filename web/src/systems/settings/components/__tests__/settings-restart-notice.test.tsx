@@ -8,10 +8,13 @@ import { statusFixture } from "@/systems/status/mocks";
 
 import { getSettingsRestartStatus, getSettingsUpdate } from "../../adapters/settings-api";
 import { settingsKeys } from "../../lib/query-keys";
+import type { RestartScheduleState } from "../../lib/restart-schedule-query";
+import { scheduledRestartFixture } from "../../mocks/restart-fixtures";
 import {
   settingsUpdateApplyingFixture,
   settingsUpdateStatusFixture,
 } from "../../mocks/settings-update-fixture";
+import { restartDialogStore } from "../../stores/restart-dialog-store";
 import { settingsRestartStore } from "../../stores/settings-restart-store";
 import { resetSettingsRestartStore } from "../../stores/use-settings-restart-store";
 import { RuntimeRestartNoticeHost } from "../runtime-restart-notice-host";
@@ -22,6 +25,10 @@ vi.mock("../../adapters/settings-api", async importOriginal => ({
   getSettingsRestartStatus: vi.fn(),
   getSettingsUpdate: vi.fn(),
   listSettingsApplyRecords: vi.fn(async () => ({ entries: [] })),
+}));
+
+vi.mock("../../adapters/restart-schedule-api", () => ({
+  getOpenScheduledRestart: vi.fn(async () => null),
 }));
 
 vi.mock("@/systems/status/adapters/daemon-api", async importOriginal => ({
@@ -54,7 +61,7 @@ describe("SettingsRestartNotice", () => {
     expect(screen.queryByTestId("settings-page-general-restart-dismiss")).toBeNull();
   });
 
-  it("Should show the installed and running versions and warn before restart", async () => {
+  it("Should show the installed and running versions without a session count", async () => {
     const { default: userEvent } = await import("@testing-library/user-event");
     const user = userEvent.setup();
     const trigger = vi.fn();
@@ -83,13 +90,13 @@ describe("SettingsRestartNotice", () => {
     expect(notice).toHaveTextContent(
       "CompozyOS 1.2.3 is installed. Version 1.2.2 is still running."
     );
-    expect(notice).toHaveTextContent("Restart may interrupt 2 active sessions.");
+    expect(notice).not.toHaveTextContent("active session");
     const previous = getLocalePreference();
     try {
       act(() => {
         setLocalePreference("pt-BR");
       });
-      expect(notice).toHaveTextContent("Reiniciar pode interromper 2 sessões ativas.");
+      expect(notice).toHaveTextContent("É necessário reiniciar");
       expect(trigger).not.toHaveBeenCalled();
     } finally {
       act(() => {
@@ -196,9 +203,11 @@ describe("SettingsRestartNotice", () => {
     }
   });
 
-  it("Should offer the restart only after the live session count is known", async () => {
+  it("Should open the restart dialog, and leave while a scheduled restart waits", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event");
+    const user = userEvent.setup();
     const queryClient = new QueryClient();
-    vi.mocked(fetchStatus).mockImplementation(() => new Promise(() => {}));
+    vi.mocked(fetchStatus).mockResolvedValue(statusFixture);
     queryClient.setQueryData(settingsKeys.applyRecords({ limit: 1 }), { entries: [] });
     queryClient.setQueryData(settingsKeys.updateStatus(), {
       ...settingsUpdateStatusFixture,
@@ -209,18 +218,21 @@ describe("SettingsRestartNotice", () => {
         <RuntimeRestartNoticeHost />
       </QueryClientProvider>
     );
-    await waitFor(() => expect(fetchStatus).toHaveBeenCalled());
-    expect(screen.queryByRole("button", { name: "Restart CompozyOS" })).toBeNull();
+    await user.click(await screen.findByRole("button", { name: "Restart CompozyOS" }));
+    expect(restartDialogStore.getSnapshot().context).toMatchObject({
+      open: true,
+      action: "restart",
+    });
+    restartDialogStore.trigger.restartDialogReset();
 
     act(() => {
-      queryClient.setQueryData(statusKeys.current(), {
-        ...statusFixture,
-        daemon: { ...statusFixture.daemon, active_sessions: 3 },
-      });
+      queryClient.setQueriesData<RestartScheduleState>(
+        { queryKey: settingsKeys.forComputer().restartScheduleRoot() },
+        { supported: true, schedule: scheduledRestartFixture }
+      );
     });
-    expect(await screen.findByRole("button", { name: "Restart CompozyOS" })).toBeEnabled();
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Restart may interrupt 3 active sessions."
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Restart CompozyOS" })).toBeNull()
     );
   });
 

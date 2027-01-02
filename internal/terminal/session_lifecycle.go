@@ -24,6 +24,7 @@ func (s *session) waitProcess(outputDone <-chan struct{}) {
 	select {
 	case <-outputDone:
 	case <-time.After(outputDrainGrace):
+		s.drainExpired.Store(true)
 		if err := s.proc.Close(); err != nil {
 			s.manager.logger.Debug("terminal: close output after wait", "terminal_id", s.info.ID, "error", err)
 		}
@@ -53,7 +54,7 @@ func (s *session) finalize(exit Exit) {
 		s.mu.Lock()
 		s.exit = cloneExit(&exit)
 		s.info.Exit = cloneExit(&exit)
-		s.info.State = "exited"
+		s.info.State = terminalStateExited
 		s.info.Foreground = nil
 		s.bumpRevisionLocked()
 		subscribers := make([]*subscription, 0, len(s.subscribers))
@@ -61,6 +62,8 @@ func (s *session) finalize(exit Exit) {
 			subscribers = append(subscribers, subscriber)
 		}
 		s.subscribers = make(map[uint64]*subscription)
+		earlyExit := s.closeReason == "" && s.info.Relaunch != nil && s.info.Relaunch.State == RelaunchStarting &&
+			!s.manager.stopping.Load()
 		reason := s.closeReason
 		if reason == "" {
 			reason = exit.Cause
@@ -71,17 +74,11 @@ func (s *session) finalize(exit Exit) {
 		info := s.infoSnapshotLocked()
 		s.mu.Unlock()
 		s.eventMu.Unlock()
-		s.recordingMu.Lock()
-		s.recordingSealed = true
-		s.recordingMu.Unlock()
-		s.recordingWG.Wait()
-		recordingCtx, cancelRecording := boundedCleanupContext(s.ctx, recordingPersistenceTimeout)
-		_, recordingErr := s.stopRecordingForFinalization(recordingCtx, actor, "terminal_closed")
-		cancelRecording()
-		if recordingErr != nil &&
-			!isRecordingNotActive(recordingErr) {
-			s.manager.logger.Warn("terminal: stop recording on exit", "terminal_id", info.ID, "error", recordingErr)
+		s.finishRecord(s.ctx, earlyExit)
+		if earlyExit {
+			info = s.saveAttempt(info)
 		}
+		s.finishRecording(actor, info.ID)
 		journalCtx, cancelJournal := boundedCleanupContext(s.ctx, defaultJournalShutdownTimeout)
 		s.persistCommandBeforeExit(journalCtx, info)
 		if err := s.manager.closeJournalTerminal(journalCtx, s); err != nil {
@@ -116,12 +113,15 @@ func (s *session) finalize(exit Exit) {
 		}
 		if emitClosed {
 			s.manager.events.Notify(s.ctx, Event{
-				Kind: EventKindClosed, WorkspaceID: info.WS, ProfileID: info.ProfileID,
+				Cause: s.endCause(), Kind: EventKindClosed, WorkspaceID: info.WS, ProfileID: info.ProfileID,
 				ProfileName: s.profileName, TerminalID: info.ID, Actor: actor, Origin: s.origin,
 				Info: &info, Exit: cloneExit(&exit), Reason: reason, At: s.manager.now(),
 			})
 		}
 		s.releaseWorktree()
+		if earlyExit {
+			s.manager.removeInserted(terminalKey{workspaceID: info.WS, profileID: info.ProfileID, id: info.ID}, s)
+		}
 		close(s.done)
 		s.cancel()
 	})
@@ -138,13 +138,34 @@ func (s *session) closingActorLocked() Actor {
 }
 
 func (s *session) close(ctx context.Context, signal Signal, reason string, actor Actor) (*Exit, error) {
+	if signal == "" {
+		signal = SignalHUP
+	}
+	return s.closeWith(
+		ctx,
+		reason,
+		actor,
+		func(proc Proc) error { return proc.Kill(terminalSignal(signal)) },
+		func() {},
+	)
+}
+
+func (s *session) closeWith(
+	ctx context.Context,
+	reason string,
+	actor Actor,
+	kill func(Proc) error,
+	signaled func(),
+) (*Exit, error) {
 	if err := requestContextError(ctx, "close"); err != nil {
+		signaled()
 		return nil, err
 	}
 	s.mu.Lock()
 	if s.exit != nil {
 		exit := cloneExit(s.exit)
 		s.mu.Unlock()
+		signaled()
 		// Close is idempotent: an already-exited terminal reports its recorded
 		// exit; only a failed journal repair surfaces as an error.
 		if err := s.awaitRemoval(ctx); err != nil {
@@ -157,11 +178,10 @@ func (s *session) close(ctx context.Context, signal Signal, reason string, actor
 		s.closeActor = actor
 	}
 	s.mu.Unlock()
-	if signal == "" {
-		signal = SignalHUP
-	}
 	s.checkpointInterrupt(ctx, reason)
-	if err := s.proc.Kill(terminalSignal(signal)); err != nil {
+	err := kill(s.proc)
+	signaled()
+	if err != nil {
 		return nil, fmt.Errorf("terminal: close %q: %w", s.info.ID, err)
 	}
 	select {
@@ -178,10 +198,13 @@ func (s *session) close(ctx context.Context, signal Signal, reason string, actor
 }
 
 func (s *session) checkpointInterrupt(ctx context.Context, reason string) {
-	if s.processRecord == nil {
+	s.mu.RLock()
+	record := s.processRecord
+	s.mu.RUnlock()
+	if record == nil {
 		return
 	}
-	if err := s.processRecord.Checkpoint(ctx, toolruntime.ProcessCheckpoint{
+	if err := record.Checkpoint(ctx, toolruntime.ProcessCheckpoint{
 		State: toolruntime.ProcessStateInterrupting, Error: reason,
 	}); err != nil {
 		s.manager.logger.Warn("terminal: checkpoint interrupt", "terminal_id", s.info.ID, "error", err)
@@ -195,4 +218,18 @@ func cloneExit(exit *Exit) *Exit {
 		return nil
 	}
 	return new(*exit)
+}
+
+func (s *session) finishRecording(actor Actor, id ID) {
+	s.recordingMu.Lock()
+	s.recordingSealed = true
+	s.recordingMu.Unlock()
+	s.recordingWG.Wait()
+	recordingCtx, cancelRecording := boundedCleanupContext(s.ctx, recordingPersistenceTimeout)
+	_, recordingErr := s.stopRecordingForFinalization(recordingCtx, actor, "terminal_closed")
+	cancelRecording()
+	if recordingErr != nil &&
+		!isRecordingNotActive(recordingErr) {
+		s.manager.logger.Warn("terminal: stop recording on exit", "terminal_id", id, "error", recordingErr)
+	}
 }

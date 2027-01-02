@@ -516,8 +516,9 @@ test("E2E-038 (logical E2E-014): palette Go to tab crosses desktops by opaque id
 
 // Presence across update states belongs to menubar-update-indicator.test.tsx.
 // This journey owns the real shell wiring: one activation of the menubar pill,
-// by keyboard or pointer, applies every eligible target without a Settings detour.
-test("E2E-021 / E2E-022: the menubar Update pill updates CompozyOS in one activation by keyboard or pointer", async ({
+// by keyboard or pointer, opens the restart dialog, and its immediate button
+// applies every eligible target without a Settings detour.
+test("E2E-021 / E2E-022: the menubar Update pill opens the restart dialog by keyboard or pointer and updates CompozyOS", async ({
   appPage,
   runtime,
 }) => {
@@ -558,17 +559,20 @@ test("E2E-021 / E2E-022: the menubar Update pill updates CompozyOS in one activa
   await indicator.focus();
   await expect(indicator).toBeFocused();
   await appPage.keyboard.press("Enter");
+  const updateNow = appPage.getByTestId("restart-dialog-now");
+  await updateNow.press("Enter");
   await keyboardApply.promise;
   expect(applyRequests).toEqual([["runtime", "app"]]);
   await expect(indicator).toHaveAttribute("data-state", "updating", { timeout: 20_000 });
   await expect(indicator).toBeDisabled();
-  // One click means no detour: Settings never opens.
+  // The dialog is the only step: Settings never opens.
   await expect(appWindow(appPage, "settings")).toHaveCount(0);
 
   // Pointer: a fresh offer applies the same way.
   updatePayload = settingsUpdateBothAvailableFixture;
   await expect(indicator).toHaveAttribute("data-state", "available", { timeout: 20_000 });
   await indicator.click();
+  await updateNow.click();
   await pointerApply.promise;
   expect(applyRequests).toHaveLength(2);
   expect(applyRequests[1]).toEqual(["runtime", "app"]);

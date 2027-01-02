@@ -164,7 +164,8 @@ function useTerminalWindowMutations(input: {
   coordinator: ReturnType<typeof useOsShell>["coordinator"];
   retargetSearch: Record<string, unknown>;
   createWorktree: string | null;
-  terminalSelector: (terminalId: string) => { profile: string };
+  /** The profile and the run of a terminal as this window shows it. */
+  terminalSelector: (terminalId: string) => { profile: string; run?: number };
   invalidateTerminalReads: () => Promise<void>;
 }) {
   const locale = useLocale();
@@ -407,11 +408,10 @@ export function useTerminalWindowControllerState(windowId: string) {
     enabled: workspaceId !== "",
   });
 
-  const terminalSelector = (terminalId: string) => ({
-    profile:
-      catalog.data?.find(terminal => terminal.id === terminalId)?.profile_name ??
-      profile.destination,
-  });
+  const terminalSelector = (terminalId: string) => {
+    const shown = catalog.data?.find(terminal => terminal.id === terminalId);
+    return { profile: shown?.profile_name ?? profile.destination, run: shown?.run };
+  };
 
   const invalidateTerminalReads = async () => {
     await Promise.all([

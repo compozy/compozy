@@ -920,15 +920,13 @@ Older daemons omit this field. The daemon also omits it if it cannot read always
 
 Questions and permission requests are durable interaction records. List the actionable projection
 with [`compozy session interactions <session-id>`](/docs/cli/session/interactions) or
-`GET /api/workspaces/{workspace_id}/sessions/{session_id}/interactions`. Titles, choices, and
-resolutions are redacted and bounded before they reach a response. Pending records survive daemon
-restart; a request whose provider turn no longer exists is returned as orphaned and keeps the same
-interaction ID for explicit resolution.
+`GET /api/workspaces/{workspace_id}/sessions/{session_id}/interactions`. The daemon limits and redacts titles, choices and resolutions.
+After a daemon restart, an open question keeps its ID and deadline.
+The daemon cancels pending permission requests. The agent must request permission again if the action is still necessary.
 
-Resolution outcomes distinguish the live and restart paths. A live permission decision reports
-`applied`, and a live clarification answer reports `answered`. Resolving an orphaned request reports
-`resolved-after-restart`; a repeat returns `already-resolved` with the original winning decision or
-answer. `queue-full` leaves the interaction pending and is safe to retry. Structured session status
+A live permission decision returns `applied`. A live answer returns `answered`.
+An answer after a restart returns `resolved-after-restart`. A repeat returns `already-resolved` with the first answer.
+`queue-full` leaves the interaction pending and is safe to retry. Structured session status
 returns the canonical badge and the same bounded interaction projection.
 
 Visible operator clients keep a per-client lease through

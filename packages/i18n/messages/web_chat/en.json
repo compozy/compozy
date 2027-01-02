@@ -24,6 +24,7 @@
     "web_chat_timed_out": "Timed out",
     "web_chat_output_ended": "Output ended",
     "web_chat_timer_elapsed": "Timer elapsed",
+    "web_chat_daemon_restarted": "CompozyOS restarted",
     "web_chat_terminal_unavailable": "Terminal unavailable",
     "web_chat_pull_request_changed": "Pull request changed",
     "web_chat_pull_request_merged": "Pull request merged",

@@ -60,6 +60,11 @@ The shortcut `session.terminal.toggle` does the same as the button. Its default 
 Ctrl+Alt+T on Linux and Windows. If your Linux desktop uses Ctrl+Alt+T, change the shortcut in
 [keyboard shortcuts](/docs/configuration/shortcuts).
 
+After a restart, the list keeps the terminals that ended in a separate section. They do not count as open.
+The menu of each row can run the command again, open its saved output, or remove it from the list.
+A row at the end of the conversation names the terminals of the session that ended. It stays until they run again
+or you close them. The next turn tells the agent which terminals ended. A monitor can send a separate wake.
+
 To give a terminal to a session from the CLI, use `compozy terminal open --session <session-id>`.
 `compozy terminal list` shows the session and the program of each terminal.
 
@@ -124,6 +129,102 @@ Review the preview before pasting multiple lines, a tab, or a large block. Cance
 After a process exits, **Restart shell** opens a fresh shell in the same profile and workspace. You can also press Enter.
 It uses the last known directory inside the project or worktree. Otherwise, it uses the launch directory.
 It does not rerun the command.
+
+## Continue after a restart
+
+After a restart, the Terminal window shows any saved output as text. Check for surviving processes before you repeat a command.
+The bar under it says what ended the terminal and when.
+
+- **Run again** starts the same command in the same folder and in the same window. The earlier output stays above
+  the new output until the new run ends.
+- **New shell here** opens a new shell in the same folder. You see it when the terminal was your own shell.
+- **Close** deletes the record and its saved output.
+
+CompozyOS does not save the output after a crash, when the shutdown takes too long, or when you turn off saved output. The command and **Run again**
+stay available. If CompozyOS detects a secret in the arguments or environment, it omits **Run again**.
+If the permissions of the session changed, the bar asks for your approval. **Run again** gives it.
+
+For a 1Password reference in an environment variable, CompozyOS checks access in the original session, project and profile.
+It reads the current value at each start. If a credential request appears, review it. After approval, select **Run again**.
+Approval alone does not start the command or wake the agent. If you delete the session, **Run again** is unavailable for that command.
+
+At the terminal limit of the project, close one terminal and select **Run again**.
+
+CompozyOS removes the secrets that it finds and saves up to 64 KiB of the most recent output. To turn this off, open
+**Settings → Terminal** and turn off **Save output when a restart ends a terminal**, or set `save_output = false`
+under `[terminal]`. Each project keeps up to 200 ended terminals for seven days.
+
+### Let a server start again on its own
+
+A local agent can mark a server or a watcher that is safe to repeat. CompozyOS starts a marked command again after an
+update, a crash or a reboot, in the same terminal and with the same ID. The head of the terminal shows
+**Starts again after a restart**.
+
+You decide what starts:
+
+- **One command:** open the list of terminals in the session header. In the menu of the row, turn off
+  **Start again after a restart**.
+- **All commands:** open **Settings → Terminal** and turn off **Start commands again after a restart**.
+
+"Start a server again automatically" below has the CLI commands, the readiness checks and the config key.
+
+Nothing starts on its own after `compozy daemon stop`, or more than 24 hours after the command ended. **Run again**
+stays available.
+
+When a marked command does not come back, its window says why:
+
+| Message                      | What to do                                                                         |
+| ---------------------------- | ---------------------------------------------------------------------------------- |
+| Port 5173 is in use by node. | End the other process, then select **Run again**.                                  |
+| The process … may still run. | End the process from before the restart, then select **Run again**.                |
+| Needs your approval          | The permissions of the session changed. **Run again** approves the command.        |
+| CompozyOS tried 3 times.     | Read the last output. Correct the cause, then select **Run again**.                |
+| Running, not confirmed ready | The command runs, but it was not ready in 60 seconds. CompozyOS keeps the process. |
+
+### Use ended terminals from the CLI and the API
+
+- `compozy terminal list --state exited` finds the terminals that a restart ended. A normal exit creates no record.
+- `compozy terminal run-again <terminal-id>` runs the command again. First check what the command changed.
+- `compozy terminal kill <terminal-id>` deletes the record and the output of an ended terminal.
+
+Each new run keeps the terminal ID and increments `run`. HTTP and UDS clients request it with `include_run=true` on
+lists, reads and catalog streams, and send the current `run` with each action. An action without `run` selects run 1.
+An action for an older run returns `terminal_run_changed`. Read the terminal again before you retry.
+
+A read without `run` normally selects the current run. If a start fails before the process starts, the terminal keeps the last saved output.
+Omit `run` to get that output and the number of the run that produced it. A read for the failed attempt returns no text.
+While a new process runs, use the earlier run number to read its saved output.
+
+## Start a server again automatically
+
+Use `--restartable` only for a server or watcher that you can safely start again.
+Never use it for a migration, deployment, build or test.
+
+```sh
+compozy terminal exec --restartable --ready-port 5173 -- bun dev
+compozy terminal restartable <terminal-id> --off
+```
+
+The first command checks that the new run accepts TCP connections on port 5173.
+For a watcher, use `--ready-pattern 'Watching'` instead. This option matches a regular expression in the output.
+After 60 seconds without a match, the command continues with readiness unconfirmed.
+Without either check, the process must run for five seconds.
+
+After a restart, crash or reboot, CompozyOS can start the command again within 24 hours.
+The terminal keeps its ID. The session does not start a model turn.
+An explicit daemon stop or a crash-loop pause prevents automatic starts.
+Only a matching request with unchanged policy can reuse approval. Automatic starts never ask for approval.
+
+CompozyOS checks the previous process before each start.
+If a crash prevented CompozyOS from saving the process ID, the command waits for a manual start.
+It can stop a listener only if the recorded identity proves that it belongs to the previous run.
+If another process owns the port or the identity is uncertain, inspect the terminal before you select **Run again**.
+
+If the command exits before readiness, CompozyOS retries after 5 seconds and then after 30 seconds.
+Three failures in 10 minutes stop the attempts. **Run again** resets the counter.
+Use `--off` to remove the mark or `--on` to restore it.
+To disable all automatic starts, set `relaunch = false` under `[terminal]`.
+A missing `restartable` field means nobody marked the command. A value of `false` means the operator disabled the mark.
 
 ## Choose a path
 

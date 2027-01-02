@@ -7,6 +7,52 @@ import (
 	"time"
 )
 
+// State is the lifecycle state of a managed runtime session.
+type State string
+
+type SteerDeliveryMode string
+
+const (
+	SteerDeliveryModeInjected          SteerDeliveryMode = "injected"
+	SteerDeliveryModePendingInjection  SteerDeliveryMode = "pending_injection"
+	SteerDeliveryModePendingBoundary   SteerDeliveryMode = "pending_boundary"
+	SteerDeliveryModeAfterTurn         SteerDeliveryMode = "after_turn"
+	SteerDeliveryModeInterruptFallback SteerDeliveryMode = "interrupt_fallback"
+)
+
+type StopReason string
+
+type StreamStats struct {
+	Viewers       int     `json:"viewers"`
+	Density       float64 `json:"density"`
+	Width         int     `json:"width"`
+	Height        int     `json:"height"`
+	FPS           float64 `json:"fps"`
+	MaxFPS        int     `json:"max_fps"`
+	FramesSent    uint64  `json:"frames_sent"`
+	FramesDropped uint64  `json:"frames_dropped"`
+	Screenshots   uint64  `json:"screenshots"`
+	CaptureP95MS  int64   `json:"capture_p95_ms"`
+	SendP95MS     int64   `json:"send_p95_ms"`
+	InputP95MS    int64   `json:"input_p95_ms"`
+	Backlogged    bool    `json:"backlogged"`
+}
+
+/*
+StuckLoopExecution reports one open Loop execution that exceeded its stuck threshold. AgeMillis is
+the time since its last sign of life.
+*/
+type StuckLoopExecution struct {
+	ExecutionID string              `json:"execution_id"`
+	LoopRunID   string              `json:"loop_run_id"`
+	Kind        LoopExecutionKind   `json:"kind"`
+	NodeID      string              `json:"node_id,omitempty"`
+	Status      LoopExecutionStatus `json:"status"`
+	OriginKind  OriginKind          `json:"origin_kind,omitempty"`
+	SessionID   string              `json:"session_id,omitempty"`
+	AgeMillis   int64               `json:"age_ms"`
+}
+
 // SubagentObservationPatch captures optional labels for committed autonomy lifecycle events.
 type SubagentObservationPatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
@@ -205,107 +251,4 @@ type TaskRecoveredPayload struct {
 	Reason         string    `json:"reason,omitempty"`
 	Note           string    `json:"note,omitempty"`
 	At             time.Time `json:"at,omitzero"`
-}
-
-// TaskStatusChangedPayload is delivered after a task status transition is committed.
-type TaskStatusChangedPayload struct {
-	Event          HookEvent `json:"event"`
-	Timestamp      time.Time `json:"timestamp"`
-	ProfileID      string    `json:"profile_id,omitempty"`
-	TaskID         string    `json:"task_id,omitempty"`
-	ParentTaskID   string    `json:"parent_task_id,omitempty"`
-	WorkspaceID    string    `json:"workspace_id,omitempty"`
-	WorkflowID     string    `json:"workflow_id,omitempty"`
-	AgentName      string    `json:"agent_name,omitempty"`
-	ActorKind      string    `json:"actor_kind,omitempty"`
-	ActorID        string    `json:"actor_id,omitempty"`
-	OriginKind     string    `json:"origin_kind,omitempty"`
-	OriginRef      string    `json:"origin_ref,omitempty"`
-	TaskStatus     string    `json:"task_status,omitempty"`
-	RunID          string    `json:"run_id,omitempty"`
-	ReleaseReason  string    `json:"release_reason,omitempty"`
-	ClaimTokenHash string    `json:"claim_token_hash,omitempty"`
-	FromStatus     string    `json:"from_status"`
-	ToStatus       string    `json:"to_status"`
-}
-
-// TaskUnblockedPayload is shared by task block and unblock hooks.
-type TaskUnblockedPayload struct {
-	Event          HookEvent       `json:"event"`
-	Timestamp      time.Time       `json:"timestamp"`
-	ProfileID      string          `json:"profile_id,omitempty"`
-	TaskID         string          `json:"task_id,omitempty"`
-	ParentTaskID   string          `json:"parent_task_id,omitempty"`
-	WorkspaceID    string          `json:"workspace_id,omitempty"`
-	WorkflowID     string          `json:"workflow_id,omitempty"`
-	AgentName      string          `json:"agent_name,omitempty"`
-	ActorKind      string          `json:"actor_kind,omitempty"`
-	ActorID        string          `json:"actor_id,omitempty"`
-	OriginKind     string          `json:"origin_kind,omitempty"`
-	OriginRef      string          `json:"origin_ref,omitempty"`
-	TaskStatus     string          `json:"task_status,omitempty"`
-	RunID          string          `json:"run_id,omitempty"`
-	ReleaseReason  string          `json:"release_reason,omitempty"`
-	ClaimTokenHash string          `json:"claim_token_hash,omitempty"`
-	BlockID        string          `json:"block_id,omitempty"`
-	Kind           string          `json:"kind,omitempty"`
-	Reason         string          `json:"reason,omitempty"`
-	Details        json.RawMessage `json:"details,omitempty"`
-	ClearedAt      time.Time       `json:"cleared_at,omitzero"`
-	ClearNote      string          `json:"clear_note,omitempty"`
-}
-
-type TerminalClosedPayload struct {
-	Event       HookEvent    `json:"event"`
-	Timestamp   time.Time    `json:"timestamp"`
-	WorkspaceID string       `json:"workspace_id"`
-	ProfileID   string       `json:"profile_id"`
-	TerminalID  string       `json:"terminal_id,omitempty"`
-	ActorKind   string       `json:"actor_kind"`
-	ActorID     string       `json:"actor_id"`
-	SessionID   string       `json:"session_id,omitempty"`
-	RunID       string       `json:"run_id,omitempty"`
-	Generation  int64        `json:"generation,omitempty"`
-	At          time.Time    `json:"at"`
-	Exit        TerminalExit `json:"exit"`
-	Reason      string       `json:"reason"`
-}
-
-type TerminalCommandFinishedPayload struct {
-	Event       HookEvent `json:"event"`
-	Timestamp   time.Time `json:"timestamp"`
-	WorkspaceID string    `json:"workspace_id"`
-	ProfileID   string    `json:"profile_id"`
-	TerminalID  string    `json:"terminal_id,omitempty"`
-	ActorKind   string    `json:"actor_kind"`
-	ActorID     string    `json:"actor_id"`
-	SessionID   string    `json:"session_id,omitempty"`
-	RunID       string    `json:"run_id,omitempty"`
-	Generation  int64     `json:"generation,omitempty"`
-	At          time.Time `json:"at"`
-	CommandID   string    `json:"command_id"`
-	ExitCode    *int      `json:"exit_code,omitempty"`
-	Signal      *string   `json:"signal,omitempty"`
-	ExitCause   string    `json:"exit_cause"`
-	DurationMS  int64     `json:"duration_ms"`
-	DetectedBy  string    `json:"detected_by"`
-	Approval    string    `json:"approval"`
-}
-
-type TerminalCommandStartedPayload struct {
-	Event       HookEvent `json:"event"`
-	Timestamp   time.Time `json:"timestamp"`
-	WorkspaceID string    `json:"workspace_id"`
-	ProfileID   string    `json:"profile_id"`
-	TerminalID  string    `json:"terminal_id,omitempty"`
-	ActorKind   string    `json:"actor_kind"`
-	ActorID     string    `json:"actor_id"`
-	SessionID   string    `json:"session_id,omitempty"`
-	RunID       string    `json:"run_id,omitempty"`
-	Generation  int64     `json:"generation,omitempty"`
-	At          time.Time `json:"at"`
-	CommandID   string    `json:"command_id"`
-	Command     string    `json:"command"`
-	Cwd         string    `json:"cwd"`
-	DetectedBy  string    `json:"detected_by"`
 }

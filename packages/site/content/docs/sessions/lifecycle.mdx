@@ -274,6 +274,31 @@ Two operational details matter here:
   events, health is consumed by `HEARTBEAT.md` wake decisions and the
   `compozy session health|status|inspect` surfaces.
 
+### Continue a turn after a daemon restart
+
+Read `compozy session status <session-id> -o json`. The `restart` field describes work that the daemon interrupted.
+An idle session keeps its history. A session with an unseen result shows **Done**. A session you stopped stays stopped.
+
+An eligible turn continues automatically if the interruption occurred less than 24 hours before startup.
+A pending continuation shows **Waiting**. A refused continuation shows **Interrupted** with the reason.
+
+The next turn, including a continuation, gives the agent one note about changes since the last completed turn.
+It lists ended terminals, surviving processes with their PIDs and known ports, and canceled permission requests.
+The note alone never starts a turn. A terminal monitor can wake the agent separately.
+Once CompozyOS queues that wake, the note omits that terminal.
+If the turn fails or stops before completion, the next turn receives the note again.
+
+After `compozy daemon stop`, inspect the previous turn before you continue it.
+Check for side effects from tools that did not report a result.
+
+```sh
+compozy session continue-interrupted <session-id>
+```
+
+The command names the current interruption. A repeated request for that interruption admits at most one turn.
+A new message replaces a continuation that has not started. If the project directory is missing, restore it and read the session again.
+For `directory_missing`, the session detail can include `restart.missing_path`. This field identifies the missing project root or start directory.
+
 ### When the provider disconnects during a prompt
 
 CompozyOS persists each accepted agent event before forwarding it. If the ACP subprocess disconnects

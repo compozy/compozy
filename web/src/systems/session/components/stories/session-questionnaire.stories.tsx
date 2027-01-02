@@ -134,6 +134,11 @@ export const ChoiceOnly: Story = {
   args: { pending: releasePathPending, countLabel: "1/2" },
 };
 
+/** The turn that asked ended with a restart. The answer starts the session again. */
+export const AskedBeforeRestart: Story = {
+  args: { pending: { ...releasePathPending, askedBeforeRestart: true } },
+};
+
 /** A retryable failure keeps the drafts and the controls. */
 export const SendFailed: Story = {
   args: { pending: releasePathPending, errorMessage: "Couldn't send your answer. Try again." },

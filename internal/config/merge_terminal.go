@@ -12,6 +12,8 @@ type terminalAppearanceOverlay struct {
 type terminalOverlay struct {
 	Appearance             terminalAppearanceOverlay `toml:"appearance"`
 	DefaultShell           *string                   `toml:"default_shell"`
+	SaveOutput             *bool                     `toml:"save_output"`
+	Relaunch               *bool                     `toml:"relaunch"`
 	ShellIntegration       *bool                     `toml:"shell_integration"`
 	ScrollbackBytes        *int                      `toml:"scrollback_bytes"`
 	DetachedTTL            *time.Duration            `toml:"detached_ttl"`
@@ -39,6 +41,12 @@ func (o terminalOverlay) Apply(dst *TerminalConfig) {
 	}
 	if o.DefaultShell != nil {
 		dst.DefaultShell = *o.DefaultShell
+	}
+	if o.Relaunch != nil {
+		dst.Relaunch = *o.Relaunch
+	}
+	if o.SaveOutput != nil {
+		dst.SaveOutput = *o.SaveOutput
 	}
 	if o.ShellIntegration != nil {
 		dst.ShellIntegration = *o.ShellIntegration

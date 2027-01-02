@@ -82,6 +82,7 @@ func newUpdateCommand(deps commandDeps) *cobra.Command {
 		},
 	}
 	configureMachineProfileFlag(cmd, false)
+	addIdleFlags(cmd, &options.whenIdle, &options.wait)
 	cmd.Flags().BoolVar(&options.checkOnly, "check", false, "Check without applying updates")
 	cmd.Flags().BoolVar(&options.cancel, "cancel", false, "Cancel a dormant update operation")
 	cmd.Flags().
@@ -127,19 +128,13 @@ func runUpdateCommand(cmd *cobra.Command, deps commandDeps, options updateComman
 		return writeCommandOutput(cmd, updateBundle(record, nil))
 	}
 
-	var drainControl drainClient
-	if options.ifIdle || options.drain {
-		drainControl, err = localUpdateDrainClient(deps, homePaths)
-		if err != nil {
-			return writeUpdateFailure(cmd, failedUpdateRecord(record, err, targets...), err)
-		}
+	if options.whenIdle {
+		return scheduleUpdate(cmd, deps, homePaths, targets, options.wait)
 	}
-	if options.ifIdle {
-		if err := requireUpdateDrainSafe(cmd.Context(), drainControl); err != nil {
-			return writeUpdateFailure(cmd, failedUpdateRecord(record, err, targets...), err)
-		}
+	drainControl, err := prepareUpdateDrain(cmd.Context(), deps, homePaths, options)
+	if err != nil {
+		return writeUpdateFailure(cmd, failedUpdateRecord(record, err, targets...), err)
 	}
-
 	holder, err := newUpdateHolder(compozyupdate.ActorCLI, deps.now())
 	if err != nil {
 		return writeUpdateFailure(cmd, failedUpdateRecord(record, err, targets...), err)
@@ -448,4 +443,23 @@ func writeUpdateCancelFailure(cmd *cobra.Command, record updateCancelRecord, cau
 		return writeErr
 	}
 	return cause
+}
+
+func prepareUpdateDrain(
+	ctx context.Context,
+	deps commandDeps,
+	home compozyconfig.HomePaths,
+	options updateCommandOptions,
+) (drainClient, error) {
+	if !options.ifIdle && !options.drain {
+		return nil, nil
+	}
+	client, err := localUpdateDrainClient(deps, home)
+	if err != nil {
+		return nil, err
+	}
+	if options.ifIdle {
+		return client, requireUpdateDrainSafe(ctx, client)
+	}
+	return client, nil
 }

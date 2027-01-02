@@ -49,6 +49,10 @@ A hook command starts in the workspace root. For User work, it starts in
 [`user_scope.work_dir`](/docs/configuration/config-toml#user_scope). Use an absolute path in a hook that
 runs in both.
 
+Declare `daemon.restart_settled` in the user configuration without a matcher.
+The same declaration must apply to all active profiles because the event counts work across all profiles.
+Project hooks cannot receive this event.
+
 `remote.push.*` events belong to no workspace. A hook of the user or of a profile runs one time for each of
 these events and starts in `user_scope.work_dir`.
 

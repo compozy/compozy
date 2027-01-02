@@ -6,7 +6,8 @@ import type * as React from "react";
 
 import { Button, cn, StateGlyph } from "@compozy/ui";
 
-import { sessionBadgeOf, sessionBadgeSignal } from "../lib/session-badge";
+import { sessionAttentionReason } from "../lib/session-attention-reason";
+import { isInterruptedByRestart, sessionBadgeOf, sessionSignal } from "../lib/session-badge";
 import { SESSION_TONE_WORD_CLASS, sessionBadgeWordClass } from "../lib/session-badge-classes";
 import type { SessionMoveStatusPhase } from "../lib/session-move-view";
 import type { SessionOriginView } from "../lib/session-origin";
@@ -127,7 +128,10 @@ export function SessionStatusLine({
 
   const badge = sessionBadgeOf(session);
   const waitingOn = sessionWaitingOn(session);
-  const signal = sessionBadgeSignal(badge, waitingOn, locale);
+  const signal = sessionSignal(session, locale);
+  const reason = isInterruptedByRestart(session)
+    ? sessionAttentionReason(session, badge, locale)
+    : null;
   const archived = session.archived_at !== null && !movedTo;
   // A moved copy is sealed: it has no runtime, so "Moved to {name}" is its whole state (S8).
   const hasRuntime = !movedTo;
@@ -142,20 +146,30 @@ export function SessionStatusLine({
       {...props}
     >
       {hasRuntime && showState ? (
-        <span className="inline-flex shrink-0 items-center gap-1.5">
+        <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
           <SessionBadgeGlyph badge={badge} data-testid="agent-status-dot" waitingOn={waitingOn} />
           <span
             data-testid="session-status-badge"
             data-badge={signal.label}
-            className={cn("text-eyebrow", sessionBadgeWordClass(badge, waitingOn, locale))}
+            className={cn("shrink-0 text-eyebrow", sessionBadgeWordClass(badge, waitingOn, locale))}
           >
             {signal.displayLabel}
           </span>
+          {reason ? (
+            <span
+              className="min-w-0 truncate text-eyebrow text-subtle"
+              data-testid="session-status-reason"
+              title={reason.detail}
+            >
+              {reason.summary}
+            </span>
+          ) : null}
         </span>
       ) : null}
       {hasRuntime && !showState ? (
         <span className="sr-only">
           {m.transcript_session_status({}, { locale })} {signal.displayLabel}
+          {reason ? `. ${reason.summary}` : null}
         </span>
       ) : null}
       {origin ? (

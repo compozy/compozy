@@ -35,9 +35,15 @@ func (d *Daemon) bootTerminal(ctx context.Context, state *bootState, cleanup *bo
 		return fmt.Errorf("daemon: create terminal journal: %w", err)
 	}
 	options := terminalManagerOptions(d, state, journal)
+	if records, ok := state.registry.(terminalpkg.RecordStore); ok {
+		options = append(options, terminalpkg.WithRecordStore(records))
+	}
 	manager, err := terminalpkg.NewManager(options...)
 	if err != nil {
 		return fmt.Errorf("daemon: create terminal manager: %w", err)
+	}
+	if err := manager.RecoverRecordsAt(ctx, state.restartInterruptedAt); err != nil {
+		return fmt.Errorf("daemon: recover terminal records: %w", err)
 	}
 	if err := manager.Start(ctx); err != nil {
 		return fmt.Errorf("daemon: start terminal manager: %w", err)
@@ -112,6 +118,7 @@ func terminalManagerOptions(
 	journal *terminaljournal.Service,
 ) []terminalpkg.Option {
 	options := []terminalpkg.Option{
+		terminalpkg.WithRelaunchPolicy(terminalRestartPolicy(state)),
 		terminalpkg.WithProcessRegistry(state.processRegistry),
 		terminalpkg.WithSessionWriteGuard(func(ctx context.Context, id string) (context.Context, func(), error) {
 			return session.GuardMoveWriter(ctx, state.sessions, id)
@@ -175,7 +182,9 @@ func terminalSettingsProvider(state *bootState, home string) terminalpkg.Setting
 			if err != nil {
 				return terminalpkg.Settings{}, err
 			}
-			return browserTerminalSettings(&resolved.Config, home), nil
+			settings := browserTerminalSettings(&resolved.Config, home)
+			settings.Relaunch = settings.Relaunch && state.currentConfig().Terminal.Relaunch
+			return settings, nil
 		}
 		profileName, err := state.profiles.ProfileName(ctx, profileID)
 		if err != nil {
@@ -189,17 +198,26 @@ func terminalSettingsProvider(state *bootState, home string) terminalpkg.Setting
 				err,
 			)
 		}
-		return browserTerminalSettings(&resolved.Config, home), nil
+		settings := browserTerminalSettings(&resolved.Config, home)
+		settings.Relaunch = settings.Relaunch && state.currentConfig().Terminal.Relaunch
+		return settings, nil
 	}
 }
 
 func terminalSettings(config compozyconfig.TerminalConfig) terminalpkg.Settings {
 	return terminalpkg.Settings{
-		DefaultShell: config.DefaultShell, ShellIntegration: config.ShellIntegration,
-		ScrollbackBytes: config.ScrollbackBytes, DetachedTTL: config.DetachedTTL,
-		ExitRetention: config.ExitRetention, AgentIdleTTL: config.AgentIdleTTL, Recording: config.Recording,
+		SaveOutput:             config.SaveOutput,
+		Relaunch:               config.Relaunch,
+		DefaultShell:           config.DefaultShell,
+		ShellIntegration:       config.ShellIntegration,
+		ScrollbackBytes:        config.ScrollbackBytes,
+		DetachedTTL:            config.DetachedTTL,
+		ExitRetention:          config.ExitRetention,
+		AgentIdleTTL:           config.AgentIdleTTL,
+		Recording:              config.Recording,
 		RecordingRetentionDays: config.RecordingRetentionDays,
-		MaxPerWorkspace:        config.MaxPerWorkspace, MaxPerDaemon: config.MaxPerDaemon,
-		MaxSubscribers: config.MaxSubscribers,
+		MaxPerWorkspace:        config.MaxPerWorkspace,
+		MaxPerDaemon:           config.MaxPerDaemon,
+		MaxSubscribers:         config.MaxSubscribers,
 	}
 }

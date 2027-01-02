@@ -400,6 +400,11 @@ describe("session message payload adapter", () => {
     ).toBe("timer_elapsed");
     expect(
       sessionMonitorWakeMeta({
+        custom: { synthetic: { ...synthetic, reason: "monitor_daemon_restarted" } },
+      })?.reason
+    ).toBe("daemon_restarted");
+    expect(
+      sessionMonitorWakeMeta({
         custom: { synthetic: { ...synthetic, reason: "monitor_pull_request_merged" } },
       })?.reason
     ).toBe("pull_request_merged");

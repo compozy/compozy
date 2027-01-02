@@ -15,6 +15,8 @@ const (
 	HookAgentInstanceArchived        HookEvent = "agent.instance.archived"
 	HookAgentInstanceAdopted         HookEvent = "agent.instance.adopted"
 
+	HookDaemonRestartSettled     HookEvent       = "daemon.restart_settled"
+	HookEventFamilyDaemon        HookEventFamily = "daemon"
 	HookEventFamilySession       HookEventFamily = "session"
 	HookEventFamilyInput         HookEventFamily = "input"
 	HookEventFamilyPrompt        HookEventFamily = "prompt"
@@ -42,7 +44,7 @@ const (
 // Validate ensures the event family is part of the supported taxonomy.
 func (f HookEventFamily) Validate() error {
 	switch f {
-	case HookEventFamilySubagent, HookEventFamilySession,
+	case HookEventFamilyDaemon, HookEventFamilySubagent, HookEventFamilySession,
 		HookEventFamilyInput,
 		HookEventFamilyPrompt,
 		HookEventFamilyEvent,

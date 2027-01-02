@@ -45,6 +45,7 @@ const (
 
 // RestartOperation is the persisted restart status record stored under ~/.compozy/restarts/.
 type RestartOperation struct {
+	CorrelationID      string        `json:"correlation_id,omitempty"`
 	OperationID        string        `json:"operation_id"`
 	Status             RestartStatus `json:"status"`
 	OldPID             int           `json:"old_pid"`

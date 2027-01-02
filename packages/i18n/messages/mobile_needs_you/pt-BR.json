@@ -122,6 +122,7 @@
     "mobile_needs_you_held_offline": "Não enviado. Tente novamente",
     "mobile_needs_you_held_unconfirmed": "Não consegui confirmar sua decisão. Confira o resultado antes de tentar de novo.",
     "mobile_needs_you_held_dismiss_result": "Fechar resultado",
+    "mobile_needs_you_asked_before_restart": "Feita antes de uma reinicialização",
     "mobile_needs_you_held_remove_credentials": "Remova as credenciais do pedido.",
     "mobile_needs_you_held_invalid": "Confira o valor e tente novamente.",
     "mobile_needs_you_held_unknown": "Isto foi enviado?",

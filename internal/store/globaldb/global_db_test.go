@@ -29,6 +29,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/sessiondb"
 	"github.com/compozy/compozy/internal/store/telemetrydb"
+	"github.com/compozy/compozy/internal/terminal"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/vault"
 	compozyworkspace "github.com/compozy/compozy/internal/workspace"
@@ -3002,6 +3003,8 @@ func TestGlobalDBRegisterAndListSessionsUseWorkspaceID(t *testing.T) {
 				"annotation_left",
 				"stop_actor",
 				"stop_seq",
+				"open_interruption_state",
+				"quota_wait_active",
 			},
 		)
 	})
@@ -4897,5 +4900,444 @@ func TestOpenGlobalDBAtHeadFastPath(t *testing.T) {
 			}
 		})
 		assertSQLInt64(ctx, t, reopened.db, `SELECT pending FROM usage_cost_repair_state WHERE singleton = 1`, 0)
+	})
+}
+
+func TestTerminalRecordTransitions(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2027, 1, 1, 10, 0, 0, 0, time.UTC)
+	scope := terminal.RecordScope{WorkspaceID: "ws", ProfileID: store.DefaultProfileID}
+	record := func(n int) terminal.Record {
+		return terminal.Record{
+			ID:          terminal.ID(fmt.Sprintf("term-%012d", n)),
+			WorkspaceID: scope.WorkspaceID,
+			ProfileID:   scope.ProfileID,
+			Run:         1,
+			Mode:        terminal.ModePipe,
+			OwnerKind:   "operator",
+			InstanceID:  "before",
+			StartedAt:   now.Add(-time.Hour),
+			SeqLimit:    terminal.SequenceBlock,
+			LaunchJSON:  `{"argv":["echo"]}`,
+		}
+	}
+	t.Run("Should stop automatic retries after creation without a saved identity [IT-063]", func(t *testing.T) {
+		t.Parallel()
+		ctx, db := t.Context(), openTestGlobalDB(t)
+		r := record(1)
+		r.Restartable = true
+		if err := db.ReserveTerminalRun(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.EndTerminalRuns(ctx, r.InstanceID, terminal.DaemonRestarted, now); err != nil {
+			t.Fatal(err)
+		}
+		for i, started := range []bool{false, true} {
+			r.Run++
+			r.SeqBase, r.SeqLimit = r.SeqLimit, r.SeqLimit+terminal.SequenceBlock
+			r.Relaunch = &terminal.RelaunchInfo{State: terminal.RelaunchStarting}
+			r.Window = &terminal.RelaunchWindow{Attempts: i + 1, FirstAttempt: now, LostAt: now}
+			if err := db.ReserveTerminalRun(ctx, r); err != nil {
+				t.Fatal(err)
+			}
+			change := terminal.RunChange{Reason: terminal.DidNotStart, ProcessStarted: started, At: now}
+			ok, err := db.AdvanceTerminalRun(ctx, r.RunRef, terminal.Launching, terminal.EndedState, change)
+			if err != nil || !ok {
+				t.Fatalf("failed start transition = %t, %v", ok, err)
+			}
+			rows, err := db.ListEndedTerminalRecords(ctx, scope)
+			if err != nil || len(rows) != 1 || rows[0].Relaunch == nil || rows[0].Window == nil ||
+				*rows[0].Window != *r.Window || rows[0].PID != 0 || rows[0].EndReason != terminal.DidNotStart {
+				t.Fatalf("failed run = %+v, %v", rows, err)
+			}
+			want := terminal.RelaunchInfo{State: terminal.RelaunchPending}
+			if started {
+				want.State, want.Reason = terminal.RelaunchStopped, "previous_process_uncertain"
+			}
+			if *rows[0].Relaunch != want {
+				t.Fatalf("relaunch = %+v, want %+v", rows[0].Relaunch, want)
+			}
+		}
+		r.Run++
+		r.SeqBase, r.SeqLimit = r.SeqLimit, r.SeqLimit+terminal.SequenceBlock
+		if err := db.ReserveTerminalRun(ctx, r); err == nil {
+			t.Fatal("automatic retry replaced an uncertain process")
+		}
+		r.Relaunch, r.Window = nil, nil
+		if err := db.ReserveTerminalRun(ctx, r); err != nil {
+			t.Fatalf("manual start: %v", err)
+		}
+	})
+	t.Run("Should keep readiness and refusal results on the matching run [IT-060, IT-062]", func(t *testing.T) {
+		t.Parallel()
+		ctx, db := t.Context(), openTestGlobalDB(t)
+		for i, result := range []terminal.RelaunchInfo{
+			{State: terminal.RelaunchStopped, Reason: "port_in_use", Process: "server", Port: 5173},
+			{State: terminal.RelaunchReady, Port: 5173},
+			{State: terminal.RelaunchUnconfirmed, Port: 5173},
+		} {
+			r := record(i + 1)
+			r.Restartable = true
+			r.Ready = &terminal.ReadyCheck{Port: result.Port}
+			if err := db.ReserveTerminalRun(ctx, r); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.EndTerminalRuns(ctx, r.InstanceID, terminal.DaemonRestarted, now); err != nil {
+				t.Fatal(err)
+			}
+			if result.State != terminal.RelaunchStopped {
+				r.Run++
+				r.SeqBase, r.SeqLimit = r.SeqLimit, r.SeqLimit+terminal.SequenceBlock
+				r.Relaunch = &terminal.RelaunchInfo{State: terminal.RelaunchStarting}
+				if err := db.ReserveTerminalRun(ctx, r); err != nil {
+					t.Fatal(err)
+				}
+				start := terminal.RunChange{PID: 42, ProcessStartedAt: now}
+				if ok, err := db.AdvanceTerminalRun(
+					ctx,
+					r.RunRef,
+					terminal.Launching,
+					terminal.Live,
+					start,
+				); err != nil ||
+					!ok {
+					t.Fatalf("activate: %v, %v", ok, err)
+				}
+			}
+			if err := db.UpdateTerminalRelaunch(ctx, r.RunRef, result); err != nil {
+				t.Fatal(err)
+			}
+			active := scope
+			active.ID, active.IncludeActive = r.ID, true
+			rows, err := db.ListEndedTerminalRecords(ctx, active)
+			if err != nil || len(rows) != 1 || rows[0].Relaunch == nil || *rows[0].Relaunch != result {
+				t.Fatalf("want %+v, got %+v, %v", result, rows, err)
+			}
+			if err := db.UpdateTerminalRelaunch(ctx, r.RunRef, result); err == nil {
+				t.Fatal("accepted a second decision")
+			}
+		}
+	})
+	t.Run("Should settle only inactive terminal items after a crash [IT-063]", func(t *testing.T) {
+		t.Parallel()
+		ctx, db := t.Context(), openTestGlobalDB(t)
+		const id = "rst-crash"
+		if err := db.OpenRestart(ctx, store.DaemonRestart{ID: id, Kind: "crash"}); err != nil {
+			t.Fatal(err)
+		}
+		for n := 1; n <= 4; n++ {
+			r := record(n)
+			if err := db.PutRestartItem(ctx, store.DaemonRestartItem{
+				RestartID: id, Kind: "terminal", ItemID: string(r.ID), WorkspaceID: r.WorkspaceID,
+				ProfileID: r.ProfileID, Outcome: store.RestartItemPending,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if n == 4 {
+				continue // Retention removed this record.
+			}
+			r.Restartable = true
+			if n == 1 {
+				r.Relaunch = &terminal.RelaunchInfo{State: terminal.RelaunchStarting}
+				r.Window = &terminal.RelaunchWindow{Attempts: 3, FirstAttempt: now, LostAt: now}
+			}
+			if err := db.ReserveTerminalRun(ctx, r); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := db.EndTerminalRuns(ctx, "", terminal.DaemonCrashed, now); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.MarkTerminalRestartable(ctx, record(2).RunRef, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.MarkRestartReady(ctx, id, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.SettleInactiveTerminalRestarts(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		for i, want := range []string{"ended:attempt_limit", "ended:disabled", "pending:", "ended:"} {
+			var got string
+			err := db.ReadDB().QueryRowContext(ctx, `SELECT outcome || ':' || reason FROM daemon_restart_items
+				WHERE restart_id = ? AND kind = 'terminal' AND item_id = ?`, id, record(i+1).ID).Scan(&got)
+			if err != nil || got != want {
+				t.Fatalf("terminal %d: got %q, want %q, error %v", i+1, got, want, err)
+			}
+		}
+		const settled = `SELECT COUNT(*) FROM daemon_restarts WHERE id = 'rst-crash' AND settled_at <> ''`
+		assertSQLInt64(ctx, t, db.ReadDB(), settled, 0)
+		if err := db.MarkTerminalRestartable(ctx, record(3).RunRef, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.SettleInactiveTerminalRestarts(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		assertSQLInt64(ctx, t, db.ReadDB(), settled, 1)
+	})
+	t.Run(
+		"Should retain the disabled switch after another run without changing unmarked commands [UT-062]",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx, db := t.Context(), openTestGlobalDB(t)
+			r := record(1)
+			if err := db.ReserveTerminalRun(ctx, r); err != nil {
+				t.Fatal(err)
+			}
+			readChoice := func(marked, on bool) {
+				t.Helper()
+				rows, err := db.ListEndedTerminalRecords(ctx, scope)
+				if err != nil || len(rows) != 1 || rows[0].RestartableSet != marked || rows[0].Restartable != on {
+					t.Fatalf("mark=%v on=%v: %+v, %v", marked, on, rows, err)
+				}
+			}
+			if _, err := db.EndTerminalRuns(ctx, r.InstanceID, terminal.DaemonRestarted, now); err != nil {
+				t.Fatal(err)
+			}
+			readChoice(false, false)
+			for _, on := range []bool{true, false} {
+				if err := db.MarkTerminalRestartable(ctx, r.RunRef, on); err != nil {
+					t.Fatal(err)
+				}
+				readChoice(true, on)
+			}
+			r.Run++
+			r.SeqBase, r.SeqLimit = r.SeqLimit, r.SeqLimit+terminal.SequenceBlock
+			if err := db.ReserveTerminalRun(ctx, r); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.EndTerminalRuns(
+				ctx,
+				r.InstanceID,
+				terminal.DaemonRestarted,
+				now.Add(time.Minute),
+			); err != nil {
+				t.Fatal(err)
+			}
+			readChoice(true, false)
+		},
+	)
+	t.Run(
+		"Should keep the launch and last output until manual restart resets three failures [UT-063]",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx, db := t.Context(), openTestGlobalDB(t)
+			r := record(1)
+			r.Restartable = true
+			if err := db.ReserveTerminalRun(ctx, r); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.EndTerminalRuns(ctx, r.InstanceID, terminal.DaemonRestarted, now); err != nil {
+				t.Fatal(err)
+			}
+			next := func() {
+				t.Helper()
+				r.Run++
+				r.SeqBase, r.SeqLimit = r.SeqLimit, r.SeqLimit+terminal.SequenceBlock
+				if err := db.ReserveTerminalRun(ctx, r); err != nil {
+					t.Fatal(err)
+				}
+				start := terminal.RunChange{PID: 42, ProcessStartedAt: r.StartedAt}
+				if ok, err := db.AdvanceTerminalRun(
+					ctx,
+					r.RunRef,
+					terminal.Launching,
+					terminal.Live,
+					start,
+				); !ok ||
+					err != nil {
+					t.Fatalf("activate: %v, %v", ok, err)
+				}
+			}
+			for attempt, delay := range []time.Duration{0, 6 * time.Second, 37 * time.Second} {
+				r.StartedAt = now.Add(delay)
+				r.Relaunch = &terminal.RelaunchInfo{State: terminal.RelaunchStarting}
+				r.Window = &terminal.RelaunchWindow{Attempts: attempt + 1, FirstAttempt: now, LostAt: now}
+				next()
+				fail := terminal.RunChange{Reason: terminal.DidNotStart, At: r.StartedAt.Add(time.Second)}
+				if ok, err := db.AdvanceTerminalRun(
+					ctx,
+					r.RunRef,
+					terminal.Live,
+					terminal.EndedState,
+					fail,
+				); !ok ||
+					err != nil {
+					t.Fatalf("fail: %v, %v", ok, err)
+				}
+				tail := terminal.OutputTail{Bytes: []byte(fmt.Sprintf("failure %d", attempt+1)), Seq: r.SeqBase + 9}
+				if err := db.SaveTerminalOutputTail(ctx, r.RunRef, tail); err != nil {
+					t.Fatal(err)
+				}
+				got, err := db.ReadTerminalOutput(ctx, r.RunRef)
+				if err != nil || !bytes.Equal(got.Bytes, tail.Bytes) {
+					t.Fatalf("tail: %v, %v", got, err)
+				}
+				raw, err := db.GetTerminalLaunch(ctx, r.RunRef)
+				if err != nil || raw != r.LaunchJSON {
+					t.Fatalf("launch changed: %v", err)
+				}
+				rows, err := db.ListEndedTerminalRecords(ctx, scope)
+				if err != nil || len(rows) != 1 || rows[0].Window == nil || *rows[0].Window != *r.Window ||
+					rows[0].Relaunch == nil {
+					t.Fatalf("attempt %d: %+v, %v", attempt+1, rows, err)
+				}
+				want := terminal.RelaunchInfo{State: terminal.RelaunchPending}
+				if attempt == 2 {
+					want.State, want.Reason = terminal.RelaunchStopped, "attempt_limit"
+				}
+				if *rows[0].Relaunch != want {
+					t.Fatalf("relaunch: %+v", rows[0].Relaunch)
+				}
+			}
+			r.Window, r.Relaunch = nil, nil
+			next()
+			active := scope
+			active.IncludeActive, active.ID = true, r.ID
+			rows, err := db.ListEndedTerminalRecords(ctx, active)
+			if err != nil || len(rows) != 1 || rows[0].Window.Attempts != 0 || !rows[0].Window.FirstAttempt.IsZero() ||
+				!rows[0].Window.LostAt.IsZero() {
+				t.Fatalf("manual start: %+v, %v", rows, err)
+			}
+		},
+	)
+	t.Run("Should reserve one successor and fence stale writes and failures [UT-013]", func(t *testing.T) {
+		t.Parallel()
+		ctx, db := t.Context(), openTestGlobalDB(t)
+		first := record(1)
+		if err := db.ReserveTerminalRun(ctx, first); err != nil {
+			t.Fatal(err)
+		}
+		refs, err := db.EndTerminalRuns(ctx, first.InstanceID, terminal.DaemonRestarted, now)
+		if err != nil || len(refs) != 1 {
+			t.Fatalf("end=%v, %v", refs, err)
+		}
+		tail := terminal.OutputTail{Bytes: []byte("first"), Seq: 5}
+		if err := db.SaveTerminalOutputTail(ctx, first.RunRef, tail); err != nil {
+			t.Fatal(err)
+		}
+		next := first
+		next.Run = 2
+		next.SeqBase = first.SeqLimit
+		next.SeqLimit += terminal.SequenceBlock
+		results := make(chan error, 2)
+		for range 2 {
+			go func() { results <- db.ReserveTerminalRun(ctx, next) }()
+		}
+		a, b := <-results, <-results
+		if (a == nil) == (b == nil) {
+			t.Fatalf("concurrent reservations: %v, %v", a, b)
+		}
+		if db.DeleteTerminalRecord(ctx, first.RunRef) == nil ||
+			db.SaveTerminalOutputTail(ctx, first.RunRef, terminal.OutputTail{}) == nil {
+			t.Fatal("stale write succeeded")
+		}
+		if ok, err := db.AdvanceTerminalRun(
+			ctx,
+			first.RunRef,
+			terminal.Live,
+			"",
+			terminal.RunChange{},
+		); err != nil ||
+			ok {
+			t.Fatalf("late close = %t, %v", ok, err)
+		}
+		previous, err := db.ReadTerminalOutput(ctx, first.RunRef)
+		if err != nil || string(previous.Bytes) != "first" || previous.Seq != 5 {
+			t.Fatalf("previous tail = %+v, %v", previous, err)
+		}
+		if ok, err := db.AdvanceTerminalRun(
+			ctx,
+			next.RunRef,
+			terminal.Launching,
+			terminal.EndedState,
+			terminal.RunChange{Reason: terminal.DidNotStart, At: now},
+		); !ok ||
+			err != nil {
+			t.Fatalf("failure = %t, %v", ok, err)
+		}
+		rows, err := db.ListEndedTerminalRecords(ctx, scope)
+		if err != nil || len(rows) != 1 || rows[0].Run != 2 || rows[0].EndReason != terminal.DidNotStart {
+			t.Fatalf("records = %#v, %v", rows, err)
+		}
+		if rows[0].LaunchJSON != "" {
+			t.Fatal("catalog loaded launch material")
+		}
+	})
+	t.Run("Should persist the next sequence block and the last output cursor together [UT-015]", func(t *testing.T) {
+		t.Parallel()
+		ctx, db := t.Context(), openTestGlobalDB(t)
+		first := record(1)
+		first.Cwd = "/work"
+		if err := db.ReserveTerminalRun(ctx, first); err != nil {
+			t.Fatal(err)
+		}
+		start := terminal.RunChange{PID: 123, ProcessStartedAt: first.StartedAt}
+		if ok, err := db.AdvanceTerminalRun(
+			ctx,
+			first.RunRef,
+			terminal.Launching,
+			terminal.Live,
+			start,
+		); err != nil ||
+			!ok {
+			t.Fatalf("activate = %t, %v", ok, err)
+		}
+		grow := terminal.RunChange{SeqLimit: 2 * terminal.SequenceBlock}
+		for _, want := range []bool{true, false} {
+			ok, err := db.AdvanceTerminalRun(ctx, first.RunRef, terminal.Live, terminal.Live, grow)
+			if err != nil || ok != want {
+				t.Fatalf("grow = %t, %v, want %t", ok, err, want)
+			}
+		}
+		if _, err := db.EndTerminalRuns(ctx, first.InstanceID, terminal.DaemonRestarted, now); err != nil {
+			t.Fatal(err)
+		}
+		tail := terminal.OutputTail{
+			Bytes:   []byte("last"),
+			Seq:     terminal.SequenceBlock + 4,
+			Clipped: true,
+			Cwd:     "/work/src",
+		}
+		if err := db.SaveTerminalOutputTail(ctx, first.RunRef, tail); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := db.ListEndedTerminalRecords(ctx, scope)
+		if err != nil || len(rows) != 1 || rows[0].SeqLimit != grow.SeqLimit || rows[0].Cwd != tail.Cwd ||
+			rows[0].OutputState != "saved" || rows[0].OutputRun != first.Run {
+			t.Fatalf("ended run = %+v, %v", rows, err)
+		}
+		got, err := db.ReadTerminalOutput(ctx, first.RunRef)
+		if err != nil || got.Seq != tail.Seq || !got.Clipped || string(got.Bytes) != "last" {
+			t.Fatalf("saved output = %+v, %v", got, err)
+		}
+	})
+	t.Run("Should retire the oldest and expired records within each workspace [UT-014]", func(t *testing.T) {
+		t.Parallel()
+		ctx, db := t.Context(), openTestGlobalDB(t)
+		for n := range 202 {
+			r := record(n)
+			if n == 201 {
+				r.WorkspaceID = "other"
+			}
+			if err := db.ReserveTerminalRun(ctx, r); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := db.EndTerminalRuns(ctx, "", terminal.DaemonCrashed, now); err != nil {
+			t.Fatal(err)
+		}
+		retired, err := db.PruneTerminalRecords(ctx, now.Add(-7*24*time.Hour))
+		if err != nil || len(retired) != 1 || retired[0].ID != record(0).ID {
+			t.Fatalf("retired = %v, %v", retired, err)
+		}
+		rows, err := db.ListEndedTerminalRecords(ctx, scope)
+		if err != nil || len(rows) != 200 || rows[0].OutputState != "not_saved" {
+			t.Fatalf("ended = %d, %v", len(rows), err)
+		}
+		retired, err = db.PruneTerminalRecords(ctx, now.Add(time.Second))
+		if err != nil || len(retired) != 201 {
+			t.Fatalf("expired = %d, %v", len(retired), err)
+		}
 	})
 }

@@ -488,6 +488,23 @@ func TestRestartProgressLines(t *testing.T) {
 }
 
 func TestUpdateErrorLanguage(t *testing.T) {
+	t.Run("Should translate schedule failures and preserve machine codes", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		for code, want := range map[string]string{
+			"preflight_failed": "verificação de inicialização",
+			"restart_failed":   "reiniciar o daemon",
+			"update_failed":    "atualização falhou",
+			"unknown":          "operação agendada não foi concluída",
+		} {
+			if got := scheduleFailureText(OutputHuman, code); !strings.Contains(got, want) {
+				t.Fatalf("human failure for %q = %q", code, got)
+			}
+			if got := scheduleFailureText(OutputToon, code); got != code {
+				t.Fatalf("machine failure for %q = %q", code, got)
+			}
+		}
+	})
+
 	t.Run("Should explain incompatible update flags before contacting the daemon", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		deps := newTestDeps(t, &stubClient{})
@@ -523,7 +540,7 @@ func TestUpdateErrorLanguage(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		err := updateRecoveryError("pending", "Runtime update recovery failed.", true)
 		if got, ok := renderHumanExecutionError(err); !ok || !strings.Contains(got, "pending Execute") ||
-			!strings.Contains(got, "compozy daemon stop && compozy daemon start") {
+			!strings.Contains(got, "compozy daemon restart") {
 			t.Fatalf("restart hint = %q", got)
 		}
 	})
@@ -1267,7 +1284,7 @@ func TestRecoveredUpdateOutcome(t *testing.T) {
 		wantErr     bool
 	}{
 		{name: "Should report the successful recovering executor", phase: compozyupdate.PhaseFinalized, restarted: true, wantStatus: compozyupdate.StatusUpdated, wantMessage: "no manual daemon restart"},
-		{name: "Should report recovery failure and manual restart", phase: compozyupdate.PhaseFailed, wantStatus: compozyupdate.StatusFailed, wantMessage: "compozy daemon stop && compozy daemon start", wantErr: true},
+		{name: "Should report recovery failure and manual restart", phase: compozyupdate.PhaseFailed, wantStatus: compozyupdate.StatusFailed, wantMessage: "compozy daemon restart", wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -1561,9 +1578,65 @@ func TestFencedUpdateCommand(t *testing.T) {
 				t.Fatal(err)
 			}
 			if record.Status != compozyupdate.StatusFailed ||
-				!strings.Contains(record.Runtime.Message, "compozy daemon stop && compozy daemon start") {
+				!strings.Contains(record.Runtime.Message, "compozy daemon restart") {
 				t.Fatalf("recovered output = %#v", record)
 			}
 		})
 	}
+}
+
+func scheduledAppDeps(t *testing.T, server *httptest.Server) commandDeps {
+	t.Helper()
+	deps := newTestDeps(t, testDaemonHTTPClient(t, server))
+	deps.newUpdateManager = func(compozyconfig.HomePaths) (updateManager, error) {
+		return stubUpdateManager{
+			checkAllFn: func(context.Context, compozyupdate.CheckOptions) (compozyupdate.MultiState, *compozyupdate.Release, error) {
+				return compozyupdate.MultiState{
+					App: &compozyupdate.AppTrackState{Status: compozyupdate.StatusAvailable},
+				}, nil, nil
+			},
+		}, nil
+	}
+	return deps
+}
+
+func TestWhenIdleCommandContract(t *testing.T) {
+	t.Parallel()
+	t.Run("Should reject conflicting idle options before any request (UT-045)", func(t *testing.T) {
+		t.Parallel()
+		deps := newTestDeps(t, &stubClient{})
+		deps.newUpdateManager = func(compozyconfig.HomePaths) (updateManager, error) {
+			t.Fatal("unexpected update request")
+			return nil, nil
+		}
+		for _, flag := range []string{"--if-idle", "--drain", "--check", "--cancel"} {
+			_, _, err := executeRootCommand(t, deps, "update", "--when-idle", flag)
+			if err == nil || !strings.Contains(err.Error(), "--when-idle") {
+				t.Fatalf("conflict with %s = %v", flag, err)
+			}
+		}
+	})
+	t.Run("Should refuse an old daemon without a mutation (UT-048)", func(t *testing.T) {
+		t.Parallel()
+		var reads, writes atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodGet && r.URL.Path == contract.ScheduledRestartsPath {
+				reads.Add(1)
+			} else {
+				writes.Add(1)
+			}
+			http.NotFound(w, r)
+		}))
+		t.Cleanup(server.Close)
+		deps := scheduledAppDeps(t, server)
+		for _, args := range [][]string{{"daemon", "restart", "--when-idle"}, {"update", "--when-idle"}} {
+			_, _, err := executeRootCommand(t, deps, args...)
+			if err == nil || !strings.Contains(err.Error(), "when_idle_unsupported") {
+				t.Fatalf("old daemon = %v", err)
+			}
+		}
+		if reads.Load() != 2 || writes.Load() != 0 {
+			t.Fatalf("reads = %d, mutations = %d", reads.Load(), writes.Load())
+		}
+	})
 }

@@ -9,6 +9,8 @@ import (
 	"github.com/compozy/compozy/internal/redact"
 )
 
+var ErrTerminalRunChanged = errors.New("terminal run changed")
+
 const remoteInterval = 5 * time.Second
 
 // RemoteReader uses the approved link for the initial read and the current link for later reads.
@@ -30,6 +32,7 @@ type SessionState struct {
 }
 
 type TerminalCondition struct {
+	Run         int    `json:"run,omitzero"`
 	WorkspaceID string `json:"workspace_id,omitempty"`
 	ProfileID   string `json:"profile_id,omitempty"`
 	ID          string `json:"id"`
@@ -67,7 +70,7 @@ func WithRemoteReader(reader RemoteReader) Option {
 }
 
 func (spec Spec) condition() TerminalCondition {
-	target := TerminalCondition{ID: spec.TerminalID, Pattern: spec.Pattern}
+	target := TerminalCondition{Run: int(spec.Run), ID: spec.TerminalID, Pattern: spec.Pattern}
 	if len(spec.TargetScopes) == 1 {
 		target.WorkspaceID = spec.TargetScopes[0].WorkspaceID
 		target.ProfileID = spec.TargetScopes[0].ProfileID
@@ -95,6 +98,9 @@ func (s *Service) prepareRemote(ctx context.Context, spec *Spec) (Watch, error) 
 			return nil, err
 		}
 		state := first.terminals[spec.condition()]
+		if state.Reason == "terminal_run_changed" {
+			return nil, ErrTerminalRunChanged
+		}
 		if state.Reason == ReasonTerminalFailed {
 			return nil, ErrNotFound
 		}
@@ -136,6 +142,8 @@ func (r remoteSnapshot) evaluate(spec Spec) (Outcome, bool) {
 	if spec.Kind == KindTerminal {
 		state := r.terminals[spec.condition()]
 		switch state.Reason {
+		case "terminal_run_changed":
+			return Outcome{Reason: ReasonDaemonRestarted}, true
 		case ReasonExit, ReasonTerminalFailed, ReasonStalled:
 		case ReasonMatch:
 			if spec.Until != UntilMatch {

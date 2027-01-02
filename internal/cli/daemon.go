@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"os"
 	"runtime"
 	"strings"
@@ -50,6 +51,9 @@ func newDaemonCommand(deps commandDeps) *cobra.Command {
 			if err := validateComputerFlag(cmd); err != nil {
 				return err
 			}
+			if cmd.Name() == "restarts" {
+				return nil
+			}
 			return rejectMachineProfileFlag(cmd)
 		},
 	}
@@ -64,7 +68,7 @@ func newDaemonCommand(deps commandDeps) *cobra.Command {
 	cmd.AddCommand(newDaemonUpdateCoordinatorCommand(deps))
 	cmd.AddCommand(newDaemonAppTransitionCommand(deps))
 	cmd.AddCommand(newDaemonAppDiagnosticBundleCommand(deps))
-	cmd.AddCommand(newDaemonStopCommand(deps), newDaemonRestartCommand(deps))
+	cmd.AddCommand(newDaemonStopCommand(deps), newDaemonRestartCommand(deps), newDaemonRestartsCommand(deps))
 	return cmd
 }
 
@@ -244,7 +248,7 @@ func newDaemonStopCommand(deps commandDeps) *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			deps.progress = commandProgress(cmd)
-			status, startsAtLogin, err := stopLocalDaemon(cmd.Context(), deps)
+			status, startsAtLogin, err := stopLocalDaemon(cmd.Context(), deps, cmd.Parent().Name() == "service")
 			if err != nil {
 				return err
 			}
@@ -259,9 +263,16 @@ func newDaemonStopCommand(deps commandDeps) *cobra.Command {
 }
 
 func newDaemonRestartCommand(deps commandDeps) *cobra.Command {
-	return &cobra.Command{
-		Use: "restart", Short: "Restart the local CompozyOS daemon", Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
+	var opts restartOptions
+	cmd := &cobra.Command{
+		Use:     "restart [schedule-id]",
+		Example: "# Output example\ncompozy daemon restart --dry-run\ncompozy daemon restart --status ID",
+		Short:   "Restart the local CompozyOS daemon",
+		Args:    cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if opts.selected() || len(args) > 0 {
+				return opts.run(cmd, deps, args)
+			}
 			runtime, err := loadRuntimeContext(deps)
 			if err != nil {
 				return err
@@ -277,10 +288,16 @@ func newDaemonRestartCommand(deps commandDeps) *cobra.Command {
 			return writeCommandOutput(cmd, daemonStatusBundle(status, deps.now))
 		},
 	}
+	opts.flags(cmd)
+	return cmd
 }
 
 // stopLocalDaemon also reports a user service that starts the daemon again at the next login.
-func stopLocalDaemon(ctx context.Context, deps commandDeps) (DaemonStatus, bool, error) {
+func stopLocalDaemon(
+	ctx context.Context,
+	deps commandDeps,
+	serviceOnly bool,
+) (_ DaemonStatus, _ bool, returnErr error) {
 	runtime, err := loadRepairRuntimeContext(deps)
 	if err != nil {
 		return DaemonStatus{}, false, err
@@ -292,7 +309,16 @@ func stopLocalDaemon(ctx context.Context, deps commandDeps) (DaemonStatus, bool,
 	if !running {
 		return DaemonStatus{}, false, cliErrorf("cli: daemon is not running; start it with `compozy daemon start`")
 	}
-	startsAtLogin, err := requestDaemonStop(ctx, deps, runtime.HomePaths, info.PID)
+	manager, startsAtLogin := daemonUserService(ctx, deps, runtime.HomePaths, info.PID)
+	if serviceOnly && manager == nil {
+		return DaemonStatus{}, false, serviceOperationError(service.ErrDaemonConflict)
+	}
+	release, err := compozydaemon.HoldStopIntent(ctx, runtime.HomePaths.DaemonInfo, info)
+	if err != nil {
+		return DaemonStatus{}, false, wrapCLIError("cli: record daemon stop", err)
+	}
+	defer func() { returnErr = errors.Join(returnErr, release()) }()
+	err = signalDaemonStop(ctx, deps, manager, info.PID)
 	if err != nil {
 		return DaemonStatus{}, false, err
 	}
@@ -301,5 +327,9 @@ func stopLocalDaemon(ctx context.Context, deps commandDeps) (DaemonStatus, bool,
 		humanDuration(daemonStopWaitTimeout(deps.stopTimeout, &runtime.Config).String()),
 	)
 	status, err := waitForDaemonStop(ctx, deps, runtime, info)
+	if err == nil && runtime.HomePaths.DaemonInfo != "" {
+		// Forced termination can prevent the daemon from recording the stop itself.
+		err = compozydaemon.WriteInfo(compozydaemon.StopReceiptPath(runtime.HomePaths.DaemonInfo, info), info)
+	}
 	return status, startsAtLogin, err
 }

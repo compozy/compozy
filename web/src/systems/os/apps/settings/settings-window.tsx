@@ -25,10 +25,12 @@ import {
   findSettingsSection,
   mcpAuthNoticeIdFromSearch,
   mcpAuthNoticeTargetFromSearch,
+  restartReportTargetFromSearch,
   SettingsPageState,
   settingsSectionSlugFromPathname,
   type MCPAuthNoticeTarget,
   type ProviderProxyTarget,
+  type RestartReportTarget,
 } from "@/systems/settings";
 import { useDaemonConnectionStatus } from "@/systems/status";
 
@@ -36,6 +38,8 @@ export interface SettingsSectionPageProps {
   focusCommandId?: string;
   /** The MCP server whose ended sign-in a notice opened Settings › MCP servers on. */
   mcpAuthTarget?: MCPAuthNoticeTarget;
+  /** The restart that a notice opened Settings › General on. */
+  restartTarget?: RestartReportTarget;
   /** Initial owning computer/profile when Manage labels opens Settings › Labels. */
   labelOwner?: { computerId?: string; profile?: string };
   /** The part of the Provider proxy group that a link opened Settings › Providers on. */
@@ -183,6 +187,8 @@ function focusCommandFromSearch(search: Record<string, unknown>): string | undef
 function resolveOutletSectionProps(shownSlug: MappedSectionSlug, search: Record<string, unknown>) {
   const focusCommandId = shownSlug === "shortcuts" ? focusCommandFromSearch(search) : undefined;
   const mcpAuthTarget = shownSlug === "mcp" ? mcpAuthNoticeTargetFromSearch(search) : undefined;
+  // The page keeps its unsaved changes, so a restart notice never remounts it.
+  const restartTarget = shownSlug === "general" ? restartReportTargetFromSearch(search) : undefined;
   const labelOwner =
     shownSlug === "labels"
       ? {
@@ -197,7 +203,7 @@ function resolveOutletSectionProps(shownSlug: MappedSectionSlug, search: Record<
     : shownSlug === "labels" && (labelOwner?.computerId || labelOwner?.profile)
       ? JSON.stringify([labelOwner.computerId ?? null, labelOwner.profile ?? null])
       : undefined;
-  return { focusCommandId, mcpAuthTarget, labelOwner, mcpAuthActivation };
+  return { focusCommandId, mcpAuthTarget, restartTarget, labelOwner, mcpAuthActivation };
 }
 
 function SettingsSectionOutlet({
@@ -212,7 +218,7 @@ function SettingsSectionOutlet({
   const locale = useLocale();
   const shownSlug = useDeferredValue(activeSlug);
   const SectionPage = SECTION_PAGES[shownSlug];
-  const { focusCommandId, mcpAuthTarget, labelOwner, mcpAuthActivation } =
+  const { focusCommandId, mcpAuthTarget, restartTarget, labelOwner, mcpAuthActivation } =
     resolveOutletSectionProps(shownSlug, route.search);
   const proxy = useProviderProxyTarget(windowId, activeSlug === "providers" ? route : undefined);
 
@@ -239,6 +245,7 @@ function SettingsSectionOutlet({
               key={mcpAuthActivation}
               focusCommandId={focusCommandId}
               mcpAuthTarget={mcpAuthTarget}
+              restartTarget={restartTarget}
               labelOwner={labelOwner}
               onProxyTargetShown={proxy.shown}
               proxyTarget={shownSlug === "providers" ? proxy.target : undefined}

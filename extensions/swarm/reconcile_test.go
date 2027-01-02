@@ -622,6 +622,29 @@ func assertReconcileState(t *testing.T, db *swarmStore, id, want string) {
 
 func TestReconcileStall(t *testing.T) {
 	t.Parallel()
+	t.Run("Should warn the lead once when the daemon refuses a member restart", func(t *testing.T) {
+		t.Parallel()
+		p, c, id, host := reconciliationFixture(t)
+		addLiveReconcileMember(t, c, id)
+		lead := snapshot(id, "sess-lead", roleLead, roleLead, activityIdle)
+		member := snapshot(id, "sess-api", roleMember, "api", activityFailed)
+		member.State, member.StoppedBy, member.StopSeq = activityStopped, callerDaemon, 1
+		member.Restart = &contracts.RestartStatus{State: "interrupted", Reason: "binding_changed"}
+		member.LastProviderError = member.Restart.Reason
+		setReconcileCatalog(t, host, lead, member)
+		now := time.Now()
+		requireReconciliation(t, p, c, now)
+		requireReconciliation(t, p, c, now.Add(time.Minute))
+		if len(host.prompts) != 1 || !strings.Contains(host.prompts[0].Message, "binding_changed") {
+			t.Fatalf("restart notices = %+v", host.prompts)
+		}
+		member.Activity, member.StoppedBy, member.StopSeq, member.LastProviderError = activityStopped, callerHuman, 2, ""
+		setReconcileCatalog(t, host, lead, member)
+		requireReconciliation(t, p, c, now.Add(2*time.Minute))
+		if number(t, c.db, "SELECT COUNT(*) FROM members WHERE name='api' AND activity='standing_by'") != 0 {
+			t.Fatal("operator stop counted as standing by")
+		}
+	})
 	t.Run("Should notify once and flag a second quiet interval across restarts", testReconcileStall)
 	t.Run("Should not repeat the reminder until a member makes progress", testStallNoticeProgress)
 	t.Run("Should report a silent member once for each instruction", testSilentMember)
@@ -815,6 +838,8 @@ func testReconcileStall(t *testing.T) {
 	p, c, id, host := reconciliationFixture(t)
 	lead := snapshot(id, "sess-lead", roleLead, roleLead, "idle")
 	member := snapshot(id, "sess-api", roleMember, "api", "idle")
+	lead.State, lead.StoppedBy, lead.StopSeq = activityStopped, callerDaemon, 1
+	member.State, member.StoppedBy, member.StopSeq = activityStopped, callerDaemon, 1
 	addLiveReconcileMember(t, c, id)
 	setReconcileCatalog(t, host, lead, member)
 	badges := capturePanelBadges(host)
@@ -834,7 +859,7 @@ func testReconcileStall(t *testing.T) {
 	if badge := badges[lead.ID]; badge.Count != 1 || badge.Tone != "attention" {
 		t.Fatalf("stall badge = %+v", badge)
 	}
-	member.Activity = "working"
+	member.State, member.Activity = "active", "working"
 	setReconcileCatalog(t, host, lead, member)
 	requireReconciliation(t, restarted, c, now.Add(12*time.Minute))
 	r, err = readStatus(t.Context(), c.db, id)
@@ -1581,6 +1606,12 @@ func testSilentMember(t *testing.T) {
 		return sent
 	}
 	instruct("first")
+	member := snapshot(id, "sess-api", roleMember, "api", activityIdle)
+	member.State, member.StoppedBy, member.StopSeq = activityStopped, callerDaemon, 1
+	member.Turn = &contracts.ExtensionSessionTurn{ID: "first", State: "completed"}
+	if err := saveMemberSnapshot(t.Context(), c.db, id, "api", member); err != nil {
+		t.Fatal(err)
+	}
 	if got := reported(now.Add(time.Minute)); got != 0 {
 		t.Fatal("the member had no time to post its report")
 	}

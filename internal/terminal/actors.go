@@ -1,6 +1,22 @@
 package terminal
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+)
+
+func markTerminalRun(spec *ProcSpec, id ID, run int) {
+	const key = "COMPOZY_TERMINAL_RUN"
+	if spec.Env == nil {
+		spec.Env = make(map[string]string)
+	}
+	for name := range spec.Env {
+		if strings.EqualFold(name, key) {
+			delete(spec.Env, name)
+		}
+	}
+	spec.Env[key] = string(id) + ":" + strconv.Itoa(max(1, run))
+}
 
 // processEnvironment copies caller overrides and enforces the originating agent identity fields.
 func processEnvironment(actor Actor, overrides map[string]string) map[string]string {

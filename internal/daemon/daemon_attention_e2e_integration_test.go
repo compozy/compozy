@@ -8,7 +8,9 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -18,8 +20,10 @@ import (
 	"github.com/compozy/compozy/internal/agentidentity"
 	compozycontract "github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -251,13 +255,28 @@ func TestDaemonE2EAttentionTruthJourneys(t *testing.T) {
 		stopCancel()
 		awaitAttentionPromptTermination(t, ctx, prompt)
 
+		// The diagnostics path is part of the provider command that identifies the accepted route.
+		registration, ok := harness.MockAgentRegistration("attention-agent")
+		if !ok {
+			t.Fatal("MockAgentRegistration(attention-agent) = missing")
+		}
 		restartOptions := options
+		restartOptions.MockAgents[0].DiagnosticsPath = registration.DiagnosticsPath
 		restartOptions.BinaryPath = harness.BinaryPath
 		restartOptions.HomePaths = harness.HomePaths
 		restartOptions.Workspace = e2etest.WorkspaceSeedOptions{Root: harness.WorkspaceRoot}
 		restarted := e2etest.StartRuntimeHarness(t, &restartOptions)
 		// The lost turn's settled permission must refuse late answers and clear attention.
 		waitForAttentionInteractionAbsent(t, ctx, restarted, target.ID, interaction.InteractionID)
+		testutil.Eventually(t, "the interrupted permission turn to resume", 10*time.Second, func() bool {
+			history, err := restarted.SessionEvents(ctx, target.ID)
+			if err != nil {
+				t.Fatalf("read permission turn events: %v", err)
+			}
+			return slices.ContainsFunc(history.Events, func(event compozycontract.SessionEventPayload) bool {
+				return event.Type == events.SessionRestartResumed && event.TurnID == interaction.TurnID
+			})
+		})
 		waitForAttentionStatusOutsideNeedsYou(t, ctx, restarted, target.ID)
 		assertAttentionListEmpty(t, ctx, restarted)
 		settled := readAttentionCanceledInteraction(t, ctx, restarted, target.ID, interaction.InteractionID)
@@ -287,6 +306,72 @@ func TestDaemonE2EAttentionTruthJourneys(t *testing.T) {
 		}
 		waitForAttentionInteractionAbsent(t, ctx, restarted, target.ID, interaction.InteractionID)
 		assertAttentionListEmpty(t, ctx, restarted)
+	})
+
+	t.Run("Should request permission again after restart before the action runs (IT-031)", func(t *testing.T) {
+		t.Parallel()
+		options := attentionTruthRuntimeOptions(t)
+		fixture, err := acpmock.LoadFixture(options.MockAgents[0].FixturePath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		turns := fixture.Agents[0].Turns
+		index := slices.IndexFunc(turns, func(turn acpmock.TurnFixture) bool { return turn.Name == "permission" })
+		if index < 0 {
+			t.Fatal("missing permission turn")
+		}
+		retry := turns[index]
+		retry.Name = "permission-after-restart"
+		retry.Match = acpmock.TurnMatch{
+			TurnSource:          "synthetic",
+			RawUserTextContains: "Request it again if you still need it.",
+		}
+		fixture.Agents[0].Turns = append([]acpmock.TurnFixture{retry}, turns...)
+		data, err := json.Marshal(fixture)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(t.TempDir(), "request-again.json")
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		options.MockAgents[0].FixturePath = path
+		harness := e2etest.StartRuntimeHarness(t, &options)
+		ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+		defer cancel()
+		target := createFixtureBackedSession(t, ctx, harness, "attention-agent", "request-again")
+		prompt := startAttentionPermissionPrompt(ctx, harness, target.ID)
+		old := waitForAttentionInteraction(t, ctx, harness, target.ID, store.PendingInteractionKindPermission)
+		registration, ok := harness.MockAgentRegistration("attention-agent")
+		if !ok {
+			t.Fatal("missing agent registration")
+		}
+		if err := harness.Stop(ctx); err != nil {
+			t.Fatal(err)
+		}
+		awaitAttentionPromptTermination(t, ctx, prompt)
+		options.MockAgents[0].DiagnosticsPath = registration.DiagnosticsPath
+		options.BinaryPath = harness.BinaryPath
+		options.HomePaths = harness.HomePaths
+		options.Workspace = e2etest.WorkspaceSeedOptions{Root: harness.WorkspaceRoot}
+		restarted := e2etest.StartRuntimeHarness(t, &options)
+		settled := readAttentionCanceledInteraction(t, ctx, restarted, target.ID, old.InteractionID)
+		if settled.Resolution != store.RestartPermissionCanceled {
+			t.Fatalf("old permission = %+v", settled)
+		}
+		fresh := waitForAttentionInteraction(t, ctx, restarted, target.ID, store.PendingInteractionKindPermission)
+		if fresh.InteractionID == old.InteractionID || fresh.TurnID == old.TurnID ||
+			fresh.Status != store.PendingInteractionStatusPending {
+			t.Fatalf("permission before and after restart = %+v, %+v", old, fresh)
+		}
+		waitForAttentionStatus(t, ctx, restarted, target.ID, session.BadgeWaitingForAuth)
+		if err := restarted.ApproveSessionPermission(ctx, target.ID, compozycontract.ApproveSessionRequest{
+			RequestID: fresh.ProviderRequestID, Decision: "allow-once",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		waitForAttentionInteractionAbsent(t, ctx, restarted, target.ID, fresh.InteractionID)
+		readAttentionCanceledInteraction(t, ctx, restarted, target.ID, old.InteractionID)
 	})
 
 	t.Run("Should keep done across status reads until presence marks the session seen", func(t *testing.T) {
@@ -1313,11 +1398,7 @@ func readAttentionCanceledInteraction(
 	if row.Status != store.PendingInteractionStatusCanceled || row.ResolvedAt == nil {
 		t.Fatalf("canceled permission attribution = %#v", row)
 	}
-	// Provider cancellation during stop may win before disconnect or daemon finalization.
-	providerCanceled := row.ResolvedBy == "provider" && row.Resolution == "canceled"
-	systemCanceled := row.ResolvedBy == "system" &&
-		slices.Contains([]string{"canceled", "session-stopped", "failed-by-restart"}, row.Resolution)
-	if !providerCanceled && !systemCanceled {
+	if row.ResolvedBy != "system" || row.Resolution != store.RestartPermissionCanceled {
 		t.Fatalf("canceled permission attribution = %#v", row)
 	}
 	return row

@@ -156,6 +156,9 @@ func resumeBootSessionsAndEnableWakes(
 	blocked *session.CheckpointResumeFilter,
 	childWakeRecovery chan<- func(context.Context),
 ) error {
+	if state.spawnReaper != nil {
+		defer state.spawnReaper.recoveringParents.Store(false)
+	}
 	watermarks := state.sessionWatermarks
 	state.sessionWatermarks = nil
 	if blocked == nil {
@@ -202,7 +205,7 @@ func resumeBootInterruptedSessions(
 
 // Recovery can submit provider prompts, so tools and transports must already be listening.
 func recoverBootDelegatedSessions(ctx context.Context, state *bootState) error {
-	if state.subagents != nil {
+	if !state.restartPaused && state.subagents != nil {
 		if err := state.subagents.Recover(ctx); err != nil {
 			return fmt.Errorf("daemon: recover subagents: %w", err)
 		}
@@ -219,17 +222,20 @@ type daemonShutdownBeginner interface {
 // operator drain, which only closes new-work admission and can be reopened.
 func (d *Daemon) beginSessionShutdown(sessions SessionManager) {
 	if beginner, ok := sessions.(daemonShutdownBeginner); ok {
-		beginner.BeginDaemonShutdown(d.restartInProgress())
+		d.mu.Lock()
+		resumable := !d.operatorStop
+		d.mu.Unlock()
+		beginner.BeginDaemonShutdown(resumable)
 	}
 }
 
 func (d *Daemon) prepareShutdownSessions(ctx context.Context, sessions SessionManager) error {
 	d.mu.Lock()
-	restart, grace := d.restartRequested, d.config.Daemon.ShutdownGrace
+	restart, resumable, grace := d.restartRequested, !d.operatorStop, d.config.Daemon.ShutdownGrace
 	d.mu.Unlock()
 	// The drain leaves a reserve of the teardown for the checkpoint capture below: an interrupted
 	// turn is only resumed by the next boot when its checkpoint was captured.
-	if wait := restartDrainBudget(ctx, grace); restart && wait > 0 {
+	if wait := restartDrainBudget(ctx, grace); restart && resumable && wait > 0 {
 		if busy := waitSessionDrain(ctx, sessions, wait); busy > 0 {
 			d.runtimeLogger().Info("daemon: restart drain ended with turns still running",
 				"running_turns", busy,
@@ -238,7 +244,9 @@ func (d *Daemon) prepareShutdownSessions(ctx context.Context, sessions SessionMa
 		}
 	}
 	if recoverer, ok := sessions.(restartSessionManager); ok {
-		return recoverer.PrepareDaemonShutdown(ctx, restart)
+		captureCtx, cancel := context.WithTimeout(ctx, restartCheckpointBudget)
+		defer cancel()
+		return recoverer.PrepareDaemonShutdown(captureCtx, resumable)
 	}
 	return nil
 }
@@ -277,6 +285,12 @@ func waitSessionDrain(ctx context.Context, sessions SessionManager, wait time.Du
 func sessionWaitsOnOperator(info *session.Info) bool {
 	return info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0 ||
 		session.HasBlockingInteraction(info.PendingInteractions)
+}
+
+func (d *Daemon) interruptingSessions() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return !d.operatorStop && (d.restartRequested || d.shutdown != nil)
 }
 
 // restartInProgress reports that the daemon is shutting down to relaunch itself, so session stops are

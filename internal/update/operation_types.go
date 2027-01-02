@@ -112,6 +112,7 @@ type AppOperationState struct {
 
 // Operation is the sole durable mutation journal for one CompozyOS home.
 type Operation struct {
+	CorrelationID string                 `json:"correlation_id,omitempty"`
 	SchemaVersion int                    `json:"schema_version"`
 	ID            string                 `json:"operation_id"`
 	RequestedBy   Actor                  `json:"requested_by"`
@@ -132,12 +133,13 @@ type Operation struct {
 
 // OperationRequest contains release identities already verified at acquisition.
 type OperationRequest struct {
-	RequestedBy Actor
-	Targets     []Target
-	Runtime     *RuntimeOperationState
-	App         *AppOperationState
-	Holder      Holder
-	Deadline    time.Time
+	CorrelationID string
+	RequestedBy   Actor
+	Targets       []Target
+	Runtime       *RuntimeOperationState
+	App           *AppOperationState
+	Holder        Holder
+	Deadline      time.Time
 }
 
 func (t Target) valid() bool { return t == TargetRuntime || t == TargetApp }
@@ -254,3 +256,6 @@ func validateTargets(targets []Target) error {
 	}
 	return nil
 }
+
+// Finished includes archived failures and cancellations, but excludes a staged app.
+func (o *Operation) Finished() bool { return isTerminalOperation(o) }

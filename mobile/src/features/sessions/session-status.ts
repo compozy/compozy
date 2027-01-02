@@ -76,13 +76,23 @@ const WAITING_FOR_QUOTA: BadgeEntry = {
   word: status.session_status_waiting_for_quota,
 };
 
+/** A restart stopped the turn of the session, and nothing continued it yet. */
+const INTERRUPTED: BadgeEntry = { state: ATTENTION, word: status.session_status_interrupted };
+
+const CONTINUING: BadgeEntry = {
+  state: quiet("delegated"),
+  word: status.session_status_restart_continuing,
+};
+
 type BadgeSource = Pick<SessionSummary, "badge"> &
-  Partial<Pick<SessionSummary, "waiting_on" | "attention_acknowledged">>;
+  Partial<Pick<SessionSummary, "waiting_on" | "attention_acknowledged" | "restart">>;
 
 /** A badge that this build does not know reads "Unknown". */
-function entryOf({ badge, waiting_on, attention_acknowledged }: BadgeSource): BadgeEntry {
+function entryOf({ badge, waiting_on, attention_acknowledged, restart }: BadgeSource): BadgeEntry {
   if (attention_acknowledged)
     return { state: quiet("delegated"), word: status.session_status_answer_pending };
+  if (badge === "needs-attention" && restart?.state === "interrupted") return INTERRUPTED;
+  if (badge === "waiting" && restart?.state === "continuing") return CONTINUING;
   if (badge === "waiting" && waiting_on === "monitor") return MONITORING;
   if (badge === "waiting" && waiting_on === "provider_quota") return WAITING_FOR_QUOTA;
   return BADGES[badge] ?? BADGES.unknown;

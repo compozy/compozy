@@ -1,25 +1,5 @@
 package cli
 
-type completionArgSpec struct {
-	kind completionKind
-	file bool
-}
-
-type completionCommandSpec struct {
-	args     []completionArgSpec
-	variadic bool
-	// textFlag names the flag that makes the arguments free text, which has no candidate.
-	textFlag string
-}
-
-func singleArgSpec(kind completionKind) completionCommandSpec {
-	return completionCommandSpec{args: []completionArgSpec{{kind: kind}}}
-}
-
-func variadicArgSpec(kind completionKind) completionCommandSpec {
-	return completionCommandSpec{args: []completionArgSpec{{kind: kind}}, variadic: true}
-}
-
 var completionCommandTable = map[string]completionCommandSpec{
 	// Browser tab IDs
 	"browser close":             variadicArgSpec(kindBrowserTab),
@@ -39,84 +19,85 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"session label-group reorder": variadicArgSpec(kindSessionLabelGroup),
 
 	// Session commands
-	"session stop":               singleArgSpec(kindSession),
-	"session remove":             singleArgSpec(kindSession),
-	"session status":             singleArgSpec(kindSession),
-	"session resume":             singleArgSpec(kindSession),
-	"session recap":              singleArgSpec(kindSession),
-	"session repair":             singleArgSpec(kindSession),
-	"session approve":            singleArgSpec(kindSession),
-	"session archive":            singleArgSpec(kindSession),
-	"session unarchive":          singleArgSpec(kindSession),
-	"session later":              singleArgSpec(kindSession),
-	"session resume-later":       singleArgSpec(kindSession),
-	"session pin":                singleArgSpec(kindSession),
-	"session unpin":              singleArgSpec(kindSession),
-	"session mark-seen":          singleArgSpec(kindSession),
-	"session mcp":                singleArgSpec(kindSession),
-	"session mcp check":          singleArgSpec(kindSession),
-	"session commands":           singleArgSpec(kindSession),
-	"session compact":            singleArgSpec(kindSession),
-	"session continue":           singleArgSpec(kindSession),
-	"session fork":               singleArgSpec(kindSession),
-	"session changes":            singleArgSpec(kindSession),
-	"session inspect":            singleArgSpec(kindSession),
-	"session health":             singleArgSpec(kindSession),
-	"session soul refresh":       singleArgSpec(kindSession),
-	"session clarify pending":    singleArgSpec(kindSession),
-	"session clarify answer":     singleArgSpec(kindSession),
-	"session goal set":           singleArgSpec(kindSession),
-	"session goal replace":       singleArgSpec(kindSession),
-	"session goal status":        singleArgSpec(kindSession),
-	"session goal pause":         singleArgSpec(kindSession),
-	"session goal stop":          singleArgSpec(kindSession),
-	"session goal resume":        singleArgSpec(kindSession),
-	"session goal clear":         singleArgSpec(kindSession),
-	"session input list":         singleArgSpec(kindSession),
-	"session input edit":         singleArgSpec(kindSession),
-	"session input steer":        singleArgSpec(kindSession),
-	"session input cancel":       singleArgSpec(kindSession),
-	"session input clear":        singleArgSpec(kindSession),
-	"session interactions":       singleArgSpec(kindSession),
-	"session pending":            singleArgSpec(kindSession),
-	"session link":               singleArgSpec(kindSession),
-	"session unlink":             singleArgSpec(kindSession),
-	"session move":               singleArgSpec(kindSession),
-	"session reorder":            variadicArgSpec(kindSession),
-	"session move-to-profile":    {args: []completionArgSpec{{kind: kindSession}, {kind: kindProfile}}},
-	"session release-checkout":   singleArgSpec(kindSession),
-	"session search":             {args: []completionArgSpec{{kind: kindSession}}, textFlag: sessionSearchAllFlag},
-	"session outline":            singleArgSpec(kindSession),
-	"session trace":              singleArgSpec(kindSession),
-	"session pr":                 singleArgSpec(kindSession),
-	"session processes":          singleArgSpec(kindSession),
-	"session processes stop":     singleArgSpec(kindSession),
-	"session prompt-cancel":      singleArgSpec(kindSession),
-	"session prompt":             singleArgSpec(kindSession),
-	"session events":             singleArgSpec(kindSession),
-	"session history":            singleArgSpec(kindSession),
-	"session rename":             singleArgSpec(kindSession),
-	"session reparent":           singleArgSpec(kindSession),
-	"session rewind":             singleArgSpec(kindSession),
-	"session runtime set":        singleArgSpec(kindSession),
-	"session runtime clear":      singleArgSpec(kindSession),
-	"session panel list":         singleArgSpec(kindSession),
-	"session panel read":         singleArgSpec(kindSession),
-	"session tool-grant list":    singleArgSpec(kindSession),
-	"session tool-grant revoke":  singleArgSpec(kindSession),
-	"session side open":          singleArgSpec(kindSession),
-	"session side list":          singleArgSpec(kindSession),
-	"session side promote":       singleArgSpec(kindSideSession),
-	"session side delete":        singleArgSpec(kindSideSessionWithArchived),
-	"session subagents":          singleArgSpec(kindSession),
-	"session usage":              singleArgSpec(kindSession),
-	"session wait":               singleArgSpec(kindSession),
-	"session worktree bind":      {args: []completionArgSpec{{kind: kindSession}, {kind: kindWorktree}}},
-	"session worktree unbind":    singleArgSpec(kindSession),
-	"session attachments upload": {args: []completionArgSpec{{kind: kindSession}, {file: true}}},
-	"session folder rename":      singleArgSpec(kindSessionFolder),
-	"session folder delete":      singleArgSpec(kindSessionFolder),
-	"session folder reorder":     variadicArgSpec(kindSessionFolder),
+	"session stop":                 singleArgSpec(kindSession),
+	"session remove":               singleArgSpec(kindSession),
+	"session status":               singleArgSpec(kindSession),
+	"session resume":               singleArgSpec(kindSession),
+	"session recap":                singleArgSpec(kindSession),
+	"session repair":               singleArgSpec(kindSession),
+	"session approve":              singleArgSpec(kindSession),
+	"session archive":              singleArgSpec(kindSession),
+	"session unarchive":            singleArgSpec(kindSession),
+	"session later":                singleArgSpec(kindSession),
+	"session resume-later":         singleArgSpec(kindSession),
+	"session pin":                  singleArgSpec(kindSession),
+	"session unpin":                singleArgSpec(kindSession),
+	"session mark-seen":            singleArgSpec(kindSession),
+	"session mcp":                  singleArgSpec(kindSession),
+	"session mcp check":            singleArgSpec(kindSession),
+	"session commands":             singleArgSpec(kindSession),
+	"session compact":              singleArgSpec(kindSession),
+	"session continue":             singleArgSpec(kindSession),
+	"session continue-interrupted": singleArgSpec(kindSession),
+	"session fork":                 singleArgSpec(kindSession),
+	"session changes":              singleArgSpec(kindSession),
+	"session inspect":              singleArgSpec(kindSession),
+	"session health":               singleArgSpec(kindSession),
+	"session soul refresh":         singleArgSpec(kindSession),
+	"session clarify pending":      singleArgSpec(kindSession),
+	"session clarify answer":       singleArgSpec(kindSession),
+	"session goal set":             singleArgSpec(kindSession),
+	"session goal replace":         singleArgSpec(kindSession),
+	"session goal status":          singleArgSpec(kindSession),
+	"session goal pause":           singleArgSpec(kindSession),
+	"session goal stop":            singleArgSpec(kindSession),
+	"session goal resume":          singleArgSpec(kindSession),
+	"session goal clear":           singleArgSpec(kindSession),
+	"session input list":           singleArgSpec(kindSession),
+	"session input edit":           singleArgSpec(kindSession),
+	"session input steer":          singleArgSpec(kindSession),
+	"session input cancel":         singleArgSpec(kindSession),
+	"session input clear":          singleArgSpec(kindSession),
+	"session interactions":         singleArgSpec(kindSession),
+	"session pending":              singleArgSpec(kindSession),
+	"session link":                 singleArgSpec(kindSession),
+	"session unlink":               singleArgSpec(kindSession),
+	"session move":                 singleArgSpec(kindSession),
+	"session reorder":              variadicArgSpec(kindSession),
+	"session move-to-profile":      {args: []completionArgSpec{{kind: kindSession}, {kind: kindProfile}}},
+	"session release-checkout":     singleArgSpec(kindSession),
+	"session search":               {args: []completionArgSpec{{kind: kindSession}}, textFlag: sessionSearchAllFlag},
+	"session outline":              singleArgSpec(kindSession),
+	"session trace":                singleArgSpec(kindSession),
+	"session pr":                   singleArgSpec(kindSession),
+	"session processes":            singleArgSpec(kindSession),
+	"session processes stop":       singleArgSpec(kindSession),
+	"session prompt-cancel":        singleArgSpec(kindSession),
+	"session prompt":               singleArgSpec(kindSession),
+	"session events":               singleArgSpec(kindSession),
+	"session history":              singleArgSpec(kindSession),
+	"session rename":               singleArgSpec(kindSession),
+	"session reparent":             singleArgSpec(kindSession),
+	"session rewind":               singleArgSpec(kindSession),
+	"session runtime set":          singleArgSpec(kindSession),
+	"session runtime clear":        singleArgSpec(kindSession),
+	"session panel list":           singleArgSpec(kindSession),
+	"session panel read":           singleArgSpec(kindSession),
+	"session tool-grant list":      singleArgSpec(kindSession),
+	"session tool-grant revoke":    singleArgSpec(kindSession),
+	"session side open":            singleArgSpec(kindSession),
+	"session side list":            singleArgSpec(kindSession),
+	"session side promote":         singleArgSpec(kindSideSession),
+	"session side delete":          singleArgSpec(kindSideSessionWithArchived),
+	"session subagents":            singleArgSpec(kindSession),
+	"session usage":                singleArgSpec(kindSession),
+	"session wait":                 singleArgSpec(kindSession),
+	"session worktree bind":        {args: []completionArgSpec{{kind: kindSession}, {kind: kindWorktree}}},
+	"session worktree unbind":      singleArgSpec(kindSession),
+	"session attachments upload":   {args: []completionArgSpec{{kind: kindSession}, {file: true}}},
+	"session folder rename":        singleArgSpec(kindSessionFolder),
+	"session folder delete":        singleArgSpec(kindSessionFolder),
+	"session folder reorder":       variadicArgSpec(kindSessionFolder),
 
 	// Workspace commands
 	"workspace info":             singleArgSpec(kindWorkspace),
@@ -373,6 +354,8 @@ var completionCommandOptOut = map[string]struct{}{
 	"daemon profile":      {}, // defines static ValidArgs
 
 	// Operation IDs, un-listable run IDs, and other non-entity IDs
+	"daemon restarts":                      {}, // restart ID
+	"daemon restart":                       {}, // schedule ID for --status
 	"layout-profile delete":                {}, // window layout profile ID, not an agent profile
 	"layout-profile get":                   {}, // window layout profile ID, not an agent profile
 	"layout-profile put":                   {}, // window layout profile ID, not an agent profile
@@ -484,6 +467,8 @@ var completionCommandOptOut = map[string]struct{}{
 	"terminal record start":                {}, // terminal ID
 	"terminal record stop":                 {}, // terminal ID
 	"terminal respond":                     {}, // terminal ID
+	"terminal restartable":                 {}, // terminal ID
+	"terminal run-again":                   {}, // terminal ID
 	"terminal signal":                      {}, // terminal ID
 	"tool approve":                         {}, // tool ID
 	"tool approvals revoke":                {}, // grant ID

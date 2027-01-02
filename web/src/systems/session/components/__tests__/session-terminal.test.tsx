@@ -1,21 +1,31 @@
 // Suite: the session header's Terminal button
 // Invariant: the button shows, opens, hides, creates and stops the terminals of its own session and
 // its subagents. Hiding never ends a process, and only the daemon decides that a shell is idle.
-// Boundary IN: the button, its list, the shortcut target and the stop rules.
+// Terminals that ended stay in the list until somebody removes them, and never count as open.
+// The conversation names the ones of its own session in one row, until they run again.
+// Boundary IN: the button, its list, the row in the conversation, the shortcut target and the stop rules.
 // Boundary OUT: catalog projection (session-terminals.test.ts), window commands (routing coordinator).
+import {
+  AssistantRuntimeProvider,
+  useExternalStoreRuntime,
+  type ThreadMessageLike,
+} from "@assistant-ui/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createAtom } from "@xstate/store";
 import { toast } from "@compozy/ui";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { WindowScopeContext } from "@/hooks/use-window-scope";
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
 import { resetProfileViews, setProfileView } from "@/systems/profiles";
 import type { TerminalInfo, TerminalInputRequest } from "@/systems/terminal";
 import {
   closeTerminal,
   createTerminal,
+  fetchTerminal,
   fetchTerminalActivity,
   fetchTerminalInputRequestProjection,
   fetchTerminals,
@@ -24,10 +34,19 @@ import {
   waitTerminal,
 } from "@/systems/terminal/adapters/terminal-api";
 import {
+  dismissTerminalRecord,
+  runTerminalAgain,
+  setTerminalRestartable,
+} from "@/systems/terminal/adapters/terminal-runs-api";
+import {
   AGENT_IDLE_TERMINAL,
   AGENT_RUNNING_TERMINAL,
   AGENT_SUDO_TERMINAL,
   DETECTED_PASSWORD_REQUEST,
+  endedByRestart,
+  markedServer,
+  serverDidNotStart,
+  startedAgain,
   TERMINAL_FIXTURE_PROFILE,
   TERMINAL_FIXTURE_SESSION,
   TERMINAL_FIXTURE_SUBAGENT_SESSION,
@@ -38,7 +57,9 @@ import { sessionKeys } from "../../lib/query-keys";
 import { stopTerminal, TERMINAL_INTERRUPT_GRACE_MS } from "../../lib/session-terminal-stop";
 import { requestSessionTerminalToggle } from "../../lib/session-terminal-toggle-request";
 import type { SubagentRoster } from "../../lib/subagent-roster";
+import { primarySessionFixture } from "../../mocks/fixtures";
 import { endedTerminalFixture, idleTerminalFixture } from "../../mocks/session-terminal-fixtures";
+import { SessionEndedTerminals } from "../session-ended-terminals";
 import { SessionTerminalActions, type SessionTerminalProps } from "../session-terminal-actions";
 
 vi.mock("@/lib/ticketed-event-source", async importOriginal => ({
@@ -50,11 +71,18 @@ vi.mock("@/systems/terminal/adapters/terminal-api", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/terminal/adapters/terminal-api")>()),
   closeTerminal: vi.fn(),
   createTerminal: vi.fn(),
+  fetchTerminal: vi.fn(),
   fetchTerminalActivity: vi.fn(),
   fetchTerminalInputRequestProjection: vi.fn(),
   fetchTerminals: vi.fn(),
   signalTerminal: vi.fn(),
   waitTerminal: vi.fn(),
+}));
+
+vi.mock("@/systems/terminal/adapters/terminal-runs-api", () => ({
+  dismissTerminalRecord: vi.fn(),
+  runTerminalAgain: vi.fn(),
+  setTerminalRestartable: vi.fn(),
 }));
 
 const scope = {
@@ -115,7 +143,11 @@ function renderButton(
     terminals = [],
     requests = [],
   }: { terminals?: TerminalInfo[]; requests?: TerminalInputRequest[] },
-  { shown = [], ...props }: Partial<SessionTerminalProps> & { shown?: string[] } = {}
+  {
+    shown = [],
+    conversation,
+    ...props
+  }: Partial<SessionTerminalProps> & { shown?: string[]; conversation?: ReactNode } = {}
 ) {
   vi.mocked(fetchTerminals).mockResolvedValue(terminals);
   vi.mocked(fetchTerminalInputRequestProjection).mockResolvedValue({
@@ -166,6 +198,7 @@ function renderButton(
           windowId={CHAT}
           {...props}
         />
+        <WindowScopeContext value={CHAT}>{conversation}</WindowScopeContext>
       </OsShellContext>
     </QueryClientProvider>
   );
@@ -188,7 +221,17 @@ async function findEmptyButton() {
 
 async function openList(user: ReturnType<typeof userEvent.setup>, name: RegExp) {
   await user.click(await screen.findByRole("button", { name }));
-  return screen.findByRole("list", { name: "Session terminals" });
+  return screen.findByRole("dialog", { name: "Session terminals" });
+}
+
+/** Takes one action from the menu of a row. */
+async function chooseOption(
+  user: ReturnType<typeof userEvent.setup>,
+  title: string,
+  action: string
+) {
+  await user.click(await screen.findByRole("button", { name: `Options for ${title}` }));
+  await user.click(await screen.findByRole("menuitem", { name: action }));
 }
 
 beforeEach(() => {
@@ -326,22 +369,179 @@ describe("Session Terminal button", () => {
     expect(second).not.toHaveTextContent("Checkout reviewer");
   });
 
-  it("lists at most three terminals that ended and does not count them", async () => {
-    const ended = ["a", "b", "c", "d"].map(id => endedTerminalFixture(`term-${id}`));
-    const { user } = renderButton({ terminals: [...ended, running, idle] });
-    const list = await openList(user, /^Terminal, 2 open/);
-    expect(within(list).getAllByRole("listitem")).toHaveLength(5);
-    // An ended terminal has nothing left to stop.
-    expect(within(list).getAllByRole("button", { name: /^Stop / })).toHaveLength(2);
+  it("lists the ended terminals under the live ones, last ended first, behind a fold", async () => {
+    const restarted = ["10", "14", "12", "11"].map(hour =>
+      endedByRestart(
+        { at: `2026-08-25T${hour}:00:00Z` },
+        { id: `term-${hour}`, title: `job ${hour}` }
+      )
+    );
+    const exited = endedTerminalFixture("term-exited");
+    const { user } = renderButton({ terminals: [...restarted, exited, running, idle] });
+    // Ended terminals never count as open.
+    await openList(user, /^Terminal, 2 open/);
+    const live = screen.getByRole("list", { name: "Running terminals" });
+    expect(within(live).getAllByRole("listitem")).toHaveLength(2);
+    const ended = screen.getByRole("list", { name: "Ended terminals" });
+    const titles = () =>
+      within(ended)
+        .getAllByRole("listitem")
+        .map(row => /bun install|job \d+/.exec(row.textContent ?? "")?.[0]);
+    expect(titles()).toEqual(["bun install", "job 14", "job 12"]);
+    expect(ended).toHaveTextContent("Ended by a restart");
+
+    const more = screen.getByRole("button", { name: "Show 2 more", expanded: false });
+    await user.click(more);
+    expect(titles()).toEqual(["bun install", "job 14", "job 12", "job 11", "job 10"]);
+    await user.click(screen.getByRole("button", { name: "Show fewer", expanded: true }));
+    expect(titles()).toHaveLength(3);
+  });
+
+  it("shows four ended terminals without a fold", async () => {
+    const terminals = ["a", "b", "c", "d"].map(id => endedByRestart({}, { id: `term-${id}` }));
+    const { user } = renderButton({ terminals });
+    await openList(user, /^Terminal$/);
+    const ended = await screen.findByRole("list", { name: "Ended terminals" });
+    expect(within(ended).getAllByRole("listitem")).toHaveLength(4);
+    expect(screen.queryByRole("button", { name: /^Show/ })).toBeNull();
+  });
+
+  it("runs an ended terminal again and opens it", async () => {
+    const ended = endedByRestart();
+    const next = startedAgain(ended);
+    vi.mocked(runTerminalAgain).mockImplementation(async () => {
+      vi.mocked(fetchTerminals).mockResolvedValue([next]);
+      return next;
+    });
+    const { user, userOpen } = renderButton({ terminals: [ended] });
+    await openList(user, /^Terminal$/);
+    await chooseOption(user, ended.title, "Run again");
+    await waitFor(() =>
+      expect(userOpen).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ instanceKey: ended.id })
+      )
+    );
+    expect(runTerminalAgain).toHaveBeenCalledExactlyOnceWith(
+      scope.workspaceId,
+      ended.id,
+      1,
+      profileScope,
+      undefined,
+      "local"
+    );
+    expect(await screen.findByRole("button", { name: /1 open/ })).toBeVisible();
+  });
+
+  it("says why an ended terminal did not run again", async () => {
+    const notice = vi.spyOn(toast, "error").mockReturnValue("toast");
+    const reason = "The project has 8 open terminals. Close one first.";
+    vi.mocked(runTerminalAgain).mockRejectedValue(
+      new TerminalApiError(reason, 409, "terminal_limit_reached")
+    );
+    const ended = endedByRestart();
+    const { user, userOpen } = renderButton({ terminals: [ended] });
+    await openList(user, /^Terminal$/);
+    await chooseOption(user, ended.title, "Run again");
+    await waitFor(() => expect(notice).toHaveBeenCalledWith(reason));
+    expect(userOpen).not.toHaveBeenCalled();
+  });
+
+  it("removes an ended terminal, and offers no Run again when its command cannot repeat", async () => {
+    const ended = endedByRestart({ can_run_again: false });
+    vi.mocked(dismissTerminalRecord).mockImplementation(async () => {
+      vi.mocked(fetchTerminals).mockResolvedValue([running]);
+    });
+    const { user, userClose } = renderButton(
+      { terminals: [running, ended] },
+      { shown: [ended.id] }
+    );
+    await openList(user, /1 open/);
+    await user.click(screen.getByRole("button", { name: `Options for ${ended.title}` }));
+    expect(await screen.findByRole("menuitem", { name: "Open output" })).toBeVisible();
+    expect(screen.queryByRole("menuitem", { name: "Run again" })).toBeNull();
+    await user.click(screen.getByRole("menuitem", { name: "Remove from the list" }));
+    await waitFor(() => expect(screen.queryByRole("list", { name: "Ended terminals" })).toBeNull());
+    expect(dismissTerminalRecord).toHaveBeenCalledExactlyOnceWith(
+      scope.workspaceId,
+      ended.id,
+      1,
+      profileScope,
+      undefined,
+      "local"
+    );
+    expect(userClose).toHaveBeenCalledExactlyOnceWith(`window:${ended.id}`, true);
+  });
+
+  it("turns the automatic start of a marked command off and on, and offers it to no other", async () => {
+    vi.mocked(setTerminalRestartable).mockImplementation(async (_ws, _id, { restartable }) => {
+      const next = markedServer({ restartable });
+      vi.mocked(fetchTerminals).mockResolvedValue([next, running]);
+      return next;
+    });
+    const { user } = renderButton({ terminals: [markedServer(), running] });
+    const list = await openList(user, /2 open/);
+    expect(list).toHaveTextContent("Starts again after a restart");
+    await user.click(screen.getByRole("button", { name: "Options for bun" }));
+    const option = await screen.findByRole("menuitemcheckbox", {
+      name: "Start again after a restart",
+      checked: true,
+    });
+    await user.click(option);
+    await waitFor(() => expect(list).toHaveTextContent("Ends at the next restart"));
+    expect(setTerminalRestartable).toHaveBeenCalledExactlyOnceWith(
+      scope.workspaceId,
+      markedServer().id,
+      { run: 1, restartable: false },
+      profileScope,
+      undefined,
+      "local"
+    );
+    await user.click(
+      screen.getByRole("menuitemcheckbox", { name: "Start again after a restart", checked: false })
+    );
+    await waitFor(() => expect(list).toHaveTextContent("Starts again after a restart"));
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Options for vitest" }));
+    expect(await screen.findByRole("menuitem", { name: "Stop" })).toBeVisible();
+    expect(screen.queryByRole("menuitemcheckbox")).toBeNull();
+  });
+
+  it("shows the present run when the terminal started again first, and sends no second change", async () => {
+    const notice = vi.spyOn(toast, "error").mockReturnValue("toast");
+    const present = markedServer({ run: 2, title: "bun dev", foreground: undefined });
+    vi.mocked(setTerminalRestartable).mockRejectedValue(
+      new TerminalApiError("changed", 409, "terminal_run_changed")
+    );
+    vi.mocked(fetchTerminal).mockResolvedValue(present);
+    const { user } = renderButton({ terminals: [markedServer(), running] });
+    const list = await openList(user, /2 open/);
+    await user.click(screen.getByRole("button", { name: "Options for bun" }));
+    await user.click(await screen.findByRole("menuitemcheckbox"));
+    await waitFor(() => expect(within(list).getByText("bun dev")).toBeVisible());
+    expect(list).toHaveTextContent("Starts again after a restart");
+    expect(setTerminalRestartable).toHaveBeenCalledOnce();
+    expect(notice).toHaveBeenCalledWith(expect.stringContaining("the setting did not change"));
+  });
+
+  it("says why a marked command did not come back, on its row and on the button", async () => {
+    const server = serverDidNotStart({ reason: "port_in_use", port: 5173, process: "node" });
+    const { user } = renderButton({ terminals: [server, endedByRestart(), running] });
+    await openList(user, /1 open, bun dev did not start again, vitest is running/);
+    const ended = screen.getByRole("list", { name: "Ended terminals" });
+    expect(ended).toHaveTextContent("Did not start again: port 5173 is in use");
+    await user.click(screen.getByRole("button", { name: "Options for bun dev" }));
+    expect(await screen.findByRole("menuitem", { name: "Run again" })).toBeEnabled();
+    // The mark belongs to a command that runs. Run again decides here.
+    expect(screen.queryByRole("menuitemcheckbox")).toBeNull();
   });
 
   it("interrupts the program of a row and keeps its shell", async () => {
     vi.mocked(fetchTerminalActivity).mockResolvedValueOnce(BUSY_ACTIVITY);
     const { user } = renderButton({ terminals: [running, idle] });
     const list = await openList(user, /2 open/);
-    await user.click(within(list).getByRole("button", { name: "Stop vitest" }));
-    expect(await within(list).findByRole("button", { name: "Stopping vitest" })).toBeVisible();
-    expect(await within(list).findByRole("button", { name: "Stop vitest" })).toBeVisible();
+    await chooseOption(user, "vitest", "Stop");
+    expect(await within(list).findByText("Stopping…")).toBeVisible();
+    await waitFor(() => expect(within(list).queryByText("Stopping…")).toBeNull());
     expect(signalTerminal).toHaveBeenCalledExactlyOnceWith(
       scope.workspaceId,
       running.id,
@@ -389,7 +589,9 @@ describe("Session Terminal button", () => {
     );
     const list = await openList(user, /2 open/);
     expect(within(list).getAllByRole("listitem")).toHaveLength(2);
-    expect(screen.queryByRole("button", { name: /^(Stop|New terminal|Close idle)/ })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /^(Options for|New terminal|Close idle)/ })
+    ).toBeNull();
   });
 
   it("shows no button for a read-only session that has no terminals", async () => {
@@ -420,6 +622,150 @@ describe("Session Terminal button", () => {
     await waitFor(() => expect(userOpen).toHaveBeenCalledTimes(2));
     expect(userClose).toHaveBeenCalledOnce();
     expect(createTerminal).toHaveBeenCalledOnce();
+  });
+});
+
+/** The end of a conversation that has only `messages`. */
+function Conversation({
+  messages = [],
+  readOnly = false,
+}: {
+  messages?: ThreadMessageLike[];
+  readOnly?: boolean;
+}) {
+  const runtime = useExternalStoreRuntime({
+    messages,
+    convertMessage: (message: ThreadMessageLike) => message,
+    onNew: async () => undefined,
+  });
+  return (
+    <AssistantRuntimeProvider runtime={runtime}>
+      <SessionEndedTerminals
+        computerId="local"
+        enabled
+        readOnly={readOnly}
+        session={{
+          ...primarySessionFixture,
+          id: TERMINAL_FIXTURE_SESSION,
+          workspace_id: scope.workspaceId,
+          profile_name: scope.profile,
+        }}
+      />
+    </AssistantRuntimeProvider>
+  );
+}
+
+describe("Ended terminals in the conversation", () => {
+  it("names the command that a restart cut, and runs it again", async () => {
+    const ended = endedByRestart();
+    const next = startedAgain(ended);
+    vi.mocked(runTerminalAgain).mockImplementation(async () => {
+      vi.mocked(fetchTerminals).mockResolvedValue([next]);
+      return next;
+    });
+    const { user, userOpen } = renderButton(
+      { terminals: [ended, running] },
+      { conversation: <Conversation /> }
+    );
+    const row = await screen.findByRole("region", { name: "go test ./... did not finish" });
+    expect(row).toHaveTextContent(/The restart ended it .+ The agent knows at your next message\./);
+
+    await user.click(within(row).getByRole("button", { name: "Open output" }));
+    expect(userOpen).toHaveBeenLastCalledWith(expect.objectContaining({ instanceKey: ended.id }));
+    await user.click(within(row).getByRole("button", { name: "Run again" }));
+    await waitFor(() => expect(row).not.toBeInTheDocument());
+    expect(runTerminalAgain).toHaveBeenCalledOnce();
+  });
+
+  it("joins several terminals in one row that leads to the list", async () => {
+    const terminals = ["a", "b", "c", "d", "e"].map((id, index) =>
+      endedByRestart(
+        { at: `2026-08-25T13:00:0${index}Z` },
+        { id: `term-${id}`, title: `job ${id}` }
+      )
+    );
+    const { user } = renderButton({ terminals }, { conversation: <Conversation /> });
+    const row = await screen.findByRole("region", { name: "5 terminals ended" });
+    expect(row).toHaveTextContent(/The restart ended them .+: job e, job d, job c, and 2 more\./);
+    expect(within(row).queryByRole("button", { name: "Run again" })).toBeNull();
+    await user.click(within(row).getByRole("button", { name: "Show terminals" }));
+    const list = await screen.findByRole("dialog", { name: "Session terminals" });
+    expect(within(list).getByRole("list", { name: "Ended terminals" })).toBeVisible();
+  });
+
+  it("gives no time to terminals that separate restarts ended", async () => {
+    const terminals = [
+      endedByRestart(),
+      endedByRestart({ at: "2026-08-24T09:00:00Z" }, { id: "term-before", title: "pnpm build" }),
+    ];
+    renderButton({ terminals }, { conversation: <Conversation /> });
+    const row = await screen.findByRole("region", { name: "2 terminals ended" });
+    expect(row).toHaveTextContent("Restarts ended them: go test ./... and pnpm build.");
+  });
+
+  it("does not promise the note again after the agent worked", async () => {
+    const worked: ThreadMessageLike = {
+      role: "assistant",
+      content: [
+        // The transcript gives each part its time. The type of the library has no field for it.
+        { type: "text", text: "I ran it again.", timestamp: "2026-08-25T13:10:00Z" } as {
+          type: "text";
+          text: string;
+        },
+      ],
+    };
+    renderButton(
+      { terminals: [endedByRestart({ reason: "daemon_crashed" })] },
+      { conversation: <Conversation messages={[worked]} /> }
+    );
+    const row = await screen.findByRole("region", { name: "go test ./... did not finish" });
+    expect(row).toHaveTextContent("It ended with CompozyOS");
+    expect(row).not.toHaveTextContent("The agent knows");
+  });
+
+  it.each([
+    { what: "a command that cannot repeat", ended: { can_run_again: false }, readOnly: false },
+    { what: "a conversation that only reads", ended: {}, readOnly: true },
+  ])("offers only the output for $what", async ({ ended, readOnly }) => {
+    renderButton(
+      { terminals: [endedByRestart(ended)] },
+      { conversation: <Conversation readOnly={readOnly} /> }
+    );
+    const row = await screen.findByRole("region", { name: "go test ./... did not finish" });
+    expect(
+      within(row)
+        .getAllByRole("button")
+        .map(button => button.textContent)
+    ).toEqual(["Open output"]);
+  });
+
+  it("leaves out the terminals of subagents and the ones that ended on their own", async () => {
+    const shell = endedByRestart({ command: "" }, { id: "term-shell", title: "zsh" });
+    const subagent = endedByRestart(
+      {},
+      {
+        id: "term-subagent",
+        owner: {
+          ...running.owner!,
+          session_id: TERMINAL_FIXTURE_SUBAGENT_SESSION,
+          home_session_id: TERMINAL_FIXTURE_SESSION,
+        },
+      }
+    );
+    renderButton(
+      {
+        terminals: [
+          shell,
+          subagent,
+          endedTerminalFixture("term-exited"),
+          // CompozyOS starts this one again on its own.
+          serverDidNotStart({ state: "pending" }),
+        ],
+      },
+      { conversation: <Conversation /> }
+    );
+    const row = await screen.findByRole("region", { name: "zsh ended" });
+    expect(within(row).getByRole("button", { name: "New shell here" })).toBeVisible();
   });
 });
 

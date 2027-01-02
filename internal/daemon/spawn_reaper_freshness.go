@@ -64,8 +64,7 @@ func (r *spawnReaper) candidateFreshness(
 	return spawnCandidateCurrent, nil
 }
 
-// parentStopStillReaps rereads the parent with the same rule the sweep applied:
-// a live parent, or a subagent's parent stopped by shutdown or a crash, keeps the child.
+// Recheck the parent with the same recovery rule as the sweep.
 func (r *spawnReaper) parentStopStillReaps(ctx context.Context, lineage *store.SessionLineage) (bool, error) {
 	parent, err := r.parentInfo(ctx, lineage.ParentSessionID)
 	if err != nil || parent == nil {
@@ -74,7 +73,7 @@ func (r *spawnReaper) parentStopStillReaps(ctx context.Context, lineage *store.S
 	if spawnReaperLiveState(parent.State) {
 		return false, nil
 	}
-	return !session.SubagentSurvivesParentStop(lineage, parent.StopReason), nil
+	return !r.preserveChild(lineage, parent.StopReason), nil
 }
 
 func (r *spawnReaper) parentInfo(ctx context.Context, parentID string) (*session.Info, error) {

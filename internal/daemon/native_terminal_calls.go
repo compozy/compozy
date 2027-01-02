@@ -38,6 +38,9 @@ func (n *daemonNativeTools) terminalExec(
 	req.WorkspaceID = workspaceID
 	execution := input.execRequest()
 	execution.WS, execution.Actor = workspaceID, actor
+	if err := execution.ValidateRestartable(); err != nil {
+		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
+	}
 	classification := terminalpkg.ClassifyExec(execution, nil, nil)
 	approval, err := n.authorizeNativeTerminalExec(ctx, scope, req, classification)
 	if err != nil {
@@ -50,8 +53,9 @@ func (n *daemonNativeTools) terminalExec(
 	}
 	return untrustedTerminalResult(struct {
 		*terminalpkg.ExecResult
+		Run         int    `json:"run"`
 		WorkspaceID string `json:"workspace_id"`
-	}{result, workspaceID}, terminalExecPreview(result))
+	}{result, 1, workspaceID}, terminalExecPreview(result))
 }
 
 func (n *daemonNativeTools) terminalOpen(
@@ -82,7 +86,10 @@ func (n *daemonNativeTools) terminalOpen(
 	if err != nil {
 		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
 	}
-	return untrustedTerminalResult(map[string]any{"terminal_id": handle.Info().ID}, "interactive terminal opened")
+	return untrustedTerminalResult(
+		map[string]any{"terminal_id": handle.Info().ID, "run": max(1, handle.Info().Run)},
+		"interactive terminal opened",
+	)
 }
 
 func terminalExecPreview(result *terminalpkg.ExecResult) string {
@@ -151,6 +158,7 @@ func (n *daemonNativeTools) authorizeNativeTerminalExec(
 
 func (input terminalExecInput) execRequest() terminalpkg.ExecRequest {
 	return terminalpkg.ExecRequest{
+		Restartable: input.Restartable, Ready: input.Ready,
 		Credentials: input.Credentials, Worktree: strings.TrimSpace(input.Worktree),
 		Command: input.Command, Args: input.Args, Cwd: input.Cwd, Env: input.Env,
 		YieldMs: input.YieldMS, Visible: input.Visible, Output: input.Output,

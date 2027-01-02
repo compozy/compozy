@@ -39,6 +39,7 @@ const DefaultDaemonSubprocessHealthEscalationThreshold = 3
 
 // DaemonConfig controls daemon-local socket, runtime reporting, and hot-reload settings.
 type DaemonConfig struct {
+	Restart                             DaemonRestartConfig        `toml:"restart"`
 	KeepAwake                           string                     `toml:"keep_awake"`
 	ShutdownGrace                       time.Duration              `toml:"shutdown_grace"`
 	Socket                              string                     `toml:"socket"`
@@ -55,8 +56,15 @@ type DaemonReloadTimeoutsConfig struct {
 	MCP       time.Duration `toml:"mcp"`
 }
 
+type DaemonRestartConfig struct {
+	// A partial daemon settings payload omits this section. An explicit zero is invalid.
+	configured bool
+	AskAfter   time.Duration `toml:"ask_after"`
+}
+
 func defaultDaemonConfig(homePaths HomePaths) DaemonConfig {
 	return DaemonConfig{
+		Restart:                             DaemonRestartConfig{AskAfter: time.Hour, configured: true},
 		KeepAwake:                           KeepAwakeOff,
 		ShutdownGrace:                       30 * time.Second,
 		Socket:                              homePaths.DaemonSocket,
@@ -79,6 +87,10 @@ func DefaultDaemonReloadTimeoutsConfig() DaemonReloadTimeoutsConfig {
 func (c DaemonConfig) Validate() error {
 	if err := ValidateKeepAwake(c.KeepAwake); err != nil {
 		return err
+	}
+	if (c.Restart.configured || c.Restart.AskAfter != 0) &&
+		(c.Restart.AskAfter < 5*time.Minute || c.Restart.AskAfter > 24*time.Hour) {
+		return ValidationError{Path: "daemon.restart.ask_after", Message: "must be between 5m and 24h"}
 	}
 	if c.ShutdownGrace < 0 || c.ShutdownGrace > 5*time.Minute {
 		return fmt.Errorf("daemon.shutdown_grace must be between 0s and 5m: %s", c.ShutdownGrace)

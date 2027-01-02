@@ -19,6 +19,7 @@ type SessionMonitorPayload struct {
 	SessionID   string     `json:"session_id"`
 	Kind        string     `json:"kind"`
 	Description string     `json:"description"`
+	Run         int        `json:"run,omitzero"`
 	TerminalID  string     `json:"terminal_id,omitempty"`
 	Until       string     `json:"until,omitempty"`
 	Pattern     string     `json:"pattern,omitempty"`
@@ -27,6 +28,7 @@ type SessionMonitorPayload struct {
 	CreatedAt   time.Time  `json:"created_at"`
 	DeadlineAt  time.Time  `json:"deadline_at"`
 	FiredAt     *time.Time `json:"fired_at,omitempty"`
+	// Reason includes daemon_restarted for local terminal and browser watches that ended during a restart.
 	Reason      string     `json:"reason,omitempty"`
 	ExitCode    *int       `json:"exit_code,omitempty"`
 	FireCount   int        `json:"fire_count,omitempty"`
@@ -67,11 +69,24 @@ func SessionMonitorSummaryFromCount(active int) *SessionMonitorSummaryPayload {
 // SessionMonitorFromDomain maps one monitor to its wire payload.
 func SessionMonitorFromDomain(item monitorpkg.Monitor) SessionMonitorPayload {
 	payload := SessionMonitorPayload{
-		MonitorID: item.ID, SessionID: item.SessionID, Kind: string(item.Kind),
-		Description: item.Description, ComputerID: item.ComputerID, TerminalID: item.TerminalID, Until: item.Until,
-		Pattern: item.Pattern, Branch: item.Branch, Status: string(item.Status), CreatedAt: item.CreatedAt,
-		DeadlineAt: item.DeadlineAt, Reason: item.Reason, ExitCode: item.ExitCode, FireCount: item.FireCount,
-		TargetSessionIDs: item.TargetSessionIDs, States: item.States,
+		MonitorID:        item.ID,
+		SessionID:        item.SessionID,
+		Kind:             string(item.Kind),
+		Description:      item.Description,
+		ComputerID:       item.ComputerID,
+		Run:              int(item.Run),
+		TerminalID:       item.TerminalID,
+		Until:            item.Until,
+		Pattern:          item.Pattern,
+		Branch:           item.Branch,
+		Status:           string(item.Status),
+		CreatedAt:        item.CreatedAt,
+		DeadlineAt:       item.DeadlineAt,
+		Reason:           item.Reason,
+		ExitCode:         item.ExitCode,
+		FireCount:        item.FireCount,
+		TargetSessionIDs: item.TargetSessionIDs,
+		States:           item.States,
 	}
 	for _, target := range item.Targets {
 		payload.Targets = append(payload.Targets, SessionMonitorTargetPayload{

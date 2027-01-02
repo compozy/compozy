@@ -53,6 +53,16 @@ A durable managed agent run: saved history, resumable state, and the same view f
 
 ---
 
+### Daemon restart
+
+- An **interruption** identifies a turn that was in progress when the daemon stopped. **Interrupted** means that the turn needs a decision.
+- A **continuation** starts a new turn in the same session to finish interrupted work. **Continue** uses the interruption ID. The CLI command is `session continue-interrupted`. The separate `session continue` command creates a session.
+- A **restart report** shows what happened after one daemon start. The latest report also lists earlier open interruptions. The restart preview estimates the effects before the daemon stops.
+- **Restart when idle** waits for active work and recent terminal input. An open terminal alone does not delay the restart.
+- A **crash-loop pause** suspends automatic recovery for one start after three unclean starts in five minutes. The operator can still send a message.
+
+---
+
 ### Checkpoint (session checkpoint)
 
 A durable user-turn boundary in a session that records transcript coordinates and, in eligible Git checkouts, a shadow working-tree snapshot for rewind.
@@ -817,6 +827,10 @@ The daemon-authoritative, workspace-scoped topology and semantic command surface
 ### Terminal
 
 The daemon-owned command surface for visible, interactive, or supervised work. Use **Terminal** as the product name; never use **console** or **shell pane** as aliases. Provider-internal command execution remains session activity and is not a Terminal.
+
+- A **run** is one attempt to start a process in a terminal. Each new attempt keeps the terminal ID and increments `run`.
+- An **ended terminal** keeps the record of a run that a restart ended or that failed to start again. A normal exit leaves no such record.
+- A **restartable command** has an explicit mark that permits automatic starts after a restart. **Run again** starts a command manually.
 
 ### Agent vault
 

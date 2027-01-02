@@ -2,10 +2,26 @@
 
 Read `references/runtime-operations.md` first. It has the safety rules and the list of families.
 
+## Restart impact and idle scheduling
+
+Use `compozy__daemon_restart_impact` to read the effects of a restart. A hidden count includes work outside your scope.
+An unmarked terminal ends. A running build alone does not delay a restart.
+Running turns, subagents, Loop claims, runnable input, automation runs and continuations delay it.
+Terminal typing delays it for two minutes after the last key, up to ten minutes total.
+
+Only the operator can manage a schedule. The operator can preview it with `compozy daemon restart --dry-run -o json`.
+Use `compozy daemon restart --when-idle` or `compozy update --when-idle` to schedule one operation.
+The operator can read it with `compozy daemon restart --status [ID]` and answer with `--keep-waiting` or `--cancel`.
+In the Web app, a restart or a runtime update first opens a dialog with **Restart when idle** or **Update when idle**.
+The menubar shows the wait, its reasons and **Cancel**. An app-only update starts without the dialog.
+The daemon asks every hour by default. The global setting `daemon.restart.ask_after` controls the interval.
+Without an answer, the daemon waits for idle. An older daemon returns `when_idle_unsupported`. Do not substitute an immediate restart.
+
 ## Automatic continuation after daemon restart
 
-Use `compozy daemon restart` for a restart that should preserve running work. An explicit
-`compozy daemon stop` or session stop cancels work and never automatically continues it. One exception: a session that waits for quota
+Use `compozy daemon restart` to let eligible turns continue automatically.
+Use `compozy daemon stop` or, for a service daemon, `compozy service stop`. Both retain the checkpoint.
+A session stop also cancels work. One exception: a session that waits for quota
 has no work in progress, and its wait survives `compozy daemon stop` ("Waiting For Quota" below). When the user
 service owns the daemon, the command stops the service, and the daemon stays stopped until the next login or
 the next `compozy daemon start`. A crash
@@ -13,6 +29,12 @@ or SIGKILL is recovered from the continuously persisted turn boundary, not from 
 snapshot. Boot reconciles interruptions, surviving processes, unknown-outcome tool calls and
 pending interactions before reopening new-work admission. Public `undrain` cannot bypass this boot
 reconciliation fence; admission opens only when the composition root publishes readiness.
+
+An external SIGTERM, logout, reboot or service restart preserves eligible work and monitors.
+At boot, check for `session.restart_skipped` with reason `interruption_expired` after 24 hours.
+After a crash, the daemon uses its last heartbeat. Without a heartbeat, it uses the last recorded turn activity.
+Three unclean boots in five minutes pause automatic continuation for that boot. Planned restarts and operator stops do not count.
+The operator receives a notice if work needs attention. Input stays open. A later healthy boot can resume eligible work.
 
 Eligible ordinary sessions reload their accepted native provider session with `session/load`, or
 `session/resume` when only that capability is supported; the existing bounded transcript replay
@@ -35,12 +57,21 @@ even when its last turn handled a peer reply or a subagent wake. Prompt a shutdo
 session with `compozy__session_prompt` or `compozy session prompt` to resume it in place with its
 history and parent. Use `session continue` to create a session with a different agent or runtime.
 
+A runtime selection change applies to the next turn. The interrupted turn retains its original settings.
+
+The daemon retries temporary failures after startup with increasing delays. A delegated child waits
+for its parent. A temporary failure keeps the delegation open. Read `session.restart_attempt_failed`
+for a failed resume. At the attempt limit, check the session warning and the last cause in
+`session.restart_skipped`. If the workspace configuration is unavailable, the saved checkpoint supplies the attempt limit and window.
+A final refusal cancels manual prompts held for that recovery when the session remains stopped.
+Correct the problem before you send a new prompt.
+
 Automatic continuation is skipped for explicit stops, pending approval or clarification, maintenance
-commands, completed turns, archived sessions, changed provider binding/runtime selection/permission
+commands, completed turns, archived sessions, changed provider binding/permission
 policy/worktree, or a reached restart attempt limit. Pending interactions require review; boot does
 not grant permission or invent clarification answers. Subagent and Loop recovery retain their own
 transition owners and use the shared restart eligibility checks; never run a second recovery for
-their sessions.
+their sessions. If workspace or route resolution fails for an interrupted Loop action, inspect the paused node.
 
 `session.restart.auto_continue` defaults to `true`; set it to `false` to opt out. The durable breaker
 defaults to `session.restart.max_attempts = 3` within `session.restart.window = "5m"` (ranges 1–10 and
@@ -53,6 +84,27 @@ termination and cleanup. These additive
 keys retain explicit zero/false values, do not rewrite old user config, and require a daemon restart
 through the existing settings apply lifecycle. Inspect a skipped session before issuing a fresh
 operator prompt; an automatic pause never authorizes replaying an external effect.
+
+## Restart reports
+
+Use `compozy__daemon_restarts` to list recent restarts. Supply `restart_id` to inspect one report.
+The default limit is 20. Set `limit` from 1 to 50. Send `next_cursor` as `cursor` with the same restart ID.
+The report applies your session, workspace and profile scope before it counts or lists items.
+Only `hidden.items` indicates how many items you cannot read.
+
+Read `counts.needs_you` and `earlier.needs_you` separately. The newest report includes earlier open interruptions.
+A process with reason `survived` appears in the list only. It does not increase the count of continued turns.
+A claimed interruption stays `pending` until its turn starts or admission fails. Do not repeat the request.
+Only the operator can continue all open turns in a profile. A report never authorizes a permission or answers a question.
+
+The asynchronous hook `daemon.restart_settled` reports the restart ID, kind and outcome counts across all profiles.
+Only hooks common to all active profiles without a project receive it. It has no matcher fields.
+The daemon decides when all items have outcomes or five minutes after readiness, whichever comes first.
+A crash between the decision and dispatch can prevent delivery. The daemon never repeats the event for that restart.
+Use the scoped report for later results.
+
+During a crash loop, `compozy doctor --only daemon` reports `daemon_restart_paused` for the current start.
+The operator can select **Continue** for each interrupted turn in the restart report.
 
 ## Provider Errors In A Turn
 

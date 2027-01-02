@@ -58,6 +58,7 @@ func TestLoopRespondPayloadShouldMatchDecisionContract(t *testing.T) {
 }
 
 type stubClient struct {
+	continueInterruptedFn         func(context.Context, string, string) (contract.ContinueInterruptedResponse, error)
 	removeWorktreesFn             func(context.Context, string, contract.RemoveWorktreesRequest) (contract.RemoveWorktreesResponse, error)
 	heartbeatAuthorityFn          func(context.Context, string, AgentQuery) (contract.HeartbeatAuthorityPayload, error)
 	permissionRollupFn            func(context.Context, PermissionRollupQuery) (contract.PermissionRollupResponse, error)
@@ -1334,6 +1335,16 @@ func (s *stubClient) CreateSession(
 		return s.createSessionFn(ctx, request)
 	}
 	return SessionRecord{}, errors.New("unexpected CreateSession call")
+}
+
+func (s *stubClient) ContinueInterruptedSession(
+	ctx context.Context,
+	id, interruptionID string,
+) (contract.ContinueInterruptedResponse, error) {
+	if s.continueInterruptedFn == nil {
+		return contract.ContinueInterruptedResponse{}, errors.New("unexpected ContinueInterruptedSession call")
+	}
+	return s.continueInterruptedFn(ctx, id, interruptionID)
 }
 
 func (s *stubClient) GetSession(ctx context.Context, id string) (SessionRecord, error) {

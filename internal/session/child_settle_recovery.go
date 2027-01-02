@@ -51,8 +51,9 @@ func (m *Manager) readChildWakeRecoveryParent(
 }
 
 type childWakeEnrollment struct {
-	eligible bool
-	covered  map[string]struct{}
+	shutdownID string
+	eligible   bool
+	covered    map[string]struct{}
 }
 
 func (m *Manager) recoveryChildWake(
@@ -151,7 +152,13 @@ func (m *Manager) dispatchPendingChildWake(
 		m.childWakePending.Delete(info.ID)
 		return
 	}
-	m.dispatchChildWake(ctx, info, BadgeForInfo(info), settledTurn{id: turnID}, enrollment)
+	badge := BadgeForInfo(info)
+	// The operator sees a refusal as needs attention. The parent needs the stopped turn receipt.
+	if info.State == StateStopped && info.StopReason == store.StopShutdown &&
+		info.Restart != nil && info.Restart.State == RestartStateInterrupted {
+		badge = BadgeStopped
+	}
+	m.dispatchChildWake(ctx, info, badge, settledTurn{id: turnID}, enrollment)
 }
 
 func (m *Manager) recoverChildSettleWakes(ctx context.Context, infos []*Info) childWakeRecoveryParents {

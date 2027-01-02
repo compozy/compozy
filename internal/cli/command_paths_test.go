@@ -752,6 +752,8 @@ func TestTerminalCommandsShouldKeepProfileContracts(t *testing.T) { // IT-037
 		{commandName: "quote", command: newTerminalQuoteCommand(deps)},
 		{commandName: "record", command: newTerminalRecordCommand(deps)},
 		{commandName: "respond", command: newTerminalRespondCommand(deps)},
+		{commandName: "restartable", command: newTerminalRestartableCommand(deps)},
+		{commandName: "run-again", command: newTerminalRunAgainCommand(deps)},
 		{commandName: "signal", command: newTerminalSignalCommand(deps)},
 	}
 

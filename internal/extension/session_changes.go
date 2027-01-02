@@ -3,6 +3,7 @@ package extensionpkg
 import (
 	"cmp"
 	"context"
+
 	"maps"
 	"slices"
 
@@ -13,7 +14,12 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-const sessionActivityStopped = "stopped"
+const (
+	sessionActivityStopped = "stopped"
+	sessionActivityIdle    = "idle"
+	sessionActivityWorking = "working"
+	sessionActivityFailed  = "failed"
+)
 
 type SessionChangedReader interface {
 	ExtensionSessionInfo(context.Context, string) (*session.Info, error)
@@ -132,10 +138,18 @@ func (m *Manager) deliverSessionChange(ctx context.Context, reader SessionChange
 
 func sessionChangeSnapshot(info *session.Info, revision int64, deleted bool) contract.SessionChangedNotification {
 	frame := contract.SessionChangedNotification{
-		SessionID: info.ID, WorkspaceID: info.WorkspaceID, Revision: revision, Activity: "idle", Turn: info.DeletedTurn,
-		Annotation: *apicontract.SessionAnnotationPayloadFromStore(info.Annotation),
-		Runtime:    hostAPISessionRuntimePayloadFromInfo(info),
-		StoppedBy:  info.StopActor, StopSeq: info.StopSeq, Archived: info.ArchivedAt != nil, Deleted: deleted,
+		SessionID:   info.ID,
+		Restart:     info.Restart.WithoutPath(),
+		WorkspaceID: info.WorkspaceID,
+		Revision:    revision,
+		Activity:    sessionActivityIdle,
+		Turn:        info.DeletedTurn,
+		Annotation:  *apicontract.SessionAnnotationPayloadFromStore(info.Annotation),
+		Runtime:     hostAPISessionRuntimePayloadFromInfo(info),
+		StoppedBy:   info.StopActor,
+		StopSeq:     info.StopSeq,
+		Archived:    info.ArchivedAt != nil,
+		Deleted:     deleted,
 		Released: info.State == session.StateActive && info.RuntimeStatus == session.RuntimeStatusUnbound &&
 			info.RuntimeGeneration > 0,
 		Pending: contract.SessionChangePending{
@@ -144,12 +158,25 @@ func sessionChangeSnapshot(info *session.Info, revision int64, deleted bool) con
 	}
 	switch {
 	case info.Failure != nil && info.Failure.Kind != store.FailureCanceled:
-		frame.Activity = "failed"
+		frame.Activity = sessionActivityFailed
 		frame.LastProviderError = cmp.Or(string(info.Failure.ReasonCode), string(info.Failure.Kind))
+	case info.Restart != nil:
+		frame.Activity, frame.LastProviderError = restartActivity(info.Restart)
 	case info.State == session.StateStopped || info.State == session.StateStopping:
 		frame.Activity = sessionActivityStopped
 	case info.Prompting:
-		frame.Activity = "working"
+		frame.Activity = sessionActivityWorking
 	}
 	return frame
+}
+
+func restartActivity(status *session.RestartStatus) (string, string) {
+	switch status.State {
+	case session.RestartStateInterrupted:
+		return sessionActivityFailed, status.Reason
+	case session.RestartStateContinuing:
+		return sessionActivityWorking, ""
+	default:
+		return sessionActivityIdle, ""
+	}
 }

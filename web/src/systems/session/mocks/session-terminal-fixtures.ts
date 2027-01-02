@@ -5,7 +5,10 @@ import {
   AGENT_RUNNING_TERMINAL,
   AGENT_SUDO_TERMINAL,
   DETECTED_PASSWORD_REQUEST,
+  endedByRestart,
   exitedTerminal,
+  markedServer,
+  serverDidNotStart,
 } from "@/systems/terminal/mocks/terminal-fixtures";
 
 export interface SessionTerminalsFixture {
@@ -56,7 +59,40 @@ const ENDED = [
   endedTerminalFixture("term-ended-gate", 1),
 ];
 
-export type SessionTerminalsState = "empty" | "one" | "running" | "input" | "many" | "full";
+const RESTARTED = [
+  endedByRestart({ at: ago(300) }, { id: "term-restart-tests" }),
+  endedByRestart({ at: ago(300), command: "" }, { id: "term-restart-shell", title: "zsh" }),
+];
+const SERVER = markedServer({
+  created_at: ago(720),
+  foreground: { command: "bun", started_at: ago(720) },
+});
+const DAY = 86_400;
+const OLDER = [
+  ["pnpm build", 2],
+  ["pnpm lint", 2],
+  ["npx playwright test --shard=1/4 --project=chromium", 3],
+  ["python scripts/backfill_orders.py", 3],
+  ["pnpm storybook", 4],
+].map(([title, days], index) =>
+  endedByRestart(
+    { at: ago(Number(days) * DAY), command: String(title) },
+    { id: `term-restart-old-${index}`, title: String(title) }
+  )
+);
+
+export type SessionTerminalsState =
+  | "empty"
+  | "one"
+  | "running"
+  | "input"
+  | "many"
+  | "full"
+  | "restarted"
+  | "restarted_many"
+  | "marked"
+  | "mark_off"
+  | "not_started";
 
 export const SESSION_TERMINAL_STATES: Record<SessionTerminalsState, SessionTerminalsFixture> = {
   empty: { terminals: [], requests: [] },
@@ -64,6 +100,18 @@ export const SESSION_TERMINAL_STATES: Record<SessionTerminalsState, SessionTermi
   running: { terminals: [RUNNING], requests: [] },
   many: { terminals: [RUNNING, ...IDLE, ...ENDED], requests: [] },
   input: { terminals: [RUNNING, SUDO, ...IDLE, ...ENDED], requests: [PASSWORD] },
+  restarted: { terminals: [RUNNING, ...RESTARTED], requests: [] },
+  marked: { terminals: [SERVER, RUNNING, IDLE[0]!], requests: [] },
+  mark_off: { terminals: [{ ...SERVER, restartable: false }, RUNNING, IDLE[0]!], requests: [] },
+  not_started: {
+    terminals: [
+      RUNNING,
+      serverDidNotStart({ reason: "port_in_use", port: 5173, process: "node" }, { at: ago(290) }),
+      ...RESTARTED,
+    ],
+    requests: [],
+  },
+  restarted_many: { terminals: [RUNNING, ...RESTARTED, ...OLDER], requests: [] },
   full: {
     terminals: Array.from({ length: 117 }, (_, index) => idleTerminalFixture(`term-${index}`)),
     requests: [],

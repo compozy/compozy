@@ -73,7 +73,7 @@ func (t *credentialTx) Request(id string) (credential.Request, error) {
 	}
 	return t.request(r)
 }
-func (t *credentialTx) Repeat(id, digest string) (credential.Request, error) {
+func (t *credentialTx) Repeat(id, digest string, agent bool) (credential.Request, error) {
 	r, err := t.q.CredentialRepeat(
 		t.ctx,
 		sqlcgen.CredentialRepeatParams{
@@ -87,6 +87,14 @@ func (t *credentialTx) Repeat(id, digest string) (credential.Request, error) {
 	}
 	if err != nil {
 		return credential.Request{}, err
+	}
+	if agent && r.Status == credential.RequestPending && r.WakeState == credential.WakeDropped {
+		if err := t.q.SetPendingCredentialWake(t.ctx, sqlcgen.SetPendingCredentialWakeParams{
+			RequestID: r.RequestID, WakeState: credential.WakeNone,
+		}); err != nil {
+			return credential.Request{}, err
+		}
+		r.WakeState = credential.WakeNone
 	}
 	return t.request(r)
 }
@@ -138,6 +146,13 @@ func (t *credentialTx) Insert(r credential.Request) error {
 		},
 	); err != nil {
 		return err
+	}
+	if r.WakeState == credential.WakeDropped {
+		if err := t.q.SetPendingCredentialWake(t.ctx, sqlcgen.SetPendingCredentialWakeParams{
+			RequestID: r.RequestID, WakeState: credential.WakeDropped,
+		}); err != nil {
+			return err
+		}
 	}
 	return t.attention(r.SessionID, 1)
 }

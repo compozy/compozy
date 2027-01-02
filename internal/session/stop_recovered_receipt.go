@@ -32,6 +32,11 @@ func (m *Manager) recoveredStopReceiptPath(id string) string {
 }
 
 func (m *Manager) prepareClassifiedExitSettlement(before, after *store.SessionMeta) error {
+	// Classify a forced operator stop before repair advances UpdatedAt or records a settlement.
+	if sessionMetaStopReason(after) == store.StopShutdown && m.restartBoot.stopped(before.UpdatedAt) {
+		after.StopReason = new(store.StopUserCanceled)
+		after.StopDetail = daemonStoppedDetail
+	}
 	if (before.State != string(StateActive) && before.State != string(StateStopping) &&
 		before.State != string(StateStarting)) ||
 		after.State != string(StateStopped) ||
@@ -43,27 +48,6 @@ func (m *Manager) prepareClassifiedExitSettlement(before, after *store.SessionMe
 	if err != nil {
 		return err
 	}
-	cause := CauseProcessExited
-	switch sessionMetaStopReason(after) {
-	case store.StopShutdown:
-		cause = CauseShutdown
-	case store.StopUserCanceled, store.StopMaxIterations, store.StopLoopDetected, store.StopBudgetExceeded:
-		cause = CauseUserRequested
-	case store.StopTimeout:
-		cause = CauseTimeout
-	case store.StopCompleted:
-		cause = CauseCompleted
-	case store.StopOwnerReleased:
-		cause = CauseOwnerReleased
-	case store.StopHookStopped:
-		cause = CauseHookDenied
-	case store.StopError:
-		cause = CauseFailed
-	default:
-		if interruptedStartupMeta(before) {
-			cause = CauseFailed
-		}
-	}
 	settlement := &recoveredStopSettlement{
 		turnID:    turnID,
 		startedAt: m.now(),
@@ -72,7 +56,7 @@ func (m *Manager) prepareClassifiedExitSettlement(before, after *store.SessionMe
 			FinalState: StateStopped,
 			Verified:   true,
 			Phase:      StopPhaseCooperative,
-			Cause:      cause,
+			Cause:      recoveredStopCause(before, after),
 		},
 		receipt: recoveredStopReceipt{
 			Version: 1, SessionID: before.ID, WorkspaceID: before.WorkspaceID,
@@ -178,4 +162,28 @@ func (receipt *recoveredStopReceipt) validateTerminalEvent(meta *store.SessionMe
 		return fmt.Errorf("%w: invalid terminal event in stop receipt for %s", ErrRecoveryPersistence, meta.ID)
 	}
 	return nil
+}
+
+func recoveredStopCause(before, after *store.SessionMeta) StopCause {
+	switch sessionMetaStopReason(after) {
+	case store.StopShutdown:
+		return CauseShutdown
+	case store.StopUserCanceled, store.StopMaxIterations, store.StopLoopDetected, store.StopBudgetExceeded:
+		return CauseUserRequested
+	case store.StopTimeout:
+		return CauseTimeout
+	case store.StopCompleted:
+		return CauseCompleted
+	case store.StopOwnerReleased:
+		return CauseOwnerReleased
+	case store.StopHookStopped:
+		return CauseHookDenied
+	case store.StopError:
+		return CauseFailed
+	default:
+		if interruptedStartupMeta(before) {
+			return CauseFailed
+		}
+	}
+	return CauseProcessExited
 }

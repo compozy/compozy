@@ -89,8 +89,45 @@ func extensionDeclarationProvider(
 		if err != nil {
 			return nil, fmt.Errorf("daemon: project hook declarations from extension runtime: %w", err)
 		}
+		return sharedRestartHooks(decls, lenses)
+	}
+}
+
+// The extension manager projects global declarations once per profile. Only a declaration
+// shared by all active profiles can observe the daemon totals.
+func sharedRestartHooks(decls []hookspkg.HookDecl, profiles []extensionpkg.ProfileLens) ([]hookspkg.HookDecl, error) {
+	if !slices.ContainsFunc(decls, func(d hookspkg.HookDecl) bool {
+		return d.Event == hookspkg.HookDaemonRestartSettled
+	}) {
 		return decls, nil
 	}
+	restart := make([]profileHookDeclarations, len(profiles))
+	byProfile := make(map[string]*projectHookDeclarations, len(profiles))
+	for i, profile := range profiles {
+		restart[i].profileID = profile.ID
+		byProfile[profile.ID] = &restart[i].hooks
+	}
+	other := make([]hookspkg.HookDecl, 0, len(decls))
+	for _, decl := range decls {
+		if decl.Event != hookspkg.HookDaemonRestartSettled {
+			other = append(other, decl)
+			continue
+		}
+		if hooks := byProfile[decl.PlacementProfileID()]; hooks != nil && decl.Matcher.WorkspaceID == "" {
+			hooks.configured = append(hooks.configured, decl.WithPlacement("", nil))
+		}
+	}
+	lenses := hookProfileLenses{profiles: profiles}
+	shared, err := lenses.merge(restart, nil)
+	if err != nil {
+		return nil, err
+	}
+	for _, decl := range shared.configured {
+		if decl.PlacementProfileID() == "" {
+			other = append(other, decl)
+		}
+	}
+	return other, nil
 }
 
 func workspaceDeclarationProvider(

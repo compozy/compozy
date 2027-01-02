@@ -57,25 +57,10 @@ func (m *Service) open(
 		return nil, err
 	}
 	request.Title = SanitizeTitle(request.Title)
-	var err error
-	request.Capabilities, err = m.Capabilities(ctx, workspaceID)
+	settings, err := m.openSettings(ctx, &request)
 	if err != nil {
 		return nil, err
 	}
-	if !request.Capabilities.Interactive {
-		return nil, &Error{
-			Code: ErrorCodeInteractiveUnavailable, Message: "interactive terminals are unavailable in this workspace",
-			Platform: runtime.GOOS, Err: ErrInteractive,
-		}
-	}
-	settings, err := m.settings(ctx, workspaceID, request.Actor.ProfileID)
-	if err != nil {
-		return nil, fmt.Errorf("terminal: resolve settings: %w", err)
-	}
-	if err := validateSettings(settings); err != nil {
-		return nil, err
-	}
-	request.WS = workspaceID
 	owner, err := m.openOwner(ctx, request)
 	if err != nil {
 		return nil, err
@@ -90,6 +75,10 @@ func (m *Service) open(
 		return nil, err
 	}
 	id, nonce, err := m.newShellIdentity()
+	if request.previous != nil {
+		id = request.previous.ID
+		owner = request.previous.owner()
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -107,13 +96,22 @@ func (m *Service) open(
 	titlePinned := strings.TrimSpace(request.Title) != ""
 	launched = true
 	item, key, err := m.launchTerminal(ctx, &terminalLaunch{
-		spec: spec, info: info, origin: request.Actor, settings: settings, nonce: nonce, titlePinned: titlePinned,
-		startLabel: fmt.Sprintf("shell %q", shell), worktreeRelease: releaseWorktree,
+		previous:        request.previous,
+		worktree:        request.Worktree,
+		spec:            spec,
+		info:            info,
+		origin:          request.Actor,
+		settings:        settings,
+		nonce:           nonce,
+		titlePinned:     titlePinned,
+		startLabel:      fmt.Sprintf("shell %q", shell),
+		worktreeRelease: releaseWorktree,
 	})
 	if err != nil {
 		return nil, err
 	}
 	if err := m.startOpenedSession(ctx, item, request.Actor, settings.Recording); err != nil {
+		item.finishRecord(ctx, true)
 		m.removeInserted(key, item)
 		item.cancel()
 		cleanupErr := cleanupRegisteredProcess(ctx, item.proc, item.processRecord, err)
@@ -121,6 +119,28 @@ func (m *Service) open(
 		return nil, cleanupErr
 	}
 	return item, nil
+}
+
+func (m *Service) openSettings(ctx context.Context, request *OpenRequest) (Settings, error) {
+	var err error
+	request.Capabilities, err = m.Capabilities(ctx, request.WS)
+	if err != nil {
+		return Settings{}, err
+	}
+	if !request.Capabilities.Interactive {
+		return Settings{}, &Error{
+			Code: ErrorCodeInteractiveUnavailable, Message: "interactive terminals are unavailable in this workspace",
+			Platform: runtime.GOOS, Err: ErrInteractive,
+		}
+	}
+	settings, err := m.settings(ctx, request.WS, request.Actor.ProfileID)
+	if err != nil {
+		return Settings{}, fmt.Errorf("terminal: resolve settings: %w", err)
+	}
+	if err := validateSettings(settings); err != nil {
+		return Settings{}, err
+	}
+	return settings, nil
 }
 
 func (m *Service) newShellIdentity() (ID, string, error) {
@@ -164,7 +184,7 @@ func boundInfo(info Info, actor Actor) Info {
 	if actor.Kind != ActorKindAgent {
 		return info
 	}
-	info.BoundRun = &RunRef{
+	info.BoundRun = &PromptRunRef{
 		SessionID: actor.SessionID, RunID: actor.RunID, Generation: actor.Generation,
 	}
 	return info

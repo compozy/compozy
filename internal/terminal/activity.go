@@ -375,6 +375,9 @@ func (m *Service) CloseIfIdle(
 	if err != nil {
 		return nil, err
 	}
+	if err := target.Info().CheckRun(actor.TerminalRun); err != nil {
+		return nil, err
+	}
 	if err := target.authorizeClose(actor); err != nil {
 		return nil, err
 	}

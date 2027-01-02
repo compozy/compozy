@@ -50,6 +50,7 @@
     "mobile_transcript_monitor_timeout": "Tempo esgotado",
     "mobile_transcript_monitor_stalled": "Fim da saída",
     "mobile_transcript_monitor_timer": "Temporizador encerrado",
+    "mobile_transcript_monitor_daemon_restarted": "CompozyOS reiniciado",
     "mobile_transcript_monitor_terminal_unavailable": "Terminal indisponível",
     "mobile_transcript_monitor_pr_changed": "Pull request alterado",
     "mobile_transcript_monitor_pr_merged": "Pull request integrado",

@@ -22,7 +22,7 @@ import {
   isFinishedBadge,
   isNeedsYouBadge,
   pendingInteractionReason,
-  sessionBadgeSignal,
+  sessionSignal,
   toSessionBadge,
   type SessionBadgeToken,
   type SessionPayload,
@@ -163,6 +163,8 @@ export interface OsOperatorNoticeAttentionRow {
   sessionId: string;
   /** What the notice is about, if it is not its session. */
   resource?: string;
+  /** What the notice asks for, in the words of the daemon. */
+  action?: string;
   title: string;
   workspaceId: string;
   workspaceLabel: string;
@@ -317,7 +319,7 @@ function rowReason(
   const pending = pendingInteractionReason(session);
   if (pending !== null) return pending;
   if (badge === "done") return m.shell_commands_finished_while_you_were_away_2({}, { locale });
-  return sessionBadgeSignal(badge, undefined, locale).displayLabel;
+  return sessionSignal(session, locale).displayLabel;
 }
 
 function toSessionRow(

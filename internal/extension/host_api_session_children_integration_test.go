@@ -221,6 +221,55 @@ func TestHostAPIIntegrationSessionAnnotationCAS(t *testing.T) {
 
 func TestHostAPIIntegrationAnnotatedSessionPages(t *testing.T) {
 	t.Parallel()
+	t.Run("Should isolate an unreadable shutdown receipt to its session", func(t *testing.T) {
+		t.Parallel()
+		handler := &HostAPIHandler{sessions: &promptSessionManagerStub{
+			eventsFn: func(_ context.Context, _ string, query store.EventQuery) ([]store.SessionEvent, error) {
+				if query.Type == session.EventTypeSessionStopped {
+					return []store.SessionEvent{{Content: "{"}}, nil
+				}
+				return nil, nil
+			},
+		}}
+		info := &session.Info{
+			ID: "member", State: session.StateStopped, StopActor: "daemon", StopReason: store.StopShutdown,
+			Annotation: &store.SessionAnnotation{Namespace: childTestExtension},
+		}
+		summary := annotatedSessionSummary(info)
+		if err := handler.populateAnnotatedSessionFacts(t.Context(), info, &summary); err != nil ||
+			summary.Activity != "stopped" || summary.LastProviderError != "" {
+			t.Fatalf("unreadable shutdown receipt = %+v, %v", summary, err)
+		}
+	})
+	t.Run("Should report a settled daemon stop as idle without changing its lifecycle state", func(t *testing.T) {
+		t.Parallel()
+		env := newChildHostAPITestEnv(t, nil)
+		parent := childHostTestParent(t, env, store.DefaultProfileID)
+		params := childHostTestParams(t, env, parent)
+		child := mustCreateHostTestChild(t, env, t.Context(), params)
+		if err := env.sessions.StopWithCause(
+			t.Context(),
+			child.SessionID,
+			session.CauseShutdown,
+			"restart",
+		); err != nil {
+			t.Fatal(err)
+		}
+		page := childHostListPage(t, env, extensioncontract.SessionsListParams{
+			Workspace: env.workspaceID,
+			Archive:   "include",
+			Limit:     1,
+			Annotation: &extensioncontract.SessionAnnotationFilter{
+				Namespace: childTestExtension,
+				Key:       params.Annotation.Key,
+			},
+		})
+		if len(page.Sessions) != 1 || page.Sessions[0].Activity != "idle" ||
+			page.Sessions[0].State != session.StateStopped ||
+			page.Sessions[0].StoppedBy != "daemon" {
+			t.Fatalf("shutdown snapshot = %+v", page.Sessions)
+		}
+	})
 	t.Run(
 		"Should keep live state and pending credentials and prefer an intentional stop to an old failure",
 		func(t *testing.T) {

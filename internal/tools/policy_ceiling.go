@@ -82,7 +82,7 @@ func asksAtEditLevel(id ToolID) bool {
 		ToolIDAgentInstanceProposalSnooze,
 		ToolIDAgentInstanceProposalUnsnooze,
 		ToolIDTerminalExec,
-		ToolIDTerminalWrite,
+		ToolIDTerminalRunAgain, ToolIDTerminalWrite,
 		ToolIDTerminalOpen,
 		ToolIDTerminalSignal,
 		ToolIDTerminalClose,

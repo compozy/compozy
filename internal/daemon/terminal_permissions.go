@@ -13,6 +13,8 @@ import (
 	builtintools "github.com/compozy/compozy/internal/tools/builtin"
 )
 
+const terminalReadyProperty = "ready"
+
 type terminalExecApprover interface {
 	ApproveTerminalExec(context.Context, toolspkg.Scope, toolspkg.CallRequest) (string, error)
 }
@@ -78,6 +80,7 @@ func (b *terminalPermissionBridge) AuthorizeTerminalExec(
 	classification terminalpkg.CommandClassification,
 ) (string, error) {
 	input, err := json.Marshal(map[string]any{
+		"restartable": request.Restartable, terminalReadyProperty: request.Ready,
 		"command":          request.Command,
 		nativeToolsArgsKey: request.Args,
 		"cwd":              request.Cwd,

@@ -16,7 +16,7 @@ import (
 
 // Increase bootSessionCheckVersion when UpgradeSessionDatabase or boot repair changes its checks.
 // A build that changes neither the checks nor the schema or projection can reuse the same proof.
-const bootSessionCheckVersion = 1
+const bootSessionCheckVersion = 3
 
 const bootSessionWatermarkFile = "boot-session-watermarks.json"
 

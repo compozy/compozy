@@ -53,6 +53,7 @@ func (h *BaseHandlers) GetSessionStatus(c *gin.Context) {
 		UpdatedAt:           health.UpdatedAt,
 	}
 	if info != nil {
+		response.Restart = info.Restart.WithoutPath()
 		response.Lineage = contract.SessionLineagePayloadWithSpawnDefault(
 			info.Lineage, h.Config.Session.Spawn.MaxChildren,
 		)

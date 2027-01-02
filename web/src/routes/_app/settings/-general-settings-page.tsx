@@ -7,6 +7,7 @@ import { isSingular } from "@/lib/plural";
 import { WorkspaceManagement } from "@/systems/workspace";
 import { agentPermissionLevels } from "@/systems/agent";
 
+import { RestartReportSection } from "@/systems/settings/components/restart-report-section";
 import { useSettingsGeneralPage } from "@/systems/settings/hooks/use-settings-general-page";
 import {
   SettingActionRow,
@@ -20,6 +21,7 @@ import {
   SettingsPageState,
   SettingsSaveBar,
   combineSettingsSaveSources,
+  type RestartReportTarget,
   useSettingsSaveBarState,
   useSettingsSessionDefaults,
   useSettingsTopbar,
@@ -289,7 +291,12 @@ function GeneralApplyRecordsSheet({
   );
 }
 
-export function GeneralSettingsPage() {
+export interface GeneralSettingsPageProps {
+  /** The restart that a notice opened the page on. */
+  restartTarget?: RestartReportTarget;
+}
+
+export function GeneralSettingsPage({ restartTarget }: GeneralSettingsPageProps) {
   const locale = useLocale();
 
   const page = useSettingsGeneralPage();
@@ -329,13 +336,16 @@ export function GeneralSettingsPage() {
 
   const { envelope, draft, setDraft, restart, update } = page;
   const updateSection = (
-    <GeneralUpdateSection
-      actions={page.updateActions}
-      data={update.data}
-      error={update.error}
-      isError={update.isError}
-      isLoading={update.isLoading}
-    />
+    <>
+      <GeneralUpdateSection
+        actions={page.updateActions}
+        data={update.data}
+        error={update.error}
+        isError={update.isError}
+        isLoading={update.isLoading}
+      />
+      <RestartReportSection target={restartTarget} />
+    </>
   );
   // Updates lead the machine settings only when there is something to act on.
   const updatesFirst = generalUpdateNeedsAttention(update, locale);

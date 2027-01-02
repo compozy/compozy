@@ -135,6 +135,7 @@ func (h *BaseHandlers) DeleteTerminal(c *gin.Context) {
 		return
 	}
 	id := terminalpkg.ID(strings.TrimSpace(c.Param("id")))
+	actor.TerminalRun = request.Run
 	signal := terminalpkg.Signal(request.Signal)
 	withCleanup, err := terminalCleanupRequested(c)
 	if err != nil {
@@ -215,6 +216,9 @@ func (h *BaseHandlers) terminalInfoPayload(c *gin.Context, info terminalpkg.Info
 	if err != nil {
 		return terminalInfoPayload{}, err
 	}
+	if info.Ended != nil && (!projection.withRun || !h.canReadEnded(c, info)) {
+		return terminalInfoPayload{}, endedTerminalHidden()
+	}
 	return projection.info(info, identities[info.ProfileID].Name), nil
 }
 
@@ -229,6 +233,9 @@ func (h *BaseHandlers) terminalInfoPayloads(c *gin.Context, infos []terminalpkg.
 	}
 	payloads := make([]terminalInfoPayload, 0, len(infos))
 	for _, info := range infos {
+		if info.Ended != nil && (!projection.withRun || !h.canReadEnded(c, info)) {
+			continue
+		}
 		payloads = append(payloads, projection.info(info, identities[info.ProfileID].Name))
 	}
 	return payloads, nil

@@ -89,6 +89,8 @@ type daemonRuntimeState struct {
 	effectRelayCancel context.CancelFunc
 	effectRelayDone   chan struct{}
 	viewPatches       *extensionCmdPaletteProvider
+	restartHistory    restartHistory
+	operatorStop      bool
 	startedAt         time.Time
 	info              Info
 

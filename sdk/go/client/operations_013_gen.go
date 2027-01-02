@@ -4,10 +4,39 @@ package client
 
 import (
 	"context"
+	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 )
+
+// DeliverWorkspaceWebhook Deliver one workspace-scoped automation webhook
+func (c *Client) DeliverWorkspaceWebhook(ctx context.Context, params DeliverWorkspaceWebhookParams, body map[string]any) (*WebhookDeliveryResponse, error) {
+	path := "/api/webhooks/workspaces/{workspace_id}/{endpoint}"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{endpoint}", url.PathEscape(params.Endpoint))
+	headers := http.Header{}
+	headers.Set("X-Compozy-Webhook-Delivery-ID", params.XCompozyWebhookDeliveryID)
+	headers.Set("X-Compozy-Webhook-Timestamp", params.XCompozyWebhookTimestamp)
+	headers.Set("X-Compozy-Webhook-Signature", params.XCompozyWebhookSignature)
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out WebhookDeliveryResponse
+	if err := c.doContent(ctx, "POST", path, headers, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DenyCredentialRequestParams carries the path, query, and header parameters.
+type DenyCredentialRequestParams struct {
+	ID string `url:"id"`
+}
 
 // DenyCredentialRequest Deny access
 func (c *Client) DenyCredentialRequest(ctx context.Context, params DenyCredentialRequestParams) (*CredentialRequestResponse, error) {
@@ -224,6 +253,30 @@ func (c *Client) DismissPeerComputerMove(ctx context.Context, params DismissPeer
 	return &out, nil
 }
 
+// DismissTerminalRecordParams carries the path, query, and header parameters.
+type DismissTerminalRecordParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	ID          string  `url:"id"`
+	Run         int     `url:"run"`
+	Profile     *string `url:"profile"`
+}
+
+// DismissTerminalRecord Delete the ended terminal and its saved output
+func (c *Client) DismissTerminalRecord(ctx context.Context, params DismissTerminalRecordParams) error {
+	path := "/api/workspaces/{workspace_id}/terminals/{id}/record"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	query.Set("run", strconv.Itoa(params.Run))
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
+}
+
 // DismissWorktreeParams carries the path, query, and header parameters.
 type DismissWorktreeParams struct {
 	WorkspaceID  string  `url:"workspace_id"`
@@ -389,58 +442,5 @@ func (c *Client) DrainScheduler(ctx context.Context, body SchedulerDrainRequest)
 // DuplicateAgentParams carries the path, query, and header parameters.
 type DuplicateAgentParams struct {
 	Name    string  `url:"name"`
-	Profile *string `url:"profile"`
-}
-
-// DuplicateAgent Duplicate one effective authored agent definition server-side
-func (c *Client) DuplicateAgent(ctx context.Context, params DuplicateAgentParams, body DuplicateAgentRequest) (*AgentResponse, error) {
-	path := "/api/agents/{name}/duplicate"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// EditAgentMemoryEntryParams carries the path, query, and header parameters.
-type EditAgentMemoryEntryParams struct {
-	Name        string  `url:"name"`
-	EntryDigest string  `url:"entry_digest"`
-	Workspace   *string `url:"workspace"`
-	Profile     *string `url:"profile"`
-}
-
-// EditAgentMemoryEntry Edit a memory note by digest (operator only) (experimental) Experimental: pin the exact SDK version.
-func (c *Client) EditAgentMemoryEntry(ctx context.Context, params EditAgentMemoryEntryParams, body AgentMemoryEditRequest) (*AgentMemoryDocument, error) {
-	path := "/api/agents/{name}/memory/entries/{entry_digest}"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	path = strings.ReplaceAll(path, "{entry_digest}", url.PathEscape(params.EntryDigest))
-	query := url.Values{}
-	if params.Workspace != nil {
-		query.Set("workspace", *params.Workspace)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentMemoryDocument
-	if err := c.doContent(ctx, "PATCH", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// EditSessionLabelsParams carries the path, query, and header parameters.
-type EditSessionLabelsParams struct {
 	Profile *string `url:"profile"`
 }

@@ -92,17 +92,13 @@ type credentialDelivery struct {
 
 func (m *Service) beginDelivery(
 	ctx context.Context,
-	actor Actor,
-	workspace string,
+	caller credential.Caller,
 	id ID,
 	destination credential.Destination,
 	input InputRequestID,
 	fields []credential.FieldBinding,
 	filter *credentialFilter,
 ) (*credentialDelivery, error) {
-	if !validRunActor(actor) {
-		return nil, credential.ErrSessionRequired
-	}
 	m.mu.Lock()
 	leaser, lifecycle := m.credentials, m.credentialCtx
 	if m.closing || leaser == nil {
@@ -124,7 +120,6 @@ func (m *Service) beginDelivery(
 			release()
 		}
 	}()
-	caller := credential.Caller{SessionID: actor.SessionID, ProfileID: actor.ProfileID, WorkspaceID: workspace}
 	use, _, _, err := leaser.ResolveUse(ctx, caller, destination, fields)
 	if err != nil {
 		return nil, err
@@ -273,27 +268,27 @@ func (m *Service) prepareCredentials(
 		return nil, err
 	}
 	spec.Cwd = cwd
-	destination := credential.Destination{
-		Command: &credential.Command{
-			Command: spec.Argv[0],
-			Args:    request.Args,
-			Cwd:     cwd,
-			Env:     request.Env,
-			Visible: request.Visible,
-		},
+	caller, err := request.commandCredentialCaller()
+	if err != nil {
+		return nil, err
 	}
 	d, err := m.beginDelivery(
 		ctx,
-		request.Actor,
-		request.WS,
+		caller,
 		id,
-		destination,
+		request.credentialDestination(cwd),
 		"",
 		request.Credentials,
 		&credentialFilter{},
 	)
 	if err != nil {
+		if request.operatorCredentialRun() && errors.Is(err, credential.ErrSessionRequired) {
+			return nil, credential.ErrOwnerUnavailable
+		}
 		return nil, err
+	}
+	if spec.Env == nil {
+		spec.Env = make(map[string]string)
 	}
 	for _, value := range d.values {
 		if value.Binding.Stdin {

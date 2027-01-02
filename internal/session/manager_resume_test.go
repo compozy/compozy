@@ -32,15 +32,81 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/sessiondb"
+	"github.com/compozy/compozy/internal/telemetry"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/transcript"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
+func newSubagentRestartParent(t *testing.T, cause StopCause) (*deriveHarness, *Session, SubagentService) {
+	t.Helper()
+	h := newDeriveHarness(t, func(db *globaldb.GlobalDB) Option { return WithSessionInputQueueStore(db) })
+	parent := createSession(t, h.harness)
+	t.Cleanup(func() { reportSessionStop(t, h.harness, parent.ID) })
+	stream, err := h.manager.Prompt(t.Context(), parent.ID, "wait for the result")
+	if err != nil {
+		t.Fatal(err)
+	}
+	collectEvents(t, stream)
+	if err := h.manager.StopWithCause(t.Context(), parent.ID, cause, "test stop"); err != nil {
+		t.Fatal(err)
+	}
+	service, err := NewSubagentService(h.db, h.manager)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.manager.SetSubagentService(service)
+	return h, parent, service
+}
+
+func reserveRestartDelegate(t *testing.T, h *deriveHarness, parent string) store.SessionSubagent {
+	t.Helper()
+	row, _, err := h.db.ReserveSubagent(t.Context(), &store.SessionSubagent{
+		ID: "sub-waiting", WorkspaceID: h.workspaceID, ParentSessionID: parent, ParentTurnID: "turn",
+		Origin: store.SubagentOriginDelegated, IdempotencyKey: "delegate", RequestFingerprint: "task",
+		Title: "Review", Depth: 1, WakePolicy: store.SubagentWakePolicyAlways,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return row
+}
+
 // Invariant: restart recovery admits one continuation per interrupted turn and honors explicit stops and opt-out.
 // Owner: session manager; canonical resume suite. The ACP boundary is fake; checkpoints and admissions use SQLite.
 func TestResumeInterruptedSession(t *testing.T) {
 	t.Parallel()
+	t.Run("Should classify restart failures without commands or private paths", func(t *testing.T) {
+		t.Parallel()
+		provider := telemetry.ProviderError(errors.New("private-provider-command --private-argument"))
+		storage := &fs.PathError{Op: "read", Path: "/private-session", Err: fs.ErrPermission}
+		refusal := errors.Join(provider, &restartRefusal{reason: restartDisabledReason})
+		if !errors.Is(refusal, ErrRestartContinuationSkipped) {
+			t.Fatal("lost the restart refusal")
+		}
+		for _, tc := range []struct {
+			err           error
+			class, reason string
+		}{
+			{provider, telemetry.ErrorProvider, ""},
+			{storage, telemetry.ErrorPermissionDenied, ""},
+			{refusal, telemetry.ErrorProvider, restartDisabledReason},
+			{ErrMonitorOwnerStopped, telemetry.ErrorInternal, ""},
+			{ErrRestartContinuationSkipped, telemetry.ErrorInternal, ""},
+			{&restartRefusal{reason: provider.Error()}, telemetry.ErrorInternal, ""},
+		} {
+			logs := newCaptureLogHandler()
+			manager := &Manager{logger: slog.New(logs)}
+			manager.warnRestartFailure(t.Context(), "session-a", tc.err)
+			record, found := logs.FindByMessage("session: restart continuation unavailable")
+			reason, hasReason := record.Attrs["reason"]
+			if !found || record.Level != slog.LevelWarn || record.Attrs["session_id"] != "session-a" ||
+				record.Attrs["error_type"] != tc.class || reason != tc.reason || hasReason != (tc.reason != "") ||
+				strings.Contains(fmt.Sprint(record.Attrs), "private") {
+				t.Fatalf("restart warning = %+v, want class %q and reason %q", record, tc.class, tc.reason)
+			}
+		}
+	})
 	t.Run("Should recover only the interrupted Act turn after provider startup fails", testInterruptedActResume)
 	t.Run(
 		"Should deliver a held continuation and a child message once after two shutdowns",
@@ -232,7 +298,7 @@ func TestResumeInterruptedSession(t *testing.T) {
 			}
 			if tc.disabled {
 				record, found := logs.FindByMessage("session: restart continuation unavailable")
-				if !found || !strings.Contains(record.Attrs["error"], "disabled") ||
+				if !found || record.Attrs["reason"] != restartDisabledReason || record.Attrs["error_type"] == "" ||
 					record.Attrs["session_id"] != main.ID {
 					t.Fatalf("missing boot refusal cause: %+v", logs.Records())
 				}
@@ -386,6 +452,77 @@ func TestResumeInterruptedSession(t *testing.T) {
 			t.Fatalf("history opens = %v, want only the session without proof", opened)
 		}
 	})
+	for _, tc := range []struct {
+		name                                                     string
+		wake                                                     string
+		userStop, renamedAfterStop, archived, paused, wantResume bool
+	}{
+		{name: "Should reopen an idle parent with an unfinished delegate", wantResume: true},
+		{name: "Should reopen a parent with an open wake before input admission", wake: store.SubagentWakeStateOpen, wantResume: true},
+		{name: "Should reopen a parent with a dispatched wake", wake: store.SubagentWakeStateDispatched, wantResume: true},
+		{name: "Should leave a parent with a settled wake stopped", wake: store.SubagentWakeStateSettled},
+		{name: "Should respect an explicit stop while a delegate runs", userStop: true},
+		{name: "Should keep an idle parent stopped after a rename past the operator stop", renamedAfterStop: true},
+		{name: "Should leave an archived parent stopped while a delegate runs", archived: true},
+		{name: "Should leave a paused parent stopped while a delegate runs", paused: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			cause := CauseShutdown
+			if tc.userStop {
+				cause = CauseUserRequested
+			}
+			h, parent, _ := newSubagentRestartParent(t, cause)
+			if tc.renamedAfterStop {
+				cutoff := h.manager.now()
+				if _, err := h.manager.Rename(ctx, h.workspaceID, parent.ID, "Review after restart"); err != nil {
+					t.Fatal(err)
+				}
+				h.manager.SetRestartPolicy(h.manager.now(), cutoff, false)
+			}
+			row := reserveRestartDelegate(t, h, parent.ID)
+			if tc.wake != "" {
+				if _, _, err := h.db.FinalizeSubagent(ctx, store.SubagentFinalize{
+					ID: row.ID, Status: store.SubagentStatusCompleted,
+				}); err != nil {
+					t.Fatal(err)
+				}
+				wake, err := h.db.OpenOrJoinWake(ctx, parent.ID, []string{row.ID}, "wake")
+				if err != nil {
+					t.Fatal(err)
+				}
+				switch tc.wake {
+				case store.SubagentWakeStateDispatched:
+					if err := h.db.MarkWakeDispatched(ctx, wake.WakeMessageID); err != nil {
+						t.Fatal(err)
+					}
+				case store.SubagentWakeStateSettled:
+					if _, err := h.db.SettleWake(ctx, wake.WakeMessageID, false); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if tc.archived {
+				if _, err := h.db.SetSessionArchived(ctx, h.workspaceID, parent.ID, true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.paused {
+				h.manager.SetInstanceCeilingReader(func(context.Context, string, string) (*InstanceCeiling, error) {
+					return &InstanceCeiling{Main: true}, nil
+				})
+			}
+			filter := NewCheckpointResumeFilter().WithSettledRestarts(func(string) bool { return true })
+			if err := h.manager.ResumeInterruptedSessions(ctx, filter); err != nil {
+				t.Fatal(err)
+			}
+			_, live := h.manager.Get(parent.ID)
+			if live != tc.wantResume || len(h.promptMessages()) != 1 {
+				t.Fatalf("parent live = %t, prompts = %v", live, h.promptMessages())
+			}
+		})
+	}
 	t.Run("Should leave an idle parent stopped when its idle worker has no continuation", func(t *testing.T) {
 		t.Parallel()
 		db := openManagerInputQueueStore(t)
@@ -475,7 +612,7 @@ func TestResumeInterruptedSession(t *testing.T) {
 		{name: "Should honor automatic continuation opt-out", restart: true, disabled: true},
 		{name: "Should refuse a changed tool policy", restart: true, changed: "policy"},
 		{name: "Should refuse a changed provider command", restart: true, changed: "route"},
-		{name: "Should require a new permission decision", restart: true, interaction: store.PendingInteractionKindPermission},
+		{name: "Should require a new permission decision", restart: true, interaction: store.PendingInteractionKindPermission, wantResume: true},
 		{name: "Should require a new clarification answer", restart: true, interaction: store.PendingInteractionKindClarify},
 		{name: "Should not continue a turn that completed during drain", restart: true, completed: true},
 		{name: "Should not continue a turn the user canceled during shutdown", restart: true, canceled: true},
@@ -523,6 +660,9 @@ func TestResumeInterruptedSession(t *testing.T) {
 				}
 			}
 			registerManagerInputQueueSession(t, admissions, h, target)
+			if tc.interaction != "" {
+				h.manager.attentionStore = admissions
+			}
 			t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
 			instanceID := ""
 			if tc.instance != "" {
@@ -561,7 +701,6 @@ func TestResumeInterruptedSession(t *testing.T) {
 				}
 			}
 			if tc.interaction != "" {
-				h.manager.attentionStore = admissions
 				if _, err := admissions.CreatePendingInteraction(t.Context(), store.PendingInteractionCreate{
 					InteractionID: "restart-decision", SessionID: target.ID, Kind: tc.interaction,
 					ProviderRequestID: "provider-decision", TurnID: target.CurrentTurnID(),
@@ -623,6 +762,10 @@ func TestResumeInterruptedSession(t *testing.T) {
 			h.driver.mu.Lock()
 			h.driver.promptHook = nil
 			h.driver.mu.Unlock()
+			var approved atomic.Int32
+			if tc.interaction == store.PendingInteractionKindPermission {
+				requestFreshPermission(t, h, &approved)
+			}
 			if tc.disabled || tc.changed != "" {
 				h.resolver.mu.Lock()
 				for key, workspace := range h.resolver.byRef {
@@ -758,6 +901,9 @@ func TestResumeInterruptedSession(t *testing.T) {
 					t.Fatalf("interruption settled after recovery = %t, %v, want settled", settled, err)
 				}
 			}
+			if tc.interaction == store.PendingInteractionKindPermission {
+				assertRestartPermission(t, h, target.ID, &approved)
+			}
 			if tc.instance != "" && tc.wantResume {
 				assertInstanceRestartContinuation(t, h, admissions, target.ID, instanceID, tc.instance == "paused")
 			}
@@ -771,6 +917,10 @@ func TestResumeInterruptedSession(t *testing.T) {
 					t.Fatal(err)
 				}
 				calls := managerPromptCalls(h)
+				origin, _, request, err := h.manager.DeliveryRequest(t.Context(), target.ID, calls[1].TurnID)
+				if err != nil || origin != target.ID || request != "finish the work" {
+					t.Fatalf("original request for continuation = %q, %q, %v", origin, request, err)
+				}
 				for index, text := range []string{"The daemon restarted", "first follow-up", "second follow-up"} {
 					if !strings.Contains(calls[index+1].Message, text) {
 						t.Fatalf("prompt %d = %q, want %q", index+1, calls[index+1].Message, text)
@@ -958,6 +1108,7 @@ type restartSkipFaultRecorder struct {
 	query, slow   bool
 	beforeCapture func()
 	skipID        string
+	failType      string
 	attempts      atomic.Int32
 	entered       chan struct{}
 	release       <-chan struct{}
@@ -977,7 +1128,7 @@ func (r *restartSkipFaultRecorder) AppendEventIfAbsent(
 	if event.Type == restartInterruptedEvent && r.beforeCapture != nil {
 		r.beforeCapture()
 	}
-	if !r.query && event.ID == r.skipID && r.attempts.Add(1) == 1 {
+	if !r.query && (event.ID == r.skipID || event.Type == r.failType) && r.attempts.Add(1) == 1 {
 		if !r.slow {
 			return store.SessionEvent{}, false, errors.New("transient restart skip write failure")
 		}
@@ -1005,6 +1156,71 @@ func providerMismatchLoadError(opts acp.StartOpts) error {
 	))
 }
 
+// The provider must receive a fresh decision before it runs the action.
+func requestFreshPermission(t *testing.T, h *harness, approved *atomic.Int32) {
+	t.Helper()
+	stream := make(chan acp.AgentEvent, 3)
+	finish := sync.OnceFunc(func() { close(stream) })
+	t.Cleanup(finish)
+	h.driver.mu.Lock()
+	defer h.driver.mu.Unlock()
+	h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+		stream <- acp.AgentEvent{Type: acp.EventTypePermission, TurnID: req.TurnID,
+			Title: "Review this action", Timestamp: h.manager.now()}.WithRequestID("fresh-decision")
+		return stream, nil
+	}
+	h.driver.approveHook = func(_ *fakeProcess, decision acp.ApproveRequest) error {
+		if decision.RequestID != "fresh-decision" || decision.Decision != "allow-once" {
+			return errors.New("unexpected approval")
+		}
+		if approved.Add(1) == 1 {
+			stream <- acp.AgentEvent{Type: acp.EventTypePermission, Decision: decision.Decision}.WithRequestID(decision.RequestID)
+			stream <- acp.AgentEvent{Type: acp.EventTypeDone, PromptStopReason: acp.PromptStopReasonEndTurn}
+			finish()
+		}
+		return nil
+	}
+}
+
+func assertRestartPermission(t *testing.T, h *harness, id string, approved *atomic.Int32) {
+	t.Helper()
+	ctx := t.Context()
+	waitForCondition(t, "new permission request", func() bool {
+		rows, err := h.manager.PendingInteractions(ctx, id, []string{store.PendingInteractionStatusPending})
+		return err == nil && len(rows) == 1 && rows[0].ProviderRequestID == "fresh-decision"
+	})
+	_, err := h.manager.ApprovePermission(
+		ctx,
+		id,
+		acp.ApproveRequest{RequestID: "provider-decision", Decision: "allow-once"},
+	)
+	if !errors.Is(err, ErrPendingPermissionCanceled) || approved.Load() != 0 {
+		t.Fatalf("late approval = %v, actions = %d", err, approved.Load())
+	}
+	_, err = h.manager.ApprovePermission(
+		ctx,
+		id,
+		acp.ApproveRequest{RequestID: "fresh-decision", Decision: "allow-once"},
+	)
+	if err != nil || approved.Load() != 1 {
+		t.Fatalf("new approval = %v, actions = %d", err, approved.Load())
+	}
+	drainDelivery(t, h.manager)
+	old, err := h.manager.interactionForResolution(ctx, id, store.PendingInteractionKindPermission, "restart-decision")
+	if err != nil || old.Status != store.PendingInteractionStatusCanceled {
+		t.Fatalf("old permission = %+v, %v", old, err)
+	}
+}
+
+func claimedRestartMessageID(t *testing.T, db *globaldb.GlobalDB, sessionID string) string {
+	t.Helper()
+	row, err := db.SessionInterruption(t.Context(), sessionID, "")
+	if err != nil || row == nil || row.State != store.InterruptionClaimed || row.ID == "" {
+		t.Fatalf("claimed interruption = %+v, %v", row, err)
+	}
+	return "interruption:" + row.ID
+}
+
 // assertInstanceRestartContinuation proves an instance lineage's continuation runs through the durable
 // selector: held while paused (Paused Outcomes: restart continuation) and counted once when it runs.
 func assertInstanceRestartContinuation(
@@ -1023,7 +1239,7 @@ func assertInstanceRestartContinuation(
 		}
 		entries, err := h.manager.inputQueue.List(ctx, sessionID)
 		if err != nil || len(entries) != 1 || entries[0].OwnerKind != store.SessionInputOwnerSynthetic ||
-			!strings.HasPrefix(entries[0].MessageID, "restart:") ||
+			entries[0].MessageID != claimedRestartMessageID(t, database, sessionID) ||
 			entries[0].Status != store.SessionInputQueueStatusQueued {
 			t.Fatalf("held continuation = %+v, %v", entries, err)
 		}
@@ -1054,6 +1270,45 @@ func assertInstanceRestartContinuation(
 // deliberate stop. Owner: session manager; canonical resume suite.
 func TestResumeMonitorOwner(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep a repaired idle owner stopped after a forced operator stop", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t, WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: time.Millisecond}))
+		ctx := t.Context()
+		target, err := h.manager.Create(
+			ctx,
+			new(CreateOpts{AgentName: "coder", Name: "session", Workspace: h.workspaceID}),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
+		binding, err := h.manager.MonitorOwnerBinding(ctx, target.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		meta := target.Meta()
+		if err := h.manager.StopWithCause(ctx, target.ID, CauseShutdown, "daemon restart"); err != nil {
+			t.Fatal(err)
+		}
+		boot := h.manager.now().Add(-time.Minute)
+		h.manager.SetRestartPolicy(boot, boot, false)
+		meta.UpdatedAt = boot.Add(-time.Minute)
+		meta.RuntimeStatus = store.SessionRuntimeUnbound
+		meta.RuntimeTransition = store.SessionRuntimeTransitionNone
+		meta.Liveness = &store.SessionLivenessMeta{}
+		repaired, err := h.manager.repairInactiveMeta(ctx, target.MetaPath(), &meta)
+		if err != nil || !repaired.UpdatedAt.After(boot) || sessionMetaStopReason(&repaired) != store.StopUserCanceled {
+			t.Fatalf(
+				"repair after operator stop: updated=%v reason=%v err=%v",
+				repaired.UpdatedAt,
+				sessionMetaStopReason(&repaired),
+				err,
+			)
+		}
+		if err := h.manager.ResumeMonitorOwner(ctx, target.ID, binding); !errors.Is(err, ErrMonitorOwnerStopped) {
+			t.Fatalf("resume repaired owner = %v, want ErrMonitorOwnerStopped", err)
+		}
+	})
 	for _, tc := range []struct {
 		name         string
 		cause        StopCause
@@ -1481,7 +1736,7 @@ func testQueuedChildContinuation(t *testing.T) {
 	}
 	drainDelivery(t, h.manager)
 	held, err := h.manager.ListPendingInputs(ctx, child.ID)
-	if err != nil || len(held) != 1 || !strings.HasPrefix(held[0].MessageID, "restart:") {
+	if err != nil || len(held) != 1 || held[0].MessageID != claimedRestartMessageID(t, db, child.ID) {
 		t.Fatalf("held continuation = %+v, %v", held, err)
 	}
 	if err := h.manager.StopWithCause(ctx, child.ID, CauseShutdown, "second restart"); err != nil {
@@ -1804,6 +2059,7 @@ func TestResumeInterruptedSessionCrashLoop(t *testing.T) {
 		t.Parallel()
 		admissions := openManagerInputQueueStore(t)
 		h := newHarness(t, WithSessionPromptAdmissionStore(admissions),
+			WithSessionInputQueueStore(admissions),
 			WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: time.Millisecond}),
 			WithDaemonShutdownTurnGrace(daemonShutdownTurnTerminalGrace))
 		registerManagerInputQueueWorkspace(t, admissions, h)
@@ -1829,6 +2085,7 @@ func TestResumeInterruptedSessionCrashLoop(t *testing.T) {
 				t.Fatal(err)
 			}
 			h.manager = newManagerWithHarness(t, h, WithSessionPromptAdmissionStore(admissions),
+				WithSessionInputQueueStore(admissions),
 				WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: time.Millisecond}),
 				WithDaemonShutdownTurnGrace(daemonShutdownTurnTerminalGrace))
 			resumed, err := h.manager.ResumeInterruptedSession(t.Context(), target.ID)
@@ -3949,7 +4206,13 @@ func TestResumeRouteChangeRebuildsEffectiveOptions(t *testing.T) {
 			acpOptions:      []acp.SessionConfigOptionSelection{{ID: "mode", ValueID: "plan"}},
 			selectedRuntime: &RuntimeSelection{Provider: agyProviderName},
 		}
-		(&Manager{}).applyResumeRouteAffinity(testutil.Context(t), spec, compozyconfig.AgentDef{})
+		if err := (&Manager{}).applyResumeRouteAffinity(
+			testutil.Context(t),
+			spec,
+			compozyconfig.AgentDef{},
+		); err != nil {
+			t.Fatal(err)
+		}
 		if len(spec.acpOptions) != 0 || spec.resumeReplay {
 			t.Fatalf("resume spec = options %+v replay %v, want the confirmed empty selection without replay",
 				spec.acpOptions, spec.resumeReplay)

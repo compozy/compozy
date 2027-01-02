@@ -61,6 +61,11 @@ func (d *Daemon) bootSessionRepair(ctx context.Context, state *bootState) error 
 	if err != nil {
 		return err
 	}
+	if manager, ok := state.sessions.(*session.Manager); ok {
+		if err := manager.RecoverRestartNotes(ctx, state.sessionProcesses); err != nil {
+			return fmt.Errorf("daemon: recover restart notes: %w", err)
+		}
+	}
 	reapBootVerdictSessions(ctx, state.sessions, state.logger, state.withoutHeldSessions(infos))
 	unsettled := bootUnsettledSessions(state.withoutHeldSessions(infos), watermarks)
 	if err := captureBootRestartInterruptions(ctx, state, unsettled, report); err != nil {
@@ -73,6 +78,9 @@ func (d *Daemon) bootSessionRepair(ctx context.Context, state *bootState) error 
 	if err := recoverBootPendingInteractions(ctx, state, state.withoutHeldSessions(infos)); err != nil {
 		return err
 	}
+	if err := captureBootRestartProcesses(ctx, state); err != nil {
+		return err
+	}
 	if err := reconcileBootDerivedSessionEvents(ctx, state, state.withoutHeldSessions(infos)); err != nil {
 		return err
 	}
@@ -81,6 +89,25 @@ func (d *Daemon) bootSessionRepair(ctx context.Context, state *bootState) error 
 		return err
 	}
 	return recoverBootSessionHealth(ctx, state)
+}
+
+func captureBootRestartProcesses(ctx context.Context, state *bootState) error {
+	db, ok := state.registry.(*globaldb.GlobalDB)
+	if !ok || state.restartID == "" {
+		return nil
+	}
+	processes := make(map[string][]int)
+	if state.sessionProcesses != nil {
+		for id, alive := range state.sessionProcesses.SurvivingProcesses(state.restartBootAt) {
+			for _, p := range alive {
+				processes[id] = append(processes[id], p.PID)
+			}
+		}
+	}
+	if err := db.CaptureRestartSessionItems(ctx, state.restartID, state.restartBootAt, processes); err != nil {
+		return fmt.Errorf("daemon: capture restart items: %w", err)
+	}
+	return nil
 }
 
 func logBootSessionRepair(state *bootState, result *session.RepairResult) {
@@ -101,8 +128,8 @@ func logBootSessionRepair(state *bootState, result *session.RepairResult) {
 	)
 }
 
-// recoverBootPendingInteractions expires the decisions that the restart made void. A session whose
-// decision cannot expire is held back with that decision still open.
+// Boot retains questions and cancels permissions before it admits new work.
+// A session with a failed interaction write waits for recovery.
 func recoverBootPendingInteractions(ctx context.Context, state *bootState, infos []*session.Info) error {
 	recoverer, ok := state.sessions.(sessionRestartInteractionExpirer)
 	if !ok {

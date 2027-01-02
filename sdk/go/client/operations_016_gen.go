@@ -10,6 +10,71 @@ import (
 	"strings"
 )
 
+// GetAgentMemory Inspect agent memory (experimental) Experimental: pin the exact SDK version.
+func (c *Client) GetAgentMemory(ctx context.Context, params GetAgentMemoryParams) (*AgentMemoryDocument, error) {
+	path := "/api/agents/{name}/memory"
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	query := url.Values{}
+	if params.Workspace != nil {
+		query.Set("workspace", *params.Workspace)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentMemoryDocument
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetAgentMemoryArchiveParams carries the path, query, and header parameters.
+type GetAgentMemoryArchiveParams struct {
+	Name      string  `url:"name"`
+	Workspace *string `url:"workspace"`
+	Profile   *string `url:"profile"`
+}
+
+// GetAgentMemoryArchive Read archived agent memory (experimental) Experimental: pin the exact SDK version.
+func (c *Client) GetAgentMemoryArchive(ctx context.Context, params GetAgentMemoryArchiveParams) (*AgentMemoryDocument, error) {
+	path := "/api/agents/{name}/memory/archive"
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	query := url.Values{}
+	if params.Workspace != nil {
+		query.Set("workspace", *params.Workspace)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentMemoryDocument
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetAgentReach Read the agent protocol and the current nonce
+func (c *Client) GetAgentReach(ctx context.Context) (*AgentReachResponse, error) {
+	path := "/api/remote/agent-reach"
+	var out AgentReachResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetAgentSkillReviewParams carries the path, query, and header parameters.
+type GetAgentSkillReviewParams struct {
+	ID      string  `url:"id"`
+	Profile *string `url:"profile"`
+}
+
 // GetAgentSkillReview Read exact proposed skill contents (experimental)
 func (c *Client) GetAgentSkillReview(ctx context.Context, params GetAgentSkillReviewParams) (*AgentSkillReviewResponse, error) {
 	path := "/api/agent-skill-reviews/{id}"
@@ -373,70 +438,4 @@ func (c *Client) GetComputer(ctx context.Context, params GetComputerParams) (*Co
 // GetComputerMoveParams carries the path, query, and header parameters.
 type GetComputerMoveParams struct {
 	MoveID string `url:"move_id"`
-}
-
-// GetComputerMove Read a computer move without driving it
-func (c *Client) GetComputerMove(ctx context.Context, params GetComputerMoveParams) (*ComputerMoveStatusResponse, error) {
-	path := "/api/session-moves/{move_id}"
-	path = strings.ReplaceAll(path, "{move_id}", url.PathEscape(params.MoveID))
-	var out ComputerMoveStatusResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetComputerSetupParams carries the path, query, and header parameters.
-type GetComputerSetupParams struct {
-	SetupID string `url:"setup_id"`
-	WaitMs  *int   `url:"wait_ms"`
-}
-
-// GetComputerSetup Read or wait for SSH setup progress
-func (c *Client) GetComputerSetup(ctx context.Context, params GetComputerSetupParams) (*ComputerSetupStatus, error) {
-	path := "/api/computers/setups/{setup_id}"
-	path = strings.ReplaceAll(path, "{setup_id}", url.PathEscape(params.SetupID))
-	query := url.Values{}
-	if params.WaitMs != nil {
-		query.Set("wait_ms", strconv.Itoa(*params.WaitMs))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out ComputerSetupStatus
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetCredentialRequestParams carries the path, query, and header parameters.
-type GetCredentialRequestParams struct {
-	ID string `url:"id"`
-}
-
-// GetCredentialRequest Read a credential request
-func (c *Client) GetCredentialRequest(ctx context.Context, params GetCredentialRequestParams) (*CredentialRequestResponse, error) {
-	path := "/api/credentials/requests/{id}"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	var out CredentialRequestResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetCredentialSigningContext Read the approval authority
-func (c *Client) GetCredentialSigningContext(ctx context.Context) (*CredentialSigningContextResponse, error) {
-	path := "/api/credentials/signing-context"
-	var out CredentialSigningContextResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetCredentialSourceParams carries the path, query, and header parameters.
-type GetCredentialSourceParams struct {
-	Profile *string `url:"profile"`
 }

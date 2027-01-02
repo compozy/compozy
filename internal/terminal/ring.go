@@ -30,15 +30,15 @@ func (r Replay) Bytes() []byte {
 }
 
 type Ring struct {
-	mu          sync.RWMutex
-	segments    []retainedOutputSegment
-	bytes       int
-	capacity    int
-	oldest      uint64
-	next        uint64
-	preamble    []byte
-	modes       *modePreambleTracker
-	modeHistory []screenModes
+	mu           sync.RWMutex
+	segments     []retainedOutputSegment
+	bytes        int
+	capacity     int
+	base, oldest uint64
+	next         uint64
+	preamble     []byte
+	modes        *modePreambleTracker
+	modeHistory  []screenModes
 }
 
 type retainedOutputSegment struct {
@@ -84,10 +84,18 @@ func (s retainedOutputSegment) cost() int {
 }
 
 func NewRing(capacity int) *Ring {
+	return newRingAt(capacity, 0)
+}
+
+// The screen actor can read the first snapshot as soon as it starts.
+func newRingAt(capacity int, base uint64) *Ring {
 	if capacity < 1 {
 		capacity = 1
 	}
-	return &Ring{capacity: capacity, segments: make([]retainedOutputSegment, 0, 8), modes: newModePreambleTracker()}
+	return &Ring{
+		base: base, oldest: base, next: base,
+		capacity: capacity, segments: make([]retainedOutputSegment, 0, 8), modes: newModePreambleTracker(),
+	}
 }
 
 func (r *Ring) Append(input []byte) (start uint64, end uint64) {
@@ -206,7 +214,7 @@ func (r *Ring) SnapshotSegments() (segments []OutputSegment, seq uint64, truncat
 	for _, segment := range r.segments {
 		segments = append(segments, segment.output())
 	}
-	return segments, r.next, r.oldest > 0
+	return segments, r.next, r.oldest > r.base
 }
 
 func (r *Ring) Bounds() (oldest uint64, next uint64) {

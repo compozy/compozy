@@ -116,27 +116,18 @@ func (m *Manager) submitTargetedPrompt(
 			return result, true, err
 		}
 	}
-	if preparation.request.hasPromptAdmissionIdentity() {
+	questionID, err := m.prepareInterruptionInput(ctx, &preparation.request, preparation.mode)
+	if err != nil {
+		return SendPromptResult{}, true, err
+	}
+	if m.needsPromptAdmission(&preparation.request) {
 		result, err := m.submitAdmittedPromptByTarget(ctx, preparation)
+		if questionID != "" {
+			m.publishReplacedQuestion(ctx, preparation.request.target, questionID)
+		}
 		return result, true, err
 	}
 	return SendPromptResult{}, false, nil
-}
-
-func (m *Manager) resolvePromptRuntimeAtAdmission(
-	ctx context.Context,
-	session *Session,
-	requested *RuntimeSelection,
-) (*RuntimeSelection, error) {
-	selection, err := m.preparePromptRuntimeSelection(ctx, session, requested)
-	if err != nil {
-		return nil, err
-	}
-	meta := session.Meta()
-	if err := m.validateRuntimeModelAtAdmission(ctx, session, *selection, &meta); err != nil {
-		return nil, err
-	}
-	return selection, nil
 }
 
 func (m *Manager) preparePromptRuntimeSelection(

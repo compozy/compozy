@@ -4,6 +4,7 @@ import type { SessionPayload } from "@/systems/session";
 
 import { filterAgentSessionsByStatus, validateAgentDetailSearch } from "../agent-detail-search";
 import { validateAgentSettingsSearch } from "../agent-settings-search";
+import { agentWorkStatus } from "../session-status";
 import { permissionsBlockedMessage } from "../agent-permissions";
 import { resolveAgentRuntimeValue } from "../agent-effective-runtime";
 import {
@@ -76,6 +77,30 @@ describe("filterAgentSessionsByStatus", () => {
     expect(filterAgentSessionsByStatus(sessions, "active").map(s => s.id)).toEqual(["a"]);
     expect(filterAgentSessionsByStatus(sessions, "failed").map(s => s.id)).toEqual(["f"]);
     expect(filterAgentSessionsByStatus(sessions, "done").map(s => s.id)).toEqual(["d"]);
+  });
+
+  it("UT-019: Should keep a session that a restart released out of Done", () => {
+    const released = (id: string, badge: SessionPayload["badge"], state: string) =>
+      makeSession({
+        id,
+        badge,
+        state: "stopped",
+        stop_reason: "shutdown",
+        restart: { state, can_continue: false },
+      });
+    const sessions = [
+      released("idle", "idle", "idle"),
+      released("interrupted", "needs-attention", "interrupted"),
+      released("continuing", "waiting", "continuing"),
+      makeSession({ id: "stopped", state: "stopped", badge: "stopped" }),
+    ];
+    expect(filterAgentSessionsByStatus(sessions, "done").map(s => s.id)).toEqual(["stopped"]);
+    expect(sessions.map(session => agentWorkStatus(session, "en").detail)).toEqual([
+      "Idle",
+      "Interrupted",
+      "Continuing",
+      "Finished",
+    ]);
   });
 });
 

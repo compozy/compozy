@@ -53,13 +53,19 @@ func (m *Manager) admitRestartResumes(ctx context.Context, infos []*Info, blocke
 // both pairs contend on the same owner state. Every dependency points to an earlier item.
 func planRestartResumes(infos []*Info) []restartResumeItem {
 	candidates := make([]*Info, 0, len(infos))
-	byID := make(map[string]*Info, len(infos))
 	for _, info := range infos {
 		if info == nil || info.ReplacedBySessionID != "" ||
 			!restartResumeOwns(info.Type, info.Lineage) || info.StopReason != store.StopShutdown {
 			continue
 		}
 		candidates = append(candidates, info)
+	}
+	return orderRestartResumes(candidates)
+}
+
+func orderRestartResumes(candidates []*Info) []restartResumeItem {
+	byID := make(map[string]*Info, len(candidates))
+	for _, info := range candidates {
 		byID[info.ID] = info
 	}
 	depths := make(map[string]int, len(candidates))
@@ -98,19 +104,40 @@ func restartResumeOwns(sessionType Type, lineage *store.SessionLineage) bool {
 }
 
 // Waiting sessions reopen their captured binding without continuing a completed turn.
-// Include a creator only when its child qualifies for restart.
+// Delegates have their own recovery path and can settle before their parent resumes.
 func (m *Manager) restartWaitingSessions(ctx context.Context, infos []*Info) map[string]bool {
 	waiting := make(map[string]bool)
+	var parents []string
 	for _, info := range infos {
-		if info == nil || info.StopReason != store.StopShutdown {
+		if info == nil || info.StopReason != store.StopShutdown || m.restartBoot.stopped(info.UpdatedAt) {
 			continue
 		}
 		if info.Type == SessionTypeUser && info.InstanceID != "" {
 			waiting[info.ID] = true
 		}
+		if info.ArchivedAt != nil || info.ReplacedBySessionID != "" || !restartResumeOwns(info.Type, info.Lineage) {
+			continue
+		}
+		if m.inputQueue != nil && !waiting[info.ID] {
+			if entry, ready, err := m.inputQueue.PeekNext(ctx, info.ID); err != nil {
+				m.logger.WarnContext(
+					ctx,
+					"session: cannot read queued input during restart",
+					"session_id",
+					info.ID,
+					"error",
+					err,
+				)
+			} else if ready && entry.QuotaWait == nil {
+				// The quota gate alone can release a replay when the provider pool opens.
+				waiting[info.ID] = true
+			}
+		}
+		if !waiting[info.ID] {
+			parents = append(parents, info.ID)
+		}
 		parent := restartResumeParent(info)
-		if parent == "" || info.ArchivedAt != nil || info.ReplacedBySessionID != "" ||
-			!restartResumeOwns(info.Type, info.Lineage) {
+		if parent == "" {
 			continue
 		}
 		child, creator, err := m.restartWaitingChild(ctx, info)
@@ -126,7 +153,23 @@ func (m *Manager) restartWaitingSessions(ctx context.Context, infos []*Info) map
 			waiting[parent] = true
 		}
 	}
+	m.markWaitingSubagentParents(ctx, parents, waiting)
 	return waiting
+}
+
+func (m *Manager) markWaitingSubagentParents(ctx context.Context, parents []string, waiting map[string]bool) {
+	service, ok := m.subagentService().(*subagentService)
+	if !ok || len(parents) == 0 {
+		return
+	}
+	ids, err := service.store.ListWaitingSubagentParents(ctx, parents)
+	if err != nil {
+		m.logger.WarnContext(ctx, "session: cannot identify parents waiting for subagents", "error", err)
+		return
+	}
+	for _, id := range ids {
+		waiting[id] = true
+	}
 }
 
 func (m *Manager) restartWaitingChild(ctx context.Context, info *Info) (child, creator bool, err error) {

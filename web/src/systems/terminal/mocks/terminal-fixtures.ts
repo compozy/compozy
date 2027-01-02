@@ -1,5 +1,6 @@
 import type { TerminalGrant } from "../lib/terminal-grant";
 import type {
+  TerminalEnded,
   TerminalExit,
   TerminalInfo,
   TerminalInputRequest,
@@ -137,6 +138,77 @@ export function exitedTerminal(exit: TerminalExit): TerminalInfo {
     viewers: 0,
     exit,
   });
+}
+
+/** A test run of the session that a restart of CompozyOS ended. */
+export function endedByRestart(
+  ended: Partial<TerminalEnded> = {},
+  overrides: Partial<TerminalInfo> = {}
+): TerminalInfo {
+  const at = ended.at ?? "2026-08-25T13:02:11Z";
+  return baseTerminal({
+    id: "term-1b2c3d4e5f6a",
+    title: "go test ./...",
+    cwd: "~/dev/storefront",
+    state: "exited",
+    viewers: 0,
+    owner: AGENT_OWNER,
+    run: 1,
+    exit: { cause: "signaled", code: null, signal: "TERM", at },
+    ended: {
+      reason: "daemon_restarted",
+      at,
+      command: "go test ./...",
+      output: "saved",
+      can_run_again: true,
+      ...ended,
+    },
+    ...overrides,
+  });
+}
+
+/** A dev server that its agent marked as safe to repeat. */
+export function markedServer(overrides: Partial<TerminalInfo> = {}): TerminalInfo {
+  return baseTerminal({
+    id: "term-0a1b2c3d4e5f",
+    title: "bun dev",
+    cwd: "~/dev/storefront",
+    viewers: 1,
+    owner: AGENT_OWNER,
+    run: 1,
+    restartable: true,
+    foreground: { command: "bun", started_at: "2026-08-25T12:50:31Z" },
+    ...overrides,
+  });
+}
+
+/** The same dev server after a restart, when it did not come back. */
+export function serverDidNotStart(
+  relaunch: Omit<NonNullable<TerminalInfo["relaunch"]>, "state"> & { state?: string },
+  ended: Partial<TerminalEnded> = {},
+  overrides: Partial<TerminalInfo> = {}
+): TerminalInfo {
+  const { id, title, restartable } = markedServer();
+  return endedByRestart(
+    { command: "bun dev", ...ended },
+    { id, title, restartable, relaunch: { state: "stopped", ...relaunch }, ...overrides }
+  );
+}
+
+/** The same terminal after Run again. */
+export function startedAgain(
+  terminal: TerminalInfo,
+  overrides: Partial<TerminalInfo> = {}
+): TerminalInfo {
+  const { ended: _ended, ...rest } = terminal;
+  return {
+    ...rest,
+    run: (terminal.run ?? 1) + 1,
+    state: "running",
+    exit: null,
+    created_at: "2026-08-25T13:03:02Z",
+    ...overrides,
+  };
 }
 
 export const TERMINAL_FIXTURES: readonly TerminalInfo[] = [

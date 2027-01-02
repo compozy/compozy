@@ -328,6 +328,7 @@ export type SessionMonitorWakeReason =
   | "timeout"
   | "stalled"
   | "timer_elapsed"
+  | "daemon_restarted"
   | "terminal_unavailable"
   | "pull_request_changed"
   | "pull_request_merged"
@@ -343,6 +344,7 @@ const MONITOR_REASONS: ReadonlySet<string> = new Set<SessionMonitorWakeReason>([
   "timeout",
   "stalled",
   "timer_elapsed",
+  "daemon_restarted",
   "terminal_unavailable",
   "pull_request_changed",
   "pull_request_merged",

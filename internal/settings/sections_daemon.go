@@ -98,9 +98,9 @@ func diffTerminalSettings(current, desired compozyconfig.TerminalConfig) []strin
 	if current == desired {
 		return nil
 	}
-	paths := make([]string, 0, 15)
 	currentFields := terminalSettingUpdates(current)
 	desiredFields := terminalSettingUpdates(desired)
+	paths := make([]string, 0, len(desiredFields))
 	for index, field := range desiredFields {
 		if !reflect.DeepEqual(currentFields[index].value, field.value) {
 			paths = append(paths, strings.Join(field.path, "."))
@@ -232,6 +232,8 @@ func terminalSettingUpdates(settings compozyconfig.TerminalConfig) []struct {
 		path  []string
 		value any
 	}{
+		{path: []string{sectionsTerminalKey, "save_output"}, value: settings.SaveOutput},
+		{path: []string{sectionsTerminalKey, "relaunch"}, value: settings.Relaunch},
 		{path: []string{sectionsTerminalKey, "default_shell"}, value: settings.DefaultShell},
 		{path: []string{sectionsTerminalKey, "shell_integration"}, value: settings.ShellIntegration},
 		{path: []string{sectionsTerminalKey, "scrollback_bytes"}, value: settings.ScrollbackBytes},

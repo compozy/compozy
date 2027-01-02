@@ -63,6 +63,7 @@ func hostAPISessionStatusFromInfo(info *session.Info) hostAPISessionStatus {
 	}
 	return hostAPISessionStatus{
 		SessionID:   info.ID,
+		Restart:     info.Restart.WithoutPath(),
 		Name:        info.Name,
 		Agent:       info.AgentName,
 		Runtime:     hostAPISessionRuntimePayloadFromInfo(info),
@@ -81,6 +82,7 @@ func hostAPISessionStatusFromInfo(info *session.Info) hostAPISessionStatus {
 // not copy the computer move, because the payload of a move lists the command lines of open processes.
 func addHostAPISessionRecordStatus(response *apicontract.SessionStatusResponse, info *session.Info) {
 	response.StopReason = info.StopReason
+	response.Restart = info.Restart.WithoutPath()
 	response.StopDetail = diagnostics.RedactAndBound(info.StopDetail, maxHostAPIRuntimeDiagnosticBytes)
 	if info.Failure != nil {
 		if failure := info.Failure.Normalize(); !failure.IsZero() {

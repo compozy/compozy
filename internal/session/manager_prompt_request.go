@@ -157,7 +157,7 @@ func acceptedWithoutProcess(meta *store.SessionMeta) bool {
 	return State(meta.State) == StateActive && isUnboundLogicalResume(meta) && unboundRuntimeWithoutProcess(meta)
 }
 
-// An explicit busy mode never reopens a stopped session. It can restore an accepted session after a crash.
+// An accepted session can recover after a crash even when the explicit mode disallows a restart.
 func (m *Manager) awaitsRestoreAfterCrash(ctx context.Context, target string) bool {
 	if _, err := m.lookup(target); !errors.Is(err, ErrSessionNotFound) {
 		return false

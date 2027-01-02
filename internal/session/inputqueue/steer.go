@@ -67,7 +67,17 @@ func (s *Service) ResolveSteer(
 }
 
 type staleDispatchStore interface {
+	ListSessionInputRecoveryCandidates(context.Context) ([]store.SessionInputQueueEntry, error)
 	FailStaleDispatchingSessionInputs(context.Context, time.Time, ...string) (int, error)
+}
+
+// RecoveryCandidates lists claims that can return to the queue after a restart.
+func (s *Service) RecoveryCandidates(ctx context.Context) ([]store.SessionInputQueueEntry, error) {
+	owner, ok := s.store.(staleDispatchStore)
+	if !ok {
+		return nil, errors.New("inputqueue: stale dispatch store is required")
+	}
+	return owner.ListSessionInputRecoveryCandidates(ctx)
 }
 
 // FailStaleDispatches settles leases left by a previous daemon process, leaving any

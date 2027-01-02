@@ -122,3 +122,43 @@ Use an older daemon with the current CLI. Check that one exec request starts one
 8. Check the same cleanup flag in the close result and in `compozy terminal kill <id> -o json`.
 9. Use the process fixture to simulate failed cleanup after a successful command. Check for `background_cleanup_failed: true`.
 10. Repeat wait and close. Check that the command code remains 0 and the failure flag remains true.
+
+## Terminal runs after a restart
+
+1. In a disposable project, open an interactive terminal and start a hidden command that prints its directory and waits.
+2. Restart the lab daemon. Check both records with `compozy terminal list --state exited -o json`.
+3. Request `include_run=true` through HTTP and UDS. Check the output, owner and run number of each record.
+4. Repeat without the flag. Confirm that the old client sees neither record.
+5. Use `compozy terminal run-again <id>`. Check the same ID, window position, directory, worktree and the next run number.
+6. Send a write, signal, close, wait and monitor request for run 1. Expect `terminal_run_changed` and no effect on run 2.
+7. Read the output of run 1. Close run 2 and verify that the previous output is unavailable.
+8. Dismiss the other terminal. Verify that the record and its window disappear from all layouts.
+
+## Automatic starts in a disposable project
+
+1. Start a local server with `compozy terminal exec --restartable --ready-port 5173 -- bun dev`.
+2. Record its terminal ID and run. Restart the lab daemon. Confirm the same ID, next run and port.
+3. Check `relaunch.state` through HTTP and UDS with `include_run=true`. Expect `ready` and no new model turn.
+4. Use `compozy terminal restartable <id> --off`. Restart again and verify that the server remains stopped.
+5. Run `compozy terminal restartable <id> --on`. Set `terminal.relaunch = false`.
+   Run `compozy terminal run-again <id>`. Confirm that the server runs. Restart the lab daemon.
+   Verify that the global setting prevents the automatic start.
+6. Set `terminal.relaunch = true`. Run `compozy terminal run-again <id>`. Confirm that the server listens on port 5173.
+   Start a planned daemon restart. After the old daemon stops and before the new daemon starts, bind another process to port 5173.
+   Expect `port_in_use`. Confirm that the other process still listens on the port. Then stop that process.
+7. Repeat with a watcher and `--ready-pattern`. Use an unmatched pattern and confirm `unconfirmed` after 60 seconds.
+8. Make the watcher exit before readiness. Verify the 5-second and 30-second delays, then `attempt_limit`.
+9. Fix the watcher. Run `compozy terminal run-again <id>` with the watcher ID.
+   Confirm that the attempt counter resets and the terminal retains its ID.
+
+## Saved output after failed starts
+
+1. Start a restartable watcher that prints a unique line. Set a readiness pattern that never matches.
+2. During a planned lab restart, rename the executable before the daemon starts. Keep the project directory.
+3. After three failures, check run 4, `attempt_limit`, `ended.output: saved` and **Run again**.
+4. Check the original line in the ended window. Read the tail without `run` through HTTP and UDS with `include_run=true`.
+5. Expect the original line and run 1. Request run 1 explicitly and compare the results.
+6. Request runs 2, 3 and 4. Expect empty text and the requested number. Expect 404 for run 5.
+7. Restore the executable. Repeat with a new watcher. After the first failure, restore the executable before the next attempt.
+8. Send SIGKILL to the disposable lab daemon while run 3 waits for readiness. Disable automatic starts before boot.
+9. Start the lab daemon. Expect `not_saved`, no earlier text and 404 for run 1.

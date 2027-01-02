@@ -25,6 +25,8 @@ interface HeaderProps {
   /** A session that can only be read. */
   readOnly?: boolean;
   stoppingFirst?: boolean;
+  /** The first ended command starts again. */
+  startingFirst?: boolean;
 }
 
 /** The button and its list, on the same projection that the session header uses. */
@@ -35,11 +37,13 @@ function SessionTerminalHeader({
   listOpen = false,
   readOnly = false,
   stoppingFirst = false,
+  startingFirst = false,
 }: HeaderProps) {
   const locale = useLocale();
   const { terminals, requests } = SESSION_TERMINAL_STATES[state];
   const model = sessionTerminals(terminals, requests, TERMINAL_FIXTURE_SESSION);
   const first = model.terminals[0]?.terminal.id;
+  const firstEnded = model.terminals.find(row => row.terminal.ended)?.terminal.id;
   const idle = model.terminals.filter(row => row.state === "idle");
   return (
     <SessionTerminalButton
@@ -58,12 +62,16 @@ function SessionTerminalHeader({
         onCreate={readOnly ? undefined : fn()}
         onHide={shown ? fn() : undefined}
         onOpen={fn()}
+        onRemove={readOnly ? undefined : fn()}
+        onRestartableChange={readOnly ? undefined : fn()}
         onRetry={fn()}
+        onRunAgain={readOnly ? undefined : fn()}
         onStop={readOnly ? undefined : fn()}
         rows={listedSessionTerminals(model.terminals).map(row => ({
           row,
           detail: row.terminal.id === AGENT_SUDO_TERMINAL.id ? "Checkout reviewer" : undefined,
           current: shown && row.terminal.id === first,
+          starting: startingFirst && row.terminal.id === firstEnded,
         }))}
         status={status}
         stopping={new Set(stoppingFirst && first ? [first] : [])}
@@ -120,3 +128,21 @@ export const ListLoading: Story = { args: { state: "empty", status: "loading", l
 export const ListCouldNotLoad: Story = {
   args: { state: "empty", status: "failed", listOpen: true },
 };
+
+/** After a restart: what runs, then what the restart ended. Only live terminals count. */
+export const ListAfterRestart: Story = { args: { state: "restarted", listOpen: true } };
+
+export const ListStartingAgain: Story = {
+  args: { state: "restarted", listOpen: true, startingFirst: true },
+};
+
+/** An agent marked the dev server, so it starts again after a restart. Its menu turns that off. */
+export const ListMarked: Story = { args: { state: "marked", listOpen: true } };
+
+export const ListMarkOff: Story = { args: { state: "mark_off", listOpen: true } };
+
+/** The dev server did not come back, and its row says why. */
+export const ListNotStarted: Story = { args: { state: "not_started", listOpen: true } };
+
+/** More than four ended terminals fold behind one button. */
+export const ListManyEnded: Story = { args: { state: "restarted_many", listOpen: true } };

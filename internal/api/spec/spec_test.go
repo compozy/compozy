@@ -3121,6 +3121,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSessionQuestionnaireFields(t, baseline, newComponents)
 		addSessionLabelFields(t, baseline, newComponents)
 		addSessionRewindFields(t, baseline)
+		addSessionRestartFields(t, baseline, newComponents)
 		// #2586: a side chat reports its first message until its agent gets it.
 		addSideFirstMessageField(t, baseline, newComponents)
 		addTranscriptSearchWords(t, baseline, current)
@@ -3140,6 +3141,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addTerminalAppearance(t, baseline)
 		addTerminalOwnershipContext(t, baseline)
 		addTerminalBackgroundCleanup(t, baseline)
+		addTerminalRuns(t, baseline, current)
 		addMobileAppSchemas(t, baseline)
 		addToolReadAgentNotFoundBody(t, baseline)
 		addToolAndMCPReadParameters(t, baseline)
@@ -6146,6 +6148,17 @@ func addSessionCatalogInstanceThreads(t *testing.T, baseline map[string]any) {
 	}
 }
 
+func addSessionRestartFields(t *testing.T, baseline, components map[string]any) {
+	t.Helper()
+	for name, id := range map[string]string{"SessionPayload": "id", "SessionStatusResponse": "session_id"} {
+		source := components[name].(map[string]any)["properties"].(map[string]any)
+		if addSchemaPropertiesBySignature(baseline, []string{id, "agent_name", "attachable", "runtime", "state"}, 0,
+			[]string{"restart"}, source, components) == 0 {
+			t.Fatalf("no historical %s schema for the restart field", name)
+		}
+	}
+}
+
 func addSessionInstanceThreadMainField(t *testing.T, baseline, components map[string]any) {
 	t.Helper()
 	source := components["SessionPayload"].(map[string]any)["properties"].(map[string]any)
@@ -7928,6 +7941,7 @@ func addBrowserAndLoopHookEvents(t *testing.T, baseline map[string]any) {
 		string(hooks.HookLoopExecutionFailed),
 		string(hooks.HookAgentInstanceFollowUpChanged),
 		string(hooks.HookAgentInstanceContentHeld),
+		string(hooks.HookDaemonRestartSettled),
 	}
 	changes := 0
 	var walk func(any)

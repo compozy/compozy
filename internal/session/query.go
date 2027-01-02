@@ -137,6 +137,7 @@ func (m *Manager) readPersistedSessionInfos(
 		if info := activeByID[id]; info != nil {
 			if row, ok := rows[id]; ok {
 				info.InstanceID = row.InstanceID
+				info.Restart = restartProjection(info, row.Interruption)
 			}
 			infos = append(infos, info)
 			seen[id] = struct{}{}
@@ -165,6 +166,9 @@ func (m *Manager) readPersistedSessionInfos(
 func (m *Manager) Status(ctx context.Context, id string) (*Info, error) {
 	info, err := m.StatusWithoutMCPAuthority(ctx, id)
 	if err != nil {
+		return nil, err
+	}
+	if err := m.refreshContinueEligibility(ctx, info); err != nil {
 		return nil, err
 	}
 	m.decorateMCPAuthority(m.MCPAuthorityReadContext(ctx), info)
@@ -225,6 +229,9 @@ func (m *Manager) storedStatus(ctx context.Context, id string, includeInstance b
 
 	if session, ok := m.Get(target); ok {
 		info := normalizeExpiredSessionAttach(m.sessionInfoForRead(session), m.now())
+		if err := m.readRestartProjection(ctx, info); err != nil {
+			return nil, err
+		}
 		if !includeInstance {
 			info.InstanceID = ""
 			return info, nil
@@ -245,8 +252,17 @@ func (m *Manager) storedStatus(ctx context.Context, id string, includeInstance b
 		}
 	}
 	info := m.sessionInfoFromMeta(ctx, &meta)
+	if err := m.readRestartProjection(ctx, info); err != nil {
+		return nil, err
+	}
 	if err := m.hydrateSessionInfoAttention(ctx, info); err != nil {
 		return nil, err
+	}
+	if info.PendingClarifyCount > 0 || info.PendingPermissionCount > 0 {
+		info.PendingInteractions, err = m.PendingInteractions(ctx, target, nil)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if includeInstance {
 		if err := m.populateInstanceMetadata(ctx, info); err != nil {

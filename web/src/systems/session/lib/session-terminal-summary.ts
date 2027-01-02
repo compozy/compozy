@@ -3,6 +3,8 @@ import * as m from "@compozy/i18n/messages/session_work";
 
 import {
   sessionTerminalTitle,
+  terminalEndTime,
+  terminalNeedsPerson,
   type SessionTerminal,
   type SessionTerminals,
   type SessionTerminalsResult,
@@ -15,6 +17,8 @@ export interface SessionTerminalSummary {
   mark: SessionTerminals["mark"];
   /** Titles of the terminals that wait for the operator. */
   waiting: readonly string[];
+  /** Titles of the marked commands that could not start again. */
+  notStarted: readonly string[];
   /** Titles of the terminals that run a program. */
   running: readonly string[];
   /** The last read failed and no terminal is known. */
@@ -24,23 +28,20 @@ export interface SessionTerminalSummary {
 const MAX_COUNT = 99;
 /** More names than this read as a number. */
 const MAX_NAMES = 3;
-/** Ended terminals that the list still offers for their output. */
-const MAX_EXITED = 3;
 
 export function sessionTerminalSummary(
   { terminals, liveCount, mark }: SessionTerminals,
   unavailable: boolean,
   locale: Locale
 ): SessionTerminalSummary {
-  const titles = (state: SessionTerminal["state"]) =>
-    terminals.flatMap(row =>
-      row.state === state ? [sessionTerminalTitle(row.terminal, locale)] : []
-    );
+  const titles = (shows: (row: SessionTerminal) => boolean) =>
+    terminals.flatMap(row => (shows(row) ? [sessionTerminalTitle(row.terminal, locale)] : []));
   return {
     count: liveCount,
     mark,
-    waiting: titles("input"),
-    running: titles("running"),
+    waiting: titles(row => row.state === "input"),
+    notStarted: titles(row => terminalNeedsPerson(row.terminal)),
+    running: titles(row => row.state === "running"),
     unavailable,
   };
 }
@@ -61,6 +62,8 @@ export function sessionTerminalAvailability({
     status,
     live: terminals.filter(row => row.state !== "exited"),
     idle: terminals.filter(row => row.state === "idle"),
+    /** A restart ended a terminal, and its record waits for a decision. */
+    hasRecords: terminals.some(row => row.terminal.ended),
     unavailable,
     unknown: pending || unavailable,
   };
@@ -75,10 +78,15 @@ export function sessionTerminalToToggle(
   return row?.terminal.id;
 }
 
-/** Every live terminal, then the newest few that ended. */
+/** Every live terminal, then the ones that ended, the last to end first. */
 export function listedSessionTerminals(terminals: readonly SessionTerminal[]): SessionTerminal[] {
-  const exited = terminals.filter(row => row.state === "exited").slice(0, MAX_EXITED);
-  return [...terminals.filter(row => row.state !== "exited"), ...exited];
+  const ended = terminals
+    .filter(row => row.state === "exited")
+    .sort(
+      (left, right) =>
+        Date.parse(terminalEndTime(right.terminal)) - Date.parse(terminalEndTime(left.terminal))
+    );
+  return [...terminals.filter(row => row.state !== "exited"), ...ended];
 }
 
 /** The number on the button. No terminals show nothing. */
@@ -108,7 +116,7 @@ function nameList(names: readonly string[], locale: Locale): string {
 
 /** The states in words, in the order of the marks, for the tooltip and the accessible name. */
 export function sessionTerminalLines(
-  { waiting, running, unavailable }: SessionTerminalSummary,
+  { waiting, notStarted, running, unavailable }: SessionTerminalSummary,
   locale: Locale
 ): string[] {
   if (unavailable) return [m.session_work_terminal_unavailable({}, { locale })];
@@ -122,6 +130,17 @@ export function sessionTerminalLines(
       waiting.length === 1
         ? m.session_work_terminal_waiting_one({ names }, { locale })
         : m.session_work_terminal_waiting_many({ names }, { locale })
+    );
+  }
+  if (notStarted.length > MAX_NAMES) {
+    const count = notStarted.length.toLocaleString(locale);
+    lines.push(m.session_work_terminal_not_started_count({ count }, { locale }));
+  } else if (notStarted.length > 0) {
+    const names = nameList(notStarted, locale);
+    lines.push(
+      notStarted.length === 1
+        ? m.session_work_terminal_not_started_one({ names }, { locale })
+        : m.session_work_terminal_not_started_many({ names }, { locale })
     );
   }
   if (running.length > MAX_NAMES) {

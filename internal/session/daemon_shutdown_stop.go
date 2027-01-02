@@ -219,7 +219,7 @@ func daemonShutdownCaptureReason(restart bool) string {
 	if restart {
 		return ""
 	}
-	return "daemon_stopped_by_user"
+	return restartUserStopReason
 }
 
 // daemonShutdownCaptureAttempts bounds retries of a transient checkpoint write before the turn ends.
@@ -314,6 +314,5 @@ func (m *Manager) appendDaemonShutdownResumeSkip(ctx context.Context, session *S
 	if err != nil || !found || checkpoint.TurnID != turnID {
 		return err
 	}
-	checkpoint.Reason = "turn_canceled"
-	return m.appendRestartEvent(ctx, &meta, restartSkippedEvent, checkpoint, "Turn canceled.")
+	return m.recordCanceledRestart(ctx, &meta, checkpoint)
 }

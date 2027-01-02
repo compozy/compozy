@@ -53,6 +53,8 @@ func (m *Manager) deleteSession(ctx context.Context, id string, opts sessionDele
 	defer func() {
 		if err != nil {
 			m.logger.Error("session: deletion failed", "session_id", target, "error", err)
+		} else {
+			m.releaseBootReservation(target)
 		}
 	}()
 	ctx, releaseMove, err := m.guardMove(ctx, target, moveDelete)

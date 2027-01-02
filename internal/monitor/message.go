@@ -3,16 +3,29 @@ package monitor
 import (
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
+
+	"github.com/compozy/compozy/internal/diagnostics"
 )
 
 // maxOutputBytes bounds the untrusted output tail carried by one wake.
 const maxOutputBytes = 4 << 10
 
+type TerminalContext struct{ Command, CWD string }
+
+func (s *Spec) SetTerminalContext(command, cwd string) {
+	s.terminal = &TerminalContext{
+		Command: diagnostics.RedactAndBound(command, 1024),
+		CWD:     diagnostics.RedactAndBound(cwd, 512),
+	}
+}
+
 // Notification is one fired monitor delivered to its owning session.
 type Notification struct {
-	Monitor Monitor
-	Outcome Outcome
+	Terminal *TerminalContext
+	Monitor  Monitor
+	Outcome  Outcome
 	// PullRequest is what a pull_request wake reports; nil for other kinds.
 	PullRequest *PullRequestChanges
 }
@@ -60,6 +73,11 @@ func (n Notification) render(withOutput bool) string {
 	if mon.TerminalID != "" {
 		lines = append(lines, "<terminal-id>"+mon.TerminalID+"</terminal-id>")
 	}
+	if mon.Kind == KindTerminal && n.Outcome.Reason == ReasonDaemonRestarted && n.Terminal != nil {
+		lines = append(lines, `<terminal untrusted="true" encoding="entities">`,
+			"<command>"+escapeOutput.Replace(n.Terminal.Command)+"</command>",
+			"<cwd>"+escapeOutput.Replace(n.Terminal.CWD)+"</cwd>", "</terminal>")
+	}
 	if n.PullRequest != nil {
 		lines = append(lines, pullRequestLines(mon, n.PullRequest)...)
 	}
@@ -99,6 +117,12 @@ func targetLines(targets []TargetStatus) []string {
 }
 
 func statusLine(mon Monitor, outcome Outcome) string {
+	if outcome.Reason == ReasonDaemonRestarted {
+		if mon.Kind == KindBrowser {
+			return "daemon_restarted. The tab is dormant."
+		}
+		return "daemon_restarted. The restart ended the command. There is no exit code."
+	}
 	if mon.Kind == KindBrowser {
 		if outcome.Reason == ReasonMatch {
 			return sanitizeLine(mon.Until)
@@ -123,6 +147,13 @@ func statusLine(mon Monitor, outcome Outcome) string {
 	case ReasonStalled:
 		return "output stream ended before the pattern matched"
 	case ReasonTimerElapsed:
+		if late := mon.FiredAt.Sub(mon.DeadlineAt); !mon.DeadlineAt.IsZero() && late > time.Minute {
+			return fmt.Sprintf(
+				"timer elapsed. Planned for %s. Delay %s.",
+				mon.DeadlineAt.UTC().Format(time.RFC3339Nano),
+				late.Round(time.Millisecond),
+			)
+		}
 		return "timer elapsed"
 	case ReasonTerminalFailed:
 		return "terminal is no longer observable"
@@ -133,6 +164,12 @@ func statusLine(mon Monitor, outcome Outcome) string {
 
 func nextAction(mon Monitor, outcome Outcome) string {
 	switch {
+	case outcome.Reason == ReasonDaemonRestarted && mon.Kind == KindBrowser:
+		return "You can reopen the tab. Check its state before you continue."
+	case outcome.Reason == ReasonDaemonRestarted:
+		return "Check the effects of the command. Start it again only if it is safe to repeat."
+	case outcome.OutputLost && mon.ComputerID == "":
+		return "Check the result before you continue. The terminal no longer exists."
 	case mon.Kind == KindSession:
 		return "Read the sessions you need with compozy__session_history, then continue the task that registered " +
 			"this monitor. Register another monitor if sessions are still working."

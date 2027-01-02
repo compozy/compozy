@@ -36,7 +36,7 @@ type OwnerScheduler interface {
 // Recover restores durable monitors after a daemon restart. It never reruns a
 // command: a timer resumes on its original deadline, a monitor that had already
 // fired is re-delivered under its stable message id, and a terminal that no
-// longer exists fires terminal_unavailable. A monitor whose owner was stopped on
+// longer exists fires daemon_restarted. A monitor whose owner was stopped on
 // purpose is canceled; one whose owner cannot be resumed is recorded as
 // interrupted, visibly, without a wake.
 func (s *Service) Recover(ctx context.Context) error {
@@ -49,12 +49,14 @@ func (s *Service) Recover(ctx context.Context) error {
 	}
 	touched := make(map[string]struct{})
 	restored := make(map[string]struct{})
-	var occupying []*entry
+	var occupying, history []*entry
 	for _, record := range records {
 		item, cursorErr := s.entryFromRecord(record)
 		if !item.occupies() {
-			if s.restoreHistory(item) {
-				restored[item.state.SessionID] = struct{}{}
+			if item.state.Status != StatusCanceled &&
+				(item.awaitingTurn || s.now().Sub(item.state.FiredAt) <= finishedRetention) {
+				history = append(history, item)
+				restored[record.Monitor.SessionID] = struct{}{}
 			}
 			continue
 		}
@@ -68,9 +70,17 @@ func (s *Service) Recover(ctx context.Context) error {
 		touched[item.state.SessionID] = struct{}{}
 		occupying = append(occupying, item)
 	}
-	// Every record is registered before the first owner check, so an owner stopped at any point of the
-	// recovery cancels all of its monitors through the normal stop path instead of racing the pass.
-	retryCtxs := s.registerRecovering(occupying)
+	// Publish active watches and retained history together before any owner callback.
+	// A stop during a notice can then cancel the entire bucket.
+	retryCtxs := s.registerRecovering(occupying, history)
+	for _, item := range history {
+		s.mu.Lock()
+		pending, mon := item.noticePending, item.state
+		s.mu.Unlock()
+		if pending {
+			s.reportInterruption(ctx, item, mon)
+		}
+	}
 	s.recoverOwners(ctx, occupying, retryCtxs)
 	s.capRestoredHistory(restored)
 	s.pruneStore()
@@ -84,14 +94,16 @@ func (s *Service) Recover(ctx context.Context) error {
 func (s *Service) entryFromRecord(record Record) (*entry, error) {
 	mon := record.Monitor
 	key := terminalKey(Spec{
-		ComputerID:   mon.ComputerID,
-		Kind:         mon.Kind,
-		WorkspaceID:  record.WorkspaceID,
-		ProfileID:    record.ProfileID,
-		TerminalID:   mon.TerminalID,
+		ComputerID:  mon.ComputerID,
+		Kind:        mon.Kind,
+		WorkspaceID: record.WorkspaceID,
+		ProfileID:   record.ProfileID,
+		Run:         mon.Run, TerminalID: mon.TerminalID,
 		TargetScopes: mon.TargetScopes,
 	})
 	item := &entry{
+		terminal: record.Terminal, awaitingTurn: record.AwaitingTurn,
+		noticePending: record.AwaitingTurn, turnEnded: record.TurnEnded,
 		state: mon, terminalKey: key, timeout: record.Timeout, workspaceID: record.WorkspaceID,
 		sessionKey: sessionKey(Spec{
 			ComputerID:   mon.ComputerID,
@@ -106,23 +118,15 @@ func (s *Service) entryFromRecord(record Record) (*entry, error) {
 		item.ownerCheckFailedAt = *record.OwnerCheckFailedAt
 	}
 	if mon.Kind == KindPullRequest {
-		watch, err := decodePullRequestWatch(record.RepoKey, record.Cursor)
+		var pr PullRequestRecord
+		if record.PullRequest != nil {
+			pr = *record.PullRequest
+		}
+		watch, err := decodePullRequestWatch(pr.RepoKey, pr.Cursor)
 		item.pullRequest = watch
 		return item, err
 	}
 	return item, nil
-}
-
-// restoreHistory keeps interrupted and delivered outcomes inspectable until retention ends and
-// reports whether the entry was restored.
-func (s *Service) restoreHistory(item *entry) bool {
-	if item.state.Status == StatusCanceled || s.now().Sub(item.state.FiredAt) > finishedRetention {
-		return false
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.bucketLocked(item.state.SessionID)[item.state.ID] = item
-	return true
 }
 
 // capRestoredHistory applies the per-session history cap to every session restored from the store.
@@ -204,12 +208,15 @@ func (s *Service) noteOwnerCheckFailed(item *entry) {
 // registerRecovering registers every occupying record in one pass under the service lock: listed,
 // counted, and cancelable with a per-monitor context, before any owner is checked. A stopped service
 // registers nothing.
-func (s *Service) registerRecovering(items []*entry) map[*entry]context.Context {
+func (s *Service) registerRecovering(items, history []*entry) map[*entry]context.Context {
 	ctxs := make(map[*entry]context.Context, len(items))
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.stopped {
 		return ctxs
+	}
+	for _, item := range history {
+		s.bucketLocked(item.state.SessionID)[item.state.ID] = item
 	}
 	for _, item := range items {
 		retryCtx, cancel := context.WithCancel(s.ctx)
@@ -276,6 +283,8 @@ func (s *Service) closeRecovered(item *entry, status Status, reason string) {
 			delete(s.sessions[item.state.SessionID], item.state.ID)
 		}
 	}
+	item.awaitingTurn = status == StatusInterrupted
+	item.noticePending = item.awaitingTurn
 	item.state.Status = status
 	item.state.Reason = reason
 	item.state.FiredAt = s.now()
@@ -286,6 +295,9 @@ func (s *Service) closeRecovered(item *entry, status Status, reason string) {
 	}
 	s.mu.Unlock()
 	s.writeDecision(item, record, saveRetries)
+	if record.AwaitingTurn {
+		s.reportInterruption(s.ctx, item, record.Monitor)
+	}
 }
 
 func (s *Service) rearm(item *entry) {
@@ -343,7 +355,7 @@ func (s *Service) awaitConfirmed(ctx context.Context, item *entry) bool {
 
 func (s *Service) runRecovered(ctx context.Context, mon Monitor, item *entry) {
 	if mon.Kind == KindPullRequest {
-		s.runPullRequest(ctx, item)
+		s.runPullRequest(ctx, item, true)
 		return
 	}
 	if mon.Status == StatusDelivering {
@@ -357,12 +369,12 @@ func (s *Service) runRecovered(ctx context.Context, mon Monitor, item *entry) {
 			closeReason = s.browserCloseReason(ctx, item, mon)
 		}
 		s.deliver(ctx, item, Notification{
-			Monitor: mon,
+			Monitor: mon, Terminal: item.terminal,
 			Outcome: Outcome{
 				CloseReason: closeReason,
 				Reason:      mon.Reason,
 				ExitCode:    mon.ExitCode,
-				OutputLost:  mon.Kind == KindTerminal,
+				OutputLost:  mon.Kind == KindTerminal && mon.Reason != ReasonDaemonRestarted,
 				Targets:     mon.Targets,
 			},
 		})
@@ -370,13 +382,13 @@ func (s *Service) runRecovered(ctx context.Context, mon Monitor, item *entry) {
 	}
 	remaining := max(mon.DeadlineAt.Sub(s.now()), 0)
 	spec := Spec{
-		ComputerID:   mon.ComputerID,
-		WorkspaceID:  item.workspaceID,
-		ProfileID:    item.profileID,
-		SessionID:    mon.SessionID,
-		Kind:         mon.Kind,
-		Description:  mon.Description,
-		TerminalID:   mon.TerminalID,
+		ComputerID:  mon.ComputerID,
+		WorkspaceID: item.workspaceID,
+		ProfileID:   item.profileID,
+		SessionID:   mon.SessionID,
+		Kind:        mon.Kind,
+		Description: mon.Description,
+		Run:         mon.Run, TerminalID: mon.TerminalID,
 		Until:        mon.Until,
 		Pattern:      mon.Pattern,
 		Targets:      mon.TargetSessionIDs,
@@ -391,7 +403,7 @@ func (s *Service) runRecovered(ctx context.Context, mon Monitor, item *entry) {
 	var watch Watch
 	switch mon.Kind {
 	case KindBrowser:
-		watch = func(context.Context) (Outcome, error) { return Outcome{Reason: ReasonBrowserUnavailable}, nil }
+		watch = func(context.Context) (Outcome, error) { return Outcome{Reason: ReasonDaemonRestarted}, nil }
 	case KindTimer:
 		spec.Delay = remaining
 	case KindSession:
@@ -430,12 +442,12 @@ func (s *Service) recoveredSessionWatch(spec Spec) Watch {
 }
 
 // recoveredWatch re-attaches to a terminal that still exists; a missing terminal
-// reports unavailable instead of rerunning anything.
+// reports the restart instead of rerunning anything.
 func (s *Service) recoveredWatch(ctx context.Context, spec Spec) Watch {
 	if s.terminals != nil {
-		if watch, err := s.terminals.WatchTerminal(ctx, spec); err == nil {
+		if watch, err := s.terminals.WatchTerminal(ctx, &spec); err == nil {
 			return watch
 		}
 	}
-	return func(context.Context) (Outcome, error) { return Outcome{Reason: ReasonTerminalFailed}, nil }
+	return func(context.Context) (Outcome, error) { return Outcome{Reason: ReasonDaemonRestarted}, nil }
 }

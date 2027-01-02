@@ -62,6 +62,7 @@ func (s *sessionStartSpec) newStartingSession(
 		ACPSessionID:        s.acpSessionID,
 		acceptedRoute:       store.CloneSessionAcceptedRoute(s.acceptedRoute),
 		restartBoundary:     store.CloneSessionRestartCheckpoint(s.restartBoundary),
+		restartConfig:       s.workspace.Config.Session.Restart,
 		earlyStopRetry:      retry,
 		quotaWaitTTL:        quotaWaitTTL,
 		TranscriptEpoch:     s.transcriptEpoch,

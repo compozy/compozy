@@ -103,6 +103,83 @@ func addTerminalBackgroundCleanup(t *testing.T, baseline map[string]any) {
 	}
 }
 
+func addTerminalRuns(t *testing.T, baseline, current map[string]any) {
+	t.Helper()
+	for _, code := range []string{"terminal_run_changed", "terminal_running", "run_again_unavailable", "restartable_command_has_secret", "restartable_stdin_credential"} {
+		if addTerminalErrorCode(baseline, code) == 0 {
+			t.Fatalf("no historical terminal error enum for %s", code)
+		}
+	}
+	for _, route := range [][2]string{{"", "get"}, {"", "post"}, {"/stream", "get"}, {"/{id}", "get"}} {
+		addOptionalQueryFlag(t, baseline, current, terminalPath+route[0], route[1], "include_context", "include_run")
+	}
+	path := terminalPath + "/{id}/read"
+	addOptionalQueryFlag(t, baseline, current, path, "get", "id", "include_run")
+	read := nodeAt(t, baseline, "paths", path, "get")
+	read["parameters"] = slices.Insert(read["parameters"].([]any), 3, any(map[string]any{
+		"in": "query", "name": "run", "schema": map[string]any{"type": "integer", "format": "int32"},
+	}))
+	run := map[string]any{"type": "integer"}
+	fields := nodeAt(t, read, "responses", "200", "content", "application/json", "schema", "properties")
+	fields["run"], fields["ended"] = run, map[string]any{"type": "boolean"}
+	for _, route := range [][2]string{{"/{id}", "delete"}, {"/{id}/signal", "post"}, {"/{id}/wait", "post"}} {
+		op := nodeAt(t, baseline, "paths", terminalPath+route[0], route[1])
+		nodeAt(t, op, "requestBody", "content", "application/json", "schema", "properties")["run"] = run
+	}
+	details := map[string]any{"run": run, "reason": map[string]any{"type": "string"}}
+	if addSchemaPropertiesBySignature(baseline, []string{"action", "current", "max", "mode", "path", "platform"},
+		6, []string{"run", "reason"}, details, nil) == 0 {
+		t.Fatal("no historical terminal error details")
+	}
+	text := map[string]any{"type": "string"}
+	flag := map[string]any{"type": "boolean"}
+	exec := nodeAt(
+		t,
+		baseline,
+		"paths",
+		terminalPath+"/exec",
+		"post",
+		"requestBody",
+		"content",
+		"application/json",
+		"schema",
+		"properties",
+	)
+	exec["restartable"] = flag
+	exec["ready"] = map[string]any{
+		"type":       "object",
+		"nullable":   true,
+		"properties": map[string]any{"port": run, "pattern": text},
+	}
+	row := map[string]any{
+		"run": run,
+		"relaunch": map[string]any{
+			"type":       "object",
+			"nullable":   true,
+			"properties": map[string]any{"state": text, "port": run, "reason": text, "process": text},
+			"required":   []any{"state"},
+		},
+		"restartable": map[string]any{"type": "boolean", "nullable": true},
+		"ended": map[string]any{
+			"type": "object", "nullable": true,
+			"properties": map[string]any{
+				"at":                  map[string]any{"type": "string", "format": "date-time"},
+				"reason":              text,
+				"command":             text,
+				"output":              text,
+				"can_run_again":       flag,
+				"clipped":             flag,
+				"not_runnable_reason": text,
+			},
+			"required": []any{"at", "can_run_again", "command", "output", "reason"},
+		},
+	}
+	if addSchemaPropertiesBySignature(baseline, []string{"bound_run", "viewers"}, 0,
+		[]string{"run", "restartable", "ended", "relaunch"}, row, nil) == 0 {
+		t.Fatal("no historical terminal rows")
+	}
+}
+
 func TestTerminalOpenAPIPublicWireContract(t *testing.T) {
 	t.Parallel()
 
@@ -166,6 +243,7 @@ func TestTerminalOpenAPIPublicWireContract(t *testing.T) {
 			{name: "create", path: terminalPath, required: []string{}},
 			{name: "attach ticket", path: terminalPath + "/{id}/attach-ticket", required: []string{"mode"}},
 			{name: "exec", path: terminalPath + "/exec", required: []string{"command"}},
+			{name: "run again", path: terminalPath + "/{id}/run-again", required: []string{"run"}},
 			{name: "wait", path: terminalPath + "/{id}/wait", required: []string{"until"}},
 		}
 		for _, testCase := range testCases {
@@ -218,6 +296,8 @@ func addTerminalAppearance(t *testing.T, baseline map[string]any) {
 			t.Fatal("terminal appearance already exists in the historical baseline")
 		}
 		props["appearance"] = appearance
+		props["save_output"] = map[string]any{"type": "boolean", "nullable": true}
+		props["relaunch"] = map[string]any{"type": "boolean", "nullable": true}
 	}
 }
 

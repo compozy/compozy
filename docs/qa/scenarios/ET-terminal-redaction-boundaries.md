@@ -94,3 +94,31 @@ runtime parity is owned by the PR CI lanes.
 and the operator answers in the conversation. Add the question card, its toast and the system notification to the
 surfaces that must never show the answer. Walk the section Password in the conversation of
 [ET-session-terminals-beside-chat](ET-session-terminals-beside-chat.md).
+
+## Restart records
+
+1. Use synthetic secrets in arguments, environment variables and a title. Print a synthetic secret across the 64 KiB boundary.
+2. Restart the lab daemon and inspect the ended terminal, saved output and logs. Confirm that no synthetic secret appears.
+3. Verify that unsafe arguments and environment variables disable **Run again**.
+4. Repeat with a synthetic 1Password reference in an environment variable. Leave the original session at rest after restart.
+5. Revoke its access. Select **Run again** twice. Expect one credential request and no process.
+6. Approve the request. Expect no agent turn or process. Select **Run again** in two clients.
+7. Verify one process, the original session in credential history and the operator in the terminal event.
+8. Confirm that the saved command and output contain no credential value.
+   Repeat steps 4–8 with `compozy daemon stop` and a manual start. Verify that no process starts automatically.
+   Check **Run again** in the terminal and restart report. Stop the individual session. Verify that both refuse the command.
+9. Delete the original session. Verify that the terminal, list and restart report no longer offer **Run again**.
+10. Set `terminal.save_output` to false and restart again. Confirm that output is off.
+11. Simulate a crash in the lab. Confirm that the terminal reports the missing output and starts no process.
+
+## Automatic restart safety
+
+1. Pass a synthetic secret in `ready.pattern`, an argument and an environment value in separate marked requests.
+2. Expect `restartable_command_has_secret`. Verify that no process, approval, record or log contains the secret.
+3. Supply a stdin credential. Expect `restartable_stdin_credential` and no process.
+4. Mark an unsafe existing command. Verify that the request fails and the command remains unmarked.
+5. Change the approval policy before recovery. Verify `approval_required` without a permission prompt or a new model turn.
+6. Interrupt a launch before the daemon saves its process ID. Restart the daemon. Expect `previous_process_uncertain` and no automatic start.
+7. In the lab, force a registration failure after process creation. Repeat with a pipe and a PTY.
+   Check the terminal card and restart report for `previous_process_uncertain`. Verify that no automatic retry occurs.
+8. Verify that the previous process ended. Select **Run again**. Confirm that the command starts once.

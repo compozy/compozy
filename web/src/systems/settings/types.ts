@@ -194,6 +194,29 @@ export type SettingsUpdateCmdPaletteFilter = NonNullable<
 
 export type SettingsRestartResponse = OperationResponse<"triggerSettingsRestart", 202>;
 export type SettingsRestartStatus = OperationResponse<"getSettingsRestartStatus", 200>;
+/** What a restart or an update does to the work that runs now. */
+export type RestartImpact = OperationResponse<"getRestartImpact", 200>;
+export type RestartImpactItem = RestartImpact["items"][number];
+export type RestartImpactEffect = RestartImpactItem["effect"];
+/** The restart or the update that waits until CompozyOS is idle. */
+export type ScheduledRestart = NonNullable<
+  OperationResponse<"getOpenScheduledRestart", 200>["scheduled_restart"]
+>;
+export type RestartWait = ScheduledRestart["waits_for"][number];
+export type ScheduleRestartRequest = OperationRequestBody<"scheduleRestart">;
+export type RestartAction = ScheduledRestart["action"];
+export type ScheduledRestartAnswer = OperationRequestBody<"answerScheduledRestart">["answer"];
+/** The profiles whose work a person can see. The rest counts only as hidden. */
+export type RestartScope = NonNullable<OperationQuery<"getRestartImpact">>;
+/** One restart, with what it did to the work in the scope of the reader. */
+export type RestartSummary = OperationResponse<"listDaemonRestarts", 200>["restarts"][number];
+export type RestartReport = OperationResponse<"getDaemonRestart", 200>;
+export type RestartReportItem = RestartReport["items"][number];
+export type RestartCounts = RestartReport["counts"];
+export type RestartContinueResult = OperationResponse<
+  "continueDaemonRestart",
+  200
+>["results"][number];
 // Update surface (ADR-006/ADR-009). `getSettingsUpdate` is the live MultiState
 // projection: an always-present runtime track, an app track that exists exactly
 // when a desktop app is installed on this host, and an operation view that is

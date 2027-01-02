@@ -67,6 +67,11 @@ const sessionInfoSelectQuery = `SELECT COALESCE(instance_id, ''), initiator_kind
 	lineage_kind, origin_message_id, origin_agent_name,
 	state, archived_at, acp_session_id, stop_actor, stop_seq, stop_reason,
 	stop_escalated, stop_verification_failed, stop_detail,
+ CASE WHEN open_interruption_state <> '' THEN (
+ SELECT json_object('ID',si.id,'TurnID',si.turn_id,'RestartID',si.restart_id,
+ 'State',si.state,'Reason',si.reason,'QuestionID',si.question_id,'InputID',si.input_id)
+ FROM session_interruptions si WHERE si.session_id = sessions.id AND si.state NOT IN ('continued','closed')) END,
+ state = 'stopped' AND quota_wait_active = 1,
 	failure_kind, failure_summary, crash_bundle_path,
 	subprocess_pid, subprocess_started_at, last_update_at, stall_state, stall_reason,
 	activity_json, attached_to, attach_expires_at, transcript_epoch,

@@ -73,11 +73,10 @@ func (m *Manager) deliveryRequest(ctx context.Context, sessionID, turnID string)
 		}
 		switch e.Synthetic.InputKind() {
 		case restartContinuationKind:
-			previous, ok := strings.CutPrefix(r.id, "restart:")
-			if !ok || previous == turnID {
-				return empty, nil
+			turnID, err = m.continuationSourceTurn(ctx, sessionID, r.id, e.Synthetic.WakeEventID)
+			if err != nil {
+				return empty, err
 			}
-			turnID = previous
 			continue
 		case acp.PromptSyntheticKindAutomationAct:
 			if e.Synthetic.Reason != daemonRestartedReason {
@@ -97,6 +96,25 @@ func (m *Manager) deliveryRequest(ctx context.Context, sessionID, turnID string)
 		return r, err
 	}
 	return empty, nil
+}
+
+// continuationSourceTurn returns the turn that a restart continuation continues, or "" when it has none.
+// Older events contain the source turn directly. New receipts identify the interruption.
+func (m *Manager) continuationSourceTurn(ctx context.Context, sessionID, id, wakeEventID string) (string, error) {
+	if turnID, ok := strings.CutPrefix(id, "restart:"); ok {
+		return turnID, nil
+	}
+	interruption, ok := restartMessageSource(id)
+	if !ok || wakeEventID == "" {
+		return "", nil
+	}
+	source, err := m.Events(ctx, sessionID, store.EventQuery{
+		ID: wakeEventID, Type: restartInterruptedEvent, Limit: 1,
+	})
+	if err != nil || len(source) == 0 || interruptionID(sessionID, source[0].TurnID) != interruption {
+		return "", err
+	}
+	return source[0].TurnID, nil
 }
 
 func deliveryOperator(kind string, event acp.AgentEvent) bool {

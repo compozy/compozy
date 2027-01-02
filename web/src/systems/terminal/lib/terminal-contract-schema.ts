@@ -80,6 +80,8 @@ export type GeneratedTerminalErrorCode = Extract<
   | `recording_${string}`
   | `ticket_${string}`
   | "invalid_cwd"
+  | "run_again_unavailable"
+  | `restartable_${string}`
   | "timeout_out_of_range"
   | "generation_fenced"
   | "approval_rejected"
@@ -101,6 +103,11 @@ export const terminalErrorCodeSchema = closedGeneratedEnum<GeneratedTerminalErro
   "terminal_limit_reached",
   "subscriber_limit_reached",
   "terminal_exited",
+  "terminal_run_changed",
+  "terminal_running",
+  "run_again_unavailable",
+  "restartable_command_has_secret",
+  "restartable_stdin_credential",
   "terminal_activity_changed",
   "terminal_expired",
   "terminal_interactive_unavailable",
@@ -166,8 +173,36 @@ const terminalForegroundSchema = z.object({
   started_at: dateTimeSchema,
 });
 
+const terminalRunNumberSchema = z.number().int().positive();
+
+// `reason`, `output` and `not_runnable_reason` stay open: a later daemon can add
+// a value, and the window then shows its general text.
+const terminalEndedSchema = z.strictObject({
+  reason: z.string(),
+  at: dateTimeSchema,
+  command: z.string(),
+  output: z.string(),
+  can_run_again: z.boolean(),
+  not_runnable_reason: z.string().optional(),
+  clipped: z.boolean().optional(),
+});
+
+// `state` and `reason` stay open for the same cause as the texts of an ended terminal.
+const terminalRelaunchSchema = z.strictObject({
+  state: z.string(),
+  reason: z.string().optional(),
+  port: z.number().int().optional(),
+  process: z.string().optional(),
+});
+
 export const terminalInfoSchema: z.ZodType<TerminalInfo> = z.strictObject({
   id: z.string(),
+  // Absent from a daemon that does not number the runs of a terminal.
+  run: terminalRunNumberSchema.optional(),
+  restartable: z.boolean().nullable().optional(),
+  // Absent when no automatic start was due.
+  relaunch: terminalRelaunchSchema.nullable().optional(),
+  ended: terminalEndedSchema.nullable().optional(),
   workspace_id: z.string(),
   profile_id: z.string(),
   profile_name: z.string(),
@@ -251,6 +286,8 @@ export const terminalReadResponseSchema = z.strictObject({
   truncated: z.boolean(),
   untrusted: z.boolean(),
   input_pending: z.boolean().optional(),
+  ended: z.boolean().optional(),
+  run: terminalRunNumberSchema.optional(),
 });
 export const terminalSignalResponseSchema: z.ZodType<TerminalSignalResponse> = z.strictObject({
   delivered: z.boolean(),
@@ -366,6 +403,8 @@ export const terminalErrorDetailsSchema = z.strictObject({
   platform: z.string().optional(),
   action: z.string().optional(),
   scope: z.string().optional(),
+  run: terminalRunNumberSchema.optional(),
+  reason: z.string().optional(),
 });
 export type TerminalErrorDetails = z.infer<typeof terminalErrorDetailsSchema>;
 

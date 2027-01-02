@@ -8,7 +8,7 @@ import { toast } from "@compozy/ui";
 import { useDocumentActive } from "@/hooks/use-document-active";
 import { notifyUser } from "@/lib/user-feedback";
 import { isNeedsYouBadge } from "@/systems/session";
-import { mcpAuthNoticeLocation, type MCPAuthNoticeTarget } from "@/systems/settings";
+import { mcpAuthNoticeLocation, restartNoticeLocation } from "@/systems/settings";
 
 import {
   createAttentionDeliveryEngine,
@@ -34,6 +34,7 @@ import {
   systemNotificationsArmed,
 } from "../lib/system-notification-channel";
 import type { OsAttentionSections } from "../lib/attention-model";
+import type { OsWindowRoute } from "../lib/os-types";
 import {
   useAttentionJump,
   type AttentionJump,
@@ -83,12 +84,21 @@ export function attentionJumpTargetFor(delivery: AttentionDelivery): AttentionJu
   };
 }
 
+/** The Settings page that a delivery opens, or null when it opens another app. */
+export function attentionSettingsRouteFor(delivery: AttentionDelivery): OsWindowRoute | null {
+  if (delivery.kind === "mcp-auth")
+    return mcpAuthNoticeLocation(delivery.notice.mcp_auth.target, delivery.notice.occurrence_id);
+  if (delivery.kind === "agent")
+    return restartNoticeLocation(delivery.notification, delivery.notification.notification_id);
+  return null;
+}
+
 function activate(
   delivery: AttentionDelivery,
   jump: AttentionJump,
   openBell: () => void,
   resolve: AttentionDeliveryContext["resolve"],
-  openMCPAuth: (target: MCPAuthNoticeTarget, noticeId: string) => void,
+  openSettings: (route: OsWindowRoute) => void,
   jumpToTerminalInput: TerminalInputJump,
   locale: Locale = getLocale()
 ): void {
@@ -96,8 +106,9 @@ function activate(
     jumpToTerminalInput(delivery.row);
     return;
   }
-  if (delivery.kind === "mcp-auth") {
-    openMCPAuth(delivery.notice.mcp_auth.target, delivery.notice.occurrence_id);
+  const settingsRoute = attentionSettingsRouteFor(delivery);
+  if (settingsRoute) {
+    openSettings(settingsRoute);
     return;
   }
   const target = attentionJumpTargetFor(delivery);
@@ -161,16 +172,14 @@ export function useAttentionNotifier({
   const jump = useAttentionJump();
   const jumpToTerminalInput = useTerminalInputJump();
   const { coordinator } = useOsShell();
-  // The same Settings row the bell item opens, with Reauthorize on it.
-  const openMCPAuth = (target: MCPAuthNoticeTarget, noticeId: string) => {
-    void coordinator
-      .userOpen({ app: "settings", route: mcpAuthNoticeLocation(target, noticeId) })
-      .catch(() =>
-        notifyUser({
-          message: m.shell_commands_couldnt_open_this_notification_try_again({}, { locale }),
-          tone: "error",
-        })
-      );
+  // The same place in Settings that the bell item opens.
+  const openSettings = (route: OsWindowRoute) => {
+    void coordinator.userOpen({ app: "settings", route }).catch(() =>
+      notifyUser({
+        message: m.shell_commands_couldnt_open_this_notification_try_again({}, { locale }),
+        tone: "error",
+      })
+    );
   };
   // Occurrences and explicit operator notices this client already told, across stream reconnects.
   const [toldMCPAuth] = useState(() => new Set<string>());
@@ -252,7 +261,7 @@ export function useAttentionNotifier({
       jump,
       onOpenBell,
       contextRef.current.resolve,
-      openMCPAuth,
+      openSettings,
       jumpToTerminalInput,
       locale
     );

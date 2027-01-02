@@ -57,6 +57,9 @@ func (d *Daemon) beginShutdownOperation(
 	}
 
 	operation := &daemonShutdownOperation{done: make(chan struct{}), withdrawDiscovery: withdrawDiscovery}
+	if !d.operatorStop && d.info.PID > 0 {
+		d.operatorStop = hasStopIntent(ctx, d.homePaths.DaemonInfo, d.info)
+	}
 	targets := d.snapshotShutdownTargetsLocked()
 	timeout := d.gracefulShutdownTimeoutLocked()
 	d.shutdown = operation
@@ -75,18 +78,30 @@ func (d *Daemon) runShutdownOperation(
 	defer cancel()
 
 	started := time.Now()
+	d.beginSessionShutdown(targets.sessions)
+	var intentErr error
+	if targets.operatorStop || d.restartInProgress() {
+		exit := plannedExit
+		if targets.operatorStop {
+			exit = operatorExit
+		}
+		intentErr = targets.recordExit(shutdownCtx, exit)
+	}
 	// Stop admitting renewals before the drain. An admitted refresh can still finish using storage.
 	if worker := targets.runtimeWorkers.mcpAuthRenewal; worker != nil {
 		worker.Stop()
 	}
-	// Before anything drains: from here on no provider is spawned and no automatic recovery starts.
-	d.beginSessionShutdown(targets.sessions)
 	drainErr := d.timeShutdownPhase(shutdownCtx, "close_admission", func() error {
-		return d.Drain(context.WithoutCancel(shutdownCtx))
+		// A committed restart already closed admission for this shutdown.
+		d.admission.Drain()
+		return nil
 	})
 	checkpointErr := d.timeShutdownPhase(shutdownCtx, "drain_and_checkpoint_sessions", func() error {
 		return d.prepareShutdownSessions(shutdownCtx, targets.sessions)
 	})
+	if targets.clarify != nil {
+		targets.clarify.Suspend()
+	}
 	shutdownErr := d.shutdownDetached(shutdownCtx, operation, targets)
 	operation.sessionShutdownIncomplete = targets.sessionShutdownIncomplete
 	// An injected logger may already be closed. The default logger still records the total.
@@ -97,7 +112,7 @@ func (d *Daemon) runShutdownOperation(
 		"budget_ms", timeout.Milliseconds(),
 		"session_shutdown_incomplete", targets.sessionShutdownIncomplete,
 	)
-	d.completeShutdownOperation(operation, errors.Join(drainErr, checkpointErr, shutdownErr))
+	d.completeShutdownOperation(operation, errors.Join(intentErr, drainErr, checkpointErr, shutdownErr))
 }
 
 // shutdownIsTerminal reports that a process-terminal caller owns or joined this operation.

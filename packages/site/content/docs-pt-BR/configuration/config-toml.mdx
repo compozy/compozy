@@ -881,6 +881,10 @@ O pedido termina 15 segundos depois do último turno. O modo `always` mantém o 
 A tela pode apagar. Fechar a tampa do notebook ou forçar a suspensão ainda pode suspender o computador.
 Consulte `keep_awake_active` em `compozy daemon status -o json`. No Linux, o host precisa permitir o uso de `systemd-inhibit`.
 
+Defina `daemon.restart.ask_after` na configuração do usuário para mudar o intervalo entre perguntas sobre uma reinicialização ou atualização agendada.
+O padrão é `"1h"`. Use uma duração de `"5m"` a `"24h"`. Reinicie o daemon para aplicar a alteração.
+O intervalo controla apenas a pergunta. A falta de resposta nunca força a reinicialização.
+
 O padrão de `shutdown_grace` é `"30s"`. O campo aceita durações de `"0s"` a `"5m"`. Em uma reinicialização solicitada, esse prazo permite que os turnos admitidos terminem antes de o CompozyOS registrar interrupções e encerrar os processos dos provedores em paralelo. A espera usa o menor valor entre `shutdown_grace` e 5 segundos. Ela termina assim que nenhum turno está em execução e ignora os turnos que aguardam uma aprovação ou uma resposta. O próximo início retoma um turno interrompido a partir do ponto de controle, por isso uma espera maior só atrasa a reinicialização. O valor `"0s"` desativa a espera. O prazo total de encerramento também reserva tempo para as etapas de término das sessões e para a limpeza de recursos. O auxiliar de reinicialização aguarda esse prazo. A parada explícita do daemon não aguarda a continuação e nunca retoma o trabalho automaticamente. Alterar esse campo exige reinicialização.
 
 | Campo                                    | Tipo              | Padrão                      | Valores válidos                              | Descrição                                                                                                                                                |
@@ -1031,6 +1035,8 @@ As opções do terminal têm efeito imediato, e o sistema valida todas em conjun
 | -------------------------- | -------- | --------- | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
 | `default_shell`            | string   | `""`      | Vazio, o nome de um executável ou um caminho absoluto. | Shell dos próximos terminais interativos. Vazio usa o shell de login da conta, depois `$SHELL` e, por fim, zsh, bash ou sh. |
 | `shell_integration`        | booleano | `true`    | `true` ou `false`                                      | Ativa os marcadores autenticados de início e fim de comando.                                                                |
+| `relaunch`                 | booleano | `true`    | `true` ou `false`                                      | Permite que servidores e watchers marcados iniciem novamente após uma reinicialização.                                      |
+| `save_output`              | booleano | `true`    | `true` ou `false`                                      | Salva até 64 KiB da saída de cada terminal após ocultar segredos no desligamento. Use `false` para manter só o registro.    |
 | `scrollback_bytes`         | inteiro  | `1048576` | Positivo.                                              | Limite em bytes do histórico em memória de cada terminal.                                                                   |
 | `detached_ttl`             | duração  | `24h`     | Positivo.                                              | Encerra um terminal ocioso sem visualizadores.                                                                              |
 | `exit_retention`           | duração  | `15m`     | Positivo.                                              | Mantém um terminal encerrado legível antes de expirar.                                                                      |

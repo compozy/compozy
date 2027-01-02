@@ -11,6 +11,13 @@ import (
 	terminalvt "github.com/compozy/compozy/internal/terminal/vt"
 )
 
+func (s *session) MonitorCommand() string {
+	if s.monitorCommand != "" {
+		return s.monitorCommand
+	}
+	return s.Info().Shell
+}
+
 func (s *session) Info() Info {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -36,6 +43,12 @@ func (s *session) Screen(ctx context.Context, options ReadOptions) (*ReadResult,
 	if err := requestContextError(ctx, "read"); err != nil {
 		return nil, err
 	}
+	if options.Run != 0 && options.Run != s.info.Run {
+		if s.record == nil {
+			return nil, recordMissing()
+		}
+		return s.manager.savedScreen(ctx, s.record.RunRef, s.record.OutputRun, options)
+	}
 	view := strings.TrimSpace(options.View)
 	if view == "" {
 		view = terminalViewScreen
@@ -54,6 +67,7 @@ func (s *session) Screen(ctx context.Context, options ReadOptions) (*ReadResult,
 	if err != nil {
 		return nil, err
 	}
+	result.Run = s.info.Run
 	result.InputPending = s.manager.inputs.hasPending(s)
 	return result, nil
 }
@@ -216,7 +230,7 @@ func (s *session) runtimeRecovered(previous, current Actor) bool {
 		s.mu.Unlock()
 		return false
 	}
-	s.info.BoundRun = &RunRef{
+	s.info.BoundRun = &PromptRunRef{
 		SessionID: current.SessionID, RunID: current.RunID, Generation: current.Generation,
 	}
 	s.mu.Unlock()
@@ -238,8 +252,8 @@ func (s *session) bindRun(actor Actor) {
 	}
 }
 
-func actorRun(actor Actor) RunRef {
-	return RunRef{SessionID: actor.SessionID, RunID: actor.RunID, Generation: actor.Generation}
+func actorRun(actor Actor) PromptRunRef {
+	return PromptRunRef{SessionID: actor.SessionID, RunID: actor.RunID, Generation: actor.Generation}
 }
 
 func (s *session) runEnded(actor Actor) bool {

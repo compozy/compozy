@@ -1015,6 +1015,30 @@ describe("session row", () => {
     expect(view.accessibilityLabel).toContain("Turn failed");
   });
 
+  it("Should say what a restart did to the session, in each language", () => {
+    const closed = (badge: string, restart: NonNullable<SessionSummary["restart"]>) =>
+      session("closed", { state: "stopped", badge, restart } as Partial<SessionSummary>);
+    const interrupted = (reason: string) =>
+      closed("needs-attention", { state: "interrupted", can_continue: false, reason });
+    const old = only(interrupted("interruption_too_old"));
+    expect(viewOf("closed", "en", old)).toMatchObject({
+      needsYou: true,
+      detail: { text: "Interrupted · More than 24 hours ago" },
+    });
+    expect(viewOf("closed", "pt-BR", old).detail.text).toBe("Interrompida · Há mais de 24 horas");
+    // The phone cannot continue the turn, and a message from it closes the interruption.
+    const failed = only(interrupted("continuation_failed"));
+    expect(viewOf("closed", "en", failed).detail.text).toContain("on your computer");
+    const unknown = only(interrupted("reason_of_a_newer_computer"));
+    expect(viewOf("closed", "pt-BR", unknown).detail.text).toBe(
+      "Interrompida · O agente não conseguiu continuar"
+    );
+    const idle = only(closed("idle", { state: "idle", can_continue: false }));
+    expect(viewOf("closed", "en", idle)).toMatchObject({ glyph: "idle", needsYou: false });
+    const continuing = only(closed("waiting", { state: "continuing", can_continue: false }));
+    expect(viewOf("closed", "en", continuing).accessibilityLabel).toContain("Continuing");
+  });
+
   it("Should draw the last known state of an offline computer without activity", () => {
     expect(viewOf("ses_backup")).toMatchObject({
       glyph: "idle",

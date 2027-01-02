@@ -61,6 +61,9 @@ export const TwoRequests: Story = { args: { items: SESSION_CREDENTIAL_STATES.two
 /** Two fields, a plain variable and a time that the agent asked for. */
 export const CommandWithFields: Story = { args: { items: SESSION_CREDENTIAL_STATES.database() } };
 
+/** The operator clicked Run again on a saved command, so the request does not name the agent. */
+export const AskedByOperator: Story = { args: { items: SESSION_CREDENTIAL_STATES.runAgain() } };
+
 export const HiddenPrompt: Story = { args: { items: SESSION_CREDENTIAL_STATES.prompt() } };
 
 export const SystemCheck: Story = { args: { items: SESSION_CREDENTIAL_STATES.checking() } };

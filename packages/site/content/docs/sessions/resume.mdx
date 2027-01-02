@@ -27,21 +27,66 @@ The interrupted turn receives one durable continuation asking the agent to verif
 before repeating actions. A tool call without a recorded result is aborted with an unknown outcome;
 the action may already have happened. Recovery does not promise exactly-once external effects.
 Queued inputs remain ordered behind the continuation. Restart notices appear in the session timeline
-and in `compozy session events`; interrupted sessions retain `stop_reason: "shutdown"` without a
-fabricated provider failure. Confirmed provider crashes retain their failure classification.
+and in `compozy session events`; a planned restart preserves `stop_reason: "shutdown"`. Confirmed provider crashes retain their failure classification.
 
-Automatic continuation pauses for pending permission or clarification requests, changed runtime
-selection, provider binding, permissions or worktree, maintenance commands, archived sessions, or
+After a restart, the web app and the phone can show these session states:
+
+| State           | Meaning                                                                        |
+| --------------- | ------------------------------------------------------------------------------ |
+| **Idle**        | The last turn ended before the restart. The session waits for a message.       |
+| **Continuing**  | The daemon queued the continuation, and the agent takes the turn next.         |
+| **Interrupted** | The turn did not continue. The session shows the reason and needs your action. |
+
+In the web app, the transcript has one row for each interrupted turn. If the turn did not continue, the row
+gives the reason. It also shows **Continue** when the daemon can continue the turn. Without **Continue**, do
+what the reason says, or send a message. A new message replaces the interrupted turn. To keep a session
+without more work, mark it as seen. The session then shows **Idle**, and the transcript keeps **Continue**.
+
+A question of the agent stays open after a restart, with its original deadline. The session needs your input,
+and the question card says **Asked before a restart**. Your answer starts the session again, and the agent
+continues with it. Select **Cancel** to continue without an answer. If you send a message instead, the
+message runs and the question closes. If the deadline passes first, the session shows **Interrupted** with
+**Continue**.
+
+A restart cancels a pending permission request, and the transcript shows it. The turn continues, and the
+agent asks again if it still needs the permission.
+
+During recovery, the session queues accepted prompts and wakes behind the interrupted turn.
+If a turn finishes during shutdown, eligible sessions reopen for queued input without repeating that turn.
+If a newer turn starts first, the daemon records `session.restart_skipped` with reason `superseded`.
+The next prompt tells the agent about the interruption.
+
+If you change the runtime during a turn, CompozyOS continues that turn with its original settings.
+The next turn uses your new selection.
+
+The daemon retries temporary workspace, worktree, route, provider and MCP failures after startup.
+The delay doubles between attempts, up to one minute. Other sessions can continue.
+If the workspace configuration is unavailable, the daemon uses the attempt limit and window from the saved checkpoint.
+A failed resume records `session.restart_attempt_failed` without the provider error text.
+When the limit applies, `session.restart_skipped` identifies the last cause.
+Select **Continue** or send a new message to replace an automatic retry.
+Check the session warning. After you correct the problem, send a new message to continue.
+
+Automatic continuation pauses for an open blocking question, changes to the
+provider binding, permissions or worktree, maintenance commands, archived sessions, or
 an exhausted retry budget. A completed turn is never continued again. The default limit is three
 recovery attempts in five minutes; inspect the session before sending a fresh prompt after a pause.
 Subagents and Loops retain their existing recovery owners and apply the same restart safety checks.
+If CompozyOS cannot resolve the workspace or route for an interrupted Loop action, the node pauses for review.
+The daemon continues startup.
+
+CompozyOS reopens an eligible idle parent if a delegated subagent still has work or a notification awaits delivery.
+A result that arrives later can also reopen the parent. The parent receives each notification once.
+An explicit stop, an archive or a pause prevents automatic recovery.
+
+The daemon waits for parent recovery before it stops a worker because its parent stopped for shutdown.
+The worker's TTL still applies during recovery.
 
 Workers created with `compozy__session_spawn` also continue interrupted work and recover their
 monitors. Their TTL, spawn limits, archive state, and `auto_stop_on_parent` still apply. An expired
-worker or one whose required parent cannot resume stays stopped. With `notify_creator`, a shutdown
-stop notice is recovered from the child's durable stop event and admitted to the parent once.
-The notice describes the shutdown; inspect the child's current status before intervening.
-Already admitted notices do not reopen an idle parent. Archived or expired children do not replay
+worker or one whose required parent cannot resume stays stopped. With `notify_creator`, the daemon waits for the restart decision before it notifies the parent.
+A child that resumes sends no shutdown notice. Otherwise, the parent receives one notice with the refusal reason or confirmation that no turn needed continuation.
+The stop receipt survives a second restart before the decision. Already admitted notices do not reopen an idle parent. Archived or expired children do not replay
 notices, and an unreadable child receipt is logged without blocking the other sessions' recovery.
 
 A session that moved to another checkout does not block the recovery of the sessions that stayed. If
@@ -62,8 +107,7 @@ During boot recovery, new prompts receive HTTP `503` with code `daemon_starting`
 `retryable: true`. Retry with the same message identity after the daemon is ready. Continue/fork
 retain their existing `new_work_admission_unavailable` code with the retryable boot guidance.
 
-`compozy daemon stop` and explicit session stops cancel work and never schedule automatic
-continuation. Use `compozy daemon restart` to preserve restart intent. A session that
+`compozy daemon stop` keeps the checkpoint for manual continuation. Stopping one session cancels its turn. Use `compozy daemon restart` to preserve restart intent. A session that
 [waits for quota](/docs/agents/provider-proxy#waiting-for-quota) has no work in progress, so its wait
 also survives `compozy daemon stop`. You can opt out in `config.toml`:
 

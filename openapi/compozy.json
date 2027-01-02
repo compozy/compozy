@@ -12518,6 +12518,50 @@
         ],
         "type": "object"
       },
+      "ContinueInterruptedError": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "error"
+        ],
+        "type": "object"
+      },
+      "ContinueInterruptedRequest": {
+        "properties": {
+          "interruption_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "interruption_id"
+        ],
+        "type": "object"
+      },
+      "ContinueInterruptedResponse": {
+        "properties": {
+          "session_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "status"
+        ],
+        "type": "object"
+      },
       "ContinueSessionRequest": {
         "properties": {
           "agent_name": {
@@ -16061,6 +16105,18 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "EarlierInterruptions": {
+        "properties": {
+          "needs_you": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "needs_you"
         ],
         "type": "object"
       },
@@ -38618,8 +38674,11 @@
               "recording_unavailable",
               "reserved_conflict",
               "reserved_namespace",
+              "restartable_command_has_secret",
+              "restartable_stdin_credential",
               "result_budget_exceeded",
               "result_persistence_failed",
+              "run_again_unavailable",
               "runtime_descriptor_mismatch",
               "runtime_descriptor_missing",
               "schema_invalid",
@@ -38640,6 +38699,8 @@
               "terminal_not_found",
               "terminal_not_interactive",
               "terminal_requires_workspace",
+              "terminal_run_changed",
+              "terminal_running",
               "ticket_expired",
               "ticket_invalid",
               "timeout_out_of_range",
@@ -40240,6 +40301,206 @@
         ],
         "type": "object"
       },
+      "RestartContinueResponse": {
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/RestartContinueResult"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "type": "object"
+      },
+      "RestartContinueResult": {
+        "properties": {
+          "interruption_id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "continuing",
+              "refused",
+              "stale"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "interruption_id",
+          "session_id",
+          "status"
+        ],
+        "type": "object"
+      },
+      "RestartCounts": {
+        "properties": {
+          "continued": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "ended": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "needs_you": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "pending": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "relaunched": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reopened": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "continued",
+          "ended",
+          "needs_you",
+          "pending",
+          "relaunched",
+          "reopened"
+        ],
+        "type": "object"
+      },
+      "RestartHidden": {
+        "properties": {
+          "items": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "RestartHistory": {
+        "properties": {
+          "restarts": {
+            "items": {
+              "$ref": "#/components/schemas/RestartSummary"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "restarts"
+        ],
+        "type": "object"
+      },
+      "RestartImpact": {
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/RestartImpactCounts"
+          },
+          "hidden": {
+            "$ref": "#/components/schemas/RestartHidden"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RestartImpactItem"
+            },
+            "type": "array"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "waits_for": {
+            "items": {
+              "$ref": "#/components/schemas/RestartWait"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "counts",
+          "hidden",
+          "items",
+          "truncated",
+          "waits_for"
+        ],
+        "type": "object"
+      },
+      "RestartImpactCounts": {
+        "properties": {
+          "comes_back": {
+            "type": "integer"
+          },
+          "continues": {
+            "type": "integer"
+          },
+          "ends": {
+            "type": "integer"
+          },
+          "reopens": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "comes_back",
+          "continues",
+          "ends",
+          "reopens"
+        ],
+        "type": "object"
+      },
+      "RestartImpactItem": {
+        "properties": {
+          "effect": {
+            "enum": [
+              "continues",
+              "reopens",
+              "comes_back",
+              "ends"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "session_name": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          },
+          "workspace_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "effect",
+          "id",
+          "kind",
+          "label"
+        ],
+        "type": "object"
+      },
       "RestartProgress": {
         "properties": {
           "completed": {
@@ -40270,6 +40531,280 @@
           "stage",
           "total",
           "updated_at"
+        ],
+        "type": "object"
+      },
+      "RestartReport": {
+        "properties": {
+          "cause": {
+            "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/RestartCounts"
+          },
+          "earlier": {
+            "$ref": "#/components/schemas/EarlierInterruptions"
+          },
+          "from_version": {
+            "type": "string"
+          },
+          "hidden": {
+            "$ref": "#/components/schemas/RestartHidden"
+          },
+          "id": {
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RestartReportItem"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "planned",
+              "system",
+              "crash",
+              "operator_stop"
+            ],
+            "type": "string"
+          },
+          "next_cursor": {
+            "type": "string"
+          },
+          "ready_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "settled_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "stopped_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "to_version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "cause",
+          "counts",
+          "earlier",
+          "hidden",
+          "id",
+          "items",
+          "kind",
+          "ready_at",
+          "settled_at",
+          "stopped_at"
+        ],
+        "type": "object"
+      },
+      "RestartReportItem": {
+        "properties": {
+          "can_continue": {
+            "type": "boolean"
+          },
+          "can_run_again": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "interrupted_at": {
+            "type": "string"
+          },
+          "interruption_id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "turn",
+              "terminal",
+              "question",
+              "permission",
+              "monitor",
+              "process"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "continued",
+              "relaunched",
+              "reopened",
+              "ended",
+              "needs_you",
+              "pending"
+            ],
+            "type": "string"
+          },
+          "profile_id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "restart_id": {
+            "type": "string"
+          },
+          "run": {
+            "type": "integer"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "session_name": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          },
+          "workspace_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "can_continue",
+          "id",
+          "kind",
+          "label",
+          "outcome",
+          "profile_id",
+          "restart_id"
+        ],
+        "type": "object"
+      },
+      "RestartStatus": {
+        "properties": {
+          "can_continue": {
+            "type": "boolean"
+          },
+          "interruption_id": {
+            "type": "string"
+          },
+          "missing_path": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "restart_id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "turn_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "can_continue",
+          "state"
+        ],
+        "type": "object"
+      },
+      "RestartSummary": {
+        "properties": {
+          "cause": {
+            "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/RestartCounts"
+          },
+          "from_version": {
+            "type": "string"
+          },
+          "hidden": {
+            "$ref": "#/components/schemas/RestartHidden"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "planned",
+              "system",
+              "crash",
+              "operator_stop"
+            ],
+            "type": "string"
+          },
+          "ready_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "settled_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "stopped_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "to_version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "cause",
+          "counts",
+          "hidden",
+          "id",
+          "kind",
+          "ready_at",
+          "settled_at",
+          "stopped_at"
+        ],
+        "type": "object"
+      },
+      "RestartWait": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "running_turn",
+              "running_subagent",
+              "loop_claim",
+              "queued_input",
+              "automation_run",
+              "continuation",
+              "terminal_typing",
+              "drain_active"
+            ],
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "session_name": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          },
+          "workspace_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "reason"
         ],
         "type": "object"
       },
@@ -41559,6 +42094,31 @@
         ],
         "type": "object"
       },
+      "ScheduleRestartRequest": {
+        "properties": {
+          "action": {
+            "enum": [
+              "restart",
+              "update"
+            ],
+            "type": "string"
+          },
+          "targets": {
+            "items": {
+              "enum": [
+                "runtime",
+                "app"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
       "ScheduleSpec": {
         "properties": {
           "catch_up_policy": {
@@ -41596,6 +42156,126 @@
         },
         "required": [
           "mode"
+        ],
+        "type": "object"
+      },
+      "ScheduledRestart": {
+        "properties": {
+          "action": {
+            "enum": [
+              "restart",
+              "update"
+            ],
+            "type": "string"
+          },
+          "ask_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "failure": {
+            "type": "string"
+          },
+          "hidden": {
+            "$ref": "#/components/schemas/RestartHidden"
+          },
+          "id": {
+            "type": "string"
+          },
+          "immediate": {
+            "type": "boolean"
+          },
+          "operation_id": {
+            "type": "string"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "waiting",
+              "asking",
+              "applying",
+              "applied",
+              "failed",
+              "canceled",
+              "superseded"
+            ],
+            "type": "string"
+          },
+          "targets": {
+            "items": {
+              "enum": [
+                "runtime",
+                "app"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "waits_for": {
+            "items": {
+              "$ref": "#/components/schemas/RestartWait"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "action",
+          "ask_at",
+          "hidden",
+          "id",
+          "immediate",
+          "requested_at",
+          "revision",
+          "state",
+          "waits_for"
+        ],
+        "type": "object"
+      },
+      "ScheduledRestartAnswer": {
+        "properties": {
+          "answer": {
+            "enum": [
+              "restart_now",
+              "keep_waiting",
+              "cancel"
+            ],
+            "type": "string"
+          },
+          "revision": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "answer",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "ScheduledRestartResponse": {
+        "properties": {
+          "scheduled_restart": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScheduledRestart"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          }
+        },
+        "required": [
+          "scheduled_restart"
         ],
         "type": "object"
       },
@@ -46944,6 +47624,9 @@
           "reason": {
             "type": "string"
           },
+          "run": {
+            "type": "integer"
+          },
           "session_id": {
             "type": "string"
           },
@@ -47528,6 +48211,19 @@
               "$ref": "#/components/schemas/ReplyWatchPayload"
             },
             "type": "array"
+          },
+          "restart": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RestartStatus"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "returned_from_later_at": {
             "format": "date-time",
@@ -49873,6 +50569,19 @@
             },
             "type": "array"
           },
+          "restart": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RestartStatus"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "runtime": {
             "oneOf": [
               {
@@ -52096,7 +52805,8 @@
               "loop.execution.completed",
               "loop.execution.failed",
               "agent.instance.follow_up.changed",
-              "agent.instance.content.held"
+              "agent.instance.content.held",
+              "daemon.restart_settled"
             ],
             "type": "string"
           },
@@ -55547,6 +56257,14 @@
           },
           "recording_retention_days": {
             "type": "integer"
+          },
+          "relaunch": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "save_output": {
+            "nullable": true,
+            "type": "boolean"
           },
           "scrollback_bytes": {
             "type": "integer"
@@ -59474,6 +60192,9 @@
           "if_idle_revision": {
             "type": "string"
           },
+          "run": {
+            "type": "integer"
+          },
           "signal": {
             "enum": [
               "INT",
@@ -59667,6 +60388,40 @@
         ],
         "type": "object"
       },
+      "TerminalEndedPayload": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "can_run_again": {
+            "type": "boolean"
+          },
+          "clipped": {
+            "type": "boolean"
+          },
+          "command": {
+            "type": "string"
+          },
+          "not_runnable_reason": {
+            "type": "string"
+          },
+          "output": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "can_run_again",
+          "command",
+          "output",
+          "reason"
+        ],
+        "type": "object"
+      },
       "TerminalErrorDetail": {
         "properties": {
           "code": {
@@ -59720,6 +60475,12 @@
           },
           "platform": {
             "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "run": {
+            "type": "integer"
           }
         },
         "type": "object"
@@ -59763,6 +60524,22 @@
           },
           "output": {
             "$ref": "#/components/schemas/TerminalOutputShape"
+          },
+          "ready": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TerminalReadyCheck"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "restartable": {
+            "type": "boolean"
           },
           "visible": {
             "type": "boolean"
@@ -59956,6 +60733,19 @@
           "cwd": {
             "type": "string"
           },
+          "ended": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TerminalEndedPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "exit": {
             "oneOf": [
               {
@@ -60010,6 +60800,26 @@
           },
           "profile_name": {
             "type": "string"
+          },
+          "relaunch": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TerminalRelaunchInfo"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "restartable": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "run": {
+            "type": "integer"
           },
           "shell": {
             "type": "string"
@@ -60299,11 +61109,17 @@
           "content": {
             "type": "string"
           },
+          "ended": {
+            "type": "boolean"
+          },
           "input_pending": {
             "type": "boolean"
           },
           "mode_preamble": {
             "type": "string"
+          },
+          "run": {
+            "type": "integer"
           },
           "seq": {
             "maxLength": 20,
@@ -60337,6 +61153,17 @@
           "truncated",
           "untrusted"
         ],
+        "type": "object"
+      },
+      "TerminalReadyCheck": {
+        "properties": {
+          "pattern": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          }
+        },
         "type": "object"
       },
       "TerminalRecordingPayload": {
@@ -60424,6 +61251,26 @@
         },
         "required": [
           "reason"
+        ],
+        "type": "object"
+      },
+      "TerminalRelaunchInfo": {
+        "properties": {
+          "port": {
+            "type": "integer"
+          },
+          "process": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
         ],
         "type": "object"
       },
@@ -60523,6 +61370,32 @@
         ],
         "type": "object"
       },
+      "TerminalRestartableRequest": {
+        "properties": {
+          "restartable": {
+            "type": "boolean"
+          },
+          "run": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "restartable",
+          "run"
+        ],
+        "type": "object"
+      },
+      "TerminalRunAgainRequest": {
+        "properties": {
+          "run": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "run"
+        ],
+        "type": "object"
+      },
       "TerminalRunPayload": {
         "properties": {
           "generation": {
@@ -60545,6 +61418,9 @@
       },
       "TerminalSignalRequest": {
         "properties": {
+          "run": {
+            "type": "integer"
+          },
           "signal": {
             "enum": [
               "INT",
@@ -60580,6 +61456,9 @@
         "properties": {
           "pattern": {
             "type": "string"
+          },
+          "run": {
+            "type": "integer"
           },
           "timeout_ms": {
             "type": "integer"
@@ -61318,8 +62197,11 @@
                 "recording_unavailable",
                 "reserved_conflict",
                 "reserved_namespace",
+                "restartable_command_has_secret",
+                "restartable_stdin_credential",
                 "result_budget_exceeded",
                 "result_persistence_failed",
+                "run_again_unavailable",
                 "runtime_descriptor_mismatch",
                 "runtime_descriptor_missing",
                 "schema_invalid",
@@ -61340,6 +62222,8 @@
                 "terminal_not_found",
                 "terminal_not_interactive",
                 "terminal_requires_workspace",
+                "terminal_run_changed",
+                "terminal_running",
                 "ticket_expired",
                 "ticket_invalid",
                 "timeout_out_of_range",
@@ -61466,6 +62350,9 @@
               "recording_not_active",
               "recording_unavailable",
               "remote_scope_denied",
+              "restartable_command_has_secret",
+              "restartable_stdin_credential",
+              "run_again_unavailable",
               "secret_answer_operator_only",
               "session_archive_stop_failed",
               "session_busy",
@@ -61483,6 +62370,8 @@
               "terminal_not_found",
               "terminal_not_interactive",
               "terminal_requires_workspace",
+              "terminal_run_changed",
+              "terminal_running",
               "ticket_expired",
               "ticket_invalid",
               "timeout_out_of_range",
@@ -61585,8 +62474,11 @@
                 "recording_unavailable",
                 "reserved_conflict",
                 "reserved_namespace",
+                "restartable_command_has_secret",
+                "restartable_stdin_credential",
                 "result_budget_exceeded",
                 "result_persistence_failed",
+                "run_again_unavailable",
                 "runtime_descriptor_mismatch",
                 "runtime_descriptor_missing",
                 "schema_invalid",
@@ -61607,6 +62499,8 @@
                 "terminal_not_found",
                 "terminal_not_interactive",
                 "terminal_requires_workspace",
+                "terminal_run_changed",
+                "terminal_running",
                 "ticket_expired",
                 "ticket_invalid",
                 "timeout_out_of_range",
@@ -62044,6 +62938,9 @@
               "recording_not_active",
               "recording_unavailable",
               "remote_scope_denied",
+              "restartable_command_has_secret",
+              "restartable_stdin_credential",
+              "run_again_unavailable",
               "secret_answer_operator_only",
               "session_archive_stop_failed",
               "session_busy",
@@ -62061,6 +62958,8 @@
               "terminal_not_found",
               "terminal_not_interactive",
               "terminal_requires_workspace",
+              "terminal_run_changed",
+              "terminal_running",
               "ticket_expired",
               "ticket_invalid",
               "timeout_out_of_range",
@@ -62170,8 +63069,11 @@
                 "recording_unavailable",
                 "reserved_conflict",
                 "reserved_namespace",
+                "restartable_command_has_secret",
+                "restartable_stdin_credential",
                 "result_budget_exceeded",
                 "result_persistence_failed",
+                "run_again_unavailable",
                 "runtime_descriptor_mismatch",
                 "runtime_descriptor_missing",
                 "schema_invalid",
@@ -62192,6 +63094,8 @@
                 "terminal_not_found",
                 "terminal_not_interactive",
                 "terminal_requires_workspace",
+                "terminal_run_changed",
+                "terminal_running",
                 "ticket_expired",
                 "ticket_invalid",
                 "timeout_out_of_range",
@@ -62454,8 +63358,11 @@
                 "recording_unavailable",
                 "reserved_conflict",
                 "reserved_namespace",
+                "restartable_command_has_secret",
+                "restartable_stdin_credential",
                 "result_budget_exceeded",
                 "result_persistence_failed",
+                "run_again_unavailable",
                 "runtime_descriptor_mismatch",
                 "runtime_descriptor_missing",
                 "schema_invalid",
@@ -62476,6 +63383,8 @@
                 "terminal_not_found",
                 "terminal_not_interactive",
                 "terminal_requires_workspace",
+                "terminal_run_changed",
+                "terminal_running",
                 "ticket_expired",
                 "ticket_invalid",
                 "timeout_out_of_range",
@@ -62768,8 +63677,11 @@
                 "recording_unavailable",
                 "reserved_conflict",
                 "reserved_namespace",
+                "restartable_command_has_secret",
+                "restartable_stdin_credential",
                 "result_budget_exceeded",
                 "result_persistence_failed",
+                "run_again_unavailable",
                 "runtime_descriptor_mismatch",
                 "runtime_descriptor_missing",
                 "schema_invalid",
@@ -62790,6 +63702,8 @@
                 "terminal_not_found",
                 "terminal_not_interactive",
                 "terminal_requires_workspace",
+                "terminal_run_changed",
+                "terminal_running",
                 "ticket_expired",
                 "ticket_invalid",
                 "timeout_out_of_range",
@@ -62941,8 +63855,11 @@
                 "recording_unavailable",
                 "reserved_conflict",
                 "reserved_namespace",
+                "restartable_command_has_secret",
+                "restartable_stdin_credential",
                 "result_budget_exceeded",
                 "result_persistence_failed",
+                "run_again_unavailable",
                 "runtime_descriptor_mismatch",
                 "runtime_descriptor_missing",
                 "schema_invalid",
@@ -62963,6 +63880,8 @@
                 "terminal_not_found",
                 "terminal_not_interactive",
                 "terminal_requires_workspace",
+                "terminal_run_changed",
+                "terminal_running",
                 "ticket_expired",
                 "ticket_invalid",
                 "timeout_out_of_range",
@@ -95588,6 +96507,906 @@
         "x-stability": "experimental"
       }
     },
+    "/api/daemon/restart-impact": {
+      "get": {
+        "operationId": "getRestartImpact",
+        "parameters": [
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestartImpact"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "No scheduled restart"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Schedule changed or already open"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Restart service unavailable"
+          }
+        },
+        "summary": "Show what a daemon restart affects",
+        "tags": [
+          "settings"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/daemon/restarts": {
+      "get": {
+        "operationId": "listDaemonRestarts",
+        "parameters": [
+          {
+            "description": "Limit the selection to one workspace",
+            "in": "query",
+            "name": "workspace_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Return 1 to 50 entries. The default is 20.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestartHistory"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Restart not found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Restart service unavailable"
+          }
+        },
+        "summary": "List daemon restarts, newest first",
+        "tags": [
+          "settings"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/daemon/restarts/{id}": {
+      "get": {
+        "operationId": "getDaemonRestart",
+        "parameters": [
+          {
+            "description": "Restart ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Limit the selection to one workspace",
+            "in": "query",
+            "name": "workspace_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Return 1 to 50 entries. The default is 20.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Use next_cursor from the preceding report page",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestartReport"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Restart not found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Restart service unavailable"
+          }
+        },
+        "summary": "Read one restart report",
+        "tags": [
+          "settings"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/daemon/restarts/{id}/continue": {
+      "post": {
+        "operationId": "continueDaemonRestart",
+        "parameters": [
+          {
+            "description": "Restart ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Limit the selection to one workspace",
+            "in": "query",
+            "name": "workspace_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestartContinueResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Restart not found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Restart service unavailable"
+          }
+        },
+        "summary": "Continue interrupted turns in the newest report",
+        "tags": [
+          "settings"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/daemon/scheduled-restarts": {
+      "get": {
+        "operationId": "getOpenScheduledRestart",
+        "parameters": [
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduledRestartResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "No scheduled restart"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Schedule changed or already open"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Restart service unavailable"
+          }
+        },
+        "summary": "Get the open restart schedule",
+        "tags": [
+          "settings"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      },
+      "post": {
+        "operationId": "scheduleRestart",
+        "parameters": [
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleRestartRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduledRestartResponse"
+                }
+              }
+            },
+            "description": "Scheduled"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "No scheduled restart"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Schedule changed or already open"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Restart service unavailable"
+          }
+        },
+        "summary": "Schedule a restart or update when idle",
+        "tags": [
+          "settings"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/daemon/scheduled-restarts/{id}": {
+      "get": {
+        "operationId": "getScheduledRestart",
+        "parameters": [
+          {
+            "description": "Scheduled restart ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduledRestartResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "No scheduled restart"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Schedule changed or already open"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Restart service unavailable"
+          }
+        },
+        "summary": "Get one restart schedule",
+        "tags": [
+          "settings"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/daemon/scheduled-restarts/{id}/answer": {
+      "post": {
+        "operationId": "answerScheduledRestart",
+        "parameters": [
+          {
+            "description": "Scheduled restart ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduledRestartAnswer"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduledRestartResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "No scheduled restart"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Schedule changed or already open"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Restart service unavailable"
+          }
+        },
+        "summary": "Answer a scheduled restart",
+        "tags": [
+          "settings"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
     "/api/doctor": {
       "get": {
         "operationId": "getDoctor",
@@ -98481,7 +100300,8 @@
                 "loop.execution.completed",
                 "loop.execution.failed",
                 "agent.instance.follow_up.changed",
-                "agent.instance.content.held"
+                "agent.instance.content.held",
+                "daemon.restart_settled"
               ],
               "type": "string"
             }
@@ -116225,6 +118045,112 @@
         "x-stability": "experimental"
       }
     },
+    "/api/sessions/{session_id}/continue-interrupted": {
+      "post": {
+        "operationId": "continueInterruptedSession",
+        "parameters": [
+          {
+            "description": "Session id",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContinueInterruptedRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContinueInterruptedResponse"
+                }
+              }
+            },
+            "description": "The continuation is pending or already started"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid interruption ID"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContinueInterruptedError"
+                }
+              }
+            },
+            "description": "The interruption is absent, stale or ineligible"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "New-work admission is unavailable while the daemon is draining"
+          }
+        },
+        "summary": "Continue a turn that a daemon restart interrupted",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
     "/api/sessions/{session_id}/events": {
       "get": {
         "operationId": "listGlobalSessionEvents",
@@ -124830,6 +126756,14 @@
             }
           },
           {
+            "description": "Include run numbers and terminals that a restart ended",
+            "in": "query",
+            "name": "include_run",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Include background process cleanup results on exit",
             "in": "query",
             "name": "include_cleanup",
@@ -124992,6 +126926,14 @@
             "description": "Include the owner session, the foreground program and the input request source",
             "in": "query",
             "name": "include_context",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Include run numbers and terminals that a restart ended",
+            "in": "query",
+            "name": "include_run",
             "schema": {
               "type": "boolean"
             }
@@ -137517,7 +139459,8 @@
                 "loop.execution.completed",
                 "loop.execution.failed",
                 "agent.instance.follow_up.changed",
-                "agent.instance.content.held"
+                "agent.instance.content.held",
+                "daemon.restart_settled"
               ],
               "type": "string"
             }
@@ -158471,6 +160414,14 @@
             }
           },
           {
+            "description": "Include run numbers and terminals that a restart ended",
+            "in": "query",
+            "name": "include_run",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Include background process cleanup results on exit",
             "in": "query",
             "name": "include_cleanup",
@@ -158627,6 +160578,14 @@
             "description": "Include the owner session, the foreground program and the input request source",
             "in": "query",
             "name": "include_context",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Include run numbers and terminals that a restart ended",
+            "in": "query",
+            "name": "include_run",
             "schema": {
               "type": "boolean"
             }
@@ -159651,6 +161610,14 @@
             }
           },
           {
+            "description": "Include run numbers and terminals that a restart ended",
+            "in": "query",
+            "name": "include_run",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Include background process cleanup results on exit",
             "in": "query",
             "name": "include_cleanup",
@@ -159952,6 +161919,14 @@
             }
           },
           {
+            "description": "Include run numbers and terminals that a restart ended",
+            "in": "query",
+            "name": "include_run",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Include background process cleanup results on exit",
             "in": "query",
             "name": "include_cleanup",
@@ -160069,6 +162044,139 @@
           }
         },
         "summary": "Read one terminal",
+        "tags": [
+          "workspaces"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      },
+      "patch": {
+        "operationId": "setTerminalRestartable",
+        "parameters": [
+          {
+            "description": "Workspace id",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Terminal or retained artifact id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TerminalRestartableRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalResponse"
+                }
+              }
+            },
+            "description": "Updated terminal"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Malformed terminal request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal operation forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal state or profile conflict"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal transport failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal service unavailable"
+          }
+        },
+        "summary": "Set automatic restart for a terminal command",
         "tags": [
           "workspaces"
         ],
@@ -160685,6 +162793,23 @@
             }
           },
           {
+            "description": "Include run numbers and terminals that a restart ended",
+            "in": "query",
+            "name": "include_run",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Read the saved output of this run",
+            "in": "query",
+            "name": "run",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
             "description": "Terminal read view",
             "in": "query",
             "name": "view",
@@ -160880,6 +163005,133 @@
         ]
       }
     },
+    "/api/workspaces/{workspace_id}/terminals/{id}/record": {
+      "delete": {
+        "operationId": "dismissTerminalRecord",
+        "parameters": [
+          {
+            "description": "Workspace id",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Terminal or retained artifact id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Run number of the ended terminal",
+            "in": "query",
+            "name": "run",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted terminal record"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Malformed terminal request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal operation forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal state or profile conflict"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal transport failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal service unavailable"
+          }
+        },
+        "summary": "Delete the ended terminal and its saved output",
+        "tags": [
+          "workspaces"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
     "/api/workspaces/{workspace_id}/terminals/{id}/recording": {
       "post": {
         "operationId": "controlTerminalRecording",
@@ -161015,6 +163267,161 @@
           }
         },
         "summary": "Start or stop terminal recording",
+        "tags": [
+          "workspaces"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/workspaces/{workspace_id}/terminals/{id}/run-again": {
+      "post": {
+        "operationId": "runTerminalAgain",
+        "parameters": [
+          {
+            "description": "Workspace id",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Terminal or retained artifact id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TerminalRunAgainRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalResponse"
+                }
+              }
+            },
+            "description": "Started terminal"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Malformed terminal request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Permission denied or credential approval pending"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Run, profile or credential owner unavailable"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid launch request"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Credential request limit reached"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal transport failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal service unavailable"
+          }
+        },
+        "summary": "Start the recorded command in the same terminal",
         "tags": [
           "workspaces"
         ],

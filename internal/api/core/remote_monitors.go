@@ -67,7 +67,7 @@ func (h *BaseHandlers) RemoteMonitorSessions(c *gin.Context) {
 
 type monitorTerminals interface {
 	terminalDestinationResolver
-	PollMonitor(context.Context, terminal.Destination, terminal.ID, string) (*terminal.WaitResult, error)
+	PollMonitor(context.Context, terminal.Destination, terminal.ID, int, string) (*terminal.WaitResult, error)
 }
 
 func (h *BaseHandlers) RemoteMonitorTerminals(c *gin.Context) {
@@ -106,7 +106,10 @@ func readTerminalState(
 		(target.ProfileID != "" && (target.ProfileID != owner.ProfileID || target.WorkspaceID != owner.WorkspaceID)) {
 		return monitor.TerminalState{Reason: monitor.ReasonTerminalFailed}
 	}
-	result, err := manager.PollMonitor(ctx, owner, id, target.Pattern)
+	result, err := manager.PollMonitor(ctx, owner, id, target.Run, target.Pattern)
+	if typed, ok := errors.AsType[*terminal.Error](err); ok && typed.Code == terminal.ErrorCodeRunChanged {
+		return monitor.TerminalState{Reason: string(typed.Code)}
+	}
 	if errors.Is(err, terminal.ErrNotFound) || errors.Is(err, terminal.ErrExpired) {
 		return monitor.TerminalState{Reason: monitor.ReasonTerminalFailed}
 	}

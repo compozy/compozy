@@ -76,6 +76,9 @@ Preconditions:
     row, **Update CompozyOS on {computer}**. No request and no row shows for that computer. Update the
     computer. The row becomes active without a new start of the app. Then install the older version
     again while a request shows. The request leaves **Needs you**, its session and the badge.
+17. On the Mac, select **Run again** on an ended agent terminal whose command has a 1Password reference
+    without access. The card on the iPhone says **You clicked Run again for a saved command.** It has no
+    **The agent says** label. A request of the agent still has the label and the quoted purpose.
 
 ## Android section (QA-002)
 

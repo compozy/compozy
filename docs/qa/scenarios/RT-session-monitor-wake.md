@@ -33,12 +33,22 @@ story: As an operator I ask an agent to run something slow and report back, and 
 12. **Durable monitors across a daemon restart (#1128).** In an isolated lab, register a 150 s timer and a terminal
     monitor (`sleep 3000`) from one session, and a timer from a second session that the operator then stops with
     `session stop`; request a daemon restart (`POST /api/settings/actions/restart`). Expect: the first session is
-    resumed, its terminal monitor fires `terminal_unavailable` (the command is never rerun) and its timer fires on
+    resumed, its terminal monitor fires `daemon_restarted` (the unmarked command stays stopped) and its timer fires on
     its original deadline, one `monitor` wake each; the operator-stopped session's monitor is `canceled`
     (`session_stopped`), the session is not resumed and nothing wakes it. With `session.restart.auto_continue=false`
     the monitors of a restart-interrupted session read `interrupted` with reason `owner_disabled` in
     `monitor_list` and over HTTP, and no wake or resume ever happens. Saved evidence:
     `docs/qa/reports/artifacts/2026-11-01-issue-1128/`.
+
+    Change the model and permission mode before shutdown. Verify the owner still resumes.
+    Check the wake for the redacted command and directory, no exit code and no terminal read instruction.
+    Keep the daemon offline for more than one minute past the timer deadline. Verify the wake shows the deadline and delay.
+    With recovery disabled, check the refusal notice and the monitor result after one hour and before the next turn.
+    Interrupt a pending delivery at shutdown. Verify one replay with the same message ID.
+    Stop the daemon after it claims a monitor wake and before it records the turn.
+    Restart twice with input paused. Verify the same queue position and message ID. Resume and verify one delivery.
+    Repeat with an operator message. Then stop after the input event or restart boundary. Verify neither input runs again.
+    Stop several commands that ignore HUP. Verify all groups exit within three seconds and the journal contains each command.
 
 13. **Pull request monitor.** In an isolated lab with a forge that serves one open pull request on the session's
     branch, have the agent call `compozy__monitor_create {kind:"pull_request", description:…}` on that branch. Expect
@@ -67,6 +77,8 @@ story: As an operator I ask an agent to run something slow and report back, and 
     the earlier completion alongside the new round's pending counts.
     After a completed round, return a smaller completed summary with a new failure. Verify one
     failure wake. Repeat the smaller summary and restore the original summary with no further wakes.
+
+    Merge the pull request while the daemon is offline. Resume after the deadline. Expect one merge wake instead of a timeout.
 
 14. **Waiting on other sessions.** Start two top-level sessions with slow prompts and, from a third session, call
     `compozy__monitor_create` with `kind: "session"`, both ids in `target_session_ids`, and `until: "all"`, then let
@@ -123,7 +135,7 @@ running its bounded watch command in a terminal and setting `timeout_seconds`. T
 
 QA impact 2026-11-01 (issue #1128, durability): monitors are stored (`session_monitors`, migration `00162`) and
 recovered at boot. Timers keep their deadline, fired-but-undelivered wakes are re-delivered once under the stable
-message id, a vanished terminal fires `terminal_unavailable`, an owner stopped on purpose cancels its monitors,
+message id, a vanished terminal fires `daemon_restarted`, an owner stopped on purpose cancels its monitors,
 and a restart-interrupted owner is readmitted only through the restart-continuation eligibility rules, otherwise
 the monitor is `interrupted` (visible, no wake). Owning automated evidence: `TestServiceRecoversDurableMonitorsAfterRestart`,
 `TestServiceRecoveryHonorsOwnerAuthority`, `TestServiceDurabilityOfDecisions`, `TestResumeMonitorOwner`,

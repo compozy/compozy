@@ -53,6 +53,24 @@ func (m *Manager) MonitorOwnerBinding(ctx context.Context, id string) (string, e
 	return MonitorOwnerBinding(active)
 }
 
+func (m *Manager) ReportMonitorInterruption(ctx context.Context, id, monitorID, reason string) error {
+	meta, err := m.readMetaWithContext(ctx, id)
+	if err != nil {
+		return fmt.Errorf("session: read owner %q for monitor %q: %w", id, monitorID, err)
+	}
+	checkpoint := store.SessionRestartCheckpoint{TurnID: "turn-" + monitorID, Reason: reason}
+	if err := m.appendRestartEvent(
+		ctx,
+		&meta,
+		restartSkippedEvent,
+		checkpoint,
+		monitorID+" · interrupted · "+reason,
+	); err != nil {
+		return fmt.Errorf("session: record interruption for monitor %q in session %q: %w", monitorID, id, err)
+	}
+	return nil
+}
+
 type restartOwnerResume uint8
 
 const (
@@ -104,11 +122,8 @@ func (m *Manager) resumeMonitorOwnerBinding(
 	if err != nil {
 		return err
 	}
-	if !restartResumeOwns(normalizeSessionType(Type(meta.SessionType)), meta.Lineage) {
-		return &MonitorOwnerIneligibleError{Reason: "session_type"}
-	}
-	if sessionMetaStopReason(&meta) != store.StopShutdown {
-		return ErrMonitorOwnerStopped
+	if err := m.checkMonitorOwnerResume(&meta); err != nil {
+		return err
 	}
 	if normalizeSessionType(Type(meta.SessionType)) == SessionTypeSpawned {
 		// A recovered monitor is pending work even when neither owner nor parent had an
@@ -141,7 +156,7 @@ func (m *Manager) resumeMonitorOwnerBinding(
 	}
 	active, err := m.resume(ctx, id, resumeWithoutDispatch)
 	if err != nil {
-		return err
+		return m.recordRestartStartFailure(ctx, &meta, checkpoint, err)
 	}
 	if err := monitorOwnerBindingMatches(active, checkpoint); err != nil {
 		return errors.Join(err, m.StopWithCause(ctx, id, CauseShutdown, "Monitor owner needs review."))
@@ -153,6 +168,16 @@ func (m *Manager) resumeMonitorOwnerBinding(
 	}
 	m.restartInputsHeld.Delete(id)
 	m.dispatchResumedInputs(ctx, id)
+	return nil
+}
+
+func (m *Manager) checkMonitorOwnerResume(meta *store.SessionMeta) error {
+	if !restartResumeOwns(normalizeSessionType(Type(meta.SessionType)), meta.Lineage) {
+		return &MonitorOwnerIneligibleError{Reason: "session_type"}
+	}
+	if sessionMetaStopReason(meta) != store.StopShutdown || m.restartBoot.stopped(meta.UpdatedAt) {
+		return ErrMonitorOwnerStopped
+	}
 	return nil
 }
 
@@ -210,7 +235,7 @@ func monitorOwnerBindingMatches(active *Session, checkpoint store.SessionRestart
 	}
 	if !sameRestartBinding(checkpoint, &current) ||
 		(checkpoint.PolicyDigest != "" && digest != checkpoint.PolicyDigest) {
-		return &MonitorOwnerIneligibleError{Reason: "binding_changed"}
+		return &MonitorOwnerIneligibleError{Reason: restartBindingChangedReason}
 	}
 	return nil
 }

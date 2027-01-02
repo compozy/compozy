@@ -141,7 +141,8 @@ func (m *Manager) admitTargetPrompt(
 	ctx context.Context, target *promptAdmissionTarget, preparation sendPromptPreparation,
 	admissionReq store.SessionPromptAdmissionRequest, parked, queuedInstance bool,
 ) (SendPromptResult, error) {
-	queueOnly := parked || queuedInstance
+	reservation, held := m.restartInputsHeld.Load(preparation.request.target)
+	queueOnly := parked || queuedInstance || held
 	if queueOnly {
 		// The fingerprint keeps the requested mode so a retry matches across a
 		// park or a return; only delivery becomes a queued input.
@@ -175,16 +176,35 @@ func (m *Manager) admitTargetPrompt(
 	if err := m.preparePromptAdmissionDelivery(ctx, target, &preparation.request, &admissionReq, found); err != nil {
 		return SendPromptResult{}, err
 	}
-	if parked || (queuedInstance && target.session == nil) {
-		return m.enqueueAdmittedOfflinePrompt(
+	if err := req.validateRestartHold(held); err != nil {
+		return SendPromptResult{}, err
+	}
+	return m.deliverTargetPrompt(ctx, target, preparation, admissionReq, reservation, parked, queuedInstance)
+}
+
+func (m *Manager) deliverTargetPrompt(
+	ctx context.Context, target *promptAdmissionTarget, preparation sendPromptPreparation,
+	admissionReq store.SessionPromptAdmissionRequest, reservation any, parked, queuedInstance bool,
+) (SendPromptResult, error) {
+	batch, err := beginRestartManualInput(reservation, &preparation.request, parked, queuedInstance)
+	if err != nil {
+		return SendPromptResult{}, err
+	}
+	queueOnly := parked || queuedInstance || reservation != nil
+	var result SendPromptResult
+	if parked || (queueOnly && target.session == nil) {
+		result, err = m.enqueueAdmittedOfflinePrompt(
 			ctx,
 			preparation.request.target,
 			admissionReq,
 			parked,
 			preparation.request.supersede,
 		)
+	} else {
+		result, err = m.dispatchAdmittedPrompt(ctx, target, preparation, admissionReq, queueOnly)
 	}
-	return m.dispatchAdmittedPrompt(ctx, target, preparation, admissionReq, queuedInstance)
+	batch.admitted(&result)
+	return result, err
 }
 
 func (m *Manager) lockMessageBudget(workspaceID, target, sender string) func() {
@@ -206,7 +226,7 @@ func (m *Manager) dispatchAdmittedPrompt(
 	target *promptAdmissionTarget,
 	preparation sendPromptPreparation,
 	admissionReq store.SessionPromptAdmissionRequest,
-	queuedInstance bool,
+	queueOnly bool,
 ) (SendPromptResult, error) {
 	var err error
 	session := target.session
@@ -228,7 +248,7 @@ func (m *Manager) dispatchAdmittedPrompt(
 		}
 	}
 
-	if queuedInstance {
+	if queueOnly {
 		return m.enqueueAdmittedBusyPrompt(ctx, session, preparation.request.supersede, admissionReq)
 	}
 	if result, handled, err := m.handleOperatorAdmittedQuotaWait(

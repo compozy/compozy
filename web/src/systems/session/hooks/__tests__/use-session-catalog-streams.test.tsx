@@ -2295,11 +2295,13 @@ describe("useSessionCatalogStreams", () => {
     unmount();
   });
 
-  it("Should re-read open monitor and project folder reads when the catalog stream reconnects", async () => {
+  it("Should re-read open monitor, live question and project folder reads when the catalog stream reconnects", async () => {
     const queryClient = createQueryClient();
     const read = vi.fn(async () => ({ monitors: [] }));
     // A workspace_layout event missed while disconnected can fall outside the replay window.
     const readLayout = vi.fn(async () => ({ folders: [], placements: [] }));
+    // A restart ends the turn that asked, and no event of the session says that its question is gone.
+    const readQuestions = vi.fn(async () => []);
     let source: FakeCatalogEventSource;
     const factory = (url: string) => (source = new FakeCatalogEventSource(url));
     const { unmount } = renderHook(
@@ -2308,6 +2310,12 @@ describe("useSessionCatalogStreams", () => {
         useQuery({
           queryKey: sessionKeys.monitors("ws_mon", "sess_mon"),
           queryFn: read,
+          staleTime: Infinity,
+          retry: false,
+        });
+        useQuery({
+          queryKey: sessionKeys.clarifications("ws_mon", "sess_mon"),
+          queryFn: readQuestions,
           staleTime: Infinity,
           retry: false,
         });
@@ -2322,9 +2330,11 @@ describe("useSessionCatalogStreams", () => {
     );
     await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(readLayout).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(readQuestions).toHaveBeenCalledTimes(1));
     act(() => source.emit("open"));
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(readLayout).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(readQuestions).toHaveBeenCalledTimes(2));
     unmount();
   });
 
@@ -3298,6 +3308,31 @@ describe("useSessionCatalogStreams for linked computers", () => {
 
     shell.unmount();
     expect(shell.sources.every(source => source.closed)).toBe(true);
+    shell.client.clear();
+  });
+
+  it("Should read the live questions of a linked computer again when its stream reconnects", async () => {
+    const shell = await mountShell();
+    const [stream] = shell.streams(COMPUTER_A);
+    const reads: Record<string, number> = { [COMPUTER_A]: 0, [COMPUTER_B]: 0 };
+    const unsubscribes = [COMPUTER_A, COMPUTER_B].map(computerId =>
+      new QueryObserver(shell.client, {
+        queryKey: sessionKeys.forComputer(computerId).clarifications("ws_remote", "sess_a"),
+        queryFn: async () => {
+          reads[computerId]! += 1;
+          return [];
+        },
+        staleTime: Infinity,
+      }).subscribe(() => undefined)
+    );
+    await settle(1);
+    expect(reads).toEqual({ [COMPUTER_A]: 1, [COMPUTER_B]: 1 });
+
+    act(() => stream!.emit("open"));
+    await settle(1);
+    expect(reads).toEqual({ [COMPUTER_A]: 2, [COMPUTER_B]: 1 });
+    for (const unsubscribe of unsubscribes) unsubscribe();
+    shell.unmount();
     shell.client.clear();
   });
 

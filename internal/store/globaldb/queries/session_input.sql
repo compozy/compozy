@@ -61,6 +61,8 @@ WHERE queued.session_id = sqlc.arg(session_id)
   AND queued.status IN (sqlc.arg(queued_status), sqlc.arg(dispatching_status))
   AND queued.session_generation = (SELECT input_generation FROM sessions WHERE sessions.id = sqlc.arg(session_id))
 ORDER BY CASE
+           WHEN queued.owner_kind = 'synthetic'
+             AND json_extract(queued.synthetic_prompt_json, '$.metadata.kind') = 'restart_continuation' THEN -1
            WHEN queued.delivery = 'interrupt_then_prompt' AND queued.origin_class = 'human' THEN 0
            WHEN queued.owner_kind = 'goal' THEN 2
            WHEN (SELECT cutoff FROM prepared_goal) IS NULL
@@ -253,6 +255,15 @@ SELECT EXISTS(
       WHERE member.value = sqlc.arg(message_id)
     ))
 );
+
+-- name: ListSessionInputRecoveryCandidates :many
+-- Only current claims in unarchived sessions can return to the queue.
+SELECT q.* FROM session_input_queue AS q
+JOIN sessions AS s ON s.id = q.session_id
+WHERE q.status = 'dispatching' AND q.session_generation = s.input_generation AND s.archived_at IS NULL
+  AND (q.quota_wait_json IS NOT NULL OR
+       (q.mode = 'queue' AND (q.owner_kind IS NULL OR q.owner_kind = 'synthetic')))
+ORDER BY q.session_id, q.enqueued_at, q.id;
 
 -- name: ListStaleDispatchingSessionInputs :many
 -- Boot recovery: no live turn can own a non-Goal lease left by a previous daemon process. A promoted wake

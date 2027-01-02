@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -28,6 +29,7 @@ import (
 	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/redact"
+	"github.com/compozy/compozy/internal/sessionprocess"
 	"github.com/compozy/compozy/internal/store"
 	terminalpty "github.com/compozy/compozy/internal/terminal/pty"
 	terminalwire "github.com/compozy/compozy/internal/terminal/wire"
@@ -217,6 +219,57 @@ func testRemoteActor() Actor {
 // TestManagerAdmissionAndScope verifies terminal admission, actor identity, and workspace isolation across launch paths.
 func TestManagerAdmissionAndScope(t *testing.T) {
 	t.Parallel()
+	t.Run("Should count only human input before the PTY write completes", func(t *testing.T) {
+		t.Parallel()
+		clock := newTestClock()
+		item, proc, actor, _ := openIdlePrompt(t, WithClock(clock.Now))
+		for _, other := range []Actor{testAgentActor(), {Kind: ActorKindSystem, ID: "system", ProfileID: actor.ProfileID}} {
+			if err := item.Write(t.Context(), other, []byte("x")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if at := item.manager.LastOperatorInputAt(); !at.IsZero() {
+			t.Fatalf("automated input changed the operator time to %v", at)
+		}
+		started, release := make(chan struct{}), make(chan struct{})
+		proc.blockWrites(started, release, nil)
+		done := make(chan error, 1)
+		go func() { done <- item.Write(t.Context(), actor, []byte("x")) }()
+		select {
+		case <-started:
+		case err := <-done:
+			t.Fatalf("write returned before the PTY received input: %v", err)
+		case <-time.After(5 * time.Second):
+			close(release)
+			t.Fatal("operator input did not reach the PTY")
+		}
+		at := item.manager.LastOperatorInputAt()
+		close(release)
+		if err := <-done; err != nil || !at.Equal(clock.Now()) {
+			t.Fatalf("operator time during write = %v, want %v, write error = %v", at, clock.Now(), err)
+		}
+	})
+
+	t.Run("Should expose only successful operator input in live snapshots", func(t *testing.T) {
+		t.Parallel()
+		item, _, actor, _ := openIdlePrompt(t)
+		first := item.manager.LiveTerminals()
+		if len(first) != 1 || !first[0].LastOperatorInputAt.IsZero() {
+			t.Fatalf("before input = %+v", first)
+		}
+		if err := item.Write(t.Context(), actor, []byte("x")); err != nil {
+			t.Fatal(err)
+		}
+		if rows := item.manager.LiveTerminals(); len(rows) != 1 || rows[0].LastOperatorInputAt.IsZero() {
+			t.Fatalf("after input = %+v", rows)
+		}
+		if _, err := item.manager.Close(t.Context(), first[0].WS, first[0].ID, actor, SignalHUP); err != nil {
+			t.Fatal(err)
+		}
+		if rows := item.manager.LiveTerminals(); len(rows) != 0 {
+			t.Fatalf("after close = %+v", rows)
+		}
+	})
 
 	t.Run("Should pace only agent commands under pressure and preserve a canceled slot", func(t *testing.T) {
 		t.Parallel()
@@ -1693,7 +1746,7 @@ func TestManagerAdmissionAndScope(t *testing.T) {
 		if state, err := m.PollMonitor(
 			t.Context(),
 			owner,
-			info.ID,
+			info.ID, info.Run,
 			"",
 		); err != nil ||
 			state.Reason != terminalWaitStillRunning {
@@ -3103,9 +3156,91 @@ func TestManagerRetentionAndReaper(t *testing.T) {
 	})
 }
 
+type blockedRestartRead struct {
+	relaunchTestStore
+	started  chan struct{}
+	released chan struct{}
+}
+
+func (db *blockedRestartRead) ListEndedTerminalRecords(ctx context.Context, _ RecordScope) ([]Record, error) {
+	close(db.started)
+	<-ctx.Done()
+	// Simulate a read that needs time to release the database after cancellation.
+	time.Sleep(time.Millisecond)
+	close(db.released)
+	return nil, ctx.Err()
+}
+
 func TestManagerProfileAndShutdownLifecycle(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should cancel and join the restart query before shutdown returns", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			db := &blockedRestartRead{started: make(chan struct{}), released: make(chan struct{})}
+			manager, _, _ := newTestManager(t, DefaultSettings(), WithRecordStore(db))
+			ready := make(chan struct{})
+			close(ready)
+			if err := manager.StartRelaunch(t.Context(), ready, RelaunchBoot{}); err != nil {
+				t.Fatal(err)
+			}
+			<-db.started
+			if err := manager.Shutdown(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-db.released:
+			default:
+				t.Fatal("restart query still holds the database")
+			}
+		})
+	})
+	t.Run("Should release the signal barrier before an exited terminal finishes its journal", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			item := &session{exit: &Exit{}, done: make(chan struct{})}
+			released := make(chan struct{})
+			result := make(chan error, 1)
+			go func() {
+				_, err := item.closeWith(
+					t.Context(),
+					"shutdown",
+					Actor{},
+					func(Proc) error { return errors.New("unexpected signal") },
+					func() { close(released) },
+				)
+				result <- err
+			}()
+			synctest.Wait()
+			select {
+			case <-released:
+			default:
+				t.Error("an exited terminal held the signal barrier")
+			}
+			close(item.done)
+			if err := <-result; err != nil {
+				t.Fatal(err)
+			}
+		})
+	})
+	t.Run("Should close all terminals in parallel within the shutdown budget", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			manager, starter, _ := newTestManager(t, DefaultSettings())
+			for range 5 {
+				openTestTerminal(t, manager, "workspace-a", "profile-a")
+				proc := starter.latest()
+				proc.mu.Lock()
+				proc.beforeKill = func() { time.Sleep(time.Second) }
+				proc.mu.Unlock()
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			if err := manager.Shutdown(ctx); err != nil {
+				t.Fatal(err)
+			}
+		})
+	})
 	t.Run("Should attempt producer and journal cleanup after a terminal close failure", func(t *testing.T) {
 		t.Parallel()
 		killErr := errors.New("kill failed")
@@ -3247,7 +3382,7 @@ func TestManagerProfileAndShutdownLifecycle(t *testing.T) {
 		t.Parallel()
 		manager, _, _ := newTestManager(t, DefaultSettings())
 		item := newSession(
-			t.Context(), manager, newFakeProc(1003), Info{Mode: ModePTY},
+			t.Context(), manager, newFakeProc(1003), Info{Mode: ModePTY}, nil,
 			testAgentActor(), DefaultSettings(), "", "", 80, 24, true,
 		)
 		cause := errors.New("publication failed")
@@ -7139,6 +7274,56 @@ func (p *blockedCredentialPipe) CloseInput() error { p.unblock(); return nil }
 
 func TestCredentialProcessDelivery(t *testing.T) {
 	t.Parallel()
+	t.Run("Should restrict operator credentials to the original command scope", func(t *testing.T) {
+		t.Parallel()
+		row := pendingTerminal(time.Now())
+		row.SessionID, row.OwnerKind, row.OwnerRef = "session-a", sessionOwnerKind, "session-a"
+		row.Relaunch = nil
+		m, starter, root := newTestManager(t, DefaultSettings(), WithRelaunchPolicy(
+			func(context.Context, RunRef, string) (RelaunchAuthority, error) {
+				return RelaunchAuthority{Agent: "agent-a", Allowed: true}, nil
+			}))
+		row.Cwd = root
+		req := ExecRequest{
+			WS:      row.WorkspaceID,
+			Cwd:     root,
+			Command: "serve",
+			Actor: Actor{
+				Kind:      ActorKindHuman,
+				ID:        OperatorActorID,
+				ProfileID: row.ProfileID,
+				SessionID: row.SessionID,
+			},
+			Credentials: []credential.FieldBinding{{Ref: "op://test/login/password", Env: "KEY"}},
+		}
+		if _, err := m.Exec(
+			t.Context(),
+			req,
+		); !errors.Is(err, credential.ErrSessionRequired) ||
+			starter.starts.Load() != 0 {
+			t.Fatalf("direct operator exec = %v", err)
+		}
+		req.previous = &row
+		req.Actor.SessionID = ""
+		for _, change := range []func(*ExecRequest){
+			func(r *ExecRequest) { r.WS = "other" },
+			func(r *ExecRequest) { r.Actor.ProfileID = "other" },
+			func(r *ExecRequest) { r.Actor.ID = "device" },
+			func(r *ExecRequest) { r.Worktree = "other" },
+			func(r *ExecRequest) { r.previous.SessionID = "other" },
+		} {
+			altered, previous := req, row
+			altered.previous = &previous
+			change(&altered)
+			if _, err := m.commandOwner(t.Context(), altered); !errors.Is(err, credential.ErrOwnerUnavailable) {
+				t.Fatalf("changed owner scope = %v", err)
+			}
+		}
+		req.Credentials[0].Env, req.Credentials[0].Stdin = "", true
+		if _, err := m.commandOwner(t.Context(), req); !errors.Is(err, credential.ErrBindingInvalid) {
+			t.Fatalf("operator stdin = %v", err)
+		}
+	})
 	// An idle credential drain is complete even when another phase has used the caller budget.
 	t.Run("Should complete an idle credential drain with an expired context", func(t *testing.T) {
 		t.Parallel()
@@ -7684,5 +7869,657 @@ func TestInspectionExecutable(t *testing.T) {
 			reason != "inspection_executable" {
 			t.Fatalf("workspace git = %v, %s", ok, reason)
 		}
+	})
+}
+
+func TestTerminalRestartRecords(t *testing.T) {
+	t.Parallel()
+	t.Run("Should read only the saved run after three starts without a process", func(t *testing.T) {
+		t.Parallel()
+		row := Record{
+			ID: "term-012345abcdef", WorkspaceID: "workspace-a", ProfileID: "profile-a", Run: 5,
+			State: EndedState, EndReason: DidNotStart, OutputRun: 2, OutputState: "saved", OutputClipped: true,
+		}
+		db := &relaunchTestStore{
+			row:  row,
+			tail: OutputTail{Bytes: []byte("last"), Seq: SequenceBlock + 4, Clipped: true},
+		}
+		m, _, _ := newTestManager(t, DefaultSettings(), WithRecordStore(db))
+		h, err := m.Handle(t.Context(), row.WorkspaceID, row.ProfileID, row.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info := h.Info()
+		if info.Run != 5 || info.Ended == nil || info.Ended.Output != "saved" || !info.Ended.Clipped {
+			t.Fatalf("record = %+v, ended = %+v", info, info.Ended)
+		}
+		for _, run := range []int{0, 2} {
+			got, err := h.Screen(t.Context(), ReadOptions{Run: run})
+			if err != nil || got.Run != 2 || got.Content != "last" || got.Seq != db.tail.Seq ||
+				!got.Truncated || !got.Ended || !got.Untrusted {
+				t.Fatalf("read %d = %+v, %v", run, got, err)
+			}
+		}
+		for _, run := range []int{3, 4, 5} {
+			got, err := h.Screen(t.Context(), ReadOptions{Run: run})
+			if err != nil || got.Run != run || got.Content != "" || got.Seq != 0 || got.Truncated || !got.Ended {
+				t.Fatalf("failed run %d = %+v, %v", run, got, err)
+			}
+		}
+		for _, run := range []int{1, 6} {
+			if _, err := h.Screen(t.Context(), ReadOptions{Run: run}); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("unknown run %d = %v", run, err)
+			}
+		}
+	})
+	t.Run("Should refuse unsafe restart requests before approval or storage [UT-060, UT-067]", func(t *testing.T) {
+		t.Parallel()
+		const secret = "private-terminal-pattern-fixture"
+		defer redact.RegisterRequiredSecret(secret)()
+		var logs bytes.Buffer
+		db := &sequenceStore{}
+		manager, starter, _ := newTestManager(
+			t,
+			DefaultSettings(),
+			WithRecordStore(db),
+			WithLogger(slog.New(slog.NewTextHandler(&logs, nil))),
+		)
+		for _, tc := range []struct {
+			request ExecRequest
+			code    ErrorCode
+		}{
+			{ExecRequest{Args: []string{"--password", secret}}, ErrorCodeRestartableSecret},
+			{ExecRequest{Env: map[string]string{"TOKEN": secret}}, ErrorCodeRestartableSecret},
+			{ExecRequest{Credentials: []credential.FieldBinding{{Stdin: true}}}, ErrorCodeRestartableStdin},
+			{ExecRequest{Ready: &ReadyCheck{Pattern: secret}}, ErrorCodeRestartableSecret},
+		} {
+			request := tc.request
+			request.Restartable, request.Command = true, "serve"
+			_, err := manager.Exec(t.Context(), request)
+			if failure, ok := errors.AsType[*Error](
+				err,
+			); !ok || failure.Code != tc.code ||
+				strings.Contains(err.Error(), secret) {
+				t.Fatalf("unexpected rejection for %s", tc.code)
+			}
+		}
+		if starter.starts.Load() != 0 || db.reserved.ID != "" || strings.Contains(logs.String(), secret) {
+			t.Fatal("unsafe request reached storage, log or process")
+		}
+	})
+	t.Run("Should redact the complete ring before clipping and omit a failed filter [UT-010]", func(t *testing.T) {
+		t.Parallel()
+		filter := func(v string) (string, error) { return redact.String(v), nil }
+		value := strings.Repeat("a", savedTailBytes)
+		tail, ok := filterOutputTail([]byte("z"+value), filter)
+		if !ok || !tail.Clipped || string(tail.Bytes) != value {
+			t.Fatalf("saved %d bytes, clipped=%v", len(tail.Bytes), tail.Clipped)
+		}
+		const secret = "clip-point-private-example"
+		defer redact.RegisterRequiredSecret(secret)()
+		tail, ok = filterOutputTail([]byte(secret+value[10:]), filter)
+		if !ok || bytes.Contains(tail.Bytes, []byte("private-example")) {
+			t.Fatal("saved a suffix of a secret")
+		}
+		tail, ok = filterOutputTail(
+			[]byte(secret),
+			func(string) (string, error) { return secret, errors.New("filter unavailable") },
+		)
+		if ok || len(tail.Bytes) != 0 {
+			t.Fatal("saved an unfiltered tail")
+		}
+	})
+	t.Run("Should omit launch data when an argument or environment contains a secret [UT-012]", func(t *testing.T) {
+		t.Parallel()
+		const secret = "terminal-private-fixture"
+		var logs bytes.Buffer
+		db := &sequenceStore{}
+		manager := &Service{logger: slog.New(slog.NewTextHandler(&logs, nil))}
+		manager.records = db
+		defer redact.RegisterRequiredSecret(secret)()
+		for _, tc := range []struct {
+			req      launchRequest
+			declared map[string]string
+		}{
+			{launchRequest{Argv: []string{"echo", secret}}, nil},
+			{launchRequest{Argv: []string{"echo"}, Env: map[string]string{"KEY": secret}}, nil},
+			{launchRequest{Argv: []string{"echo"}}, map[string]string{"SECRET": secret}},
+		} {
+			info := Info{ID: "term-aaaaaaaaaaaa", Title: secret, Shell: tc.req.Argv[0]}
+			r, err := manager.reserveRecord(t.Context(), &info, nil, "", tc.req, ProcSpec{Env: tc.declared})
+			if err != nil || r == nil || r.LaunchJSON != "" || r.NotRunnableReason != "secret" ||
+				strings.Contains(fmt.Sprint(db.reserved, info, logs.String()), secret) {
+				t.Fatal("unsafe launch record")
+			}
+		}
+		r := Record{}
+		r.setLaunch(
+			launchRequest{
+				Argv: []string{"echo"},
+				Credentials: []credential.FieldBinding{
+					{Ref: credential.Ref("op://vault/item/password"), Env: "API_KEY"},
+				},
+			},
+			nil,
+		)
+		if !strings.Contains(r.LaunchJSON, "op://vault/item/password") {
+			t.Fatal("credential reference missing")
+		}
+	})
+	t.Run("Should reserve a block before output crosses a run boundary [UT-015]", func(t *testing.T) {
+		t.Parallel()
+		var logs bytes.Buffer
+		logger := slog.New(slog.NewTextHandler(&logs, nil))
+		manager, _, _ := newTestManager(t, DefaultSettings(), WithLogger(logger))
+		info := Info{ID: "term-aaaaaaaaaaaa", Mode: ModePipe, Run: 1}
+		item := newSession(
+			t.Context(),
+			manager,
+			nil,
+			info,
+			&Record{RunRef: info.ref(), State: Live, SeqLimit: SequenceBlock},
+			Actor{},
+			DefaultSettings(),
+			"",
+			"",
+			80,
+			24,
+			false,
+		)
+		t.Cleanup(item.cancel)
+		db := &sequenceStore{}
+		manager.records = db
+		t.Cleanup(func() { manager.records = nil })
+		item.ring.next = SequenceBlock - 2
+		item.ring.oldest = item.ring.next
+		item.acceptOutput([]byte("abc"))
+		if data, _ := item.ring.Snapshot(); len(data) != 0 || db.limit != SequenceBlock*2 {
+			t.Fatal("output crossed an uncommitted limit")
+		}
+		db.allow = true
+		db.failures = 4
+		item.acceptOutput([]byte("abc"))
+		data, cursor := item.ring.Snapshot()
+		if !strings.Contains(logs.String(), "storage busy") {
+			t.Fatal("missing storage error during sequence reservation")
+		}
+		if string(data) != "abc" || cursor != SequenceBlock+1 {
+			t.Fatalf("sequence=%d content=%q", cursor, data)
+		}
+		info.Mode, info.Run = ModePTY, 2
+		record := &Record{RunRef: info.ref(), SeqBase: db.limit, SeqLimit: db.limit + SequenceBlock}
+		next := newSession(t.Context(), manager, nil, info, record, Actor{}, DefaultSettings(), "", "", 80, 24, false)
+		t.Cleanup(next.cancel)
+		t.Cleanup(func() {
+			if err := next.vt.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		first, err := next.vt.Screen(t.Context())
+		if err != nil || first.Seq != record.SeqBase || first.Busy || first.Ended {
+			t.Fatalf("first screen = %+v, error = %v, want base %d", first, err, record.SeqBase)
+		}
+		output := bytes.Repeat([]byte("x"), 50)
+		next.ring.Append(output)
+		replay := next.ring.ReplayFrom(cursor)
+		if !replay.Truncated || string(replay.Preamble) != resetSequence {
+			t.Fatalf("previous cursor did not reset the terminal: %#v", replay)
+		}
+		if replay.Seq != db.limit+uint64(len(output)) || !bytes.Equal(replay.Bytes()[len(replay.Preamble):], output) {
+			t.Fatalf("previous cursor skipped output: %#v", replay)
+		}
+	})
+	t.Run("Should restrict an ended run to the operator and recorded caller [UT-017]", func(t *testing.T) {
+		t.Parallel()
+		local := testAgentActor()
+		remote := Actor{
+			Kind:           ActorKindRemoteAgent,
+			SenderKey:      "paired",
+			ProfileID:      local.ProfileID,
+			RemoteVerified: true,
+		}
+		revoked := remote
+		revoked.RemoteVerified = false
+		for _, tc := range []struct {
+			kind, ref string
+			actor     Actor
+			want      bool
+		}{
+			{"session", local.SessionID, local, true}, {"session", "different", local, false},
+			{"operator", local.SessionID, local, false}, {"remote", "paired", remote, true},
+			{"remote", "paired", revoked, false}, {"remote", "revoked", remote, false}, {"remote", "", remote, false}, {"remote", "paired", local, false},
+		} {
+			r := Record{
+				ProfileID: local.ProfileID,
+				OwnerKind: tc.kind,
+				OwnerRef:  tc.ref,
+				SessionID: tc.ref,
+			}
+			if got := r.info().CanReadRecord(tc.actor); got != tc.want {
+				t.Errorf("owner=%s, caller=%s, got %t", tc.kind, tc.actor.Kind, got)
+			}
+		}
+	})
+}
+
+type sequenceStore struct {
+	failedStart RunChange
+	failures    int
+	reserved    Record
+	RecordStore
+	allow bool
+	limit uint64
+}
+
+func (*sequenceStore) EndTerminalRuns(context.Context, string, EndReason, time.Time) ([]RunRef, error) {
+	return nil, nil
+}
+
+func (s *sequenceStore) ReserveTerminalRun(_ context.Context, r Record) error {
+	s.reserved = r
+	return nil
+}
+
+func (s *sequenceStore) AdvanceTerminalRun(_ context.Context, _ RunRef, from, to RunState, c RunChange) (bool, error) {
+	s.limit = c.SeqLimit
+	if to == EndedState {
+		s.failedStart = c
+		return true, nil
+	}
+	if s.failures > 0 {
+		s.failures--
+		return false, errors.New("storage busy")
+	}
+	return from == Live && to == Live && s.allow, nil
+}
+
+type relaunchTestStore struct {
+	RecordStore
+	row  Record
+	tail OutputTail
+}
+
+func (db *relaunchTestStore) ReadTerminalOutput(_ context.Context, ref RunRef) (OutputTail, error) {
+	if ref.ID != db.row.ID || ref.WorkspaceID != db.row.WorkspaceID ||
+		ref.ProfileID != db.row.ProfileID || ref.Run != db.row.OutputRun {
+		return OutputTail{}, ErrNotFound
+	}
+	return db.tail, nil
+}
+
+func (*relaunchTestStore) LoadProcessObservations(context.Context) ([]sessionprocess.Observation, error) {
+	return nil, nil
+}
+
+func (db *relaunchTestStore) ListEndedTerminalRecords(context.Context, RecordScope) ([]Record, error) {
+	return []Record{db.row}, nil
+}
+func (db *relaunchTestStore) MarkTerminalRestartable(_ context.Context, ref RunRef, on bool) error {
+	if db.row.RunRef != ref {
+		return ErrNotFound
+	}
+	db.row.Restartable = on
+	if !on {
+		db.row.Relaunch = nil
+	}
+	return nil
+}
+func (db *relaunchTestStore) UpdateTerminalRelaunch(_ context.Context, ref RunRef, info RelaunchInfo) error {
+	if db.row.RunRef != ref {
+		return ErrNotFound
+	}
+	db.row.Relaunch = &info
+	return nil
+}
+func (db *relaunchTestStore) GetTerminalLaunch(context.Context, RunRef) (string, error) {
+	return db.row.LaunchJSON, nil
+}
+func (db *relaunchTestStore) EndTerminalRuns(context.Context, string, EndReason, time.Time) ([]RunRef, error) {
+	return nil, nil
+}
+
+func pendingTerminal(now time.Time) Record {
+	return Record{
+		ID: "term-012345abcdef", ProfileID: "profile-a", WorkspaceID: "workspace-a", Run: 1,
+		PID:         1234,
+		OwnerKind:   "operator",
+		State:       EndedState,
+		Restartable: true,
+		Relaunch:    &RelaunchInfo{State: RelaunchPending},
+		Window:      &RelaunchWindow{LostAt: now},
+		LaunchJSON:  `{"argv":["serve"]}`,
+		SeqLimit:    SequenceBlock,
+	}
+}
+
+type failedStartPTY struct{ started bool }
+
+func (p failedStartPTY) Start(context.Context, ProcSpec) (Proc, error) {
+	return nil, &terminalpty.StartError{Started: p.started, Err: io.ErrUnexpectedEOF}
+}
+
+func TestTerminalAutomaticRestart(t *testing.T) {
+	t.Parallel()
+	// Only an error before creation permits a retry without a stored identity.
+	for _, tc := range []struct {
+		name                                 string
+		visible, started, register, activate bool
+	}{
+		{name: "Should stop a pipe retry after process creation", started: true},
+		{name: "Should retry a pipe failure before process creation"},
+		{name: "Should stop a PTY retry after process creation", visible: true, started: true},
+		{name: "Should retry a PTY failure before process creation", visible: true},
+		{name: "Should stop a retry after process registration fails", register: true, started: true},
+		{name: "Should roll back a retry when the identity write fails", activate: true, started: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			changes := &sequenceStore{}
+			db := &relaunchTestStore{RecordStore: changes, row: pendingTerminal(time.Now())}
+			m, starter, root := newTestManager(t, DefaultSettings(), WithRecordStore(db))
+			m.scan = func(context.Context) (procutil.ProcessSnapshot, error) {
+				return procutil.ProcessSnapshot{Supported: true, Complete: true}, nil
+			}
+			switch {
+			case tc.register:
+				m.registerProcess = func(context.Context, toolruntime.RegisterConfig) (processCheckpoint, error) {
+					return nil, io.ErrUnexpectedEOF
+				}
+			case tc.activate:
+				changes.failures = 1
+			default:
+				m.pty = failedStartPTY{started: tc.started}
+			}
+			db.row.Cwd = root
+			req := ExecRequest{
+				WS: db.row.WorkspaceID, Cwd: root, Command: "serve", Visible: tc.visible,
+				Capabilities: Capabilities{Interactive: true}, Restartable: true, automatic: true, previous: &db.row,
+				Actor: Actor{Kind: ActorKindHuman, ID: OperatorActorID, ProfileID: db.row.ProfileID, relaunch: true},
+			}
+			run, err := m.startExec(t.Context(), req, DefaultSettings(), []string{req.Command}, nil)
+			if err == nil || run != nil {
+				t.Fatalf("unexpected automatic start: %v", err)
+			}
+			if changes.failedStart.Reason != DidNotStart || changes.failedStart.ProcessStarted != tc.started {
+				t.Fatalf("failed start = %+v, error = %v", changes.failedStart, err)
+			}
+			if tc.register || tc.activate {
+				proc := starter.latest()
+				if proc == nil {
+					t.Fatal("the launcher did not create the process")
+				}
+				select {
+				case <-proc.done:
+				default:
+					t.Fatal("unpublished process still runs")
+				}
+			}
+		})
+	}
+	t.Run("Should warn about a failed start and an unsaved tail without command text", func(t *testing.T) {
+		t.Parallel()
+		var logs bytes.Buffer
+		m, _, _ := newTestManager(t, DefaultSettings(), WithRecordStore(&sequenceStore{}),
+			WithLogger(slog.New(slog.NewTextHandler(&logs, nil))))
+		row := pendingTerminal(time.Now())
+		row.Run++
+		row.State = Live
+		row.Command = "private-command"
+		row.Relaunch.State = RelaunchStarting
+		m.failRecord(t.Context(), &row, true)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		m.saveRestartTail(ctx, &session{record: &row}, row.RunRef)
+		output := logs.String()
+		if !strings.Contains(output, "reason=exited_before_ready") ||
+			!strings.Contains(output, "reason=capture_timeout") ||
+			strings.Contains(output, row.Command) ||
+			strings.Contains(output, row.LaunchJSON) {
+			t.Fatalf("restart warnings = %q", output)
+		}
+	})
+	t.Run("Should reserve Run again for commands outside automatic recovery [UT-063]", func(t *testing.T) {
+		t.Parallel()
+		now := time.Now()
+		db := &relaunchTestStore{row: pendingTerminal(now)}
+		m, starter, _ := newTestManager(t, DefaultSettings(), WithRecordStore(db))
+		actor := Actor{Kind: ActorKindHuman, ProfileID: db.row.ProfileID}
+		for _, state := range []string{RelaunchPending, RelaunchStarting} {
+			db.row.Relaunch = &RelaunchInfo{State: state}
+			info := db.row.info()
+			if info.Ended.CanRunAgain || info.Ended.NotRunnableReason != "relaunch_active" {
+				t.Fatalf("%s: %+v", state, info.Ended)
+			}
+			_, err := m.Relaunch(t.Context(), db.row.RunRef, actor)
+			failure, ok := errors.AsType[*Error](err)
+			if !ok || failure.Code != ErrorCodeRunAgainUnavailable || failure.Reason != info.Ended.NotRunnableReason {
+				t.Fatalf("manual start during %s: %v", state, err)
+			}
+		}
+		if starter.starts.Load() != 0 {
+			t.Fatal("manual request started a second process")
+		}
+		db.row.Relaunch = &RelaunchInfo{State: RelaunchStopped, Reason: "attempt_limit"}
+		if !db.row.info().Ended.CanRunAgain {
+			t.Fatal("attempt limit prevented a manual start")
+		}
+		db.row.Relaunch = nil
+		if !db.row.info().Ended.CanRunAgain {
+			t.Fatal("a command without a restart decision lost Run again")
+		}
+	})
+	t.Run("Should refuse an unsafe switch and stale or agent requests [UT-060, UT-062]", func(t *testing.T) {
+		t.Parallel()
+		db := &relaunchTestStore{row: pendingTerminal(time.Now())}
+		m, starter, _ := newTestManager(t, DefaultSettings(), WithRecordStore(db))
+		ref := db.row.RunRef
+		actor := Actor{Kind: ActorKindHuman, ProfileID: ref.ProfileID}
+		if _, err := m.SetRestartable(
+			t.Context(),
+			ref,
+			actor,
+			false,
+		); err != nil || db.row.pending() ||
+			db.row.Restartable {
+			t.Fatalf("disable = %v", err)
+		}
+		db.row.NotRunnableReason = "secret"
+		if _, err := m.SetRestartable(t.Context(), ref, actor, true); err == nil {
+			t.Fatal("marked an unsafe command")
+		}
+		db.row.NotRunnableReason = ""
+		agent := Actor{Kind: ActorKindAgent, ProfileID: ref.ProfileID}
+		if _, err := m.SetRestartable(t.Context(), ref, agent, true); !errors.Is(err, ErrPolicyDenied) {
+			t.Fatalf("agent switch = %v", err)
+		}
+		ref.Run++
+		if _, err := m.SetRestartable(t.Context(), ref, actor, true); err == nil {
+			t.Fatal("accepted stale run")
+		}
+		m.resumeCommands(t.Context(), RelaunchBoot{})
+		if db.row.Restartable || starter.starts.Load() != 0 {
+			t.Fatal("operator opt-out was lost")
+		}
+	})
+	t.Run(
+		"Should count an automatic start if the operator disables future starts during readiness [UT-062]",
+		func(t *testing.T) {
+			t.Parallel()
+			previous := pendingTerminal(time.Now())
+			db := &relaunchTestStore{row: previous}
+			m, _, _ := newTestManager(t, DefaultSettings(), WithRecordStore(db))
+			db.row.Run++
+			db.row.State = Live
+			db.row.Window = &RelaunchWindow{Attempts: 1}
+			db.row.Relaunch = &RelaunchInfo{State: RelaunchStarting}
+			actor := Actor{Kind: ActorKindHuman, ProfileID: db.row.ProfileID}
+			if _, err := m.SetRestartable(t.Context(), db.row.RunRef, actor, false); err != nil {
+				t.Fatal(err)
+			}
+			var got RelaunchInfo
+			boot := RelaunchBoot{Report: func(_ context.Context, _ RunRef, _ string, result RelaunchInfo) {
+				got = result
+			}}
+			m.reportRelaunch(t.Context(), previous, boot)
+			if got.State != RelaunchUnconfirmed || db.row.Restartable {
+				t.Fatalf("automatic run: %+v", got)
+			}
+			db.row.Window = &RelaunchWindow{}
+			m.reportRelaunch(t.Context(), previous, boot)
+			if got.State != "" || got.Reason != "disabled" {
+				t.Fatalf("manual run: %+v", got)
+			}
+		},
+	)
+	t.Run("Should stop blocked commands across boots [UT-061, UT-062]", func(t *testing.T) {
+		t.Parallel()
+		now := time.Now().UTC()
+		for _, tc := range []struct {
+			reason string
+			boot   RelaunchBoot
+			age    time.Duration
+		}{
+			{"operator_stop", RelaunchBoot{StoppedThrough: now}, 0}, {"crash_loop", RelaunchBoot{Paused: true}, 0},
+			{"expired", RelaunchBoot{}, 24*time.Hour + time.Minute}, {"disabled", RelaunchBoot{}, 0}, {"session_unavailable", RelaunchBoot{}, 0},
+		} {
+			db := &relaunchTestStore{row: pendingTerminal(now.Add(-tc.age))}
+			settings := DefaultSettings()
+			settings.Relaunch = tc.reason != "disabled"
+			if tc.reason == "session_unavailable" {
+				db.row.OwnerKind, db.row.SessionID = "session", "archived"
+			}
+			m, starter, root := newTestManager(
+				t,
+				settings,
+				WithRecordStore(db),
+				WithRelaunchPolicy(func(context.Context, RunRef, string) (RelaunchAuthority, error) {
+					return RelaunchAuthority{}, ErrSessionScope
+				}),
+			)
+			db.row.Cwd = root
+			m.resumeCommands(t.Context(), tc.boot)
+			m.resumeCommands(t.Context(), RelaunchBoot{})
+			if starter.starts.Load() != 0 || db.row.Relaunch.State != RelaunchStopped ||
+				db.row.Relaunch.Reason != tc.reason {
+				t.Fatalf("%s: %+v", tc.reason, db.row.Relaunch)
+			}
+		}
+	})
+	t.Run("Should reuse only an equal command and policy without a prompt [UT-066]", func(t *testing.T) {
+		t.Parallel()
+		policy := "ask"
+		m, starter, root := newTestManager(
+			t,
+			DefaultSettings(),
+			WithRelaunchPolicy(func(context.Context, RunRef, string) (RelaunchAuthority, error) {
+				return RelaunchAuthority{Agent: "worker", Policy: policy}, nil
+			}),
+		)
+		row := pendingTerminal(time.Now())
+		row.OwnerKind, row.SessionID = "session", "session"
+		req := ExecRequest{
+			Actor:       Actor{Kind: ActorKindAgent, SessionID: "session", ProfileID: row.ProfileID, ID: "worker"},
+			WS:          row.WorkspaceID,
+			Cwd:         root,
+			Restartable: true,
+			Command:     "serve",
+		}
+		check := func() error {
+			return m.authorizeRelaunch(t.Context(), &req, req.Actor, DefaultSettings(), []string{root})
+		}
+		if err := check(); err != nil {
+			t.Fatal(err)
+		}
+		row.ApprovedDigest = req.approvedDigest
+		req.automatic, req.previous = true, &row
+		if err := check(); err != nil || req.Approval != "approved_once" {
+			t.Fatalf("same policy = %v", err)
+		}
+		req.Args = []string{"changed"}
+		if err := check(); !errors.Is(err, ErrApprovalRequired) {
+			t.Fatalf("changed arguments = %v", err)
+		}
+		req.Args = nil
+		policy = "updated"
+		if err := check(); !errors.Is(err, ErrApprovalRequired) || starter.starts.Load() != 0 {
+			t.Fatalf("changed policy = %v", err)
+		}
+	})
+	t.Run("Should charge a start once and delay only retries inside the window [UT-063]", func(t *testing.T) {
+		t.Parallel()
+		now := time.Now()
+		row := pendingTerminal(now)
+		for i, delay := range []time.Duration{5 * time.Second, 30 * time.Second, 0} {
+			next := Record{StartedAt: now.Add(time.Duration(i) * time.Minute), EndReason: DidNotStart}
+			next.startAttempt(row)
+			next.EndedAt = next.StartedAt.Add(time.Second)
+			if next.Window.Attempts != i+1 || !next.Window.LostAt.Equal(now) || !next.Window.FirstAttempt.Equal(now) {
+				t.Fatalf("attempt %d: %+v", i+1, next.Window)
+			}
+			if delay > 0 &&
+				(next.retryAt().Sub(next.EndedAt) != delay || next.blockedBy(RelaunchBoot{}, next.EndedAt) != "") ||
+				delay == 0 && next.blockedBy(RelaunchBoot{}, next.EndedAt) != "attempt_limit" {
+				t.Fatalf("unexpected retry at %v", next.retryAt())
+			}
+			row = next
+		}
+		next := Record{StartedAt: now.Add(10 * time.Minute)}
+		next.startAttempt(row)
+		if next.Window.Attempts != 1 || !next.Window.FirstAttempt.Equal(next.StartedAt) ||
+			!next.Window.LostAt.Equal(now) {
+			t.Fatalf("renewed window: %+v", next.Window)
+		}
+	})
+	t.Run("Should refuse three incomplete scans with or without a port [IT-064]", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS == "windows" {
+			t.Skip("uses a kill-on-close job")
+		}
+		for _, port := range []int{0, 5173} {
+			db := &relaunchTestStore{row: pendingTerminal(time.Now())}
+			m, starter, root := newTestManager(t, DefaultSettings(), WithRecordStore(db))
+			db.row.Cwd = root
+			if port != 0 {
+				db.row.Ready = &ReadyCheck{Port: port}
+			}
+			scans := 0
+			m.scan = func(ctx context.Context) (procutil.ProcessSnapshot, error) {
+				scans++
+				interrupted, cancel := context.WithCancel(ctx)
+				cancel()
+				return procutil.ScanProcessesForExit(interrupted)
+			}
+			m.resumeCommands(t.Context(), RelaunchBoot{})
+			if scans != 3 || starter.starts.Load() != 0 || db.row.Relaunch.State != RelaunchStopped ||
+				db.row.Relaunch.Reason != previousUncertain ||
+				db.row.Relaunch.Port != port {
+				t.Fatalf("scans=%d starts=%d state=%+v", scans, starter.starts.Load(), db.row.Relaunch)
+			}
+		}
+	})
+	t.Run("Should keep a live command when the pattern times out [UT-064]", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			db := &relaunchTestStore{row: pendingTerminal(time.Now())}
+			db.row.State = Live
+			db.row.Relaunch = &RelaunchInfo{State: RelaunchStarting}
+			db.row.Ready = &ReadyCheck{Pattern: "ready"}
+			m := &Service{events: NewNotifier(slog.Default()), now: time.Now}
+			m.records = db
+			item := &session{
+				manager: m,
+				record:  &db.row,
+				done:    make(chan struct{}),
+				ring:    NewRing(1024),
+				info:    db.row.info(),
+			}
+			item.info.State = terminalStateRunning
+			before := time.Now()
+			m.awaitReadiness(t.Context(), item)
+			if time.Since(before) != time.Minute || item.Info().State != terminalStateRunning ||
+				db.row.Relaunch.State != RelaunchUnconfirmed {
+				t.Fatalf("timeout=%v state=%+v", time.Since(before), item.Info())
+			}
+		})
 	})
 }

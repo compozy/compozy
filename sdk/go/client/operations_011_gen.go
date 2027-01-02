@@ -10,6 +10,28 @@ import (
 	"strings"
 )
 
+// CreateSupportBundle Create a support bundle
+func (c *Client) CreateSupportBundle(ctx context.Context, body CreateSupportBundleRequest) (*SupportBundleOperationResponse, error) {
+	path := "/api/support/bundles"
+	var out SupportBundleOperationResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CreateTerminalParams carries the path, query, and header parameters.
+type CreateTerminalParams struct {
+	WorkspaceID             string  `url:"workspace_id"`
+	XCompozyClientToken     *string `url:"X-Compozy-Client-Token"`
+	XCompozyClientWorkspace *string `url:"X-Compozy-Client-Workspace"`
+	SessionID               *string `url:"session_id"`
+	IncludeContext          *bool   `url:"include_context"`
+	IncludeRun              *bool   `url:"include_run"`
+	IncludeCleanup          *bool   `url:"include_cleanup"`
+	Profile                 *string `url:"profile"`
+}
+
 // CreateTerminal Create an interactive terminal
 func (c *Client) CreateTerminal(ctx context.Context, params CreateTerminalParams, body TerminalCreateRequest) (*TerminalResponse, error) {
 	path := "/api/workspaces/{workspace_id}/terminals"
@@ -27,6 +49,9 @@ func (c *Client) CreateTerminal(ctx context.Context, params CreateTerminalParams
 	}
 	if params.IncludeContext != nil {
 		query.Set("include_context", strconv.FormatBool(*params.IncludeContext))
+	}
+	if params.IncludeRun != nil {
+		query.Set("include_run", strconv.FormatBool(*params.IncludeRun))
 	}
 	if params.IncludeCleanup != nil {
 		query.Set("include_cleanup", strconv.FormatBool(*params.IncludeCleanup))
@@ -418,32 +443,4 @@ func (c *Client) DeleteLoopInputDefault(ctx context.Context, params DeleteLoopIn
 		return nil, err
 	}
 	return &out, nil
-}
-
-// DeleteProfileParams carries the path, query, and header parameters.
-type DeleteProfileParams struct {
-	Name         string `url:"name"`
-	PlanRevision string `url:"plan_revision"`
-}
-
-// DeleteProfile Delete a profile
-func (c *Client) DeleteProfile(ctx context.Context, params DeleteProfileParams) (*DeleteProfileResponse, error) {
-	path := "/api/profiles/{name}"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	query.Set("plan_revision", params.PlanRevision)
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out DeleteProfileResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// DeleteResourceParams carries the path, query, and header parameters.
-type DeleteResourceParams struct {
-	Kind string `url:"kind"`
-	ID   string `url:"id"`
 }

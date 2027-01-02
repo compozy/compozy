@@ -52,6 +52,9 @@ func (b *clarifyBridge) completeExplicit(
 ) (func(), error) {
 	handle.completionMu.Lock()
 	defer handle.completionMu.Unlock()
+	if b.suspended.Load() {
+		return nil, toolspkg.ErrClarifyClosed
+	}
 	if handle.terminal || !handle.ready.Load() {
 		return nil, fmt.Errorf("%w: %s", toolspkg.ErrClarifyNotFound, handle.pending.RequestID)
 	}
@@ -86,7 +89,7 @@ func (b *clarifyBridge) completeAutomaticWithContext(
 ) {
 	handle.completionMu.Lock()
 	defer handle.completionMu.Unlock()
-	if handle.terminal {
+	if handle.terminal || b.suspended.Load() {
 		return
 	}
 	ctx, cancel := context.WithTimeout(parent, clarifyObservabilityTimeout)
@@ -258,10 +261,15 @@ func (b *clarifyBridge) CancelSession(sessionID string) {
 	}
 }
 
-func (b *clarifyBridge) Close(ctx context.Context) error {
-	if ctx == nil {
-		return errors.New("daemon: clarification close context is required")
-	}
+// Suspend refuses new calls but keeps the question open until the provider stops.
+func (b *clarifyBridge) Suspend() {
+	b.mu.Lock()
+	b.closed = true
+	b.suspended.Store(true)
+	b.mu.Unlock()
+}
+
+func (b *clarifyBridge) detachHandles() []*clarifyHandle {
 	b.mu.Lock()
 	b.closed = true
 	handles := make([]*clarifyHandle, 0, len(b.pending))
@@ -269,7 +277,22 @@ func (b *clarifyBridge) Close(ctx context.Context) error {
 		handles = append(handles, handle)
 	}
 	b.mu.Unlock()
-	for _, handle := range handles {
+	return handles
+}
+
+func (b *clarifyBridge) Close(ctx context.Context) error {
+	if ctx == nil {
+		return errors.New("daemon: clarification close context is required")
+	}
+	for _, handle := range b.detachHandles() {
+		if b.suspended.Load() {
+			handle.completionMu.Lock()
+			if !handle.terminal {
+				b.release(handle, clarifyResult{err: toolspkg.ErrClarifyClosed})
+			}
+			handle.completionMu.Unlock()
+			continue
+		}
 		b.completeAutomaticWithContext(
 			ctx,
 			handle,

@@ -88,6 +88,12 @@ type bootState struct {
 	accountToken         string
 	signInDeferred       []func(context.Context) error
 	idleUpgrades         []idleSessionUpgrade
+	restartHistory       restartHistory
+	restartID            string
+	recoveredRestart     *hookspkg.DaemonRestartSettledPayload
+	restartBootAt        time.Time
+	restartInterruptedAt time.Time
+	restartPaused        bool
 	sessionWatermarks    *bootSessionWatermarks             // Read last by the restart resume, which releases it.
 	heldSessions         map[string]session.RecoveryFailure // Written only by the start itself.
 	remoteOperator       *remoteOperatorHandler
@@ -267,6 +273,10 @@ func (d *Daemon) boot(ctx context.Context) (err error) {
 	if err := d.startBackgroundUpdates(ctx, state, cleanup); err != nil {
 		return err
 	}
+	// Boot reconciliation has published the hook bindings, including extensions.
+	state.attachRestartObserver(ctx)
+	d.startTerminalRelaunch(ctx, state)
+	d.startRestartSchedule(ctx, state, cleanup)
 	if err := d.reconcileSupersededRestarts(); err != nil {
 		state.logger.WarnContext(ctx, "daemon: reconcile abandoned restart observations", "error", err)
 	}
@@ -276,6 +286,9 @@ func (d *Daemon) boot(ctx context.Context) (err error) {
 
 	d.finishServiceRestartBoot(ctx, nil)
 	d.publishBootState(state)
+	if manager, ok := state.sessions.(*session.Manager); ok {
+		manager.StartRestartMaintenance()
+	}
 	if !d.IsDraining() {
 		resumeQueuedInputDispatch(state.sessions)
 	}

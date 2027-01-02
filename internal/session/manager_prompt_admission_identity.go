@@ -349,3 +349,19 @@ func admissionPromptOrigin(req promptRequest) (json.RawMessage, error) {
 	}
 	return encodeAdmissionOrigin(originMeta, req.extensionReplayBinding)
 }
+
+func (m *Manager) resolvePromptRuntimeAtAdmission(
+	ctx context.Context,
+	session *Session,
+	requested *RuntimeSelection,
+) (*RuntimeSelection, error) {
+	selection, err := m.preparePromptRuntimeSelection(ctx, session, requested)
+	if err != nil {
+		return nil, err
+	}
+	meta := session.Meta()
+	if err := m.validateRuntimeModelAtAdmission(ctx, session, *selection, &meta); err != nil {
+		return nil, err
+	}
+	return selection, nil
+}

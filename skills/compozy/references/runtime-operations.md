@@ -20,7 +20,7 @@ If a CompozyOS-native session tool is visible, prefer the tool because it is pol
 
 - **Stored state.** Never edit, move, copy or replace a database file while the daemon runs. Never edit an owner row, a schema version or the migration history. When a database is refused, stop the daemon and keep the complete `COMPOZY_HOME`, with each sidecar file. `compozy session repair` does not repair an owner or a schema failure.
 - **Upgrades.** Read `references/runtime-operations-daemon.md` before you update. An older binary cannot open a newer schema.
-- **Restart or stop.** `compozy daemon restart` keeps running work. `compozy daemon stop` and a session stop cancel work, and that work does not continue automatically. A session that waits for provider quota continues also after `compozy daemon stop`.
+- **Restart or stop.** `compozy daemon restart` keeps running work. `compozy daemon stop`, `compozy service stop` and a session stop cancel work, and that work does not continue automatically. A session that waits for provider quota continues also after `compozy daemon stop`.
 - **Unknown effects.** After a restart or a lost stream, a tool call without a saved result can have an effect. Check the effect before you repeat the action. For an indeterminate dispatch, ask the operator before you send a new command.
 - **Released runtimes.** An active session with `runtime.status: "unbound"` is not broken. Send a prompt to it. Do not stop, create again or "keep alive" an idle session.
 - **Provider errors.** `provider_auth_required` and `provider_rate_limited` end the turn, not the session. Follow `next_action`. Do not stop or create the session again only for these codes.

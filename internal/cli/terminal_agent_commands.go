@@ -33,6 +33,8 @@ func terminalAgentClientAndWorkspace(
 func newTerminalExecCommand(deps commandDeps) *cobra.Command {
 	var workspace, worktree, cwd, yield, grep string
 	var env, bindings, stdin []string
+	var restartable bool
+	var ready terminalpkg.ReadyCheck
 	var visible bool
 	var tail int
 	command := &cobra.Command{
@@ -58,7 +60,18 @@ func newTerminalExecCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			var check *terminalpkg.ReadyCheck
+			if cmd.Flags().Changed("ready-port") || cmd.Flags().Changed("ready-pattern") {
+				if !restartable || ready.Port < 0 || ready.Port > 65535 || (ready.Port == 0 && ready.Pattern == "") {
+					return terminalInvalidRequest(
+						"use --restartable with a port from 1 to 65535 or a nonempty pattern",
+						nil,
+					)
+				}
+				check = &ready
+			}
 			result, err := client.ExecTerminal(cmd.Context(), workspaceID, TerminalExecRequest{
+				Restartable: restartable, Ready: check,
 				Credentials: fields, Worktree: strings.TrimSpace(worktree), Command: args[0], Args: args[1:], Cwd: cwd,
 				Env: environment, YieldMs: yieldMS, Visible: visible,
 				Output: terminalpkg.OutputShape{Grep: grep},
@@ -83,6 +96,10 @@ func newTerminalExecCommand(deps commandDeps) *cobra.Command {
 	command.Flags().
 		StringArrayVar(&stdin, "credential-stdin", nil, "Send one approved field to stdin of a hidden command")
 	command.Flags().StringArrayVar(&env, "env", nil, "Set an environment variable as K=V")
+	command.Flags().BoolVar(&restartable, "restartable", false, "Start this server or watcher again after a restart")
+	command.Flags().IntVar(&ready.Port, "ready-port", 0, "Check that the new run accepts connections on this TCP port")
+	command.Flags().StringVar(&ready.Pattern, "ready-pattern", "", "Wait for this pattern in the output of the new run")
+	command.MarkFlagsMutuallyExclusive("ready-port", "ready-pattern")
 	command.Flags().BoolVar(&visible, "visible", false, "Run in a watchable interactive terminal")
 	command.Flags().IntVar(&tail, "tail", 0, "Keep the last N output lines")
 	configureProfileMutationCommand(command, deps)

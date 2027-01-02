@@ -74,6 +74,7 @@ type Scheduler struct {
 	location       *time.Location
 	stopTimeout    time.Duration
 	claimTimeout   time.Duration
+	restartSpacing time.Duration
 	policyForJob   SchedulerCatchUpPolicyResolver
 	localExecution func() error
 	// afterFailedRun receives each scheduled run that ended as failed. It runs in the loop of the job.
@@ -84,6 +85,8 @@ type Scheduler struct {
 	started       bool
 	stopped       bool
 	registrations map[string]scheduledRegistration
+	// A live resource reload inherits only fires already accepted at boot.
+	reloadFires map[string]scheduledRegistration
 }
 
 type schedulerRuntime struct {
@@ -96,6 +99,8 @@ type schedulerRuntime struct {
 
 type scheduledRegistration struct {
 	capacityWaiting bool
+	bootAt          time.Time
+	startAt         time.Time
 	definition      Job
 	registeredAt    time.Time
 	state           SchedulerState
@@ -145,7 +150,15 @@ func NewScheduler(dispatcher ScheduleDispatcher, opts ...SchedulerOption) (*Sche
 		scheduler.claimTimeout = defaultSchedulerClaimTimeout
 	}
 
+	if scheduler.restartSpacing <= 0 {
+		scheduler.restartSpacing = schedulerRestartSpacing
+	}
 	return scheduler, nil
+}
+
+// WithSchedulerRestartSpacing sets the interval between overdue starts. Nonpositive values use 250 ms.
+func WithSchedulerRestartSpacing(spacing time.Duration) SchedulerOption {
+	return func(scheduler *Scheduler) { scheduler.restartSpacing = spacing }
 }
 
 // WithSchedulerClaimTimeout bounds each claim attempt; nonpositive values use the default.

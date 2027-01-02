@@ -157,6 +157,7 @@ var Matrix = []Rule{
 		DiffClass: DiffClassRestartRequired,
 	},
 	{Pattern: "daemon.socket", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
+	{Pattern: "daemon.restart.ask_after", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
 	{Pattern: "daemon.shutdown_grace", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
 	{Pattern: "daemon.load.*", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
 	{Pattern: "computers.*", Lifecycle: Live, DiffClass: DiffClassLive},

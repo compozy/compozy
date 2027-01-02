@@ -343,6 +343,15 @@ func (m *Manager) quotaGateOnFirstOutput(sessionID string) {
 	}
 }
 
+// Only an active permit needs a queue read before the dispatcher selects the next input.
+func (m *Manager) quotaGateHasActiveTurn(sessionID string) bool {
+	g := &m.quotaGate
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	permit := g.permits[sessionID]
+	return !g.closed && permit != nil && permit.activeTurn
+}
+
 func (m *Manager) quotaGateOnTurnFinished(sessionID string, hasMoreRows bool) {
 	if m == nil || strings.TrimSpace(sessionID) == "" {
 		return

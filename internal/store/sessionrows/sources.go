@@ -37,6 +37,11 @@ var sources = map[string]source{
 		parked_at park_reason park_until later_returned_at instance_id initiator_kind initiator_id failure_seen_at
 		pinned_at pin_position pending_credential_count stop_actor stop_seq annotation_namespace annotation_key
 		annotation_kind annotation_name annotation_fold annotation_outcome annotation_left annotation_intent`},
+	"session_interruptions": {
+		sessionIDColumn,
+		false,
+		"id session_id turn_id restart_id state reason question_id input_id interrupted_at",
+	},
 	"session_moves": {sessionIDColumn, false, "session_id role phase"},
 	"session_input_queue": {
 		sessionIDColumn,

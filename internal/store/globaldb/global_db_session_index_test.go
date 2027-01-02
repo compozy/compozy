@@ -446,7 +446,19 @@ func TestPageSessionsVisibilityExclusion(t *testing.T) {
 		if err := db.RegisterSession(ctx, &(user)); err != nil {
 			t.Fatal(err)
 		}
-		const visible = 13
+		seed("visible-quota-parent", "", "", globalDBSessionStateStopped, "")
+		run("visible-quota-parent", "completed", "")
+		seed("visible-quota-child", "visible-quota-parent", "spawn", globalDBSessionStateStopped, "")
+		if _, created, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+			ID: "inq-quota-child", SessionID: "visible-quota-child", Text: "Resume work", Now: base,
+			QuotaWait: &store.SessionInputQuotaWait{
+				Mode: store.SessionInputQuotaWaitModeReplay, Provider: "claude", SourceTurnID: "child-turn",
+				WaitStartedAt: base, RefusedAt: base, Attempt: 1,
+			},
+		}); err != nil || !created {
+			t.Fatalf("child quota wait = %t, %v", created, err)
+		}
+		const visible = 15
 
 		query := store.SessionCatalogPageQuery{
 			ReadScope:                 store.ReadScope{ProfileID: store.DefaultProfileID},
@@ -2668,6 +2680,144 @@ func TestSessionsWithOpenInteractions(t *testing.T) {
 
 func TestPageSessionsStableKeyset(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should preserve catalog order keys across interruption and quota changes", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		id := registerAttentionSession(t, db, store.SessionAttention{})
+		exec := func(query string, args ...any) {
+			t.Helper()
+			if _, err := db.DB().ExecContext(ctx, query, args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		exec(`UPDATE sessions SET state='stopped', stop_reason='shutdown' WHERE id=?`, id)
+		exec(
+			`CREATE TRIGGER reject_redundant_catalog_update BEFORE UPDATE OF open_interruption_state, quota_wait_active ON sessions
+ WHEN OLD.open_interruption_state = NEW.open_interruption_state AND OLD.quota_wait_active = NEW.quota_wait_active
+ BEGIN SELECT RAISE(ABORT, 'redundant catalog update'); END`,
+		)
+		var stamp string
+		if err := db.DB().
+			QueryRowContext(ctx, "SELECT updated_at FROM sessions WHERE id=?", id).
+			Scan(&stamp); err != nil {
+			t.Fatal(err)
+		}
+		check := func(phase string, quota bool, want session.Badge) {
+			t.Helper()
+			var state, badge, updated string
+			var active bool
+			var rank, band int
+			err := db.DB().QueryRowContext(ctx, "SELECT open_interruption_state,quota_wait_active,updated_at,"+
+				sessionCatalogBadgeExpression+","+sessionCatalogAttentionRankExpression+","+sessionCatalogNavigatorBandExpression+
+				" FROM sessions WHERE id=?", id).Scan(&state, &active, &updated, &badge, &rank, &band)
+			if err != nil || state != phase || active != quota || updated != stamp {
+				t.Fatalf(
+					"projection = %q, %t, %q, %v, want %q, %t, %q",
+					state,
+					active,
+					updated,
+					err,
+					phase,
+					quota,
+					stamp,
+				)
+			}
+			rows, err := db.ListSessions(ctx, store.SessionListQuery{
+				ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID}, ID: id, Limit: 1,
+			})
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("catalog rows = %d, %v", len(rows), err)
+			}
+			got := session.BadgeForInfo(session.InfoFromCatalog(&rows[0]))
+			wantRank, wantBand := 2, 3
+			switch session.ClassForBadge(want) {
+			case session.AttentionNeedsYou:
+				wantRank, wantBand = 0, 0
+			case session.AttentionFinished:
+				wantRank, wantBand = 1, 1
+			}
+			if got != want || badge != string(want) || rank != wantRank || band != wantBand {
+				t.Fatalf(
+					"Go %s SQL %s rank %d band %d, want %s %d %d",
+					got,
+					badge,
+					rank,
+					band,
+					want,
+					wantRank,
+					wantBand,
+				)
+			}
+		}
+		query := store.SessionCatalogPageQuery{
+			Overlay: &store.SessionCatalogOverlay{WorkingSignals: store.SessionInstanceSignals{}},
+		}
+		selection, args, err := sessionBadgeFacetSelection(query, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan := explainQueryPlan(t, db.db, selection+" GROUP BY workspace_id,profile_id,4,5", args...)
+		if strings.Contains(plan, "session_interruptions") || strings.Contains(plan, "session_input_queue") {
+			t.Fatalf("attention reads a badge source table: %s", plan)
+		}
+		check("", false, session.BadgeIdle)
+		exec(`UPDATE sessions SET stop_reason='user_canceled', stop_actor='daemon',
+ stop_detail='daemon stopped by user', last_settled_revision=1 WHERE id=?`, id)
+		check("", false, session.BadgeDone)
+		exec(`INSERT INTO session_interruptions(id,session_id,workspace_id,profile_id,interrupted_at,state,updated_at)
+ SELECT 'interrupt',id,workspace_id,profile_id,updated_at,'unchecked',updated_at FROM sessions WHERE id=?`, id)
+		check("unchecked", false, session.BadgeIdle)
+		for _, tc := range []struct {
+			phase string
+			badge session.Badge
+		}{
+			{"held", session.BadgeWaiting}, {"asking", session.BadgeWaitingForInput},
+			{"claimed", session.BadgeWaiting}, {"needs_you", session.BadgeNeedsAttention},
+		} {
+			exec("UPDATE session_interruptions SET state=? WHERE id='interrupt'", tc.phase)
+			check(tc.phase, false, tc.badge)
+		}
+		const insert = `INSERT INTO session_input_queue(id,session_id,status,mode,text,enqueued_at,updated_at,quota_wait_json)
+ VALUES (?,?,'queued','queue','resume',?,?,json_object('attempt',?))`
+		exec(insert, "b", id, stamp, stamp, store.SessionQuotaRefusalLimit-1)
+		check("needs_you", true, session.BadgeWaiting)
+		exec("UPDATE sessions SET state='active' WHERE id=?", id)
+		check("needs_you", true, session.BadgeNeedsAttention)
+		exec("UPDATE sessions SET state='stopped' WHERE id=?", id)
+		check("needs_you", true, session.BadgeWaiting)
+		exec("UPDATE sessions SET later_returned_at=updated_at WHERE id=?", id)
+		check("needs_you", true, session.BadgeNeedsAttention)
+		exec("UPDATE sessions SET later_returned_at=NULL WHERE id=?", id)
+		exec(insert, "a", id, stamp, stamp, store.SessionQuotaRefusalLimit)
+		check("needs_you", false, session.BadgeNeedsAttention)
+		exec("UPDATE session_input_queue SET status='dispatching' WHERE id='a'")
+		check("needs_you", false, session.BadgeNeedsAttention)
+		exec("UPDATE session_input_queue SET status='sent' WHERE id='a'")
+		check("needs_you", true, session.BadgeWaiting)
+		exec("UPDATE session_input_queue SET status='queued', enqueued_at='2030-01-01T00:00:00Z' WHERE id='a'")
+		check("needs_you", true, session.BadgeWaiting)
+		exec("UPDATE session_input_queue SET enqueued_at=? WHERE id='a'", stamp)
+		check("needs_you", false, session.BadgeNeedsAttention)
+		exec("DELETE FROM session_input_queue WHERE id='a'")
+		check("needs_you", true, session.BadgeWaiting)
+		exec("UPDATE sessions SET input_generation=input_generation+1 WHERE id=?", id)
+		check("needs_you", false, session.BadgeNeedsAttention)
+		exec("UPDATE session_input_queue SET session_generation=session_generation+1 WHERE id='b'")
+		check("needs_you", true, session.BadgeWaiting)
+		exec(
+			"UPDATE session_input_queue SET quota_wait_json=json_object('attempt',?) WHERE id='b'",
+			store.SessionQuotaRefusalLimit,
+		)
+		check("needs_you", false, session.BadgeNeedsAttention)
+		exec("UPDATE session_interruptions SET state='continued' WHERE id='interrupt'")
+		check("", false, session.BadgeDone)
+		exec("UPDATE session_interruptions SET state='held' WHERE id='interrupt'")
+		check("held", false, session.BadgeWaiting)
+		exec("DELETE FROM session_interruptions WHERE id='interrupt'")
+		check("", false, session.BadgeDone)
+	})
 
 	// Both recency sorts must cut the same visible population before hydrating payloads.
 	t.Run("Should page tied archive rows past hidden move targets without changing signal totals", func(t *testing.T) {

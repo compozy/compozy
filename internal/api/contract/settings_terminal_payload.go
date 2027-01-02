@@ -3,6 +3,8 @@ package contract
 // SettingsTerminalPayload projects the complete [terminal] policy block.
 type SettingsTerminalPayload struct {
 	Appearance       *SettingsTerminalAppearancePayload `json:"appearance,omitempty"`
+	SaveOutput       *bool                              `json:"save_output,omitempty"`
+	Relaunch         *bool                              `json:"relaunch,omitempty"`
 	DefaultShell     string                             `json:"default_shell"`
 	ShellIntegration bool                               `json:"shell_integration"`
 	ScrollbackBytes  int                                `json:"scrollback_bytes"`

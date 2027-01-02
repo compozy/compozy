@@ -14,6 +14,14 @@ const appearanceSchema = z.object({
   minimum_contrast_ratio: z.union([z.literal(0), z.number().min(1).max(21)]),
 });
 
+/** Older daemons omit these keys. Never write unsupported fields back. */
+const OPTIONAL_KEYS: ReadonlySet<TerminalSettingsKey> = new Set([
+  "appearance",
+  "agent_idle_ttl",
+  "save_output",
+  "relaunch",
+]);
+
 export type { TerminalSettingsProjection } from "./terminal-settings-types";
 export { terminalSettingsInvalidKeyMessage };
 
@@ -34,8 +42,7 @@ export function readTerminalSettings(config: unknown): TerminalSettingsProjectio
   const values: Partial<TerminalSettingsConfig> = {};
   const invalidKeys: TerminalSettingsKey[] = [];
   for (const key of TERMINAL_SETTINGS_KEYS) {
-    // Older daemons omit these keys. Never write unsupported fields back.
-    if ((key === "appearance" || key === "agent_idle_ttl") && terminal[key] == null) continue;
+    if (OPTIONAL_KEYS.has(key) && terminal[key] == null) continue;
     const parsed = parseTerminalSetting(key, terminal[key]);
     if (parsed === undefined) {
       invalidKeys.push(key);
@@ -61,6 +68,8 @@ function parseTerminalSetting(
     case "agent_idle_ttl":
       return typeof value === "string" ? value : undefined;
     case "shell_integration":
+    case "save_output":
+    case "relaunch":
     case "recording":
       return typeof value === "boolean" ? value : undefined;
     case "scrollback_bytes":

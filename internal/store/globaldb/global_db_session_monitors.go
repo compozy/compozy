@@ -16,6 +16,23 @@ import (
 
 var _ monitor.Store = (*SessionMonitorRepo)(nil)
 
+// Both nonzero states keep the row exempt from pruning across restarts.
+const (
+	monitorReleased int64 = iota
+	monitorAwaitingTurn
+	monitorAwaitingNotice
+)
+
+func monitorRetention(record monitor.Record) int64 {
+	if !record.AwaitingTurn {
+		return monitorReleased
+	}
+	if record.TurnEnded {
+		return monitorAwaitingNotice
+	}
+	return monitorAwaitingTurn
+}
+
 func (g *SessionMonitorRepo) SaveMonitor(ctx context.Context, record monitor.Record) error {
 	if err := g.checkReady(ctx, "save session monitor"); err != nil {
 		return err
@@ -45,9 +62,9 @@ func (g *SessionMonitorRepo) SaveMonitor(ctx context.Context, record monitor.Rec
 		Kind: string(
 			mon.Kind,
 		),
-		Description:        mon.Description,
-		ComputerID:         mon.ComputerID,
-		TerminalID:         mon.TerminalID,
+		Description: mon.Description,
+		ComputerID:  mon.ComputerID,
+		TerminalID:  mon.TerminalID, TerminalRun: int64(max(1, mon.Run)),
 		Until:              mon.Until,
 		BrowserTabID:       mon.BrowserTabID,
 		StatusMin:          int64(mon.StatusMin),
@@ -60,17 +77,22 @@ func (g *SessionMonitorRepo) SaveMonitor(ctx context.Context, record monitor.Rec
 		Reason:             mon.Reason,
 		ExitCode:           exitCode,
 		OwnerBinding:       record.OwnerBinding,
+		AwaitingTurn:       monitorRetention(record),
 		OwnerCheckFailedAt: monitorTimestamp(record.OwnerCheckFailedAt),
 		Version:            record.Version,
 		Branch:             mon.Branch,
-		RepoKey:            record.RepoKey,
-		PrCursor:           record.Cursor,
 		FireCount:          int64(mon.FireCount),
 		LastFiredAt:        monitorTimestamp(mon.LastFiredAt),
 		TargetSessionIds:   targetSessionIDs,
 		States:             states,
 		Targets:            targets,
 		TargetScopes:       string(targetScopes),
+	}
+	if record.Terminal != nil {
+		params.TerminalCommand, params.TerminalCwd = record.Terminal.Command, record.Terminal.CWD
+	}
+	if record.PullRequest != nil {
+		params.RepoKey, params.PrCursor = record.PullRequest.RepoKey, record.PullRequest.Cursor
 	}
 	return store.ExecuteWriteOperation(
 		ctx,
@@ -138,8 +160,8 @@ func (g *SessionMonitorRepo) LoadMonitors(ctx context.Context) ([]monitor.Record
 		return nil, fmt.Errorf("store: load session monitors: %w", err)
 	}
 	records := make([]monitor.Record, 0, len(rows))
-	for _, row := range rows {
-		record, err := sessionMonitorRecord(row)
+	for i := range rows {
+		record, err := sessionMonitorRecord(&rows[i])
 		if err != nil {
 			return nil, err
 		}
@@ -164,7 +186,7 @@ func (g *SessionMonitorRepo) PruneFinishedMonitors(ctx context.Context, cutoff t
 	return nil
 }
 
-func sessionMonitorRecord(row sqlcgen.SessionMonitor) (monitor.Record, error) {
+func sessionMonitorRecord(row *sqlcgen.SessionMonitor) (monitor.Record, error) {
 	created, err := time.Parse(time.RFC3339Nano, row.CreatedAt)
 	if err != nil {
 		return monitor.Record{}, fmt.Errorf("store: parse session monitor %s created_at: %w", row.ID, err)
@@ -226,12 +248,20 @@ func sessionMonitorRecord(row sqlcgen.SessionMonitor) (monitor.Record, error) {
 	if err := decodeMonitorTargets(row, &mon); err != nil {
 		return monitor.Record{}, err
 	}
-	return monitor.Record{
-		Monitor: mon, WorkspaceID: row.WorkspaceID, ProfileID: row.ProfileID,
+	record := monitor.Record{
+		AwaitingTurn: row.AwaitingTurn != monitorReleased,
+		TurnEnded:    row.AwaitingTurn == monitorAwaitingNotice,
+		Monitor:      mon, WorkspaceID: row.WorkspaceID, ProfileID: row.ProfileID,
 		Timeout:      time.Duration(row.TimeoutMs) * time.Millisecond,
 		OwnerBinding: row.OwnerBinding, OwnerCheckFailedAt: checkFailed, Version: row.Version,
-		RepoKey: row.RepoKey, Cursor: row.PrCursor,
-	}, nil
+	}
+	if row.TerminalCommand != "" || row.TerminalCwd != "" {
+		record.Terminal = &monitor.TerminalContext{Command: row.TerminalCommand, CWD: row.TerminalCwd}
+	}
+	if mon.Kind == monitor.KindPullRequest {
+		record.PullRequest = &monitor.PullRequestRecord{RepoKey: row.RepoKey, Cursor: row.PrCursor}
+	}
+	return record, nil
 }
 
 // Older readers decode only an array and would time out an active next-idle
@@ -276,8 +306,15 @@ func encodeMonitorTargets(mon monitor.Monitor) (targetSessionIDs, states, target
 	return encoded[0], encoded[1], encoded[2], nil
 }
 
-func decodeMonitorTargets(row sqlcgen.SessionMonitor, mon *monitor.Monitor) error {
-	if mon.Kind == monitor.KindTerminal && mon.ComputerID != "" {
+func decodeMonitorTargets(row *sqlcgen.SessionMonitor, mon *monitor.Monitor) error {
+	if mon.Kind == monitor.KindTerminal {
+		if row.TerminalRun < 1 || row.TerminalRun > 65535 {
+			return fmt.Errorf("store: invalid terminal run for monitor %s", row.ID)
+		}
+		mon.Run = uint16(row.TerminalRun)
+		if mon.ComputerID == "" {
+			return nil
+		}
 		if err := decodeTargetScopes([]byte(row.TargetScopes), mon); err != nil {
 			return fmt.Errorf("store: parse terminal monitor %s target_scopes: %w", row.ID, err)
 		}

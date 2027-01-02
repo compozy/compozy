@@ -11,6 +11,28 @@ Entradas em negrito são obrigatórias. A aprovação considera `approve-reads` 
 
 Os títulos e as descrições vêm do catálogo em inglês do daemon.
 
+## `compozy__daemon_restart_impact`
+
+**Restart impact**
+
+Read the effects of a daemon restart and the reasons to wait. Items outside your scope appear only in hidden.items.
+
+- Risco · `read`
+- Aprovação · automática
+- Entradas · Nenhuma
+- CLI · `compozy tool info compozy__daemon_restart_impact`
+
+## `compozy__daemon_restarts`
+
+**Restart reports**
+
+Read recent daemon restarts. Specify restart_id for one report. Use next_cursor as cursor for the next page. Only hidden.items counts items outside your scope.
+
+- Risco · `read`
+- Aprovação · automática
+- Entradas · `cursor`, `limit`, `restart_id`
+- CLI · `compozy tool info compozy__daemon_restarts`
+
 ## `compozy__logs`
 
 **Logs**

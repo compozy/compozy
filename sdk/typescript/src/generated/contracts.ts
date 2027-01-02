@@ -214,7 +214,8 @@ export type HookEvent =
   | "loop.execution.completed"
   | "loop.execution.failed"
   | "agent.instance.follow_up.changed"
-  | "agent.instance.content.held";
+  | "agent.instance.content.held"
+  | "daemon.restart_settled";
 
 export interface AgentCrashedPayload {
   event: HookEvent;
@@ -2119,6 +2120,25 @@ export interface CredentialPayload {
   result: string;
 }
 
+export type DaemonRestartObservationPatch = Record<string, never>;
+
+export interface DaemonRestartCounts {
+  continued: number;
+  relaunched: number;
+  reopened: number;
+  ended: number;
+  needs_you: number;
+  pending: number;
+}
+
+export interface DaemonRestartSettledPayload {
+  event: HookEvent;
+  timestamp: ISODateTime;
+  restart_id: string;
+  kind: string;
+  counts: DaemonRestartCounts;
+}
+
 export interface DescribeInputBinding {
   type: string;
   name: string;
@@ -3113,7 +3133,8 @@ export type HookEventFamily =
   | "worktree"
   | "terminal"
   | "browser"
-  | "remote";
+  | "remote"
+  | "daemon";
 
 export type HookRunOutcome = "applied" | "denied" | "failed" | "skipped" | "dropped" | "rejected";
 
@@ -5242,6 +5263,18 @@ export interface SessionAttentionChangedPayload {
 
 export type SessionAttentionObservationPatch = Record<string, never>;
 
+export type RestartState = string;
+
+export interface RestartStatus {
+  state: RestartState;
+  reason?: string;
+  missing_path?: string;
+  interruption_id?: string;
+  restart_id?: string;
+  turn_id?: string;
+  can_continue: boolean;
+}
+
 export interface SessionAnnotationPayload {
   namespace: string;
   key: string;
@@ -5342,6 +5375,7 @@ export interface SessionChangePending {
 }
 
 export interface SessionChangedNotification {
+  restart?: RestartStatus;
   session_id: string;
   workspace_id?: string;
   revision: number;
@@ -5961,6 +5995,7 @@ export type StopReason =
   | "session_move";
 
 export interface SessionStatus {
+  restart?: RestartStatus;
   session_id: string;
   name?: string;
   agent: string;
@@ -6211,6 +6246,7 @@ export interface ComputerMovePayload {
 }
 
 export interface SessionStatusResponse {
+  restart?: RestartStatus;
   diagnostics?: DiagnosticItem[];
   reply_watches?: ReplyWatchPayload[];
   queue?: SessionQueueSummaryPayload;
@@ -6243,6 +6279,7 @@ export interface SessionStatusResponse {
 }
 
 export interface SessionSummary {
+  restart?: RestartStatus;
   turn?: ExtensionSessionTurn;
   stopped_by?: string;
   stop_seq: number;
@@ -6296,6 +6333,7 @@ export interface SessionAnnotationPending {
 }
 
 export interface AnnotatedSessionSummary {
+  restart?: RestartStatus;
   turn?: ExtensionSessionTurn;
   stopped_by?: string;
   stop_seq: number;
@@ -8080,6 +8118,7 @@ export interface HookPayloadByEvent {
   "loop.execution.failed": LoopExecutionTerminalPayload;
   "agent.instance.follow_up.changed": AgentInstancePayload;
   "agent.instance.content.held": AgentInstancePayload;
+  "daemon.restart_settled": DaemonRestartSettledPayload;
 }
 
 export interface HookPatchByEvent {
@@ -8198,6 +8237,7 @@ export interface HookPatchByEvent {
   "loop.execution.failed": LoopObservationPatch;
   "agent.instance.follow_up.changed": AgentInstanceObservationPatch;
   "agent.instance.content.held": AgentInstanceObservationPatch;
+  "daemon.restart_settled": DaemonRestartObservationPatch;
 }
 
 export interface HostAPIMethodMap {

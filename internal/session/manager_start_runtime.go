@@ -36,7 +36,9 @@ func (m *Manager) resolveSessionRuntimeWithDefinition(
 	agentDef compozyconfig.AgentDef,
 ) (sessionStartRuntime, error) {
 	if spec.startAction == sessionStartActionResume {
-		m.applyResumeRouteAffinity(ctx, spec, agentDef)
+		if err := m.applyResumeRouteAffinity(ctx, spec, agentDef); err != nil {
+			return sessionStartRuntime{}, err
+		}
 	}
 	runtimeConfig := spec.workspace.Config
 	if spec.sessionType == SessionTypeTriage {

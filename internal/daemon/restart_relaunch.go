@@ -26,12 +26,13 @@ type RelaunchHelperConfig struct {
 }
 
 type relaunchHelper struct {
-	cfg           RelaunchHelperConfig
-	now           func() time.Time
-	processAlive  func(int) bool
-	acquireLock   func(string, int) (*Lock, error)
-	readInfo      func(string) (Info, error)
-	startDetached detachedStartFunc
+	cfg            RelaunchHelperConfig
+	now            func() time.Time
+	processAlive   func(int) bool
+	inspectProcess func(int) (procutil.ScannedProcess, error)
+	acquireLock    func(string, int) (*Lock, error)
+	readInfo       func(string) (Info, error)
+	startDetached  detachedStartFunc
 }
 
 // RunRelaunchHelper runs the detached helper that waits for daemon shutdown resources to release
@@ -72,12 +73,13 @@ func newRelaunchHelper(cfg *RelaunchHelperConfig) *relaunchHelper {
 	}
 
 	return &relaunchHelper{
-		cfg:           normalized,
-		now:           func() time.Time { return time.Now().UTC() },
-		processAlive:  procutil.Alive,
-		acquireLock:   AcquireLock,
-		readInfo:      ReadInfo,
-		startDetached: defaultDetachedStart,
+		cfg:            normalized,
+		now:            func() time.Time { return time.Now().UTC() },
+		processAlive:   procutil.Alive,
+		inspectProcess: procutil.InspectProcess,
+		acquireLock:    AcquireLock,
+		readInfo:       ReadInfo,
+		startDetached:  defaultDetachedStart,
 	}
 }
 
@@ -194,7 +196,7 @@ func (h *relaunchHelper) waitForRelease(
 			return current, nil
 		}
 
-		released, err := h.releaseConditionsMet(current)
+		released, err := h.releaseConditionsMet(waitCtx, current)
 		if err != nil {
 			return RestartOperation{}, err
 		}
@@ -210,33 +212,65 @@ func (h *relaunchHelper) waitForRelease(
 	}
 }
 
-func (h *relaunchHelper) releaseConditionsMet(operation RestartOperation) (bool, error) {
+func (h *relaunchHelper) releaseConditionsMet(ctx context.Context, operation RestartOperation) (bool, error) {
 	if h.processAlive(operation.OldPID) {
-		return false, nil
+		process, err := h.inspectProcess(operation.OldPID)
+		if err != nil && !errors.Is(err, procutil.ErrProcessIdentityGone) {
+			return false, nil
+		}
+		if err == nil && !process.Zombie &&
+			(process.StartedAt.IsZero() || procutil.MatchesObservedStartTime(process.StartedAt, operation.OldStartedAt)) {
+			return false, nil
+		}
 	}
-	if _, err := os.Stat(operation.OldSocketPath); err == nil {
-		return false, nil
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return false, fmt.Errorf("daemon: stat old socket %q: %w", operation.OldSocketPath, err)
-	}
-	if _, err := os.Stat(h.cfg.HomePaths.DaemonInfo); err == nil {
-		return false, nil
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return false, fmt.Errorf("daemon: stat daemon info %q: %w", h.cfg.HomePaths.DaemonInfo, err)
-	}
-
 	lock, err := h.acquireLock(h.cfg.HomePaths.DaemonLock, os.Getpid())
 	switch {
 	case err == nil:
+		released, cleanupErr := h.removeOldDiscovery(ctx, operation)
 		if releaseErr := lock.Release(); releaseErr != nil {
-			return false, fmt.Errorf("daemon: release lock probe %q: %w", h.cfg.HomePaths.DaemonLock, releaseErr)
+			return false, errors.Join(
+				cleanupErr,
+				fmt.Errorf("daemon: release lock probe %q: %w", h.cfg.HomePaths.DaemonLock, releaseErr),
+			)
 		}
-		return true, nil
+		return released, cleanupErr
 	case errors.Is(err, ErrAlreadyRunning):
 		return false, nil
 	default:
 		return false, fmt.Errorf("daemon: probe daemon lock %q: %w", h.cfg.HomePaths.DaemonLock, err)
 	}
+}
+
+// The singleton lock protects both checks and removal from a concurrent replacement.
+func (h *relaunchHelper) removeOldDiscovery(ctx context.Context, operation RestartOperation) (bool, error) {
+	path := h.cfg.HomePaths.DaemonInfo
+	info, err := h.readInfo(path)
+	switch {
+	case err == nil:
+		if operation.hasFreshDaemonInfo(info) || (info.Socket != "" && info.Socket != operation.OldSocketPath) {
+			return false, nil
+		}
+	case !errors.Is(err, os.ErrNotExist):
+		return false, err
+	}
+	socket, err := os.Lstat(operation.OldSocketPath)
+	if canceled := ctx.Err(); canceled != nil {
+		return false, fmt.Errorf("daemon: cancel stale discovery cleanup: %w", canceled)
+	}
+	if err == nil {
+		if socket.Mode()&os.ModeSocket == 0 {
+			return false, nil
+		}
+		if err := removeStaleSocket(operation.OldSocketPath); err != nil {
+			return false, err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return false, fmt.Errorf("daemon: inspect old socket %q: %w", operation.OldSocketPath, err)
+	}
+	if err := RemoveInfo(path); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // waitForReady observes the replacement until readiness, process exit, or observer cancellation.

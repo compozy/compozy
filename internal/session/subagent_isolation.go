@@ -219,7 +219,7 @@ func (s *subagentService) failIsolatedDelegation(
 	row *store.SessionSubagent,
 	child string,
 	cause error,
-) (Subagent, error) {
+) (bool, error) {
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 	defer cancel()
 	// The compensation observes the checkout on its own copy, so the caller's
@@ -227,6 +227,7 @@ func (s *subagentService) failIsolatedDelegation(
 	cleanupRow := *row
 	retained, cleanupErr := s.compensateIsolation(cleanup, &cleanupRow, child)
 
+	var committed bool
 	if !queuedStart(ctx, row) && cleanupRow.WorktreeState().ID == "" && cleanupRow.ChildSessionID == nil &&
 		cleanupErr == nil {
 		cleanupErr = s.store.DeleteReserved(cleanup, cleanupRow.ID)
@@ -246,7 +247,8 @@ func (s *subagentService) failIsolatedDelegation(
 				SettledAt: s.now().UTC(),
 			},
 		)
-		if err == nil && changed && !s.deletingDelivery(cleanupRow.ID) {
+		committed = err == nil && changed
+		if committed && !s.deletingDelivery(cleanupRow.ID) {
 			// The retries may have spent the whole cleanup budget; publishing on a
 			// dead context skips the parent catalog upsert.
 			publishCtx, publishCancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
@@ -285,7 +287,7 @@ func (s *subagentService) failIsolatedDelegation(
 		"error",
 		public,
 	)
-	return Subagent{}, errors.Join(public, cleanupErr)
+	return committed, errors.Join(public, cleanupErr)
 }
 
 func (s *subagentService) recoverIsolation(ctx context.Context, row *store.SessionSubagent) error {

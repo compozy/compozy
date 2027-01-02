@@ -3147,6 +3147,44 @@ describe("session actions", () => {
       });
     });
 
+    it("UT-019: Should rest an interrupted session as Idle and leave a released one alone", async () => {
+      const closed = { state: "stopped", stop_reason: "shutdown" } as const;
+      const interrupted: SessionPayload = {
+        ...childOf("sess-interrupted"),
+        ...closed,
+        attention: undefined,
+        restart: { state: "interrupted", can_continue: true, reason: "disabled" },
+      };
+      const released: SessionPayload = {
+        ...createdSession,
+        ...closed,
+        id: "sess-released",
+        badge: "idle",
+        tree_parent_session_id: parent.id,
+        restart: { state: "idle", can_continue: false },
+      };
+      vi.mocked(markSessionsSeen).mockResolvedValue({
+        dry_run: false,
+        matched: 2,
+        marked: 1,
+        acknowledged: 0,
+        unchanged: 1,
+        skipped: 0,
+        skip_counts: {},
+        failures: [],
+      });
+      const { queryClient, result } = seenClient([parent, interrupted, released]);
+
+      act(() => result.current.onMarkFamilySeen(parent));
+      await waitFor(() =>
+        expect(rowOf(queryClient, interrupted.id)).toMatchObject({
+          badge: "idle",
+          restart: { state: "interrupted" },
+        })
+      );
+      expect(rowOf(queryClient, released.id)).toEqual(released);
+    });
+
     it("Should clear a whole family and keep an open request as work", async () => {
       const failed = childOf("sess-failed");
       const asking: SessionPayload = {

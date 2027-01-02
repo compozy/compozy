@@ -116,7 +116,39 @@ func (h *BaseHandlers) registerStatusDoctorProbe(registry *doctor.Registry,
 			if err != nil {
 				return nil, err
 			}
-			return diagnosticItemsFromStatus(&status, false), nil
+			items := diagnosticItemsFromStatus(&status, false)
+			if reader, ok := h.DrainController.(interface{ RestartPaused() bool }); ok && reader.RestartPaused() {
+				items = append(items, diagnostics.NewItem(diagnostics.ItemSpec{
+					ID:            "doctor.daemon.restart_paused",
+					Code:          contract.CodeDaemonRestartPaused,
+					Category:      contract.CategoryDaemon,
+					Severity:      contract.SeverityWarn,
+					DataFreshness: contract.FreshnessLive,
+					Title:         "Automatic continuation paused",
+					Message: "CompozyOS stopped repeatedly. " +
+						"Open the restart report and select Continue for each interrupted turn.",
+				}, diagnostics.WithSuggestedCommand("compozy daemon restarts")))
+			}
+			if reader, ok := h.DrainController.(interface {
+				OpenRestartSummary(context.Context) (string, string, error)
+			}); ok {
+				id, state, readErr := reader.OpenRestartSummary(ctx)
+				if readErr != nil {
+					return nil, readErr
+				}
+				for i := range items {
+					if items[i].ID == daemonDiagnosticID && id != "" {
+						if items[i].Evidence == nil {
+							items[i].Evidence = make(map[string]any)
+						}
+						items[i].Evidence["scheduled_restart"] = struct {
+							ID    string `json:"id"`
+							State string `json:"state"`
+						}{ID: id, State: state}
+					}
+				}
+			}
+			return items, nil
 		},
 	})
 }

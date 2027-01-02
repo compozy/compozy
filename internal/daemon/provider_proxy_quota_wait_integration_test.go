@@ -1548,8 +1548,16 @@ func TestProviderProxyQuotaWaitRealDaemonRestart(t *testing.T) {
 				t.Fatalf("operator stop during shutdown left wait rows = %+v, want 0", rows)
 			}
 
-			// Non-restart daemon shutdown: restartRequested stays false.
-			if err := d1.Shutdown(ctx); err != nil {
+			// Explicit daemon stop preserves quota waits.
+			release, err := HoldStopIntent(ctx, d1.homePaths.DaemonInfo, d1.info)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = d1.Shutdown(ctx)
+			if releaseErr := release(); releaseErr != nil {
+				t.Fatal(releaseErr)
+			}
+			if err != nil {
 				t.Fatalf("d1.Shutdown(non-restart) error = %v", err)
 			}
 

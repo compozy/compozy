@@ -5581,8 +5581,7 @@ type failingQuotaWaitInputStore struct {
 	hasSourceTurnErr       error
 	hasSourceTurnHook      func(ctx context.Context, sessionID, sourceTurnID string) error
 	pendingWaitsErr        error
-	allPendingWaitsErr     error
-	allPendingWaitsHook    func() error
+	recoveryCandidatesHook func() error
 	pendingWaitsHook       func(sessionID string) error
 	listPendingHook        func(sessionID string) error
 	releaseHook            func(sessionID, entryID string) error
@@ -5729,18 +5728,15 @@ func (s *failingQuotaWaitInputStore) ListPendingSessionInputs(
 	return s.GlobalDB.ListPendingSessionInputs(ctx, sessionID)
 }
 
-func (s *failingQuotaWaitInputStore) ListPendingQuotaWaitInputs(
+func (s *failingQuotaWaitInputStore) ListSessionInputRecoveryCandidates(
 	ctx context.Context,
 ) ([]store.SessionInputQueueEntry, error) {
-	if s.allPendingWaitsHook != nil {
-		if err := s.allPendingWaitsHook(); err != nil {
+	if s.recoveryCandidatesHook != nil {
+		if err := s.recoveryCandidatesHook(); err != nil {
 			return nil, err
 		}
 	}
-	if s.allPendingWaitsErr != nil {
-		return nil, s.allPendingWaitsErr
-	}
-	return s.GlobalDB.ListPendingQuotaWaitInputs(ctx)
+	return s.GlobalDB.ListSessionInputRecoveryCandidates(ctx)
 }
 
 func (s *failingQuotaWaitInputStore) ReleaseSessionInput(
@@ -8259,7 +8255,7 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 	)
 
 	t.Run(
-		"Should restore provably unsent dispatching quota waits to queued and fail non-quota dispatches",
+		"Should restore unsent quota waits and fail an input without a turn ID",
 		func(t *testing.T) {
 			t.Parallel()
 			ctx := testutil.Context(t)
@@ -8660,11 +8656,11 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 			if err == nil || failed != 3 {
 				t.Fatalf("RecoverStaleInputDispatches() = (%d, %v), want (3, non-nil error)", failed, err)
 			}
-			if got := metaAttempts.Load(); got != staleQuotaWaitRetryAttempts {
-				t.Fatalf("meta read attempts = %d, want %d", got, staleQuotaWaitRetryAttempts)
+			if got := metaAttempts.Load(); got != staleDispatchRetryAttempts {
+				t.Fatalf("meta read attempts = %d, want %d", got, staleDispatchRetryAttempts)
 			}
-			if got := eventsAttempts.Load(); got != staleQuotaWaitRetryAttempts {
-				t.Fatalf("events read attempts = %d, want %d", got, staleQuotaWaitRetryAttempts)
+			if got := eventsAttempts.Load(); got != staleDispatchRetryAttempts {
+				t.Fatalf("events read attempts = %d, want %d", got, staleDispatchRetryAttempts)
 			}
 			for _, id := range []string{sContBoundary.ID, sReplayEvent.ID, sReplayLegacy.ID} {
 				if rows, qErr := db.ListPendingQuotaWaitInputsForSession(ctx, id); qErr != nil || len(rows) != 0 {
@@ -8705,7 +8701,7 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 				t.Fatalf("unreadable events Not sent marker count = %d, want 0", got)
 			}
 
-			// 5. Persistent AllPendingQuotaWaits read error retries and returns error BEFORE FailStaleDispatches,
+			// 5. Persistent RecoveryCandidates read error retries and returns error BEFORE FailStaleDispatches,
 			// so neither the quota wait row nor any plain stale row is failed.
 			hQueue, dbQueue := newQuotaTestHarness(t, clock, pools, router)
 			cleanupTestManager(t, hQueue.manager)
@@ -8765,7 +8761,7 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 				WithSessionCatalog(dbQueue),
 				WithSessionInputQueueStore(&failingQuotaWaitInputStore{
 					GlobalDB: dbQueue,
-					allPendingWaitsHook: func() error {
+					recoveryCandidatesHook: func() error {
 						listErrAttempts.Add(1)
 						return errors.New("queue read error")
 					},
@@ -8780,8 +8776,8 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 				t.Fatalf("RecoverStaleInputDispatches(queue read err) = (%d, %v), want (0, non-nil error)",
 					failedQueueErr, err)
 			}
-			if got := listErrAttempts.Load(); got != staleQuotaWaitRetryAttempts {
-				t.Fatalf("AllPendingQuotaWaits attempts = %d, want %d", got, staleQuotaWaitRetryAttempts)
+			if got := listErrAttempts.Load(); got != staleDispatchRetryAttempts {
+				t.Fatalf("RecoveryCandidates attempts = %d, want %d", got, staleDispatchRetryAttempts)
 			}
 			if rows, qErr := dbQueue.ListPendingQuotaWaitInputsForSession(ctx, sQueueErr.ID); qErr != nil ||
 				len(rows) != 1 || rows[0].Status != store.SessionInputQueueStatusDispatching {
@@ -8866,7 +8862,7 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 				WithSessionCatalog(dbRetry),
 				WithSessionInputQueueStore(&failingQuotaWaitInputStore{
 					GlobalDB: dbRetry,
-					allPendingWaitsHook: func() error {
+					recoveryCandidatesHook: func() error {
 						if transientListAttempts.Add(1) == 1 {
 							return errors.New("transient list error")
 						}
@@ -9011,8 +9007,8 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 				t.Fatalf("RecoverStaleInputDispatches(persistent release err) = (%d, %v), want (2, non-nil error)",
 					failedSkip, err)
 			}
-			if got := persistentReleaseAttempts.Load(); got != staleQuotaWaitRetryAttempts {
-				t.Fatalf("persistent release attempts = %d, want %d", got, staleQuotaWaitRetryAttempts)
+			if got := persistentReleaseAttempts.Load(); got != staleDispatchRetryAttempts {
+				t.Fatalf("persistent release attempts = %d, want %d", got, staleDispatchRetryAttempts)
 			}
 			if rows, qErr := dbSkip.ListPendingQuotaWaitInputsForSession(ctx, sReleaseFail.ID); qErr != nil ||
 				len(rows) != 1 || rows[0].Status != store.SessionInputQueueStatusDispatching {

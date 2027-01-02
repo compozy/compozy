@@ -16,6 +16,8 @@ func (d *Daemon) nativeToolsDeps(
 ) daemonNativeToolsDeps {
 	agentCatalog := nativeAgentCatalogDependency(state)
 	deps := daemonNativeToolsDeps{
+		RestartReports: d,
+		RestartImpact:  d.RestartImpact,
 		HeldApprovals: func() toolspkg.HeldApprovalCoordinator {
 			c, ok := state.approvalCoordinator.(toolspkg.HeldApprovalCoordinator)
 			if !ok {
@@ -58,24 +60,22 @@ func (d *Daemon) nativeToolsDeps(
 
 		Roles: roleResolverForState(state),
 
-		Remote:          state.deps.Remote,
-		Account:         state.deps.Account,
-		Computers:       func() core.ComputersService { return state.deps.Computers },
-		MoveCoordinator: state.moveCoordinator,
-		HomePaths:       d.homePaths,
-		Observer:        state.observer,
-		HookBindings:    state.hookBindings,
-		AgentCatalog:    agentCatalog,
-		Vault:           state.providerVault,
-		AgentResolver:   agentCatalog,
-		HeartbeatStatus: state.deps.HeartbeatStatus,
-		HeartbeatWake:   state.deps.HeartbeatWake,
-		SessionHealth:   state.deps.SessionHealth,
-		WakeEvents:      state.deps.WakeEvents,
-		Automation:      state.deps.Automation,
-		AutomationRuntime: func() core.AutomationManager {
-			return state.deps.Automation
-		},
+		Remote:               state.deps.Remote,
+		Account:              state.deps.Account,
+		Computers:            func() core.ComputersService { return state.deps.Computers },
+		MoveCoordinator:      state.moveCoordinator,
+		HomePaths:            d.homePaths,
+		Observer:             state.observer,
+		HookBindings:         state.hookBindings,
+		AgentCatalog:         agentCatalog,
+		Vault:                state.providerVault,
+		AgentResolver:        agentCatalog,
+		HeartbeatStatus:      state.deps.HeartbeatStatus,
+		HeartbeatWake:        state.deps.HeartbeatWake,
+		SessionHealth:        state.deps.SessionHealth,
+		WakeEvents:           state.deps.WakeEvents,
+		Automation:           state.deps.Automation,
+		AutomationRuntime:    func() core.AutomationManager { return state.deps.Automation },
 		Credentials:          state.deps.Credentials,
 		CredentialSources:    state.deps.CredentialSources,
 		TerminalExecApprover: state.terminalPermissions,

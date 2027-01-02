@@ -36,6 +36,41 @@ overlaps:
 5. Open another app from the dock. Right-click its desktop tab and select **Reopen closed tab**.
 6. Check that the original window ID and the new terminal ID return.
 
+## Continue after a restart
+
+1. Run a command that prints recognizable lines. Restart CompozyOS and reload the browser.
+2. Expect the same window with the saved lines as text, no cursor, "Ended by a restart", the time and **Run again**.
+   Confirm that the browser sends no attach ticket for this terminal.
+3. Select **Run again**. Expect "Starting again…", then the new output in the same window. The earlier output stays
+   above the divider "Started again at …" until the new run ends. `compozy terminal list` shows the same ID with run 2.
+4. Open the ended window in two clients and select **Run again** in both at the same time. Expect one new process, and
+   both clients on the new run.
+5. Fill the project to its terminal limit. Select **Run again**. Expect the limit dialog. Close one terminal there and retry.
+6. Repeat step 1 with a long output, with saved output turned off, after a crash, with a command that contains a
+   secret, and with an idle shell. Expect the clipped note, the two explanations without output, no **Run again** for
+   the secret, and **New shell here** for the shell. With saved output turned off, select **Open Terminal settings**.
+   Expect **Settings → Terminal** with **Save output when a restart ends a terminal** turned off. Turn it on, save and
+   repeat step 1. Expect the saved lines.
+7. Close the window with **Close**, with the tab ×, and with the keyboard. Expect no confirmation. Expect the record to
+   be absent from `compozy terminal list` and from the session list.
+8. Run the steps against a daemon of an earlier release on a linked computer. Expect the earlier behavior and no error.
+9. Repeat steps 1 to 3 in light and dark, at 390 px, with reduced motion, and in Brazilian Portuguese.
+
+## A marked command starts again
+
+1. Ask an agent to start a dev server with `restartable` and `ready.port`. Expect **Starts again after a restart** in
+   the head of its terminal. At 390 px the head omits it.
+2. Restart CompozyOS. Expect the same window and ID, the earlier output, the divider "Started again after the restart,
+   …" and the server on the same port. Expect no agent turn.
+3. Repeat with each cause and compare the bar: another process on the port, a server that listens late, a server that
+   fails three times, a process from before the restart that may still run, and permissions that now need approval.
+   Expect the port and the process name, "Running, not confirmed ready" without actions, the exit code with "CompozyOS
+   tried 3 times.", and "Needs your approval". **Run again** is available in each ended case.
+4. Turn off **Settings → Terminal → Start commands again after a restart**. Save, reload and restart. Expect "Ended by a
+   restart" with **Run again** and no new process. Turn it on again.
+5. Run `compozy daemon stop`, then start CompozyOS. Expect "Ended by a restart" and no new process.
+6. Repeat steps 1 to 3 in light and dark, at 390 px, and in Brazilian Portuguese. No raw reason code may appear.
+
 ## Close only the observed idle prompt (PR #2394)
 
 1. Keep a second viewer attached. Leave Bash, Zsh, or Fish idle after navigation, a focus change, or Ctrl+L.

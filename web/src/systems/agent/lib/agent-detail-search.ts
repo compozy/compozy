@@ -1,5 +1,5 @@
 import { AGENT_PROFILE_PANELS, type AgentProfilePanel } from "./agent-profile";
-import { isAgentSessionFailure } from "./session-status";
+import { isAgentSessionDone, isAgentSessionFailure } from "./session-status";
 
 import type { SessionPayload } from "@/systems/session";
 
@@ -49,9 +49,7 @@ export function filterAgentSessionsByStatus(
     case "failed":
       return sessions.filter(session => isAgentSessionFailure(session));
     case "done":
-      return sessions.filter(
-        session => session.state === "stopped" && !isAgentSessionFailure(session)
-      );
+      return sessions.filter(isAgentSessionDone);
     case "all":
     default:
       return [...sessions];

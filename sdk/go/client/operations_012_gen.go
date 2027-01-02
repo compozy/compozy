@@ -10,6 +10,34 @@ import (
 	"strings"
 )
 
+// DeleteProfileParams carries the path, query, and header parameters.
+type DeleteProfileParams struct {
+	Name         string `url:"name"`
+	PlanRevision string `url:"plan_revision"`
+}
+
+// DeleteProfile Delete a profile
+func (c *Client) DeleteProfile(ctx context.Context, params DeleteProfileParams) (*DeleteProfileResponse, error) {
+	path := "/api/profiles/{name}"
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	query := url.Values{}
+	query.Set("plan_revision", params.PlanRevision)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out DeleteProfileResponse
+	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DeleteResourceParams carries the path, query, and header parameters.
+type DeleteResourceParams struct {
+	Kind string `url:"kind"`
+	ID   string `url:"id"`
+}
+
 // DeleteResource Delete one desired-state resource on the local operator control plane
 func (c *Client) DeleteResource(ctx context.Context, params DeleteResourceParams, body DeleteResourceRequest) error {
 	path := "/api/resources/{kind}/{id}"
@@ -411,32 +439,4 @@ type DeliverWorkspaceWebhookParams struct {
 	XCompozyWebhookTimestamp  string  `url:"X-Compozy-Webhook-Timestamp"`
 	XCompozyWebhookSignature  string  `url:"X-Compozy-Webhook-Signature"`
 	Profile                   *string `url:"profile"`
-}
-
-// DeliverWorkspaceWebhook Deliver one workspace-scoped automation webhook
-func (c *Client) DeliverWorkspaceWebhook(ctx context.Context, params DeliverWorkspaceWebhookParams, body map[string]any) (*WebhookDeliveryResponse, error) {
-	path := "/api/webhooks/workspaces/{workspace_id}/{endpoint}"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{endpoint}", url.PathEscape(params.Endpoint))
-	headers := http.Header{}
-	headers.Set("X-Compozy-Webhook-Delivery-ID", params.XCompozyWebhookDeliveryID)
-	headers.Set("X-Compozy-Webhook-Timestamp", params.XCompozyWebhookTimestamp)
-	headers.Set("X-Compozy-Webhook-Signature", params.XCompozyWebhookSignature)
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out WebhookDeliveryResponse
-	if err := c.doContent(ctx, "POST", path, headers, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// DenyCredentialRequestParams carries the path, query, and header parameters.
-type DenyCredentialRequestParams struct {
-	ID string `url:"id"`
 }

@@ -117,3 +117,43 @@ func (h *BaseHandlers) terminalOwnerProfileIDs(ctx context.Context) ([]string, e
 	slices.Sort(ids)
 	return ids, nil
 }
+
+func (h *BaseHandlers) terminalHandle(
+	c *gin.Context,
+	mutation bool,
+	action string,
+) (terminalpkg.Handle, terminalpkg.Actor, bool) {
+	service, profileID, ok := h.terminalService(c, mutation)
+	if !ok {
+		return nil, terminalpkg.Actor{}, false
+	}
+	workspaceID := strings.TrimSpace(c.Param("workspace_id"))
+	actor, ok := h.terminalActor(c, workspaceID, profileID, action)
+	if !ok {
+		return nil, terminalpkg.Actor{}, false
+	}
+	handle, err := service.Handle(
+		c.Request.Context(),
+		workspaceID,
+		profileID,
+		terminalpkg.ID(strings.TrimSpace(c.Param("id"))),
+	)
+	if err != nil {
+		h.respondTerminalError(c, err)
+		return nil, terminalpkg.Actor{}, false
+	}
+	if info := handle.Info(); info.Ended != nil && (!info.CanReadRecord(actor) || c.Query("include_run") != "true") {
+		h.respondTerminalError(c, endedTerminalHidden())
+		return nil, terminalpkg.Actor{}, false
+	}
+	return handle, actor, true
+}
+
+func validTerminalSignal(signal terminalpkg.Signal) bool {
+	switch signal {
+	case terminalpkg.SignalINT, terminalpkg.SignalTERM, terminalpkg.SignalKILL, terminalpkg.SignalHUP:
+		return true
+	default:
+		return false
+	}
+}

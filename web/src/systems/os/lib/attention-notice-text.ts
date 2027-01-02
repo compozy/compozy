@@ -1,9 +1,11 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import { session_status_back_from_later } from "@compozy/i18n/messages/session_status";
+import * as transcript from "@compozy/i18n/messages/transcript";
 
 import type { AttentionNotification } from "@/systems/notifications";
 import { sessionBadgeSignal, type OperatorNotificationEventPayload } from "@/systems/session";
+import { isRestartNotice, restartNoticeCountsText } from "@/systems/settings";
 import { browserLoginNoticeText } from "./browser-login-notice";
 
 export function sessionNoticeReason(item: AttentionNotification, locale: Locale) {
@@ -36,14 +38,40 @@ export function liveOperatorNoticeText(notice: OperatorNotificationEventPayload,
   return text ? { title: text.title, body: text.reason } : notice;
 }
 
+function restartNoticeText(
+  { action, detail }: Pick<AttentionNotification, "action" | "detail">,
+  locale: Locale
+) {
+  const counts = restartNoticeCountsText(detail, locale);
+  if (action === "restart_report") {
+    return { title: m.shell_commands_restart_report({}, { locale }), reason: counts ?? detail };
+  }
+  return {
+    title: m.shell_commands_restart_paused({}, { locale }),
+    reason: [counts, m.shell_commands_restart_paused_reason({}, { locale })]
+      .filter(Boolean)
+      .join(" "),
+  };
+}
+
 export function operatorNoticeText(
   item: Pick<AttentionNotification, "detail_source" | "detail" | "action" | "resource">,
   locale: Locale
 ) {
+  if (item.detail_source && isRestartNotice(item)) return restartNoticeText(item, locale);
   switch (item.detail_source) {
     case "later_return":
       return { title: session_status_back_from_later({}, { locale }), reason: item.detail };
     case "warning":
+      if (item.action === "review_restart") {
+        return {
+          title: transcript.transcript_interrupted_by_compozy_os_restart({}, { locale }),
+          reason: transcript.transcript_automatic_continuation_paused_review_this_session(
+            {},
+            { locale }
+          ),
+        };
+      }
       if (item.action === "review_monthly_budget") {
         return {
           title: m.shell_commands_monthly_budget_title({}, { locale }),

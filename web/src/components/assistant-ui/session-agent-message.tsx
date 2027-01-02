@@ -221,6 +221,9 @@ const MONITOR_WAKE_OUTCOME = (locale: Locale): Record<SessionMonitorWakeReason, 
   get timer_elapsed() {
     return m.web_chat_timer_elapsed({}, { locale });
   },
+  get daemon_restarted() {
+    return m.web_chat_daemon_restarted({}, { locale });
+  },
   get terminal_unavailable() {
     return m.web_chat_terminal_unavailable({}, { locale });
   },

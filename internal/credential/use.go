@@ -138,11 +138,11 @@ func (u Use) Digest() (string, error) {
 	}
 	return remoteproto.CredentialDigest(data), nil
 }
-func (e *Engine) source(ctx context.Context, caller Caller) (string, error) {
+func (e *Engine) source(ctx context.Context, caller Caller, d Destination) (string, error) {
 	var revision string
 	err := e.read(ctx, func(tx Reader, _ time.Time) error {
 		s, err := tx.Session(caller.SessionID)
-		if err != nil || !s.Active || s.Ended || s.Caller != caller {
+		if err != nil || !d.permits(s, caller) {
 			return ErrSessionRequired
 		}
 		revision, err = tx.SourceID(s.ProfileID)
@@ -178,7 +178,7 @@ func (e *Engine) ResolveUse(
 		}
 		u.Kind, u.Terminal, u.Input = UsePrompt, d.TerminalID, prompt.InputRequestID
 	}
-	revision, err := e.source(ctx, caller)
+	revision, err := e.source(ctx, caller, d)
 	if err != nil {
 		return Use{}, nil, prompt, err
 	}

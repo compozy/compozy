@@ -131,14 +131,65 @@ compozy update -o json
 compozy update --cancel -o json
 ```
 
-Click **Update** in the menubar or Settings to download, install, and restart. If the app owns the
+Click **Update** in the menubar or Settings. CompozyOS shows what the update does to your work before
+it starts. **Choose when CompozyOS restarts** below explains the choices. If the app owns the
 runtime, one app package carries both updates; the new app starts its bundled runtime. The app
 stays open while its native installer prepares the verified package. A closed app is staged for
 the next launch. Standalone runtime updates keep their existing update path.
 
 If the daemon still runs the previous executable, the desktop shows **Restart needed**.
-Select **Restart CompozyOS** to use the installed version. The notice warns if there are active
-sessions, and the tab reconnects when the daemon returns.
+Select **Restart CompozyOS** to use the installed version. The tab reconnects when the daemon returns.
+
+### Choose when CompozyOS restarts
+
+A restart or a runtime update first opens a dialog. The dialog groups the work that runs now:
+
+| Group               | What happens                                                                                                                   |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| **Ends**            | CompozyOS saves the output when it can. You can run most commands again with one click. Open permission requests are canceled. |
+| **Continues**       | The restart cuts the turn. The agent picks it up again when CompozyOS is back.                                                 |
+| **Comes back**      | The agent marked this command as safe to start again, so CompozyOS starts it.                                                  |
+| **Waits as before** | Questions stay open for your answer, and monitors keep watching.                                                               |
+
+The list changes while the dialog is open. A new item has the **New** label.
+
+- **Restart now** or **Update now** starts at once.
+- **Restart when idle** or **Update when idle** waits for active work to finish. New turns and terminal input can extend the wait.
+
+During the wait, the menubar shows **Restarts when idle** or **Updates when idle**. Select it to see
+what CompozyOS waits for, to open a session, to start at once or to cancel.
+By default, a notice asks each hour if you want to continue. Without an answer, CompozyOS keeps waiting. It
+never forces the restart. [Change the interval](/docs/configuration/config-toml) with
+`daemon.restart.ask_after`.
+
+If no agent or command runs, the dialog shows one button, **Restart now** or **Update now**.
+An update of the desktop app alone does not restart the daemon, so it starts without the dialog.
+An older CompozyOS version cannot wait. For it, the dialog shows only the immediate button.
+
+To do the same from a terminal, read
+[Schedule a restart or an update](/docs/operations/daemon#schedule-a-restart-or-an-update).
+
+### See what a restart did
+
+Open **Settings → General** and find **Last restart**, below **Updates**. It shows the cause and the
+time of the restart, and what happened to each item.
+
+- Work that needs you comes first, also from an earlier restart. Each line gives the reason.
+- **Continue** starts an interrupted turn again. **Continue all** starts all the turns in the list
+  that can continue. If one does not start, it stays in the list with its reason.
+- **Run again** starts a command again. A command that is set to start again after a restart is in this
+  list when it did not start, for example because another process uses its port.
+- **Open session** opens the session when the list cannot solve the problem.
+- The line below the list counts the rest. Select it to see which work continued, came back, waits as
+  before or ended.
+- **Earlier restarts** keeps the restarts before the last one.
+
+If a restart leaves work that needs you, CompozyOS sends one notice with the counts. Select the notice
+in the bell, or its alert, to open this list. If all the work continued, there is no notice. A command
+that did not start again sends no notice on its own.
+
+To read the same list from a terminal, use
+[`compozy daemon restarts`](/docs/cli/daemon/restarts).
 
 On Windows, the app verifies the installer signature before installation. The app relaunches
 automatically after installation.

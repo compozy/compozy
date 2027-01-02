@@ -182,6 +182,9 @@ func (m *Manager) resolveOrphanedPermission(
 	if err := permissionResolutionError(interaction, m.now()); err != nil {
 		return ApprovalResult{}, err
 	}
+	if interaction.Status == store.PendingInteractionStatusOrphaned {
+		return ApprovalResult{}, ErrPendingPermissionCanceled
+	}
 	result, err := m.resolveOrphanedInteraction(
 		ctx,
 		interaction,
@@ -201,6 +204,13 @@ func (m *Manager) resolveOrphanedPermission(
 		Decision:         strings.TrimSpace(decision),
 		ResolvedDecision: result.Resolution,
 	}, nil
+}
+
+// An empty workspace identifies User scope and must match exactly.
+func matchesClarificationScope(scope toolspkg.Scope, meta *store.SessionMeta) bool {
+	return scope.Operator && (scope.ProfileID == "" || scope.ProfileID == meta.ProfileID) &&
+		strings.TrimSpace(scope.WorkspaceID) == strings.TrimSpace(meta.WorkspaceID) &&
+		(strings.TrimSpace(scope.AgentName) == "" || strings.TrimSpace(scope.AgentName) == meta.AgentName)
 }
 
 // ResolveOrphanedClarification atomically records and queues an answer after daemon restart.
@@ -230,18 +240,10 @@ func (m *Manager) ResolveOrphanedClarification(
 	if err != nil {
 		return toolspkg.ClarifyAnswerResult{}, err
 	}
-	if !scope.Operator ||
-		// An empty WorkspaceID is the User scope, so it matches exactly, never as a wildcard.
-		strings.TrimSpace(scope.WorkspaceID) != strings.TrimSpace(meta.WorkspaceID) ||
-		(strings.TrimSpace(scope.AgentName) != "" && strings.TrimSpace(scope.AgentName) != meta.AgentName) {
+	if !matchesClarificationScope(scope, &meta) {
 		return toolspkg.ClarifyAnswerResult{}, fmt.Errorf("%w: %s", toolspkg.ErrClarifyNotFound, target)
 	}
-	interaction, err := m.interactionForResolution(
-		ctx,
-		sessionID,
-		store.PendingInteractionKindClarify,
-		target,
-	)
+	interaction, err := m.interactionForResolution(ctx, sessionID, store.PendingInteractionKindClarify, target)
 	if err != nil {
 		return toolspkg.ClarifyAnswerResult{}, fmt.Errorf("%w: %s", toolspkg.ErrClarifyNotFound, target)
 	}
@@ -250,18 +252,13 @@ func (m *Manager) ResolveOrphanedClarification(
 	if err != nil {
 		return toolspkg.ClarifyAnswerResult{}, err
 	}
+	if result, handled, err := m.answerRestartQuestion(ctx, interaction, question, answer); handled {
+		return result, err
+	}
 	if request.Cancel {
 		return m.cancelOrphanedClarification(ctx, interaction)
 	}
-	resolution, err := m.resolveOrphanedInteraction(
-		ctx,
-		interaction,
-		answer.Resolution(question),
-		resolvedByFromContext(ctx, "operator:control"),
-		clarifyAnswerIndices(&answer),
-		clarifyAnswerText(&answer),
-		storedClarifyAnswer(answer),
-	)
+	resolution, err := m.resolveIndependentQuestion(ctx, &meta, interaction, question, answer)
 	if errors.Is(err, errPendingInteractionNotOrphaned) {
 		return toolspkg.ClarifyAnswerResult{}, fmt.Errorf("%w: %s", toolspkg.ErrClarifyNotFound, target)
 	}

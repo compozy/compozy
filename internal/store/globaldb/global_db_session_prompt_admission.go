@@ -233,17 +233,8 @@ func claimSessionPromptAdmission(
 	if err := resetHumanPromptInstanceState(ctx, queries, &req); err != nil {
 		return store.SessionPromptAdmission{}, false, err
 	}
-	if req.HumanIngress && req.Operation == store.SessionPromptOperationPrompt && !store.PromptControlOnly(ctx) &&
-		(req.DirectDispatch || req.Mode != store.SessionInputQueueModeSteer) {
-		if err := queries.ReservePromptReports(
-			ctx,
-			sqlcgen.ReservePromptReportsParams{
-				AdmissionID: req.ID,
-				SessionID:   sql.NullString{String: req.SessionID, Valid: true},
-			},
-		); err != nil {
-			return store.SessionPromptAdmission{}, false, fmt.Errorf("store: reserve prompt reports: %w", err)
-		}
+	if err := reserveHumanPromptWork(ctx, exec, &req); err != nil {
+		return store.SessionPromptAdmission{}, false, err
 	}
 	created, err := queries.GetSessionPromptAdmissionByIdempotencyKey(
 		ctx,
@@ -445,4 +436,28 @@ func resetHumanPromptInstanceState(
 		return err
 	}
 	return q.ResetMainInstanceQuietStreak(ctx, sql.NullString{String: req.SessionID, Valid: true})
+}
+
+func reserveHumanPromptWork(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	req *store.SessionPromptAdmissionRequest,
+) error {
+	queries := sqlcgen.New(exec)
+	if req.HumanIngress && req.Operation == store.SessionPromptOperationPrompt && !store.PromptControlOnly(ctx) &&
+		(req.DirectDispatch || req.Mode != store.SessionInputQueueModeSteer) {
+		if err := supersedeInterruption(ctx, exec, req.SessionID, req.Now); err != nil {
+			return err
+		}
+		if err := queries.ReservePromptReports(
+			ctx,
+			sqlcgen.ReservePromptReportsParams{
+				AdmissionID: req.ID,
+				SessionID:   sql.NullString{String: req.SessionID, Valid: true},
+			},
+		); err != nil {
+			return fmt.Errorf("store: reserve prompt reports: %w", err)
+		}
+	}
+	return nil
 }

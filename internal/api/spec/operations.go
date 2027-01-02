@@ -12,6 +12,8 @@ func Operations() []OperationSpec {
 	ops = append(ops, appTokenOperations()...)
 	ops = append(ops, openAPIDocumentOperation())
 	ops = append(ops, runtimeStatusOperations()...)
+	ops = append(ops, scheduledRestartOperations()...)
+	ops = append(ops, restartReportOperations()...)
 	ops = append(ops, sessionAdmissionOperations()...)
 	ops = append(ops, sessionComputerMoveOperations()...)
 	ops = append(ops, agentDefinitionMutationOperations()...)

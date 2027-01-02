@@ -73,7 +73,7 @@ Repeat the applying-installer deadline check and the update-lock prior-owner che
 When another executor has legitimately taken over, the original CLI must observe the same
 operation ID in the journal/history and print that executor's terminal result. A successful
 recovery reports no manual restart needed; a failed recovery without a completed daemon restart
-prints `compozy daemon stop && compozy daemon start` with the persisted failure reason. A recovery
+prints `compozy daemon restart` with the persisted failure reason. A recovery
 still pending at its deadline must remain explicitly unresolved rather than claiming success.
 
 The owning procutil/update/daemon/CLI suites exercise injected identity readers and isolated

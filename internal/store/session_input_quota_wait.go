@@ -9,6 +9,9 @@ import (
 )
 
 const (
+	// SessionQuotaRefusalLimit ends automatic recovery for a durable quota wait.
+	SessionQuotaRefusalLimit = 5
+
 	// SessionInputQuotaWaitModeReplay re-sends the refused turn's complete original input.
 	SessionInputQuotaWaitModeReplay = "replay"
 	// SessionInputQuotaWaitModeContinue dispatches a synthetic resume prompt after partial output.

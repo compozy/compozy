@@ -8,13 +8,27 @@ description: "Reiniciar o daemon local do CompozyOS"
 Reiniciar o daemon local do CompozyOS
 
 ```
-compozy daemon restart [flags]
+compozy daemon restart [schedule-id] [flags]
+```
+
+### Exemplos
+
+```
+# Exemplo de saída
+compozy daemon restart --dry-run
+compozy daemon restart --status ID
 ```
 
 ### Opções
 
 ```
-  -h, --help   ajuda para restart
+      --cancel         Cancelar a reinicialização ou atualização agendada
+      --dry-run        Mostrar o impacto de uma reinicialização
+  -h, --help           ajuda para restart
+      --keep-waiting   Continuar a aguardar a inatividade
+      --status         Mostrar o agendamento aberto ou o agendamento com o ID informado
+      --wait           Aguardar o fim da operação agendada
+      --when-idle      Agendar a operação para quando o daemon estiver ocioso
 ```
 
 ### Opções herdadas dos comandos superiores
@@ -39,5 +53,5 @@ A flag global `-o, --output` aceita estes valores. O formato só é compatível 
 Exemplo:
 
 ```bash
-compozy daemon restart -o json
+compozy daemon restart --dry-run -o json
 ```

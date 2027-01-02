@@ -136,7 +136,11 @@ func (s *OperationStore) BlocksManualDaemonRestart(operation *Operation) (bool, 
 }
 
 // WithDaemonRestart excludes journal acquisition through the daemon shutdown signal.
-func (s *OperationStore) WithDaemonRestart(ctx context.Context, running DaemonIdentity, restart func() error) error {
+func (s *OperationStore) WithDaemonRestart(
+	ctx context.Context,
+	running DaemonIdentity,
+	restart func(string) error,
+) error {
 	return s.withLock(ctx, func() error {
 		operation, err := s.readUnlocked()
 		if err != nil {
@@ -151,7 +155,7 @@ func (s *OperationStore) WithDaemonRestart(ctx context.Context, running DaemonId
 			if blocked {
 				return &BlockedError{Operation: *operation}
 			}
-			return restart()
+			return restart("")
 		}
 		if operation == nil || operation.ActiveTarget != TargetRuntime || operation.Runtime == nil ||
 			operation.Runtime.Phase != PhaseRestarting || operation.Holder == nil ||
@@ -169,7 +173,7 @@ func (s *OperationStore) WithDaemonRestart(ctx context.Context, running DaemonId
 		if !live {
 			return ErrExecutorFenced
 		}
-		return restart()
+		return restart(operation.CorrelationID)
 	})
 }
 
@@ -188,12 +192,18 @@ func (s *OperationStore) Acquire(ctx context.Context, request OperationRequest) 
 		if err != nil {
 			return err
 		}
+		if request.CorrelationID != "" {
+			acquired, err = s.correlatedUnlocked(existing, request.CorrelationID)
+			if err != nil || acquired != nil {
+				return err
+			}
+		}
 		if existing != nil {
 			canResume, err := canResumeOperation(existing, request.Targets, s.now(), s.holderLive)
 			if err != nil {
 				return err
 			}
-			if canResume {
+			if canResume && request.CorrelationID == "" {
 				return s.resumeUnlocked(ctx, existing, request, &acquired)
 			}
 			blocked := *existing
@@ -212,6 +222,7 @@ func (s *OperationStore) Acquire(ctx context.Context, request OperationRequest) 
 			SchemaVersion: OperationSchemaVersion,
 			ID:            operationID,
 			RequestedBy:   request.RequestedBy,
+			CorrelationID: request.CorrelationID,
 			Revision:      1,
 			Targets:       append([]Target(nil), request.Targets...),
 			ActiveTarget:  request.Targets[0],

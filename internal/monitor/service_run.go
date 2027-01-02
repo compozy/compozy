@@ -12,7 +12,7 @@ import (
 // cancellation (cancel, session stop, shutdown) or a recorded terminal status.
 func (s *Service) run(ctx context.Context, item *entry, created Monitor, spec Spec, watch Watch) {
 	if spec.Kind == KindPullRequest {
-		s.runPullRequest(ctx, item)
+		s.runPullRequest(ctx, item, false)
 		return
 	}
 	defer func() {
@@ -34,7 +34,7 @@ func (s *Service) run(ctx context.Context, item *entry, created Monitor, spec Sp
 	if !s.persistFired(ctx, item, record) {
 		return
 	}
-	s.deliver(ctx, item, Notification{Monitor: state, Outcome: outcome})
+	s.deliver(ctx, item, Notification{Monitor: state, Outcome: outcome, Terminal: item.terminal})
 }
 
 // logInterrupted records a watch that stopped without settling because the daemon is stopping or
@@ -78,7 +78,7 @@ func (s *Service) deliver(ctx context.Context, item *entry, notification Notific
 			s.settle(item, StatusFired, "")
 			return
 		}
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || errors.Is(err, ErrOwnerStopping) {
 			return
 		}
 		if errors.Is(err, ErrSessionGone) {

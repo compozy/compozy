@@ -566,7 +566,7 @@ func (reachTerminalStub) TerminalDestination(id terminal.ID) (terminal.Destinati
 }
 
 func (reachTerminalStub) PollMonitor(
-	_ context.Context, owner terminal.Destination, id terminal.ID, _ string,
+	_ context.Context, owner terminal.Destination, id terminal.ID, _ int, _ string,
 ) (*terminal.WaitResult, error) {
 	if owner.ProfileID != "profile-b" || owner.WorkspaceID != "owner" || id != "term" {
 		return nil, terminal.ErrNotFound
@@ -590,7 +590,8 @@ func TestAgentTerminalDestination(t *testing.T) {
 		}
 	})
 	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDTerminalOpen, toolspkg.ToolIDTerminalExec, toolspkg.ToolIDTerminalList,
-		toolspkg.ToolIDTerminalRead, toolspkg.ToolIDTerminalWrite, toolspkg.ToolIDTerminalWait, toolspkg.ToolIDTerminalSignal, toolspkg.ToolIDTerminalClose, toolspkg.ToolIDTerminalRequestInput} {
+		toolspkg.ToolIDTerminalRead, toolspkg.ToolIDTerminalWrite, toolspkg.ToolIDTerminalWait, toolspkg.ToolIDTerminalSignal, toolspkg.ToolIDTerminalClose, toolspkg.ToolIDTerminalRequestInput,
+		toolspkg.ToolIDTerminalRunAgain} {
 		t.Run("Should resolve a remote workspace for "+id.String()+" [UT-021]", func(t *testing.T) {
 			t.Parallel()
 			w := httptest.NewRecorder()

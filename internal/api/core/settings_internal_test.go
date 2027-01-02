@@ -428,6 +428,12 @@ func TestGeneralSettingsPayloadRoundTripPreservesRedactionGate(t *testing.T) {
 			if got := settingsGeneralConfigPayload(settings).Redact.Enabled; got != enabled {
 				t.Fatalf("settingsGeneralConfigPayload().Redact.Enabled = %t, want %t", got, enabled)
 			}
+			if !settings.PreserveTerminalRelaunch {
+				t.Fatal("legacy client must preserve automatic restart")
+			}
+			if !settings.PreserveTerminalSaveOutput {
+				t.Fatal("legacy client must preserve the output setting")
+			}
 			if !settings.PreserveTerminalAppearance {
 				t.Fatal("legacy client must preserve terminal appearance")
 			}
@@ -452,10 +458,20 @@ func TestTerminalAppearancePayload(t *testing.T) {
 		terminal.Appearance = compozyconfig.TerminalAppearanceConfig{
 			CursorStyle: "underline", CursorBlink: false, ScrollbackLines: 50000, MinimumContrastRatio: 4.5,
 		}
-		payload := settingsGeneralConfigPayload(settingspkg.GeneralSettings{Terminal: terminal})
-		got, err := terminalSettingsFromPayload(payload.Terminal)
-		if err != nil || got != terminal {
-			t.Fatalf("terminal appearance round trip = %#v, %v, want %#v", got, err, terminal)
+		for _, enabled := range []bool{true, false} {
+			terminal.Relaunch = enabled
+			terminal.SaveOutput = enabled
+			payload := settingsGeneralConfigPayload(settingspkg.GeneralSettings{Terminal: terminal})
+			if payload.Terminal.Relaunch == nil || *payload.Terminal.Relaunch != enabled {
+				t.Fatalf("missing relaunch=%t", enabled)
+			}
+			if payload.Terminal.SaveOutput == nil || *payload.Terminal.SaveOutput != enabled {
+				t.Fatalf("terminal settings must include save_output=%t", enabled)
+			}
+			got, err := terminalSettingsFromPayload(payload.Terminal)
+			if err != nil || got != terminal {
+				t.Fatalf("terminal appearance round trip = %#v, %v, want %#v", got, err, terminal)
+			}
 		}
 	})
 }

@@ -802,6 +802,63 @@ func TestDispatchInputPreSubmitAppliesMatchingHooksInOrder(t *testing.T) {
 	})
 }
 
+// Invariant: only unscoped hooks receive the anonymous restart totals.
+func TestDaemonRestartObservation(t *testing.T) {
+	t.Parallel()
+	received := make(chan []byte, 2)
+	executor := NewNativeExecutor(func(_ context.Context, hook RegisteredHook, payload []byte) ([]byte, error) {
+		if hook.Name != "all" {
+			t.Errorf("unexpected restart recipient: %s", hook.Name)
+		}
+		received <- append([]byte(nil), payload...)
+		return []byte(`{}`), nil
+	})
+	runtime := newTestHooks(t, WithNativeDeclarations([]HookDecl{
+		{Name: "all", Event: HookDaemonRestartSettled, Mode: HookModeAsync, ExecutorKind: HookExecutorNative},
+		{
+			Name:          "scoped",
+			HookPlacement: &HookPlacement{ProfileID: "profile-a"},
+			Event:         HookDaemonRestartSettled,
+			Mode:          HookModeAsync,
+			ExecutorKind:  HookExecutorNative,
+		},
+	}), WithExecutorResolver(testExecutorResolver(map[string]Executor{"all": executor, "scoped": executor})))
+	if err := runtime.Rebuild(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := runtime.DispatchDaemonRestartSettled(t.Context(), DaemonRestartSettledPayload{
+		RestartID: "rst-observe", Kind: "crash", Timestamp: time.Unix(1, 0).UTC(),
+		Counts: DaemonRestartCounts{Pending: 1},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	runtime.Close()
+	if len(received) != 1 {
+		t.Fatalf("received %d payloads, want only the unscoped one", len(received))
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(<-received, &payload); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{
+		"event":      "daemon.restart_settled",
+		"timestamp":  "1970-01-01T00:00:01Z",
+		"restart_id": "rst-observe",
+		"kind":       "crash",
+		"counts": map[string]any{
+			"pending":    1.0,
+			"continued":  0.0,
+			"needs_you":  0.0,
+			"ended":      0.0,
+			"reopened":   0.0,
+			"relaunched": 0.0,
+		},
+	}
+	if !reflect.DeepEqual(payload, want) {
+		t.Fatalf("unscoped restart payload = %+v, want %+v", payload, want)
+	}
+}
+
 // Invariant: a hook of one profile runs for each event of that profile, also when no session caused the event.
 func TestProfileHooksRunForEventsWithoutASession(t *testing.T) {
 	t.Parallel()

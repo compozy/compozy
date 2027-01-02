@@ -39,3 +39,14 @@ TTL requirement. Automated evidence: `TestSubagentSpawn` (`internal/session/spaw
 sweeps real sessions with a clock advanced by one year; `TestSubagentStopDaemonIntegration` checks
 root/child/grandchild teardown after a parent stop with real ACP subprocesses. Integrated public-surface
 execution is owned by the subagents controller QA pass.
+
+## Parent recovery during boot
+
+`TestSpawnReaperParentStopCommit` covers this race with a controlled inventory.
+Normal worker admission waits for an active parent, so a public restart cannot reliably produce this state.
+
+1. Give the reaper a live worker with `auto_stop_on_parent` and a parent that stopped for shutdown.
+2. Include a second worker whose TTL expired.
+3. Start a sweep during recovery. Verify that only the expired worker stops with `ttl_expired`.
+4. Check that no parent stop hook ran.
+5. Refuse parent recovery. Verify that the next sweep stops the remaining worker with `parent_stopped`.

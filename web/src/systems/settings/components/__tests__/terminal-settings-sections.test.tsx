@@ -5,8 +5,8 @@ import { AlwaysOnSettingsView } from "../always-on-settings-view";
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
-import { describe, expect, it } from "vitest";
+import { useEffect, useState } from "react";
+import { describe, expect, it, vi } from "vitest";
 
 import { UIProvider } from "@compozy/ui";
 
@@ -32,12 +32,15 @@ import {
 function Harness({
   initial = terminalSettingsFixture,
   validationErrors = {},
+  onDraft,
 }: {
   initial?: TerminalSettingsConfig;
   validationErrors?: Record<string, string | null>;
+  onDraft?: (draft: Partial<TerminalSettingsConfig> | null) => void;
 }) {
   const [draft, setDraft] = useState<Partial<TerminalSettingsConfig> | null>(initial);
   const [errors, setErrors] = useState(validationErrors);
+  useEffect(() => onDraft?.(draft), [draft, onDraft]);
   if (draft === null) return null;
   return (
     <UIProvider reducedMotion="never" skipAnimations>
@@ -212,11 +215,30 @@ describe("TerminalSettingsSections", () => {
     expect(field).not.toHaveAttribute("aria-invalid", "true");
   });
 
-  it("Should offer no idle agent setting when the daemon omits the key", () => {
+  it.each([
+    ["save_output", "Save output when a restart ends a terminal"],
+    ["relaunch", "Start commands again after a restart"],
+  ])("Should show the stored choice of %s and change no other setting", async (key, name) => {
+    const user = userEvent.setup();
+    const initial = { ...terminalSettingsFixture, [key]: false };
+    const onDraft = vi.fn();
+    render(<Harness initial={initial} onDraft={onDraft} />);
+
+    const toggle = screen.getByRole("switch", { name });
+    expect(toggle).not.toBeChecked();
+    await user.click(toggle);
+
+    expect(toggle).toBeChecked();
+    expect(onDraft).toHaveBeenLastCalledWith({ ...initial, [key]: true });
+  });
+
+  it("Should offer no setting for a key that the daemon omits", () => {
     render(<Harness />);
 
     expect(screen.getByTestId("settings-terminal-detached-ttl")).toBeVisible();
     expect(screen.queryByTestId("settings-terminal-agent-idle-ttl")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("settings-terminal-save-output")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("settings-terminal-relaunch")).not.toBeInTheDocument();
   });
 
   it("Should carry a limit change through to the control", async () => {
@@ -246,6 +268,8 @@ describe("readTerminalSettings", () => {
     const current = {
       ...FULL_BLOCK,
       agent_idle_ttl: "0s",
+      save_output: false,
+      relaunch: false,
       appearance: terminalAppearanceFixture,
     };
     expect(readTerminalSettings({ terminal: current }).values).toEqual(current);
@@ -293,6 +317,8 @@ describe("readTerminalSettings", () => {
       ["exit_retention", 15],
       ["shell_integration", "true"],
       ["recording", 0],
+      ["save_output", "true"],
+      ["relaunch", 1],
       ["scrollback_bytes", "1048576"],
       ["recording_retention_days", "30"],
       ["max_per_workspace", Number.NaN],

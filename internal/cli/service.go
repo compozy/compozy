@@ -51,8 +51,10 @@ func newServiceCommand(deps commandDeps) *cobra.Command {
 	// Older host binaries reject this flag before they can start an unverified service.
 	install.Flags().Bool(service.InstallOwnerFlag, false, "Require the user service to own the daemon")
 	mustMarkFlagHidden(install, service.InstallOwnerFlag)
+	stop := newDaemonStopCommand(deps)
+	stop.Example = strings.ReplaceAll(stop.Example, "compozy daemon stop", "compozy service stop")
 	cmd.AddCommand(
-		install,
+		install, stop,
 		serviceVerb(deps, "uninstall", "Stop and remove the user service", userService.Uninstall),
 		serviceVerb(deps, "status", "Show user service status", userService.Status),
 	)

@@ -40,6 +40,7 @@ func (parts sessionRowParts) payload(info *session.Info, spawnMaxChildren int, n
 	ref := workref.NewPath(info.WorkspaceID, info.Workspace)
 	badge := session.BadgeForInfo(info)
 	payload := contract.SessionPayload{
+		Restart:                   info.Restart,
 		ComputerMove:              computerMovePayload(info.ComputerMove),
 		ComputerMoveRequest:       computerMoveRequestPayload(info.ComputerMoveRequest),
 		SupportsSourceReplacement: true,
@@ -97,9 +98,7 @@ func (parts sessionRowParts) payload(info *session.Info, spawnMaxChildren int, n
 		UpdatedAt:                 info.UpdatedAt,
 	}
 	parts.populateRuntimeAndLineage(&payload, info, spawnMaxChildren)
-	if activity := RuntimeActivityPayloadFromSessionMeta(info.Liveness, now); activity != nil {
-		payload.Activity = activity
-	}
+	payload.Activity = RuntimeActivityPayloadFromSessionMeta(info.Liveness, now)
 	payload.Derivation = sessionDerivationPayload(info)
 	payload.ParentTitle = info.ParentTitle
 	if info.StartedBy.Kind != "" {

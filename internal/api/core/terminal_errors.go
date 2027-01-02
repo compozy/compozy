@@ -209,7 +209,9 @@ func TerminalDomainStatus(code terminalpkg.ErrorCode) (int, bool) {
 	case terminalpkg.ErrorCodeNotFound, terminalpkg.ErrorCodeInputRequestNotFound,
 		terminalpkg.ErrorCodeWorktreeNotFound:
 		return http.StatusNotFound, true
-	case terminalpkg.ErrorCodeProfileSelectionConflict:
+	case terminalpkg.ErrorCodeProfileSelectionConflict,
+		terminalpkg.ErrorCodeRestartableSecret,
+		terminalpkg.ErrorCodeRestartableStdin:
 		return http.StatusBadRequest, true
 	case terminalpkg.ErrorCodeExpired:
 		return http.StatusGone, true
@@ -222,7 +224,8 @@ func TerminalDomainStatus(code terminalpkg.ErrorCode) (int, bool) {
 		return http.StatusUnprocessableEntity, true
 	case terminalpkg.ErrorCodeJournalUnavailable:
 		return http.StatusServiceUnavailable, true
-	case terminalpkg.ErrorCodeProfileSessionConflict, terminalpkg.ErrorCodeProfileArchived,
+	case terminalpkg.ErrorCodeRunChanged, terminalpkg.ErrorCodeRunning, terminalpkg.ErrorCodeRunAgainUnavailable,
+		terminalpkg.ErrorCodeProfileSessionConflict, terminalpkg.ErrorCodeProfileArchived,
 		terminalpkg.ErrorCodeProfileUnavailable, terminalpkg.ErrorCodeLimitReached,
 		terminalpkg.ErrorCodeSubscriberLimitReached, terminalpkg.ErrorCodeExited, terminalpkg.ErrorCodeActivityChanged,
 		terminalpkg.ErrorCodeGenerationFenced, terminalpkg.ErrorCodeInputRequestAnswered,

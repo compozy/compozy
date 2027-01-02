@@ -13,13 +13,17 @@ import (
 // reports a service that starts the daemon again at the next login.
 func requestDaemonStop(ctx context.Context, deps commandDeps, paths config.HomePaths, pid int) (bool, error) {
 	manager, startsAtLogin := daemonUserService(ctx, deps, paths, pid)
+	return startsAtLogin, signalDaemonStop(ctx, deps, manager, pid)
+}
+
+func signalDaemonStop(ctx context.Context, deps commandDeps, manager userService, pid int) error {
 	if manager == nil {
-		return false, deps.signalProcess(pid, syscall.SIGTERM)
+		return deps.signalProcess(pid, syscall.SIGTERM)
 	}
 	if err := manager.Stop(ctx); err != nil {
-		return false, serviceOperationError(err)
+		return serviceOperationError(err)
 	}
-	return startsAtLogin, nil
+	return nil
 }
 
 // daemonUserService returns the user service only when its main process is this daemon. A manager that

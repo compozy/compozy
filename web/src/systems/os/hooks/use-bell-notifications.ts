@@ -241,6 +241,7 @@ function notificationRow(
         id: item.id,
         sessionId: item.source_id,
         resource: item.resource,
+        action: item.action,
         reason: item.detail,
         occurredAt: item.occurred_at,
         stale,

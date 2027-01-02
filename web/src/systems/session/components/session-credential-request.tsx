@@ -72,9 +72,14 @@ function RequestText({ item, sessionId }: { item: SessionCredentialItem; session
   const locale = useLocale();
   const { request, subject } = item;
   const agent = visibleText(subject?.value.agent ?? request.agent);
+  const byOperator = subject?.value.requested_by === "operator";
   const asked =
     request.session_id === sessionId ? null : (
-      <Dock.Meta className="mt-0">{m.credentials_asked_by_agent({ agent }, { locale })}</Dock.Meta>
+      <Dock.Meta className="mt-0">
+        {byOperator
+          ? m.credentials_asked_by_you({}, { locale })
+          : m.credentials_asked_by_agent({ agent }, { locale })}
+      </Dock.Meta>
     );
   if (!subject) return asked;
   const { fields, use, computer, purpose } = subject.value;
@@ -84,7 +89,9 @@ function RequestText({ item, sessionId }: { item: SessionCredentialItem; session
       <CredentialFields fields={fields} />
       <CredentialUse computer={visibleText(computer)} use={use} />
       <Dock.Body className="text-form-input leading-normal wrap-anywhere text-fg-2">
-        {m.credentials_agent_says({ purpose: visibleText(purpose) }, { locale })}
+        {byOperator
+          ? m.credentials_you_ran_again({}, { locale })
+          : m.credentials_agent_says({ purpose: visibleText(purpose) }, { locale })}
       </Dock.Body>
     </>
   );

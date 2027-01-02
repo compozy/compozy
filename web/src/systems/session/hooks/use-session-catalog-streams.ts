@@ -17,6 +17,7 @@ import { useProfileReadScope, useProfileReadScopeParams } from "@/systems/profil
 import { USER_SCOPE_SELECTOR } from "@/systems/workspace";
 
 import { sessionKeys } from "../lib/query-keys";
+import { isLiveQuestionRead } from "../lib/session-catalog-change-scope";
 import { createCredentialRequestReconciler } from "../lib/session-credential-reconciler";
 import {
   sessionCatalogStreamStatusOptions,
@@ -160,6 +161,9 @@ function openSessionCatalogStream(
     // Monitor changes missed while disconnected can fall outside the replay
     // window, so an open monitor popover re-reads on every (re)connect.
     void queryClient.invalidateQueries({ predicate: isSessionMonitorsQuery });
+    void queryClient.invalidateQueries({
+      predicate: ({ queryKey }) => isLiveQuestionRead(queryKey, sessionKeys),
+    });
     void queryClient.invalidateQueries({ queryKey: sessionKeys.messages() });
     // A process list is a scan, so every (re)connect rereads an open processes view too.
     void queryClient.invalidateQueries({ predicate: isSessionProcessesQuery });

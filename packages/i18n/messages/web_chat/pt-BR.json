@@ -24,6 +24,7 @@
     "web_chat_timed_out": "Tempo esgotado",
     "web_chat_output_ended": "Fim da saída",
     "web_chat_timer_elapsed": "Temporizador encerrado",
+    "web_chat_daemon_restarted": "CompozyOS reiniciado",
     "web_chat_terminal_unavailable": "Terminal indisponível",
     "web_chat_pull_request_changed": "Pull request alterado",
     "web_chat_pull_request_merged": "Pull request integrado",

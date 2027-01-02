@@ -50,6 +50,13 @@ func (m *Manager) BuildJobResourceState(
 	if err != nil {
 		return nil, err
 	}
+	m.mu.Lock()
+	current := m.scheduler
+	running := m.running
+	m.mu.Unlock()
+	if running {
+		scheduler.inheritStartupFires(current)
+	}
 	if err := m.loadSchedulerRegistrations(ctx, effectiveJobs, scheduler); err != nil {
 		return nil, errors.Join(err, m.shutdownRuntimeComponent(ctx, "scheduler", scheduler))
 	}

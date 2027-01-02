@@ -147,11 +147,11 @@ compozy doctor --only daemon -o json
 ```
 
 `compozy drain` é idempotente e retorna `{"state":"draining"}`. A operação `POST /api/drain` oferece o mesmo controle por HTTP e UDS. Durante a suspensão, o CompozyOS retorna HTTP 503 com `daemon is draining;
-new work admission is closed` para novas sessões, reinícios de sessão, prompts, inícios de Loop e solicitações para assumir execuções. Trabalhos aceitos anteriormente podem terminar. Os controles de parada, interrupção, cancelamento, conclusão e encerramento permanecem disponíveis. Os prompts que já estavam na fila permanecem nela até a reabertura.
+new work admission is closed` para novas sessões, reinicializações de sessão, prompts, inícios de Loop e solicitações para assumir execuções. Trabalhos aceitos anteriormente podem terminar. Os controles de parada, interrupção, cancelamento, conclusão e encerramento permanecem disponíveis. Os prompts que já estavam na fila permanecem nela até a reabertura.
 
 `compozy drain --status` e `GET /api/drain` por HTTP ou UDS informam o estado atual da entrada de trabalhos, o número de execuções de sessão ativas e a quantidade de execuções de Loop assumidas. `safe_to_stop` exige recuperação de inicialização concluída, entrada de trabalhos fechada e trabalhos finalizados. O daemon também verifica os trabalhos em fase de início, inclusive tentativas de automação e solicitações para assumir execuções ainda não registradas no armazenamento. A consulta de status não altera a entrada de trabalhos.
 
-O comando status informa `daemon.status = "draining"` e doctor emite o diagnóstico informativo `daemon_draining`. A suspensão vale para todos os workspaces do daemon. O estado fica apenas na memória. Após o reinício do daemon, a entrada volta a ficar ativa.
+O comando status informa `daemon.status = "draining"` e doctor emite o diagnóstico informativo `daemon_draining`. A suspensão vale para todos os workspaces do daemon. O estado fica apenas na memória. Após a reinicialização do daemon, a entrada volta a ficar ativa.
 
 Para retomar a entrada de trabalhos sem reiniciar, execute o comando a seguir.
 
@@ -160,6 +160,62 @@ compozy undrain -o json
 ```
 
 `compozy undrain` também é idempotente e retorna `{"state":"active"}`. A rota correspondente por HTTP e UDS é `POST /api/undrain`.
+
+## Como agendar uma reinicialização ou atualização
+
+Consulte o impacto antes de agendar uma reinicialização. A lista agrupa o que continua, reabre, volta ou termina.
+As contagens excluem itens ocultos. Um build em um terminal sem marcação termina mesmo se ainda estiver em execução quando o daemon ficar ocioso.
+
+```bash
+compozy daemon restart --dry-run -o json
+compozy daemon restart --when-idle
+compozy daemon restart --status
+compozy daemon restart --keep-waiting
+compozy daemon restart --cancel
+```
+
+Novos trabalhos podem começar durante a espera. Turnos, subagents, claims de Loop, entradas prontas, automações em execução e continuações adiam a reinicialização.
+Monitores, timers e terminais abertos não causam atraso. A digitação no terminal adia a operação por dois minutos após a última tecla, até dez minutos no total.
+
+Por padrão, o CompozyOS pergunta a cada hora. Escolha Reiniciar agora, Continuar esperando ou Cancelar. Sem resposta, ele continua a aguardar a ociosidade.
+Use `compozy daemon restart --status ID` para consultar um agendamento anterior.
+Para atualizar, use `compozy update --when-idle --wait`. O download e a verificação do runtime terminam antes do fechamento da admissão.
+Uma atualização apenas do app mantém o daemon em execução.
+A flag `--wait` acompanha o mesmo ID durante a troca do daemon. Retorna 0 após sucesso e 1 após falha, cancelamento ou substituição.
+Se o daemon não aceitar agendamentos, o comando retorna `when_idle_unsupported` sem reiniciar.
+
+## Como consultar um relatório de reinicialização
+
+Liste as reinicializações recentes. Use o ID da primeira coluna para consultar um relatório.
+
+```shell
+compozy daemon restarts --limit 20
+compozy daemon restarts rst-7d0e55 -o json
+```
+
+O histórico fica vazio após uma nova instalação. Após uma atualização, o primeiro relatório inclui o trabalho que a atualização interrompeu.
+
+O daemon mantém 50 relatórios. Cada página mostra 20 entradas por padrão. Use `--limit` para solicitar de 1 a 50 entradas.
+Para ver a próxima página, informe o mesmo ID e use `--cursor` com o valor de `next_cursor`.
+Use `--profile` para consultar um perfil ou `--all-profiles` para consultar todos os perfis.
+
+O relatório mais recente inclui as interrupções abertas de reinicializações anteriores. A contagem delas aparece em `earlier.needs_you`.
+Um processo que permaneceu ativo aparece apenas na lista. Ele não aumenta a contagem de turnos retomados.
+A ferramenta nativa `compozy__daemon_restarts` aplica o escopo de quem fez a chamada antes de contar ou listar os itens.
+
+Quando um novo item exige atenção, o daemon envia um aviso por perfil afetado.
+Ele decide quando a recuperação termina ou cinco minutos após ficar disponível, o que ocorrer primeiro.
+Ele atualiza um aviso não lido dos últimos 30 minutos sem emitir outro alerta.
+Interrupções anteriores, por si só, não geram outro aviso.
+
+Para retomar os turnos abertos de um perfil, use o ID da reinicialização mais recente.
+
+```shell
+compozy session continue-interrupted --restart rst-7d0e55
+```
+
+Consulte o resultado de cada turno. Uma recusa mantém o turno aberto. Uma solicitação desatualizada não inicia outro turno.
+Responda às perguntas abertas separadamente.
 
 ## Como atualizar após a conclusão dos trabalhos
 
@@ -180,6 +236,19 @@ Para encerrar o daemon de forma controlada, execute o comando a seguir.
 compozy daemon stop
 ```
 
+Use `compozy service stop` para parar somente um daemon que o serviço do usuário controla.
+Os dois comandos de parada preservam os checkpoints e impedem a continuação automática. Uma CLI antiga não registra essa intenção. O novo daemon pode retomar esse trabalho.
+
+Após reiniciar o sistema, encerrar a sessão do sistema, reiniciar o serviço externamente ou sofrer uma falha, o CompozyOS pode retomar turnos elegíveis e seus monitores.
+Na inicialização, uma interrupção de 24 horas ou mais gera `session.restart_skipped` com o motivo `interruption_expired`.
+Após uma falha, o CompozyOS usa o último heartbeat do daemon. Se não houver heartbeat, usa a última atividade registrada do turno.
+
+Três inicializações após falhas em cinco minutos pausam a continuação automática nessa inicialização. O sino mostra um aviso se algum trabalho precisar de atenção.
+Execute `compozy doctor --only daemon` para consultar o código `daemon_restart_paused` na inicialização atual.
+Abra o relatório de reinicialização e selecione **Continuar** para cada turno interrompido.
+Você pode enviar mensagens imediatamente. Uma inicialização posterior pode retomar o trabalho pendente dentro do limite de tempo.
+Reinicializações planejadas e paradas explícitas não entram na contagem.
+
 A CLI lê `$COMPOZY_HOME/daemon.json`, confirma que o processo com o PID registrado está ativo, pede ao daemon que pare e aguarda até que ele libere o diretório inicial. O comando mostra quanto tempo o daemon tem para encerrar o trabalho ativo. Este comando também funciona quando `config.toml` não carrega.
 
 Quando o daemon pertence ao serviço de usuário, o comando para o serviço. O daemon continua parado até o próximo login ou o próximo `compozy daemon start`. O comando avisa quando o serviço vai iniciar o daemon novamente no login. Para remover o serviço, execute `compozy service uninstall`.
@@ -199,7 +268,7 @@ Executar `compozy service install` novamente substitui a unidade ou o arquivo La
 
 O comando copia as variáveis de proxy e de certificados do seu shell para o serviço. `compozy service status` mostra os nomes delas. Consulte [Redes e proxies](/docs/operations/networks).
 
-O app desktop usa o serviço do usuário se ele estiver ativo para o mesmo diretório inicial. Durante uma atualização coordenada, o daemon salva os turnos ativos para que possam continuar após o reinício. Alguns daemons antigos não permitem reinício pelo gerenciador de serviços. O app mantém esses daemons em execução. Para atualizar um serviço antigo, execute `compozy drain` e aguarde o fim dos turnos ativos. Execute `compozy daemon stop` e reabra o app para instalar o runtime incluído. Na v0.8.18 ou em uma versão anterior, pare o serviço do usuário pelo gerenciador de serviços.
+O app desktop usa o serviço do usuário se ele estiver ativo para o mesmo diretório inicial. Durante uma atualização coordenada, o daemon salva os turnos ativos para que possam continuar após a reinicialização. Alguns daemons antigos não permitem reinicialização pelo gerenciador de serviços. O app mantém esses daemons em execução. Para atualizar um serviço antigo, execute `compozy drain` e aguarde o fim dos turnos ativos. Execute `compozy daemon stop` e reabra o app para instalar o runtime incluído. Na v0.8.18 ou em uma versão anterior, pare o serviço do usuário pelo gerenciador de serviços.
 
 - No Linux, execute `systemctl --user stop compozy.service`.
 - No macOS, execute `launchctl bootout "gui/$(id -u)/com.compozy.daemon"`.
@@ -220,7 +289,7 @@ Durante a inicialização, o CompozyOS reconcilia os registros de processos ativ
 
 - Registros com PID e horário de início correspondentes permanecem ativos para permitir interrupções pontuais.
 - Registros cujos dados do PID já não correspondem aos do processo recebem a marca `stale`.
-- Após o reinício, registros sem dados locais reutilizáveis de PID são encerrados como obsoletos. O daemon não envia sinais para esses PIDs.
+- Após a reinicialização, registros sem dados locais reutilizáveis de PID são encerrados como obsoletos. O daemon não envia sinais para esses PIDs.
 
 Isso evita que o CompozyOS encerre um processo alheio no host após a reutilização de um PID.
 
@@ -311,8 +380,8 @@ Execute a CLI com um usuário que tenha acesso ao socket configurado. Em instala
 
 Use o primeiro plano com o systemd para que ele controle diretamente o processo do daemon.
 
-Use o nome `compozy.service` e mantenha `Restart=on-failure`. O daemon verifica o PID principal e a política de reinício.
-Ao solicitar um reinício, o daemon encerra com código diferente de zero para que o systemd inicie a nova instância.
+Use o nome `compozy.service` e mantenha `Restart=on-failure`. O daemon verifica o PID principal e a política de reinicialização.
+Ao solicitar uma reinicialização, o daemon encerra com código diferente de zero para que o systemd inicie a nova instância.
 Uma parada normal ainda retorna zero.
 
 ```ini
@@ -327,7 +396,6 @@ Group=compozy
 Environment=COMPOZY_HOME=/var/lib/compozy
 EnvironmentFile=-/etc/compozy/compozy.env
 ExecStart=/usr/local/bin/compozy daemon start --foreground
-ExecStop=/usr/local/bin/compozy daemon stop
 Restart=on-failure
 TimeoutStopSec=90
 RestartSec=3

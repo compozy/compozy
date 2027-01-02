@@ -48,7 +48,7 @@ func terminalApprovalLabel(value string) string {
 	switch strings.TrimSpace(value) {
 	case ApprovalInspection:
 		return string(CommandVerdictAllowlisted)
-	case "approved_once", "approved_always", string(CommandVerdictAllowlisted), ApprovalOnSource:
+	case approvalOnce, "approved_always", string(CommandVerdictAllowlisted), ApprovalOnSource:
 		return strings.TrimSpace(value)
 	default:
 		return "none"

@@ -95,6 +95,7 @@ type AgentUse struct {
 }
 
 type AnnotatedSessionSummary struct {
+	Restart               *RestartStatus           `json:"restart,omitempty"`
 	Turn                  *ExtensionSessionTurn    `json:"turn,omitempty"`
 	StoppedBy             string                   `json:"stopped_by,omitempty"`
 	StopSeq               int64                    `json:"stop_seq"`

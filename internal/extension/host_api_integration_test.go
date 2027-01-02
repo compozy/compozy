@@ -1334,6 +1334,115 @@ func assertHostStopFacts(t *testing.T, env *hostAPITestEnv, id, actor string, se
 // IT-010. Drive the persistent session lifecycle and observe provider notification routing and coalescing.
 func TestHostAPIIntegrationSessionChangedLifecycle(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct {
+		name, activity, reason string
+		state                  session.RestartState
+	}{
+		{
+			"Should notify subscribers when a pending restart expires",
+			"failed", "interruption_too_old", session.RestartStateInterrupted,
+		},
+		{
+			"Should notify subscribers when a turn completed during shutdown",
+			"idle", "", session.RestartStateIdle,
+		},
+		{
+			"Should notify subscribers when the operator stops the daemon",
+			"failed", "operator_stop", session.RestartStateInterrupted,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			env := newPromptAdmissionHostAPIEnv(t)
+			expired := tc.reason == "interruption_too_old"
+			restart := tc.reason != "operator_stop"
+			if expired {
+				env.sessions.SetRestartPolicy(env.currentTime().Add(25*time.Hour), time.Time{}, false)
+			}
+			target := env.createSession(t)
+			started := holdHostAPIPrompts(env)
+			capture := &sessionNoticeProcess{frames: make(chan extensioncontract.SessionChangedNotification, 32)}
+			startSessionNoticeManager(t, env, capture)
+			annotateNoticeSession(t, env, target.ID, "subscriber")
+			stream, err := env.sessions.Prompt(ctx, target.ID, "Run until restart")
+			if err != nil {
+				t.Fatal(err)
+			}
+			held := testutil.Receive(t, "running prompt", 5*time.Second, started)
+			if err := env.sessions.PrepareDaemonShutdown(ctx, restart); err != nil {
+				completeHeldHostPrompt(held)
+				t.Fatal(err)
+			}
+			if tc.state == session.RestartStateIdle {
+				completeHeldHostPrompt(held)
+			} else {
+				held.events <- acp.AgentEvent{
+					Type: acp.EventTypeDone, TurnID: held.request.TurnID, PromptStopReason: acp.PromptStopReasonCancelled,
+				}
+				close(held.events)
+			}
+			drainAgentEvents(stream)
+			cause, detail := session.DaemonShutdownStopCause(restart)
+			if err := env.sessions.StopWithCause(
+				session.WithDaemonStopActor(ctx),
+				target.ID,
+				cause,
+				detail,
+			); err != nil {
+				t.Fatal(err)
+			}
+			notice := nextSessionNotice(t, capture, func(frame extensioncontract.SessionChangedNotification) bool {
+				return frame.StoppedBy == "daemon" && frame.StopSeq == 1 && frame.Restart != nil
+			})
+			if notice.Restart.InterruptionID == "" || notice.Restart.TurnID != held.request.TurnID {
+				t.Fatalf("shutdown interruption = %+v", notice.Restart)
+			}
+			if restart {
+				if notice.Restart.State != session.RestartStateContinuing || notice.Activity != "working" ||
+					notice.LastProviderError != "" {
+					t.Fatalf("pending restart notice = %+v, restart = %+v", notice, notice.Restart)
+				}
+				if ok, err := env.sessions.HasPendingRestart(ctx, target.ID); err != nil || ok != expired {
+					t.Fatalf("pending restart = %t, %v, want %t", ok, err, expired)
+				}
+				var wantErr error
+				if expired {
+					wantErr = session.ErrRestartContinuationSkipped
+				}
+				if ok, err := env.sessions.QualifyRestartContinuation(ctx, target.ID); ok || !errors.Is(err, wantErr) {
+					t.Fatalf("restart qualification = %t, %v, want false, %v", ok, err, wantErr)
+				}
+				notice = nextSessionNotice(t, capture, func(frame extensioncontract.SessionChangedNotification) bool {
+					return frame.Revision > notice.Revision && frame.StopSeq == notice.StopSeq &&
+						frame.Restart != nil && frame.Restart.State == tc.state
+				})
+			}
+			if notice.StoppedBy != "daemon" || notice.Activity != tc.activity ||
+				notice.LastProviderError != tc.reason ||
+				notice.Restart.State != tc.state ||
+				notice.Restart.Reason != tc.reason {
+				t.Fatalf("restart decision notice = %+v, restart = %+v", notice, notice.Restart)
+			}
+		})
+	}
+	t.Run("Should report an idle daemon stop to subscribers", func(t *testing.T) {
+		t.Parallel()
+		env := newPromptAdmissionHostAPIEnv(t)
+		target := env.createSession(t)
+		capture := &sessionNoticeProcess{frames: make(chan extensioncontract.SessionChangedNotification, 32)}
+		startSessionNoticeManager(t, env, capture)
+		annotateNoticeSession(t, env, target.ID, "subscriber")
+		if err := env.sessions.StopWithCause(t.Context(), target.ID, session.CauseShutdown, "restart"); err != nil {
+			t.Fatal(err)
+		}
+		frame := nextSessionNotice(t, capture, func(frame extensioncontract.SessionChangedNotification) bool {
+			return frame.StopSeq == 1 && frame.StoppedBy == "daemon" && frame.Activity == "idle"
+		})
+		if frame.LastProviderError != "" {
+			t.Fatalf("idle shutdown notice = %+v", frame)
+		}
+	})
 	env := newPromptAdmissionHostAPIEnv(t)
 	target := env.createSession(t)
 	started := holdHostAPIPrompts(env)

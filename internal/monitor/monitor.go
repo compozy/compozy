@@ -62,12 +62,13 @@ const (
 
 // Outcome reasons reported to the woken agent.
 const (
-	ReasonExit           = "exit"
-	ReasonMatch          = "match"
-	ReasonTimeout        = "timeout"
-	ReasonStalled        = "stalled"
-	ReasonTimerElapsed   = "timer_elapsed"
-	ReasonTerminalFailed = "terminal_unavailable"
+	ReasonExit            = "exit"
+	ReasonMatch           = "match"
+	ReasonTimeout         = "timeout"
+	ReasonStalled         = "stalled"
+	ReasonTimerElapsed    = "timer_elapsed"
+	ReasonDaemonRestarted = "daemon_restarted"
+	ReasonTerminalFailed  = "terminal_unavailable"
 	// ReasonConditionMet marks a session monitor whose any or all condition held.
 	ReasonConditionMet = "condition_met"
 	// ReasonSessionStopped marks a monitor canceled because its owner was stopped on purpose.
@@ -127,19 +128,22 @@ var (
 	// ErrNotFound reports an unknown monitor id for the session.
 	ErrNotFound = errors.New("monitor: not found")
 	// ErrStopped reports that the service is shutting down.
-	ErrStopped = errors.New("monitor: service stopped")
+	ErrStopped       = errors.New("monitor: service stopped")
+	ErrOwnerStopping = errors.New("monitor: owner is stopping for shutdown")
 	// ErrSessionGone reports a permanent wake refusal: the owning session is stopped or removed.
 	ErrSessionGone = errors.New("monitor: owning session is not active")
 )
 
 // Spec describes one monitor request from an agent session.
 type Spec struct {
+	terminal     *TerminalContext
 	ComputerID   string
 	WorkspaceID  string
 	ProfileID    string
 	SessionID    string
 	Kind         Kind
 	Description  string
+	Run          uint16
 	TerminalID   string
 	BrowserTabID string
 	StatusMin    int
@@ -190,7 +194,8 @@ type Monitor struct {
 	TargetScopes []TargetScope  `json:"-"`
 	// Reused marks a Create that returned an already-active identical terminal
 	// monitor instead of registering a duplicate wake. It is not part of the wire shape.
-	Reused bool `json:"-"`
+	Reused bool   `json:"-"`
+	Run    uint16 `json:"run,omitzero"`
 }
 
 // Outcome is what a fired monitor observed.
@@ -215,6 +220,9 @@ func normalizeSpec(spec Spec) (Spec, error) {
 	spec.ProfileID = strings.TrimSpace(spec.ProfileID)
 	spec.SessionID = strings.TrimSpace(spec.SessionID)
 	spec.Description = strings.TrimSpace(spec.Description)
+	if spec.Run != 0 && spec.Kind != KindTerminal {
+		return Spec{}, invalid("Only terminal monitors accept a positive run.")
+	}
 	spec.TerminalID = strings.TrimSpace(spec.TerminalID)
 	spec.Until = strings.TrimSpace(spec.Until)
 	spec.Branch = strings.TrimSpace(spec.Branch)
@@ -298,6 +306,7 @@ func normalizePullRequestSpec(spec Spec) (Spec, error) {
 }
 
 func normalizeTerminalSpec(spec Spec) (Spec, error) {
+	spec.Run = max(1, spec.Run)
 	if spec.TerminalID == "" || spec.ProfileID == "" {
 		return Spec{}, invalid("terminal monitors require terminal_id and a profile")
 	}

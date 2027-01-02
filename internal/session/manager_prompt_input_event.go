@@ -161,12 +161,17 @@ func (m *Manager) recordPromptInputEvent(
 	}
 
 	event := m.preparePromptInputEvent(session, req)
+	authored := req.authoredMessage
+	// Recovery context belongs to the provider. Replay already includes the original input.
+	if event.Synthetic.InputKind() == restartContinuationKind && strings.HasPrefix(authored, restartUncertainInput) {
+		event.Text, authored = restartContinueMessage, restartContinueMessage
+	}
 	if session != nil {
 		if inserted, err := m.recordPromptInputWithAuthoredText(
 			ctx,
 			session,
 			event,
-			req.authoredMessage,
+			authored,
 			req.eventID,
 			req.inputIdempotent,
 		); err == nil {
@@ -185,7 +190,7 @@ func (m *Manager) recordPromptInputEvent(
 		ctx,
 		req.target,
 		event,
-		req.authoredMessage,
+		authored,
 		req.eventID,
 	)
 	if err != nil {

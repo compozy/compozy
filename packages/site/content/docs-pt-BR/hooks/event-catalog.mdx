@@ -548,6 +548,24 @@ Quando aplicável, inclui `request_id`, `grant_id`, `use_id` e `scope`. Omitimos
 
 [Eventos e hooks de worktrees](/docs/worktrees/agent-surface#durable-events-and-hooks) explica os dois controles.
 
+## Evento de reinicialização do daemon
+
+| Evento                   | Síncrono      | Payload                       | Patch                           | Quando dispara                                                      |
+| ------------------------ | ------------- | ----------------------------- | ------------------------------- | ------------------------------------------------------------------- |
+| `daemon.restart_settled` | Só assíncrono | `DaemonRestartSettledPayload` | `DaemonRestartObservationPatch` | Quando o daemon salva a decisão sobre os avisos da reinicialização. |
+
+O daemon decide quando todos os itens têm resultado ou cinco minutos após ficar pronto, o que ocorrer primeiro.
+Só hooks sem projeto e comuns a todos os perfis ativos podem observar esse evento. Ele não aceita campos de matcher.
+
+O payload contém `event`, `timestamp`, `restart_id`, `kind` e `counts`.
+As contagens incluem todos os perfis nessa reinicialização. Elas excluem interrupções anteriores e processos que continuaram ativos.
+Os campos são `continued`, `relaunched`, `reopened`, `ended`, `needs_you` e `pending`.
+O payload não contém nomes de sessão, comandos, caminhos nem saída.
+
+Uma reinicialização sem trabalho gera contagens iguais a zero. A primeira inicialização sem trabalho em um novo diretório inicial não gera evento.
+O daemon envia o evento no máximo uma vez por reinicialização. Uma falha entre a decisão e o envio pode impedir a entrega.
+Resultados posteriores atualizam o relatório sem gerar outro evento.
+
 ## Eventos de push remoto
 
 | Evento               | Síncrono      | Payload             | Patch                        | Quando dispara                                                              |

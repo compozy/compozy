@@ -22,12 +22,12 @@ func (d *Daemon) initializeHookObservers(
 	}
 	if state.sessionMonitors != nil {
 		state.lifecycleObservers.Add(monitorLifecycleObserver{
-			monitors: state.sessionMonitors, restarting: d.restartInProgress,
+			monitors: state.sessionMonitors, restarting: d.interruptingSessions,
 		})
 	}
 	if state.terminals != nil {
 		state.lifecycleObservers.Add(terminalSessionObserver{
-			terminals: state.terminals, logger: state.logger, restarting: d.restartInProgress,
+			terminals: state.terminals, logger: state.logger, restarting: d.interruptingSessions,
 		})
 	}
 	if state.mcpRemoteSessions != nil {

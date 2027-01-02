@@ -4,13 +4,29 @@ import (
 	"context"
 	"fmt"
 	"sync"
+
+	terminalpkg "github.com/compozy/compozy/internal/terminal"
 )
 
 // shutdownRuntimeWorkers stops workers and sessions in parallel after a bounded prelude.
 // It joins the in-flight MCP renewal before storage closes. A worker waiting on a prompt can
 // exit when its session stops. The session manager refuses new starts once shutdown begins.
 func (d *Daemon) shutdownRuntimeWorkers(ctx context.Context, targets *shutdownTargets, errs *[]error) {
+	var capture sync.WaitGroup
+	if targets.terminals != nil {
+		reason := terminalpkg.SystemStopped
+		if d.restartInProgress() {
+			reason = terminalpkg.DaemonRestarted
+		}
+		capture.Go(func() { targets.terminals.CaptureRestart(ctx, reason) })
+	}
 	d.shutdownPrelude(ctx, targets, errs)
+	capture.Wait()
+	if targets.sessionMonitors != nil {
+		captureCtx, cancel := context.WithTimeout(ctx, shutdownPreludeWait(ctx))
+		appendWrappedError(errs, "daemon: capture monitor owners", targets.sessionMonitors.CaptureOwners(captureCtx))
+		cancel()
+	}
 	// The workers budget starts after the prelude, so neither side begins on a context it spent.
 	workersCtx, cancel := context.WithTimeout(ctx, shutdownWorkersBudget)
 	defer cancel()
@@ -150,9 +166,6 @@ func (d *Daemon) shutdownBackgroundWorkers(ctx context.Context, targets *shutdow
 	if targets.backgroundUpdates != nil {
 		workers.run("daemon: shutdown background updates", targets.backgroundUpdates.Shutdown)
 	}
-	if targets.clarify != nil {
-		workers.run("daemon: close clarification broker", targets.clarify.Close)
-	}
 	if targets.providerUsage != nil {
 		workers.run("daemon: shutdown provider usage", targets.providerUsage.Shutdown)
 	}
@@ -280,6 +293,10 @@ func (d *Daemon) shutdownRuntimeSessions(ctx context.Context, targets *shutdownT
 	if err := d.stopSessions(ctx, targets.sessions); err != nil {
 		targets.sessionShutdownIncomplete = true
 		*errs = append(*errs, err)
+	}
+	// A tool error can make a live provider finish the interrupted turn.
+	if targets.clarify != nil {
+		appendWrappedError(errs, "daemon: close clarification broker", targets.clarify.Close(ctx))
 	}
 	// Each stop marks its session, and the indexer reads through the pool that the manager closes.
 	if targets.sessionSearch != nil {

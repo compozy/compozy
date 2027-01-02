@@ -8,6 +8,7 @@ var singleResultTerminal = map[toolspkg.ToolID]SingleResultReason{
 	toolspkg.ToolIDCredentialStatus:     SingleResultContent,
 	toolspkg.ToolIDCredentialCancel:     SingleResultMinimal,
 	toolspkg.ToolIDTerminalClose:        SingleResultMinimal,
+	toolspkg.ToolIDTerminalRunAgain:     SingleResultContent,
 	toolspkg.ToolIDTerminalExec:         SingleResultContent,
 	toolspkg.ToolIDTerminalOpen:         SingleResultMinimal,
 	toolspkg.ToolIDTerminalRead:         SingleResultContent,

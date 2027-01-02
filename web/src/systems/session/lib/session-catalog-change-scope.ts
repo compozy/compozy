@@ -99,3 +99,18 @@ export function isStreamCoveredInteractionRead(
       (typeof workspaceKey === "string" && workspaces.has(workspaceKey || "@user")))
   );
 }
+
+/**
+ * The live questions of a session. Only a `clarify` event of its open stream rereads them, and a
+ * restart ends that stream with no event. Without a reread, a question of the lost turn stays in the
+ * cache, and the dock shows it again after the daemon closes its stored record.
+ */
+export function isLiveQuestionRead(key: QueryKey, keys: ComputerSessionKeys): boolean {
+  const base = keys.all.length;
+  return (
+    queryKeyHasScope(key, keys.all) &&
+    key[base] === "workspace" &&
+    key[base + 2] === "detail" &&
+    key[base + 4] === "clarifications"
+  );
+}

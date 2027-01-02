@@ -12,6 +12,7 @@ import type { SessionPromptDispatchStore } from "@/components/assistant-ui/sessi
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useProfileReadScopeParams } from "@/systems/profiles";
+import { earlierQuestionTurn } from "../lib/earlier-questions";
 import { sessionDetailOptions, sessionScopedDetailOptions } from "../lib/query-options";
 import { sessionQueryEntry } from "../lib/session-query-policy";
 import { permissionOccurrenceKey } from "../lib/session-pending-interactions";
@@ -281,6 +282,8 @@ export function useSessionRuntimeExtensions({
     profileName: sessionData?.profile_name,
     sessionInstanceId: sessionData?.instance_id,
     sessionArchived: Boolean(sessionData?.archived_at),
+    sessionQuestionTurnId: sessionData && earlierQuestionTurn(sessionData),
+    sessionRestart: sessionData?.restart,
     sessionResolved: sessionData !== undefined,
     transcript,
   };

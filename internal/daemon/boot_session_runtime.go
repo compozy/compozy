@@ -38,17 +38,26 @@ func (d *Daemon) bootSessionRuntime(
 	cleanup.add(func(cleanupCtx context.Context) error {
 		return d.shutdownSessionManager(cleanupCtx, sessions)
 	})
+	if manager, ok := sessions.(*session.Manager); ok {
+		manager.SetRestartPolicy(state.restartBootAt, state.restartHistory.StoppedThrough, state.restartPaused)
+		manager.SetRestartLedger(state.restartID, state.restartInterruptedAt)
+	}
 	state.sessions = sessions
 	d.bootKeepAwake(ctx, state, cleanup)
 	d.bootTranscriptComponents(ctx, state, cleanup)
 	if state.providerUsage != nil && !state.providerUsage.setAuthRecovery(sessions) {
 		state.logger.WarnContext(ctx, "daemon: session manager does not support provider authentication recovery")
 	}
-	monitors, err := newSessionMonitorService(ctx, state, d.sessionMonitorOptions...)
+	monitors, err := d.newSessionMonitorService(ctx, state, d.sessionMonitorOptions...)
 	if err != nil {
 		return err
 	}
 	state.sessionMonitors = monitors
+	if registrar, ok := sessions.(turnEndNotifierRegistrar); ok {
+		registrar.AddTurnEndNotifier(func(ctx context.Context, identity session.PromptRunIdentity) {
+			monitors.OwnerTurnEnded(ctx, identity.SessionID)
+		})
+	}
 	processes, err := newSessionProcessService(ctx, state, d.homePaths.HomeDir)
 	if err != nil {
 		return err

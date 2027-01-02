@@ -9,6 +9,7 @@ import { terminalOpenedByLabel, terminalRemoteOwner } from "../../lib/terminal-o
 import { terminalScopeKey } from "../../lib/terminal-scope-key";
 
 import * as terminalAPI from "../../adapters/terminal-api";
+import * as terminalRunsAPI from "../../adapters/terminal-runs-api";
 
 import { destroyTerminalInstances, Topbar, TopbarSlotProvider } from "@compozy/ui";
 
@@ -16,6 +17,9 @@ import {
   AGENT_RUNNING_TERMINAL,
   ANSWERED_PASSWORD_REQUEST,
   DEV_SERVER_TERMINAL,
+  endedByRestart,
+  markedServer,
+  serverDidNotStart,
   JOURNAL_FIXTURES,
   exitedTerminal,
   MAKE_GATE_TERMINAL,
@@ -23,6 +27,7 @@ import {
   PSQL_TERMINAL,
   REMOTE_AGENT_TERMINAL,
   SSH_STAGING_TERMINAL,
+  startedAgain,
   TERMINAL_FIXTURES,
   TERMINAL_FIXTURES_AT_CAP,
   TERMINAL_FIXTURE_PROFILE,
@@ -51,7 +56,8 @@ import {
  * dismissed), and every interactive attachment is writable regardless of who
  * started the terminal. A pending question stays on screen for an aggregate
  * read, with the write row absent; resolved rows from the host projection,
- * including "by you", stay on the same stack.
+ * including "by you", stay on the same stack. A terminal that a restart ended
+ * shows its saved output and attaches nothing; Run again keeps the same window.
  */
 
 const TERMINAL_LIMIT = 8;
@@ -2005,5 +2011,313 @@ describe("terminal catalog pane lifetime", () => {
     expect(store.getSnapshot().context.panes[DEV_SERVER_TERMINAL.id]).toBe(live);
     act(() => store.trigger.presenceObserved({ terminalId: PSQL_TERMINAL.id, viewers: 5 }));
     expect(Object.keys(store.getSnapshot().context.panes)).toEqual([DEV_SERVER_TERMINAL.id]);
+  });
+});
+
+describe("TerminalWindowApp — ended by a restart", () => {
+  const ended = endedByRestart();
+  const savedOutput = (content: string) => ({
+    content,
+    seq: 64n,
+    truncated: false,
+    busy: false,
+    untrusted: true,
+    ended: true,
+    run: 1,
+  });
+
+  it("Should show the saved output as text, say what happened, and attach nothing", async () => {
+    const socket = recordingSocketFactory();
+    const read = vi
+      .spyOn(terminalAPI, "readTerminal")
+      .mockResolvedValue(savedOutput("FAIL storefront/internal/shipping"));
+    const { actions } = renderWindow({
+      actions: stubWindowActions({ onCloseWindow: vi.fn() }),
+      socketFactory: socket.factory,
+      terminals: [ended],
+      requestedTerminalId: ended.id,
+    });
+
+    const output = await screen.findByRole("log", { name: ended.title });
+    await waitFor(() => expect(output).toHaveTextContent("FAIL storefront/internal/shipping"));
+    expect(output).toHaveTextContent("~/dev/storefront $ go test ./...");
+    expect(read.mock.calls[0]?.[2]).toMatchObject({ view: "tail" });
+    expect(read.mock.calls[0]?.[2]).not.toHaveProperty("run");
+    const bar = screen.getByTestId("terminal-ended-bar");
+    expect(bar).toHaveTextContent("Ended by a restart");
+    expect(bar).toHaveTextContent("No exit code");
+    expect(socket.connectionCount()).toBe(0);
+
+    await userEvent.click(within(bar).getByRole("button", { name: "Close" }));
+    expect(actions.onCloseWindow).toHaveBeenCalledOnce();
+  });
+
+  it("Should show the clipped output of run 1 after three failed starts", async () => {
+    const terminal = endedByRestart({ reason: "did_not_start", clipped: true }, { run: 4 });
+    const read = vi.spyOn(terminalAPI, "readTerminal").mockResolvedValue({
+      ...savedOutput("last line of run 1"),
+      truncated: true,
+    });
+    renderWindow({ terminals: [terminal], requestedTerminalId: terminal.id });
+    const output = await screen.findByRole("log", { name: terminal.title });
+    await waitFor(() => expect(output).toHaveTextContent("last line of run 1"));
+    expect(read.mock.calls[0]?.[2]).not.toHaveProperty("run");
+    expect(output).toHaveTextContent("Only the end was kept.");
+    expect(screen.getByRole("button", { name: /Run again/ })).toBeEnabled();
+  });
+
+  it.each([
+    [
+      "clipped",
+      { clipped: true },
+      "The start of this output is gone. Only the end was kept.",
+      "Run again",
+    ],
+    [
+      "not saved after a crash",
+      { reason: "daemon_crashed", output: "not_saved" },
+      "CompozyOS stopped unexpectedly, before it could keep the screen.",
+      "Run again",
+    ],
+    ["off", { output: "off" }, "You turned off saving terminal output.", "Run again"],
+    ["of a shell", { command: "" }, "Ended by a restart", "New shell here"],
+    [
+      "of a command with a secret",
+      { can_run_again: false, not_runnable_reason: "secret" },
+      "It can't run again because the command had a secret in it.",
+      null,
+    ],
+    [
+      "with a reason of a later daemon",
+      { reason: "later", can_run_again: false, not_runnable_reason: "later" },
+      "It can't run again.",
+      null,
+    ],
+  ])("Should explain output %s", async (_case, facts, text, action) => {
+    vi.spyOn(terminalAPI, "readTerminal").mockResolvedValue(savedOutput("ok"));
+    const terminal = endedByRestart(facts);
+    renderWindow({ terminals: [terminal], requestedTerminalId: terminal.id });
+    const pane = await screen.findByTestId(`terminal-ended-${terminal.id}`);
+    await waitFor(() => expect(pane).toHaveTextContent(text));
+    const again = within(pane).queryByRole("button", { name: /Run again|New shell here/ });
+    if (action) expect(again).toHaveAccessibleName(new RegExp(action));
+    else expect(again).toBeNull();
+  });
+
+  it.each([
+    ["this click starts it", null],
+    [
+      "another client started it first",
+      new terminalAPI.TerminalApiError("changed", 409, "terminal_run_changed"),
+    ],
+  ])("Should run again in the same window when %s", async (_case, refused) => {
+    const next = startedAgain(ended);
+    vi.spyOn(terminalAPI, "readTerminal").mockResolvedValue(savedOutput("output of the first run"));
+    const fetchTerminal = vi.spyOn(terminalAPI, "fetchTerminal").mockResolvedValue(next);
+    const runAgain = vi.spyOn(terminalRunsAPI, "runTerminalAgain");
+    if (refused) runAgain.mockRejectedValue(refused);
+    else runAgain.mockResolvedValue(next);
+    const socket = recordingSocketFactory();
+    const props = { socketFactory: socket.factory, requestedTerminalId: ended.id };
+    const { rerender, actions } = renderWindow({ ...props, terminals: [ended] });
+
+    await userEvent.click(await screen.findByRole("button", { name: /Run again/ }));
+    const bar = await screen.findByTestId("terminal-ended-bar");
+    await waitFor(() => expect(bar).toHaveTextContent("Starting again…"));
+    expect(runAgain).toHaveBeenCalledOnce();
+    expect(runAgain.mock.calls[0]?.slice(1, 3)).toEqual([ended.id, 1]);
+    expect(fetchTerminal).toHaveBeenCalledTimes(refused ? 1 : 0);
+    expect(screen.queryByRole("button", { name: /Run again/ })).toBeNull();
+
+    rerender(
+      <TerminalWindowApp
+        actions={actions}
+        engineLoader={stubEngineLoader}
+        inputRequests={[]}
+        journal={<div data-testid="journal-slot">journal</div>}
+        limit={TERMINAL_LIMIT}
+        profile={TERMINAL_FIXTURE_PROFILE}
+        terminals={[next]}
+        viewerId={TERMINAL_FIXTURE_VIEWER}
+        workspaceId="ws-atlas"
+        {...props}
+      />
+    );
+    await socket.deliver(TERMINAL_SERVER_OP.attached, attachedPayload());
+    expect(screen.getByTestId(`terminal-pane-${ended.id}`)).toBeInTheDocument();
+    const earlier = await screen.findByTestId("terminal-earlier-output");
+    expect(earlier).toHaveTextContent("output of the first run");
+    expect(earlier).toHaveTextContent("Started again");
+    expect(screen.queryByTestId("terminal-ended-bar")).toBeNull();
+  });
+
+  it.each([
+    [
+      { reason: "port_in_use", port: 5173, process: "node" },
+      ["Did not start again", "Port 5173 is in use by node."],
+    ],
+    [{ reason: "port_in_use", port: 5173 }, ["Did not start again", "Port 5173 is in use."]],
+    [
+      { reason: "previous_process_uncertain" },
+      ["Did not start again", "The process from before the restart may still run."],
+    ],
+    [
+      { reason: "approval_required" },
+      ["Needs your approval", "The permissions of this session changed."],
+    ],
+    [
+      { reason: "attempt_limit" },
+      ["Did not start again", "Exit code 1", "CompozyOS tried 3 times."],
+    ],
+    [{ reason: "operator_stop" }, ["Ended by a restart"]],
+    [{ reason: "a_reason_of_a_later_daemon" }, ["Did not start again"]],
+  ])("Should say why a marked command did not come back: %o", async (relaunch, texts) => {
+    vi.spyOn(terminalAPI, "readTerminal").mockResolvedValue(savedOutput("ok"));
+    const server = serverDidNotStart(
+      relaunch,
+      {},
+      { exit: { cause: "exited", code: 1, signal: null, at: "2026-08-25T13:02:11Z" } }
+    );
+    renderWindow({ terminals: [server], requestedTerminalId: server.id });
+    const bar = await screen.findByTestId("terminal-ended-bar");
+    for (const text of texts) expect(bar).toHaveTextContent(text);
+    // A code that this client does not know stays out of the text.
+    expect(bar).not.toHaveTextContent(relaunch.reason);
+    expect(within(bar).getByRole("button", { name: /Run again/ })).toBeEnabled();
+  });
+
+  it("Should wait without an action while CompozyOS starts the command", async () => {
+    vi.spyOn(terminalAPI, "readTerminal").mockResolvedValue(savedOutput("ok"));
+    const server = serverDidNotStart(
+      { state: "pending" },
+      { reason: "did_not_start", can_run_again: false, not_runnable_reason: "relaunch_active" }
+    );
+    renderWindow({ terminals: [server], requestedTerminalId: server.id });
+    const bar = await screen.findByTestId("terminal-ended-bar");
+    expect(bar).toHaveTextContent("Starting again…");
+    expect(bar).not.toHaveTextContent("It can't run again");
+    expect(within(bar).queryByRole("button")).toBeNull();
+  });
+
+  it("Should keep Run again after a click that met an automatic start", async () => {
+    vi.spyOn(terminalAPI, "readTerminal").mockResolvedValue(savedOutput("ok"));
+    const server = serverDidNotStart({ reason: "crash_loop" });
+    const fetchTerminal = vi
+      .spyOn(terminalAPI, "fetchTerminal")
+      .mockResolvedValue({ ...server, relaunch: { state: "pending" } });
+    vi.spyOn(terminalRunsAPI, "runTerminalAgain").mockRejectedValue(
+      new terminalAPI.TerminalApiError("starting", 409, "run_again_unavailable", {
+        reason: "relaunch_active",
+      })
+    );
+    renderWindow({ terminals: [server], requestedTerminalId: server.id });
+    await userEvent.click(await screen.findByRole("button", { name: /Run again/ }));
+    await waitFor(() => expect(fetchTerminal).toHaveBeenCalledOnce());
+    const bar = await screen.findByTestId("terminal-ended-bar");
+    await waitFor(() =>
+      expect(within(bar).getByRole("button", { name: /Run again/ })).toBeEnabled()
+    );
+    expect(bar).not.toHaveTextContent("It can't run again");
+  });
+
+  it.each([
+    [{ state: "ready", port: 5173 }, null],
+    [{ state: "unconfirmed", port: 5173 }, "Port 5173 did not answer within 60 seconds."],
+    [{ state: "unconfirmed" }, "The expected output did not appear within 60 seconds."],
+  ])("Should show a command that came back over its earlier output: %o", async (relaunch, note) => {
+    vi.spyOn(terminalAPI, "readTerminal").mockResolvedValue(savedOutput("VITE ready in 412 ms"));
+    const socket = recordingSocketFactory();
+    const server = markedServer({ run: 2, relaunch });
+    renderWindow({
+      terminals: [server],
+      requestedTerminalId: server.id,
+      socketFactory: socket.factory,
+    });
+    await socket.deliver(TERMINAL_SERVER_OP.attached, attachedPayload());
+    const earlier = await screen.findByTestId("terminal-earlier-output");
+    expect(earlier).toHaveTextContent("VITE ready in 412 ms");
+    expect(earlier).toHaveTextContent("Started again after the restart");
+    expect(screen.getByTestId("terminal-starts-again")).toHaveTextContent(
+      "Starts again after a restart"
+    );
+    const bar = screen.queryByTestId("terminal-ended-bar");
+    if (note === null) {
+      expect(bar).toBeNull();
+      return;
+    }
+    expect(bar).toHaveTextContent("Running, not confirmed ready");
+    expect(bar).toHaveTextContent(note);
+    // The process stays, so the bar has nothing to start and nothing to close.
+    expect(within(bar!).queryByRole("button")).toBeNull();
+  });
+
+  // UT-018
+  it("Should open the limit dialog when Run again finds the project at its limit", async () => {
+    vi.spyOn(terminalAPI, "readTerminal").mockResolvedValue(savedOutput("ok"));
+    vi.spyOn(terminalRunsAPI, "runTerminalAgain").mockRejectedValue(
+      new terminalAPI.TerminalApiError("limit", 409, "terminal_limit_reached", {
+        current: TERMINAL_LIMIT,
+        max: TERMINAL_LIMIT,
+      })
+    );
+    renderWindow({
+      terminals: [...TERMINAL_FIXTURES_AT_CAP, ended],
+      requestedTerminalId: ended.id,
+    });
+    await userEvent.click(await screen.findByRole("button", { name: /Run again/ }));
+    const dialog = await screen.findByTestId("terminal-limit-dialog");
+    expect(dialog).toHaveTextContent("This project is at its terminal limit");
+    // The ended terminal holds no place, so closing it would free none.
+    expect(screen.queryByTestId(`terminal-limit-row-${ended.id}`)).toBeNull();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByRole("button", { name: /Run again/ })).toBeEnabled();
+  });
+
+  it.each([
+    [
+      "the folder is gone",
+      new terminalAPI.TerminalApiError("invalid", 400, "invalid_cwd"),
+      "It can't run again because its folder is gone.",
+      false,
+    ],
+    [
+      "the process from before may still run",
+      new terminalAPI.TerminalApiError("uncertain", 409, "run_again_unavailable", {
+        reason: "previous_process_uncertain",
+      }),
+      "The process from before the restart may still run. End it first.",
+      true,
+    ],
+    [
+      "the policy refuses the command",
+      new terminalAPI.TerminalApiError("rejected", 403, "approval_rejected"),
+      "The current permissions do not allow this command.",
+      true,
+    ],
+  ])("Should say that %s, and offer another try only when it can help", async (...variant) => {
+    const [, error, text, canRetry] = variant;
+    vi.spyOn(terminalAPI, "readTerminal").mockResolvedValue(savedOutput("ok"));
+    vi.spyOn(terminalRunsAPI, "runTerminalAgain").mockRejectedValue(error);
+    renderWindow({ terminals: [ended], requestedTerminalId: ended.id });
+    await userEvent.click(await screen.findByRole("button", { name: /Run again/ }));
+    const bar = await screen.findByTestId("terminal-ended-bar");
+    await waitFor(() => expect(bar).toHaveTextContent(text));
+    expect(within(bar).queryAllByRole("button", { name: /Run again/ })).toHaveLength(
+      canRetry ? 1 : 0
+    );
+  });
+
+  it("Should ask for the approval that a policy change needs, and take the next click as it", async () => {
+    vi.spyOn(terminalAPI, "readTerminal").mockResolvedValue(savedOutput("ok"));
+    const runAgain = vi
+      .spyOn(terminalRunsAPI, "runTerminalAgain")
+      .mockRejectedValueOnce(new terminalAPI.TerminalApiError("approval", 403, "approval_required"))
+      .mockResolvedValue(startedAgain(ended));
+    renderWindow({ terminals: [ended], requestedTerminalId: ended.id });
+    await userEvent.click(await screen.findByRole("button", { name: /Run again/ }));
+    const bar = await screen.findByTestId("terminal-ended-bar");
+    await waitFor(() => expect(bar).toHaveTextContent("Needs your approval"));
+    await userEvent.click(screen.getByRole("button", { name: /Run again/ }));
+    await waitFor(() => expect(runAgain).toHaveBeenCalledTimes(2));
   });
 });

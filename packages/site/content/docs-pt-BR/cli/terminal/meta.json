@@ -12,6 +12,8 @@
         "open",
         "quote",
         "respond",
+        "restartable",
+        "run-again",
         "signal",
         "record"
     ]

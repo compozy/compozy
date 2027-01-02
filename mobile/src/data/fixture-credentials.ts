@@ -73,6 +73,7 @@ const command = {
 /** The members that a request can change. The names are the ones of the signed subject. */
 export interface SubjectFixture {
   agent?: string;
+  requested_by?: string;
   computer?: string;
   profile?: { id: string; name: string };
   workspace?: { id: string; name: string };

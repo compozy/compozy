@@ -69,6 +69,7 @@ const toolArtifactAgent = "tool-artifact-agent";
 const compactionAgent = "compaction-claude";
 const silentContextAgent = "session-context-agent";
 const quotaWaitAgent = "quota-wait-claude";
+const restartAgent = "restart-claude";
 const quotaWaitModel = "claude-sonnet-5";
 const compactionHoldPrompt = "hold the turn open";
 const costProvenancePrompt = "Summarize the cost provenance run";
@@ -3511,6 +3512,11 @@ async function routeClaudeToMockAgent(runtime: BrowserRuntime): Promise<void> {
     }),
   });
   // A provider change needs a restart of this isolated daemon.
+  await restartDaemon(runtime);
+}
+
+/** Restarts this isolated daemon and waits until it serves again. */
+async function restartDaemon(runtime: BrowserRuntime): Promise<void> {
   const restart = await runtime.requestJSON<{ operation_id: string }>(
     "/api/settings/actions/restart",
     { method: "POST", body: JSON.stringify({}) }
@@ -3647,5 +3653,182 @@ test.describe("provider quota wait E2E-003", () => {
     } finally {
       await proxy.close();
     }
+  });
+});
+
+/** An agent with a turn that ends, one that only a restart can end, one that asks, and the replies. */
+function writeRestartFixture(): string {
+  const target = path.join(
+    mkdtempSync(path.join(os.tmpdir(), "compozy-restart-fixture-")),
+    "restart_fixture.json"
+  );
+  const agent = {
+    name: restartAgent,
+    provider: "claude",
+    permissions: "approve-all",
+    prompt: "You are a restart test agent.",
+    turns: [
+      {
+        name: "finished",
+        match: { user_text: "summarize the changelog" },
+        steps: [{ kind: "assistant", text: "The changelog has four entries." }],
+      },
+      {
+        name: "cut",
+        match: { user_text: "migrate the coupon tests" },
+        steps: [
+          { kind: "assistant", text: "Two of six coupon tests are migrated." },
+          { kind: "driver_control", driver_control: { action: "block_until_cancel" } },
+        ],
+      },
+      {
+        name: "asks",
+        match: { user_text: "refund order 4182" },
+        steps: [
+          {
+            kind: "native_tool_call",
+            tool_id: "compozy__clarify",
+            tool_call_id: "refund-currency",
+            raw_input: {
+              question: "Which currency does the refund use?",
+              choices: ["BRL, like the order", "USD, like the account"],
+            },
+          },
+          { kind: "assistant", text: "The refund went out before the restart." },
+        ],
+      },
+      {
+        // Only the turn that carries the answer of the operator gets this reply.
+        name: "answered",
+        match: { user_text_contains: "BRL, like the order" },
+        steps: [{ kind: "assistant", text: "The refund of order 4182 is in BRL." }],
+      },
+      {
+        name: "continued",
+        match: { user_text_contains: "The daemon restarted" },
+        steps: [{ kind: "assistant", text: "All six coupon tests are migrated." }],
+      },
+    ],
+  };
+  writeFileSync(target, JSON.stringify({ version: 2, agents: [agent] }), "utf8");
+  return target;
+}
+
+test.describe("session status after a restart E2E-001", () => {
+  test.use({
+    runtimeOptions: {
+      seed: { mockAgents: [{ fixturePath: writeRestartFixture(), fixtureAgent: restartAgent }] },
+    },
+  });
+
+  test("E2E-001: the list says Idle and Interrupted after a restart, and Continue completes the turn", async ({
+    appPage,
+    browserArtifacts,
+    runtime,
+  }) => {
+    test.setTimeout(240_000);
+    await appPage.setViewportSize({ width: 1440, height: 900 });
+    const workspace = await prepareSessionRuntime(runtime, appPage);
+    const paths = runtime.paths;
+    if (!paths) throw new Error("restart E2E requires launch-mode runtime paths.");
+    // Without it, the daemon continues the turn before a person can see the notice.
+    const inherited = Object.entries(process.env).filter(([name]) => !name.startsWith("COMPOZY_"));
+    await execFileAsync(
+      paths.cliShim,
+      ["config", "set", "session.restart.auto_continue", "false", "--scope", "user"],
+      {
+        cwd: paths.workspaceDir,
+        env: {
+          ...Object.fromEntries(inherited),
+          COMPOZY_HOME: paths.homeDir,
+          COMPOZY_CONFIG: paths.configFile,
+          COMPOZY_SOCKET: paths.daemonSocket,
+          HOME: paths.operatorHomeDir,
+        },
+      }
+    );
+    // The turn must start on a daemon that already has the setting.
+    await restartDaemon(runtime);
+    await appPage.reload({ waitUntil: "domcontentloaded" });
+
+    const idle = await openSessionWindow(runtime, appPage, restartAgent, workspace.id);
+    await idle.ui.composerTextarea.fill("summarize the changelog");
+    await idle.ui.composerTextarea.press("Enter");
+    await expect(idle.ui.chatView).toContainText("The changelog has four entries.");
+    const cut = await openSessionWindow(runtime, appPage, restartAgent, workspace.id);
+    await startBlockingTurn(
+      cut.ui,
+      runtime,
+      workspace.id,
+      cut.session.id,
+      "migrate the coupon tests"
+    );
+    await expect(cut.ui.chatView).toContainText("Two of six coupon tests are migrated.");
+
+    await restartDaemon(runtime);
+    await appPage.goto(runtime.url(sessionPath(restartAgent, cut.session.id)), {
+      waitUntil: "domcontentloaded",
+    });
+    const sessionWin = sessionWindow(appPage, cut.session.id);
+    const rowOf = (id: string) =>
+      sessionWin.getByTestId(`session-sidebar-session-${id}`).locator("..");
+    await expect(rowOf(cut.session.id)).toContainText(/Interrupted.*Automatic continuation is off/);
+    await expect(rowOf(idle.session.id).locator('[data-badge="idle"]')).toBeVisible();
+
+    const notice = sessionWin.getByRole("region", { name: /^Interrupted by a restart at / });
+    await expect(notice).toContainText("Automatic continuation is off");
+    await browserArtifacts.captureScreenshot("e2e-001-restart-interrupted", appPage);
+    await notice.getByRole("button", { name: "Continue" }).click();
+
+    await expect(cut.ui.chatView).toContainText("All six coupon tests are migrated.", {
+      timeout: 60_000,
+    });
+    await expect(notice).toHaveCount(0);
+    await expect(sessionWin.getByTestId("session-restart")).toContainText("The agent continued.");
+    await expect(rowOf(cut.session.id)).not.toContainText("Interrupted");
+    await browserArtifacts.captureScreenshot("e2e-001-restart-continued", appPage);
+  });
+
+  test("E2E-003: a question from before a restart takes its answer in the dock, and the turn continues with it", async ({
+    appPage,
+    browserArtifacts,
+    runtime,
+  }) => {
+    test.setTimeout(240_000);
+    await appPage.setViewportSize({ width: 1440, height: 900 });
+    const workspace = await prepareSessionRuntime(runtime, appPage);
+    const { session, sessionWin, ui } = await openSessionWindow(
+      runtime,
+      appPage,
+      restartAgent,
+      workspace.id
+    );
+    const clarify = sessionClarifySelectors(sessionWin);
+    await ui.composerTextarea.fill("refund order 4182");
+    await ui.composerTextarea.press("Enter");
+    await expect(clarify.question).toContainText("Which currency does the refund use?");
+
+    await restartDaemon(runtime);
+    await appPage.goto(runtime.url(sessionPath(restartAgent, session.id)), {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(clarify.card).toHaveCount(1);
+    await expect(clarify.card).toContainText("Asked before a restart");
+    await expect(sessionWin.getByTestId("session-restart")).toContainText(
+      "The question still waits for you."
+    );
+    const row = sessionWin.getByTestId(`session-sidebar-session-${session.id}`).locator("..");
+    await expect(row.locator('[data-badge="waiting-for-input"]')).toBeVisible();
+    await browserArtifacts.captureScreenshot("e2e-003-question-after-restart", appPage);
+
+    await clarify.choice(0).click();
+    await clarify.submit.click();
+    await expect(clarify.card).toHaveCount(0);
+    await expect(ui.chatView).toContainText("The refund of order 4182 is in BRL.", {
+      timeout: 60_000,
+    });
+    await expect(ui.chatView).not.toContainText("The refund went out before the restart.");
+    await expect(sessionWin.getByTestId("session-restart")).toContainText("The agent continued.");
+    await browserArtifacts.captureScreenshot("e2e-003-question-answered", appPage);
   });
 });

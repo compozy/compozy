@@ -4,7 +4,7 @@ import { ownerDataScope } from "@/systems/workspace";
 import { notifyUser } from "@/lib/user-feedback";
 import type { OsOpenTarget } from "../lib/os-types";
 import { loopRequestLocation } from "@/systems/loops";
-import { mcpAuthNoticeLocation } from "@/systems/settings";
+import { mcpAuthNoticeLocation, restartNoticeLocation } from "@/systems/settings";
 
 import type { DesktopOverlay } from "./use-desktop-overlays";
 import type { OsAttentionRow } from "../lib/attention-model";
@@ -43,7 +43,12 @@ export function useMenubarAttentionSelection(
           reuseSessionWindow: true,
         });
         return;
-      case "operator-notice":
+      case "operator-notice": {
+        const restartReport = restartNoticeLocation(row, row.id);
+        if (restartReport) {
+          open({ app: "settings", route: restartReport });
+          return;
+        }
         if (row.resource === BROWSER_LOGINS_RESOURCE) {
           open({ app: "settings", route: { pathname: "/settings/browser", search: {} } });
           return;
@@ -54,6 +59,7 @@ export function useMenubarAttentionSelection(
           reuseSessionWindow: true,
         });
         return;
+      }
       // Loop rows open in place under All projects, bound to their own scope.
       case "loop-node": {
         const route = row.runId

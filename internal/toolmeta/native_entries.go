@@ -1,6 +1,8 @@
 package toolmeta
 
 var nativeEntries = map[string]Entry{
+	"compozy__daemon_restart_impact":             nativeEntry("Reading", " ", false, "🖥️", "auto"),
+	"compozy__daemon_restarts":                   nativeEntry("Reading", " ", false, "🖥️", "auto"),
 	"compozy__account_device_list":               nativeEntry("Reading", " ", false, "🖥️", "auto"),
 	"compozy__account_device_rename":             nativeEntry("Renaming", " ", false, "🖥️", "auto"),
 	"compozy__account_status":                    nativeEntry("Reading", " ", false, "🖥️", "auto"),
@@ -258,6 +260,7 @@ var nativeEntries = map[string]Entry{
 	"compozy__session_computer_move_release_checkout": nativeEntry("Removing worktree", " ", false, "💬", "auto"),
 	"compozy__session_computer_move_start":            nativeEntry("Moving", " ", false, "💬", "auto"),
 	"compozy__session_computer_move_status":           nativeEntry("Reading", " ", false, "💬", "auto"),
+	"compozy__session_continue_interrupted":           nativeEntry("Continuing", " ", false, "💬", "auto"),
 	"compozy__session_continue":                       nativeEntry("Continuing", " ", false, "💬", "auto"),
 	"compozy__session_create":                         nativeEntry("Creating", " ", false, "💬", "auto"),
 	"compozy__session_describe":                       nativeEntry("Reading", " ", false, "💬", "auto"),
@@ -328,6 +331,7 @@ var nativeEntries = map[string]Entry{
 	"compozy__terminal_open":                          nativeEntry("Opening", " ", false, "🖥️", "auto"),
 	"compozy__terminal_read":                          nativeEntry("Reading", " ", false, "🖥️", "auto"),
 	"compozy__terminal_request_input":                 nativeEntry("Requesting input", " ", false, "🖥️", "auto"),
+	"compozy__terminal_run_again":                     nativeEntry("Running", " ", false, "🖥️", "auto"),
 	"compozy__terminal_signal":                        nativeEntry("Signaling", " ", false, "🖥️", "auto"),
 	"compozy__terminal_wait":                          nativeEntry("Waiting", " ", false, "🖥️", "auto"),
 	"compozy__terminal_write":                         nativeEntry("Writing", " ", false, "🖥️", "auto"),

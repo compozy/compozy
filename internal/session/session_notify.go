@@ -188,13 +188,19 @@ func (m *Manager) publishOperatorNotification(
 	if err != nil {
 		return NotifyResult{}, err
 	}
-	muted, err := m.attentionWorkspaceMuted(ctx, notification.ProfileID, notification.WorkspaceID)
-	if err != nil {
-		return NotifyResult{}, fmt.Errorf("session: read attention workspace mute: %w", err)
-	}
 	rateLimitSessionID := strings.TrimSpace(req.RateLimitSessionID)
 	if rateLimitSessionID == "" {
 		rateLimitSessionID = notification.SessionID
+	}
+	return m.deliverOperatorNotification(ctx, notification, rateLimitSessionID, rateLimit)
+}
+
+func (m *Manager) deliverOperatorNotification(
+	ctx context.Context, notification OperatorNotification, rateLimitSessionID string, rateLimit bool,
+) (NotifyResult, error) {
+	muted, err := m.attentionWorkspaceMuted(ctx, notification.ProfileID, notification.WorkspaceID)
+	if err != nil {
+		return NotifyResult{}, fmt.Errorf("session: read attention workspace mute: %w", err)
 	}
 	m.notifyMu.Lock()
 	if retryAfter := m.notificationRetryAfterLocked(

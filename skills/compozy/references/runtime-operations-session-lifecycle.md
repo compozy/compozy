@@ -64,13 +64,17 @@ Check session history for a restart refusal, such as a changed binding.
 For any other stop reason, the child stays stopped. The receipt includes `waiting_for_operator: true` and `stop_reason`.
 The message stays in the queue until the operator resumes the child.
 
+During restart recovery, accepted messages wait for the interrupted turn. A queued receipt confirms storage.
+Do not resend the message. An eligible session can reopen for queued work after its last turn finishes.
+If a newer turn starts first, inspect `session.restart_skipped` with reason `superseded` before you repeat an action.
+
 After a restart, eligible `session_spawn` workers with interrupted turns continue automatically,
 after their parents. Expired, archived, explicitly stopped workers, exhausted spawn budgets, and
 workers whose `auto_stop_on_parent` parent is no longer live stay stopped. Delegated subagents keep
 their own recovery owner. Worker monitors follow the same restart eligibility rules as user-session
-monitors. With `notify_creator`, a child stop recorded during shutdown is recovered from its durable
-stop receipt and admitted once to an eligible parent; the notice describes the shutdown edge, so
-read current child status before intervening. Already admitted notices never reopen an idle parent.
+monitors. With `notify_creator`, the daemon waits for the restart decision before it notifies the parent.
+A child that resumes sends no shutdown notice. Otherwise, the parent receives one notice with the refusal reason or confirmation that no turn needed continuation.
+The stop receipt survives a second restart before the decision. Already admitted notices never reopen an idle parent.
 An unreadable child receipt is logged with its cause without blocking other sessions' recovery.
 
 An active always-on instance's idle main reopens its saved binding after restart without repeating

@@ -19,6 +19,7 @@ import {
   fetchSessionClarifications,
 } from "@/systems/session/adapters/session-clarification-api";
 import { SessionApiError } from "@/systems/session/adapters/session-api";
+import { sessionDetailOptions } from "@/systems/session/lib/query-options";
 import { sessionKeys } from "@/systems/session/lib/query-keys";
 import { SessionBusyInputRefusalError } from "@/systems/session/lib/session-busy-input-refusal";
 import { answerSessionAsk } from "@/systems/session/lib/session-ask-answer";
@@ -509,6 +510,39 @@ describe("useClarificationComposerAnswer", () => {
     expect(idle.current.answering(steer)).toBe(steer);
     expect(stopping.current.pending).toBeNull();
     expect(stopping.current.answering(steer)).toBe(steer);
+  });
+
+  // Invariant: no turn waits on a question from before a restart, so a message stays a message.
+  it("Should not answer a question from before a restart with a composer send", async () => {
+    vi.mocked(fetchSessionClarifications).mockResolvedValue([PENDING]);
+    const { queryClient, wrapper } = setup();
+    queryClient.setQueryData(sessionDetailOptions(WS, ID).queryKey, {
+      ...primarySessionFixture,
+      id: ID,
+      pending_interactions: [
+        {
+          session_id: ID,
+          interaction_id: "int-1",
+          kind: "clarify",
+          provider_request_id: PENDING.request_id,
+          title: PENDING.question,
+          status: "orphaned",
+          created_at: PENDING.asked_at,
+        },
+      ],
+    });
+    const { result } = renderHook(
+      () => ({
+        composer: useClarificationComposerAnswer({ sessionId: ID, workspaceId: WS }),
+        live: useSessionClarifications(WS, ID),
+      }),
+      { wrapper }
+    );
+    await waitFor(() => expect(result.current.live.data).toHaveLength(1));
+    const steer = vi.fn();
+
+    expect(result.current.composer.pending).toBeNull();
+    expect(result.current.composer.answering(steer)).toBe(steer);
   });
 
   // Invariant: only a blocking single question takes a composer send as its answer. A

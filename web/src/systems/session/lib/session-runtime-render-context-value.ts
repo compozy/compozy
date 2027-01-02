@@ -1,7 +1,7 @@
 import type { UIMessage } from "ai";
 import { createContext } from "react";
 
-import type { SessionInteractionRecord } from "../types";
+import type { SessionInteractionRecord, SessionPayload } from "../types";
 
 export interface SessionRuntimeRenderContextValue {
   durableMessageIds: ReadonlySet<string>;
@@ -33,6 +33,10 @@ export interface SessionRuntimeRenderContextValue {
   sessionInstanceId?: string;
   /** Whether the resolved session detail is archived. */
   sessionArchived?: boolean;
+  /** What the last restart did to the session. Absent when the daemon did not stop it. */
+  sessionRestart?: SessionPayload["restart"];
+  /** The interrupted turn whose question from before a restart still waits for an answer. */
+  sessionQuestionTurnId?: string;
   /** True once the owning runtime has resolved the session payload. */
   sessionResolved?: boolean;
   sessionId: string;

@@ -69,6 +69,11 @@ const (
 	ErrorCodeLimitReached               ErrorCode = "terminal_limit_reached"
 	ErrorCodeSubscriberLimitReached     ErrorCode = "subscriber_limit_reached"
 	ErrorCodeExited                     ErrorCode = "terminal_exited"
+	ErrorCodeRunChanged                 ErrorCode = "terminal_run_changed"
+	ErrorCodeRunning                    ErrorCode = "terminal_running"
+	ErrorCodeRestartableSecret          ErrorCode = "restartable_command_has_secret"
+	ErrorCodeRestartableStdin           ErrorCode = "restartable_stdin_credential"
+	ErrorCodeRunAgainUnavailable        ErrorCode = "run_again_unavailable"
 	ErrorCodeActivityChanged            ErrorCode = "terminal_activity_changed"
 	ErrorCodeExpired                    ErrorCode = "terminal_expired"
 	ErrorCodeInteractiveUnavailable     ErrorCode = "terminal_interactive_unavailable"
@@ -106,6 +111,8 @@ var errorCodeValues = [...]ErrorCode{
 	ErrorCodeRecordingAlreadyStarted, ErrorCodeRecordingNotActive, ErrorCodeRecordingUnavailable, ErrorCodeSlowConsumer,
 	ErrorCodeJournalUnavailable,
 	ErrorCodeWorktreeNotFound, ErrorCodeWorktreeNotReady, ErrorCodeWorktreeMissing,
+	ErrorCodeRunChanged, ErrorCodeRunning, ErrorCodeRunAgainUnavailable,
+	ErrorCodeRestartableSecret, ErrorCodeRestartableStdin,
 }
 
 func inputRequiresHiddenError(cause error) *Error {
@@ -128,6 +135,8 @@ func IsErrorCode(code ErrorCode) bool {
 }
 
 type Error struct {
+	Run      int
+	Reason   string
 	Code     ErrorCode
 	Message  string
 	Current  int

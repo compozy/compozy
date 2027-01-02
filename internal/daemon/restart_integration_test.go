@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -24,6 +25,13 @@ import (
 	"testing"
 	"time"
 
+	apitest "github.com/compozy/compozy/internal/api/testutil"
+	"github.com/compozy/compozy/internal/credential"
+	terminalpkg "github.com/compozy/compozy/internal/terminal"
+	terminalpty "github.com/compozy/compozy/internal/terminal/pty"
+	"github.com/compozy/compozy/internal/windowmanager"
+	"github.com/gin-gonic/gin"
+
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/agentmemory"
 	"github.com/compozy/compozy/internal/backgroundmodel"
@@ -31,7 +39,9 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/admission"
 	compozycontract "github.com/compozy/compozy/internal/api/contract"
+	core "github.com/compozy/compozy/internal/api/core"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/events"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
@@ -39,20 +49,25 @@ import (
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/service"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/sessionprocess"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/transcript"
+	"github.com/compozy/compozy/internal/update"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
 type restartLabSession struct {
+	Restart                      *session.RestartStatus
 	ID, ACPID, State, StopReason string
 	Detail, Transition           string
 	Failure                      *store.SessionFailure
 	Partial, Finished            bool
 	Continuations                int
+	Starts                       int
 	ShutdownWakes                int
 	FollowUps                    int
 	MonitorActive                bool
@@ -70,6 +85,9 @@ const (
 	serviceBootFailureFixture = "fail-next-service-boot"
 	restartAfterDrainTimeout  = "restart with an expired drain"
 	stopAfterDrainTimeout     = "explicit stop with an expired drain"
+	forcedStopBeforeCapture   = "forced stop before capture"
+	cancelBeforeStop          = "cancel a session before daemon stop"
+	canceledRestartSession    = "sess-restart-lab-canceled"
 )
 
 // The systemd manager must own the ready replacement recorded in the restart journal.
@@ -262,7 +280,45 @@ func TestDaemonRestartContinuesSessions(t *testing.T) {
 		t.Skip("subprocess signal scenario requires Unix")
 	}
 	driver := acpmock.RequireDriver(t)
-	for _, mode := range []string{"restart", restartAfterDrainTimeout, "crash", "stop", stopAfterDrainTimeout} {
+	for _, source := range []string{"intent", "receipt"} {
+		t.Run("Should require manual recovery after a forced stop with a CLI "+source+" (IT-006)", func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			next, original := bootAfterForcedStop(t, root, driver, source)
+			verifyForcedStopTerminals(t, next)
+			ctx := t.Context()
+			id := original[1].ID
+			db := next.registry.(*globaldb.GlobalDB)
+			row, err := db.SessionInterruption(ctx, id, "")
+			if err != nil || row == nil || row.State != store.InterruptionNeedsYou ||
+				row.Reason != store.RestartOperatorStop {
+				t.Fatalf("forced stop interruption = %+v, %v", row, err)
+			}
+			info, err := next.sessions.Status(ctx, id)
+			if err != nil || info.State != session.StateStopped || info.Restart == nil ||
+				!info.Restart.CanContinue || info.Restart.Reason != store.RestartOperatorStop {
+				t.Fatalf("forced stop status = %+v, %v", info, err)
+			}
+			attempts := func(want int) {
+				t.Helper()
+				rows, err := next.sessions.Events(ctx, id, store.EventQuery{Type: events.SessionRestartAttempt})
+				if err != nil || len(rows) != want {
+					t.Fatalf("starts = %d, want %d, %v", len(rows), want, err)
+				}
+			}
+			attempts(0)
+			continueRestartLabTurn(t, next, root, forcedStopBeforeCapture)
+			if err := next.sessions.(*session.Manager).WaitForPromptDrains(ctx); err != nil {
+				t.Fatal(err)
+			}
+			attempts(1)
+			after, err := db.SessionInterruption(ctx, id, row.ID)
+			if err != nil || after == nil || after.State != store.InterruptionContinued {
+				t.Fatalf("manual continuation = %+v, %v", after, err)
+			}
+		})
+	}
+	for _, mode := range []string{"restart", restartAfterDrainTimeout, "system", "crash", "stop", stopAfterDrainTimeout} {
 		t.Run("Should recover concurrent sessions after "+mode, func(t *testing.T) {
 			t.Parallel()
 			explicitStop := mode == "stop" || mode == stopAfterDrainTimeout
@@ -304,14 +360,20 @@ func TestDaemonRestartContinuesSessions(t *testing.T) {
 						continue
 					}
 					if explicitStop {
+						if got.Restart == nil || got.Restart.State != session.RestartStateInterrupted ||
+							got.Restart.Reason != "operator_stop" ||
+							!got.Restart.CanContinue {
+							t.Fatalf("IT-006: explicit daemon stop lost interruption after %s: %+v", phase, got.Restart)
+						}
 						if got.Continuations != 0 || got.Finished || got.StopReason != string(store.StopUserCanceled) {
 							t.Fatalf("explicit stop resumed: %#v", got)
 						}
 					} else if got.Continuations != 1 || !got.Finished {
 						t.Fatalf("restart did not finish exactly once: %#v", got)
 					}
-					if i == 0 && !explicitStop && got.ShutdownWakes != 1 {
-						t.Fatalf("child shutdown wake was lost or duplicated: %#v", got)
+					// Session 2 is the only child that requests creator wakes. Its continuation settles the shutdown.
+					if i == 2 && !explicitStop && restored[0].ShutdownWakes != 0 {
+						t.Fatalf("continued child %s sent a shutdown wake to its parent: %#v", got.ID, restored[0])
 					}
 					if i == 1 && mode == restartAfterDrainTimeout && got.FollowUps != 1 {
 						t.Fatalf("timed-out session lost or repeated queued work: %#v", got)
@@ -345,6 +407,329 @@ func TestDaemonRestartContinuesSessions(t *testing.T) {
 	}
 }
 
+func bootAfterForcedStop(t *testing.T, root, driver, source string) (*Daemon, []restartLabSession) {
+	t.Helper()
+	ctx := t.Context()
+	restartLabFixture(t, root)
+	first, original := startRestartLabDaemon(t, root, driver, forcedStopBeforeCapture, "first")
+	home, err := compozyconfig.ResolveHomePathsFrom(filepath.Join(root, "runtime"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := ReadInfo(home.DaemonInfo)
+	if err != nil || target.PID != first.cmd.Process.Pid {
+		t.Fatalf("disposable daemon = %+v, %v", target, err)
+	}
+	release, err := HoldStopIntent(ctx, home.DaemonInfo, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if release != nil {
+			if err := release(); err != nil {
+				t.Error(err)
+			}
+		}
+	}()
+	if err := first.cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	<-first.done
+	if source == "receipt" {
+		if err := WriteInfo(StopReceiptPath(home.DaemonInfo, target), target); err != nil {
+			t.Fatal(err)
+		}
+		err = release()
+		release = nil
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	return bootRestartLabDaemon(t, root, driver), original
+}
+
+func startForcedStopTerminals(t *testing.T, d *Daemon, workspace, cwd string) {
+	t.Helper()
+	// The disposable daemon owns the only writer to cat's stdin. A forced exit closes it.
+	result, err := d.terminals.Exec(t.Context(), terminalpkg.ExecRequest{
+		Actor: terminalpkg.Actor{
+			Kind:      terminalpkg.ActorKindHuman,
+			ID:        terminalpkg.OperatorActorID,
+			ProfileID: store.DefaultProfileID,
+		},
+		WS:          workspace,
+		Cwd:         cwd,
+		Command:     "cat",
+		Restartable: true,
+		YieldMs:     250,
+	})
+	if err != nil || result.TerminalID == nil || !result.StillRunning {
+		t.Fatalf("live command = %+v, %v", result, err)
+	}
+	// Leave the second command between its durable reservation and process creation.
+	db := d.registry.(*globaldb.GlobalDB)
+	if err := db.ReserveTerminalRun(t.Context(), terminalpkg.Record{
+		ID: terminalpkg.ID(fmt.Sprintf("term-%012x", os.Getpid())), Run: 1,
+		WorkspaceID: workspace, ProfileID: store.DefaultProfileID,
+		InstanceID: "before", OwnerKind: "operator", Mode: terminalpkg.ModePipe, Cwd: cwd,
+		StartedAt: time.Now(), SeqLimit: terminalpkg.SequenceBlock, Restartable: true,
+		LaunchJSON: `{"argv":["cat"],"restartable_set":true}`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func verifyForcedStopTerminals(t *testing.T, d *Daemon) {
+	t.Helper()
+	ctx := t.Context()
+	db := d.registry.(*globaldb.GlobalDB)
+	rows, err := db.ListEndedTerminalRecords(ctx, terminalpkg.RecordScope{AllWorkspaces: true, AllProfiles: true})
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("ended commands = %+v, %v", rows, err)
+	}
+	for _, row := range rows {
+		if row.Run != 1 || row.Window == nil || row.Window.LostAt.IsZero() ||
+			row.Window.LostAt.After(d.restartHistory.StoppedThrough) {
+			t.Fatalf("run after forced stop = %+v, stop boundary = %v", row, d.restartHistory.StoppedThrough)
+		}
+		testutil.Eventually(t, "blocked automatic start for "+string(row.ID), 10*time.Second, func() bool {
+			info, err := d.terminals.Get(ctx, row.WorkspaceID, row.ProfileID, row.ID)
+			return err == nil && info.Run == 1 && info.Ended != nil && info.Ended.CanRunAgain &&
+				info.Relaunch != nil && info.Relaunch.State == terminalpkg.RelaunchStopped &&
+				info.Relaunch.Reason == store.RestartOperatorStop
+		})
+		actor := terminalpkg.Actor{
+			Kind:      terminalpkg.ActorKindHuman,
+			ID:        terminalpkg.OperatorActorID,
+			ProfileID: row.ProfileID,
+		}
+		run, err := d.terminals.Relaunch(ctx, row.RunRef, actor)
+		if err != nil || run.ID != row.ID || run.Run != 2 {
+			t.Fatalf("Run again = %+v, %v", run, err)
+		}
+	}
+}
+
+// Stop the disposable process after SQLite commits the claim and before the selector can dispatch it.
+type restartClaimGate struct {
+	*globaldb.GlobalDB
+	ready   string
+	before  func(context.Context, string) error
+	replace func(context.Context, string) error
+}
+
+// Keep the first batch behind the two requests that inspect their own session.
+type restartUpgradeGate struct {
+	*globaldb.GlobalDB
+	release <-chan struct{}
+}
+
+func (g *restartUpgradeGate) UncheckedInterruptions(ctx context.Context) ([]store.SessionInterruption, error) {
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-g.release:
+		return g.GlobalDB.UncheckedInterruptions(ctx)
+	}
+}
+
+func (g *restartClaimGate) EnqueueAdmittedSessionInput(
+	ctx context.Context,
+	req store.SessionPromptAdmissionRequest,
+	input store.SessionInputQueueInsert,
+) (store.SessionPromptAdmission, store.SessionInputQueueEntry, int, bool, error) {
+	if g.before != nil {
+		if req.Interruption != nil && req.SessionID == "sess-restart-lab-1" {
+			if err := g.before(ctx, req.SessionID); err != nil {
+				return store.SessionPromptAdmission{}, store.SessionInputQueueEntry{}, 0, false, err
+			}
+		}
+		return g.GlobalDB.EnqueueAdmittedSessionInput(ctx, req, input)
+	}
+	admission, entry, position, created, err := g.GlobalDB.EnqueueAdmittedSessionInput(ctx, req, input)
+	if err == nil && created && req.Interruption != nil && req.SessionID == "sess-restart-lab-1" {
+		if g.replace != nil {
+			return admission, entry, position, created, g.replace(ctx, req.SessionID)
+		}
+		if err := os.WriteFile(g.ready, []byte("[]"), 0o600); err != nil {
+			return admission, entry, position, created, err
+		}
+		<-ctx.Done()
+		return admission, entry, position, created, ctx.Err()
+	}
+	return admission, entry, position, created, err
+}
+
+func TestDaemonRestartClaimRecovery(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("the isolated daemon requires Unix signals")
+	}
+	driver := acpmock.RequireDriver(t)
+	t.Run("Should record readiness with a drain lease acquired during boot (IT-005)", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		restartLabFixture(t, root)
+		d := bootRestartLabWithPolicy(t, root, driver, "drain", nil, true, "")
+		ctx := t.Context()
+		db := d.registry.(*globaldb.GlobalDB)
+		testutil.Eventually(t, "restart ready during drain", 5*time.Second, func() bool {
+			var ready string
+			err := db.ReadDB().
+				QueryRowContext(ctx, "SELECT ready_at FROM daemon_restarts ORDER BY rowid DESC LIMIT 1").
+				Scan(&ready)
+			return err == nil && ready != ""
+		})
+		opts := session.CreateOpts{
+			AgentName: "restart-lab",
+			Scope:     workspacepkg.ScopeUser,
+			Type:      session.SessionTypeUser,
+		}
+		if _, err := d.sessions.Create(ctx, &opts); !errors.Is(err, admission.ErrDraining) {
+			t.Fatalf("create during drain = %v", err)
+		}
+		if err := d.Undrain(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.sessions.Create(ctx, &opts); err != nil {
+			t.Fatal(err)
+		}
+		// The lab cleanup must also join maintenance under a closed gate.
+		if err := d.Drain(ctx); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("Should continue after the working directory returns (IT-003)", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		restartLabFixture(t, root)
+		cwd := filepath.Join(root, "project", "target")
+		if err := os.MkdirAll(cwd, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		first, _ := startRestartLabDaemon(t, root, driver, "restart", "first")
+		stopRestartLabDaemon(t, first)
+		if err := os.Rename(cwd, cwd+".missing"); err != nil {
+			t.Fatal(err)
+		}
+		next, report := startRestartLabDaemon(t, root, driver, "stop", "repair")
+		stopRestartLabDaemon(t, next)
+		if len(report) != 5 || !report[1].Finished || report[1].Continuations != 1 || report[4].Continuations != 0 {
+			t.Fatalf("directory repair = %+v", report)
+		}
+	})
+	t.Run("Should run only the human message when it replaces the committed claim (IT-004)", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		restartLabFixture(t, root)
+		first, _ := startRestartLabDaemon(t, root, driver, "stop", "first")
+		stopRestartLabDaemon(t, first)
+		next, report := startRestartLabDaemon(t, root, driver, "stop", "replace")
+		stopRestartLabDaemon(t, next)
+		if len(report) != 5 || report[1].Finished || report[1].Continuations != 0 || report[1].FollowUps != 1 {
+			t.Fatalf("human replacement = %+v", report)
+		}
+	})
+	t.Run("Should run the committed queue entry exactly once after SIGKILL (IT-004)", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		restartLabFixture(t, root)
+		first, _ := startRestartLabDaemon(t, root, driver, "restart", "first")
+		stopRestartLabDaemon(t, first)
+		claimed, _ := startRestartLabDaemon(t, root, driver, "crash", "claim")
+		if err := claimed.cmd.Process.Kill(); err != nil {
+			t.Fatal(err)
+		}
+		<-claimed.done
+		next, report := startRestartLabDaemon(t, root, driver, "stop", "recovered")
+		stopRestartLabDaemon(t, next)
+		if len(report) != 5 || !report[1].Finished || report[1].Continuations != 1 {
+			t.Fatalf("recovered continuation = %+v", report)
+		}
+	})
+	t.Run("Should continue one upgraded turn during a concurrent status read (IT-005)", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		restartLabFixture(t, root)
+		first, original := startRestartLabDaemon(t, root, driver, "restart", "first")
+		stopRestartLabDaemon(t, first)
+		const id = "sess-restart-lab-1"
+		paths, err := compozyconfig.ResolveHomePathsFrom(filepath.Join(root, "runtime"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		db, err := globaldb.OpenGlobalDB(t.Context(), paths.DatabaseFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var turn string
+		err = db.DB().
+			QueryRowContext(t.Context(), "SELECT turn_id FROM session_interruptions WHERE session_id = ? AND state = 'held'", id).
+			Scan(&turn)
+		if err == nil {
+			_, err = db.DB().ExecContext(t.Context(), `UPDATE session_interruptions SET
+ id = 'upgrade-' || session_id, turn_id = '', restart_id = '', state = 'unchecked', reason = ''
+ WHERE session_id = ? AND turn_id = ?`, id, turn)
+		}
+		if err := errors.Join(err, db.Close(t.Context())); err != nil {
+			t.Fatal(err)
+		}
+		next, report := startRestartLabDaemon(t, root, driver, "stop", "upgrade-auto")
+		stopRestartLabDaemon(t, next)
+		if len(report) != len(original) || !report[1].Finished || report[1].Continuations != 1 ||
+			report[1].Starts != 1 {
+			t.Fatalf("upgraded session = %+v", report)
+		}
+		db, err = globaldb.OpenGlobalDB(t.Context(), paths.DatabaseFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := db.Close(t.Context()); err != nil {
+				t.Error(err)
+			}
+		}()
+		var continued int
+		err = db.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM daemon_restart_items
+ WHERE kind = 'turn' AND session_id = ? AND item_id = ? AND outcome = 'continued'`, id, turn).Scan(&continued)
+		if err != nil || continued != 1 {
+			t.Fatalf("continued report items = %d, %v", continued, err)
+		}
+	})
+	t.Run("Should check the wait and the new message before the upgrade batch (IT-005)", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		restartLabFixture(t, root)
+		first, _ := startRestartLabDaemon(t, root, driver, "stop", "first")
+		stopRestartLabDaemon(t, first)
+		next, report := startRestartLabDaemon(t, root, driver, "stop", "upgrade")
+		stopRestartLabDaemon(t, next)
+		if len(report) != 5 || report[0].Continuations != 0 || report[0].Restart == nil ||
+			report[0].Restart.Reason != "operator_stop" || report[1].Continuations != 0 ||
+			report[1].FollowUps != 1 || report[1].Restart != nil {
+			t.Fatalf("upgrade before the batch = %+v", report)
+		}
+	})
+	t.Run("Should continue one session once after two boots following an operator stop (IT-006)", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		restartLabFixture(t, root)
+		first, _ := startRestartLabDaemon(t, root, driver, cancelBeforeStop, "first")
+		stopRestartLabDaemon(t, first)
+		second, original := startRestartLabDaemon(t, root, driver, "stop", "second")
+		stopRestartLabDaemon(t, second)
+		if len(original) != 5 || original[1].Continuations != 0 || original[1].Restart == nil ||
+			original[1].Restart.Reason != "operator_stop" {
+			t.Fatalf("stop was lost: %+v", original)
+		}
+		third, report := startRestartLabDaemon(t, root, driver, "stop", "continue")
+		stopRestartLabDaemon(t, third)
+		if len(report) != 5 || !report[1].Finished || report[1].Continuations != 1 || report[0].Continuations != 0 {
+			t.Fatalf("manual continuation = %+v", report)
+		}
+	})
+}
+
 func TestDaemonRestartReapsOrphanedACPProcesses(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
@@ -362,7 +747,7 @@ func TestDaemonRestartReapsOrphanedACPProcesses(t *testing.T) {
 			root := t.TempDir()
 			driver := acpmock.RequireDriver(t)
 			restartLabFixture(t, root)
-			first := bootRestartLabDaemon(t, root, driver, nil)
+			first := bootRestartLabDaemon(t, root, driver)
 			opts := session.CreateOpts{AgentName: "restart-lab", Scope: tc.scope, Type: session.SessionTypeUser}
 			if tc.scope == workspacepkg.ScopeWorkspace {
 				opts.Workspace = resolveDaemonWorkspace(t, first.workspaceResolver, filepath.Join(root, "project")).ID
@@ -408,7 +793,7 @@ func TestDaemonRestartReapsOrphanedACPProcesses(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			next := bootRestartLabDaemon(t, root, driver, nil)
+			next := bootRestartLabDaemon(t, root, driver)
 			settled, err := store.ReadSessionMeta(active.MetaPath())
 			if err != nil {
 				t.Fatal(err)
@@ -559,6 +944,15 @@ func restartLabFixture(t *testing.T, root string) {
 	fixture := acpmock.Fixture{Version: acpmock.FixtureVersion, Agents: []acpmock.AgentFixture{{
 		Name: "restart-lab", Provider: acpmock.ProviderName, Permissions: "approve-all",
 		Turns: []acpmock.TurnFixture{
+			{Name: "open-terminal", Match: acpmock.TurnMatch{UserText: "open a background terminal"},
+				Steps: []acpmock.Step{
+					{Kind: acpmock.StepKindCommand, Command: "cat", LeaveRunning: true},
+					{Kind: acpmock.StepKindAssistant, Text: "Terminal started."},
+				}},
+			{Name: "answer-restart", Match: acpmock.TurnMatch{RawUserTextContains: "The operator answered: BRL"},
+				Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "The refund uses BRL."}}},
+			{Name: "inspect", Match: acpmock.TurnMatch{UserTextContains: "inspect restart changes"},
+				Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "Inspected."}}},
 			{Name: "idle", Match: acpmock.TurnMatch{UserText: "idle restart lab work"},
 				Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "Partial work preserved."}}},
 			{Name: "in-flight", Match: acpmock.TurnMatch{UserText: "restart lab work"}, Steps: []acpmock.Step{
@@ -575,6 +969,11 @@ func restartLabFixture(t *testing.T, root string) {
 			},
 			{Name: "child-wake", Match: acpmock.TurnMatch{UserTextContains: "Session wake: child session"},
 				Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "Child status inspected."}}},
+			{
+				Name:  "replacement",
+				Match: acpmock.TurnMatch{UserTextContains: "The daemon restart interrupted an earlier turn."},
+				Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "Queued work finished."}},
+			},
 			{Name: "follow-up", Match: acpmock.TurnMatch{UserText: "queued follow-up"},
 				Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "Queued work finished."}}},
 		},
@@ -673,7 +1072,18 @@ func stopRestartLabDaemon(t *testing.T, process *restartLabProcess) {
 	}
 }
 
-func bootRestartLabDaemon(t *testing.T, root, driver string, gate *restartLabTerminalGate) *Daemon {
+func bootRestartLabDaemon(t *testing.T, root, driver string) *Daemon {
+	t.Helper()
+	return bootRestartLabWithPolicy(t, root, driver, "", nil, true, "")
+}
+
+func bootRestartLabWithPolicy(
+	t *testing.T,
+	root, driver, phase string,
+	gate *restartLabTerminalGate,
+	autoContinue bool,
+	executable string,
+) *Daemon {
 	t.Helper()
 	home, err := compozyconfig.ResolveHomePathsFrom(filepath.Join(root, "runtime"))
 	if err != nil {
@@ -695,8 +1105,13 @@ func bootRestartLabDaemon(t *testing.T, root, driver string, gate *restartLabTer
 		PermissionMode: compozyconfig.PermissionModeApproveAll,
 		Mutate: func(cfg *compozyconfig.Config) {
 			cfg.UserScope.WorkDir = root
+			cfg.Session.Restart.AutoContinue = autoContinue
 			cfg.Daemon.ShutdownGrace = time.Millisecond
-			cfg.Session.Stop.CooperativeGrace = 100 * time.Millisecond
+			if executable == "" {
+				cfg.Session.Stop.CooperativeGrace = 100 * time.Millisecond
+			} else {
+				cfg.Session.Stop = compozyconfig.DefaultSessionStopConfig()
+			}
 			cfg.Automation.Enabled = false
 			cfg.Roles.AutoTitle.Enabled = false
 			cfg.ModelCatalog.Sources.ModelsDev.Enabled = new(false)
@@ -711,6 +1126,77 @@ func bootRestartLabDaemon(t *testing.T, root, driver string, gate *restartLabTer
 	if err != nil {
 		t.Fatal(err)
 	}
+	if executable != "" {
+		d.executable = func() (string, error) { return executable, nil }
+	}
+	if stage := os.Getenv("COMPOZY_TEST_NOTE_KILL"); stage != "" {
+		factory := d.newSessionManager
+		d.newSessionManager = func(ctx context.Context, deps SessionManagerDeps) (SessionManager, error) {
+			deps.SessionInputQueue = &restartNoteCrashGate{
+				GlobalDB: deps.SessionInputQueue.(*globaldb.GlobalDB),
+				stage:    stage,
+			}
+			return factory(ctx, deps)
+		}
+	}
+	if phase == "drain" {
+		factory := d.udsFactory
+		d.udsFactory = func(ctx context.Context, deps RuntimeDeps) (Server, error) {
+			if err := d.Drain(ctx); err != nil {
+				return nil, err
+			}
+			return factory(ctx, deps)
+		}
+	}
+	var releaseUpgrade chan struct{}
+	if phase == "claim" || phase == "replace" || phase == "upgrade" || phase == "upgrade-auto" {
+		if phase == "upgrade" {
+			releaseUpgrade = make(chan struct{})
+			defer close(releaseUpgrade)
+		}
+		factory := d.newSessionManager
+		d.newSessionManager = func(ctx context.Context, deps SessionManagerDeps) (SessionManager, error) {
+			db, ok := deps.SessionInputQueue.(*globaldb.GlobalDB)
+			if !ok {
+				return nil, fmt.Errorf("unexpected queue store %T", deps.SessionInputQueue)
+			}
+			if phase == "upgrade" {
+				deps.SessionInputQueue = &restartUpgradeGate{GlobalDB: db, release: releaseUpgrade}
+				return factory(ctx, deps)
+			}
+			claim := &restartClaimGate{GlobalDB: db, ready: filepath.Join(root, "claim.json")}
+			if phase == "upgrade-auto" {
+				deps.SessionInputQueue = claim
+				manager, err := factory(ctx, deps)
+				if err != nil {
+					return nil, err
+				}
+				claim.before = func(ctx context.Context, id string) error {
+					info, err := manager.Status(ctx, id)
+					if err != nil {
+						return err
+					}
+					if info.Restart == nil || info.Restart.TurnID == "" ||
+						info.Restart.State != session.RestartStateContinuing {
+						return fmt.Errorf("upgrade lost the turn during admission: %+v", info.Restart)
+					}
+					return nil
+				}
+				return manager, nil
+			}
+			if phase == "replace" {
+				claim.replace = func(ctx context.Context, id string) error {
+					_, err := d.sessions.SendPrompt(ctx, id, session.SendPromptOpts{
+						Caller: session.PromptCaller{Kind: "human"}, Message: "Use the new instructions.",
+						MessageID: "replacement", IdempotencyKey: "replacement", Mode: session.BusyInputModeQueue,
+					})
+					return err
+				}
+			}
+			deps.SessionInputQueue = claim
+			return factory(ctx, deps)
+		}
+	}
 	if gate != nil {
 		factory := d.newSessionManager
 		d.newSessionManager = func(ctx context.Context, deps SessionManagerDeps) (SessionManager, error) {
@@ -719,7 +1205,14 @@ func bootRestartLabDaemon(t *testing.T, root, driver string, gate *restartLabTer
 			return factory(ctx, deps)
 		}
 	}
-	if err := d.boot(t.Context()); err != nil {
+	bootCtx, cancelBoot := context.WithCancel(t.Context())
+	t.Cleanup(cancelBoot)
+	deadline := time.AfterFunc(time.Minute, cancelBoot)
+	started := time.Now()
+	err = d.boot(bootCtx)
+	deadline.Stop()
+	t.Logf("Restart lab boot took %s", time.Since(started))
+	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -731,6 +1224,9 @@ func bootRestartLabDaemon(t *testing.T, root, driver string, gate *restartLabTer
 			t.Errorf("shutdown: %v", err)
 		}
 	})
+	if releaseUpgrade != nil {
+		checkRestartLabUpgrade(t, d)
+	}
 	return d
 }
 
@@ -749,10 +1245,17 @@ func TestRestartSessionDaemonProcess(t *testing.T) {
 	if (mode == restartAfterDrainTimeout || mode == stopAfterDrainTimeout) && phase == "first" {
 		gate = &restartLabTerminalGate{entered: make(chan struct{})}
 	}
-	d := bootRestartLabDaemon(t, root, os.Getenv("COMPOZY_TEST_ACPMOCK_DRIVER_BIN"), gate)
+	driver := os.Getenv("COMPOZY_TEST_ACPMOCK_DRIVER_BIN")
+	d := bootRestartLabWithPolicy(t, root, driver, phase, gate, true, "")
 	var err error
 	if phase == "first" {
 		workspace := resolveDaemonWorkspace(t, d.workspaceResolver, filepath.Join(root, "project"))
+		if mode == forcedStopBeforeCapture {
+			startForcedStopTerminals(t, d, workspace.ID, filepath.Join(root, "project"))
+		}
+		if mode == cancelBeforeStop {
+			cancelRestartLabSession(t, d, workspace.ID)
+		}
 		var ids []string
 		for i := range 5 {
 			var active *session.Session
@@ -766,8 +1269,14 @@ func TestRestartSessionDaemonProcess(t *testing.T) {
 					AutoStopOnParent: true, NotifyCreator: i == 2,
 				})
 			} else {
+				var cwd string
+				if target := filepath.Join(root, "project", "target"); i == 1 {
+					if _, statErr := os.Stat(target); statErr == nil {
+						cwd = target
+					}
+				}
 				active, err = d.sessions.Create(t.Context(), new(session.CreateOpts{
-					AgentName: "restart-lab", Workspace: workspace.ID, Type: session.SessionTypeUser,
+					AgentName: "restart-lab", Workspace: workspace.ID, Type: session.SessionTypeUser, CWD: cwd,
 					DesiredSessionID: fmt.Sprintf("sess-restart-lab-%d", i),
 				}))
 			}
@@ -812,7 +1321,29 @@ func TestRestartSessionDaemonProcess(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if phase == "continue" || phase == "replace" || phase == "repair" {
+		continueRestartLabTurn(t, d, root, phase)
+	}
 	report := awaitRestartLabReport(t, d, phase)
+	if mode == "question" {
+		openRestartLabQuestion(t, d, report[0].ID, time.Minute)
+		active, ok := d.sessions.(*session.Manager).Get(report[0].ID)
+		if !ok {
+			t.Fatal("missing active session")
+		}
+		_, err := d.registry.(*globaldb.GlobalDB).CreatePendingInteraction(t.Context(), store.PendingInteractionCreate{
+			SessionID:         active.ID,
+			TurnID:            active.CurrentTurnID(),
+			InteractionID:     "refund-write",
+			ProviderRequestID: "refund-write",
+			Title:             "Write refund",
+			Kind:              store.PendingInteractionKindPermission,
+			CreatedAt:         time.Now(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	verifyRestartLabPublicState(t, d, report)
 	data, err := json.Marshal(report)
 	if err != nil {
@@ -825,7 +1356,7 @@ func TestRestartSessionDaemonProcess(t *testing.T) {
 	switch mode {
 	case restartAfterDrainTimeout, stopAfterDrainTimeout:
 		stopRestartLabWithPendingWrite(t, d, gate, mode == restartAfterDrainTimeout)
-	case "restart":
+	case "restart", "question":
 		d.startDetached = func(context.Context, detachedStartRequest) (restartProcess, error) {
 			return restartProcessStub{pid: os.Getpid()}, nil
 		}
@@ -834,14 +1365,22 @@ func TestRestartSessionDaemonProcess(t *testing.T) {
 		if _, err := d.RequestRestart(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-	case "stop":
-		manager := d.sessions.(*session.Manager)
-		for _, item := range report {
-			if active, found := manager.Get(item.ID); found && active.Info().State == session.StateActive {
-				if err := manager.Stop(t.Context(), item.ID); err != nil {
-					t.Fatalf("explicit stop of %s: %v", item.ID, err)
-				}
+		// The signal stub cannot trigger Run. Shut down before the test context cancels the open question.
+		if err := d.Shutdown(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	case "stop", cancelBeforeStop:
+		release, err := HoldStopIntent(t.Context(), d.homePaths.DaemonInfo, d.info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := release(); err != nil {
+				t.Error(err)
 			}
+		}()
+		if err := d.Shutdown(t.Context()); err != nil {
+			t.Fatal(err)
 		}
 	}
 }
@@ -867,6 +1406,7 @@ func stopRestartLabWithPendingWrite(t *testing.T, d *Daemon, gate *restartLabTer
 	t.Helper()
 	d.mu.Lock()
 	d.restartRequested = restart
+	d.operatorStop = !restart
 	d.mu.Unlock()
 	ctx := t.Context()
 	run, started, targets, _, err := d.beginShutdownOperation(ctx, true)
@@ -934,6 +1474,9 @@ func awaitRestartLabReport(t *testing.T, d *Daemon, phase string) []restartLabSe
 				item.MonitorActive = item.MonitorActive || watch.Status == monitorpkg.StatusActive
 			}
 			for _, row := range rows {
+				if phase == "upgrade-auto" && index == 1 && row.Type == events.SessionRestartAttempt {
+					item.Starts++
+				}
 				if row.Type == events.SessionRestartResumed {
 					item.Continuations++
 				}
@@ -955,8 +1498,12 @@ func awaitRestartLabReport(t *testing.T, d *Daemon, phase string) []restartLabSe
 				}
 			}
 			prompting := d.sessions.(sessionPromptStateReader).IsPrompting(id)
+			settled := item.Finished
+			if (phase == "replace" || phase == "upgrade") && index == 1 {
+				settled = item.FollowUps == 1
+			}
 			if !item.Partial || (index >= 3 && prompting) ||
-				(index < 3 && phase != "first" && info.State == session.StateActive && (!item.Finished || prompting)) {
+				(index < 3 && phase != "first" && info.State == session.StateActive && (!settled || prompting)) {
 				ready = false
 			}
 			report = append(report, item)
@@ -968,6 +1515,149 @@ func awaitRestartLabReport(t *testing.T, d *Daemon, phase string) []restartLabSe
 		case <-ticker.C:
 		case <-ctx.Done():
 			t.Fatalf("restart work did not settle: %#v", report)
+		}
+	}
+}
+
+func cancelRestartLabSession(t *testing.T, d *Daemon, workspace string) {
+	t.Helper()
+	ctx := t.Context()
+	active, err := d.sessions.Create(ctx, &session.CreateOpts{
+		AgentName:        "restart-lab",
+		Workspace:        workspace,
+		Type:             session.SessionTypeUser,
+		DesiredSessionID: canceledRestartSession,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream, err := d.sessions.Prompt(ctx, active.ID, "restart lab work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for event := range stream {
+		if event.Type == acp.EventTypeAgentMessage {
+			if err := d.sessions.(*session.Manager).Stop(ctx, active.ID); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+	}
+	t.Fatal("the session ended before cancellation")
+}
+
+func checkRestartLabUpgrade(t *testing.T, d *Daemon) {
+	t.Helper()
+	const waiting, replaced = "sess-restart-lab-0", "sess-restart-lab-1"
+	ctx := t.Context()
+	db := d.registry.(*globaldb.GlobalDB)
+	// Use the real interrupted event histories with the placeholders from the migration.
+	result, err := db.DB().ExecContext(ctx, `UPDATE session_interruptions SET
+ id = 'upgrade-' || session_id, turn_id = '', restart_id = '', state = 'unchecked', reason = ''
+ WHERE session_id IN (?, ?) AND state = 'needs_you'`, waiting, replaced)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := result.RowsAffected(); err != nil || n != 2 {
+		t.Fatalf("unchecked migration rows = %d, %v", n, err)
+	}
+	manager := d.sessions.(*session.Manager)
+	wait, err := manager.WaitForBadge(ctx, session.WaitRequest{
+		SessionID: waiting, Until: []session.Badge{session.BadgeIdle}, Timeout: time.Millisecond,
+	})
+	if err != nil || wait.Outcome != session.WaitResultTimeout {
+		t.Fatalf("wait on interrupted session = %+v, %v", wait, err)
+	}
+	row, err := db.SessionInterruption(ctx, waiting, "")
+	if err != nil || row == nil || row.State != "needs_you" || row.Reason != "operator_stop" {
+		t.Fatalf("wait did not classify the interruption: %+v, %v", row, err)
+	}
+	row, err = db.SessionInterruption(ctx, replaced, "")
+	if err != nil || row == nil || row.State != "unchecked" {
+		t.Fatalf("wait checked an unrelated session: %+v, %v", row, err)
+	}
+	receipt, err := manager.SendPrompt(ctx, replaced, session.SendPromptOpts{
+		Caller: session.PromptCaller{Kind: "human"}, Message: "Use the new instructions.",
+		MessageID: "upgrade-message", IdempotencyKey: "upgrade-message", Mode: session.BusyInputModeQueue,
+	})
+	if err != nil || receipt.MessageID != "upgrade-message" {
+		t.Fatalf("new message receipt = %+v, %v", receipt, err)
+	}
+	if receipt.Events != nil {
+		for range receipt.Events {
+		}
+	}
+	if turn, err := db.SupersededTurn(ctx, replaced); err != nil || turn == "" {
+		t.Fatalf("missing superseded turn: %q, %v", turn, err)
+	}
+}
+
+func continueRestartLabTurn(t *testing.T, d *Daemon, root, phase string) {
+	t.Helper()
+	const id = "sess-restart-lab-1"
+	ctx := t.Context()
+	if phase == "continue" {
+		canceled, err := d.sessions.Status(ctx, canceledRestartSession)
+		if err != nil || canceled.State != session.StateStopped || canceled.StopReason != store.StopUserCanceled ||
+			canceled.Restart != nil || session.BadgeForInfo(canceled) != session.BadgeStopped {
+			t.Fatalf("individual cancellation after two boots = %+v, %v", canceled, err)
+		}
+	}
+	info, err := d.sessions.Status(ctx, id)
+	if err != nil || info.Restart == nil {
+		t.Fatalf("read interruption: %+v, %v", info, err)
+	}
+	if phase == "repair" {
+		report := awaitRestartLabReport(t, d, phase)
+		verifyRestartLabPublicState(t, d, report)
+		if info.Restart.Reason != "directory_missing" || info.Restart.CanContinue ||
+			info.Restart.MissingPath != filepath.Join(root, "project", "target") ||
+			report[1].Restart == nil || report[1].Restart.MissingPath != info.Restart.MissingPath {
+			t.Fatalf("missing directory = %+v", info.Restart)
+		}
+		scope := toolspkg.Scope{Operator: true, WorkspaceID: info.WorkspaceID, ProfileID: info.ProfileID}
+		for _, index := range []int{1, 4} {
+			row := report[index]
+			result, err := d.toolRegistry.Call(ctx, scope, toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDSessionStatus, Input: []byte(fmt.Sprintf(`{"session_id":%q}`, row.ID)),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var native compozycontract.SessionResponse
+			if err := json.Unmarshal(result.Structured, &native); err != nil {
+				t.Fatal(err)
+			}
+			if native.Session.ID != row.ID || string(native.Session.Badge) != row.Badge ||
+				(index == 1 && (native.Session.Restart == nil || native.Session.Restart.Reason != info.Restart.Reason)) {
+				t.Fatalf("native status = %+v, HTTP and UDS = %+v", native.Session, row)
+			}
+		}
+		cwd := filepath.Join(root, "project", "target")
+		if err := os.Rename(cwd+".missing", cwd); err != nil {
+			t.Fatal(err)
+		}
+		restored, err := d.sessions.Status(ctx, id)
+		if err != nil || restored.Restart == nil || !restored.Restart.CanContinue ||
+			restored.Restart.Reason != "" || restored.Restart.MissingPath != "" {
+			t.Fatalf("restored directory = %+v, %v", restored, err)
+		}
+	}
+	client := &http.Client{Transport: &http.Transport{}, Timeout: 10 * time.Second}
+	defer client.CloseIdleConnections()
+	harness := e2etest.RuntimeHarness{
+		HTTPBaseURL: fmt.Sprintf("http://%s:%d", d.config.HTTP.Host, d.config.HTTP.Port), HTTPClient: client,
+	}
+	req := compozycontract.ContinueInterruptedRequest{InterruptionID: info.Restart.InterruptionID}
+	var result compozycontract.ContinueInterruptedResponse
+	requests := 2
+	if phase == "replace" {
+		requests = 1
+	}
+	for range requests {
+		err := harness.HTTPJSON(ctx, http.MethodPost, "/api/sessions/"+id+"/continue-interrupted", req, &result)
+		if err != nil || result.SessionID != id || result.Status != "continuing" {
+			t.Fatalf("Continue = %+v, %v", result, err)
 		}
 	}
 }
@@ -1005,6 +1695,12 @@ func verifyRestartLabPublicState(t *testing.T, d *Daemon, report []restartLabSes
 				t.Fatal(err)
 			}
 			got := detail.Session
+			native := compactSession(&got)
+			if (got.Restart == nil) != (info.Restart == nil) ||
+				(info.Restart != nil && (native.Restart == nil || native.Restart.State != info.Restart.State || native.Restart.Reason != info.Restart.Reason || native.Restart.InterruptionID != info.Restart.InterruptionID)) {
+				t.Fatalf("IT-003: restart status differs for %s: %+v vs %+v", item.ID, got.Restart, info.Restart)
+			}
+			item.Restart = got.Restart
 			if got.ID != item.ID || string(got.State) != item.State ||
 				string(got.StopReason) != item.StopReason || got.Badge == session.BadgeFailed {
 				t.Fatalf("public state differs: got=%+v internal=%+v", got, item)
@@ -1925,5 +2621,2881 @@ func rotateExtractionOwner(t *testing.T, db *globaldb.GlobalDB, owner memoryOwne
 	}
 	if _, err := db.ArchiveSessionTree(ctx, "", previous); err != nil {
 		t.Fatal(err)
+	}
+}
+
+type restartTerminalWorkspace struct{ root string }
+
+func (w restartTerminalWorkspace) Resolve(_ context.Context, id string) (workspacepkg.ResolvedWorkspace, error) {
+	return workspacepkg.ResolvedWorkspace{ID: id, WorkspaceID: id, RootDir: w.root}, nil
+}
+
+func (w restartTerminalWorkspace) AuthorizeTerminalExec(
+	_ context.Context,
+	req terminalpkg.ExecRequest,
+	_ terminalpkg.CommandClassification,
+) (string, error) {
+	if req.Worktree != "tree" || req.Cwd != w.root {
+		return "", terminalpkg.ErrPolicyDenied
+	}
+	return "approved_once", nil
+}
+
+func (w restartTerminalWorkspace) manager(
+	t *testing.T,
+	records terminalpkg.RecordStore,
+	options ...terminalpkg.Option,
+) *terminalpkg.Service {
+	t.Helper()
+	base := []terminalpkg.Option{
+		terminalpkg.WithWorkspaceResolver(w), terminalpkg.WithRecordStore(records),
+		terminalpkg.WithJournal(nativeTerminalJournalStub{}), terminalpkg.WithExecAuthorizer(w),
+		terminalpkg.WithWorktreeRootResolver(func(_ context.Context, ws, profile, ref string) (string, func(), error) {
+			if ws != bridgeTestWorkspace || profile != store.DefaultProfileID || ref != "tree" {
+				return "", nil, terminalpkg.ErrWorktreeNotFound
+			}
+			return w.root, func() {}, nil
+		}),
+	}
+	manager, err := terminalpkg.NewManager(append(base, options...)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.RecoverRecords(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := manager.Shutdown(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	return manager
+}
+
+func restartTerminalWindow(t *testing.T, manager *terminalpkg.Service, id terminalpkg.ID) *windowmanager.Manager {
+	t.Helper()
+	windows := newBridgeTestManager(t, windowmanager.NewMemoryRepository())
+	attachRestartWindows(t, manager, windows)
+	snapshot, err := windows.Snapshot(t.Context(), bridgeTestWorkspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = windows.Execute(t.Context(), windowmanager.CommandRequest{
+		WorkspaceID: bridgeTestWorkspace, ExpectedRevision: snapshot.Revision,
+		Actor: windowmanager.Actor{Kind: "system", ID: "test"},
+		Payload: windowmanager.OpenWindowCommand{Window: windowmanager.WindowSpec{
+			App:         "terminal",
+			InstanceKey: new(string(id)),
+			Route: windowmanager.RouteIntent{
+				Pathname: "/terminal/" + string(id),
+				Search:   windowmanager.RouteSearch{},
+			},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return windows
+}
+
+func attachRestartWindows(t *testing.T, m *terminalpkg.Service, windows *windowmanager.Manager) {
+	t.Helper()
+	worker := attachTerminalWindowBridge(
+		t.Context(),
+		m,
+		&staticWindowManagerProvider{manager: windows},
+		discardLogger(),
+	)
+	t.Cleanup(func() {
+		if err := stopOwnedWorker(context.Background(), "restart windows", worker); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+func waitForRestartOutput(t *testing.T, handle terminalpkg.Handle, pattern string) {
+	t.Helper()
+	result, err := handle.Wait(
+		t.Context(),
+		terminalpkg.WaitCondition{Until: "match", Pattern: pattern, TimeoutMs: 5000},
+	)
+	if err != nil || result.Reason != "match" {
+		t.Fatalf("terminal output = %v, %v", result, err)
+	}
+}
+
+func TestTerminalRestartContinuity(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("requires Unix shell jobs")
+	}
+	operator := terminalpkg.Actor{Kind: terminalpkg.ActorKindHuman, ID: "operator", ProfileID: store.DefaultProfileID}
+	t.Run("Should keep PTY and pipe output until dismissal [IT-010, IT-014]", func(t *testing.T) {
+		t.Parallel()
+		ctx, db := t.Context(), openDaemonTestGlobalDB(t)
+		ws := restartTerminalWorkspace{root: t.TempDir()}
+		before := ws.manager(t, db)
+		shell, err := before.Open(ctx, terminalpkg.OpenRequest{WS: bridgeTestWorkspace, Actor: operator, Shell: "sh"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		windows := restartTerminalWindow(t, before, shell.Info().ID)
+		original, err := windows.Snapshot(ctx, bridgeTestWorkspace)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := shell.Write(ctx, operator, []byte("printf 'pty-ready\\n'\r")); err != nil {
+			t.Fatal(err)
+		}
+		waitForRestartOutput(t, shell, "pty-ready")
+		pipe, err := before.OpenPipe(
+			ctx,
+			terminalpkg.PipeRequest{
+				WS:    bridgeTestWorkspace,
+				Actor: operator,
+				Argv:  []string{"sh", "-c", "echo pipe-ready; exec sleep 30"},
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitForRestartOutput(t, pipe, "pipe-ready")
+		before.CaptureRestart(ctx, terminalpkg.DaemonRestarted)
+		if err := before.Shutdown(ctx); err != nil {
+			t.Fatal(err)
+		}
+		after := ws.manager(t, db)
+		attachRestartWindows(t, after, windows)
+		for id, marker := range map[terminalpkg.ID]string{shell.Info().ID: "pty-ready", pipe.Info().ID: "pipe-ready"} {
+			handle, err := after.Handle(ctx, bridgeTestWorkspace, operator.ProfileID, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			info := handle.Info()
+			if info.Ended == nil || info.Ended.Reason != "daemon_restarted" || info.Ended.Output != "saved" {
+				t.Fatalf("ended=%+v", info.Ended)
+			}
+			output, err := handle.Screen(ctx, terminalpkg.ReadOptions{View: "tail"})
+			if err != nil || !output.Ended || !output.Untrusted || !strings.Contains(output.Content, marker) {
+				t.Fatalf("saved output=%v, %v", output, err)
+			}
+		}
+		kept, err := windows.Snapshot(ctx, bridgeTestWorkspace)
+		if err != nil || len(kept.Windows) != 1 || kept.Revision != original.Revision {
+			t.Fatalf("window changed after shutdown: %v", err)
+		}
+		ref := terminalpkg.RunRef{
+			ID:          shell.Info().ID,
+			WorkspaceID: bridgeTestWorkspace,
+			ProfileID:   operator.ProfileID,
+			Run:         1,
+		}
+		if err := after.Dismiss(ctx, ref, operator); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ReadTerminalOutput(ctx, ref); !errors.Is(err, terminalpkg.ErrNotFound) {
+			t.Fatalf("dismissed output: %v", err)
+		}
+		if _, err := after.Handle(
+			ctx,
+			ref.WorkspaceID,
+			ref.ProfileID,
+			ref.ID,
+		); !errors.Is(
+			err,
+			terminalpkg.ErrNotFound,
+		) {
+			t.Fatalf("dismissed handle: %v", err)
+		}
+		snapshot, err := windows.Snapshot(ctx, bridgeTestWorkspace)
+		if err != nil || len(snapshot.Windows) != 0 {
+			t.Fatalf("dismissed window=%v, %v", snapshot.Windows, err)
+		}
+	})
+	t.Run("Should bound slow output writes while processes ignore hangup [IT-013]", func(t *testing.T) {
+		t.Parallel()
+		ctx, db := t.Context(), openDaemonTestGlobalDB(t)
+		slow := slowTerminalTails{RecordStore: db}
+		manager := restartTerminalWorkspace{root: t.TempDir()}.manager(t, slow)
+		for range 10 {
+			h, err := manager.OpenPipe(
+				ctx,
+				terminalpkg.PipeRequest{
+					WS:    bridgeTestWorkspace,
+					Actor: operator,
+					Argv:  []string{"sh", "-c", "trap '' HUP TERM; echo ready; exec sleep 30"},
+				},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			waitForRestartOutput(t, h, "ready")
+		}
+		start := time.Now()
+		manager.CaptureRestart(ctx, terminalpkg.SystemStopped)
+		if time.Since(start) > time.Second {
+			t.Fatal("tail writes exceeded the shared deadline")
+		}
+		stop, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		if err := manager.Shutdown(stop); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := db.ListEndedTerminalRecords(
+			ctx,
+			terminalpkg.RecordScope{WorkspaceID: bridgeTestWorkspace, ProfileID: operator.ProfileID},
+		)
+		if err != nil || len(rows) != 10 {
+			t.Fatalf("records=%d, %v", len(rows), err)
+		}
+		for _, row := range rows {
+			if row.OutputState != "not_saved" {
+				t.Fatalf("late write=%s", row.OutputState)
+			}
+		}
+	})
+}
+
+type slowTerminalTails struct{ terminalpkg.RecordStore }
+
+func (slowTerminalTails) SaveTerminalOutputTail(
+	ctx context.Context,
+	_ terminalpkg.RunRef,
+	_ terminalpkg.OutputTail,
+) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestTerminalCrashBoundaries(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("requires Unix process termination")
+	}
+	const crashEnv = "COMPOZY_TEST_TERMINAL_CRASH_PATH"
+	if path := os.Getenv(crashEnv); path != "" {
+		db, err := openDaemonTestGlobalDBAtPath(t.Context(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		record := terminalpkg.Record{
+			ID:          "term-00000000abcd",
+			Run:         1,
+			WorkspaceID: bridgeTestWorkspace,
+			ProfileID:   store.DefaultProfileID,
+			InstanceID:  "crashing",
+			Mode:        terminalpkg.ModePipe,
+			OwnerKind:   "operator",
+			StartedAt:   time.Now(),
+			SeqLimit:    terminalpkg.SequenceBlock,
+		}
+		if err := db.ReserveTerminalRun(t.Context(), record); err != nil {
+			t.Fatal(err)
+		}
+		stage := os.Getenv("COMPOZY_TEST_TERMINAL_CRASH_STAGE")
+		if stage != "reserved" {
+			cmd := exec.CommandContext(t.Context(), "sh", "-c", "echo started >> starts")
+			cmd.Dir = filepath.Dir(path)
+			cmd.Env = append(os.Environ(), "COMPOZY_TERMINAL_RUN=term-00000000abcd:1")
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			if stage == "live" {
+				ok, err := db.AdvanceTerminalRun(
+					t.Context(),
+					record.RunRef,
+					terminalpkg.Launching,
+					terminalpkg.Live,
+					terminalpkg.RunChange{PID: cmd.Process.Pid, ProcessStartedAt: time.Now()},
+				)
+				if err != nil || !ok {
+					t.Fatalf("activation=%v, %v", ok, err)
+				}
+			}
+			if err := cmd.Wait(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		self, err := os.FindProcess(os.Getpid())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Fatal(self.Kill())
+	}
+	for _, stage := range []string{"reserved", "started", "live"} {
+		t.Run("Should recover one ended record after SIGKILL at "+stage+" [IT-011]", func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			path := filepath.Join(root, store.GlobalDatabaseName)
+			cloneDaemonTestStoreSeed(t, path)
+			binary, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			child := exec.CommandContext(ctx, binary, "-test.run=^TestTerminalCrashBoundaries$")
+			child.Env = append(os.Environ(), crashEnv+"="+path, "COMPOZY_TEST_TERMINAL_CRASH_STAGE="+stage)
+			out, err := child.CombinedOutput()
+			if err == nil || ctx.Err() != nil || child.ProcessState == nil || child.ProcessState.ExitCode() != -1 {
+				t.Fatalf("child exit=%v, %s", err, out)
+			}
+			db, err := openDaemonTestGlobalDBAtPath(ctx, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := db.Close(context.Background()); err != nil {
+					t.Error(err)
+				}
+			})
+			manager := restartTerminalWorkspace{root: root}.manager(t, db)
+			rows, err := manager.List(ctx, bridgeTestWorkspace, store.ReadScope{ProfileID: store.DefaultProfileID})
+			if err != nil || len(rows) != 1 || rows[0].Ended == nil || rows[0].Ended.Output != "not_saved" ||
+				rows[0].Ended.Reason != "daemon_crashed" ||
+				len(manager.LiveTerminals()) != 0 {
+				t.Fatalf("recovery=%+v, %v", rows, err)
+			}
+			starts, err := os.ReadFile(filepath.Join(root, "starts"))
+			if stage == "reserved" {
+				if !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("reservation started a process: %v", err)
+				}
+			} else if err != nil || string(starts) != "started\n" {
+				t.Fatalf("process starts: %q, %v", starts, err)
+			}
+		})
+	}
+}
+
+type restartCredentialApproval struct {
+	terminalpkg.CredentialLeaser
+	requests int
+}
+
+func (a *restartCredentialApproval) ResolveUse(
+	_ context.Context,
+	_ credential.Caller,
+	_ credential.Destination,
+	fields []credential.FieldBinding,
+) (credential.Use, []credential.Field, credential.Prompt, error) {
+	if len(fields) == 1 && fields[0].Env == "API_KEY" {
+		a.requests++
+	}
+	return credential.Use{}, nil, credential.Prompt{}, credential.ErrApprovalRequired
+}
+
+func TestTerminalRunAgain(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("requires Unix shell commands")
+	}
+	for _, tc := range []struct {
+		name                                    string
+		stopActor, stopDetail                   string
+		grant, revoke, deleted, archived, ended bool
+	}{
+		{name: "Should use the original grant for one of two operator clicks after restart", grant: true},
+		{name: "Should wait for approval without consuming the saved run"},
+		{name: "Should request new access after revocation", grant: true, revoke: true},
+		{
+			name: "Should request new access after an explicit daemon stop", grant: true,
+			stopActor: "daemon", stopDetail: "daemon stopped by user",
+		},
+		{name: "Should refuse a deleted credential owner", deleted: true},
+		{name: "Should refuse an archived credential owner", archived: true},
+		{
+			name: "Should refuse an operator session stop", ended: true,
+			stopActor: "human", stopDetail: "daemon stopped by user",
+		},
+		{name: "Should refuse another daemon stop reason", stopActor: "daemon", stopDetail: "spawn_reaper", ended: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := newTerminalApprovals(t, t.TempDir(), bridgeTestWorkspace, &credentialProbe{root: root}, nil)
+			const script = `test -n "$KEY" && echo started >> starts; exec sleep 30`
+			fields := []credential.FieldBinding{{Ref: "op://Agents/Demo/key", Env: "KEY"}}
+			dest := credential.Destination{
+				Command: &credential.Command{Command: "sh", Args: []string{"-c", script}, Cwd: root},
+			}
+			var grant credential.Grant
+			if tc.grant {
+				grant = a.approve(t, a.request(t, dest, fields), credential.ScopeSession)
+			}
+			row := terminalpkg.Record{
+				ID: "term-000000000009", WorkspaceID: bridgeTestWorkspace,
+				ProfileID: a.caller.ProfileID, Run: 1,
+				SessionID: a.caller.SessionID, HomeSessionID: a.caller.SessionID, OwnerRef: a.caller.SessionID,
+				OwnerKind: "session", Cwd: root, WorktreeID: "tree", Mode: terminalpkg.ModePipe,
+				InstanceID: "before", StartedAt: a.now(), SeqLimit: terminalpkg.SequenceBlock,
+			}
+			recipe, err := json.Marshal(map[string]any{"argv": []string{"sh", "-c", script}, "credentials": fields})
+			if err != nil {
+				t.Fatal(err)
+			}
+			row.LaunchJSON = string(recipe)
+			if err := a.db.ReserveTerminalRun(ctx, row); err != nil {
+				t.Fatal(err)
+			}
+			ws := restartTerminalWorkspace{root: root}
+			stop := store.StopShutdown
+			if tc.stopActor != "" {
+				stop = store.StopUserCanceled
+			}
+			if _, err := a.db.DB().ExecContext(ctx, `UPDATE sessions
+				SET state='stopped', stop_reason=?, stop_actor=?, stop_detail=? WHERE id=?`,
+				stop, tc.stopActor, tc.stopDetail, row.SessionID); err != nil {
+				t.Fatal(err)
+			}
+			_, _, _, err = a.engine.ResolveUse(ctx, a.caller, dest, fields)
+			if !errors.Is(err, credential.ErrSessionRequired) {
+				t.Fatalf("ordinary credential use with a stopped owner = %v", err)
+			}
+			available := !tc.deleted && !tc.archived && !tc.ended
+			options := []terminalpkg.Option{
+				restartCommandPolicy(),
+				terminalpkg.WithCredentialLeaser(a.engine),
+				// An unbound bridge rejects any extra command permission request.
+				terminalpkg.WithExecAuthorizer(newTerminalPermissionBridge()),
+			}
+			starter := &missingRestartExecutable{failures: 1}
+			if !available {
+				// A rejected click must not reach the process starter.
+				options = append(options, terminalpkg.WithPTY(starter))
+			}
+			m := ws.manager(t, a.db, options...)
+			opened := make(chan terminalpkg.Actor, 2)
+			m.Observe(func(_ context.Context, event terminalpkg.Event) {
+				if event.Kind == terminalpkg.EventKindOpened {
+					opened <- event.Actor
+				}
+			})
+			if tc.revoke {
+				if err := a.engine.Revoke(ctx, a.actor, grant.GrantID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{TransportName: "httpapi", Terminal: m})
+			router := gin.New()
+			router.POST("/api/workspaces/:workspace_id/terminals/:id/run-again", handlers.RunTerminalAgain)
+			click := func() *httptest.ResponseRecorder {
+				response := httptest.NewRecorder()
+				req := httptest.NewRequestWithContext(ctx, http.MethodPost,
+					"/api/workspaces/workspace-a/terminals/term-000000000009/run-again", strings.NewReader(`{"run":1}`))
+				req.Header.Set("Content-Type", "application/json")
+				router.ServeHTTP(response, req)
+				return response
+			}
+			if tc.deleted {
+				if _, err := m.Get(ctx, row.WorkspaceID, row.ProfileID, row.ID); err != nil {
+					t.Fatalf("terminal before session deletion: %v", err)
+				}
+				if err := a.db.DeleteSession(ctx, a.caller.SessionID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.archived {
+				if _, err := a.db.SetSessionArchived(ctx, row.WorkspaceID, row.SessionID, true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			info, readErr := m.Get(ctx, row.WorkspaceID, row.ProfileID, row.ID)
+			list, listErr := m.List(ctx, row.WorkspaceID, store.ReadScope{ProfileID: row.ProfileID})
+			stage := "planned"
+			if tc.stopActor == "daemon" && available {
+				stage = store.RestartOperatorStop
+			}
+			policy := restartCommandReport(t, a.db, row.ID, stage)
+			d := &Daemon{}
+			d.registry = a.db
+			scope := toolspkg.Scope{Operator: true, ProfileID: row.ProfileID}
+			report, err := d.RestartReport(ctx, scope, policy.RestartID, 20, "")
+			if tc.deleted {
+				if !errors.Is(readErr, terminalpkg.ErrNotFound) || info != nil {
+					t.Fatalf("terminal after session deletion: %v, %v", info, readErr)
+				}
+				if listErr != nil || len(list) != 0 {
+					t.Fatalf("terminal list after session deletion: %v, %v", list, listErr)
+				}
+				// A report entry written after deletion has no run or action.
+				if err != nil || len(report.Items) != 1 || report.Items[0].ID != string(row.ID) ||
+					report.Items[0].Run != 0 || report.Items[0].CanRunAgain != nil {
+					t.Fatalf("restart report after session deletion: %v, %v", report, err)
+				}
+				response := click()
+				if response.Code != http.StatusNotFound || starter.failures != 1 || len(m.LiveTerminals()) != 0 {
+					t.Fatalf("deleted owner returned HTTP %d, start attempts = %d", response.Code, 1-starter.failures)
+				}
+				return
+			}
+			reason := ""
+			if !available {
+				reason = credential.ErrOwnerUnavailable.Code
+			}
+			if readErr != nil || info == nil || info.Ended == nil || info.Ended.CanRunAgain != available ||
+				info.Ended.NotRunnableReason != reason {
+				t.Fatalf("credential owner on read: %v, %v", info, readErr)
+			}
+			if listErr != nil || len(list) != 1 || list[0].Ended == nil || list[0].Ended.CanRunAgain != available ||
+				list[0].Ended.NotRunnableReason != reason {
+				t.Fatalf("credential owner in list: %v, %v", list, listErr)
+			}
+			if err != nil || len(report.Items) != 1 || report.Items[0].CanRunAgain == nil ||
+				*report.Items[0].CanRunAgain != available || report.Items[0].Reason != reason {
+				t.Fatalf("credential owner in report: %v, %v", report, err)
+			}
+			if !available {
+				response := click()
+				if response.Code != http.StatusConflict ||
+					!strings.Contains(response.Body.String(), credential.ErrOwnerUnavailable.Code) ||
+					starter.failures != 1 || len(m.LiveTerminals()) != 0 {
+					t.Fatalf(
+						"unavailable owner returned HTTP %d, start attempts = %d",
+						response.Code,
+						1-starter.failures,
+					)
+				}
+				return
+			}
+			if stage == store.RestartOperatorStop {
+				a.history(t, grant, credential.GrantEnded, 0)
+			}
+			needsApproval := !tc.grant || tc.revoke || stage == store.RestartOperatorStop
+			if needsApproval {
+				for range 2 {
+					response := click()
+					assertTerminalCredentialAbsent(t, "approval response", response.Body.Bytes())
+					if response.Code != http.StatusForbidden ||
+						!strings.Contains(response.Body.String(), credential.ErrApprovalPending.Code) ||
+						len(m.LiveTerminals()) != 0 {
+						t.Fatalf("pending request returned HTTP %d", response.Code)
+					}
+				}
+				pending, _, err := a.engine.List(
+					ctx,
+					credential.Filter{Session: row.SessionID, Profile: row.ProfileID, Limit: 10},
+				)
+				if err != nil || len(pending) != 1 || pending[0].WorkspaceID != row.WorkspaceID {
+					t.Fatalf("pending credential requests = %d, %v", len(pending), err)
+				}
+				grant = a.approve(t, pending[0], credential.ScopeSession)
+				decided, err := a.engine.Read(ctx, pending[0].RequestID, a.caller)
+				if err != nil || decided.WakeState != credential.WakeNone || len(m.LiveTerminals()) != 0 {
+					t.Fatalf("operator approval caused a wake or a launch: %q, %v", decided.WakeState, err)
+				}
+			}
+			responses := make(chan *httptest.ResponseRecorder, 2)
+			for range 2 {
+				go func() { responses <- click() }()
+			}
+			first, second := <-responses, <-responses
+			if second.Code == http.StatusOK {
+				first, second = second, first
+			}
+			assertTerminalCredentialAbsent(t, "success", first.Body.Bytes())
+			assertTerminalCredentialAbsent(t, "conflict", second.Body.Bytes())
+			if first.Code != http.StatusOK || second.Code != http.StatusConflict ||
+				!strings.Contains(first.Body.String(), `"run":2`) ||
+				!strings.Contains(second.Body.String(), "terminal_run_changed") ||
+				len(opened) != 1 {
+				t.Fatalf("two clicks returned HTTP %d and %d, starts = %d", first.Code, second.Code, len(opened))
+			}
+			if actor := <-opened; actor.Kind != terminalpkg.ActorKindHuman || actor.ID != terminalpkg.OperatorActorID ||
+				actor.SessionID != "" {
+				t.Fatal("the saved credential owner replaced the operator")
+			}
+			testutil.Eventually(t, "one process received the credential", 5*time.Second, func() bool {
+				data, err := os.ReadFile(filepath.Join(root, "starts"))
+				return err == nil && string(data) == "started\n"
+			})
+			row.Run++
+			saved, err := a.db.GetTerminalLaunch(ctx, row.RunRef)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertTerminalCredentialAbsent(t, "saved command", []byte(saved))
+			if use := a.history(t, grant, credential.GrantActive, 1)[0]; use.Result != string(credential.Delivered) ||
+				use.SessionID != row.SessionID || use.TerminalID != string(row.ID) {
+				t.Fatal("credential history does not match the original session and terminal")
+			}
+			if !needsApproval {
+				operator := terminalpkg.Actor{
+					Kind:      terminalpkg.ActorKindHuman,
+					ID:        terminalpkg.OperatorActorID,
+					ProfileID: row.ProfileID,
+				}
+				if _, err := m.SetRestartable(ctx, row.RunRef, operator, true); err != nil {
+					t.Fatal(err)
+				}
+				m.CaptureRestart(ctx, terminalpkg.DaemonRestarted)
+				if err := m.Shutdown(ctx); err != nil {
+					t.Fatal(err)
+				}
+				after := ws.manager(t, a.db, restartCommandPolicy(), terminalpkg.WithCredentialLeaser(a.engine))
+				ready := make(chan struct{})
+				close(ready)
+				if err := after.StartRelaunch(ctx, ready, terminalpkg.RelaunchBoot{}); err != nil {
+					t.Fatal(err)
+				}
+				testutil.Eventually(t, "automatic start with the owner at rest", 10*time.Second, func() bool {
+					data, err := os.ReadFile(filepath.Join(root, "starts"))
+					return err == nil && string(data) == "started\nstarted\n" && len(after.LiveTerminals()) == 1
+				})
+				a.history(t, grant, credential.GrantActive, 2)
+			}
+		})
+	}
+	t.Run(
+		"Should preserve the worktree through HTTP and native calls and request fresh access [IT-012]",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			ws := restartTerminalWorkspace{root: root}
+			db := newTerminalApprovals(t, t.TempDir(), bridgeTestWorkspace, &credentialProbe{root: root}, nil).db
+			scope := toolspkg.Scope{
+				WorkspaceID: bridgeTestWorkspace,
+				ProfileID:   store.DefaultProfileID,
+				SessionID:   "session-a",
+				AgentName:   "agent-a",
+				RunID:       "run-a",
+				Generation:  4,
+			}
+			for i := range 3 {
+				r := terminalpkg.Record{
+					ID:            terminalpkg.ID(fmt.Sprintf("term-%012d", i)),
+					WorkspaceID:   bridgeTestWorkspace,
+					ProfileID:     scope.ProfileID,
+					Run:           1,
+					Mode:          terminalpkg.ModePipe,
+					InstanceID:    "before",
+					WorktreeID:    "tree",
+					Cwd:           root,
+					OwnerKind:     "session",
+					SessionID:     scope.SessionID,
+					HomeSessionID: scope.SessionID,
+					OwnerRef:      scope.SessionID,
+					LaunchJSON:    `{"argv":["sh","-c","pwd; exec sleep 30"]}`,
+					StartedAt:     time.Now(),
+					SeqLimit:      terminalpkg.SequenceBlock,
+				}
+				if i == 2 {
+					r.LaunchJSON = `{"argv":["echo"],"credentials":[{"Ref":"op://vault/item/password","Env":"API_KEY"}]}`
+				}
+				if err := db.ReserveTerminalRun(ctx, r); err != nil {
+					t.Fatal(err)
+				}
+			}
+			approval := &restartCredentialApproval{}
+			m := ws.manager(t, db, terminalpkg.WithCredentialLeaser(approval))
+			handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{TransportName: "udsapi", Terminal: m})
+			router := gin.New()
+			router.POST("/api/workspaces/:workspace_id/terminals/:id/run-again", handlers.RunTerminalAgain)
+			response := httptest.NewRecorder()
+			req := httptest.NewRequestWithContext(
+				ctx,
+				http.MethodPost,
+				"/api/workspaces/workspace-a/terminals/term-000000000000/run-again",
+				strings.NewReader(`{"run":1}`),
+			)
+			req.Header.Set("Content-Type", "application/json")
+			router.ServeHTTP(response, req)
+			if response.Code != http.StatusOK {
+				t.Fatalf("run again HTTP %d: %s", response.Code, response.Body)
+			}
+			native := &daemonNativeTools{deps: &daemonNativeToolsDeps{
+				Terminals: func() terminalpkg.Manager { return m },
+				Sessions: &apitest.StubSessionManager{
+					StatusFn: func(context.Context, string) (*session.Info, error) {
+						return &session.Info{ID: scope.SessionID, AgentName: scope.AgentName, RuntimeGeneration: 4}, nil
+					},
+					ActivePromptRunFn: func(context.Context, string) (session.PromptRunIdentity, error) {
+						return session.PromptRunIdentity{
+							WorkspaceID: scope.WorkspaceID,
+							ProfileID:   scope.ProfileID,
+							SessionID:   scope.SessionID,
+							RunID:       scope.RunID,
+							Generation:  4,
+						}, nil
+					},
+				},
+			}}
+			call := func(n int) error {
+				_, err := native.terminalRunAgain(
+					ctx,
+					scope,
+					toolspkg.CallRequest{
+						ToolID:     toolspkg.ToolIDTerminalRunAgain,
+						SessionID:  scope.SessionID,
+						RunID:      scope.RunID,
+						Generation: scope.Generation,
+						AgentName:  scope.AgentName,
+						Input:      []byte(fmt.Sprintf(`{"terminal_id":"term-%012d","run":1}`, n)),
+					},
+				)
+				return err
+			}
+			// UT-013. Both requests name run 1. Only one may start a successor.
+			results := make(chan error, 2)
+			for range 2 {
+				go func() { results <- call(1) }()
+			}
+			left, right := <-results, <-results
+			if left == nil {
+				left, right = right, left
+			}
+			failure, ok := errors.AsType[*toolspkg.ToolError](left)
+			if right != nil || !ok || failure.Code != toolspkg.ErrorCode(terminalpkg.ErrorCodeRunChanged) ||
+				len(m.LiveTerminals()) != 2 {
+				t.Fatalf("concurrent run again: %v, %v", left, right)
+			}
+			for i := range 2 {
+				id := terminalpkg.ID(fmt.Sprintf("term-%012d", i))
+				info, err := m.Get(ctx, scope.WorkspaceID, scope.ProfileID, id)
+				if err != nil || info.ID != id || info.Run != 2 || info.Cwd != root || info.Owner == nil ||
+					info.Owner.SessionID != scope.SessionID {
+					t.Fatalf("run=%+v, %v", info, err)
+				}
+				if _, err := m.Close(
+					ctx,
+					scope.WorkspaceID,
+					id,
+					terminalpkg.Actor{Kind: terminalpkg.ActorKindHuman, ProfileID: scope.ProfileID},
+					terminalpkg.SignalHUP,
+				); err == nil {
+					t.Fatal("old client closed successor")
+				}
+			}
+			if err := call(2); err == nil || approval.requests != 1 {
+				t.Fatalf("credential requests=%d, err=%v", approval.requests, err)
+			}
+		},
+	)
+}
+
+func TestScheduledRestartHandoff(t *testing.T) {
+	t.Parallel()
+	scope := toolspkg.Scope{Operator: true, AllProfiles: true}
+	t.Run("Should keep waiting for a key after the final terminal snapshot (UT-043, IT-042)", func(t *testing.T) {
+		t.Parallel()
+		s, _ := newScheduleFixture(t)
+		d, ctx := s.d, t.Context()
+		ws := restartTerminalWorkspace{root: t.TempDir()}
+		d.terminals = ws.manager(t, openDaemonTestGlobalDB(t))
+		actor := terminalpkg.Actor{Kind: terminalpkg.ActorKindHuman, ID: "operator", ProfileID: store.DefaultProfileID}
+		shell, err := d.terminals.Open(ctx, terminalpkg.OpenRequest{WS: bridgeTestWorkspace, Actor: actor, Shell: "sh"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.pid = func() int { return 5151 }
+		signals := 0
+		d.signalProcess = func(int, syscall.Signal) error { signals++; return nil }
+		req, err := d.ScheduleRestart(ctx, compozycontract.ScheduleRestartRequest{Action: "restart"}, scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// liveTerminalImpact reads the clock after LiveTerminals copies the last snapshot.
+		var typed bool
+		d.preflightReplacement = func(context.Context, restartPreflightRequest) restartPreflightOutcome {
+			d.now = func() time.Time {
+				if !typed {
+					typed = true
+					if err := shell.Write(ctx, actor, []byte("x")); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return time.Now().UTC()
+			}
+			return restartPreflightOutcome{status: restartPreflightPassed}
+		}
+		if err := s.tick(ctx, d.startedAt); err != nil {
+			t.Fatal(err)
+		}
+		row, err := s.db.ReadScheduledRestart(ctx, req.ID)
+		if err != nil || row == nil || row.State != scheduleWaiting || row.OperationID != "" ||
+			!typed || signals != 0 || d.IsDraining() || d.restartInProgress() {
+			t.Fatalf(
+				"schedule = %+v, typed = %v, signals = %d, draining = %v, error = %v",
+				row,
+				typed,
+				signals,
+				d.IsDraining(),
+				err,
+			)
+		}
+		if _, err := newRestartStore(d.homePaths, d.now).Get(req.ID); !errors.Is(err, ErrRestartOperationNotFound) {
+			t.Fatalf("restart journal after refused commit: %v", err)
+		}
+		d.preflightReplacement = nil
+		resume := shell.Info().LastOperatorInputAt.Add(typingGrace)
+		d.now = func() time.Time { return resume }
+		if err := s.tick(ctx, d.startedAt); err != nil || signals != 1 {
+			t.Fatalf("restart after the typing interval: signals = %d, error = %v", signals, err)
+		}
+	})
+
+	t.Run("Should finish the turn before a single restart and follow the replacement (IT-041)", func(t *testing.T) {
+		t.Parallel()
+		s, sessions := newScheduleFixture(t)
+		ctx := t.Context()
+		sessions.infos = []*session.Info{{ID: "sess-test", Prompting: true}}
+		s.d.pid = func() int { return 5151 }
+		signals := 0
+		s.d.signalProcess = func(int, syscall.Signal) error { signals++; return nil }
+		req, err := s.d.ScheduleRestart(ctx, compozycontract.ScheduleRestartRequest{Action: "restart"}, scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.tick(ctx, s.d.startedAt); err != nil || signals != 0 || s.d.IsDraining() || len(req.WaitsFor) != 1 {
+			t.Fatalf("busy = %+v, signals %d, %v", req, signals, err)
+		}
+		sessions.infos[0].Prompting = false
+		if err := s.tick(ctx, s.d.startedAt); err != nil || signals != 1 || !s.d.IsDraining() {
+			t.Fatalf("idle signals = %d, %v", signals, err)
+		}
+		journal := newRestartStore(s.d.homePaths, s.d.now)
+		op, err := journal.Get(req.ID)
+		if err != nil || op.CorrelationID != req.ID || op.Status != RestartStatusStopping {
+			t.Fatalf("accepted = %+v, %v", op, err)
+		}
+		for _, status := range []RestartStatus{RestartStatusWaitingRelease, RestartStatusStarting} {
+			if _, err := journal.Transition(op.OperationID, restartTransition{status: status}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		next := newTestDaemon(t, s.d.homePaths, &s.d.config)
+		getenv := next.getenv
+		next.getenv = func(key string) string {
+			if key == RestartOperationEnvKey {
+				return op.OperationID
+			}
+			return getenv(key)
+		}
+		next.pid = func() int { return 9393 }
+		next.processStartedAt = func(int) (time.Time, error) { return time.Now().UTC(), nil }
+		if err := next.boot(testutil.Context(t)); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := next.Shutdown(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		service, err := next.scheduler()
+		if err != nil {
+			t.Fatal(err)
+		}
+		row, err := service.db.ReadScheduledRestart(ctx, req.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if row.State == "applying" {
+			if err := service.followRestart(ctx, row); err != nil && !errors.Is(err, core.ErrScheduleChanged) {
+				t.Fatal(err)
+			}
+		}
+		end, err := next.ScheduledRestart(ctx, req.ID, scope)
+		if err != nil || end.State != "applied" || signals != 1 || sessions.infos[0].Prompting {
+			t.Fatalf("replacement = %+v, %v", end, err)
+		}
+	})
+	for _, mode := range []string{"new turn", "in flight", "forced undrain", "operator drain", "preflight failure", "restart now", "cancel"} {
+		t.Run("Should fence the stop at "+mode+" (IT-042, IT-044)", func(t *testing.T) {
+			t.Parallel()
+			s, sessions := newScheduleFixture(t)
+			ctx := t.Context()
+			d := s.d
+			d.pid = func() int { return 5151 }
+			signals := 0
+			d.signalProcess = func(int, syscall.Signal) error { signals++; return nil }
+			sessions.infos = []*session.Info{{ID: "s", Prompting: mode == "restart now"}}
+			req, err := d.ScheduleRestart(ctx, compozycontract.ScheduleRestartRequest{Action: "restart"}, scope)
+			if err != nil {
+				t.Fatal(err)
+			}
+			answer := func(value compozycontract.RestartAnswer) {
+				if _, err := d.AnswerScheduledRestart(
+					ctx,
+					req.ID,
+					compozycontract.ScheduledRestartAnswer{Answer: value, Revision: req.Revision},
+					scope,
+				); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode == "restart now" {
+				answer("restart_now")
+			}
+			d.preflightReplacement = func(context.Context, restartPreflightRequest) restartPreflightOutcome {
+				if !d.IsDraining() {
+					t.Fatal("preflight with open admission")
+				}
+				switch mode {
+				case "forced undrain":
+					if err := d.Undrain(ctx); err != nil {
+						t.Fatal(err)
+					}
+					sessions.infos[0].Prompting = true
+				case "new turn":
+					sessions.infos[0].Prompting = true
+				case "in flight":
+					t.Cleanup(admission.Track(&d.admission))
+				case "operator drain":
+					if err := d.Drain(ctx); err != nil {
+						t.Fatal(err)
+					}
+				case "cancel":
+					answer("cancel")
+				case "preflight failure":
+					return restartPreflightOutcome{status: restartPreflightFailed, reason: "invalid settings"}
+				}
+				return restartPreflightOutcome{status: restartPreflightPassed}
+			}
+			if err := s.tick(ctx, d.startedAt); err != nil {
+				t.Fatal(err)
+			}
+			row, err := s.db.ReadScheduledRestart(ctx, req.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode == "restart now" {
+				if signals != 1 || !d.IsDraining() || row.State != "applying" ||
+					!errors.Is(d.Undrain(ctx), admission.ErrCommitted) {
+					t.Fatalf("immediate = %+v, signals %d", row, signals)
+				}
+				return
+			}
+			want := "waiting"
+			if mode == "cancel" {
+				want = "canceled"
+			}
+			if mode == "preflight failure" {
+				want = "failed"
+				if row.Failure != "preflight_failed" {
+					t.Fatalf("failure = %s", row.Failure)
+				}
+			}
+			if signals != 0 || d.IsDraining() != (mode == "operator drain") || row.State != want {
+				t.Fatalf("schedule = %+v, signals %d, gate %v", row, signals, d.IsDraining())
+			}
+		})
+	}
+}
+
+type scheduleAppPlanner struct{ settingsUpdateManager }
+
+func (scheduleAppPlanner) PlanOperation(
+	_ context.Context,
+	actor update.Actor,
+	targets []update.Target,
+	holder update.Holder,
+) (update.OperationRequest, error) {
+	return update.OperationRequest{
+		RequestedBy: actor,
+		Targets:     targets,
+		Holder:      holder,
+		App:         &update.AppOperationState{Phase: update.PhasePending},
+		Deadline:    time.Now().Add(time.Hour),
+	}, nil
+}
+
+func scheduleTransition(
+	t *testing.T,
+	j *update.OperationStore,
+	op *update.Operation,
+	tr update.Transition,
+) *update.Operation {
+	t.Helper()
+	gen := ""
+	if op.Holder != nil {
+		gen = op.Holder.ExecutorGeneration
+	}
+	tr.Actor = update.ActorDaemon
+	next, err := j.Transition(t.Context(), op.ID, gen, op.Revision, tr)
+	if err != nil {
+		t.Fatalf("transition %s to %s: %v", tr.Kind, tr.Phase, err)
+	}
+	return next
+}
+
+func stageScheduleApp(t *testing.T, j *update.OperationStore, op *update.Operation) *update.Operation {
+	t.Helper()
+	op = scheduleTransition(
+		t,
+		j,
+		op,
+		update.Transition{Kind: update.TransitionPhase, Phase: update.PhaseStaged, Target: update.TargetApp},
+	)
+	return scheduleTransition(t, j, op, update.Transition{Kind: update.TransitionWaitForApp, Target: update.TargetApp})
+}
+
+func finishScheduleApp(t *testing.T, j *update.OperationStore, op *update.Operation, holder update.Holder) {
+	t.Helper()
+	op = scheduleTransition(
+		t,
+		j,
+		op,
+		update.Transition{Kind: update.TransitionAcquireLease, Target: update.TargetApp, Holder: &holder},
+	)
+	op = scheduleTransition(t, j, op, update.Transition{Kind: update.TransitionVerifyApp, Target: update.TargetApp})
+	for _, phase := range []update.OperationPhase{update.PhaseApplying, update.PhaseInstallerHandoff, update.PhaseRestarted, update.PhaseVerified} {
+		op = scheduleTransition(
+			t,
+			j,
+			op,
+			update.Transition{Kind: update.TransitionPhase, Target: update.TargetApp, Phase: phase},
+		)
+	}
+}
+
+// A disposable writer dies at a selected durability boundary. No deferred cleanup can publish the missing link.
+func TestScheduledRestartCrashWriter(t *testing.T) {
+	root := os.Getenv("COMPOZY_TEST_SCHEDULE_HOME")
+	if root == "" {
+		return
+	}
+	paths, err := compozyconfig.ResolveHomePathsFrom(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	db, err := globaldb.OpenGlobalDB(ctx, paths.DatabaseFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mode := os.Getenv("COMPOZY_TEST_SCHEDULE_CUT")
+	row, err := db.ReadScheduledRestart(ctx, "")
+	if err != nil || row == nil {
+		t.Fatalf("read schedule: %v", err)
+	}
+	if mode != "waiting" {
+		row.State = "applying"
+		if ok, err := db.AdvanceScheduledRestart(ctx, *row); err != nil || !ok {
+			t.Fatalf("apply: %v", err)
+		}
+		row.Revision++
+		j, err := update.NewOperationStore(paths, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		started, err := procutil.StartedAt(os.Getpid())
+		if err != nil {
+			t.Fatal(err)
+		}
+		holder := update.Holder{
+			PID:                os.Getpid(),
+			PIDStartTime:       started,
+			ExecutorGeneration: "writer",
+			LeaseExpiresAt:     time.Now().Add(time.Minute),
+			Surface:            update.ActorDaemon,
+		}
+		op, err := j.Acquire(
+			ctx,
+			update.OperationRequest{
+				RequestedBy:   update.ActorWeb,
+				Targets:       []update.Target{update.TargetApp},
+				App:           &update.AppOperationState{Phase: update.PhasePending},
+				CorrelationID: row.ID,
+				Holder:        holder,
+				Deadline:      time.Now().Add(time.Hour),
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		op = stageScheduleApp(t, j, op)
+		if mode == "accepted" {
+			row.OperationID = op.ID
+			if ok, err := db.AdvanceScheduledRestart(ctx, *row); err != nil || !ok {
+				t.Fatalf("link: %v", err)
+			}
+		}
+		if mode == "completed" {
+			finishScheduleApp(t, j, op, holder)
+		}
+	}
+	if err := syscall.Kill(os.Getpid(), syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestScheduledUpdateRecovery(t *testing.T) {
+	t.Parallel()
+	for _, cut := range []string{"waiting", "accepted", "unlinked", "completed"} {
+		t.Run("Should recover an app-only update after SIGKILL at "+cut+" (IT-043, IT-044)", func(t *testing.T) {
+			t.Parallel()
+			s, sessions := newScheduleFixture(t)
+			ctx := t.Context()
+			s.manager = scheduleAppPlanner{s.manager}
+			d := s.d
+			pid := d.pid()
+			posts := 0
+			d.startDetached = func(context.Context, detachedStartRequest) (restartProcess, error) {
+				posts++
+				if d.IsDraining() {
+					t.Fatal("app handoff closed admission")
+				}
+				return restartProcessStub{pid: pid}, nil
+			}
+			req, err := d.ScheduleRestart(
+				ctx,
+				compozycontract.ScheduleRestartRequest{
+					Action:  "update",
+					Targets: []compozycontract.SettingsUpdateTarget{"app"},
+				},
+				toolspkg.Scope{Operator: true, AllProfiles: true},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			binary, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			childCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(childCtx, binary, "-test.run=^TestScheduledRestartCrashWriter$")
+			cmd.Env = append(
+				os.Environ(),
+				"COMPOZY_TEST_SCHEDULE_HOME="+d.homePaths.HomeDir,
+				"COMPOZY_TEST_SCHEDULE_CUT="+cut,
+			)
+			out, err := cmd.CombinedOutput()
+			exit, ok := errors.AsType[*exec.ExitError](err)
+			if !ok || childCtx.Err() != nil || exit.Sys().(syscall.WaitStatus).Signal() != syscall.SIGKILL {
+				t.Fatalf("writer: %v %s", err, out)
+			}
+			boot := time.Now().UTC()
+			if cut == "waiting" {
+				sessions.infos = []*session.Info{{ID: "s", Prompting: true}}
+				if err := s.tick(ctx, boot); err != nil || posts != 0 || d.IsDraining() {
+					t.Fatalf("waiting: %d, %v", posts, err)
+				}
+				sessions.infos = nil
+			}
+			if err := s.tick(ctx, boot); err != nil {
+				t.Fatal(err)
+			}
+			j := s.manager.OperationStore()
+			op, err := j.Correlated(ctx, req.ID)
+			if err != nil || op == nil || !slices.Equal(op.Targets, []update.Target{update.TargetApp}) {
+				t.Fatalf("operation = %+v, %v", op, err)
+			}
+			if cut == "waiting" {
+				op = stageScheduleApp(t, j, op)
+			}
+			if cut != "completed" {
+				if err := s.tick(ctx, boot); err != nil {
+					t.Fatal(err)
+				}
+				row, err := s.db.ReadScheduledRestart(ctx, req.ID)
+				if err != nil || row.State != "applying" || row.OperationID != op.ID ||
+					op.Waiting != update.WaitingForApp ||
+					d.IsDraining() {
+					t.Fatalf("staged = %+v, %v", row, err)
+				}
+				holder, err := newDaemonUpdateHolder(d, update.ActorDaemon)
+				if err != nil {
+					t.Fatal(err)
+				}
+				finishScheduleApp(t, j, op, holder)
+			}
+			if err := s.tick(ctx, boot); err != nil {
+				t.Fatal(err)
+			}
+			row, err := s.db.ReadScheduledRestart(ctx, req.ID)
+			want := 0
+			if cut == "waiting" {
+				want = 1
+			}
+			if err != nil || row.State != "applied" || row.OperationID != op.ID ||
+				!slices.Equal(row.Targets, []string{"app"}) ||
+				posts != want ||
+				d.pid() != pid ||
+				d.IsDraining() {
+				t.Fatalf("end = %+v, dispatches %d, err %v", row, posts, err)
+			}
+		})
+	}
+}
+
+func TestScheduledSwapExecutorLoss(t *testing.T) {
+	t.Parallel()
+	for _, phase := range []string{"prepare", "commit"} {
+		t.Run("Should reopen admission after executor loss at "+phase+" (IT-044)", func(t *testing.T) {
+			t.Parallel()
+			s, _ := newScheduleFixture(t)
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, "cat")
+			stdin, err := cmd.StdinPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer stdin.Close()
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if cmd.ProcessState == nil {
+					_ = cmd.Process.Kill()
+					_ = cmd.Wait()
+				}
+			}()
+			start, err := procutil.StartedAt(cmd.Process.Pid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			row, err := s.d.ScheduleRestart(
+				ctx,
+				compozycontract.ScheduleRestartRequest{
+					Action:  "update",
+					Targets: []compozycontract.SettingsUpdateTarget{"runtime"},
+				},
+				toolspkg.Scope{Operator: true, AllProfiles: true},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			holder := update.Holder{
+				PID:                cmd.Process.Pid,
+				PIDStartTime:       start,
+				Surface:            update.ActorDaemon,
+				ExecutorGeneration: "test-swap",
+				LeaseExpiresAt:     time.Now().Add(time.Minute),
+			}
+			j := s.manager.OperationStore()
+			op, err := j.Acquire(
+				ctx,
+				update.OperationRequest{
+					RequestedBy:   update.ActorWeb,
+					Targets:       []update.Target{update.TargetRuntime},
+					Runtime:       &update.RuntimeOperationState{Phase: update.PhasePending},
+					CorrelationID: row.ID,
+					Holder:        holder,
+					Deadline:      time.Now().Add(time.Hour),
+				},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, step := range []update.OperationPhase{update.PhaseDownloading, update.PhaseVerifying} {
+				op = scheduleTransition(
+					t,
+					j,
+					op,
+					update.Transition{Kind: update.TransitionPhase, Target: update.TargetRuntime, Phase: step},
+				)
+			}
+			raw, err := s.db.ReadScheduledRestart(ctx, row.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.recordUpdate(ctx, raw, op); err != nil {
+				t.Fatal(err)
+			}
+			req := update.SwapRequest{
+				OperationID:   op.ID,
+				CorrelationID: row.ID,
+				Generation:    holder.ExecutorGeneration,
+				Step:          "prepare",
+			}
+			if got, err := s.swapStep(ctx, req); err != nil || got != "preflight" || !s.d.IsDraining() {
+				t.Fatalf("prepare = %s, %v", got, err)
+			}
+			req.Step = "commit"
+			stale := req
+			stale.Generation = "old"
+			if _, err := s.swapStep(ctx, stale); !errors.Is(err, update.ErrExecutorFenced) {
+				t.Fatalf("stale = %v", err)
+			}
+			stale = req
+			stale.CorrelationID = "another"
+			if _, err := s.swapStep(ctx, stale); !errors.Is(err, update.ErrExecutorFenced) {
+				t.Fatalf("foreign = %v", err)
+			}
+			if phase == "commit" {
+				for range 2 {
+					if got, err := s.swapStep(ctx, req); err != nil || got != "committed" {
+						t.Fatalf("commit = %s, %v", got, err)
+					}
+				}
+			}
+			if err := cmd.Process.Kill(); err != nil {
+				t.Fatal(err)
+			}
+			if err := cmd.Wait(); err == nil {
+				t.Fatal("expected executor death")
+			}
+			if err := s.tick(ctx, s.d.startedAt); err != nil {
+				t.Fatal(err)
+			}
+			end, err := s.db.ReadScheduledRestart(ctx, row.ID)
+			if err != nil || end.State != "failed" || s.d.IsDraining() {
+				t.Fatalf("end = %+v, %v", end, err)
+			}
+		})
+	}
+}
+
+func TestDaemonRestartNote(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("requires Unix process attribution")
+	}
+	if path := os.Getenv("COMPOZY_TEST_NOTE_LISTENER"); path != "" {
+		address := os.Getenv("TEST_DETACHED_ADDRESS")
+		if address == "" {
+			address = "127.0.0.1:0"
+		}
+		listener, err := net.Listen("tcp4", address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := listener.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		if err := os.WriteFile(path, []byte(listener.Addr().String()), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-t.Context().Done():
+		case <-time.After(time.Minute):
+		}
+		return
+	}
+	driver := acpmock.RequireDriver(t)
+	if root := os.Getenv("COMPOZY_TEST_NOTE_CRASH_ROOT"); root != "" {
+		d := bootRestartLabDaemon(t, root, driver)
+		active := createRestartNoteOwner(t, d, root)
+		if err := d.sessions.(*session.Manager).RecordCanceledPermission(
+			t.Context(),
+			active.ID,
+			"permission-1",
+		); err != nil {
+			t.Fatal(err)
+		}
+		runRestartNotePrompt(t, d, active.ID, "inspect restart changes")
+		t.Fatal("the daemon did not stop at the requested boundary")
+	}
+	t.Run("Should keep an idle session idle and report a detached listener once (IT-020, IT-021)", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		restartLabFixture(t, root)
+		first := bootRestartLabDaemon(t, root, driver)
+		active := createRestartNoteOwner(t, first, root)
+		ctx := t.Context()
+		// ACP opens the terminal with the actual run identity. The owner is idle at shutdown.
+		runRestartNotePrompt(t, first, active.ID, "open a background terminal")
+		manager := first.sessions.(*session.Manager)
+		if _, err := manager.SessionPresence(ctx, active.ID, "", true); err != nil {
+			t.Fatal(err)
+		}
+		terminals, err := first.terminals.List(ctx, active.WorkspaceID, store.ReadScope{ProfileID: active.ProfileID})
+		if err != nil || len(terminals) != 1 || terminals[0].Exit != nil || terminals[0].Ended != nil {
+			t.Fatalf("expected one running terminal, got %d, %v", len(terminals), err)
+		}
+		id := string(terminals[0].ID)
+		pid, port := startRestartNoteListener(t, first, active, id)
+		if err := first.Shutdown(ctx); err != nil {
+			t.Fatal(err)
+		}
+		next := bootRestartLabDaemon(t, root, driver)
+		info, err := next.sessions.Status(ctx, active.ID)
+		if err != nil || info.State != session.StateStopped || session.BadgeForInfo(info) != session.BadgeIdle {
+			t.Fatalf("idle session after boot = %+v, %v", info, err)
+		}
+		_, err = next.sessions.Resume(ctx, active.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			runRestartNotePrompt(t, next, active.ID, "inspect restart changes")
+		}
+		records, err := acpmock.ReadDiagnostics(filepath.Join(root, "runtime", "logs", "acpmock", "restart-lab.jsonl"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var prompts []string
+		for _, r := range records {
+			if r.TurnName != "" && r.TurnName != "open-terminal" {
+				prompts = append(prompts, r.Prompt)
+			}
+		}
+		const header = "[COMPOZY RESTART NOTE - NOT USER INPUT]"
+		if len(prompts) != 2 || strings.Count(prompts[0], header) != 1 || strings.Contains(prompts[1], header) {
+			t.Fatalf("wanted one note on the first of two prompts, got %d prompts", len(prompts))
+		}
+		for _, want := range []string{"Terminal " + id + " ended", fmt.Sprintf("Process %d is still alive", pid), "port " + port} {
+			if !strings.Contains(prompts[0], want) {
+				t.Errorf("first prompt lacks %q", want)
+			}
+		}
+		if _, err := procutil.InspectProcess(pid); err != nil {
+			t.Fatalf("listener did not survive: %v", err)
+		}
+	})
+	for _, tc := range []struct{ stage, want string }{{"attached", "pending"}, {"completed", "delivered"}} {
+		t.Run("Should reconcile an attached note after SIGKILL at "+tc.stage+" (IT-022)", func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			restartLabFixture(t, root)
+			binary, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, binary, "-test.run=^TestDaemonRestartNote$")
+			cmd.Env = append(os.Environ(), "COMPOZY_TEST_NOTE_CRASH_ROOT="+root, "COMPOZY_TEST_NOTE_KILL="+tc.stage,
+				"COMPOZY_TEST_ACPMOCK_DRIVER_BIN="+driver, "HOME="+root, "COMPOZY_HOME="+filepath.Join(root, "runtime"))
+			var log bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &log, &log
+			cmd.WaitDelay = 2 * time.Second
+			if err := cmd.Run(); err == nil || ctx.Err() != nil || cmd.ProcessState == nil ||
+				cmd.ProcessState.ExitCode() != -1 {
+				t.Fatalf("daemon crash = %v, %s", err, log.String())
+			}
+			d := bootRestartLabWithPolicy(t, root, driver, "", nil, false, "")
+			var got string
+			if err := d.registry.(*globaldb.GlobalDB).DB().QueryRowContext(t.Context(),
+				"SELECT state FROM session_restart_notes WHERE session_id = 'sess-restart-note' AND items_json LIKE '%permission-1%'").
+				Scan(&got); err != nil || got != tc.want {
+				t.Fatalf("note after SIGKILL = %q, %v, want %q", got, err, tc.want)
+			}
+		})
+	}
+}
+
+func createRestartNoteOwner(t *testing.T, d *Daemon, root string) *session.Session {
+	t.Helper()
+	ws := resolveDaemonWorkspace(t, d.workspaceResolver, filepath.Join(root, "project"))
+	active, err := d.sessions.Create(t.Context(), &session.CreateOpts{
+		Workspace:        ws.ID,
+		AgentName:        "restart-lab",
+		Type:             session.SessionTypeUser,
+		DesiredSessionID: "sess-restart-note",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return active
+}
+
+func runRestartNotePrompt(t *testing.T, d *Daemon, id, message string) {
+	t.Helper()
+	stream, err := d.sessions.Prompt(t.Context(), id, message)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for event := range stream {
+		if event.Type == acp.EventTypeError || event.ToolError() {
+			t.Fatalf("restart prompt: %s %s", event.Error, event.ToolErrorDetail())
+		}
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := d.sessions.(*session.Manager).WaitForPromptDrains(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type restartNoteCrashGate struct {
+	*globaldb.GlobalDB
+	stage string
+}
+
+func (g *restartNoteCrashGate) AttachRestartNotes(ctx context.Context, turn store.RestartNoteTurn) ([]string, error) {
+	notes, err := g.GlobalDB.AttachRestartNotes(ctx, turn)
+	if err == nil && len(notes) > 0 && g.stage == "attached" {
+		return nil, killRestartNoteLab()
+	}
+	return notes, err
+}
+
+func (g *restartNoteCrashGate) SettleRestartNotes(
+	ctx context.Context,
+	turn store.RestartNoteTurn,
+	completed bool,
+) error {
+	if completed && g.stage == "completed" {
+		return killRestartNoteLab()
+	}
+	return g.GlobalDB.SettleRestartNotes(ctx, turn, completed)
+}
+
+func killRestartNoteLab() error {
+	process, err := os.FindProcess(os.Getpid())
+	if err != nil {
+		return err
+	}
+	return process.Kill()
+}
+
+func startRestartNoteListener(t *testing.T, d *Daemon, active *session.Session, terminalID string) (int, string) {
+	t.Helper()
+	p, port := startDetachedRestartListener(t, "COMPOZY_SESSION_ID="+active.ID,
+		"COMPOZY_HOME="+d.homePaths.HomeDir, "COMPOZY_PROFILE_ID="+active.ProfileID,
+		"COMPOZY_WORKSPACE_ID="+active.WorkspaceID, "COMPOZY_TERMINAL_RUN="+terminalID+":1")
+	obs := restartListenerObservation(p, terminalID, sessionprocess.Owner{
+		SessionID: active.ID, ProfileID: active.ProfileID, WorkspaceID: active.WorkspaceID,
+	})
+	if err := d.registry.(*globaldb.GlobalDB).SaveProcessObservations(
+		t.Context(),
+		[]sessionprocess.Observation{obs},
+		nil,
+	); err != nil {
+		t.Fatal(err)
+	}
+	return p.PID, port
+}
+
+func startDetachedRestartListener(t *testing.T, env ...string) (procutil.ScannedProcess, string) {
+	t.Helper()
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "listener")
+	cmd := exec.CommandContext(context.WithoutCancel(t.Context()), binary, "-test.run=^TestDaemonRestartNote$")
+	cmd.Env = append(os.Environ(), "COMPOZY_TEST_NOTE_LISTENER="+path)
+	cmd.Env = append(cmd.Env, env...)
+	procutil.ConfigureCommandSession(cmd)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			t.Error(err)
+		}
+		if err := cmd.Wait(); err != nil {
+			if _, ok := errors.AsType[*exec.ExitError](err); !ok {
+				t.Error(err)
+			}
+		}
+	})
+	var port string
+	testutil.Eventually(t, "detached listener", 5*time.Second, func() bool {
+		addr, readErr := os.ReadFile(path)
+		if readErr != nil {
+			return false
+		}
+		_, value, splitErr := net.SplitHostPort(string(addr))
+		port = value
+		return splitErr == nil && port != ""
+	})
+	p := restartLabProcessIdentity(t, cmd.Process.Pid)
+	if p.PGID != p.PID {
+		t.Fatal("the listener did not leave the process group")
+	}
+	return p, port
+}
+
+func restartListenerObservation(
+	p procutil.ScannedProcess,
+	terminalID string,
+	owner sessionprocess.Owner,
+) sessionprocess.Observation {
+	return sessionprocess.Observation{
+		PID:         p.PID,
+		StartedAt:   p.StartedAt,
+		KernelToken: p.KernelToken,
+		TerminalID:  terminalID,
+		TerminalRun: 1,
+		PGID:        p.PGID,
+		FirstSeen:   p.StartedAt,
+		Attribution: "lineage",
+		Owner:       owner,
+	}
+}
+
+const restartCommandTest = "-test.run=^TestTerminalCommandRecovery$"
+
+func TestTerminalCommandRecovery(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("requires Unix process identity")
+	}
+	if address := os.Getenv("TEST_RESTART_LISTEN"); address != "" {
+		serveRestartCommand(t, address)
+		return
+	}
+	if root := os.Getenv("TEST_RESTART_CRASH"); root != "" {
+		crashRestartCommand(t, root)
+		return
+	}
+	for _, tc := range []struct {
+		name, stage string
+		run         int
+	}{
+		{"Should restore the same listener after a planned restart [IT-060]", "planned", 2},
+		{"Should restore the same listener after SIGKILL [IT-060]", "live", 2},
+		{"Should count a reservation interrupted by SIGKILL once [IT-063]", "starting", 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx := t.Context()
+			workspace := restartTerminalWorkspace{root: root}
+			port := freeTCPPort(t)
+			var db *globaldb.GlobalDB
+			if tc.stage == "planned" {
+				db = openDaemonTestGlobalDB(t)
+				before := workspace.manager(t, db, restartCommandPolicy())
+				startMarkedCommand(t, before, root, port)
+				before.CaptureRestart(ctx, terminalpkg.DaemonRestarted)
+				if err := before.Shutdown(ctx); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				db = runRestartCrashChild(t, root, port, tc.stage)
+			}
+			after := workspace.manager(t, db, restartCommandPolicy())
+			rows, err := db.ListEndedTerminalRecords(
+				ctx,
+				terminalpkg.RecordScope{AllProfiles: true, AllWorkspaces: true},
+			)
+			if err != nil || len(rows) != 1 || rows[0].Run != tc.run-1 {
+				t.Fatalf("lost command: %+v, %v", rows, err)
+			}
+			row := rows[0]
+			policy := restartCommandReport(t, db, row.ID, tc.stage)
+			ready := make(chan struct{})
+			if err := after.StartRelaunch(ctx, ready, policy); err != nil {
+				t.Fatal(err)
+			}
+			if len(after.LiveTerminals()) != 0 {
+				t.Fatal("started before readiness")
+			}
+			info, err := after.Get(ctx, row.WorkspaceID, row.ProfileID, row.ID)
+			if err != nil || info.Ended == nil || info.Ended.CanRunAgain ||
+				info.Ended.NotRunnableReason != "relaunch_active" {
+				t.Fatalf("pending terminal: %+v, %v", info, err)
+			}
+			d := &Daemon{}
+			d.registry = db
+			scope := toolspkg.Scope{Operator: true, ProfileID: row.ProfileID}
+			report, err := d.RestartReport(ctx, scope, policy.RestartID, 20, "")
+			if err != nil || len(report.Items) != 1 || report.Items[0].Run != row.Run ||
+				report.Items[0].CanRunAgain == nil || *report.Items[0].CanRunAgain {
+				t.Fatalf("pending restart report: %+v, %v", report, err)
+			}
+			close(ready)
+			if tc.stage == "starting" {
+				if row.PID != 0 || row.Window.Attempts != 1 || row.EndReason != terminalpkg.DaemonCrashed {
+					t.Fatalf("interrupted reservation: %+v", row)
+				}
+				testutil.Eventually(t, "unverified start in the restart report", 10*time.Second, func() bool {
+					var reason string
+					err := db.ReadDB().QueryRowContext(ctx, `SELECT reason FROM daemon_restart_items
+						WHERE restart_id = ? AND kind = 'terminal' AND item_id = ?`, policy.RestartID, row.ID).Scan(&reason)
+					return err == nil && reason == "previous_process_uncertain"
+				})
+				info, err := after.Get(ctx, row.WorkspaceID, row.ProfileID, row.ID)
+				if err != nil || info.Run != row.Run || info.Ended == nil || !info.Ended.CanRunAgain ||
+					info.Relaunch == nil || info.Relaunch.Reason != "previous_process_uncertain" || len(after.LiveTerminals()) != 0 {
+					t.Fatalf("unverified process: %+v, %v", info, err)
+				}
+				actor := terminalpkg.Actor{
+					Kind:      terminalpkg.ActorKindHuman,
+					ID:        terminalpkg.OperatorActorID,
+					ProfileID: row.ProfileID,
+				}
+				started, err := after.Relaunch(ctx, row.RunRef, actor)
+				if err != nil || started.Run != tc.run {
+					t.Fatalf("manual start: %+v, %v", started, err)
+				}
+				testutil.Eventually(t, "only the original and manual runs started", 10*time.Second, func() bool {
+					data, err := os.ReadFile(filepath.Join(root, "starts"))
+					return err == nil && string(data) == fmt.Sprintf("%s:1\n%s:3\n", row.ID, row.ID)
+				})
+				return
+			}
+			waitRestartCommand(t, after, row.ID, tc.run, port)
+			testutil.Eventually(t, "terminal restart report", 5*time.Second, func() bool {
+				counts, err := db.RestartCounts(ctx, policy.RestartID)
+				return err == nil && counts.Relaunched == 1 && counts.Pending == 0
+			})
+			current, err := db.ListEndedTerminalRecords(
+				ctx,
+				terminalpkg.RecordScope{
+					ID:            row.ID,
+					WorkspaceID:   row.WorkspaceID,
+					ProfileID:     row.ProfileID,
+					IncludeActive: true,
+				},
+			)
+			if err != nil || len(current) != 1 || current[0].Window.Attempts != tc.run-1 ||
+				len(after.LiveTerminals()) != 1 {
+				t.Fatalf("attempts: %+v, %v", current, err)
+			}
+			data, err := os.ReadFile(filepath.Join(root, "starts"))
+			if err != nil || string(data) != fmt.Sprintf("%s:1\n%s:%d\n", row.ID, row.ID, tc.run) {
+				t.Fatalf("starts: %q, %v", data, err)
+			}
+		})
+	}
+}
+
+func restartCommandReport(
+	t *testing.T,
+	db *globaldb.GlobalDB,
+	id terminalpkg.ID,
+	stage string,
+) terminalpkg.RelaunchBoot {
+	t.Helper()
+	ctx := t.Context()
+	const restartID = "rst-terminal"
+	kind := "crash"
+	if stage == "planned" || stage == store.RestartOperatorStop {
+		kind = stage
+	}
+	if err := db.OpenRestart(ctx, store.DaemonRestart{ID: restartID, Kind: kind}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.PutRestartItem(ctx, store.DaemonRestartItem{
+		RestartID: restartID, Kind: "terminal", ItemID: string(id),
+		WorkspaceID: bridgeTestWorkspace, ProfileID: store.DefaultProfileID, SessionID: "session-a",
+		Outcome: store.RestartItemPending,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	state := &bootState{registry: db, restartID: restartID, logger: slog.Default()}
+	return terminalpkg.RelaunchBoot{RestartID: restartID, Report: terminalRestartReporter(state)}
+}
+
+func restartCommandPolicy() terminalpkg.Option {
+	return terminalpkg.WithRelaunchPolicy(
+		func(_ context.Context, ref terminalpkg.RunRef, owner string) (terminalpkg.RelaunchAuthority, error) {
+			if ref.WorkspaceID != bridgeTestWorkspace || ref.ProfileID != store.DefaultProfileID ||
+				owner != "session-a" {
+				return terminalpkg.RelaunchAuthority{}, terminalpkg.ErrSessionScope
+			}
+			return terminalpkg.RelaunchAuthority{Agent: "agent-a", Policy: "ask"}, nil
+		},
+	)
+}
+
+func serveRestartCommand(t *testing.T, address string) {
+	t.Helper()
+	listener, err := net.Listen("tcp4", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := listener.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+			t.Error(err)
+		}
+	}()
+	file, err := os.OpenFile("starts", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, writeErr := fmt.Fprintln(file, os.Getenv("COMPOZY_TERMINAL_RUN"))
+	if err := errors.Join(writeErr, file.Close()); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(time.Minute)
+	for time.Now().Before(deadline) {
+		if err := listener.(*net.TCPListener).SetDeadline(time.Now().Add(100 * time.Millisecond)); err != nil {
+			t.Fatal(err)
+		}
+		conn, err := listener.Accept()
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			if _, err := os.Stat("handoff"); err == nil && strings.HasSuffix(os.Getenv("COMPOZY_TERMINAL_RUN"), ":1") {
+				if err := listener.Close(); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile("released", nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				<-time.After(time.Until(deadline))
+				return
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := conn.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func startMarkedCommand(t *testing.T, manager *terminalpkg.Service, root string, port int) {
+	t.Helper()
+	startRestartFixture(t, manager, root, port, &terminalpkg.ReadyCheck{Port: port})
+}
+
+func startRestartFixture(
+	t *testing.T,
+	manager *terminalpkg.Service,
+	root string,
+	port int,
+	ready *terminalpkg.ReadyCheck,
+) {
+	t.Helper()
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	result, err := manager.Exec(t.Context(), terminalpkg.ExecRequest{
+		Actor: terminalpkg.Actor{
+			Kind:       terminalpkg.ActorKindAgent,
+			ID:         "agent-a",
+			ProfileID:  store.DefaultProfileID,
+			SessionID:  "session-a",
+			RunID:      "prompt-a",
+			Generation: 1,
+		},
+		WS:          bridgeTestWorkspace,
+		Worktree:    "tree",
+		Cwd:         root,
+		Command:     binary,
+		Args:        []string{restartCommandTest},
+		Env:         map[string]string{"TEST_RESTART_LISTEN": address},
+		YieldMs:     250,
+		Restartable: true,
+		Ready:       ready,
+	})
+	if err != nil || result.TerminalID == nil {
+		t.Fatalf("start server: %+v, %v", result, err)
+	}
+	testutil.Eventually(t, "original listener", 5*time.Second, func() bool {
+		raw, err := os.ReadFile(filepath.Join(root, "starts"))
+		return err == nil && string(raw) == string(*result.TerminalID)+":1\n"
+	})
+}
+
+func waitRestartCommand(t *testing.T, manager *terminalpkg.Service, id terminalpkg.ID, run, port int) {
+	t.Helper()
+	testutil.Eventually(t, "listener of the new run", 20*time.Second, func() bool {
+		info, err := manager.Get(t.Context(), bridgeTestWorkspace, store.DefaultProfileID, id)
+		if err != nil || info.Relaunch == nil {
+			return false
+		}
+		if info.Relaunch.State == terminalpkg.RelaunchStopped {
+			t.Fatalf("start blocked: %+v", info.Relaunch)
+		}
+		return info.ID == id && info.Run == run && info.BoundRun == nil && info.Relaunch.Port == port &&
+			info.Relaunch.State == terminalpkg.RelaunchReady
+	})
+}
+
+type restartCommandCrashStore struct{ *globaldb.GlobalDB }
+
+func (s restartCommandCrashStore) ReserveTerminalRun(ctx context.Context, row terminalpkg.Record) error {
+	if err := s.GlobalDB.ReserveTerminalRun(ctx, row); err != nil {
+		return err
+	}
+	if row.Run == 2 && row.Relaunch != nil && row.Relaunch.State == terminalpkg.RelaunchStarting {
+		self, err := os.FindProcess(os.Getpid())
+		if err != nil {
+			return err
+		}
+		return self.Kill()
+	}
+	return nil
+}
+
+func crashRestartCommand(t *testing.T, root string) {
+	t.Helper()
+	ctx := t.Context()
+	db, err := globaldb.OpenGlobalDB(ctx, filepath.Join(root, store.GlobalDatabaseName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := restartTerminalWorkspace{root: root}
+	before := ws.manager(t, db, restartCommandPolicy())
+	port, err := strconv.Atoi(os.Getenv("TEST_RESTART_PORT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	startMarkedCommand(t, before, root, port)
+	if os.Getenv("TEST_RESTART_STAGE") == "live" {
+		self, err := os.FindProcess(os.Getpid())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Fatal(self.Kill())
+	}
+	before.CaptureRestart(ctx, terminalpkg.DaemonRestarted)
+	if err := before.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	after := ws.manager(t, restartCommandCrashStore{db}, restartCommandPolicy())
+	ready := make(chan struct{})
+	close(ready)
+	if err := after.StartRelaunch(ctx, ready, terminalpkg.RelaunchBoot{}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ctx.Done():
+	case <-time.After(10 * time.Second):
+	}
+	t.Fatal("did not reach the second reservation")
+}
+
+func runRestartCrashChild(t *testing.T, root string, port int, stage string) *globaldb.GlobalDB {
+	t.Helper()
+	path := filepath.Join(root, store.GlobalDatabaseName)
+	cloneDaemonTestStoreSeed(t, path)
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	child := exec.CommandContext(ctx, binary, restartCommandTest)
+	child.Env = append(
+		os.Environ(),
+		"TEST_RESTART_CRASH="+root,
+		"TEST_RESTART_PORT="+strconv.Itoa(port),
+		"TEST_RESTART_STAGE="+stage,
+	)
+	out, err := child.CombinedOutput()
+	if err == nil || ctx.Err() != nil || child.ProcessState == nil || child.ProcessState.ExitCode() != -1 {
+		t.Fatalf("crash: %v, %s", err, out)
+	}
+	db, err := openDaemonTestGlobalDBAtPath(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	return db
+}
+
+func TestTerminalRecoveryPortOwnership(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("requires Unix process identity")
+	}
+	for _, tc := range []struct {
+		name, reason                     string
+		other, recorded, noPort, foreign bool
+	}{
+		{name: "Should end a detached listener with recorded identity [IT-061]", recorded: true},
+		{name: "Should leave an unrelated listener alive [IT-062]", reason: "port_in_use", foreign: true},
+		{name: "Should leave a listener of a sibling terminal alive [IT-062]", reason: "port_in_use", other: true, recorded: true},
+		{name: "Should refuse a listener with only a marker [IT-064]", reason: "previous_process_uncertain"},
+		{name: "Should refuse an unverified marker without a port [IT-064]", reason: "previous_process_uncertain", noPort: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, db := t.Context(), openDaemonTestGlobalDB(t)
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			ws := restartTerminalWorkspace{root: root}
+			before := ws.manager(t, db, restartCommandPolicy())
+			port := freeTCPPort(t)
+			var check *terminalpkg.ReadyCheck
+			if !tc.noPort {
+				check = &terminalpkg.ReadyCheck{Port: port}
+			}
+			startRestartFixture(t, before, root, port, check)
+			live := before.LiveTerminals()
+			if len(live) != 1 {
+				t.Fatalf("live: %v", live)
+			}
+			id := live[0].ID
+			listenerID := string(id)
+			if tc.other {
+				listenerID = "term-bbbbbb000001"
+			}
+			var env []string
+			if !tc.foreign {
+				env = []string{"COMPOZY_SESSION_ID=session-a", "COMPOZY_TERMINAL_RUN=" + listenerID + ":1"}
+			}
+			if err := os.WriteFile(filepath.Join(root, "handoff"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			testutil.Eventually(t, "original server released its port", 5*time.Second, func() bool {
+				_, err := os.Stat(filepath.Join(root, "released"))
+				return err == nil
+			})
+			env = append(env, "TEST_DETACHED_ADDRESS=127.0.0.1:"+strconv.Itoa(port))
+			p, address := startDetachedRestartListener(t, env...)
+			owner := sessionprocess.Owner{
+				SessionID:   "session-a",
+				ProfileID:   store.DefaultProfileID,
+				WorkspaceID: bridgeTestWorkspace,
+			}
+			if tc.recorded {
+				obs := restartListenerObservation(p, listenerID, owner)
+				if err := db.SaveProcessObservations(ctx, []sessionprocess.Observation{obs}, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before.CaptureRestart(ctx, terminalpkg.DaemonRestarted)
+			if err := before.Shutdown(ctx); err != nil {
+				t.Fatal(err)
+			}
+			held, err := strconv.Atoi(address)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.noPort {
+				held = 0
+			}
+			after := ws.manager(t, db, restartCommandPolicy())
+			policy := restartCommandReport(t, db, id, "planned")
+			ready := make(chan struct{})
+			close(ready)
+			if err := after.StartRelaunch(ctx, ready, policy); err != nil {
+				t.Fatal(err)
+			}
+			if tc.reason == "" {
+				waitRestartCommand(t, after, id, 2, port)
+				if current, err := procutil.InspectProcess(
+					p.PID,
+				); err == nil && !current.Zombie &&
+					current.KernelToken == p.KernelToken {
+					t.Fatal("previous listener is still alive")
+				}
+				return
+			}
+			testutil.Eventually(t, "blocked start", 10*time.Second, func() bool {
+				info, err := after.Get(ctx, bridgeTestWorkspace, store.DefaultProfileID, id)
+				return err == nil && info.Run == 1 && info.Relaunch != nil &&
+					info.Relaunch.State == terminalpkg.RelaunchStopped &&
+					info.Relaunch.Reason == tc.reason &&
+					info.Relaunch.Port == held
+			})
+			testutil.Eventually(t, "blocked command in the restart report", 5*time.Second, func() bool {
+				var outcome, reason string
+				err := db.ReadDB().QueryRowContext(ctx, `SELECT outcome, reason FROM daemon_restart_items
+					WHERE restart_id = ? AND kind = 'terminal' AND item_id = ?`, policy.RestartID, id).Scan(&outcome, &reason)
+				return err == nil && outcome == "ended" && reason == tc.reason
+			})
+			if got := restartLabProcessIdentity(
+				t,
+				p.PID,
+			); got.KernelToken != p.KernelToken ||
+				len(after.LiveTerminals()) != 0 {
+				t.Fatal("the unrelated process or the terminal changed")
+			}
+		})
+	}
+}
+
+type restartAttemptJournal struct {
+	nativeTerminalJournalStub
+	rows chan terminalpkg.CommandRow
+}
+
+func (j restartAttemptJournal) RecordQueued(ctx context.Context, _ terminalpkg.Info, row terminalpkg.CommandRow) error {
+	select {
+	case j.rows <- row:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+type missingRestartExecutable struct{ failures int }
+
+func (s *missingRestartExecutable) Start(ctx context.Context, spec terminalpkg.ProcSpec) (terminalpkg.Proc, error) {
+	if s.failures > 0 {
+		s.failures--
+		return nil, &terminalpty.StartError{Err: os.ErrNotExist}
+	}
+	return terminalpty.New().Start(ctx, spec)
+}
+
+func restartWithMissingExecutable(
+	t *testing.T,
+	failures int,
+) (*terminalpkg.Service, *globaldb.GlobalDB, terminalpkg.ID) {
+	t.Helper()
+	ctx, db := t.Context(), openDaemonTestGlobalDB(t)
+	ws := restartTerminalWorkspace{root: t.TempDir()}
+	before := ws.manager(t, db)
+	result, err := before.Exec(ctx, terminalpkg.ExecRequest{
+		WS:          bridgeTestWorkspace,
+		YieldMs:     250,
+		Restartable: true,
+		Actor: terminalpkg.Actor{
+			Kind:      terminalpkg.ActorKindHuman,
+			ID:        terminalpkg.OperatorActorID,
+			ProfileID: store.DefaultProfileID,
+		},
+		Command: "sh",
+		Args:    []string{"-c", "echo original; exec sleep 90"},
+		Ready:   &terminalpkg.ReadyCheck{Pattern: "waiting-for-readiness"},
+	})
+	if err != nil || result.TerminalID == nil {
+		t.Fatalf("initial command: %+v, %v", result, err)
+	}
+	id := *result.TerminalID
+	h, err := before.Handle(ctx, bridgeTestWorkspace, store.DefaultProfileID, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitForRestartOutput(t, h, "original")
+	before.CaptureRestart(ctx, terminalpkg.DaemonRestarted)
+	if err := before.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	after := ws.manager(t, db, terminalpkg.WithPTY(&missingRestartExecutable{failures: failures}))
+	ready := make(chan struct{})
+	close(ready)
+	if err := after.StartRelaunch(ctx, ready, terminalpkg.RelaunchBoot{}); err != nil {
+		t.Fatal(err)
+	}
+	return after, db, id
+}
+
+func TestTerminalRelaunchFailures(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("requires Unix shell commands")
+	}
+	t.Run("Should retain the original output after three failures before process creation", func(t *testing.T) {
+		t.Parallel()
+		after, _, id := restartWithMissingExecutable(t, 3)
+		ctx := t.Context()
+		testutil.Eventually(t, "third failed start", 55*time.Second, func() bool {
+			info, err := after.Get(ctx, bridgeTestWorkspace, store.DefaultProfileID, id)
+			return err == nil && info.Run == 4 && info.Relaunch != nil && info.Relaunch.Reason == "attempt_limit"
+		})
+		h, err := after.Handle(ctx, bridgeTestWorkspace, store.DefaultProfileID, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ended := h.Info().Ended; ended == nil || !ended.CanRunAgain || ended.Output != "saved" {
+			t.Fatalf("ended = %+v", ended)
+		}
+		for _, run := range []int{0, 1} {
+			got, err := h.Screen(ctx, terminalpkg.ReadOptions{Run: run})
+			if err != nil || got.Run != 1 || !strings.Contains(got.Content, "original") {
+				t.Fatalf("read %d = %+v, %v", run, got, err)
+			}
+		}
+	})
+	t.Run("Should discard old output when a retry starts but crashes before readiness", func(t *testing.T) {
+		t.Parallel()
+		after, db, id := restartWithMissingExecutable(t, 1)
+		ctx := t.Context()
+		testutil.Eventually(t, "live retry", 20*time.Second, func() bool {
+			info, err := after.Get(ctx, bridgeTestWorkspace, store.DefaultProfileID, id)
+			return err == nil && info.Run == 3 && info.State == "running"
+		})
+		live, err := after.Handle(ctx, bridgeTestWorkspace, store.DefaultProfileID, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved, err := live.Screen(ctx, terminalpkg.ReadOptions{Run: 1})
+		if err != nil || saved.Run != 1 || !strings.Contains(saved.Content, "original") {
+			t.Fatalf("saved output before the crash = %+v, %v", saved, err)
+		}
+		failed, err := live.Screen(ctx, terminalpkg.ReadOptions{Run: 2})
+		if err != nil || failed.Run != 2 || failed.Content != "" {
+			t.Fatalf("failed run before the crash = %+v, %v", failed, err)
+		}
+		if _, err := db.EndTerminalRuns(ctx, "", terminalpkg.DaemonCrashed, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if err := after.Shutdown(ctx); err != nil {
+			t.Fatal(err)
+		}
+		recovered := restartTerminalWorkspace{root: t.TempDir()}.manager(t, db)
+		h, err := recovered.Handle(ctx, bridgeTestWorkspace, store.DefaultProfileID, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ended := h.Info().Ended; ended == nil || ended.Output != "not_saved" || ended.Clipped {
+			t.Fatalf("ended = %+v", ended)
+		}
+		got, err := h.Screen(ctx, terminalpkg.ReadOptions{})
+		if err != nil || got.Run != 3 || got.Content != "" {
+			t.Fatalf("unsaved run = %+v, %v", got, err)
+		}
+		if _, err := h.Screen(ctx, terminalpkg.ReadOptions{Run: 1}); !errors.Is(err, terminalpkg.ErrNotFound) {
+			t.Fatalf("run 1 after the live retry = %v", err)
+		}
+	})
+	t.Run("Should save each failed run and reset attempts on Run again [UT-063]", func(t *testing.T) {
+		t.Parallel()
+		ctx, db := t.Context(), openDaemonTestGlobalDB(t)
+		ws := restartTerminalWorkspace{root: t.TempDir()}
+		operator := terminalpkg.Actor{
+			Kind:      terminalpkg.ActorKindHuman,
+			ID:        terminalpkg.OperatorActorID,
+			ProfileID: store.DefaultProfileID,
+		}
+		before := ws.manager(t, db)
+		result, err := before.Exec(ctx, terminalpkg.ExecRequest{
+			WS:          bridgeTestWorkspace,
+			Actor:       operator,
+			Command:     "sh",
+			YieldMs:     250,
+			Restartable: true,
+			Args: []string{
+				"-c",
+				`if test -f fail; then sleep 1; echo "$COMPOZY_TERMINAL_RUN"; exit 1; fi; exec sleep 90`,
+			},
+		})
+		if err != nil || result.TerminalID == nil {
+			t.Fatalf("start: %+v, %v", result, err)
+		}
+		before.CaptureRestart(ctx, terminalpkg.DaemonRestarted)
+		if err := before.Shutdown(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(ws.root, "fail"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		journal := restartAttemptJournal{rows: make(chan terminalpkg.CommandRow, 4)}
+		after := ws.manager(t, db, terminalpkg.WithJournal(journal))
+		scope := terminalpkg.RecordScope{
+			ID:            *result.TerminalID,
+			ProfileID:     operator.ProfileID,
+			WorkspaceID:   bridgeTestWorkspace,
+			IncludeActive: true,
+		}
+		ready := make(chan struct{})
+		close(ready)
+		if err := after.StartRelaunch(ctx, ready, terminalpkg.RelaunchBoot{}); err != nil {
+			t.Fatal(err)
+		}
+		var lost, first time.Time
+		for attempt, timeout := range []time.Duration{12 * time.Second, 16 * time.Second, 42 * time.Second} {
+			run := attempt + 2
+			testutil.Eventually(t, fmt.Sprintf("output from run %d", run), timeout, func() bool {
+				rows, err := db.ListEndedTerminalRecords(ctx, scope)
+				if err != nil || len(rows) != 1 || rows[0].Run != run || rows[0].EndReason != terminalpkg.DidNotStart {
+					return false
+				}
+				row := rows[0]
+				tail, err := db.ReadTerminalOutput(ctx, row.RunRef)
+				if err != nil || !strings.Contains(string(tail.Bytes), fmt.Sprintf("%s:%d", row.ID, run)) {
+					return false
+				}
+				if attempt == 0 {
+					lost, first = row.Window.LostAt, row.Window.FirstAttempt
+				}
+				if row.Window.Attempts != attempt+1 || !row.Window.LostAt.Equal(lost) ||
+					!row.Window.FirstAttempt.Equal(first) ||
+					row.Relaunch == nil {
+					t.Fatalf("attempt %d: %+v", attempt+1, row.Window)
+				}
+				if attempt < 2 {
+					return row.Relaunch.State == terminalpkg.RelaunchPending
+				}
+				return row.Relaunch.State == terminalpkg.RelaunchStopped && row.Relaunch.Reason == "attempt_limit" &&
+					len(after.LiveTerminals()) == 0
+			})
+			entry := testutil.Receive(t, "journal entry for the failed start", 5*time.Second, journal.rows)
+			if entry.TerminalID == nil || *entry.TerminalID != scope.ID || entry.ExitCause != "exited" ||
+				entry.ExitCode == nil || *entry.ExitCode != 1 {
+				t.Fatalf("run %d: terminal=%v cause=%q code=%v", run, entry.TerminalID, entry.ExitCause, entry.ExitCode)
+			}
+		}
+		if err := os.Remove(filepath.Join(ws.root, "fail")); err != nil {
+			t.Fatal(err)
+		}
+		ref := terminalpkg.RunRef{ID: scope.ID, WorkspaceID: scope.WorkspaceID, ProfileID: scope.ProfileID, Run: 4}
+		testutil.Eventually(t, "failed command left the live registry", 5*time.Second, func() bool {
+			info, err := after.Get(ctx, ref.WorkspaceID, ref.ProfileID, ref.ID)
+			return err == nil && info.Ended != nil && info.Ended.CanRunAgain
+		})
+		if info, err := after.Relaunch(ctx, ref, operator); err != nil || info.Run != 5 {
+			t.Fatalf("manual start: %+v, %v", info, err)
+		}
+		rows, err := db.ListEndedTerminalRecords(ctx, scope)
+		if err != nil || len(rows) != 1 || rows[0].Window.Attempts != 0 || !rows[0].Window.FirstAttempt.IsZero() {
+			t.Fatalf("manual start: %+v, %v", rows, err)
+		}
+	})
+}
+
+type reportContinuationRecorder struct {
+	*fakeSessionManager
+	calls []session.InterruptionClaim
+}
+
+func (r *reportContinuationRecorder) ClaimInterruption(
+	_ context.Context,
+	c session.InterruptionClaim,
+) (session.ClaimResult, error) {
+	r.calls = append(r.calls, c)
+	if c.SessionID == "sess-refused" {
+		return session.ClaimResult{}, &session.InterruptionError{
+			Code:   session.ContinueRefusedCode,
+			Reason: "directory_missing",
+		}
+	}
+	return session.ClaimResult{Status: "continuing"}, nil
+}
+
+func reportDaemon(t *testing.T, db *globaldb.GlobalDB) (*Daemon, *reportContinuationRecorder) {
+	t.Helper()
+	recorder := &reportContinuationRecorder{fakeSessionManager: &fakeSessionManager{}}
+	d := &Daemon{}
+	d.registry, d.sessions = db, recorder
+	return d, recorder
+}
+
+func TestDaemonRestartReports(t *testing.T) {
+	t.Parallel()
+	t.Run("Should scope the history, report pages, and actions before counts and claims (IT-050)", func(t *testing.T) {
+		t.Parallel()
+		paths := testHomePaths(t)
+		db := openReportStore(t, paths)
+		d, recorder := reportDaemon(t, db)
+		other := reportOtherProfile(t, db, paths)
+		const id = "rst-report"
+		openReport(t, db, id)
+		putReportItem(t, db, id, store.DefaultProfileID, "turn", "turn-done", "continued", "")
+		putReportItem(t, db, id, store.DefaultProfileID, "process", "1729", "continued", "survived")
+		reportInterruption(t, db, id, store.DefaultProfileID, "sess-refused")
+		reportInterruption(t, db, id, other, "sess-private")
+		settleReport(t, db, id, time.Now())
+		notice := reportNotices(t, db, store.DefaultProfileID, 1)[0]
+		if notice.Resource != id || notice.Action != "restart_report" ||
+			!strings.Contains(notice.Body, "Needs you: 1. Continued: 1.") {
+			t.Fatalf("notice=%+v", notice)
+		}
+		router := gin.New()
+		core.RegisterScheduledRestartRoutes(router.Group("/api"), &core.BaseHandlers{DrainController: d})
+		request := func(method, suffix string, out any) {
+			t.Helper()
+			w := httptest.NewRecorder()
+			router.ServeHTTP(
+				w,
+				httptest.NewRequestWithContext(t.Context(), method, compozycontract.DaemonRestartsPath+suffix, nil),
+			)
+			if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "sess-private") {
+				t.Fatalf("status=%d body=%s", w.Code, w.Body)
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), out); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var history compozycontract.RestartHistory
+		request(http.MethodGet, "?limit=1", &history)
+		if len(history.Restarts) != 1 || history.Restarts[0].Counts.NeedsYou != 1 ||
+			history.Restarts[0].Counts.Continued != 1 ||
+			history.Restarts[0].Hidden.Items != 1 {
+			t.Fatalf("history=%+v", history)
+		}
+		var report compozycontract.RestartReport
+		request(http.MethodGet, "/"+id+"?limit=1", &report)
+		if len(report.Items) != 1 || report.Items[0].SessionID != "sess-refused" ||
+			report.Items[0].SessionName != "Payments" ||
+			report.NextCursor == "" ||
+			report.Hidden.Items != 1 ||
+			report.Counts != history.Restarts[0].Counts {
+			t.Fatalf("first=%+v", report)
+		}
+		native := &daemonNativeTools{deps: &daemonNativeToolsDeps{RestartReports: d}}
+		scope := toolspkg.Scope{Operator: true, ProfileID: store.DefaultProfileID}
+		raw, err := native.daemonRestarts(
+			t.Context(),
+			scope,
+			toolspkg.CallRequest{Input: []byte(`{"restart_id":"rst-report","limit":1}`)},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var nativePage compozycontract.RestartReport
+		if err := json.Unmarshal(
+			raw.Structured,
+			&nativePage,
+		); err != nil || nativePage.NextCursor != report.NextCursor || nativePage.Counts != report.Counts || len(nativePage.Items) != 1 ||
+			nativePage.Items[0].ID != report.Items[0].ID {
+			t.Fatalf("native report=%+v err=%v", nativePage, err)
+		}
+		scope.WorkspaceID = "other"
+		if _, err := d.RestartReport(
+			t.Context(),
+			scope,
+			id,
+			1,
+			report.NextCursor,
+		); !errors.Is(
+			err,
+			core.ErrRestartPage,
+		) {
+			t.Fatalf("cross-workspace cursor: %v", err)
+		}
+		var next compozycontract.RestartReport
+		request(http.MethodGet, "/"+id+"?cursor="+report.NextCursor, &next)
+		if len(next.Items) != 2 || next.NextCursor != "" || next.Counts != report.Counts {
+			t.Fatalf("second=%+v", next)
+		}
+		var result compozycontract.RestartContinueResponse
+		request(http.MethodPost, "/"+id+"/continue", &result)
+		if len(result.Results) != 1 || result.Results[0].Status != "refused" ||
+			result.Results[0].Reason != "directory_missing" ||
+			len(recorder.calls) != 1 ||
+			recorder.calls[0].InterruptionID != "int-sess-refused" {
+			t.Fatalf("results=%+v claims=%+v", result, recorder.calls)
+		}
+		row, err := db.SessionInterruption(t.Context(), "sess-refused", "")
+		if err != nil || row == nil {
+			t.Fatalf("interruption=%+v err=%v", row, err)
+		}
+		row.State = store.InterruptionClaimed
+		if err := db.ProjectInterruption(t.Context(), store.InterruptionUpdate{SessionInterruption: *row}); err != nil {
+			t.Fatal(err)
+		}
+		var pending compozycontract.RestartReport
+		request(http.MethodGet, "/"+id, &pending)
+		var refreshed compozycontract.RestartHistory
+		request(http.MethodGet, "", &refreshed)
+		if len(refreshed.Restarts) != 1 || refreshed.Restarts[0].Counts != pending.Counts ||
+			pending.Counts.NeedsYou != 0 ||
+			pending.Counts.Pending != 1 {
+			t.Fatalf("claimed report=%+v history=%+v", pending, refreshed)
+		}
+		for _, item := range pending.Items {
+			if item.InterruptionID == row.ID && (item.Outcome != "pending" || item.CanContinue || item.Reason != "") {
+				t.Fatalf("claimed=%+v", item)
+			}
+		}
+	})
+}
+
+func TestRestartReportWriter(t *testing.T) {
+	path := os.Getenv("COMPOZY_TEST_REPORT_DB")
+	if path == "" {
+		return
+	}
+	db, err := globaldb.OpenGlobalDB(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	openReport(t, db, "rst-first")
+	reportInterruption(t, db, "rst-first", store.DefaultProfileID, "sess-earlier")
+	at := time.Now().UTC()
+	if err := db.MarkRestartReady(t.Context(), "rst-first", at); err != nil {
+		t.Fatal(err)
+	}
+	if os.Getenv("COMPOZY_TEST_REPORT_CUT") == "after" {
+		if err := db.SettleRestart(t.Context(), "rst-first", at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := killRestartNoteLab(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRestartReportRecovery(t *testing.T) {
+	t.Parallel()
+	for _, cut := range []string{"before", "after"} {
+		t.Run(
+			"Should recover a SIGKILL "+cut+" the notice transaction and keep earlier work (IT-051)",
+			func(t *testing.T) {
+				t.Parallel()
+				paths := testHomePaths(t)
+				bin, err := os.Executable()
+				if err != nil {
+					t.Fatal(err)
+				}
+				ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, bin, "-test.run=^TestRestartReportWriter$")
+				cmd.Env = append(
+					os.Environ(),
+					"COMPOZY_TEST_REPORT_DB="+paths.DatabaseFile,
+					"COMPOZY_TEST_REPORT_CUT="+cut,
+				)
+				out, err := cmd.CombinedOutput()
+				exit, ok := errors.AsType[*exec.ExitError](err)
+				if !ok || ctx.Err() != nil || exit.Sys().(syscall.WaitStatus).Signal() != syscall.SIGKILL {
+					t.Fatalf("writer: %v %s", err, out)
+				}
+				db := openReportStore(t, paths)
+				d, recorder := reportDaemon(t, db)
+				now := time.Now().UTC()
+				if err := db.RecoverRestartDecision(t.Context(), now); err != nil {
+					t.Fatal(err)
+				}
+				first := reportNotices(t, db, store.DefaultProfileID, 1)[0]
+				if first.Resource != "rst-first" {
+					t.Fatalf("notice=%+v", first)
+				}
+				if err := db.RecoverRestartDecision(t.Context(), now); err != nil {
+					t.Fatal(err)
+				}
+				openReport(t, db, "rst-latest")
+				reportInterruption(t, db, "rst-latest", store.DefaultProfileID, "sess-latest")
+				settleReport(t, db, "rst-latest", now.Add(time.Minute))
+				latest := reportNotices(t, db, store.DefaultProfileID, 1)[0]
+				if latest.NotificationID != first.NotificationID || latest.Resource != "rst-latest" ||
+					!strings.Contains(latest.Body, "Needs you: 2.") ||
+					!latest.At.After(first.At) {
+					t.Fatalf("notice=%+v", latest)
+				}
+				scope := toolspkg.Scope{Operator: true, ProfileID: store.DefaultProfileID}
+				report, err := d.RestartReport(t.Context(), scope, latest.Resource, 20, "")
+				if err != nil || report.Earlier.NeedsYou != 1 || report.Counts.NeedsYou != 1 || len(report.Items) != 2 {
+					t.Fatalf("report=%+v err=%v", report, err)
+				}
+				old, err := d.ContinueRestart(t.Context(), scope, first.Resource)
+				if err != nil || len(old.Results) != 1 || old.Results[0].Status != "stale" || len(recorder.calls) != 0 {
+					t.Fatalf("old=%+v claims=%+v err=%v", old, recorder.calls, err)
+				}
+				result, err := d.ContinueRestart(t.Context(), scope, latest.Resource)
+				if err != nil || len(result.Results) != 2 || len(recorder.calls) != 2 ||
+					recorder.calls[0].SessionID == recorder.calls[1].SessionID {
+					t.Fatalf("results=%+v claims=%+v err=%v", result, recorder.calls, err)
+				}
+				owner := reportScope(store.DefaultProfileID)
+				snapshot, _, err := db.CaptureAttentionSnapshot(t.Context(), owner, []string{latest.NotificationID})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := db.AcknowledgeAttentionSnapshot(
+					t.Context(),
+					owner,
+					snapshot,
+					latest.NotificationID,
+				); err != nil {
+					t.Fatal(err)
+				}
+				openReport(t, db, "rst-new")
+				reportInterruption(t, db, "rst-new", store.DefaultProfileID, "sess-new")
+				settleReport(t, db, "rst-new", now.Add(2*time.Minute))
+				newest := reportNotices(t, db, store.DefaultProfileID, 1)[0]
+				if newest.NotificationID == first.NotificationID || newest.Resource != "rst-new" {
+					t.Fatalf("new notice=%+v", newest)
+				}
+			},
+		)
+	}
+}
+
+func openRestartLabQuestion(t *testing.T, d *Daemon, id string, timeout time.Duration) store.PendingInteraction {
+	t.Helper()
+	manager := d.sessions.(*session.Manager)
+	active, ok := manager.Get(id)
+	if !ok {
+		t.Fatal("session missing before question")
+	}
+	scope := toolspkg.Scope{
+		SessionID:   id,
+		WorkspaceID: active.WorkspaceID,
+		ProfileID:   active.ProfileID,
+		AgentName:   "restart-lab",
+	}
+	d.clarify.timeout = timeout
+	askClarificationWithContext(t.Context(), d.clarify, scope, toolspkg.ClarifyQuestion{
+		Question: "Which currency?", Mode: toolspkg.ClarifyModeBlocking,
+	})
+	var question store.PendingInteraction
+	testutil.Eventually(t, "persist a blocking question", 5*time.Second, func() bool {
+		rows, err := manager.PendingInteractions(t.Context(), id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) != 1 || rows[0].Kind != store.PendingInteractionKindClarify {
+			return false
+		}
+		question = rows[0]
+		return true
+	})
+	return question
+}
+
+func TestDaemonRestartQuestions(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("requires Unix process signals")
+	}
+	driver := acpmock.RequireDriver(t)
+	t.Run("Should retain a native question when the agent finishes after a tool error (IT-030)", func(t *testing.T) {
+		t.Parallel()
+		testRestartNativeQuestion(t, driver)
+	})
+	for _, mode := range []string{"restart", "SIGKILL"} {
+		t.Run("Should preserve and answer a question after "+mode+" (IT-030)", func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			restartLabFixture(t, root)
+			first, report := startRestartLabDaemon(t, root, driver, "question", "first")
+			id := report[0].ID
+			if mode == "SIGKILL" {
+				if err := first.cmd.Process.Kill(); err != nil {
+					t.Fatal(err)
+				}
+				<-first.done
+			} else {
+				stopRestartLabDaemon(t, first)
+			}
+			next := bootRestartLabDaemon(t, root, driver)
+			ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+			defer cancel()
+			db := next.registry.(*globaldb.GlobalDB)
+			info, err := next.sessions.Status(ctx, id)
+			if err != nil || info.State != session.StateStopped ||
+				session.BadgeForInfo(info) != session.BadgeWaitingForInput {
+				t.Fatalf("session before answer = %+v, %v", info, err)
+			}
+			rows, err := db.ListPendingInteractions(ctx, id, nil)
+			if err != nil || len(rows) != 1 || rows[0].Status != store.PendingInteractionStatusOrphaned ||
+				rows[0].ExpiresAt == nil {
+				t.Fatalf("open questions = %+v, %v", rows, err)
+			}
+			if len(info.PendingInteractions) != 1 ||
+				info.PendingInteractions[0].InteractionID != rows[0].InteractionID ||
+				info.PendingInteractions[0].ProviderRequestID != rows[0].ProviderRequestID {
+				t.Fatalf("session detail lost the open question: %+v", info.PendingInteractions)
+			}
+			assertRestartQuestionItem(t, db, id, rows[0].TurnID, "needs_you")
+			scope := toolspkg.Scope{
+				Operator:    true,
+				SessionID:   id,
+				WorkspaceID: info.WorkspaceID,
+				ProfileID:   info.ProfileID,
+			}
+			answerStarted := time.Now()
+			answer, err := next.clarify.Answer(
+				ctx,
+				scope,
+				rows[0].ProviderRequestID,
+				toolspkg.ClarifyAnswerRequest{Text: "BRL"},
+			)
+			t.Logf("Restart answer including provider startup took %s", time.Since(answerStarted))
+			if err != nil || answer.ResolvedAnswer != "BRL" {
+				t.Fatalf("answer = %+v, %v", answer, err)
+			}
+			testutil.Eventually(t, "observe the question answer in ACP", 10*time.Second, func() bool {
+				records, err := acpmock.ReadDiagnostics(
+					filepath.Join(root, "runtime", "logs", "acpmock", "restart-lab.jsonl"),
+				)
+				if err != nil {
+					return false
+				}
+				var prompts []string
+				for _, record := range records {
+					if record.TurnName == "answer-restart" {
+						prompts = append(prompts, record.Prompt)
+					}
+				}
+				if len(prompts) == 0 {
+					return false
+				}
+				if len(prompts) != 1 || strings.Count(prompts[0], "[COMPOZY RESTART NOTE - NOT USER INPUT]") != 1 ||
+					!strings.Contains(
+						prompts[0],
+						"You asked: Which currency?",
+					) || !strings.Contains(prompts[0], "The operator answered: BRL") ||
+					!strings.Contains(prompts[0], "Request it again if you still need it.") {
+					t.Fatalf("restart answer prompts = %q", prompts)
+				}
+				return true
+			})
+			if err := next.sessions.(*session.Manager).WaitForPromptDrains(ctx); err != nil {
+				t.Fatal(err)
+			}
+			assertRestartQuestionItem(t, db, id, rows[0].TurnID, "continued")
+		})
+	}
+	t.Run(
+		"Should honor the original deadline across two boots and exclude personal cancellations (IT-032)",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			root := t.TempDir()
+			restartLabFixture(t, root)
+			first := bootRestartLabDaemon(t, root, driver)
+			active := createRestartNoteOwner(t, first, root)
+			startRestartQuestionPrompt(t, first, active.ID)
+			question := openRestartLabQuestion(t, first, active.ID, 12*time.Second)
+			const canceledID = "sess-canceled-question"
+			_, err := first.sessions.Create(
+				ctx,
+				&session.CreateOpts{Workspace: active.WorkspaceID, AgentName: "restart-lab",
+					Type: session.SessionTypeUser, DesiredSessionID: canceledID},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			startRestartQuestionPrompt(t, first, canceledID)
+			canceled := openRestartLabQuestion(t, first, canceledID, time.Minute)
+			if err := first.sessions.(*session.Manager).Stop(ctx, canceledID); err != nil {
+				t.Fatal(err)
+			}
+			if err := first.Shutdown(ctx); err != nil {
+				t.Fatal(err)
+			}
+			second := bootRestartLabDaemon(t, root, driver)
+			db := second.registry.(*globaldb.GlobalDB)
+			rows, err := db.ListPendingInteractions(ctx, active.ID, nil)
+			if err != nil || len(rows) != 1 || rows[0].InteractionID != question.InteractionID ||
+				rows[0].ExpiresAt == nil || !rows[0].ExpiresAt.Equal(*question.ExpiresAt) {
+				t.Fatalf("first recovery = %+v, %v", rows, err)
+			}
+			if pending, err := db.ListPendingInteractions(ctx, canceledID, nil); err != nil || len(pending) != 0 {
+				t.Fatalf("canceled session regained a question: %+v, %v", pending, err)
+			}
+			if _, err := second.clarify.Answer(ctx, toolspkg.Scope{
+				Operator: true, SessionID: canceledID, WorkspaceID: active.WorkspaceID, ProfileID: active.ProfileID,
+			}, canceled.ProviderRequestID, toolspkg.ClarifyAnswerRequest{Text: "BRL"}); !errors.Is(err, toolspkg.ErrClarifyCanceled) {
+				t.Fatalf("answer after a personal stop = %v", err)
+			}
+			if err := second.Shutdown(ctx); err != nil {
+				t.Fatal(err)
+			}
+			third := bootRestartLabDaemon(t, root, driver)
+			testutil.Eventually(t, "the original question to expire", 18*time.Second, func() bool {
+				info, err := third.sessions.Status(ctx, active.ID)
+				return err == nil && info.Restart != nil && info.Restart.Reason == store.RestartQuestionExpired &&
+					info.Restart.CanContinue
+			})
+			db = third.registry.(*globaldb.GlobalDB)
+			expired, err := db.ListPendingInteractions(ctx, active.ID, []string{store.PendingInteractionStatusTimedOut})
+			if err != nil || len(expired) != 1 || expired[0].InteractionID != question.InteractionID {
+				t.Fatalf("expired question = %+v, %v", expired, err)
+			}
+			assertRestartQuestionItem(t, db, active.ID, question.TurnID, "needs_you")
+		},
+	)
+}
+
+// The provider treats a tool error as a result, writes another message and ends its turn.
+// A shutdown must stop the provider before it can receive that result.
+func testRestartNativeQuestion(t *testing.T, driver string) {
+	t.Helper()
+	ctx := t.Context()
+	root := t.TempDir()
+	restartLabFixture(t, root)
+	path := filepath.Join(root, "fixture.json")
+	fixture, err := acpmock.LoadFixture(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent := &fixture.Agents[0]
+	agent.Turns = append(agent.Turns, acpmock.TurnFixture{
+		Name: "native-question", Match: acpmock.TurnMatch{UserText: "ask for currency"},
+		Steps: []acpmock.Step{
+			{Kind: acpmock.StepKindNativeToolCall, ToolCallID: "currency", ToolID: string(toolspkg.ToolIDClarify),
+				RawInput: []byte(`{"question":"Which currency?","mode":"blocking"}`)},
+			{Kind: acpmock.StepKindAssistant, Text: "Currency call returned."},
+		},
+	})
+	data, err := json.Marshal(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	executable := e2etest.BuildCompozyBinary(t)
+	first := bootRestartLabWithPolicy(t, root, driver, "", nil, true, executable)
+	active := createRestartNoteOwner(t, first, root)
+	stream, err := first.sessions.Prompt(ctx, active.ID, "ask for currency")
+	if err != nil {
+		t.Fatal(err)
+	}
+	delivered := make(chan bool, 1)
+	go func() {
+		returned := false
+		for event := range stream {
+			returned = returned || strings.Contains(event.Text, "Currency call returned.")
+		}
+		delivered <- returned
+	}()
+	db := first.registry.(*globaldb.GlobalDB)
+	var question store.PendingInteraction
+	testutil.Eventually(t, "the provider to ask for currency", 15*time.Second, func() bool {
+		rows, err := db.ListPendingInteractions(ctx, active.ID, nil)
+		if err != nil || len(rows) != 1 || rows[0].Kind != store.PendingInteractionKindClarify {
+			return false
+		}
+		question = rows[0]
+		return true
+	})
+	first.mu.Lock()
+	first.restartRequested = true
+	first.mu.Unlock()
+	started := time.Now()
+	if err := first.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("shutdown with a blocked native question took %s (cooperative grace %s)",
+		time.Since(started), compozyconfig.DefaultSessionStopConfig().CooperativeGrace)
+	select {
+	case returned := <-delivered:
+		if returned {
+			t.Fatal("the provider received the question result during shutdown")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the provider stream did not close")
+	}
+	next := bootRestartLabWithPolicy(t, root, driver, "", nil, true, executable)
+	answer, err := next.clarify.Answer(ctx, toolspkg.Scope{
+		Operator: true, SessionID: active.ID, WorkspaceID: active.WorkspaceID, ProfileID: active.ProfileID,
+	}, question.ProviderRequestID, toolspkg.ClarifyAnswerRequest{Text: "BRL"})
+	if err != nil || answer.ResolvedAnswer != "BRL" {
+		t.Fatalf("native answer = %+v, %v", answer, err)
+	}
+	testutil.Eventually(t, "the provider to use the recovered answer", 10*time.Second, func() bool {
+		rows, err := next.sessions.Events(ctx, active.ID, store.EventQuery{Type: acp.EventTypeAgentMessage})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range rows {
+			event, err := transcript.UnmarshalAgentEvent(row.Content)
+			if err == nil && strings.Contains(event.Text, "The refund uses BRL.") {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+func startRestartQuestionPrompt(t *testing.T, d *Daemon, id string) {
+	t.Helper()
+	stream, err := d.sessions.Prompt(t.Context(), id, "restart lab work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for event := range stream {
+		if event.Type == acp.EventTypeAgentMessage {
+			go func() {
+				for range stream {
+				}
+			}()
+			return
+		}
+	}
+	t.Fatal("prompt ended before the question")
+}
+
+func assertRestartQuestionItem(t *testing.T, db *globaldb.GlobalDB, id, turn, want string) {
+	t.Helper()
+	var count int
+	var kind, outcome string
+	err := db.DB().QueryRowContext(t.Context(), `SELECT count(*),kind,outcome FROM daemon_restart_items
+ WHERE session_id=? AND item_id=? AND kind IN ('turn','question')`, id, turn).Scan(&count, &kind, &outcome)
+	if err != nil || count != 1 || kind != "question" || outcome != want {
+		t.Fatalf("restart item = %d %q %q, %v", count, kind, outcome, err)
 	}
 }

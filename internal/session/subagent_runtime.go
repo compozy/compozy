@@ -396,7 +396,7 @@ func (r managerSubagentRuntime) QueueWake(
 		return "", err
 	}
 	// The caller records the wake's queue identity before a tracked dispatch can call back.
-	r.m.startTrackedPromptTask(func() { r.m.startNextQueuedInputPrompt(parent.ID) })
+	r.m.startTrackedPromptTask(func() { r.m.dispatchSubagentWake(parent) })
 	return entry.ID, nil
 }
 func (r managerSubagentRuntime) CancelWake(ctx context.Context, wake store.SessionSubagentWake) error {
@@ -477,14 +477,6 @@ func (r managerSubagentRuntime) WakeTurnCompleted(ctx context.Context, parent, t
 		return false, err
 	}
 	return subagentTurnCompleted(events)
-}
-
-func (r managerSubagentRuntime) ResumeChild(ctx context.Context, row *store.SessionSubagent) error {
-	resumed, err := r.m.ResumeInterruptedSession(ctx, *row.ChildSessionID)
-	if err == nil && !resumed {
-		return ErrRestartContinuationSkipped
-	}
-	return err
 }
 
 func (r managerSubagentRuntime) EffectiveMCPAuthority(

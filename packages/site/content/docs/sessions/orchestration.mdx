@@ -64,6 +64,8 @@ Agents use `compozy__session_prompt` to address another session. Supply `session
 receiver a full turn, so send at milestones instead of streaming status updates.
 Outside an instance lineage, inspect a stopped receiver's stop reason and omit `mode` to deliberately
 reopen it. An explicit `queue`, `steer`, or `interrupt` returns `session_not_promptable` while it is stopped.
+Only an operator can use `queue` to replace an open interruption after a daemon stop.
+This exception does not apply when a person stops one session or the message targets a specific turn.
 Instance messages can instead be queued or held; that disposition alone does not confirm runtime recovery.
 A prompt refused during boot with `daemon_starting` and `retryable: true` can be retried after readiness
 with the same IDs.
@@ -206,9 +208,9 @@ the original order with a zero-based `choice_index` or `text` in each entry. Pas
 `cancel: true` alongside the session and request IDs to dismiss the entire questionnaire.
 Cancellation queues no reply.
 
-Approval and clarification resolution survive daemon restart. A successful orphaned resolution
-returns `resolved-after-restart`; a race may return `already-resolved`, and a full durable input queue
-returns `queue-full` without consuming the pending interaction.
+A restart cancels pending permission requests. Open questions keep their original deadlines.
+An answer after a restart returns `resolved-after-restart`. Send `cancel: true` to continue the interrupted turn without an answer.
+A concurrent answer can return `already-resolved`. A full queue returns `queue-full` and leaves the question open.
 
 ## Related pages
 

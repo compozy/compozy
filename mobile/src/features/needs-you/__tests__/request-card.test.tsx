@@ -526,6 +526,18 @@ describe("InteractionSlot", () => {
     expect(screen.getByDisplayValue("main")).toBeOnTheScreen();
   });
 
+  it.each([
+    ["one question", choices],
+    ["a group of questions", fixtureRequests.batch],
+  ])("Should keep the composer under %s from before a restart", async (_name, request) => {
+    const { store } = await dock({ interaction: { ...request.interaction, status: "orphaned" } });
+    await act(async () => {
+      await store.load();
+    });
+    expect(screen.getByText("Asked before a restart")).toBeOnTheScreen();
+    expect(screen.getByText(COMPOSER)).toBeOnTheScreen();
+  });
+
   it("Should keep the composer under a question that does not stop the agent", async () => {
     const { interaction } = choices;
     await dock({ interaction: { ...interaction, mode: "nonblocking" } });

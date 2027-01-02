@@ -2976,6 +2976,126 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/daemon/restart-impact": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Show what a daemon restart affects */
+    get: operations["getRestartImpact"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/daemon/restarts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List daemon restarts, newest first */
+    get: operations["listDaemonRestarts"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/daemon/restarts/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read one restart report */
+    get: operations["getDaemonRestart"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/daemon/restarts/{id}/continue": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Continue interrupted turns in the newest report */
+    post: operations["continueDaemonRestart"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/daemon/scheduled-restarts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get the open restart schedule */
+    get: operations["getOpenScheduledRestart"];
+    put?: never;
+    /** Schedule a restart or update when idle */
+    post: operations["scheduleRestart"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/daemon/scheduled-restarts/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get one restart schedule */
+    get: operations["getScheduledRestart"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/daemon/scheduled-restarts/{id}/answer": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Answer a scheduled restart */
+    post: operations["answerScheduledRestart"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/doctor": {
     parameters: {
       query?: never;
@@ -5715,6 +5835,23 @@ export interface paths {
     get: operations["streamSessionComponentLive"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sessions/{session_id}/continue-interrupted": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Continue a turn that a daemon restart interrupted */
+    post: operations["continueInterruptedSession"];
     delete?: never;
     options?: never;
     head?: never;
@@ -11016,7 +11153,8 @@ export interface paths {
     delete: operations["deleteTerminal"];
     options?: never;
     head?: never;
-    patch?: never;
+    /** Set automatic restart for a terminal command */
+    patch: operations["setTerminalRestartable"];
     trace?: never;
   };
   "/api/workspaces/{workspace_id}/terminals/{id}/activity": {
@@ -11104,6 +11242,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/workspaces/{workspace_id}/terminals/{id}/record": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Delete the ended terminal and its saved output */
+    delete: operations["dismissTerminalRecord"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/workspaces/{workspace_id}/terminals/{id}/recording": {
     parameters: {
       query?: never;
@@ -11115,6 +11270,23 @@ export interface paths {
     put?: never;
     /** Start or stop terminal recording */
     post: operations["controlTerminalRecording"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/terminals/{id}/run-again": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Start the recorded command in the same terminal */
+    post: operations["runTerminalAgain"];
     delete?: never;
     options?: never;
     head?: never;
@@ -15019,6 +15191,18 @@ export interface components {
       access: string;
       area: string;
     };
+    ContinueInterruptedError: {
+      code: string;
+      error: string;
+      reason?: string;
+    };
+    ContinueInterruptedRequest: {
+      interruption_id: string;
+    };
+    ContinueInterruptedResponse: {
+      session_id: string;
+      status: string;
+    };
     ContinueSessionRequest: {
       agent_name: string;
       /** Format: int64 */
@@ -15940,6 +16124,10 @@ export interface components {
       /** @enum {string} */
       scope?: "workspace" | "global";
       workspace?: string;
+    };
+    EarlierInterruptions: {
+      /** Format: int64 */
+      needs_you: number;
     };
     EditableField: {
       kind: string;
@@ -22333,8 +22521,11 @@ export interface components {
         | "recording_unavailable"
         | "reserved_conflict"
         | "reserved_namespace"
+        | "restartable_command_has_secret"
+        | "restartable_stdin_credential"
         | "result_budget_exceeded"
         | "result_persistence_failed"
+        | "run_again_unavailable"
         | "runtime_descriptor_mismatch"
         | "runtime_descriptor_missing"
         | "schema_invalid"
@@ -22355,6 +22546,8 @@ export interface components {
         | "terminal_not_found"
         | "terminal_not_interactive"
         | "terminal_requires_workspace"
+        | "terminal_run_changed"
+        | "terminal_running"
         | "ticket_expired"
         | "ticket_invalid"
         | "timeout_out_of_range"
@@ -22788,6 +22981,60 @@ export interface components {
       /** Format: date-time */
       updated_at: string;
     };
+    RestartContinueResponse: {
+      results: components["schemas"]["RestartContinueResult"][];
+    };
+    RestartContinueResult: {
+      interruption_id: string;
+      reason?: string;
+      session_id: string;
+      /** @enum {string} */
+      status: "continuing" | "refused" | "stale";
+    };
+    RestartCounts: {
+      /** Format: int64 */
+      continued: number;
+      /** Format: int64 */
+      ended: number;
+      /** Format: int64 */
+      needs_you: number;
+      /** Format: int64 */
+      pending: number;
+      /** Format: int64 */
+      relaunched: number;
+      /** Format: int64 */
+      reopened: number;
+    };
+    RestartHidden: {
+      items: number;
+    };
+    RestartHistory: {
+      restarts: components["schemas"]["RestartSummary"][];
+    };
+    RestartImpact: {
+      counts: components["schemas"]["RestartImpactCounts"];
+      hidden: components["schemas"]["RestartHidden"];
+      items: components["schemas"]["RestartImpactItem"][];
+      truncated: boolean;
+      waits_for: components["schemas"]["RestartWait"][];
+    };
+    RestartImpactCounts: {
+      comes_back: number;
+      continues: number;
+      ends: number;
+      reopens: number;
+    };
+    RestartImpactItem: {
+      /** @enum {string} */
+      effect: "continues" | "reopens" | "comes_back" | "ends";
+      id: string;
+      kind: string;
+      label: string;
+      session_id?: string;
+      session_name?: string;
+      workspace_id?: string;
+      workspace_name?: string;
+    };
     RestartProgress: {
       /** Format: int64 */
       completed: number;
@@ -22798,6 +23045,87 @@ export interface components {
       total: number;
       /** Format: date-time */
       updated_at: string;
+    };
+    RestartReport: {
+      cause: string;
+      counts: components["schemas"]["RestartCounts"];
+      earlier: components["schemas"]["EarlierInterruptions"];
+      from_version?: string;
+      hidden: components["schemas"]["RestartHidden"];
+      id: string;
+      items: components["schemas"]["RestartReportItem"][];
+      /** @enum {string} */
+      kind: "planned" | "system" | "crash" | "operator_stop";
+      next_cursor?: string;
+      /** Format: date-time */
+      ready_at: string | null;
+      /** Format: date-time */
+      settled_at: string | null;
+      /** Format: date-time */
+      stopped_at: string | null;
+      to_version?: string;
+    };
+    RestartReportItem: {
+      can_continue: boolean;
+      can_run_again?: boolean | null;
+      id: string;
+      interrupted_at?: string;
+      interruption_id?: string;
+      /** @enum {string} */
+      kind: "turn" | "terminal" | "question" | "permission" | "monitor" | "process";
+      label: string;
+      /** @enum {string} */
+      outcome: "continued" | "relaunched" | "reopened" | "ended" | "needs_you" | "pending";
+      profile_id: string;
+      reason?: string;
+      restart_id: string;
+      run?: number;
+      session_id?: string;
+      session_name?: string;
+      workspace_id?: string;
+      workspace_name?: string;
+    };
+    RestartStatus: {
+      can_continue: boolean;
+      interruption_id?: string;
+      missing_path?: string;
+      reason?: string;
+      restart_id?: string;
+      state: string;
+      turn_id?: string;
+    };
+    RestartSummary: {
+      cause: string;
+      counts: components["schemas"]["RestartCounts"];
+      from_version?: string;
+      hidden: components["schemas"]["RestartHidden"];
+      id: string;
+      /** @enum {string} */
+      kind: "planned" | "system" | "crash" | "operator_stop";
+      /** Format: date-time */
+      ready_at: string | null;
+      /** Format: date-time */
+      settled_at: string | null;
+      /** Format: date-time */
+      stopped_at: string | null;
+      to_version?: string;
+    };
+    RestartWait: {
+      label: string;
+      /** @enum {string} */
+      reason:
+        | "running_turn"
+        | "running_subagent"
+        | "loop_claim"
+        | "queued_input"
+        | "automation_run"
+        | "continuation"
+        | "terminal_typing"
+        | "drain_active";
+      session_id?: string;
+      session_name?: string;
+      workspace_id?: string;
+      workspace_name?: string;
     };
     ResultViewContract: {
       digest?: string;
@@ -23141,6 +23469,11 @@ export interface components {
       title?: string;
       url?: string;
     };
+    ScheduleRestartRequest: {
+      /** @enum {string} */
+      action: "restart" | "update";
+      targets?: ("runtime" | "app")[];
+    };
     ScheduleSpec: {
       /** @enum {string} */
       catch_up_policy?: "skip_missed" | "coalesce" | "replay" | "run_once_on_catchup";
@@ -23151,6 +23484,34 @@ export interface components {
       mode: "cron" | "every" | "at";
       time?: string;
       timezone?: string;
+    };
+    ScheduledRestart: {
+      /** @enum {string} */
+      action: "restart" | "update";
+      /** Format: date-time */
+      ask_at: string;
+      failure?: string;
+      hidden: components["schemas"]["RestartHidden"];
+      id: string;
+      immediate: boolean;
+      operation_id?: string;
+      /** Format: date-time */
+      requested_at: string;
+      /** Format: int64 */
+      revision: number;
+      /** @enum {string} */
+      state: "waiting" | "asking" | "applying" | "applied" | "failed" | "canceled" | "superseded";
+      targets?: ("runtime" | "app")[];
+      waits_for: components["schemas"]["RestartWait"][];
+    };
+    ScheduledRestartAnswer: {
+      /** @enum {string} */
+      answer: "restart_now" | "keep_waiting" | "cancel";
+      /** Format: int64 */
+      revision: number;
+    };
+    ScheduledRestartResponse: {
+      scheduled_restart: components["schemas"]["ScheduledRestart"] | null;
     };
     SchedulerCountersPayload: {
       capacity_waiting_runs: number;
@@ -24569,6 +24930,7 @@ export interface components {
       monitor_id: string;
       pattern?: string;
       reason?: string;
+      run?: number;
       session_id: string;
       states?: string[];
       status: string;
@@ -24684,6 +25046,7 @@ export interface components {
       quota_wait?: components["schemas"]["SessionQuotaWaitPayload"] | null;
       replaced_by_session_id?: string;
       reply_watches?: components["schemas"]["ReplyWatchPayload"][];
+      restart?: components["schemas"]["RestartStatus"] | null;
       /** Format: date-time */
       returned_from_later_at?: string | null;
       runtime: components["schemas"]["SessionRuntimePayload"];
@@ -25290,6 +25653,7 @@ export interface components {
       pending_interactions: components["schemas"]["PendingInteractionPayload"][];
       queue?: components["schemas"]["SessionQueueSummaryPayload"] | null;
       reply_watches?: components["schemas"]["ReplyWatchPayload"][];
+      restart?: components["schemas"]["RestartStatus"] | null;
       runtime?: components["schemas"]["SessionRuntimePayload"] | null;
       session_id: string;
       /** @enum {string} */
@@ -26047,7 +26411,8 @@ export interface components {
         | "loop.execution.completed"
         | "loop.execution.failed"
         | "agent.instance.follow_up.changed"
-        | "agent.instance.content.held";
+        | "agent.instance.content.held"
+        | "daemon.restart_settled";
       /** @enum {string} */
       executor_kind?: "native" | "subprocess" | "wasm";
       matcher: components["schemas"]["HookMatcher"];
@@ -27081,6 +27446,8 @@ export interface components {
       max_subscribers: number;
       recording: boolean;
       recording_retention_days: number;
+      relaunch?: boolean | null;
+      save_output?: boolean | null;
       scrollback_bytes: number;
       shell_integration: boolean;
     };
@@ -28156,6 +28523,7 @@ export interface components {
     };
     TerminalCloseRequest: {
       if_idle_revision?: string;
+      run?: number;
       /** @enum {string} */
       signal: "INT" | "TERM" | "KILL" | "HUP";
     };
@@ -28211,6 +28579,16 @@ export interface components {
     TerminalDeliveredResponse: {
       delivered: boolean;
     };
+    TerminalEndedPayload: {
+      /** Format: date-time */
+      at: string;
+      can_run_again: boolean;
+      clipped?: boolean;
+      command: string;
+      not_runnable_reason?: string;
+      output: string;
+      reason: string;
+    };
     TerminalErrorDetail: {
       code: string;
       details?: components["schemas"]["TerminalErrorDetails"] | null;
@@ -28224,6 +28602,8 @@ export interface components {
       mode?: "pty" | "pipe";
       path?: string;
       platform?: string;
+      reason?: string;
+      run?: number;
     };
     TerminalErrorResponse: {
       error: components["schemas"]["TerminalErrorDetail"];
@@ -28237,6 +28617,8 @@ export interface components {
         [key: string]: string;
       };
       output?: components["schemas"]["TerminalOutputShape"];
+      ready?: components["schemas"]["TerminalReadyCheck"] | null;
+      restartable?: boolean;
       visible?: boolean;
       worktree?: string;
       yield_ms?: number;
@@ -28283,6 +28665,7 @@ export interface components {
       /** Format: date-time */
       created_at: string;
       cwd: string;
+      ended?: components["schemas"]["TerminalEndedPayload"] | null;
       exit?: components["schemas"]["TerminalExitPayload"] | null;
       foreground?: components["schemas"]["TerminalForegroundPayload"] | null;
       id: string;
@@ -28291,6 +28674,9 @@ export interface components {
       owner?: components["schemas"]["TerminalOwnerPayload"] | null;
       profile_id: string;
       profile_name: string;
+      relaunch?: components["schemas"]["TerminalRelaunchInfo"] | null;
+      restartable?: boolean | null;
+      run?: number;
       shell: string;
       /** @enum {string} */
       state: "running" | "exited";
@@ -28362,12 +28748,18 @@ export interface components {
     TerminalReadResponse: {
       busy: boolean;
       content: string;
+      ended?: boolean;
       input_pending?: boolean;
       mode_preamble?: string;
+      run?: number;
       seq: string;
       spill?: components["schemas"]["TerminalSpillPayload"] | null;
       truncated: boolean;
       untrusted: boolean;
+    };
+    TerminalReadyCheck: {
+      pattern?: string;
+      port?: number;
     };
     TerminalRecordingPayload: {
       /** Format: int64 */
@@ -28394,6 +28786,12 @@ export interface components {
     };
     TerminalRejectInputRequest: {
       reason: string;
+    };
+    TerminalRelaunchInfo: {
+      port?: number;
+      process?: string;
+      reason?: string;
+      state: string;
     };
     TerminalRemoteOwnerPayload: {
       agent_name?: string;
@@ -28423,6 +28821,13 @@ export interface components {
     TerminalResponse: {
       terminal: components["schemas"]["TerminalInfoPayload"];
     };
+    TerminalRestartableRequest: {
+      restartable: boolean;
+      run: number;
+    };
+    TerminalRunAgainRequest: {
+      run: number;
+    };
     TerminalRunPayload: {
       /** Format: int64 */
       generation: number;
@@ -28430,6 +28835,7 @@ export interface components {
       session_id: string;
     };
     TerminalSignalRequest: {
+      run?: number;
       /** @enum {string} */
       signal: "INT" | "TERM" | "KILL" | "HUP";
     };
@@ -28440,6 +28846,7 @@ export interface components {
     };
     TerminalWaitRequest: {
       pattern?: string;
+      run?: number;
       timeout_ms?: number;
       until: string;
     };
@@ -28730,8 +29137,11 @@ export interface components {
         | "recording_unavailable"
         | "reserved_conflict"
         | "reserved_namespace"
+        | "restartable_command_has_secret"
+        | "restartable_stdin_credential"
         | "result_budget_exceeded"
         | "result_persistence_failed"
+        | "run_again_unavailable"
         | "runtime_descriptor_mismatch"
         | "runtime_descriptor_missing"
         | "schema_invalid"
@@ -28752,6 +29162,8 @@ export interface components {
         | "terminal_not_found"
         | "terminal_not_interactive"
         | "terminal_requires_workspace"
+        | "terminal_run_changed"
+        | "terminal_running"
         | "ticket_expired"
         | "ticket_invalid"
         | "timeout_out_of_range"
@@ -28820,6 +29232,9 @@ export interface components {
         | "recording_not_active"
         | "recording_unavailable"
         | "remote_scope_denied"
+        | "restartable_command_has_secret"
+        | "restartable_stdin_credential"
+        | "run_again_unavailable"
         | "secret_answer_operator_only"
         | "session_archive_stop_failed"
         | "session_busy"
@@ -28837,6 +29252,8 @@ export interface components {
         | "terminal_not_found"
         | "terminal_not_interactive"
         | "terminal_requires_workspace"
+        | "terminal_run_changed"
+        | "terminal_running"
         | "ticket_expired"
         | "ticket_invalid"
         | "timeout_out_of_range"
@@ -28925,8 +29342,11 @@ export interface components {
         | "recording_unavailable"
         | "reserved_conflict"
         | "reserved_namespace"
+        | "restartable_command_has_secret"
+        | "restartable_stdin_credential"
         | "result_budget_exceeded"
         | "result_persistence_failed"
+        | "run_again_unavailable"
         | "runtime_descriptor_mismatch"
         | "runtime_descriptor_missing"
         | "schema_invalid"
@@ -28947,6 +29367,8 @@ export interface components {
         | "terminal_not_found"
         | "terminal_not_interactive"
         | "terminal_requires_workspace"
+        | "terminal_run_changed"
+        | "terminal_running"
         | "ticket_expired"
         | "ticket_invalid"
         | "timeout_out_of_range"
@@ -29097,6 +29519,9 @@ export interface components {
         | "recording_not_active"
         | "recording_unavailable"
         | "remote_scope_denied"
+        | "restartable_command_has_secret"
+        | "restartable_stdin_credential"
+        | "run_again_unavailable"
         | "secret_answer_operator_only"
         | "session_archive_stop_failed"
         | "session_busy"
@@ -29114,6 +29539,8 @@ export interface components {
         | "terminal_not_found"
         | "terminal_not_interactive"
         | "terminal_requires_workspace"
+        | "terminal_run_changed"
+        | "terminal_running"
         | "ticket_expired"
         | "ticket_invalid"
         | "timeout_out_of_range"
@@ -29199,8 +29626,11 @@ export interface components {
         | "recording_unavailable"
         | "reserved_conflict"
         | "reserved_namespace"
+        | "restartable_command_has_secret"
+        | "restartable_stdin_credential"
         | "result_budget_exceeded"
         | "result_persistence_failed"
+        | "run_again_unavailable"
         | "runtime_descriptor_mismatch"
         | "runtime_descriptor_missing"
         | "schema_invalid"
@@ -29221,6 +29651,8 @@ export interface components {
         | "terminal_not_found"
         | "terminal_not_interactive"
         | "terminal_requires_workspace"
+        | "terminal_run_changed"
+        | "terminal_running"
         | "ticket_expired"
         | "ticket_invalid"
         | "timeout_out_of_range"
@@ -29335,8 +29767,11 @@ export interface components {
         | "recording_unavailable"
         | "reserved_conflict"
         | "reserved_namespace"
+        | "restartable_command_has_secret"
+        | "restartable_stdin_credential"
         | "result_budget_exceeded"
         | "result_persistence_failed"
+        | "run_again_unavailable"
         | "runtime_descriptor_mismatch"
         | "runtime_descriptor_missing"
         | "schema_invalid"
@@ -29357,6 +29792,8 @@ export interface components {
         | "terminal_not_found"
         | "terminal_not_interactive"
         | "terminal_requires_workspace"
+        | "terminal_run_changed"
+        | "terminal_running"
         | "ticket_expired"
         | "ticket_invalid"
         | "timeout_out_of_range"
@@ -29486,8 +29923,11 @@ export interface components {
         | "recording_unavailable"
         | "reserved_conflict"
         | "reserved_namespace"
+        | "restartable_command_has_secret"
+        | "restartable_stdin_credential"
         | "result_budget_exceeded"
         | "result_persistence_failed"
+        | "run_again_unavailable"
         | "runtime_descriptor_mismatch"
         | "runtime_descriptor_missing"
         | "schema_invalid"
@@ -29508,6 +29948,8 @@ export interface components {
         | "terminal_not_found"
         | "terminal_not_interactive"
         | "terminal_requires_workspace"
+        | "terminal_run_changed"
+        | "terminal_running"
         | "ticket_expired"
         | "ticket_invalid"
         | "timeout_out_of_range"
@@ -29594,8 +30036,11 @@ export interface components {
         | "recording_unavailable"
         | "reserved_conflict"
         | "reserved_namespace"
+        | "restartable_command_has_secret"
+        | "restartable_stdin_credential"
         | "result_budget_exceeded"
         | "result_persistence_failed"
+        | "run_again_unavailable"
         | "runtime_descriptor_mismatch"
         | "runtime_descriptor_missing"
         | "schema_invalid"
@@ -29616,6 +30061,8 @@ export interface components {
         | "terminal_not_found"
         | "terminal_not_interactive"
         | "terminal_requires_workspace"
+        | "terminal_run_changed"
+        | "terminal_running"
         | "ticket_expired"
         | "ticket_invalid"
         | "timeout_out_of_range"
@@ -50557,6 +51004,643 @@ export interface operations {
       };
     };
   };
+  getRestartImpact: {
+    parameters: {
+      query?: {
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RestartImpact"];
+        };
+      };
+      /** @description Invalid request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description No scheduled restart */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Schedule changed or already open */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Restart service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listDaemonRestarts: {
+    parameters: {
+      query?: {
+        /** @description Limit the selection to one workspace */
+        workspace_id?: string;
+        /** @description Return 1 to 50 entries. The default is 20. */
+        limit?: number;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RestartHistory"];
+        };
+      };
+      /** @description Invalid request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Restart not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Restart service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getDaemonRestart: {
+    parameters: {
+      query?: {
+        /** @description Limit the selection to one workspace */
+        workspace_id?: string;
+        /** @description Return 1 to 50 entries. The default is 20. */
+        limit?: number;
+        /** @description Use next_cursor from the preceding report page */
+        cursor?: string;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Restart ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RestartReport"];
+        };
+      };
+      /** @description Invalid request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Restart not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Restart service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  continueDaemonRestart: {
+    parameters: {
+      query?: {
+        /** @description Limit the selection to one workspace */
+        workspace_id?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Restart ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RestartContinueResponse"];
+        };
+      };
+      /** @description Invalid request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Restart not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Restart service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getOpenScheduledRestart: {
+    parameters: {
+      query?: {
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ScheduledRestartResponse"];
+        };
+      };
+      /** @description Invalid request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description No scheduled restart */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Schedule changed or already open */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Restart service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  scheduleRestart: {
+    parameters: {
+      query?: {
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ScheduleRestartRequest"];
+      };
+    };
+    responses: {
+      /** @description Scheduled */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ScheduledRestartResponse"];
+        };
+      };
+      /** @description Invalid request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description No scheduled restart */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Schedule changed or already open */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Restart service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getScheduledRestart: {
+    parameters: {
+      query?: {
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Scheduled restart ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ScheduledRestartResponse"];
+        };
+      };
+      /** @description Invalid request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description No scheduled restart */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Schedule changed or already open */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Restart service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  answerScheduledRestart: {
+    parameters: {
+      query?: {
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Scheduled restart ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ScheduledRestartAnswer"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ScheduledRestartResponse"];
+        };
+      };
+      /** @description Invalid request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description No scheduled restart */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Schedule changed or already open */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Restart service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   getDoctor: {
     parameters: {
       query?: {
@@ -52583,7 +53667,8 @@ export interface operations {
           | "loop.execution.completed"
           | "loop.execution.failed"
           | "agent.instance.follow_up.changed"
-          | "agent.instance.content.held";
+          | "agent.instance.content.held"
+          | "daemon.restart_settled";
         /** @description Hook source */
         source?: "native" | "config" | "agent_definition" | "skill";
         /** @description Hook mode */
@@ -64696,6 +65781,82 @@ export interface operations {
       };
     };
   };
+  continueInterruptedSession: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Session id */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ContinueInterruptedRequest"];
+      };
+    };
+    responses: {
+      /** @description The continuation is pending or already started */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ContinueInterruptedResponse"];
+        };
+      };
+      /** @description Invalid interruption ID */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The interruption is absent, stale or ineligible */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ContinueInterruptedError"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description New-work admission is unavailable while the daemon is draining */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   listGlobalSessionEvents: {
     parameters: {
       query?: {
@@ -70415,6 +71576,8 @@ export interface operations {
         workspace_ids?: string[];
         /** @description Include the owner session, the foreground program and the input request source */
         include_context?: boolean;
+        /** @description Include run numbers and terminals that a restart ended */
+        include_run?: boolean;
         /** @description Include background process cleanup results on exit */
         include_cleanup?: boolean;
         /** @description Read one profile's rows by name */
@@ -70513,6 +71676,8 @@ export interface operations {
         last_event_id?: string;
         /** @description Include the owner session, the foreground program and the input request source */
         include_context?: boolean;
+        /** @description Include run numbers and terminals that a restart ended */
+        include_run?: boolean;
         /** @description Include background process cleanup results on exit */
         include_cleanup?: boolean;
         /** @description Read one profile's rows by name */
@@ -79415,7 +80580,8 @@ export interface operations {
           | "loop.execution.completed"
           | "loop.execution.failed"
           | "agent.instance.follow_up.changed"
-          | "agent.instance.content.held";
+          | "agent.instance.content.held"
+          | "daemon.restart_settled";
         /** @description Hook execution outcome */
         outcome?: "applied" | "denied" | "failed" | "skipped" | "dropped" | "rejected";
         /** @description Only runs recorded since this timestamp */
@@ -92518,6 +93684,8 @@ export interface operations {
       query?: {
         /** @description Include the owner session, the foreground program and the input request source */
         include_context?: boolean;
+        /** @description Include run numbers and terminals that a restart ended */
+        include_run?: boolean;
         /** @description Include background process cleanup results on exit */
         include_cleanup?: boolean;
         /** @description Read one profile's rows by name */
@@ -92615,6 +93783,8 @@ export interface operations {
         session_id?: string;
         /** @description Include the owner session, the foreground program and the input request source */
         include_context?: boolean;
+        /** @description Include run numbers and terminals that a restart ended */
+        include_run?: boolean;
         /** @description Include background process cleanup results on exit */
         include_cleanup?: boolean;
         /** @description Act as this profile by name */
@@ -93309,6 +94479,8 @@ export interface operations {
         last_event_id?: string;
         /** @description Include the owner session, the foreground program and the input request source */
         include_context?: boolean;
+        /** @description Include run numbers and terminals that a restart ended */
+        include_run?: boolean;
         /** @description Include background process cleanup results on exit */
         include_cleanup?: boolean;
         /** @description Read one profile's rows by name */
@@ -93414,6 +94586,8 @@ export interface operations {
       query?: {
         /** @description Include the owner session, the foreground program and the input request source */
         include_context?: boolean;
+        /** @description Include run numbers and terminals that a restart ended */
+        include_run?: boolean;
         /** @description Include background process cleanup results on exit */
         include_cleanup?: boolean;
         /** @description Read one profile's rows by name */
@@ -93595,6 +94769,102 @@ export interface operations {
       };
       /** @description Terminal expired */
       410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal transport failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+    };
+  };
+  setTerminalRestartable: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Terminal or retained artifact id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TerminalRestartableRequest"];
+      };
+    };
+    responses: {
+      /** @description Updated terminal */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalResponse"];
+        };
+      };
+      /** @description Malformed terminal request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal state or profile conflict */
+      409: {
         headers: {
           [name: string]: unknown;
         };
@@ -94031,6 +95301,10 @@ export interface operations {
   readTerminal: {
     parameters: {
       query?: {
+        /** @description Include run numbers and terminals that a restart ended */
+        include_run?: boolean;
+        /** @description Read the saved output of this run */
+        run?: number;
         /** @description Terminal read view */
         view?: "screen" | "tail" | "lines";
         /** @description Maximum returned bytes */
@@ -94153,6 +95427,97 @@ export interface operations {
       };
     };
   };
+  dismissTerminalRecord: {
+    parameters: {
+      query: {
+        /** @description Run number of the ended terminal */
+        run: number;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Terminal or retained artifact id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted terminal record */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Malformed terminal request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal state or profile conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal transport failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+    };
+  };
   controlTerminalRecording: {
     parameters: {
       query?: {
@@ -94231,6 +95596,120 @@ export interface operations {
       };
       /** @description Invalid recording action */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal transport failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+    };
+  };
+  runTerminalAgain: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Terminal or retained artifact id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TerminalRunAgainRequest"];
+      };
+    };
+    responses: {
+      /** @description Started terminal */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalResponse"];
+        };
+      };
+      /** @description Malformed terminal request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Permission denied or credential approval pending */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Run, profile or credential owner unavailable */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Invalid launch request */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Credential request limit reached */
+      429: {
         headers: {
           [name: string]: unknown;
         };

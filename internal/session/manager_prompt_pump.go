@@ -308,6 +308,11 @@ func (m *Manager) finishPromptPump(
 	}
 	if turnState != nil {
 		// Before the slot is free, so that the next dispatch waits for the record of this turn.
+		m.finishRestartNotes(
+			lifecycleCtx,
+			turnState,
+			turn.outcome == store.ReplyOutcomeCompleted && !turnState.quotaWaitEntered,
+		)
 		m.settleTurnCheckpoint(turnState.checkpoint)
 	}
 	m.finishManagedInputPrompt(lifecycleCtx, session, turnState)
@@ -377,7 +382,7 @@ func (m *Manager) finalizePromptPumpExit(
 	closePromptOutput(out)
 	quotaWaiting := turnState != nil && turnState.quotaWaitEntered
 	quotaExhausted := turnState != nil && turnState.quotaWaitExhausted
-	if !quotaWaiting && !quotaExhausted {
+	if !quotaWaiting && !quotaExhausted && m.quotaGateHasActiveTurn(session.ID) {
 		m.quotaGateOnTurnFinished(session.ID, m.hasMoreQueuedRowsForSession(lifecycleCtx, session.ID))
 	}
 	m.startNextQueuedInputPrompt(session.ID)

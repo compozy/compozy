@@ -17,7 +17,7 @@ type Watch func(ctx context.Context) (Outcome, error)
 
 // TerminalWatcher resolves a terminal at creation time and returns the blocking watch.
 type TerminalWatcher interface {
-	WatchTerminal(ctx context.Context, spec Spec) (Watch, error)
+	WatchTerminal(ctx context.Context, spec *Spec) (Watch, error)
 }
 
 // Waker admits one fired monitor to its owning session. It returns as soon as
@@ -89,8 +89,11 @@ type entry struct {
 	workspaceID string
 	profileID   string
 	binding     string
-	pullRequest *pullRequestWatch
-	version     int64
+	terminal    *TerminalContext
+	// Retain the outcome until both the notice and the owner turn complete.
+	awaitingTurn, noticePending, turnEnded bool
+	pullRequest                            *pullRequestWatch
+	version                                int64
 	// decided is the version of the latest terminal decision (cancel, fired, undelivered) and saved is
 	// the highest version known durable; the decision is unconfirmed while saved < decided.
 	decided, saved int64
@@ -205,6 +208,7 @@ func (s *Service) Create(ctx context.Context, spec Spec) (Monitor, error) {
 		workspaceID: normalized.WorkspaceID,
 		profileID:   normalized.ProfileID,
 		binding:     binding,
+		terminal:    normalized.terminal,
 	}
 
 	s.mu.Lock()
@@ -229,14 +233,14 @@ func newMonitorState(spec *Spec, id string, now time.Time) Monitor {
 		window = spec.Delay
 	}
 	return Monitor{
-		ComputerID:       spec.ComputerID,
-		ID:               id,
-		SessionID:        spec.SessionID,
-		Kind:             spec.Kind,
-		Description:      spec.Description,
-		BrowserTabID:     spec.BrowserTabID,
-		StatusMin:        spec.StatusMin,
-		TerminalID:       spec.TerminalID,
+		ComputerID:   spec.ComputerID,
+		ID:           id,
+		SessionID:    spec.SessionID,
+		Kind:         spec.Kind,
+		Description:  spec.Description,
+		BrowserTabID: spec.BrowserTabID,
+		StatusMin:    spec.StatusMin,
+		Run:          spec.Run, TerminalID: spec.TerminalID,
 		Until:            spec.Until,
 		Pattern:          spec.Pattern,
 		Branch:           spec.Branch,
@@ -264,7 +268,7 @@ func (s *Service) prepareWatch(ctx context.Context, normalized *Spec) (Watch, er
 		if s.terminals == nil {
 			return nil, errors.New("monitor: terminal service is unavailable")
 		}
-		return s.terminals.WatchTerminal(ctx, spec)
+		return s.terminals.WatchTerminal(ctx, normalized)
 	default:
 		return nil, nil
 	}
@@ -274,7 +278,7 @@ func (s *Service) prepareWatch(ctx context.Context, normalized *Spec) (Watch, er
 func (s *Service) reuse(spec Spec) (Monitor, bool) {
 	probe := &entry{
 		state: Monitor{
-			Kind: spec.Kind, BrowserTabID: spec.BrowserTabID, StatusMin: spec.StatusMin,
+			Run: spec.Run, Kind: spec.Kind, BrowserTabID: spec.BrowserTabID, StatusMin: spec.StatusMin,
 			SessionID: spec.SessionID, Description: spec.Description, Until: spec.Until, Pattern: spec.Pattern,
 		},
 		workspaceID: spec.WorkspaceID, profileID: spec.ProfileID,
@@ -461,7 +465,7 @@ func (s *Service) pruneSessionLocked(sessionID string, now time.Time) {
 	bucket := s.sessions[sessionID]
 	finished := make([]Monitor, 0)
 	for id, item := range bucket {
-		if item.occupies() {
+		if item.occupies() || item.awaitingTurn {
 			continue
 		}
 		if now.Sub(item.state.FiredAt) > finishedRetention {

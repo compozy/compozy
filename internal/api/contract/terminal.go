@@ -26,80 +26,6 @@ type TerminalSpillPayload struct {
 	Bytes      int64  `json:"bytes"`
 }
 
-type TerminalRunPayload struct {
-	SessionID  string `json:"session_id"`
-	RunID      string `json:"run_id"`
-	Generation int64  `json:"generation"`
-}
-
-type TerminalExitPayload struct {
-	BackgroundCleanupFailed    bool              `json:"background_cleanup_failed,omitzero"`
-	BackgroundProcessesStopped bool              `json:"background_processes_stopped,omitzero"`
-	Cause                      TerminalExitCause `json:"cause"`
-	Code                       *int              `json:"code,omitzero"`
-	Signal                     *TerminalSignal   `json:"signal,omitzero"`
-	At                         time.Time         `json:"at"`
-}
-
-type TerminalInfoPayload struct {
-	ID           TerminalID                  `json:"id"`
-	WorkspaceID  string                      `json:"workspace_id"`
-	ProfileID    string                      `json:"profile_id"`
-	ProfileName  string                      `json:"profile_name"`
-	Title        string                      `json:"title"`
-	Shell        string                      `json:"shell"`
-	Cwd          string                      `json:"cwd"`
-	Mode         TerminalMode                `json:"mode"`
-	State        TerminalState               `json:"state"`
-	Viewers      int                         `json:"viewers"`
-	BoundRun     *TerminalRunPayload         `json:"bound_run"`
-	Owner        *TerminalOwnerPayload       `json:"owner,omitzero"`
-	Foreground   *TerminalForegroundPayload  `json:"foreground,omitzero"`
-	Capabilities TerminalCapabilitiesPayload `json:"capabilities"`
-	CreatedAt    time.Time                   `json:"created_at"`
-	Exit         *TerminalExitPayload        `json:"exit,omitzero"`
-}
-
-func TerminalInfoPayloadFromDomain(info terminalpkg.Info, profileName string) TerminalInfoPayload {
-	payload := TerminalInfoPayload{
-		ID:          TerminalID(info.ID),
-		WorkspaceID: info.WS,
-		ProfileID:   info.ProfileID,
-		ProfileName: profileName,
-		Title:       info.Title,
-		Shell:       info.Shell,
-		Cwd:         info.Cwd,
-		Mode:        TerminalMode(info.Mode),
-		State:       TerminalState(info.State),
-		Viewers:     info.Viewers,
-		Capabilities: TerminalCapabilitiesPayload{
-			Interactive: info.Capabilities.Interactive,
-		},
-		CreatedAt: info.CreatedAt,
-	}
-	if info.BoundRun != nil {
-		payload.BoundRun = &TerminalRunPayload{
-			SessionID: info.BoundRun.SessionID, RunID: info.BoundRun.RunID,
-			Generation: info.BoundRun.Generation,
-		}
-	}
-	payload.Owner, payload.Foreground = terminalContextFromDomain(info)
-	payload.Exit = TerminalExitPayloadFromDomain(info.Exit)
-	return payload
-}
-
-func TerminalExitPayloadFromDomain(exit *terminalpkg.Exit) *TerminalExitPayload {
-	if exit == nil {
-		return nil
-	}
-	return &TerminalExitPayload{
-		BackgroundCleanupFailed:    exit.BackgroundCleanupFailed,
-		BackgroundProcessesStopped: exit.BackgroundProcessesStopped,
-		Cause:                      TerminalExitCause(exit.Cause), Code: exit.Code,
-		Signal: terminalSignalFromString(exit.Signal), At: exit.At,
-	}
-}
-
 type TerminalCommandActorPayload struct {
 	ComputerID   string            `json:"computer_id,omitempty"`
 	ComputerName string            `json:"computer_name,omitempty"`
@@ -187,6 +113,7 @@ type TerminalCreateRequest struct {
 }
 
 type TerminalCloseRequest struct {
+	Run            int                  `json:"run,omitzero"`
 	Signal         TerminalSignal       `json:"signal"`
 	IfIdleRevision TerminalIdleRevision `json:"if_idle_revision,omitempty"`
 }
@@ -197,6 +124,8 @@ type TerminalAttachTicketRequest struct {
 }
 
 type TerminalExecRequest struct {
+	Restartable bool                `json:"restartable,omitzero"`
+	Ready       *TerminalReadyCheck `json:"ready,omitzero"`
 	Credentials []CredentialBinding `json:"credentials,omitempty"`
 	Worktree    string              `json:"worktree,omitempty"`
 	Command     string              `json:"command"`
@@ -236,6 +165,7 @@ func TerminalExecResponseFromDomain(result terminalpkg.ExecResult) TerminalExecR
 }
 
 type TerminalWaitRequest struct {
+	Run       int    `json:"run,omitzero"`
 	Until     string `json:"until"`
 	Pattern   string `json:"pattern,omitempty"`
 	TimeoutMs int    `json:"timeout_ms,omitzero"`
@@ -260,6 +190,7 @@ func TerminalWaitResponseFromDomain(result terminalpkg.WaitResult) TerminalWaitR
 }
 
 type TerminalSignalRequest struct {
+	Run    int            `json:"run,omitzero"`
 	Signal TerminalSignal `json:"signal"`
 }
 
@@ -298,6 +229,8 @@ type TerminalDeliveredResponse struct {
 }
 
 type TerminalReadResponse struct {
+	Ended        bool                  `json:"ended,omitzero"`
+	Run          int                   `json:"run,omitzero"`
 	ModePreamble string                `json:"mode_preamble,omitempty"`
 	Content      string                `json:"content"`
 	Seq          TerminalSequence      `json:"seq"`
@@ -310,6 +243,7 @@ type TerminalReadResponse struct {
 
 func TerminalReadResponseFromDomain(result terminalpkg.ReadResult) TerminalReadResponse {
 	return TerminalReadResponse{
+		Run: result.Run, Ended: result.Ended,
 		ModePreamble: result.ModePreamble,
 		Content:      result.Content, Seq: TerminalSequenceFromUint64(result.Seq), Truncated: result.Truncated,
 		Busy: result.Busy, Untrusted: result.Untrusted, Spill: terminalSpillFromDomain(result.Spill),

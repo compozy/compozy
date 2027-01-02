@@ -11,6 +11,10 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	if m == nil {
 		return nil
 	}
+	if err := m.stopRestartMaintenance(ctx); err != nil {
+		return err
+	}
+	m.releaseBootReservations()
 	m.cancelCheckoutWriterRetries()
 	defer m.bindMessageReceipts(nil)
 	m.catalogWorker.stop()

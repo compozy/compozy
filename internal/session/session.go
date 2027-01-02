@@ -47,10 +47,8 @@ const (
 	SessionTypeSpawned     Type = "spawned"
 )
 
-const (
-	// EventTypeSessionStopped is emitted when a session transitions to the stopped state.
-	EventTypeSessionStopped = "session_stopped"
-)
+// EventTypeSessionStopped is emitted when a session transitions to the stopped state.
+const EventTypeSessionStopped = "session_stopped"
 
 // Info is the external read model returned by session list/get operations.
 type Info struct {
@@ -81,6 +79,7 @@ type Info struct {
 	VerdictOnly              bool `json:"-"`
 	Supervision              *SupervisionState
 	QuotaWait                *QuotaWaitInfo
+	catalogQuotaWait         bool
 	BusyInput                *BusyInputState
 	ID                       string
 	ProfileID                string
@@ -159,9 +158,9 @@ type Info struct {
 	LaterReturnedAt *time.Time
 	// FailureSeenAt marks a stopped session's failure the operator marked as seen.
 	FailureSeenAt *time.Time
-
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	Restart       *RestartStatus
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }
 
 // Session is the in-memory runtime representation of one active or stopping session.
@@ -321,7 +320,9 @@ type Session struct {
 	creationIdentity    *store.SessionCreationIdentity
 	providerRoute       compozyconfig.ResolvedAgent
 	acceptedRoute       *store.SessionAcceptedRoute
+	restartConfig       compozyconfig.SessionRestartConfig
 	restartBoundary     *store.SessionRestartCheckpoint
+	restartNoticeRead   atomic.Bool
 	earlyStopRetry      store.SessionEarlyStopRetry
 	earlyStopRetryDirty bool
 	quotaWaitTTL        *store.SessionQuotaWaitTTL
@@ -332,11 +333,9 @@ type Session struct {
 	pendingResumeReplay string
 	// pendingDeriveReceipt is taken by the first catalog registration of a derived child.
 	pendingDeriveReceipt *store.SessionDerivationReceipt
-	// deriveCommitted marks the irreversible commit of a derived child's registration
-	// transaction; from then on a failed start retains the child instead of sweeping it.
+	// A failed start retains a derived child once its registration commits.
 	deriveCommitted bool
-	// acceptedCommand is the explicit route command of the accepted attempt ("" when the
-	// route inherited its command); in-memory only, so automatic recovery keeps the seat.
+	// acceptedCommand keeps the explicit route command in memory for automatic recovery.
 	acceptedCommand        string
 	acceptedSessionEnv     compozyconfig.SessionEnv
 	agentDef               compozyconfig.AgentDef

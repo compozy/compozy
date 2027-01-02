@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-const expectedHookEventCount = 115
+const expectedHookEventCount = 116
 
 func TestAllHookEvents(t *testing.T) {
 	t.Run("Should expose a complete unique event taxonomy", func(t *testing.T) {
@@ -41,6 +41,7 @@ func TestSyncEligibleClassification(t *testing.T) {
 		t.Parallel()
 
 		asyncOnly := map[HookEvent]struct{}{
+			HookDaemonRestartSettled:         {},
 			HookAgentInstanceFollowUpChanged: {},
 			HookAgentInstanceContentHeld:     {},
 			HookAgentInstanceProposalPicked:  {},
@@ -133,6 +134,21 @@ func TestSyncEligibleClassification(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestDaemonRestartHookContract(t *testing.T) {
+	t.Parallel()
+	descriptors := FilterEventDescriptors(EventFilter{Family: HookEventFamilyDaemon})
+	want := EventDescriptor{
+		Event: HookDaemonRestartSettled, Family: HookEventFamilyDaemon,
+		PayloadSchema: "DaemonRestartSettledPayload", PatchSchema: "DaemonRestartObservationPatch",
+	}
+	if len(descriptors) != 1 || descriptors[0] != want {
+		t.Fatalf("daemon descriptors = %+v", descriptors)
+	}
+	if err := ValidateMatcherForEvent(want.Event, HookMatcher{WorkspaceID: "ws"}); err == nil {
+		t.Fatal("daemon hook accepted a workspace filter")
+	}
 }
 
 func TestTerminalHookEventsHaveExpectedContracts(t *testing.T) {

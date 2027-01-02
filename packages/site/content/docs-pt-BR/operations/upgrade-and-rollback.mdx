@@ -39,7 +39,7 @@ store: database schema is ahead of this binary: <path> stream global is at versi
 
 O esquema 19 das sessões adiciona uma revisão a cada parte da transcrição.
 Um executável que só aceita o esquema 18 não consegue abrir uma sessão atualizada.
-A verificação de reinício pode passar mesmo se o daemon deixar sessões indisponíveis com `schema_ahead`.
+A verificação de reinicialização pode passar mesmo se o daemon deixar sessões indisponíveis com `schema_ahead`.
 Execute `compozy doctor --only runtime.session_recovery`. Identifique as sessões afetadas.
 
 Pare o daemon. Mantenha todo o diretório inicial e os arquivos dos bancos juntos.

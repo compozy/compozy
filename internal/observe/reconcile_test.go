@@ -48,6 +48,8 @@ func TestReconciliationIndexesSessionDirNotInDB(t *testing.T) {
 			WorkspaceID:   h.workspaceID,
 			State:         "stopped",
 			RuntimeStatus: store.SessionRuntimeUnbound,
+			StopActor:     "human",
+			StopSeq:       3,
 			StopReason:    &stopReason,
 			StopDetail:    "requested by API",
 			StopEscalated: true,
@@ -84,6 +86,9 @@ func TestReconciliationIndexesSessionDirNotInDB(t *testing.T) {
 				sessions[0].InitiatorKind,
 				sessions[0].InitiatorID,
 			)
+		}
+		if sessions[0].StopActor != "human" || sessions[0].StopSeq != 3 {
+			t.Fatalf("reconciled stop = %q/%d, want human/3", sessions[0].StopActor, sessions[0].StopSeq)
 		}
 		if sessions[0].StopReason != store.StopUserCanceled {
 			t.Fatalf("sessions[0].StopReason = %q, want %q", sessions[0].StopReason, store.StopUserCanceled)

@@ -27,6 +27,7 @@ func RegisterRoutes(router gin.IRouter, handlers *Handlers) {
 	signIn.RequireSignedIn(core.SignInLocal, func() {
 		registerMCPHostAPIRoutes(api, handlers)
 		registerDiagnosticRoutes(api, handlers)
+		api.POST("/daemon/scheduled-swap", handlers.ScheduledSwap)
 		api.GET("/daemon/profile/:kind", handlers.CaptureDaemonProfile)
 
 		registerAppSDKRoutes(api, handlers)
@@ -90,6 +91,7 @@ func registerSignedOutRoutes(api gin.IRouter, handlers *Handlers) {
 
 func registerDiagnosticRoutes(api gin.IRouter, handlers *Handlers) {
 	api.GET("/host/resources", handlers.GetHostResources)
+	core.RegisterScheduledRestartRoutes(api, handlers.BaseHandlers)
 	api.GET("/doctor", handlers.GetDoctor)
 	api.GET("/drain", handlers.GetDrainStatus)
 	api.POST("/drain", handlers.DrainDaemon)

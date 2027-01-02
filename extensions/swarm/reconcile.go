@@ -363,6 +363,8 @@ func saveMemberSnapshot(
 			if row.StoppedBy == callerSession {
 				body = name + " was stopped by a session."
 			}
+		case row.Restart != nil && row.Restart.State == "interrupted":
+			body = name + " could not resume after restart. Reason: " + row.Restart.Reason + "."
 		case row.Activity == activityStopped:
 			body += " Its session and working copy remain. Mention it with the next step to start a new turn."
 		}

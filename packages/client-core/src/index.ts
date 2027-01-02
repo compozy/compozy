@@ -27,6 +27,7 @@ export {
   type SessionAgentLabelOf,
   type SessionDisplayIdentity,
 } from "./sessions/display-title";
+export { restartReason, type RestartReason } from "./sessions/restart-reason";
 
 export type {
   AgentEventPayload,
@@ -172,6 +173,7 @@ export {
   blockingQuestionPending,
   interactionBlocksAgent,
   isPermissionOfInteraction,
+  isEarlierQuestion,
   isPendingInteraction,
   pendingInteractionPermission,
   pendingInteractions,

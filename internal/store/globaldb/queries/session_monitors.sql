@@ -6,10 +6,11 @@ INSERT INTO session_monitors (
   id, session_id, workspace_id, profile_id, kind, description, terminal_id, until, pattern, timeout_ms,
   status, created_at, deadline_at, fired_at, reason, exit_code, owner_binding, owner_check_failed_at, version,
   branch, repo_key, pr_cursor, fire_count, last_fired_at, target_session_ids, states, targets, target_scopes,
-  browser_tab_id, status_min, computer_id
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  browser_tab_id, status_min, computer_id, terminal_command, terminal_cwd, awaiting_turn, terminal_run
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
   status = excluded.status,
+  awaiting_turn = excluded.awaiting_turn,
   fired_at = excluded.fired_at,
   reason = excluded.reason,
   exit_code = excluded.exit_code,
@@ -25,4 +26,4 @@ WHERE excluded.version > session_monitors.version;
 
 -- name: PruneFinishedSessionMonitors :exec
 DELETE FROM session_monitors
-WHERE status NOT IN ('active', 'delivering') AND fired_at != '' AND fired_at < ?;
+WHERE status NOT IN ('active', 'delivering') AND awaiting_turn = 0 AND fired_at != '' AND fired_at < ?;

@@ -14,6 +14,7 @@ export {
   SESSION_BADGES,
   sessionAttentionClass,
   sessionBadgeSignal,
+  sessionSignal,
   toSessionBadge,
 } from "./lib/session-badge";
 export type {
@@ -33,7 +34,6 @@ export {
   pendingCredentialCount,
   pendingInteractionReason,
   pendingPermissionCount,
-  RESTART_EXPIRED_RESOLUTION,
 } from "./lib/session-pending-interactions";
 export {
   SessionBadgeGlyph,

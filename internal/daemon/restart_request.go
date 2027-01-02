@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/compozy/compozy/internal/api/core"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/procutil"
@@ -103,10 +104,23 @@ var ErrRestartInProgress = errors.New("daemon: restart already in progress")
 
 // RequestRestart pre-flights the replacement, selects its launcher, and signals graceful shutdown.
 func (d *Daemon) RequestRestart(ctx context.Context) (RestartOperation, error) {
+	return d.requestRestart(ctx, nil)
+}
+
+func (d *Daemon) requestRestart(ctx context.Context, attempt *restartAttempt) (RestartOperation, error) {
 	if ctx == nil {
 		return RestartOperation{}, errors.New("daemon: restart context is required")
 	}
 
+	if attempt != nil {
+		existing, readErr := newRestartStore(d.homePaths, d.now).Get(attempt.row.ID)
+		if readErr == nil && existing.CorrelationID == attempt.row.ID {
+			return existing, nil
+		}
+		if readErr != nil && !errors.Is(readErr, ErrRestartOperationNotFound) {
+			return RestartOperation{}, readErr
+		}
+	}
 	runtime, err := d.restartRequestRuntime()
 	if err != nil {
 		return RestartOperation{}, err
@@ -120,12 +134,16 @@ func (d *Daemon) RequestRestart(ctx context.Context) (RestartOperation, error) {
 	}
 	var operation RestartOperation
 	running := compozyupdate.DaemonIdentity{PID: runtime.pid, StartedAt: runtime.startedAt}
-	err = journal.WithDaemonRestart(ctx, running, func() error {
-		if !d.claimRestart() {
+	err = journal.WithDaemonRestart(ctx, running, func(correlationID string) error {
+		cause := core.RestartRequestSource(ctx)
+		if correlationID != "" {
+			cause = "update"
+		}
+		if !d.claimRestart(cause) {
 			return ErrRestartInProgress
 		}
 		var signalErr error
-		operation, signalErr = d.prepareAndSignalRestart(ctx, runtime)
+		operation, signalErr = d.prepareAndSignalRestart(ctx, runtime, attempt, correlationID)
 		if signalErr != nil {
 			d.releaseRestart()
 		}
@@ -134,19 +152,47 @@ func (d *Daemon) RequestRestart(ctx context.Context) (RestartOperation, error) {
 	return operation, err
 }
 
-func (d *Daemon) prepareAndSignalRestart(ctx context.Context, runtime restartRequestRuntime) (RestartOperation, error) {
+func (d *Daemon) prepareAndSignalRestart(
+	ctx context.Context,
+	runtime restartRequestRuntime,
+	attempt *restartAttempt,
+	correlationID string,
+) (RestartOperation, error) {
 	store := newRestartStore(d.homePaths, runtime.now)
-	operation, err := store.Create(runtime.newOperation())
-	if err != nil {
-		return RestartOperation{}, err
+	operation := runtime.newOperation()
+	operation.CorrelationID = correlationID
+	var err error
+	if attempt == nil {
+		operation, err = store.Create(operation)
+		if err != nil {
+			return RestartOperation{}, err
+		}
+	} else {
+		operation.CorrelationID, operation.OperationID = attempt.row.ID, attempt.row.ID
 	}
 
 	supervisor, err := service.DetectSupervisor(ctx, operation.OldPID)
 	if err != nil {
+		if attempt != nil {
+			return RestartOperation{}, err
+		}
 		return failRestartOperation(store, operation, "check daemon service", err)
 	}
 	if err := runtime.preflightReplacement(ctx, operation.OperationID, supervisor != ""); err != nil {
+		if attempt != nil {
+			return RestartOperation{}, err
+		}
 		return failRestartOperation(store, operation, restartPreflightFailureAction, err)
+	}
+	if attempt != nil {
+		// No helper or journal can outlive an attempt that lost its lease.
+		if err := attempt.commit(ctx); err != nil {
+			return RestartOperation{}, err
+		}
+		operation, err = store.Create(operation)
+		if err != nil {
+			return RestartOperation{}, err
+		}
 	}
 
 	if supervisor == "" {
@@ -171,18 +217,22 @@ func (d *Daemon) prepareAndSignalRestart(ctx context.Context, runtime restartReq
 	if err := runtime.signalProcess(operation.OldPID, syscall.SIGTERM); err != nil {
 		return failRestartOperation(store, operation, "signal daemon shutdown", err)
 	}
+	if attempt == nil {
+		d.supersedeWaitingRestart(ctx)
+	}
 	return operation, nil
 }
 
 // claimRestart takes the single restart claim. It is held from before the pre-flight until the
 // request fails, or until the shutdown the request signaled resets the runtime state.
-func (d *Daemon) claimRestart() bool {
+func (d *Daemon) claimRestart(cause string) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.restartRequested {
+	if d.restartRequested || d.shutdown != nil {
 		return false
 	}
 	d.restartRequested = true
+	d.restartHistory.Cause = cause
 	return true
 }
 
@@ -191,6 +241,7 @@ func (d *Daemon) releaseRestart() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.restartRequested = false
+	d.restartHistory.Cause = ""
 	d.serviceRestart = ""
 }
 

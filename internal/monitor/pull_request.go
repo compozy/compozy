@@ -274,9 +274,16 @@ func (e *entry) sameWatch(candidate *entry) bool {
 	if e.terminalKey == "" && e.sessionKey == "" {
 		return false
 	}
-	return e.terminalKey == candidate.terminalKey && e.sessionKey == candidate.sessionKey &&
-		e.state.Until == candidate.state.Until && e.state.Pattern == candidate.state.Pattern &&
-		e.timeout == candidate.timeout && e.state.Description == candidate.state.Description
+	return e.sameCondition(candidate)
+}
+
+func (e *entry) sameCondition(candidate *entry) bool {
+	return e.state.Run == candidate.state.Run && e.terminalKey == candidate.terminalKey &&
+		e.sessionKey == candidate.sessionKey &&
+		e.state.Until == candidate.state.Until &&
+		e.state.Pattern == candidate.state.Pattern &&
+		e.timeout == candidate.timeout &&
+		e.state.Description == candidate.state.Description
 }
 
 func (s *Service) resolvePullRequest(ctx context.Context, spec Spec) (PullRequestTarget, error) {

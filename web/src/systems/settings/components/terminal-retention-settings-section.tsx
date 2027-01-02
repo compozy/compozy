@@ -1,6 +1,6 @@
 import * as m from "@compozy/i18n/messages/settings_forms";
 import { useLocale } from "@compozy/i18n/react";
-import { Input } from "@compozy/ui";
+import { Input, Switch } from "@compozy/ui";
 
 import { SettingRow } from "./setting-row";
 import { SettingsByteField } from "./settings-byte-field";
@@ -22,6 +22,8 @@ export function TerminalRetentionSettingsSection({
   // An older daemon omits the key, so there is nothing to set. A cleared field is not absent.
   const showAgentIdle =
     draft.agent_idle_ttl !== undefined || Boolean(validationErrors.agent_idle_ttl);
+  const showSaveOutput = draft.save_output !== undefined || Boolean(validationErrors.save_output);
+  const showRelaunch = draft.relaunch !== undefined || Boolean(validationErrors.relaunch);
 
   return (
     <SettingsGroup title={m.settings_forms_retention({}, { locale })}>
@@ -101,6 +103,49 @@ export function TerminalRetentionSettingsSection({
         error={validationErrors.exit_retention}
         label={m.settings_forms_keep_exited_terminals_readable_for({}, { locale })}
       />
+      {showSaveOutput ? (
+        <SettingRow
+          control={
+            <Switch
+              aria-invalid={validationErrors.save_output ? true : undefined}
+              aria-label={m.settings_forms_save_output_when_a_restart_ends_a_terminal(
+                {},
+                { locale }
+              )}
+              checked={draft.save_output === true}
+              data-testid="settings-terminal-save-output"
+              onCheckedChange={checked => {
+                onValidationError?.("save_output", null);
+                patch("save_output", checked);
+              }}
+            />
+          }
+          data-testid="settings-terminal-save-output-row"
+          description={m.settings_forms_keeps_the_last_64_kib_for_7_days({}, { locale })}
+          error={validationErrors.save_output}
+          label={m.settings_forms_save_output_when_a_restart_ends_a_terminal({}, { locale })}
+        />
+      ) : null}
+      {showRelaunch ? (
+        <SettingRow
+          control={
+            <Switch
+              aria-invalid={validationErrors.relaunch ? true : undefined}
+              aria-label={m.settings_forms_start_marked_commands_again({}, { locale })}
+              checked={draft.relaunch === true}
+              data-testid="settings-terminal-relaunch"
+              onCheckedChange={checked => {
+                onValidationError?.("relaunch", null);
+                patch("relaunch", checked);
+              }}
+            />
+          }
+          data-testid="settings-terminal-relaunch-row"
+          description={m.settings_forms_only_commands_an_agent_marked({}, { locale })}
+          error={validationErrors.relaunch}
+          label={m.settings_forms_start_marked_commands_again({}, { locale })}
+        />
+      ) : null}
     </SettingsGroup>
   );
 }
