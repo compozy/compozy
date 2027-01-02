@@ -27,6 +27,7 @@ import (
 )
 
 const (
+	fallbackInput  = "input.txt"
 	fallbackPrompt = "Delegate the input inspection."
 	fallbackTask   = "Inspect the captured input."
 	fallbackResult = "Input inspection complete."
@@ -39,7 +40,7 @@ func configureFallbackAgent(t *testing.T, home string) {
 		"task":      fallbackTask,
 		"title":     "Inspection",
 		"isolation": "worktree",
-		"files":     []string{"input.txt"},
+		"files":     []string{fallbackInput},
 		"mode":      "async",
 	})
 	if err != nil {
@@ -88,6 +89,7 @@ func automaticSubagentFallback(t *testing.T) {
 	defer release()
 	var starts, probes atomic.Int32
 	opts := placementLabOptions()
+	opts.seedGitignore = "/" + fallbackInput + "\n"
 	opts.sourceACP = func(home string) { configureFallbackAgent(t, home) }
 	lab := newMoveDaemonLab(t, t.TempDir(), func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -130,7 +132,7 @@ func automaticSubagentFallback(t *testing.T) {
 		contract.PatchHostLimitsRequest{AutomaticLimit: new(1)}).expect(t, http.StatusOK, `"max_concurrent_agents":1`)
 	lab.target.uds(t, http.MethodPatch, contract.HostLimitsPath,
 		contract.PatchHostLimitsRequest{AutomaticLimit: new(2)}).expect(t, http.StatusOK, "configured")
-	input := filepath.Join(lab.sourceProject, "input.txt")
+	input := filepath.Join(lab.sourceProject, fallbackInput)
 	if err := os.WriteFile(input, []byte("original"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +233,7 @@ func assertFallbackResult(t *testing.T, lab moveDaemonLab, parent, id string) {
 		row.Worktree == nil || row.Result == nil || strings.TrimSpace(*row.Result) != fallbackResult {
 		t.Fatalf("local settlement: %+v", row)
 	}
-	data, err := os.ReadFile(filepath.Join(row.Worktree.Path, "input.txt"))
+	data, err := os.ReadFile(filepath.Join(row.Worktree.Path, fallbackInput))
 	if err != nil || string(data) != "original" {
 		t.Fatalf("child input %q, error %v", data, err)
 	}
