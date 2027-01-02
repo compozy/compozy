@@ -429,6 +429,21 @@ describe("Always-on controls", () => {
       act(() => setLocalePreference(previous));
     }
   });
+  it("Should turn off only the memory step that uses a model", async () => {
+    const user = userEvent.setup();
+    render(<AlwaysOnHarness panel="agents" />);
+    const tidy = screen.getByRole("switch", { name: "Join similar memory notes" });
+    expect(tidy).toBeChecked();
+    await user.click(tidy);
+    expect(tidy).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "Routine suggestions" })).toBeChecked();
+
+    const draft = alwaysOnDraft({ ...alwaysOnFixture.config, memory_tidy: false }, "en");
+    expect(alwaysOnPatch("agents", draft, "en").config).toMatchObject({
+      memory_tidy: false,
+      routine_suggestions: true,
+    });
+  });
   it("Should preserve argument boundaries and never submit the built-in commands", () => {
     const config = alwaysOnFixture.config;
     const draft = alwaysOnDraft(
