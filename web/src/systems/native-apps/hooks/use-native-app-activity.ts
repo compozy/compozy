@@ -10,7 +10,7 @@ export function useNativeAppActivity() {
   const scope = useProfileReadScope();
   const profiles = useProfiles();
   const names = scope.aggregate
-    ? (profiles.data ?? []).filter(row => !isArchived(row)).map(row => row.name)
+    ? (profiles.data ?? []).flatMap(row => (isArchived(row) ? [] : [row.name]))
     : [scope.destination];
   const reads = useQueries({ queries: names.map(name => nativeAppStatusOptions(name)) });
   // After a failed read, the old activity can be over, so the strip does not show it.
