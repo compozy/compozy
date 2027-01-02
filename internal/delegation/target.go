@@ -78,12 +78,20 @@ type progress struct {
 	Checkout, Setup, Files, Checked, Child, Prompt bool
 }
 type entry struct {
-	row       store.TargetDelegation
-	admission Admission
-	progress  progress
-	state     State
-	prepared  worktree.SubagentPreparation
-	parts     map[string]Part
+	afterUnlock func()
+	row         store.TargetDelegation
+	admission   Admission
+	progress    progress
+	state       State
+	prepared    worktree.SubagentPreparation
+	parts       map[string]Part
+}
+
+func (e *entry) unlock(release func()) {
+	release()
+	if e != nil && e.afterUnlock != nil {
+		e.afterUnlock()
+	}
 }
 
 func (t *Target) load(ctx context.Context, source, id string) (*entry, error) {
@@ -153,8 +161,8 @@ func (t *Target) Handle(
 	if err != nil {
 		return Answer{}, err
 	}
-	defer unlock()
 	e, err := t.load(ctx, source, c.ID)
+	defer e.unlock(unlock)
 	if errors.Is(err, store.ErrDelegationNotFound) {
 		switch op {
 		case admit:

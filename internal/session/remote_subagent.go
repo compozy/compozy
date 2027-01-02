@@ -70,7 +70,10 @@ func (m *Manager) PromptRemoteChild(ctx context.Context, id, message, text strin
 	return nil
 }
 
-type RemoteChildResult struct{ Status, Text, Error, WaitingFor string }
+type RemoteChildResult struct {
+	Status, Text, Error, WaitingFor string
+	ReleaseCompleted                func() `json:"-"`
+}
 
 func (m *Manager) ObserveRemoteChild(ctx context.Context, id string) (RemoteChildResult, error) {
 	r := managerSubagentRuntime{m: m}
@@ -139,6 +142,9 @@ func (m *Manager) remoteChildResult(
 		}
 	}
 	result := RemoteChildResult{Status: status, Text: turn.Text}
+	if s, ok := m.subagentService().(*subagentService); ok {
+		result.ReleaseCompleted = s.completedRelease(id, status, info, &turn)
+	}
 	if failure != nil {
 		result.Error = *failure
 	}

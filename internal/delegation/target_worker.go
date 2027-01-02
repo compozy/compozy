@@ -20,6 +20,7 @@ type Child struct {
 	Admission                                                                      *Admission
 }
 type Result struct {
+	release                         func()
 	Status, Text, Error, WaitingFor string
 	Output                          *output
 	Truncated                       bool
@@ -89,12 +90,12 @@ func (t *Target) step(ctx context.Context, source, id string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	e, err := t.load(ctx, source, id)
 	defer func() {
 		if unlock != nil {
-			unlock()
+			e.unlock(unlock)
 		}
 	}()
-	e, err := t.load(ctx, source, id)
 	if err != nil {
 		return false, err
 	}
@@ -324,7 +325,11 @@ func (t *Target) freeze(ctx context.Context, e *entry, result Result) error {
 	}
 	e.row.ResultJSON = raw
 	e.state.Status, e.state.Error, e.state.WaitingFor = result.Status, result.Error, ""
-	return t.save(ctx, e, settled, false)
+	if err := t.save(ctx, e, settled, false); err != nil {
+		return err
+	}
+	e.afterUnlock = result.release
+	return nil
 }
 
 func (t *Target) resumeRow(ctx context.Context, key string, r *store.TargetDelegation) error {

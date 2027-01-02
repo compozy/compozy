@@ -68,8 +68,8 @@ func (t *Target) expire(ctx context.Context, row *store.TargetDelegation) error 
 	if err != nil {
 		return err
 	}
-	defer unlock()
 	e, err := t.load(ctx, row.SourceComputerID, row.DelegationID)
+	defer e.unlock(unlock)
 	if err != nil {
 		return err
 	}
@@ -84,8 +84,8 @@ func (t *Target) retryRow(ctx context.Context, r *store.TargetDelegation) error 
 	if err != nil {
 		return err
 	}
-	defer unlock()
 	e, err := t.load(ctx, r.SourceComputerID, r.DelegationID)
+	defer e.unlock(unlock)
 	if err != nil {
 		return err
 	}

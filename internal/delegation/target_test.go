@@ -300,6 +300,36 @@ func (db recentContact) CancelSilentTargetDelegation(ctx context.Context, old, n
 }
 
 func TestTargetRecovery(t *testing.T) {
+	t.Run("Should schedule one release after the winning settlement unlocks", func(t *testing.T) {
+		t.Parallel()
+		target, owner, call := testTarget(t)
+		e := preparedEntry(t, target, owner, call)
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		e.progress.Prompt = true
+		if err := target.save(ctx, e, running, true); err != nil {
+			t.Fatal(err)
+		}
+		releases := 0
+		target.Children = &childRecorder{result: Result{Status: store.SubagentStatusCompleted, release: func() {
+			unlock, err := target.locks.acquire(ctx, "source/"+call.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer unlock()
+			row, err := target.DB.TargetDelegation(ctx, "source", call.ID)
+			if err != nil || row.Phase != settled || row.ResultJSON == "" {
+				t.Fatalf("release before commit: %+v %v", row, err)
+			}
+			releases++
+		}}}
+		if err := target.advance(ctx, "source", call.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := target.Handle(ctx, owner, cancelOp, call, nil); err != nil || releases != 1 {
+			t.Fatalf("releases=%d err=%v", releases, err)
+		}
+	})
 	t.Run("Should preserve a contact that races the silence timeout (UT-031)", func(t *testing.T) {
 		t.Parallel()
 		target, owner, call := testTarget(t)

@@ -60,7 +60,13 @@ func (m ManagerChildren) Prompt(ctx context.Context, c *Child) error {
 }
 func (m ManagerChildren) Observe(ctx context.Context, id string) (Result, error) {
 	result, err := m.Manager.ObserveRemoteChild(ctx, id)
-	return Result{Status: result.Status, Text: result.Text, Error: result.Error, WaitingFor: result.WaitingFor}, err
+	return Result{
+		Status:     result.Status,
+		Text:       result.Text,
+		Error:      result.Error,
+		WaitingFor: result.WaitingFor,
+		release:    result.ReleaseCompleted,
+	}, err
 }
 func (m ManagerChildren) Stop(ctx context.Context, id string) error {
 	return m.Manager.StopRemoteChild(ctx, id)
