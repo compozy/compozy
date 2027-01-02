@@ -13,7 +13,7 @@ import {
   useComputers,
 } from "@/systems/computers";
 
-import type { ComputerStatus } from "@/systems/computers/types";
+import type { ComputerPayload, ComputerStatus } from "@/systems/computers/types";
 
 import type { SessionMoveComputerMark } from "../lib/session-move-preflight-view";
 import { sessionMoveEntry, type SessionMoveEntry } from "../lib/session-move-state";
@@ -22,6 +22,12 @@ import type { SessionMoveComputer } from "../lib/session-move-view";
 const FALLBACK_MARK: SessionMoveComputerMark = { platform: "linux_x86_64", iconKind: "linux" };
 
 export interface SessionMoveComputers {
+  /** This computer by its account id; empty while it is not linked. */
+  localId: string;
+  /** The other computers of the account. */
+  linked: readonly ComputerPayload[];
+  /** The registry answered, so an empty `linked` means that the account has no other computer. */
+  listed: boolean;
   /** The mark of a computer by its account id; this computer's own id gives its local mark. */
   mark: (computerId: string) => SessionMoveComputerMark;
   /** A computer id from the move wire, as this client scopes it: this computer is `local`. */
@@ -94,5 +100,15 @@ export function useSessionMoveComputers(enabled = true): SessionMoveComputers {
     account.data && remote.data
       ? sessionMoveEntry({ pro: account.data.plan === "pro", linked: localId !== "" })
       : null;
-  return { mark, scope, computer, named, status, entry };
+  return {
+    localId,
+    linked: registry.computers,
+    listed: registry.data !== undefined,
+    mark,
+    scope,
+    computer,
+    named,
+    status,
+    entry,
+  };
 }

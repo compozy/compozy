@@ -95,7 +95,9 @@ export type AgentInstancePauseReason =
   | "daily_budget"
   | "daily_budget_recovery"
   | "definition_not_always_on"
-  | "definition_missing";
+  | "definition_missing"
+  | "moving"
+  | "arriving";
 
 /**
  * `_dx.md` Instances. Hand-typed until the instance routes land in the OpenAPI document; then this
@@ -124,6 +126,13 @@ export interface AgentInstancePayload {
     200
   >["instances"][number]["attention_dismissible"];
   pause_reason: AgentInstancePauseReason;
+  /** Absent from a daemon that cannot move agents between computers. */
+  owner_generation?: number;
+  /** The last move of the agent that this computer knows. */
+  move_id?: string;
+  /** Where the agent is now, when it moved away from this computer. */
+  moved_to_computer_id?: string;
+  moved_to_computer_name?: string;
   /** Empty until the main session exists. */
   main_session_id: string;
   auto_memory_enabled?: OperationResponse<

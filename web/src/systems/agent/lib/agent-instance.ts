@@ -1,5 +1,6 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
+import * as moves from "@compozy/i18n/messages/agent_moves";
 import type { AgentAvatarState } from "@compozy/ui";
 
 import { formatRelativeClock } from "./agent-time";
@@ -33,6 +34,12 @@ const PAUSE_COPY = (
   },
   get definition_missing() {
     return m.agent_paused_because_this_agents_definition_is_gone_its({}, { locale });
+  },
+  get moving() {
+    return moves.agent_moves_panel_moving({}, { locale });
+  },
+  get arriving() {
+    return moves.agent_moves_panel_moving({}, { locale });
   },
 });
 
@@ -147,9 +154,21 @@ export function agentInstanceDefinitionGone(instance: Pick<AgentInstancePayload,
   return instance.pause_reason === "definition_missing";
 }
 
-/** These reasons resume only once the definition is back, so Resume stays disabled. */
+/** Another computer has the agent, or a move decides which one does: this copy starts no work. */
+export function agentInstanceMoving(
+  instance: Pick<AgentInstancePayload, "pause_reason" | "moved_to_computer_id">
+) {
+  return (
+    Boolean(instance.moved_to_computer_id) ||
+    instance.pause_reason === "moving" ||
+    instance.pause_reason === "arriving"
+  );
+}
+
+/** These reasons end only with the definition or the move, so Resume stays disabled. */
 export function agentInstanceResumeBlocked(instance: AgentInstancePayload) {
   return (
+    agentInstanceMoving(instance) ||
     instance.pause_reason === "definition_missing" ||
     instance.pause_reason === "definition_not_always_on"
   );

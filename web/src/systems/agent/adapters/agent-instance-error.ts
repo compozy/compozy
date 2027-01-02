@@ -2,11 +2,14 @@
 export class AgentInstanceApiError extends Error {
   readonly status: number;
   readonly code: string;
+  /** The body of the refusal, for a caller that needs more than its code. */
+  readonly body: unknown;
 
-  constructor(message: string, status: number, code = "") {
+  constructor(message: string, status: number, code = "", body: unknown = null) {
     super(message);
     this.name = "AgentInstanceApiError";
     this.status = status;
     this.code = code;
+    this.body = body;
   }
 }

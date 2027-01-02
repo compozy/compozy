@@ -18,6 +18,7 @@ import {
   type SessionMoveComputer,
   type SessionMoveProfileChoice,
   type SessionMoveTargetRow,
+  moveTargetProjectLabel,
   sessionMoveProfileName,
 } from "../lib/session-move-view";
 import {
@@ -103,7 +104,7 @@ function DestinationDetails({
         </span>
       ) : (
         <span className="min-w-0 truncate font-mono text-mono-id text-subtle">
-          {target.projectPath ?? m.session_moves_no_project_yet_clones_from_origin({}, { locale })}
+          {moveTargetProjectLabel(target, locale)}
         </span>
       )}
       {unavailableCount > 0 ? (
