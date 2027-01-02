@@ -1,21 +1,8 @@
+import type { DaySectionWords } from "@compozy/client-core/always-on";
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_background";
 
 import type { AgentDayCard } from "@/systems/agent/companion-view";
-
-export type DayItem = AgentDayCard["sections"][number]["items"][number];
-
-/** One schedule of the day, in the order that a person reads it. */
-export interface DaySection {
-  id: string;
-  title: string;
-  /** The words of the schedule. They show only when it sent no items. */
-  body: string;
-  incomplete: boolean;
-  fresh: readonly DayItem[];
-  open: readonly DayItem[];
-  done: readonly DayItem[];
-}
 
 /** What the panel needs for its block "Today". */
 export interface CompanionToday {
@@ -50,72 +37,10 @@ export function presentDayCard(
   return cards?.find(card => card.day === dayFormat(card.time_zone).format(now)) ?? null;
 }
 
-const titleFormats = new Map<Locale, Intl.DateTimeFormat>();
-
-/** "Monday, January 4". The day has no zone, so it is read and written as the same date. */
-export function dayTitle(day: string, locale: Locale): string {
-  const at = Date.parse(`${day}T00:00:00Z`);
-  if (Number.isNaN(at)) return day;
-  const format =
-    titleFormats.get(locale) ??
-    new Intl.DateTimeFormat(locale, {
-      weekday: "long",
-      month: "long",
-      day: "numeric",
-      timeZone: "UTC",
-    });
-  titleFormats.set(locale, format);
-  const title = format.format(at);
-  return title.charAt(0).toLocaleUpperCase(locale) + title.slice(1);
-}
-
-/** The words of a briefing, one fact on each line, without the marks of a list. */
-export function briefingText(body: string): string {
-  const lines = body.split(/\r?\n/).flatMap(line => {
-    const words = line.trim().replace(/^[-*•]\s+/, "");
-    return words ? [words] : [];
-  });
-  return lines.join("\n");
-}
-
-function sectionBody(
-  { body, incomplete }: AgentDayCard["sections"][number],
-  quiet: boolean,
-  locale: Locale
-): string {
-  if (!quiet) return body;
-  return incomplete ? "" : m.session_background_day_nothing_yet({}, { locale });
-}
-
-/** Groups the items of each schedule. A schedule with something new leads the card. */
-export function daySections(card: AgentDayCard, locale: Locale): DaySection[] {
-  // No run found anything yet, so the card has no words of a schedule to show.
-  const quiet = card.revision === 0;
-  const named = m.session_background_scheduled_briefing({}, { locale });
-  const leading: DaySection[] = [];
-  const rest: DaySection[] = [];
-  for (const section of card.sections) {
-    const fresh: DayItem[] = [];
-    const open: DayItem[] = [];
-    const done: DayItem[] = [];
-    for (const item of section.items) {
-      if (item.state === "done") done.push(item);
-      else if (item.new_at) fresh.push(item);
-      else open.push(item);
-    }
-    (fresh.length > 0 ? leading : rest).push({
-      id: section.job_id,
-      title: (!quiet && section.title) || named,
-      body: sectionBody(section, quiet, locale),
-      incomplete: section.incomplete,
-      fresh,
-      open,
-      done,
-    });
-  }
-  return [...leading, ...rest];
-}
-
-export function freshCount(sections: readonly DaySection[]): number {
-  return sections.reduce((total, section) => total + section.fresh.length, 0);
+/** The words of the desktop for a schedule that has none of its own. */
+export function daySectionWords(locale: Locale): DaySectionWords {
+  return {
+    named: m.session_background_scheduled_briefing({}, { locale }),
+    nothingYet: m.session_background_day_nothing_yet({}, { locale }),
+  };
 }
