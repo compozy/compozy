@@ -24,7 +24,8 @@ func (s *Service) PlacementBase(ctx context.Context, workspaceID, profileID stri
 	// Use the effective URL from this fetch. The checkout can change origins between requests.
 	key, err := NormalizeRepoKey(origin)
 	if err != nil {
-		return "", false, err
+		// A local checkout can have an origin that no other computer can match.
+		key = origin
 	}
 	cachedHead := fmt.Sprintf("refs/compozy/placement/%x", sha256.Sum256([]byte(key)))
 	args = append([]string{"-c", "remote.origin.followRemoteHEAD=never"}, args...)
