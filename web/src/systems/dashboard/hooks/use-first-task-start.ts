@@ -29,12 +29,26 @@ function startErrorMessage(error: unknown, locale: Locale): string {
     : m.dashboard_first_failed_to_start({}, { locale });
 }
 
+/** The answers of the daemon that refuse a start (`firstTaskError`), with the status of each one. */
+const START_REFUSALS: ReadonlyMap<string, number> = new Map([
+  ["invalid_first_task", 400],
+  ["person_only", 403],
+  ["first_task_not_found", 404],
+  ["first_task_running", 409],
+  ["first_task_preview_changed", 409],
+  ["read_only_unsupported", 422],
+]);
+
 /**
- * True when the daemon refused the start, so no run has this key. An answer without a code comes from
- * a gateway, and a server error can arrive while the run continues. Both leave the result unknown.
+ * True when the daemon refused the start. Each other answer leaves the result unknown, also one with a
+ * code: a gateway can answer in place of the daemon while the run continues.
  */
 function isDefiniteRefusal(error: unknown): boolean {
-  return error instanceof FirstTaskApiError && error.code !== undefined && error.status < 500;
+  return (
+    error instanceof FirstTaskApiError &&
+    error.code !== undefined &&
+    START_REFUSALS.get(error.code) === error.status
+  );
 }
 
 /** Starts the task that the person confirmed. Two clicks give one run. */

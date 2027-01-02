@@ -255,8 +255,9 @@ QA impact 2027-01-01 (always-on parity S28). Not walked.
    Expect a new preview, the cleared note still out and no write. Select **Import** again.
 6. Check the result. Expect the paused and failed routines, and the warning about the other app.
 7. Import an agent whose name is in use. Enter another name and expect a new preview.
-8. Import the same agent again with a new note. Expect the number of items that entered and "This agent was already here."
-   Expect no sentence about a heartbeat that is off. That sentence appears only for a new agent.
+8. Import the same agent again with a new note and a heartbeat that you left out before. Expect the number of items that
+   entered and "This agent was already here. The import added the selected items."
+   Expect no sentence about the heartbeat. Only a new agent has a sentence about a heartbeat that is off.
 9. Repeat steps 1 to 6 with the keyboard, at 390px and in Brazilian Portuguese.
 
 ## Agent deliveries in the web app (US-021)
