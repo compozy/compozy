@@ -397,6 +397,7 @@ CREATE TABLE automation_change_effects (
     state TEXT NOT NULL CHECK (state IN ('sent','confirmed')),
     result_json TEXT NOT NULL DEFAULT '',
     at TEXT NOT NULL,
+    attempt INTEGER NOT NULL DEFAULT 1,
     PRIMARY KEY (job_id, change_key, effect_digest)
 );
 

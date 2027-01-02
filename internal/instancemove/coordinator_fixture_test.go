@@ -17,12 +17,14 @@ import (
 // Here each computer has an independent clock, journal, signing key and agent state.
 // Requests pass through the peer decoder, including the binary payload.
 type movePair struct {
-	source, target           *moveHost
-	decision                 remoteproto.AgentMoveDecision
-	restore                  remoteproto.AgentMoveDecision
-	restoreErr               error
-	outage, loseConfirmation bool
-	reads                    int
+	source, target            *moveHost
+	decision                  remoteproto.AgentMoveDecision
+	restore                   remoteproto.AgentMoveDecision
+	restoreErr                error
+	outage, loseConfirmation  bool
+	oldCloud, losePreparation bool
+	releaseErr                error
+	reads                     int
 }
 
 type moveHost struct {
@@ -38,6 +40,7 @@ type moveHost struct {
 	jobs            [2]bool
 	checks, stops   int
 	failAt          string
+	failInstall     bool
 }
 
 func newMovePair(t *testing.T) *movePair {
@@ -122,7 +125,12 @@ func (h *moveHost) Send(ctx context.Context, id, op string, m *Message, data []b
 			return Reply{}, err
 		}
 	}
-	return target.Dispatch(ctx, m.MoveID, op, bytes.NewReader(data))
+	reply, err := target.Dispatch(ctx, m.MoveID, op, bytes.NewReader(data))
+	if err == nil && op == opPayload && h.pair.losePreparation {
+		target.offline = true
+		return Reply{}, refuse(Unavailable)
+	}
+	return reply, err
 }
 
 func (h *moveHost) Sign(_ context.Context, p remoteproto.AgentMoveProof) (string, error) {
@@ -135,10 +143,13 @@ func (h *moveHost) ReadAgentMove(
 ) (remoteproto.AgentMoveDecision, error) {
 	p := h.pair
 	p.reads++
+	if p.oldCloud {
+		return remoteproto.AgentMoveDecision{}, refuse(Unsupported)
+	}
 	if p.outage || h.offline {
 		return remoteproto.AgentMoveDecision{}, refuse(Unavailable)
 	}
-	if p.decision.State == "" || ref.Token != h.row.Token {
+	if p.decision.State == "" || h.row == nil || ref.Token != h.row.Token {
 		return remoteproto.AgentMoveDecision{}, ErrMissing
 	}
 	return p.decision, nil
@@ -151,6 +162,9 @@ func (h *moveHost) Change(
 ) (remoteproto.AgentMoveDecision, error) {
 	p := h.pair
 	d := &p.decision
+	if p.oldCloud {
+		return remoteproto.AgentMoveDecision{}, refuse(Unsupported)
+	}
 	if op == Reserve && h.failAt == InProgress {
 		return remoteproto.AgentMoveDecision{}, refuse(InProgress)
 	}
@@ -159,6 +173,12 @@ func (h *moveHost) Change(
 	}
 	switch op {
 	case Reserve:
+		if !p.target.linked {
+			return remoteproto.AgentMoveDecision{}, refuse(Unavailable)
+		}
+		if d.State == remoteproto.AgentMoveReleased {
+			return *d, refuse(Lost)
+		}
 		if d.State == "" {
 			*d = remoteproto.AgentMoveDecision{Generation: r.OwnerGeneration + 1, OwnerGeneration: r.OwnerGeneration,
 				State: remoteproto.AgentMoveReserved}
@@ -179,8 +199,17 @@ func (h *moveHost) Change(
 			return remoteproto.AgentMoveDecision{}, refuse(Unavailable)
 		}
 	case remoteproto.AgentMoveRelease:
+		if p.releaseErr != nil {
+			return remoteproto.AgentMoveDecision{}, p.releaseErr
+		}
 		if decided(*d) {
 			return *d, refuse(Lost)
+		}
+		if d.State == "" {
+			if r.OwnerGeneration < 1 || string(r.TargetComputerID) != p.target.id {
+				return *d, refuse(Invalid)
+			}
+			d.Generation, d.OwnerGeneration = r.OwnerGeneration+1, r.OwnerGeneration
 		}
 		d.State = remoteproto.AgentMoveReleased
 	case Activate:
@@ -191,6 +220,9 @@ func (h *moveHost) Change(
 	case remoteproto.AgentMoveRestore:
 		if p.restoreErr != nil {
 			return remoteproto.AgentMoveDecision{}, p.restoreErr
+		}
+		if d.State == remoteproto.AgentMoveReleased {
+			return *d, refuse(Lost)
 		}
 		if d.State == remoteproto.AgentMoveReserved {
 			d.State = remoteproto.AgentMoveReleased
@@ -324,7 +356,7 @@ func (h *moveHost) Archive(context.Context, *Transfer) error {
 }
 
 func (h *moveHost) Activate(_ context.Context, t *Transfer, s Snapshot) error {
-	if h.failAt == Activate {
+	if h.failAt == Activate || h.failInstall {
 		return refuse(Unavailable)
 	}
 	if t.Target.ComputerID != h.id || t.Generation != h.pair.decision.OwnerGeneration {

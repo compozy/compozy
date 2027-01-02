@@ -9,6 +9,10 @@ import (
 
 var errNoFollowUnsupported = errors.New("fileutil: no-follow filesystem access is unsupported on this platform")
 
+func (*Directory) OpenSingleLinkFile(string) (*os.File, error) {
+	return nil, errNoFollowUnsupported
+}
+
 func openNoFollow(string, entryExpectation, openIntent) (*os.File, error) {
 	return nil, errNoFollowUnsupported
 }

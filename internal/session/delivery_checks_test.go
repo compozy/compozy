@@ -762,6 +762,32 @@ func TestDeliveredFiles(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should keep only proven files removed before the first scan", func(t *testing.T) {
+		t.Parallel()
+		root, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		const name = "report.md"
+		path := filepath.Join(root, name)
+		if err := os.WriteFile(path, []byte("content"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		checkpoint := &store.SessionCheckpoint{ChangedFilesJSON: `[{"path":"report.md","action":"created"}]`}
+		const reply = "I saved report.md."
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		files, err := deliveredFiles(t.Context(), root, reply, checkpoint)
+		if err != nil || len(files) != 1 || files[0].Path != name || files[0].Proof != agentoutput.Proven ||
+			files[0].Digest != "" || files[0].Size != 0 {
+			t.Fatalf("proven delivery = %+v, %v", files, err)
+		}
+		files, err = deliveredFiles(t.Context(), root, reply, nil)
+		if err != nil || len(files) != 0 {
+			t.Fatalf("declared delivery = %+v, %v", files, err)
+		}
+	})
 	t.Run("Should keep at most twenty distinct files per turn", func(t *testing.T) {
 		t.Parallel()
 		root, err := filepath.EvalSymlinks(t.TempDir())

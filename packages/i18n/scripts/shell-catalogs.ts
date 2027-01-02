@@ -17,6 +17,8 @@ const domains = new Set([
   "transcript_cards",
   "fleet",
   "desktop_apps",
+  "agent",
+  "agent_moves",
 ]);
 const prefix = "virtual:compozy-shell-messages/";
 const generated = /[/\\]packages[/\\]i18n[/\\]generated[/\\]([a-z0-9_]+)\.js$/;
@@ -27,9 +29,11 @@ function shellSource(file: string) {
   if (!/\.tsx?$/.test(file) || /(?:__tests__|drafts|mocks|stories|\.proto\.)/.test(file))
     return false;
   return (
-    /^(?:routes\/[^/]+$|routes\/_app\/[^/]+$|systems\/os\/(?:lib|hooks|components)\/)/.test(file) ||
+    /^(?:routes\/[^/]+$|routes\/_app\/[^/]+$|systems\/os\/(?:lib|hooks|components)\/|systems\/agent\/(?:lib|hooks)\/)/.test(
+      file
+    ) ||
     file.includes("/adapters/") ||
-    /(?:skeleton|fallback|loop-node-inventory|loop-graph|agent-daily-budget|agent-permissions|tool-part-error|browser-owner|browser-profile-name|session-terminal-tools|reach-place|fleet-notice|native-app-activity-strip|use-stop-native-apps)\.tsx?$/.test(
+    /(?:skeleton|fallback|loop-node-inventory|loop-graph|agent-daily-budget|agent-permissions|tool-part-error|browser-owner|browser-profile-name|session-terminal-tools|reach-place|fleet-notice|native-app-activity-strip|use-stop-native-apps|agent-command-list|agent-command-select|script-approvals-bell-section|home-page-meta|home-zone-[a-z]+)\.tsx?$/.test(
       file
     )
   );

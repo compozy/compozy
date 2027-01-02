@@ -90,11 +90,8 @@ func nativeCLIBridgeForCommand(command string) (NativeCLI, bool) {
 		return NativeCLI{}, false
 	}
 	for _, arg := range args {
-		token := normalizedAdapterToken(arg)
-		for _, bridge := range bridgeRegistry {
-			if token == bridge.adapterToken {
-				return bridge.nativeCLI, true
-			}
+		if cli, ok := bridgePackage(arg); ok {
+			return cli, true
 		}
 	}
 	return NativeCLI{}, false
@@ -102,10 +99,18 @@ func nativeCLIBridgeForCommand(command string) (NativeCLI, bool) {
 
 // IsNativeBridgePackage reports whether npm is installing a supported bridge package.
 func IsNativeBridgePackage(spec string) bool {
+	_, ok := bridgePackage(spec)
+	return ok
+}
+
+func bridgePackage(spec string) (NativeCLI, bool) {
 	token := normalizedAdapterToken(spec)
-	return slices.ContainsFunc(bridgeRegistry, func(bridge bridgeSpec) bool {
-		return bridge.adapterToken == token
-	})
+	for _, bridge := range bridgeRegistry {
+		if token == bridge.adapterToken {
+			return bridge.nativeCLI, true
+		}
+	}
+	return NativeCLI{}, false
 }
 
 func normalizedAdapterToken(value string) string {
@@ -153,9 +158,19 @@ func isAgentBridge(command string, nativeCommand string, executable string) bool
 // IsDirectAgentBridge restricts automatic HTTP credentials to known entry points.
 // A package argument alone cannot establish how a custom launcher routes HTTP.
 func IsDirectAgentBridge(command string) bool {
+	return directBridgeCommand(command) != ""
+}
+
+// IsDirectClaudeAgentBridge requires the Claude adapter in the launch position.
+func IsDirectClaudeAgentBridge(command string) bool {
+	// The metadata writer must also identify Claude when arguments name another bridge.
+	return directBridgeCommand(command) == nativeCLIClaudeCommand && IsClaudeAgentBridge(command)
+}
+
+func directBridgeCommand(command string) string {
 	parsed, err := compozyconfig.ParseLaunchCommand(command)
 	if err != nil {
-		return false
+		return ""
 	}
 	switch bridgeProgram(parsed.Executable) {
 	case "npx", "bunx":
@@ -163,11 +178,20 @@ func IsDirectAgentBridge(command string) bool {
 		if len(args) > 0 && (args[0] == "-y" || args[0] == "--yes") {
 			args = args[1:]
 		}
-		return len(args) > 0 && IsNativeBridgePackage(args[0])
+		if len(args) == 0 {
+			return ""
+		}
+		cli, _ := bridgePackage(args[0])
+		return cli.Command
 	default:
-		return bridgeExecutable(parsed, codexAgentBridgeExecutable) ||
-			bridgeExecutable(parsed, claudeAgentBridgeExecutable)
+		if bridgeExecutable(parsed, claudeAgentBridgeExecutable) {
+			return nativeCLIClaudeCommand
+		}
+		if bridgeExecutable(parsed, codexAgentBridgeExecutable) {
+			return nativeCLICodexCommand
+		}
 	}
+	return ""
 }
 
 func bridgeProgram(executable string) string {

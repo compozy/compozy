@@ -106,9 +106,10 @@ func (s *Store) changes(key Key, asAgent bool) ([]Change, error) {
 		}
 	}
 	out := make([]Change, 0, len(records))
+	conflicts := undoConflicts(records)
 	for i := range records {
 		r := &records[i]
-		_, refusal := r.reverse(current, sources)
+		_, refusal := r.reverse(current, sources, conflicts[r.ID])
 		item := Change{ID: r.ID, CreatedAt: r.CreatedAt, Author: r.Author, Kind: r.Kind,
 			Before: publicLines(r.Lines.Before, hidden), After: publicLines(r.Lines.After, hidden),
 			ArchiveBefore: publicLines(r.Archive.Before, hidden), ArchiveAfter: publicLines(r.Archive.After, hidden),
@@ -121,7 +122,52 @@ func (s *Store) changes(key Key, asAgent bool) ([]Change, error) {
 	return out, nil
 }
 
-func (r *Record) reverse(current files, sources map[string][]Source) (files, error) {
+// Records arrive newest first. An undo and its original change cancel each other.
+// Equal text or sources can belong to a later write, even when the counts match.
+func undoConflicts(records []Record) map[string]bool {
+	conflicts := make(map[string]bool)
+	active, archive, sources := map[string]string{}, map[string]string{}, map[string]string{}
+	for i := range records {
+		r := &records[i]
+		if r.Undone || r.Kind == kindUndo {
+			continue
+		}
+		for _, id := range r.Sources.Survivors {
+			if active[id] != "" {
+				conflicts[r.ID] = true
+			}
+		}
+		track := func(seen map[string]string, id string) {
+			if later, ok := seen[id]; ok && later != r.ID {
+				conflicts[r.ID] = true
+			}
+			seen[id] = r.ID
+		}
+		trackLines := func(seen map[string]string, d *Delta) {
+			for _, side := range [][]Fragment{d.Before, d.After} {
+				for _, item := range side {
+					id := item.RedactedDigest
+					if id == "" {
+						id = digest(item.Text)
+					}
+					// A manual addition can acquire sources in a later merge.
+					if sources[id] != "" {
+						conflicts[r.ID] = true
+					}
+					track(seen, id)
+				}
+			}
+		}
+		trackLines(active, &r.Lines)
+		trackLines(archive, &r.Archive)
+		for id := range r.Sources.After {
+			track(sources, id)
+		}
+	}
+	return conflicts
+}
+
+func (r *Record) reverse(current files, sources map[string][]Source, changedAgain bool) (files, error) {
 	if r.Lines.redacted() || r.Archive.redacted() {
 		return files{}, ErrChangedAgain
 	}
@@ -135,6 +181,9 @@ func (r *Record) reverse(current files, sources map[string][]Source) (files, err
 	archive, err := r.Archive.reverse(current.archive)
 	if err != nil {
 		return files{}, err
+	}
+	if changedAgain {
+		return files{}, ErrChangedAgain
 	}
 	for _, id := range r.Sources.Survivors {
 		if !slices.ContainsFunc(lines(current.active), func(line string) bool { return digest(line) == id }) {
@@ -163,7 +212,7 @@ func (s *Store) Undo(key Key, id string) (Document, error) {
 		if r.ID != id {
 			continue
 		}
-		next, err := r.reverse(current, sources)
+		next, err := r.reverse(current, sources, undoConflicts(records[:i+1])[id])
 		if err != nil {
 			return Document{}, err
 		}

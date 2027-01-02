@@ -4,6 +4,7 @@ package globaldb
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"math/big"
@@ -264,6 +265,35 @@ func TestInstanceWakeMigration(t *testing.T) {
 
 // IT-018. New ownership keys require a deliberate move rule, including keys on local records.
 func TestInstanceMoveInventory(t *testing.T) {
+	t.Run("Should import a receipt with its attempt or default an older export to attempt one", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		scope := moveScope{args: []any{"agent", store.DefaultProfileID, "coder", "ws", "user", "2026-01-01",
+			`["job"]`, `[]`}}
+		const fields = `{"job_id":"job","change_key":"one","run_id":"run","tool_id":"comment",
+			"target":"issue","state":"confirmed","result_json":"{}","at":"2026-12-31",`
+		rows := []jsontext.Value{
+			jsontext.Value(fields + `"effect_digest":"old"}`),
+			jsontext.Value(fields + `"effect_digest":"new","attempt":3}`),
+		}
+		for _, table := range portableTables {
+			if table.name != "automation_change_effects" {
+				continue
+			}
+			if err := scope.insertRows(ctx, db.db, table, rows); err != nil {
+				t.Fatal(err)
+			}
+			var count int
+			err := db.db.QueryRowContext(ctx, `SELECT count(*) FROM automation_change_effects
+				WHERE (effect_digest='old' AND attempt=1) OR (effect_digest='new' AND attempt=3)`).Scan(&count)
+			if err != nil || count != 2 {
+				t.Fatalf("imported receipts=%d err=%v", count, err)
+			}
+			return
+		}
+		t.Fatal("move inventory excludes automation receipts")
+	})
 	t.Run("Should bind discarded webhook deliveries to the local address after the move", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
