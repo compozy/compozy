@@ -4068,13 +4068,24 @@ describe("SessionList Pinned", () => {
     const far = remoteRootSession();
     const pinnedFar = { ...far, pinned_at: "2026-11-18T10:00:00Z" };
     const pinPath = `/api/workspaces/${far.workspace_id}/sessions/far/pin?profile=${far.profile_name}`;
-    mockJsonResponse({ session: pinnedFar });
+    // A row on another computer also reads the computer registry.
+    vi.mocked(globalThis.fetch).mockImplementation(async input => {
+      const { method, url } = input as Request;
+      if (new URL(url).pathname === "/api/computers") return Response.json(DEFAULT_COMPUTERS_LIST);
+      return Response.json({ session: method === "DELETE" ? far : pinnedFar });
+    });
+    const pinRequests = () =>
+      vi
+        .mocked(globalThis.fetch)
+        .mock.calls.map(([input]) => input as Request)
+        .filter(request => new URL(request.url).pathname.endsWith("/pin"))
+        .map(({ method, url }) => `${method} ${new URL(url).pathname}${new URL(url).search}`);
     const { update } = renderList({
       sessions: [far],
       view: { ...view, pinned: pinnedRead([pinned]) },
     });
     await user.click(screen.getByTestId("session-row-pin-far"));
-    await expectFetchRequest({ method: "POST", path: pinPath });
+    await waitFor(() => expect(pinRequests()).toEqual([`POST ${pinPath}`]));
 
     const reorder = vi.fn();
     update([], { ...view, pinned: { ...pinnedRead([pinned, pinnedFar]), reorder } });
@@ -4083,11 +4094,9 @@ describe("SessionList Pinned", () => {
     await chooseItem(user, await screen.findByTestId("session-row-up-far"));
     expect(reorder).toHaveBeenCalledExactlyOnceWith(["far", "pinned"]);
 
-    vi.mocked(globalThis.fetch).mockClear();
-    mockJsonResponse({ session: far });
     await user.click(screen.getByTestId("session-row-actions-far"));
     await user.click(await screen.findByTestId("session-row-unpin-far"));
-    await expectFetchRequest({ method: "DELETE", path: pinPath });
+    await waitFor(() => expect(pinRequests()).toEqual([`POST ${pinPath}`, `DELETE ${pinPath}`]));
   });
 });
 
