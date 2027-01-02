@@ -163,7 +163,8 @@ func IsDirectAgentBridge(command string) bool {
 
 // IsDirectClaudeAgentBridge requires the Claude adapter in the launch position.
 func IsDirectClaudeAgentBridge(command string) bool {
-	return directBridgeCommand(command) == nativeCLIClaudeCommand
+	// The metadata writer must also identify Claude when arguments name another bridge.
+	return directBridgeCommand(command) == nativeCLIClaudeCommand && IsClaudeAgentBridge(command)
 }
 
 func directBridgeCommand(command string) string {

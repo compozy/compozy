@@ -1892,6 +1892,7 @@ func TestFirstTaskPermissions(t *testing.T) {
 			"codex-acp", "wrapper " + pkg, "codex-acp " + pkg, "node wrapper.js " + pkg,
 			"npx -y @agentclientprotocol/codex-acp " + pkg, "bunx other " + pkg,
 			"node /npm/@agentclientprotocol/codex-acp/dist/index.js " + pkg,
+			"claude-agent-acp @agentclientprotocol/codex-acp",
 		} {
 			opts := StartOpts{ProviderName: "claude", PreferredModel: "model", Command: command}
 			if err := opts.RestrictFirstTask(&FirstTaskScope{}); !errors.Is(err, ErrTriageUnsupported) {
