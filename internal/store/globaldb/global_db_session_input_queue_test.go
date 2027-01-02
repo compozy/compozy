@@ -5772,6 +5772,14 @@ func TestGlobalDBSessionInputQueueQuotaWait(t *testing.T) {
 			)
 		}
 
+		otherCanceled, err := db.CancelQuotaWaitBySourceTurn(ctx, sessionID, "turn-other", refusedAt)
+		if err != nil || otherCanceled {
+			t.Fatalf("CancelQuotaWaitBySourceTurn(other turn) = (%t, %v), want no change", otherCanceled, err)
+		}
+		if rows := queued(); len(rows) != 4 {
+			t.Fatalf("queue after an unrelated turn completed = %+v, want the full batch", rows)
+		}
+
 		// A promotion keeps the id of the sender, so it also keeps the origin of the row.
 		promoted, _, err := db.PromoteSessionInputToSteer(
 			ctx, sessionID, "agent-again", store.SessionInputQueueInsert{
