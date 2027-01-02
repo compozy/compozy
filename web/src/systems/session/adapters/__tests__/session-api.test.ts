@@ -1554,7 +1554,7 @@ describe("markSessionNoticeSeen", () => {
     { status: 404, body: { code: "route_not_remote", error: "No route" }, result: "unsupported" },
     { status: 404, body: {}, result: "unsupported" },
     { status: 405, body: {}, result: "unsupported" },
-    { status: 403, body: { code: "person_only", error: "Refused" }, result: "unsupported" },
+    { status: 403, body: { code: "person_only", error: "Refused" }, result: "refused" },
     { status: 404, body: { code: "session_not_found", error: "Gone" }, result: "refused" },
     { status: 503, body: { error: "Unavailable" }, result: "refused" },
   ])("Should read $status $body.code as $result", async ({ status, body, result }) => {

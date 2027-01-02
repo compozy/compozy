@@ -9,14 +9,16 @@ export interface NoticeSeenReceipt {
   computerId?: ComputerId;
 }
 
-/** `unsupported`: this computer takes no receipt from here, so no later notice must ask again. */
+/**
+ * `refused`: the computer did not take this receipt, for example for a session out of reach.
+ * `unsupported`: the computer has no route for receipts, so no later notice must ask again.
+ */
 export type NoticeSeenResult = "sent" | "refused" | "unsupported";
 
 const NO_ROUTE_CODES = new Set(["route_not_found", "route_not_remote"]);
 
-function takesNoReceipt(status: number, error: unknown): boolean {
-  // Only the person at the computer can send a receipt, so a remote desktop gets 403 each time.
-  if (status === 403 || status === 405 || status === 501) return true;
+function hasNoRoute(status: number, error: unknown): boolean {
+  if (status === 405 || status === 501) return true;
   if (status !== 404) return false;
   const code = apiErrorCode(error);
   return !code || NO_ROUTE_CODES.has(code);
@@ -39,5 +41,5 @@ export async function markSessionNoticeSeen({
     }
   );
   if (response.ok) return "sent";
-  return takesNoReceipt(response.status, error) ? "unsupported" : "refused";
+  return hasNoRoute(response.status, error) ? "unsupported" : "refused";
 }

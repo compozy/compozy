@@ -291,8 +291,12 @@ hours to check the phone.
    The phone gets no alert for that notice. Repeat and wait until the toast goes away: the alert arrives.
 9. Look at the network requests of the browser. Each notice ID has at most one request to
    `notices/seen`. A reload sends no request for a report that is older than two days.
-10. Open the same agent from a desktop on another computer, and from one that still has the release
-    before this route. Click on two new reports. No error shows, and only the first report sends a
-    request.
+10. Operate the same agent from a desktop on another computer. Click on a new report there. The phone
+    gets no alert for that report.
+11. From that desktop, operate an agent on a computer that still has the release before this route.
+    Click on two new reports. No error shows, and only the first report sends a request.
+12. Keep the conversation of the agent in focus and let the agent call `compozy__notify`. No toast shows,
+    because the session is in focus. The phone gets the alert. This is the accepted limit: without a
+    visible notice, the app cannot know that the person saw it.
 
 QA impact 2027-01-01: added with the detection of seen notices in the web app. Not walked.
