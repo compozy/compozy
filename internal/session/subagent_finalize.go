@@ -277,19 +277,20 @@ func (s *subagentService) finalizeAvailable(
 	if child.Info.State == StateStopped {
 		activity = store.SubagentChildActivityStopped
 	}
+	settledAt := s.now().UTC()
 	settled, changed, err := s.finalizeSubagentWithRetry(
 		ctx,
 		store.SubagentFinalize{
 			ID:              row.ID,
 			WorktreeFacts:   subagentFinalFacts(row),
-			FileReturnJSON:  s.collectFiles(ctx, row),
+			FileReturnJSON:  s.collectFiles(ctx, row, settledAt),
 			Status:          status,
 			WorkState:       store.SubagentWorkStateResultAvailable,
 			ChildActivity:   activity,
 			Result:          &result,
 			Error:           failure,
 			ResultTruncated: truncated,
-			SettledAt:       s.now().UTC(),
+			SettledAt:       settledAt,
 		},
 	)
 	if err != nil || !changed {

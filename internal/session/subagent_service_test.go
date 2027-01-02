@@ -563,6 +563,85 @@ func TestSubagentTargetAndPermissions(t *testing.T) {
 	})
 }
 
+// Replay the persisted capture with a fresh service and an already claimed wake.
+func retryCapturedFiles(t *testing.T, files subagentFiles, captured *store.SessionSubagent, expired bool) {
+	t.Helper()
+	ctx := t.Context()
+	h := newDeriveHarness(t)
+	parent := createSession(t, h.harness)
+	t.Cleanup(func() { reportSessionStop(t, h.harness, parent.ID) })
+	row, _, err := h.db.ReserveSubagent(ctx, &store.SessionSubagent{
+		ID: captured.ID, WorkspaceID: h.workspaceID, ParentSessionID: parent.ID, ParentTurnID: "turn",
+		Origin: store.SubagentOriginDelegated, IdempotencyKey: "return", RequestFingerprint: "return",
+		WakePolicy: store.SubagentWakePolicySettledOnly, Depth: 1, Isolation: SubagentIsolationWorktree,
+		FilesJSON: captured.FilesJSON, CreatedAt: captured.CreatedAt,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, changed, err := h.db.FinalizeSubagent(ctx, store.SubagentFinalize{
+		ID:             row.ID,
+		Status:         captured.Status,
+		Result:         new("answer"),
+		SettledAt:      *captured.SettledAt,
+		FileReturnJSON: captured.FileReturnJSON,
+	})
+	if err != nil || !changed {
+		t.Fatal(changed, err)
+	}
+	if _, err := h.db.OpenOrJoinWake(ctx, parent.ID, []string{row.ID}, "original-wake"); err != nil {
+		t.Fatal(err)
+	}
+	s, _, _ := newSubagentTestService(t)
+	s.store, s.files = h.db, files
+	deadline := captured.SettledAt.Add(14 * 24 * time.Hour)
+	s.now = func() time.Time {
+		if expired {
+			return deadline
+		}
+		return deadline.Add(-time.Second)
+	}
+	before, err := h.db.GetSubagentByID(ctx, row.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.RetryReturn(ctx, row.WorkspaceID, row.ID)
+	if expired {
+		if !errors.Is(err, ErrReturnExpired) {
+			t.Fatal(err)
+		}
+	} else {
+		if err != nil {
+			t.Fatal(err)
+		}
+		result := SubagentFileReturn(&got.SessionSubagent)
+		if result == nil || result.State != fileReturnReturned || result.ExpiresAt != nil || result.FilesTotal != 1 ||
+			result.Bytes != 5 {
+			t.Fatal(result)
+		}
+		assertMoveRecoveryFile(t, filepath.Join(result.Path, "pkg", "report"), "after")
+		if _, err := s.RetryReturn(ctx, row.WorkspaceID, row.ID); !errors.Is(err, ErrReturnNotNeeded) {
+			t.Fatal(err)
+		}
+		if err := h.db.PublishLocalSubagentFiles(ctx, &before, "stale"); !errors.Is(err, store.ErrSubagentNotFound) {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(files.root, row.ID, retainedFilesDir)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	saved, err := h.db.GetSubagentByID(ctx, row.ID)
+	if err != nil || saved.Status != before.Status || saved.Result == nil || *saved.Result != "answer" ||
+		saved.SettledAt == nil || !saved.SettledAt.Equal(*before.SettledAt) || !saved.UpdatedAt.Equal(before.UpdatedAt) ||
+		saved.Delivery != before.Delivery || saved.WakeMessageID == nil || *saved.WakeMessageID != "original-wake" {
+		t.Fatal(saved, err)
+	}
+	wakes, err := h.db.ListOpenWakes(ctx)
+	if err != nil || len(wakes) != 1 || wakes[0].WakeMessageID != "original-wake" {
+		t.Fatal(wakes, err)
+	}
+}
+
 // Delegation owns one durable reservation and one cancelable start for each idempotency key.
 func TestSubagentStartAdmission(t *testing.T) {
 	t.Parallel()
@@ -613,8 +692,8 @@ func TestSubagentStartAdmission(t *testing.T) {
 		})
 	})
 
-	for _, action := range []string{"start", "restart", "restart without files", "cancel", "delete", "too large", "return failure"} {
-		t.Run("Should preserve the file snapshot and clean the queue on "+action+" UT-053", func(t *testing.T) {
+	for _, action := range []string{"start", "restart", "restart without files", "cancel", "delete", "too large", "return failure", "expired return", "capture failure"} {
+		t.Run("Should preserve the file snapshot and clean the queue on "+action+" UT-053 UT-036", func(t *testing.T) {
 			t.Parallel()
 			s, runtime, _ := newService(t, 1)
 			// Hold the queue until the test supplies the next scheduling or boot event.
@@ -734,8 +813,12 @@ func TestSubagentStartAdmission(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				if action == "return failure" {
-					if err = os.WriteFile(filepath.Join(folder, "files"), []byte("existing"), 0600); err != nil {
+				if action == "return failure" || action == "expired return" || action == "capture failure" {
+					blocked := "files"
+					if action == "capture failure" {
+						blocked = retainedFilesDir
+					}
+					if err = os.WriteFile(filepath.Join(folder, blocked), []byte("existing"), 0600); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -745,12 +828,28 @@ func TestSubagentStartAdmission(t *testing.T) {
 					t.Fatal(got, err)
 				}
 				files := SubagentFileReturn(&got)
-				if action == "return failure" {
+				if action == "capture failure" {
+					if files == nil || files.State != "failed" || files.ExpiresAt != nil {
+						t.Fatal(files)
+					}
+					if _, err := s.RetryReturn(t.Context(), "ws", row.ID); !errors.Is(err, ErrReturnNotNeeded) {
+						t.Fatal(err)
+					}
+					break
+				}
+				if action == "return failure" || action == "expired return" {
 					if files == nil || files.State != "failed" || files.ExpiresAt == nil || got.SettledAt == nil ||
-						files.ExpiresAt.Sub(*got.SettledAt) < 14*24*time.Hour-time.Minute {
+						files.ExpiresAt.Sub(*got.SettledAt) != 14*24*time.Hour {
 						t.Fatal(files)
 					}
 					assertMoveRecoveryFile(t, filepath.Join(folder, "files"), "existing")
+					if err := os.WriteFile(dest, []byte("modified after settlement"), 0600); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Remove(filepath.Join(folder, "files")); err != nil {
+						t.Fatal(err)
+					}
+					retryCapturedFiles(t, s.files, &got, action == "expired return")
 					break
 				}
 				if files == nil || files.ExpiresAt != nil {

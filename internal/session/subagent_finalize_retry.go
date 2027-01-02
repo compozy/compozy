@@ -34,6 +34,7 @@ func (s *subagentService) finalizeSubagentWithRetry(
 	})
 	if changed && err == nil && settled.FilesJSON != "" {
 		s.removeFiles(ctx, in.ID, false)
+		s.retainLocalFiles(ctx, &settled)
 	}
 	return settled, changed, err
 }

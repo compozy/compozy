@@ -2087,6 +2087,37 @@ func (q *Queries) MarkSubagentWakeSteerRequeued(ctx context.Context, arg MarkSub
 	return result.RowsAffected()
 }
 
+const publishLocalSubagentFiles = `-- name: PublishLocalSubagentFiles :execrows
+UPDATE session_subagents SET file_return_json = ?1
+WHERE id = ?2 AND workspace_id = ?3 AND created_at = ?4
+ AND status = ?5 AND status IN ('completed','failed','canceled','interrupted')
+ AND remote_json = '' AND file_return_json = ?6
+`
+
+type PublishLocalSubagentFilesParams struct {
+	FileReturnJson string `json:"file_return_json"`
+	ID             string `json:"id"`
+	WorkspaceID    string `json:"workspace_id"`
+	CreatedAt      string `json:"created_at"`
+	Status         string `json:"status"`
+	PreviousReturn string `json:"previous_return"`
+}
+
+func (q *Queries) PublishLocalSubagentFiles(ctx context.Context, arg PublishLocalSubagentFilesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, publishLocalSubagentFiles,
+		arg.FileReturnJson,
+		arg.ID,
+		arg.WorkspaceID,
+		arg.CreatedAt,
+		arg.Status,
+		arg.PreviousReturn,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const reconcileStoppedSubagentChildActivity = `-- name: ReconcileStoppedSubagentChildActivity :many
 UPDATE session_subagents SET child_activity = 'stopped', updated_at = ?1
 WHERE origin = 'delegated' AND child_activity IN ('working','idle')

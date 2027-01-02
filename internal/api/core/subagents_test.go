@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -29,6 +30,7 @@ type stubUserScopeSubagentService struct {
 	archiveActor *session.SubagentActor
 	renameActor  *session.SubagentActor
 	onArchive    func(context.Context)
+	retryErr     error
 }
 
 func (s *stubUserScopeSubagentService) findRow(id string) (store.SessionSubagent, bool) {
@@ -49,6 +51,21 @@ func (s *stubUserScopeSubagentService) Get(
 		return session.Subagent{}, session.ErrSubagentNotFound
 	}
 	return session.Subagent{SessionSubagent: row}, nil
+}
+
+func (s *stubUserScopeSubagentService) RetryReturn(
+	ctx context.Context,
+	workspace, id string,
+) (session.Subagent, error) {
+	if s.retryErr != nil {
+		return session.Subagent{}, s.retryErr
+	}
+	row, err := s.Get(ctx, workspace, id)
+	if err != nil {
+		return session.Subagent{}, err
+	}
+	row.FileReturnJSON = `{"state":"returned","files":["report"],"files_total":1,"bytes":5}`
+	return row, nil
 }
 
 func (s *stubUserScopeSubagentService) authorizeMutation(
@@ -402,12 +419,73 @@ func TestUserScopeSubagentRoutesAndPolicy(t *testing.T) {
 		const subagentPath = "/workspaces/:workspace_id/subagents/:subagent_id"
 		api.GET(subagentPath, handlers.GetSubagent)
 		api.POST(subagentPath+"/cancel", handlers.CancelSubagent)
+		api.POST(subagentPath+"/return", handlers.ReturnSubagent)
 		api.POST(subagentPath+"/archive", handlers.ArchiveSubagent)
 		api.POST(subagentPath+"/unarchive", handlers.UnarchiveSubagent)
 		api.PATCH(subagentPath, handlers.RenameSubagent)
 		api.DELETE(subagentPath, handlers.DeleteSubagent)
 		return engine, subagents
 	}
+
+	t.Run("Should distinguish a retained local return from an unavailable capture (UT-036)", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			cause  error
+			status int
+			code   string
+		}{
+			{nil, http.StatusAccepted, ""},
+			{session.ErrReturnNotNeeded, http.StatusConflict, "return_not_needed"},
+			{session.ErrReturnExpired, http.StatusConflict, "return_expired"},
+		} {
+			engine, service := newFixture(nil)
+			service.retryErr = tc.cause
+			service.rows[1].FileReturnJSON = `{"state":"failed"}`
+			if errors.Is(tc.cause, session.ErrReturnNotNeeded) {
+				response := httptest.NewRecorder()
+				engine.ServeHTTP(
+					response,
+					httptest.NewRequestWithContext(
+						t.Context(),
+						http.MethodGet,
+						"/api/workspaces/ws-public/subagents/sub-project-1",
+						nil,
+					),
+				)
+				var detail contract.SubagentPayload
+				testutil.DecodeJSONResponse(t, response, &detail)
+				if response.Code != http.StatusOK || detail.FileReturn == nil || detail.FileReturn.State != "failed" ||
+					detail.FileReturn.ExpiresAt != nil {
+					t.Fatal(response.Code, detail)
+				}
+			}
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				"/api/workspaces/ws-public/subagents/sub-project-1/return",
+				nil,
+			)
+			engine.ServeHTTP(rec, req)
+			if rec.Code != tc.status {
+				t.Fatalf("%v: %d %s", tc.cause, rec.Code, rec.Body.String())
+			}
+			if tc.cause != nil {
+				var detail contract.ErrorPayload
+				testutil.DecodeJSONResponse(t, rec, &detail)
+				if detail.Code != tc.code {
+					t.Fatal(detail)
+				}
+				continue
+			}
+			var got contract.SubagentPayload
+			testutil.DecodeJSONResponse(t, rec, &got)
+			if got.FileReturn == nil || got.FileReturn.State != "returned" || got.FileReturn.ExpiresAt != nil ||
+				got.Status != store.SubagentStatusCompleted {
+				t.Fatal(got)
+			}
+		}
+	})
 
 	t.Run("Should allow @user subagent detail and lifecycle routes while preserving isolation", func(t *testing.T) {
 		t.Parallel()
