@@ -24,7 +24,7 @@ import (
 func testTarget(t *testing.T) (*Target, remotehost.VerifiedCaller, *Call) {
 	t.Helper()
 	home := t.TempDir()
-	db, err := globaldb.OpenGlobalDB(t.Context(), filepath.Join(home, globaldb.GlobalDatabaseName))
+	db, err := globaldb.OpenGlobalDB(t.Context(), filepath.Join(home, store.GlobalDatabaseName))
 	if err != nil {
 		t.Fatal(err)
 	}

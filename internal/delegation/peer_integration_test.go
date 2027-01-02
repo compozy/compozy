@@ -136,7 +136,7 @@ func (l *peerLink) response(rec *httptest.ResponseRecorder, path string) *http.R
 func newPeerLink(t *testing.T) (*peerLink, *delegation.Client) {
 	t.Helper()
 	home := t.TempDir()
-	db, err := globaldb.OpenGlobalDB(t.Context(), filepath.Join(home, globaldb.GlobalDatabaseName))
+	db, err := globaldb.OpenGlobalDB(t.Context(), filepath.Join(home, store.GlobalDatabaseName))
 	if err != nil {
 		t.Fatal(err)
 	}
