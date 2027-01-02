@@ -186,6 +186,7 @@ func TestOpenGlobalDBAppliesGlobalMigrationsAndEnablesWAL(t *testing.T) {
 			"follow_ups_enabled",
 			"auto_memory_enabled",
 			"ignore_after",
+			"owner_generation", "moved_to_computer_id", "moved_to_computer_name",
 		})
 		assertTableColumns(t, db.db, "agent_instance_day_card_keys", []string{"instance_id", "day", "key_digest"})
 		assertTableColumns(
