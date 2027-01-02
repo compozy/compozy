@@ -19,7 +19,7 @@ type RemoteDelegator interface {
 
 // A remote plan reserves the row and the journal together. A local plan hands its slot to the start queue.
 type DelegationPlan struct {
-	Reserve func(context.Context) (store.SessionSubagent, bool, error)
+	Reserve func(context.Context, *SubagentPermissionNarrowing) (store.SessionSubagent, bool, error)
 	BaseRef string
 	Slot    SlotGrant
 	Limit   int
@@ -180,7 +180,6 @@ func (s *subagentService) ScheduleLocal(
 	if err != nil {
 		return err
 	}
-	resolution.remoteSpawnChecked = true
 	row, err := detach()
 	if err != nil {
 		return err
@@ -347,16 +346,16 @@ func (s *subagentService) reservePlacement(ctx context.Context, req *SubagentReq
 	parent.mu.Unlock()
 	plan, err := s.planDelegation(ctx, req, row, resolution)
 	parent.mu.Lock()
+	resolution.plan = plan
 	if err != nil {
 		return store.SessionSubagent{}, false, err
 	}
-	resolution.plan = plan
 	snap, err := s.caller(ctx, req.Caller)
 	if err != nil {
 		return store.SessionSubagent{}, false, err
 	}
 	if plan.Reserve != nil {
-		return s.reserveRemote(ctx, row, snap.Info, resolution)
+		return s.reserveRemote(ctx, row, snap.Info, resolution, req.Narrowing)
 	}
 	if plan.BaseRef != "" {
 		req.BaseRef = plan.BaseRef
@@ -365,13 +364,13 @@ func (s *subagentService) reservePlacement(ctx context.Context, req *SubagentReq
 }
 
 func (s *subagentService) reserveRemote(ctx context.Context, row *store.SessionSubagent, info *Info,
-	resolution *subagentResolution) (store.SessionSubagent, bool, error) {
+	resolution *subagentResolution, narrowing *SubagentPermissionNarrowing) (store.SessionSubagent, bool, error) {
 	parent, ok := s.starts.manager.Get(row.ParentSessionID)
 	if !ok || !parent.permitsSubagentStart(&SpawnOpts{ParentTurnID: row.ParentTurnID}) {
 		return store.SessionSubagent{}, false, ErrSubagentParentNotActive
 	}
 	grant := newSubagentStartGrant(parent, info, resolution.authority)
-	saved, created, err := resolution.plan.Reserve(ctx)
+	saved, created, err := resolution.plan.Reserve(ctx, narrowing)
 	if err == nil && created {
 		s.mu.Lock()
 		if s.fallbacks == nil {
@@ -404,14 +403,30 @@ func (s *subagentService) planDelegation(ctx context.Context, req *SubagentReque
 	if s.remote == nil {
 		return DelegationPlan{}, ErrSubagentTargetUnavailable
 	}
-	if err := s.checkRemoteSpawn(ctx, req, row, resolution); err != nil {
-		return DelegationPlan{}, err
-	}
 	to.Request = *req
 	to.Request.PermissionMode = cmp.Or(resolution.mode, resolution.limit)
 	to.Request.Target = resolution.target
 	to.Prompt = s.firstPrompt(ctx, row, req.Task)
-	return s.remote.Plan(ctx, row, &to)
+	plan, err := s.remote.Plan(ctx, row, &to)
+	if err != nil || plan.Reserve == nil {
+		return plan, err
+	}
+	err = s.checkRemoteSpawn(ctx, req, row, resolution)
+	if !errors.Is(err, errSpawnRequiresLocal) {
+		return plan, err
+	}
+	if to.Named {
+		return plan, ErrSubagentCapabilityDenied
+	}
+	// A replacement agent or a local folder restriction requires the ordinary launch checks.
+	if plan.Release != nil {
+		if err := plan.Release(); err != nil {
+			return DelegationPlan{}, err
+		}
+	}
+	raw, err := json.Marshal(store.ComputerPlacement{Reason: "not_permitted", StartingCommit: plan.BaseRef})
+	row.PlacementJSON = string(raw)
+	return DelegationPlan{BaseRef: plan.BaseRef}, err
 }
 
 // Transfer the prior pin to the flight while the caller holds the parent lock.

@@ -238,7 +238,7 @@ func (f *autoPeers) delegate(ctx context.Context, id, files string) (store.Compu
 		return p, err
 	}
 	if plan.Reserve != nil {
-		_, created, err := plan.Reserve(ctx)
+		_, created, err := plan.Reserve(ctx, nil)
 		if err != nil {
 			return p, err
 		}
@@ -355,7 +355,7 @@ func peerDistribution(t *testing.T) {
 		if err != nil || plan.Reserve == nil {
 			t.Fatalf("remote plan: %v", err)
 		}
-		accepted, created, err := plan.Reserve(ctx)
+		accepted, created, err := plan.Reserve(ctx, nil)
 		if err != nil || !created {
 			t.Fatalf("reserve: %v", err)
 		}

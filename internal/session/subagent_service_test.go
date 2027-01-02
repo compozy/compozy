@@ -572,14 +572,16 @@ type fallbackPeer struct {
 }
 
 func (p *fallbackPeer) Plan(_ context.Context, row *store.SessionSubagent, _ *RemoteTarget) (DelegationPlan, error) {
-	return DelegationPlan{Reserve: func(ctx context.Context) (store.SessionSubagent, bool, error) {
-		now := store.FormatTimestamp(row.CreatedAt)
-		row.RemoteJSON = `{"computer_id":"peer"}`
-		return p.db.ReserveRemoteSubagent(ctx, row, &store.SourceDelegation{
-			DelegationID: "attempt", SubagentID: row.ID, Attached: 1, ComputerID: "peer",
-			Phase: "sending", CreatedAt: now, UpdatedAt: now, LastContactAt: now,
-		})
-	}}, nil
+	return DelegationPlan{
+		Reserve: func(ctx context.Context, _ *SubagentPermissionNarrowing) (store.SessionSubagent, bool, error) {
+			now := store.FormatTimestamp(row.CreatedAt)
+			row.RemoteJSON = `{"computer_id":"peer"}`
+			return p.db.ReserveRemoteSubagent(ctx, row, &store.SourceDelegation{
+				DelegationID: "attempt", SubagentID: row.ID, Attached: 1, ComputerID: "peer",
+				Phase: "sending", CreatedAt: now, UpdatedAt: now, LastContactAt: now,
+			})
+		},
+	}, nil
 }
 
 func (p *fallbackPeer) Dispatch(ctx context.Context, id string) error {

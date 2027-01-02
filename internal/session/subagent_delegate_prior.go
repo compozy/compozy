@@ -119,12 +119,11 @@ func (s *subagentService) prepareIsolationOpts(
 }
 
 type subagentResolution struct {
-	remoteSpawnChecked bool
-	plan               DelegationPlan
-	target             SubagentTarget
-	mode, limit        compozyconfig.PermissionMode
-	policy             store.SessionPermissionPolicy
-	authority          *store.SessionPermissionPolicy
+	plan        DelegationPlan
+	target      SubagentTarget
+	mode, limit compozyconfig.PermissionMode
+	policy      store.SessionPermissionPolicy
+	authority   *store.SessionPermissionPolicy
 }
 
 func subagentSpawnOptions(
