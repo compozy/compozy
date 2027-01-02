@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { hashKey, useQuery } from "@tanstack/react-query";
 
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 
@@ -8,13 +8,16 @@ import { useRestartScope } from "./use-scheduled-restart";
 /** The restarts of this computer, and the report of the newest one. */
 export function useRestartReport() {
   const scope = useRestartScope(LOCAL_COMPUTER_ID);
-  const history = useQuery(restartHistoryOptions(LOCAL_COMPUTER_ID, scope));
+  const historyOptions = restartHistoryOptions(LOCAL_COMPUTER_ID, scope);
+  const history = useQuery(historyOptions);
   const [newest, ...earlier] = history.data ?? [];
   const report = useQuery(restartReportOptions(LOCAL_COMPUTER_ID, scope, newest?.id ?? ""));
   const failed = history.data === undefined ? history : report;
   const data = history.data && !newest ? null : report.data;
   const isError = failed.isError && failed.data === undefined;
   return {
+    /** The profiles that the report covers. The same restart has one report for each scope. */
+    scopeKey: hashKey(historyOptions.queryKey),
     /** Undefined while it loads, and null when CompozyOS never restarted. */
     report: data,
     earlier,

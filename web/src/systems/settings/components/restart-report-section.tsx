@@ -1,5 +1,6 @@
 import * as m from "@compozy/i18n/messages/restart";
 import { useLocale } from "@compozy/i18n/react";
+import { Fragment } from "react";
 
 import { Button, cn, Disclosure, SkeletonRegion, useRelativeTick } from "@compozy/ui";
 
@@ -36,7 +37,8 @@ export interface RestartReportSectionProps {
 
 /** What the last restart did, what still needs a person, and the restarts before it. */
 export function RestartReportSection({ target }: RestartReportSectionProps) {
-  const { report, earlier, isError, isCurrent, isRetrying, retry, refresh } = useRestartReport();
+  const { scopeKey, report, earlier, isError, isCurrent, isRetrying, retry, refresh } =
+    useRestartReport();
   const nowMs = useRelativeTick(report?.id ?? "");
   const ref = useRestartReportReveal(target, isCurrent, refresh);
   return (
@@ -46,20 +48,23 @@ export function RestartReportSection({ target }: RestartReportSectionProps) {
       ref={ref}
       tabIndex={-1}
     >
-      {report ? (
-        // A new restart starts without the results of the clicks on the last one.
-        <LastRestart key={report.id} nowMs={nowMs} report={report} />
-      ) : (
-        <NoReport
-          isEmpty={report === null}
-          isError={isError}
-          isRetrying={isRetrying}
-          onRetry={retry}
-        />
-      )}
-      {earlier.length > 0 ? (
-        <RestartReportHistory nowMs={nowMs} restarts={earlier} target={target} />
-      ) : null}
+      {/* Another scope starts new, so it shows no click result or open row of this one. */}
+      <Fragment key={scopeKey}>
+        {report ? (
+          // A new restart starts without the results of the clicks on the last one.
+          <LastRestart key={report.id} nowMs={nowMs} report={report} />
+        ) : (
+          <NoReport
+            isEmpty={report === null}
+            isError={isError}
+            isRetrying={isRetrying}
+            onRetry={retry}
+          />
+        )}
+        {earlier.length > 0 ? (
+          <RestartReportHistory nowMs={nowMs} restarts={earlier} target={target} />
+        ) : null}
+      </Fragment>
     </div>
   );
 }

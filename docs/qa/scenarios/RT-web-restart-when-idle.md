@@ -43,3 +43,6 @@ Walk, in an isolated home:
     that it cannot show its work, and only **Update now**.
 11. Repeat steps 1 to 4 with the keyboard only, at 390 px, in Brazilian Portuguese, and in the light
     and dark themes.
+12. Schedule an update of the desktop app alone through `POST /api/daemon/scheduled-restarts`, while the
+    runtime also has an update. Open the update dialog and select **Update when idle**. Expect the dialog
+    to stay open with the reason, and the app update to keep its place in the menubar.

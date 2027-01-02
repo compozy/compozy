@@ -55,3 +55,7 @@ Walk, in an isolated home with two profiles:
 13. Change a setting without saving, then select a restart notice. Expect the change to stay.
 14. Repeat steps 3, 6 and 11 with the keyboard only, at 390 px, in Brazilian Portuguese, and in the light
     and dark themes.
+15. Leave an open turn in two profiles, with one restart. Open **Settings → General** in the first
+    profile, then select all profiles. Continue the turn of the second profile, open an earlier restart
+    and return to the first profile at once. Expect only the work of the first profile, and each earlier
+    restart closed.

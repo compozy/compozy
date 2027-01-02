@@ -9,6 +9,7 @@ import { SettingsApiError } from "../adapters/settings-api-error";
 import {
   isSettledSchedule,
   restartScheduleOptions,
+  scheduleCoversRequest,
   type RestartScheduleState,
 } from "../lib/restart-schedule-query";
 import { restartDialogStore } from "../stores/restart-dialog-store";
@@ -41,7 +42,10 @@ export function useScheduledRestart(computerId: ComputerId = LOCAL_COMPUTER_ID) 
   };
 }
 
-/** Writes an answer of the daemon over a poll that started before it. */
+/**
+ * Writes an answer of the daemon over a poll that started before it. Call it in the `mutationFn`:
+ * the later callbacks of a mutation belong to the newest render, which can show another profile.
+ */
 function usePublishSchedule(computerId: ComputerId) {
   const queryClient = useQueryClient();
   const { queryKey } = restartScheduleOptions(computerId, useRestartScope(computerId));
@@ -60,18 +64,21 @@ export function useScheduleRestart(computerId: ComputerId = LOCAL_COMPUTER_ID) {
   return useMutation({
     mutationFn: async (request: ScheduleRestartRequest) => {
       try {
-        return await scheduleRestart(computerId, request, scope);
+        const schedule = await scheduleRestart(computerId, request, scope);
+        if (schedule) await publish(schedule);
+        return schedule;
       } catch (error) {
-        if (!hasCode(error, "restart_already_scheduled")) throw error;
-        const current = await queryClient.fetchQuery({ ...options, staleTime: 0 });
+        if (!hasCode(error, "restart_already_scheduled")) {
+          // A refusal can mean that the schedule changed on another device.
+          await queryClient.invalidateQueries({ queryKey: options.queryKey });
+          throw error;
+        }
+        const { schedule } = await queryClient.fetchQuery({ ...options, staleTime: 0 });
         // Another device already asked for the same thing.
-        if (current.schedule?.action === request.action) return current.schedule;
+        if (schedule && scheduleCoversRequest(schedule, request)) return schedule;
         throw error;
       }
     },
-    onSuccess: schedule => (schedule ? publish(schedule) : undefined),
-    // A refusal can mean that the schedule changed on another device.
-    onError: () => queryClient.invalidateQueries({ queryKey: options.queryKey }),
   });
 }
 
@@ -91,27 +98,33 @@ export function useAnswerScheduledRestart(computerId: ComputerId = LOCAL_COMPUTE
   const publish = usePublishSchedule(computerId);
   return useMutation({
     mutationFn: async ({ schedule, answer }: AnswerInput) => {
-      try {
-        return await answerScheduledRestart(computerId, schedule, answer, scope);
-      } catch (error) {
-        if (hasCode(error, "schedule_changed") || hasCode(error, "no_scheduled_restart")) {
-          return null;
-        }
-        throw error;
-      }
-    },
-    onSuccess: async (schedule, { answer }) => {
-      if (!schedule) {
+      const answered = await answerOpenSchedule(computerId, schedule, answer, scope);
+      if (!answered) {
         await queryClient.invalidateQueries({ queryKey });
         return;
       }
       if (answer === "cancel") {
-        restartDialogStore.trigger.endedScheduleDismissed({ scheduleId: schedule.id });
+        restartDialogStore.trigger.endedScheduleDismissed({ scheduleId: answered.id });
       }
-      await publish(schedule);
+      await publish(answered);
     },
     onError: error => notifyUser({ message: error.message, tone: "error" }),
   });
+}
+
+/** Null when the schedule moved on before the answer arrived. */
+async function answerOpenSchedule(
+  computerId: ComputerId,
+  schedule: ScheduledRestart,
+  answer: ScheduledRestartAnswer,
+  scope: RestartScope
+): Promise<ScheduledRestart | null> {
+  try {
+    return await answerScheduledRestart(computerId, schedule, answer, scope);
+  } catch (error) {
+    if (hasCode(error, "schedule_changed") || hasCode(error, "no_scheduled_restart")) return null;
+    throw error;
+  }
 }
 
 function hasCode(error: unknown, code: string): boolean {
