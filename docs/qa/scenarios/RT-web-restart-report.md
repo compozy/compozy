@@ -37,8 +37,12 @@ Walk, in an isolated home with two profiles:
 8. Restart again before you continue the last turn. Expect it in the new list, with its date.
 9. Open a restart in **Earlier restarts**. Expect only its own items.
 10. Select **Run again** on the build. Expect **Running**, then the command in its terminal.
-11. Kill the supervised daemon process of the lab three times in five minutes. Expect the notice
+11. Mark a server to start again after a restart. Put a different process on its port during the restart.
+    Expect the server in the open list, with the port as the reason and **Run again**. **Continue all**
+    does not count it. Without other open work, expect no notice. Stop the other process and select
+    **Run again**. Expect **Running**, and no row in the open list after you load the page again.
+12. Kill the supervised daemon process of the lab three times in five minutes. Expect the notice
     **Automatic continuation paused** to open the same list.
-12. Change a setting without saving, then select a restart notice. Expect the change to stay.
-13. Repeat steps 3 and 6 with the keyboard only, at 390 px, in Brazilian Portuguese, and in the light
+13. Change a setting without saving, then select a restart notice. Expect the change to stay.
+14. Repeat steps 3, 6 and 11 with the keyboard only, at 390 px, in Brazilian Portuguese, and in the light
     and dark themes.

@@ -27,7 +27,8 @@ import { SettingsGroup } from "./settings-group";
 import { SettingRowSkeleton } from "./settings-page-skeleton";
 
 const VISIBLE_RESTARTS = 5;
-const ROW_CLASS = "flex min-h-14 w-full min-w-0 items-center gap-3 px-4 py-2.5 text-start";
+const ROW_CLASS =
+  "flex min-h-14 w-full min-w-0 scroll-mt-4 items-center gap-3 px-4 py-2.5 text-start";
 const DIVIDER_CLASS = "not-first:border-t not-first:border-line-soft";
 
 export interface RestartReportHistoryProps {

@@ -125,11 +125,12 @@ Abra **Configurações → Geral** e encontre **Última reinicialização**, aba
 
 - O trabalho que precisa de você vem primeiro, também o de uma reinicialização anterior. Cada linha mostra o motivo.
 - **Continuar** inicia de novo um turno interrompido. **Continuar todos os N** inicia todos os turnos da lista que podem continuar. Se um deles não iniciar, ele fica na lista com o motivo.
-- **Executar de novo** inicia um comando de novo. **Abrir sessão** abre a sessão quando a lista não pode resolver o problema.
+- **Executar de novo** inicia um comando de novo. Um comando marcado para iniciar de novo após uma reinicialização fica nesta lista quando não iniciou, por exemplo porque outro processo usa a porta dele.
+- **Abrir sessão** abre a sessão quando a lista não pode resolver o problema.
 - A linha abaixo da lista conta o restante. Selecione essa linha para ver o trabalho que continuou, voltou, espera como antes ou terminou.
 - **Reinicializações anteriores** guarda as reinicializações anteriores à última.
 
-Se uma reinicialização deixar trabalho que precisa de você, o CompozyOS envia um aviso com as contagens. Selecione o aviso no sino, ou o alerta dele, para abrir esta lista. Se todo o trabalho continuou, não há aviso.
+Se uma reinicialização deixar trabalho que precisa de você, o CompozyOS envia um aviso com as contagens. Selecione o aviso no sino, ou o alerta dele, para abrir esta lista. Se todo o trabalho continuou, não há aviso. Um comando que não iniciou de novo não envia aviso sozinho.
 
 Para ler a mesma lista no terminal, use [`compozy daemon restarts`](/docs/cli/daemon/restarts).
 

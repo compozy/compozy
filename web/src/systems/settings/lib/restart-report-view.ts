@@ -7,6 +7,10 @@ import {
   terminalRunAgainRefusalNote,
   type TerminalRunAgainRefusal,
 } from "@/systems/terminal/lib/terminal-ended";
+import {
+  terminalNeedsPerson,
+  terminalRelaunchStop,
+} from "@/systems/terminal/lib/terminal-relaunch";
 
 import type { RestartReport, RestartReportItem } from "../types";
 import { restartItemPlace } from "./restart-impact-view";
@@ -60,6 +64,24 @@ function canRunAgain({ can_run_again, run }: RestartReportItem): boolean {
   return can_run_again === true && run !== undefined;
 }
 
+/** The report has no record of the end, and the terminal texts need only the command. */
+function endedCommand({ label }: RestartReportItem) {
+  return { at: "", can_run_again: false, command: label, output: "none", reason: "" };
+}
+
+/**
+ * A marked command that CompozyOS could not start again. The report keeps the reason after a
+ * person runs the command, so the reason alone does not mean that it still waits.
+ */
+function waitsForRunAgain(item: RestartReportItem, progress: RestartItemProgress | null): boolean {
+  if (item.kind !== "terminal" || item.outcome !== "ended" || !item.reason) return false;
+  const relaunch = { state: "stopped", reason: item.reason };
+  return (
+    terminalNeedsPerson({ ended: endedCommand(item), relaunch }) &&
+    (canRunAgain(item) || isStarting(progress))
+  );
+}
+
 function openAction(item: RestartReportItem): RestartItemAction | null {
   return item.session_id ? "open" : null;
 }
@@ -88,8 +110,8 @@ function settledRow(
   return { item, state: "settled", progress, action: canRunAgain(item) ? "run_again" : null };
 }
 
-/** A turn that the person continued here keeps its place, so the result shows where the click was. */
-function continuedRow(item: RestartReportItem, progress: RestartItemProgress): RestartReportRow {
+/** Work that the person started here keeps its place, so the result shows where the click was. */
+function startedRow(item: RestartReportItem, progress: RestartItemProgress): RestartReportRow {
   const isRunning = progress.status === "accepted" && item.outcome !== "pending";
   return { item, state: isRunning ? "running" : "starting", progress, action: null };
 }
@@ -117,12 +139,16 @@ export function restartReportRows(
     listed.add(key);
     const progress = acted.get(key)?.progress ?? null;
     if (item.outcome === "needs_you") rows.needsYou.push(attentionRow(item, progress));
-    else if (isContinuedHere(item, progress)) rows.needsYou.push(continuedRow(item, progress));
+    else if (isContinuedHere(item, progress)) rows.needsYou.push(startedRow(item, progress));
+    else if (waitsForRunAgain(item, progress))
+      rows.needsYou.push(
+        progress && isStarting(progress) ? startedRow(item, progress) : attentionRow(item, progress)
+      );
     else if (item.outcome !== "pending") rows.settled.push(settledRow(item, progress));
   }
   for (const [key, { item, progress }] of acted) {
     if (listed.has(key) || !isStarting(progress)) continue;
-    rows.needsYou.push(continuedRow({ ...item, outcome: "continued" }, progress));
+    rows.needsYou.push(startedRow({ ...item, outcome: "continued" }, progress));
   }
   return rows;
 }
@@ -161,6 +187,14 @@ export function restartPendingText(report: RestartReport, locale: Locale): strin
     : m.restart_report_items_starting_other(values, { locale });
 }
 
+/** Why a command did not start again. The report does not name the port. */
+function terminalReason(reason: string, locale: Locale): string {
+  if (reason === "port_in_use") return m.restart_report_port_in_use({}, { locale });
+  const stop = terminalRelaunchStop({ state: "stopped", reason }, locale);
+  if (!stop) return m.restart_report_needs_you({}, { locale });
+  return stop.note ? `${stop.label}. ${stop.note}` : stop.label;
+}
+
 function attentionReason(item: RestartReportItem, locale: Locale): string {
   if (item.kind === "turn" || item.reason === "question_expired") {
     return restartReasonPhrase(
@@ -168,6 +202,7 @@ function attentionReason(item: RestartReportItem, locale: Locale): string {
       locale
     );
   }
+  if (item.kind === "terminal" && item.reason) return terminalReason(item.reason, locale);
   return item.kind === "question"
     ? m.restart_report_waits_answer({}, { locale })
     : m.restart_report_needs_you({}, { locale });
@@ -185,11 +220,7 @@ function progressReason(
         attentionReason({ ...item, reason: progress.reason }, locale),
       ].join(" · ");
     case "not_run":
-      return terminalRunAgainRefusalNote(
-        progress.refusal,
-        { at: "", can_run_again: false, command: item.label, output: "none", reason: "" },
-        locale
-      );
+      return terminalRunAgainRefusalNote(progress.refusal, endedCommand(item), locale);
     case "no_reply":
       return m.restart_report_no_reply({}, { locale });
     default:

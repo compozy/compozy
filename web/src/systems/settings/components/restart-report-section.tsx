@@ -1,7 +1,7 @@
 import * as m from "@compozy/i18n/messages/restart";
 import { useLocale } from "@compozy/i18n/react";
 
-import { Button, Disclosure, SkeletonRegion, useRelativeTick } from "@compozy/ui";
+import { Button, cn, Disclosure, SkeletonRegion, useRelativeTick } from "@compozy/ui";
 
 import { isSingular } from "@/lib/plural";
 import { useAttentionJump } from "@/systems/os/hooks/use-attention-jump";
@@ -25,6 +25,10 @@ import { RestartReportList } from "./restart-report-list";
 import { RestartReportSkeleton } from "./restart-report-skeleton";
 import { SettingsGroup } from "./settings-group";
 
+/** A notice moves the focus here. The padding keeps its ring off the text and inside the page. */
+const FOCUS_TARGET_CLASS =
+  "-m-2 flex min-w-0 scroll-mt-4 flex-col rounded-xl p-2 outline-none focus-visible:shadow-focus-ring";
+
 export interface RestartReportSectionProps {
   /** The restart that a notice opened. */
   target?: RestartReportTarget;
@@ -37,7 +41,7 @@ export function RestartReportSection({ target }: RestartReportSectionProps) {
   const ref = useRestartReportReveal(target, isCurrent, refresh);
   return (
     <div
-      className="flex min-w-0 flex-col gap-8 rounded-lg outline-none focus-visible:shadow-focus-ring"
+      className={cn(FOCUS_TARGET_CLASS, "gap-8")}
       data-testid="settings-restart-report"
       ref={ref}
       tabIndex={-1}
@@ -120,11 +124,7 @@ function LastRestart({ report, nowMs }: { report: RestartReport; nowMs: number }
     pending === null &&
     report.hidden.items === 0;
   return (
-    <div
-      className="flex min-w-0 flex-col gap-2.5 rounded-lg outline-none focus-visible:shadow-focus-ring"
-      data-restart-id={report.id}
-      tabIndex={-1}
-    >
+    <div className={cn(FOCUS_TARGET_CLASS, "gap-2.5")} data-restart-id={report.id} tabIndex={-1}>
       <span className="sr-only" role="status">
         {restartProgressAnnouncement(acted, locale)}
       </span>

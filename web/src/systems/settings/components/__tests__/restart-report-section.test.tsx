@@ -14,6 +14,7 @@ import { defaultProfileFixture, marketingProfileFixture } from "@/systems/profil
 import { continueInterruptedSession } from "@/systems/session/adapters/session-restart-api";
 import { TerminalApiError } from "@/systems/terminal/adapters/terminal-api-http";
 import { runTerminalAgain } from "@/systems/terminal/adapters/terminal-runs-api";
+import { DEV_SERVER_TERMINAL } from "@/systems/terminal/mocks/terminal-fixtures";
 
 import {
   continueDaemonRestart,
@@ -71,8 +72,8 @@ function renderReport(target?: RestartReportTarget) {
       <RestartReportSection target={next} />
     </QueryClientProvider>
   );
-  const { rerender } = render(section(target));
-  return { open: (next: RestartReportTarget) => rerender(section(next)) };
+  const { rerender, unmount } = render(section(target));
+  return { open: (next: RestartReportTarget) => rerender(section(next)), leave: unmount };
 }
 
 async function rowOf(label: string): Promise<HTMLElement> {
@@ -105,6 +106,9 @@ describe("restart report", () => {
       "Continue: Search by order number",
     ]);
     expect(await rowOf("Search by order number")).toHaveTextContent("at 18:21");
+    expect(await rowOf("stripe listen")).toHaveTextContent("Another process uses its port.");
+    // A command never counts as work that Continue all can continue.
+    expect(screen.getByRole("button", { name: "Continue all 2" })).toBeVisible();
     expect(await rowOf("Import orders from CSV")).not.toHaveTextContent("at 15:02");
     expect(screen.getByTestId("settings-restart-last")).toHaveTextContent("Updated to 0.15.0");
 
@@ -189,6 +193,42 @@ describe("restart report", () => {
     expect(runTerminalAgain).toHaveBeenCalledExactlyOnceWith("ws_payments", "term_stripe", 2, {
       profile: defaultProfileFixture.name,
     });
+  });
+
+  it("Should keep a command that runs again in its place, and then settle it in the next report", async () => {
+    const user = userEvent.setup();
+    const blocked = restartReportOpenItemsFixture.filter(({ kind }) => kind === "terminal");
+    // The daemon keeps the reason of the restart after the command runs again.
+    const running = blocked.map(item => ({ ...item, run: 3, can_run_again: false }));
+    keepRestarts(restartReportFixture(blocked));
+    vi.mocked(runTerminalAgain).mockImplementation(async () => {
+      keepRestarts(restartReportFixture(running));
+      return DEV_SERVER_TERMINAL;
+    });
+    const { leave } = renderReport();
+
+    await user.click(await screen.findByRole("button", { name: "Run again: stripe listen" }));
+    const open = screen.getByRole("list", { name: "Needs you" });
+    expect(await within(open).findByText("Running")).toBeVisible();
+
+    leave();
+    renderReport();
+    expect(await screen.findByRole("button", { name: "1 ended" })).toBeVisible();
+    expect(screen.queryByRole("list", { name: "Needs you" })).toBeNull();
+  });
+
+  it("Should fold a command that ended for a reason that needs nobody", async () => {
+    const blocked = restartReportOpenItemsFixture.filter(({ kind }) => kind === "terminal");
+    const quiet = ["operator_stop", "disabled", "session_unavailable", "expired", "crash_loop", ""];
+    keepRestarts(
+      restartReportFixture(
+        blocked.flatMap(item => quiet.map(reason => ({ ...item, id: `term_${reason}`, reason })))
+      )
+    );
+    renderReport();
+
+    expect(await screen.findByRole("button", { name: "6 ended" })).toBeVisible();
+    expect(screen.queryByRole("list", { name: "Needs you" })).toBeNull();
   });
 
   it("Should open the session of a turn that cannot continue here", async () => {

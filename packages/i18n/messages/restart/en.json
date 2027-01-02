@@ -144,6 +144,7 @@
     "restart_report_starting": "Starting",
     "restart_report_running": "Running",
     "restart_report_did_not_start": "Did not start",
+    "restart_report_port_in_use": "Did not start again. Another process uses its port.",
     "restart_report_no_reply": "CompozyOS did not reply. Try again.",
     "restart_report_not_started_one": "{count} did not start",
     "restart_report_not_started_other": "{count} did not start",
