@@ -41,6 +41,8 @@ func TestRestartResumePool(t *testing.T) {
 		{name: "Should carry the question and answer after two crashes", decision: "answer", crashes: 2,
 			input: "[COMPOZY ANSWER - QUESTION FROM BEFORE A RESTART]\nYou asked: Which currency?\n" +
 				"The operator answered: BRL\nContinue the interrupted work. Verify the current state before you repeat an action."},
+		{name: "Should continue once without Skip after expiry and a crash", decision: "expire",
+			proof: acp.EventTypeAgentMessage, crashes: 1},
 		{name: "Should deliver Skip on the first continuation", decision: "skip", input: skipMessage},
 		{name: "Should list each skipped question", decision: "skip batch",
 			input: skipped + "You asked: Which account?\nThe operator skipped this question.\n" + instruction},
@@ -174,14 +176,18 @@ func TestRestartResumePool(t *testing.T) {
 			if err != nil || len(rows) != 2+tc.crashes || rows[0].Type != acp.EventTypeUserMessage {
 				t.Fatalf("recorded inputs = %d, %v", len(rows), err)
 			}
+			recorded := tc.input
+			if tc.decision == "expire" {
+				recorded = restartContinueMessage
+			}
 			for i, row := range rows[1:] {
 				event, err := transcript.UnmarshalAgentEvent(row.Content)
 				if err != nil || row.Type != acp.EventTypeSyntheticReentry ||
 					strings.Contains(event.Text, restartUncertainInput) {
 					t.Fatalf("duplicate input = %+v, %v", row, err)
 				}
-				if i == 0 && tc.decision != "" && event.Text != tc.input {
-					t.Fatalf("recorded decision = %q, want %q", event.Text, tc.input)
+				if i == 0 && tc.decision != "" && event.Text != recorded {
+					t.Fatalf("recorded continuation = %q, want %q", event.Text, recorded)
 				}
 			}
 		})
@@ -893,7 +899,16 @@ func crashAfterRestartInput(t *testing.T, m *Manager, sessionID, decision string
 		t.Fatalf("interruption = %+v, %v", row, err)
 	}
 	var change *store.PendingInteractionTransition
-	if decision != "" {
+	switch decision {
+	case "expire":
+		if err := m.expireRestartQuestion(ctx, sessionID, row.QuestionID, m.now().Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		row, err = m.interruptions().SessionInterruption(ctx, sessionID, row.ID)
+		if err != nil || row == nil || row.Reason != store.RestartQuestionExpired || row.QuestionID == "" {
+			t.Fatalf("expired interruption = %+v, %v", row, err)
+		}
+	case "skip", "answer":
 		change = &store.PendingInteractionTransition{
 			InteractionID: row.QuestionID, At: m.now(), ResolvedBy: "operator:control",
 			Status: store.PendingInteractionStatusCanceled, Resolution: restartQuestionSkipped,

@@ -51,7 +51,7 @@ func (m *Manager) restartInputContext(ctx context.Context, sessionID, turnID str
 			event.Synthetic.WakeEventID != restartEventID(source.TurnID, restartInterruptedEvent) {
 			return "", err
 		}
-		if source.QuestionID != "" {
+		if source.QuestionID != "" && event.Text != restartContinueMessage {
 			return event.Text, nil
 		}
 		turnID = source.TurnID
