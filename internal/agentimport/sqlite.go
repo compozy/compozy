@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	_ "modernc.org/sqlite"
+	_ "modernc.org/sqlite" // Register the driver for read-only imports.
 )
 
 const (
@@ -205,7 +205,7 @@ func (p *projection) rows(table string, columns ...string) []map[string]string {
 	if len(selected) == 0 {
 		return nil
 	}
-	// Only application constants can reach the projection list and table name.
+	//nolint:gosec // G202: Only table and column constants from the importers enter the query.
 	query := "SELECT " + strings.Join(selected, ",") + " FROM " + table + " LIMIT 5001"
 	rows, err := p.db.QueryContext(p.ctx, query)
 	if err != nil {

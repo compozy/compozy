@@ -11,7 +11,10 @@ import (
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
-const jobAuthorOperator = "operator"
+const (
+	jobAuthorOperator = "operator"
+	jobAuthorAgent    = "agent"
+)
 
 // DeliveryModeWarning applies only to new instance jobs through v0.9.
 const DeliveryModeWarning = "Warning: this schedule only checks and reports. " +
@@ -36,11 +39,11 @@ func (m *Manager) setJobAuthor(ctx context.Context, job *Job, previous *Job) err
 	}
 	newInstruction := previous == nil || previous.Prompt != job.Prompt
 	prior := ""
-	if !newInstruction && previous.AuthorWordsJSON != "[]" {
-		prior = previous.AuthorWordsJSON
+	if !newInstruction && previous.AuthorWordsJSON() != "[]" {
+		prior = previous.AuthorWordsJSON()
 	}
-	job.AuthoredBy, job.AuthorLevel, job.AuthorWordsJSON, job.Warning = "", "", "", ""
-	job.AuthorInstanceID = ""
+	job.AuthoredBy, job.AuthorLevel, job.Warning = "", "", ""
+	job.SetAuthorEvidence("", "")
 	origin := workspaceaccess.OriginFromContext(ctx)
 	if err := m.setActionAuthor(ctx, job, previous, origin); err != nil {
 		return err
@@ -63,6 +66,7 @@ func (m *Manager) setJobAuthor(ctx context.Context, job *Job, previous *Job) err
 }
 
 func (m *Manager) applyJobAuthor(job *Job, origin workspaceaccess.Origin, newInstruction bool, words []string) error {
+	var instanceID string
 	switch {
 	case job.Source == JobSourcePackage || job.Source == JobSourceConfig:
 		job.AuthoredBy = string(job.Source)
@@ -74,12 +78,12 @@ func (m *Manager) applyJobAuthor(job *Job, origin workspaceaccess.Origin, newIns
 			words = append(words, job.Prompt)
 		}
 	case origin.Kind == workspaceaccess.ActorAgentSession || origin.Kind == workspaceaccess.ActorRemoteAgent:
-		job.AuthoredBy, job.AuthorLevel = "agent", origin.Level
+		job.AuthoredBy, job.AuthorLevel = jobAuthorAgent, origin.Level
 		if err := config.PermissionMode(origin.Level).Validate("author_level"); err != nil {
 			return err
 		}
 		prompt, author := m.operatorInstruction(origin)
-		job.AuthorInstanceID = author
+		instanceID = author
 		if prompt != "" && !slices.Contains(words, prompt) {
 			words = append(words, prompt)
 		}
@@ -90,7 +94,7 @@ func (m *Manager) applyJobAuthor(job *Job, origin workspaceaccess.Origin, newIns
 	if err != nil {
 		return err
 	}
-	job.AuthorWordsJSON = string(encoded)
+	job.SetAuthorEvidence(instanceID, string(encoded))
 	return nil
 }
 
@@ -129,7 +133,7 @@ func (m *Manager) setActionAuthor(ctx context.Context, job, previous *Job, origi
 		case origin.Kind == workspaceaccess.ActorExtension || origin.Kind == workspaceaccess.ActorApp:
 			job.ActionLinkedBy = "package"
 		default:
-			job.ActionLinkedBy = "agent"
+			job.ActionLinkedBy = jobAuthorAgent
 		}
 		// Only an explicit link gives consent. A different caller who edits the schedule cannot inherit it.
 		if previous != nil && previous.ActionID == job.ActionID && origin.Kind == workspaceaccess.ActorHuman {

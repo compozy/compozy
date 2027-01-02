@@ -210,6 +210,30 @@ func ApplyAutomationTriggerPatch(
 	if req.Prompt != nil {
 		next.Prompt = strings.TrimSpace(*req.Prompt)
 	}
+	applyTriggerSourcePatch(&next, req)
+	if req.LoopTarget != nil {
+		next.LoopTarget = cloneLoopTarget(req.LoopTarget)
+	}
+	if req.Enabled != nil {
+		next.Enabled = *req.Enabled
+	}
+	if req.Retry != nil {
+		next.Retry = *req.Retry
+	}
+	if req.FireLimit != nil {
+		next.FireLimit = *req.FireLimit
+	}
+	if err := automationpkg.ValidateImmutableTriggerTarget(current, next); err != nil {
+		return automationpkg.Trigger{}, err
+	}
+	if err := automationpkg.ValidateTriggerEvent(next.Event, "trigger"); err != nil {
+		return automationpkg.Trigger{}, err
+	}
+	applyTriggerWebhookPatch(&next, req)
+	return next, nil
+}
+
+func applyTriggerSourcePatch(next *automationpkg.Trigger, req UpdateTriggerRequest) {
 	if req.FilterRules != nil {
 		next.FilterRules = *req.FilterRules
 	}
@@ -231,26 +255,6 @@ func ApplyAutomationTriggerPatch(
 	if req.Filter != nil {
 		next.Filter = cloneTriggerFilter(req.Filter)
 	}
-	if req.LoopTarget != nil {
-		next.LoopTarget = cloneLoopTarget(req.LoopTarget)
-	}
-	if req.Enabled != nil {
-		next.Enabled = *req.Enabled
-	}
-	if req.Retry != nil {
-		next.Retry = *req.Retry
-	}
-	if req.FireLimit != nil {
-		next.FireLimit = *req.FireLimit
-	}
-	if err := automationpkg.ValidateImmutableTriggerTarget(current, next); err != nil {
-		return automationpkg.Trigger{}, err
-	}
-	if err := automationpkg.ValidateTriggerEvent(next.Event, "trigger"); err != nil {
-		return automationpkg.Trigger{}, err
-	}
-	applyTriggerWebhookPatch(&next, req)
-	return next, nil
 }
 
 // applyTriggerWebhookPatch drops the webhook identity when the trigger listens to another event.

@@ -116,7 +116,8 @@ func (r *automationActRuntime) target(ctx context.Context, job automation.Job) (
 }
 
 func actSelfAuthored(job automation.Job, main *session.Info) bool {
-	return job.AuthoredBy == daemonAgentField && job.AuthorInstanceID != "" && job.AuthorInstanceID == main.InstanceID
+	author := job.AuthorInstanceID()
+	return job.AuthoredBy == daemonAgentField && author != "" && author == main.InstanceID
 }
 
 func actChildLimits(job automation.Job, main *session.Info) (*store.CreatorLimits, error) {
